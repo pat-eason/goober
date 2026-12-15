@@ -92,6 +92,11 @@ closed without a word; the engine's log has the reason. Until the token is right
 A token is only good for one engine. After `unauthorized` or a lost connection,
 read it again.
 
+A client should try again, with a growing pause, when it cannot connect or is
+closed without a word. macOS also answers "connection refused" when many
+connections are waiting to be accepted, so that error does not prove that the
+engine is gone. Starting an engine settles it: code 75 means one is running.
+
 ### What the process check does and does not catch
 
 Shells and coding agents run as the same user as the engine and can read the

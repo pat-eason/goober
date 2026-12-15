@@ -584,21 +584,41 @@ fn hostile_frames_do_not_hurt_the_engine() {
         random ^= random << 17;
         (random >> 8) as usize % limit
     };
-    for round in 0..300 {
+    let (mut welcomed, mut rejected, mut dropped) = (0, 0, 0);
+    for round in 0..400 {
         let mut client = engine.connect();
         let mut bytes = greeting.clone();
-        if round % 3 == 0 {
-            // Past the handshake, noise.
-            bytes.extend((0..next(200)).map(|_| next(256) as u8));
-        } else {
-            for _ in 0..1 + next(3) {
-                let at = next(bytes.len());
-                bytes[at] = next(256) as u8;
+        let noise: Vec<u8> = (0..next(200)).map(|_| next(256) as u8).collect();
+        match round % 4 {
+            // Past the handshake, noise, bare and in a good frame.
+            0 => bytes.extend(noise),
+            1 => bytes.extend(encode(FrameKind::Control, &[&noise]).expect("encode")),
+            damage => {
+                for _ in 0..1 + next(3) {
+                    let at = next(bytes.len());
+                    bytes[at] = next(256) as u8;
+                }
+                if damage == 3 {
+                    bytes.truncate(next(bytes.len() + 1));
+                }
             }
-            bytes.truncate(next(bytes.len() + 1));
         }
         client.send_bytes(&bytes);
+        client.finish_sending();
+        // Wait for the end, or the engine would find most of these gone before
+        // it has read them.
+        match client.receive() {
+            Some(reply) if reply["welcome"].is_object() => welcomed += 1,
+            Some(_) => rejected += 1,
+            None => dropped += 1,
+        }
+        while client.receive().is_some() {}
     }
+    assert!(welcomed >= 200, "{welcomed} {rejected} {dropped}");
+    assert!(
+        rejected > 0 && dropped > 0,
+        "{welcomed} {rejected} {dropped}"
+    );
     engine.assert_alive();
     let log = engine.log();
     assert!(!log.contains("panicked"), "{log}");

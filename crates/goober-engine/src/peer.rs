@@ -159,6 +159,8 @@ mod tests {
     use std::io::{Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::process::{Command, Stdio};
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     use super::*;
     use crate::process::Kernel;
@@ -324,8 +326,13 @@ mod tests {
         client.write_all(b"left behind").expect("write");
         drop(client);
         let (mut socket, _) = listener.accept().expect("accept");
-        let refused = outsider().admit(&socket, Ticks::now(), &Kernel);
-        assert_eq!(refused, Err(Refusal::Unidentified));
+        // Another test may be starting a process, which holds a copy of every
+        // descriptor for a moment. So the connection may close a little later.
+        let started = Instant::now();
+        while outsider().admit(&socket, Ticks::now(), &Kernel) != Err(Refusal::Unidentified) {
+            assert!(started.elapsed() < Duration::from_secs(20), "admitted");
+            thread::sleep(Duration::from_millis(1));
+        }
         // The bytes are still there to be read, which is why this matters.
         let mut left = String::new();
         socket.read_to_string(&mut left).expect("read");

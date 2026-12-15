@@ -3,6 +3,7 @@
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -179,6 +180,11 @@ impl Client {
     /// Write whatever the engine still takes. It may have hung up already.
     pub fn send_bytes(&mut self, bytes: &[u8]) {
         let _ = self.socket.write_all(bytes);
+    }
+
+    /// Nothing more will be sent. Answers can still be received.
+    pub fn finish_sending(&mut self) {
+        let _ = self.socket.shutdown(Shutdown::Write);
     }
 
     pub fn send(&mut self, message: &Value) {
