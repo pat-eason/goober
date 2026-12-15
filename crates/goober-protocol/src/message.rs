@@ -101,42 +101,6 @@ impl From<ErrorCode> for String {
     }
 }
 
-/// Parameters of a subscription. The engine first replays every event of the
-/// topic after `since_seq`, then sends new ones as they happen.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(TS), ts(export, export_to = "message.ts"))]
-pub struct Subscribe {
-    pub topic: String,
-    /// The last sequence number the client has seen. 0 replays everything.
-    pub since_seq: u64,
-}
-
-/// A message the engine sends without being asked. It has no `id`, which is
-/// how a client tells it from a [`Response`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "push", rename_all = "snake_case")]
-#[cfg_attr(test, derive(TS), ts(export, export_to = "message.ts"))]
-pub enum Push {
-    /// An entry of the event log. Replayed by `since_seq`.
-    Event {
-        topic: String,
-        seq: u64,
-        kind: String,
-        #[cfg_attr(test, ts(type = "unknown"))]
-        payload: Value,
-    },
-    /// Something that is not in the event log and is never replayed.
-    Live {
-        topic: String,
-        kind: String,
-        #[cfg_attr(test, ts(type = "unknown"))]
-        payload: Value,
-    },
-    /// The client read too slowly and messages were dropped. It must fetch the
-    /// topic's state again and subscribe from the sequence number it gets.
-    ResyncRequired { topic: String },
-}
-
 /// For methods without parameters or without a result.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "message.ts"))]
@@ -172,34 +136,6 @@ mod tests {
         assert_wire(
             response(Outcome::Error(ErrorBody::new(ErrorCode::BadParams, "no"))),
             json!({"id": 1, "error": {"code": "bad_params", "message": "no"}}),
-        );
-        assert_wire(
-            Subscribe {
-                topic: "workspace".to_owned(),
-                since_seq: 41,
-            },
-            json!({"topic": "workspace", "since_seq": 41}),
-        );
-        assert_wire(
-            Push::Event {
-                topic: "workspace".to_owned(),
-                seq: 42,
-                kind: "session.created".to_owned(),
-                payload: json!({"id": "x"}),
-            },
-            json!({
-                "push": "event",
-                "topic": "workspace",
-                "seq": 42,
-                "kind": "session.created",
-                "payload": {"id": "x"},
-            }),
-        );
-        assert_wire(
-            Push::ResyncRequired {
-                topic: "workspace".to_owned(),
-            },
-            json!({"push": "resync_required", "topic": "workspace"}),
         );
     }
 

@@ -19,6 +19,7 @@ use tokio::time::timeout;
 use super::*;
 use crate::auth::new_token;
 use crate::connection::AppOrigin;
+use crate::database::Database;
 
 /// Long enough for a busy machine. Only a failing test waits this long.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -43,7 +44,9 @@ impl Harness {
             .expect("temporary directory");
         let listener = UnixListener::bind(dir.path().join("s")).expect("bind");
         let token = new_token().expect("token");
-        let server = Server::new(registry, token.clone(), gatekeeper, limits).expect("server");
+        let nobody = Subscriptions::new(Database::closed());
+        let server = Server::new(registry, nobody, token.clone(), gatekeeper, limits);
+        let server = server.expect("server");
         let (stop, stopping) = watch::channel(false);
         let serving = tokio::spawn(Arc::new(server).serve(listener, stopping));
         Self {

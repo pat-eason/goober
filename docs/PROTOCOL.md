@@ -161,7 +161,8 @@ Codes any method can return are `unknown_method`, `bad_params`,
 repeats what the client sent, because that can be a secret.
 
 `goober-engine --print-protocol` lists every method and who may call it. Today
-there is one, `engine.ping`, which does nothing.
+they are `engine.ping`, which does nothing, and the two that follow the event
+log.
 
 ### Who may call a method
 
@@ -169,19 +170,75 @@ Every method takes an `AppOrigin`, and one that does not cannot be registered: i
 does not compile. An `AppOrigin` can only be made by the connection module, for a
 request on a connection that completed the handshake above.
 
-## Subscriptions
+## Following the event log
 
-These messages have their types, and no service sends them yet.
+`events.subscribe` with `{"since_seq": N}` sends the client every event after
+number N, and then each new one as it is committed, until the client leaves or
+calls `events.unsubscribe`. 0 means from the start. So an app that remembers the
+last number it has seen loses nothing while it is away. Numbers start at 1 and
+have no gaps.
 
-A client subscribes with a topic and `since_seq`, the last sequence number it has
-seen. The engine replays the events after it, then sends new ones as they happen,
-so a restart of the app loses nothing. Pushed messages have no `id`:
+The answer is `{"seq": M}`, the last event there is at that moment. It comes
+before the first event. The client has caught up when it has event M, which is at
+once when M is N.
 
-| `push` | Meaning |
+What the engine sends by itself has no `id`:
+
+```json
+{ "push": "event", "seq": 42, "ts": 1700000000000, "actor": "user",
+  "kind": "session.created", "entity_type": "session", "entity_id": "...",
+  "data": {} }
+{ "push": "live", "kind": "...", "payload": {} }
+{ "push": "resync_required" }
+```
+
+An event says what changed, by id. It holds no text that a person or an agent
+wrote. A client that needs the text asks for it.
+
+### What a client can rely on
+
+- Each event of a subscription arrives once, in the order of `seq`, without a
+  gap. Only committed events are sent, and a request made after receiving one
+  sees at least what it describes.
+- A live message is for something that is not in the log, such as a piece of an
+  answer that is still being written. It goes to clients that are subscribed at
+  that moment and is never repeated. It arrives after the events that were
+  committed before it and before the later ones.
+- **A client that is too slow is told once.** When more than 4,096 events that
+  were committed after it subscribed are waiting for it, or more than 4,096 live
+  messages or 4 MiB of them, it gets `resync_required` after what was already on
+  its way. That ends the subscription. The client fetches the state again, which
+  comes with a `seq`, and subscribes from there. Events from before it subscribed
+  are not counted: it may take its time over history.
+- A slow client delays nobody else, and no commit waits for a client.
+- The same happens when an event does not fit in a frame. Fetching the state gets
+  the client past it.
+
+### Odd cases
+
+| Case | Answer |
 |---|---|
-| `event` | An entry of the event log, with its `seq` |
-| `live` | Something that is not in the event log and is not replayed |
-| `resync_required` | The client read too slowly and messages were dropped. Fetch the state again and subscribe from there. |
+| `since_seq` is larger than the last event | `since_seq_ahead`. The client knows something this database does not, so it has to fetch the state again. |
+| `since_seq` is negative, or not a whole number | `bad_params` |
+| A second `events.subscribe` on one connection | `already_subscribed`. The first one goes on. |
+| `events.unsubscribe` without a subscription | An ordinary answer, because `resync_required` may be on its way to the client. |
+| `events.unsubscribe` | Its answer comes after the last event. |
+| The client leaves in the middle of a replay | Nothing. It may come back and go on from the last event it got. |
+
+A power cut can undo the last commits, though never a crash of the engine alone.
+So a number is good for as long as the computer stays on. Do not save one for
+longer without the state that belongs to it.
+
+### How it works
+
+There is no queue of events in memory. The log is the queue, and a subscription
+is a place in it. The task that writes to a client's socket reads the next page
+from there, at most 256 events or 256 KiB, each time the socket has taken the
+last one. When there is nothing left it waits for a commit. Replay and live
+delivery are the same loop, so there is no moment between them at which an event
+could be lost or sent twice. Each page is a read transaction of its own that ends
+before the page is sent, so a slow replay does not keep a purge from cleaning the
+files.
 
 ## Terminal output
 
@@ -189,3 +246,45 @@ No terminal service exists yet. The engine checks credit frames and ignores them
 
 Output flows on credit. The client says how many more bytes of a terminal it will
 take, and the engine stops reading that terminal when the credit is used up.
+
+## Connections and child processes
+
+The engine starts shells, agents and git. None of them may get hold of the app's
+connection, the listening socket or the database, which is what happens when a
+process starts while one of their descriptors is not marked close-on-exec. macOS
+cannot accept a connection and mark it in one step, so there is always a moment
+when it is not.
+
+The engine does not try to close that gap. `crates/goober-engine/src/spawn.rs`
+starts every process with `posix_spawn` and `POSIX_SPAWN_CLOEXEC_DEFAULT`, which
+makes the kernel close every descriptor in the new process that was not named for
+it, marked or not, before the program runs. Only standard input, output and error
+are named. So it does not matter what any other thread is opening at that moment:
+a connection, the listener, the database and its log, a pipe, a file. Accepting
+takes no lock and waits for no child.
+
+`goober-pty` starts programs in terminals with a library of its own, which closes
+every descriptor above 2 in the child before the program runs. No service uses it
+yet.
+
+### File modes
+
+A child inherits the file mode mask of the process that starts it, and macOS
+cannot give it another one. So the engine keeps the mask it was started with,
+which is the user's. What a shell, a setup command or git creates has the
+permissions it would have outside Goober.
+
+What the engine creates itself never relies on that mask. Each file is created
+with mode 0600 and each directory with 0700, so there is no moment at which
+anybody else could open one. SQLite gives its log files the mode of the database,
+and the copy taken before a migration is made in a file that is private already.
+The socket is the one thing that cannot be created with a mode. The engine makes
+it at the very start, while it has one thread and no child, under a mask of 077,
+and puts the user's mask back before it goes on.
+
+### Environment and process group
+
+A child starts with only the environment it is given, with default signal
+handling, and as the leader of its own process group. `scripts/check-spawn-helper.sh`
+fails when code starts a process in another way. Its few exceptions are listed in
+it, each with the reason.

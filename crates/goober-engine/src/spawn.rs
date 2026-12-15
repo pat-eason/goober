@@ -1,0 +1,626 @@
+//! Starting processes. Everything the engine starts is started here, which
+//! `scripts/check-spawn-helper.sh` enforces.
+//!
+//! **Descriptors.** A child gets its standard input, output and error, and no
+//! other descriptor. The engine does not have to mark its own for that. macOS
+//! cannot accept a connection, or open a pipe or a pseudo-terminal, and mark
+//! the new descriptor close-on-exec in one step. So between two steps there is
+//! always an unmarked one, and any thread could be starting a process just
+//! then. `POSIX_SPAWN_CLOEXEC_DEFAULT` turns the rule around: the kernel closes
+//! every descriptor in the child that this module did not name, marked or not,
+//! before the program runs. There is no moment to protect, so nobody takes a
+//! lock, and code that opens files need not know about this at all.
+//!
+//! **Environment.** A child inherits none of the engine's. See [`Environment`].
+//!
+//! **Processes.** A child leads a process group of its own, so that it can be
+//! stopped with everything it started. The group ends when its leader does, or
+//! when the [`Child`] is dropped, and the leader is always reaped.
+//!
+//! **File modes.** A child inherits the engine's file mode mask, and macOS has
+//! no way to give it another one. So the engine keeps the mask it was started
+//! with, which is the user's own, and what a child creates is as open or as
+//! private as the user wants it. In return the engine has to name the mode of
+//! everything it creates itself: 0600 for a file, 0700 for a directory.
+//!
+//! A child also inherits the engine's limit on open files, which is higher than
+//! the usual one.
+#![allow(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_int, c_short};
+use std::mem::{MaybeUninit, zeroed};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::ExitStatus;
+use std::time::{Duration, Instant};
+use std::{error, fmt, io, ptr};
+
+use nix::sys::signal::{SigSet, Signal, killpg};
+use nix::unistd::Pid;
+use tokio::net::unix::pipe;
+use tokio::signal::unix::{SignalKind, signal};
+
+/// Start the program as the leader of a new session. The `libc` crate does not
+/// have this one.
+const POSIX_SPAWN_SETSID: c_int = 0x0400;
+
+/// How often [`Child::stop`] looks whether the group has ended.
+const STOP_POLL: Duration = Duration::from_millis(10);
+
+/// The one secret that may be in a child's environment: a token that lets a
+/// terminal's hooks report status, and is worth nothing once it has closed.
+const HOOK_TOKEN: &str = "GOOBER_HOOK_TOKEN";
+
+/// Parts of names that people give to variables with secrets in them.
+const SECRET_NAMES: [&str; 8] = [
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "PASSWD",
+    "PASSPHRASE",
+    "CREDENTIAL",
+    "API_KEY",
+    "PRIVATE_KEY",
+];
+
+/// Why a process was not started.
+#[derive(Debug)]
+pub enum SpawnError {
+    /// The program is not named by an absolute path. Looking it up would let
+    /// the environment decide what runs.
+    NotAbsolute(PathBuf),
+    /// The working directory is not a directory. Which one is for the caller to
+    /// say: a user's path does not belong in a log.
+    Directory,
+    /// An argument, a path or a variable that cannot be passed on: it has a
+    /// zero byte in it, or is the name of a variable and empty or with a "=".
+    Malformed(&'static str),
+    /// A variable with this name would hold a secret.
+    SecretName(String),
+    /// The system refused, for example because the program does not exist.
+    System(PathBuf, io::Error),
+}
+
+impl SpawnError {
+    /// Stable machine-readable code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotAbsolute(_) => "program_not_absolute",
+            Self::Directory => "working_directory_missing",
+            Self::Malformed(_) => "malformed_argument",
+            Self::SecretName(_) => "secret_in_environment",
+            Self::System(..) => "spawn_failed",
+        }
+    }
+}
+
+impl fmt::Display for SpawnError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: ", self.code())?;
+        match self {
+            Self::NotAbsolute(path) => write!(f, "{} is not an absolute path", path.display()),
+            Self::Directory => f.write_str("the working directory is not there"),
+            Self::Malformed(what) => write!(f, "{what} cannot be passed to a program"),
+            Self::SecretName(name) => write!(f, "{name} may not be given to a program"),
+            Self::System(program, err) => write!(f, "{}: {err}", program.display()),
+        }
+    }
+}
+
+impl error::Error for SpawnError {
+    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        match self {
+            Self::System(_, err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+/// The whole environment of a child. It starts empty, and nothing gets into it
+/// without being named.
+///
+/// Every process of the same user can read it, so a secret must not be in it.
+/// Names that sound like one are refused. That catches a mistake, not somebody
+/// who gives a key another name.
+#[derive(Clone, Default)]
+pub struct Environment(BTreeMap<OsString, OsString>);
+
+impl Environment {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set(mut self, name: &str, value: impl AsRef<OsStr>) -> Result<Self, SpawnError> {
+        if name.is_empty() || name.contains('=') {
+            return Err(SpawnError::Malformed("the name of a variable"));
+        }
+        let upper = name.to_ascii_uppercase();
+        if name != HOOK_TOKEN && SECRET_NAMES.iter().any(|part| upper.contains(part)) {
+            return Err(SpawnError::SecretName(name.to_owned()));
+        }
+        self.0.insert(name.into(), value.as_ref().to_owned());
+        Ok(self)
+    }
+
+    /// Copy these from the engine's own environment, where they are set.
+    pub fn inherit<'a>(
+        mut self,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Self, SpawnError> {
+        for name in names {
+            if let Some(value) = std::env::var_os(name) {
+                self = self.set(name, value)?;
+            }
+        }
+        Ok(self)
+    }
+}
+
+/// Shows names only.
+impl fmt::Debug for Environment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_set().entries(self.0.keys()).finish()
+    }
+}
+
+/// What a standard descriptor of a child is.
+#[derive(Debug, Default)]
+pub enum Stream {
+    /// Nothing to read, and what is written is gone.
+    #[default]
+    Null,
+    /// The other end is in [`Child`].
+    Pipe,
+    /// An open file or anything else with a descriptor.
+    File(OwnedFd),
+}
+
+/// A program to start.
+///
+/// Arguments go to the program exactly as given; no shell looks at them. They
+/// are visible to every user in the list of processes.
+///
+/// ```no_run
+/// # use goober_engine::spawn::{Environment, Program, SpawnError, Stream};
+/// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+/// let env = Environment::new().inherit(["HOME", "PATH"])?;
+/// let mut git = Program::new("/usr/bin/git", env)
+///     .args(["status", "--porcelain"])
+///     .dir("/tmp")
+///     .stdout(Stream::Pipe)
+///     .spawn()?;
+/// let output = git.stdout.take();
+/// // Read `output` to its end, and then:
+/// let status = git.wait().await?;
+/// # Ok(())
+/// # }
+/// ```
+pub struct Program {
+    path: PathBuf,
+    args: Vec<OsString>,
+    env: Environment,
+    dir: PathBuf,
+    stdio: Stdio,
+}
+
+enum Stdio {
+    Streams([Stream; 3]),
+    Terminal(PathBuf),
+}
+
+/// Leaves out the arguments and the directory, which can be what a user wrote.
+impl fmt::Debug for Program {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Program")
+            .field("path", &self.path)
+            .field("args", &self.args.len())
+            .field("env", &self.env)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Program {
+    /// `path` must be absolute. The working directory is `/` unless set.
+    pub fn new(path: impl Into<PathBuf>, env: Environment) -> Self {
+        Self {
+            path: path.into(),
+            args: Vec::new(),
+            env,
+            dir: PathBuf::from("/"),
+            stdio: Stdio::Streams(Default::default()),
+        }
+    }
+
+    pub fn args(mut self, args: impl IntoIterator<Item = impl Into<OsString>>) -> Self {
+        self.args.extend(args.into_iter().map(Into::into));
+        self
+    }
+
+    pub fn dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.dir = dir.into();
+        self
+    }
+
+    pub fn stdin(self, stream: Stream) -> Self {
+        self.stream(0, stream)
+    }
+
+    pub fn stdout(self, stream: Stream) -> Self {
+        self.stream(1, stream)
+    }
+
+    pub fn stderr(self, stream: Stream) -> Self {
+        self.stream(2, stream)
+    }
+
+    fn stream(mut self, number: usize, stream: Stream) -> Self {
+        let mut streams = match self.stdio {
+            Stdio::Streams(streams) => streams,
+            Stdio::Terminal(_) => Default::default(),
+        };
+        streams[number] = stream;
+        self.stdio = Stdio::Streams(streams);
+        self
+    }
+
+    /// Run in the terminal with this path (`/dev/ttys...`), in a session of its
+    /// own that the terminal controls. Takes the place of all three streams.
+    pub fn terminal(mut self, device: impl Into<PathBuf>) -> Self {
+        self.stdio = Stdio::Terminal(device.into());
+        self
+    }
+
+    /// Start it. Must be called inside the engine's async runtime.
+    pub fn spawn(self) -> Result<Child, SpawnError> {
+        if !self.path.is_absolute() {
+            return Err(SpawnError::NotAbsolute(self.path));
+        }
+        // The system would report this like a program that does not exist.
+        if !self.dir.is_dir() {
+            return Err(SpawnError::Directory);
+        }
+        let path = c_string(self.path.as_os_str(), "the program's path")?;
+        let dir = c_string(self.dir.as_os_str(), "the working directory")?;
+        let mut argv = vec![path.clone()];
+        for arg in &self.args {
+            argv.push(c_string(arg, "an argument")?);
+        }
+        let mut envp = Vec::new();
+        for (name, value) in &self.env.0 {
+            let pair = [name.as_os_str(), value.as_os_str()].join(OsStr::new("="));
+            envp.push(c_string(&pair, "a variable")?);
+        }
+        let failed = |err| SpawnError::System(self.path.clone(), err);
+
+        let mut setup = Setup::new(&dir).map_err(failed)?;
+        let mut child = Child {
+            pid: Pid::from_raw(0),
+            status: None,
+            stdin: None,
+            stdout: None,
+            stderr: None,
+        };
+        // The child's ends of the pipes. Closed here once it has them.
+        let mut theirs = Vec::new();
+        let leader = match self.stdio {
+            Stdio::Terminal(device) => {
+                let device = c_string(device.as_os_str(), "the terminal's path")?;
+                // The first terminal that a session's leader opens becomes the
+                // one that controls the session.
+                setup.open(0, &device).map_err(failed)?;
+                setup.duplicate(0, 1).map_err(failed)?;
+                setup.duplicate(0, 2).map_err(failed)?;
+                POSIX_SPAWN_SETSID
+            }
+            Stdio::Streams(streams) => {
+                for (number, stream) in (0..).zip(streams) {
+                    let end = match stream {
+                        Stream::Null => {
+                            setup.open(number, c"/dev/null").map_err(failed)?;
+                            continue;
+                        }
+                        Stream::File(file) => file,
+                        Stream::Pipe => child.pipe(number).map_err(failed)?,
+                    };
+                    // Above the standard ones, or an earlier line of the setup
+                    // would have replaced it by the time it is duplicated.
+                    let end = if end.as_raw_fd() > 2 {
+                        end
+                    } else {
+                        end.try_clone().map_err(failed)?
+                    };
+                    setup.duplicate(end.as_raw_fd(), number).map_err(failed)?;
+                    theirs.push(end);
+                }
+                libc::POSIX_SPAWN_SETPGROUP
+            }
+        };
+        child.pid = setup.start(&path, &argv, &envp, leader).map_err(failed)?;
+        drop(theirs);
+        Ok(child)
+    }
+}
+
+fn c_string(text: &OsStr, what: &'static str) -> Result<CString, SpawnError> {
+    CString::new(text.as_bytes()).map_err(|_| SpawnError::Malformed(what))
+}
+
+/// A process the engine started, and the group it leads.
+///
+/// Dropping it kills the group. Processes that left the group, as daemons and
+/// the jobs of an interactive shell do, are not found this way.
+#[derive(Debug)]
+pub struct Child {
+    /// Also the number of the group. 0 until the child has started.
+    ///
+    /// The leader is reaped last. Until then its number, and so the group's,
+    /// cannot belong to anybody else, and a signal cannot go astray.
+    pid: Pid,
+    /// Set once the leader has been reaped.
+    status: Option<ExitStatus>,
+    pub stdin: Option<pipe::Sender>,
+    pub stdout: Option<pipe::Receiver>,
+    pub stderr: Option<pipe::Receiver>,
+}
+
+impl Child {
+    pub fn id(&self) -> i32 {
+        self.pid.as_raw()
+    }
+
+    /// Wait until the program has ended, end what is left of its group, and
+    /// reap it. It can be given up and called again.
+    ///
+    /// Read the pipes to their end first, or at the same time: a program that
+    /// cannot write does not end.
+    pub async fn wait(&mut self) -> io::Result<ExitStatus> {
+        if let Some(status) = self.status {
+            return Ok(status);
+        }
+        // Before the first look, so that no news is missed. It does not say
+        // who ended, so everybody who waits looks again.
+        let mut news = signal(SignalKind::child())?;
+        while !has_ended(self.pid)? {
+            news.recv().await;
+        }
+        self.signal(Signal::SIGKILL);
+        let status = reap(self.pid, 0)?.ok_or_else(|| io::Error::other("no status"))?;
+        self.status = Some(status);
+        Ok(status)
+    }
+
+    /// Send `signal` to the group, give all of it `grace` to end, and then kill
+    /// what is left. Returns how the program itself ended.
+    pub async fn stop(&mut self, signal: Signal, grace: Duration) -> io::Result<ExitStatus> {
+        self.signal(signal);
+        // One that is suspended would not notice.
+        self.signal(Signal::SIGCONT);
+        let started = Instant::now();
+        while self.is_running() && started.elapsed() < grace {
+            tokio::time::sleep(STOP_POLL).await;
+        }
+        self.signal(Signal::SIGKILL);
+        self.wait().await
+    }
+
+    /// Send `signal` to every process of the group. Does nothing once the
+    /// program has been waited for.
+    pub fn signal(&self, signal: Signal) {
+        if self.is_held() {
+            // Fails when all of them have ended.
+            let _ = killpg(self.pid, signal);
+        }
+    }
+
+    /// Whether any process of the group is still running.
+    fn is_running(&self) -> bool {
+        // The leader counts as a member until it is reaped, but macOS refuses
+        // to signal a group in which every process has ended.
+        self.is_held() && killpg(self.pid, None).is_ok()
+    }
+
+    /// Whether the number still stands for this child.
+    fn is_held(&self) -> bool {
+        self.pid.as_raw() > 0 && self.status.is_none()
+    }
+
+    /// Make a pipe for descriptor `number`, keep one end and return the other.
+    fn pipe(&mut self, number: RawFd) -> io::Result<OwnedFd> {
+        let (reader, writer) = io::pipe()?;
+        Ok(match number {
+            0 => {
+                self.stdin = Some(pipe::Sender::from_owned_fd(writer.into())?);
+                reader.into()
+            }
+            number => {
+                let ours = Some(pipe::Receiver::from_owned_fd(reader.into())?);
+                match number {
+                    1 => self.stdout = ours,
+                    _ => self.stderr = ours,
+                }
+                writer.into()
+            }
+        })
+    }
+}
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        if !self.is_held() {
+            return;
+        }
+        self.signal(Signal::SIGKILL);
+        let pid = self.pid;
+        if let Ok(None) = reap(pid, libc::WNOHANG) {
+            // It is ending. A thread can wait for it even while the engine's
+            // runtime is being shut down.
+            let reaper = std::thread::Builder::new().name("goober-reap".to_owned());
+            let _ = reaper.spawn(move || reap(pid, 0));
+        }
+    }
+}
+
+/// Whether the process has ended. Leaves it to be reaped.
+fn has_ended(pid: Pid) -> io::Result<bool> {
+    // SAFETY: a record of plain integers and pointers, for which zeros are
+    // valid. The call is given a valid place for it.
+    let (result, info) = unsafe {
+        let mut info: libc::siginfo_t = zeroed();
+        let flags = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
+        let id = pid.as_raw() as libc::id_t;
+        (libc::waitid(libc::P_PID, id, &mut info, flags), info)
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.si_pid != 0)
+}
+
+/// Take the exit status of a child. `None` when it is still running, which is
+/// possible only with `WNOHANG`.
+fn reap(pid: Pid, flags: c_int) -> io::Result<Option<ExitStatus>> {
+    loop {
+        let mut status = 0;
+        // SAFETY: the call is given a valid place for one integer.
+        match unsafe { libc::waitpid(pid.as_raw(), &mut status, flags) } {
+            0 => return Ok(None),
+            -1 => {
+                let err = io::Error::last_os_error();
+                if err.kind() != io::ErrorKind::Interrupted {
+                    return Err(err);
+                }
+            }
+            _ => return Ok(Some(ExitStatus::from_raw(status))),
+        }
+    }
+}
+
+/// What the kernel does in the child before the program runs.
+struct Setup {
+    attributes: libc::posix_spawnattr_t,
+    actions: libc::posix_spawn_file_actions_t,
+}
+
+impl Setup {
+    fn new(dir: &CString) -> io::Result<Self> {
+        let mut attributes = MaybeUninit::uninit();
+        let mut actions = MaybeUninit::uninit();
+        // SAFETY: both calls fill the place they are given, and each value is
+        // used only after its call succeeded. When the second one fails the
+        // first value is destroyed once and never used again.
+        let mut setup = unsafe {
+            check(libc::posix_spawnattr_init(attributes.as_mut_ptr()))?;
+            if let Err(err) = check(libc::posix_spawn_file_actions_init(actions.as_mut_ptr())) {
+                libc::posix_spawnattr_destroy(attributes.as_mut_ptr());
+                return Err(err);
+            }
+            Self {
+                attributes: attributes.assume_init(),
+                actions: actions.assume_init(),
+            }
+        };
+        // SAFETY: the actions are initialized, and the path is copied.
+        check(unsafe {
+            libc::posix_spawn_file_actions_addchdir_np(&mut setup.actions, dir.as_ptr())
+        })?;
+        Ok(setup)
+    }
+
+    /// Open `path` for reading and writing as descriptor `number`.
+    fn open(&mut self, number: RawFd, path: &CStr) -> io::Result<()> {
+        // SAFETY: the actions are initialized, and the path is copied.
+        check(unsafe {
+            libc::posix_spawn_file_actions_addopen(
+                &mut self.actions,
+                number,
+                path.as_ptr(),
+                libc::O_RDWR,
+                0,
+            )
+        })
+    }
+
+    /// Make descriptor `number` a copy of `from`.
+    fn duplicate(&mut self, from: RawFd, number: RawFd) -> io::Result<()> {
+        // SAFETY: the actions are initialized. Numbers that are not open make
+        // the start fail and nothing worse.
+        check(unsafe { libc::posix_spawn_file_actions_adddup2(&mut self.actions, from, number) })
+    }
+
+    /// Start the program. `leader` says what it leads: a process group or a
+    /// session.
+    fn start(
+        mut self,
+        path: &CString,
+        argv: &[CString],
+        envp: &[CString],
+        leader: c_int,
+    ) -> io::Result<Pid> {
+        let flags = libc::POSIX_SPAWN_CLOEXEC_DEFAULT
+            | libc::POSIX_SPAWN_SETSIGDEF
+            | libc::POSIX_SPAWN_SETSIGMASK
+            | leader;
+        let (argv, envp) = (pointers(argv), pointers(envp));
+        let mut pid = 0;
+        // SAFETY: the attributes and actions are initialized. Both lists end
+        // with a null pointer, and their strings outlive the call, which does
+        // not change them. `pid` is a valid place for the result.
+        unsafe {
+            let attributes = &mut self.attributes;
+            check(libc::posix_spawnattr_setflags(attributes, flags as c_short))?;
+            // Rust programs ignore SIGPIPE, and a child would inherit that.
+            let all = SigSet::all();
+            check(libc::posix_spawnattr_setsigdefault(
+                attributes,
+                all.as_ref(),
+            ))?;
+            let none = SigSet::empty();
+            check(libc::posix_spawnattr_setsigmask(attributes, none.as_ref()))?;
+            // 0 is a new group with the child's own number. Without effect for
+            // a session, which comes with a group.
+            check(libc::posix_spawnattr_setpgroup(attributes, 0))?;
+            check(libc::posix_spawn(
+                &mut pid,
+                path.as_ptr(),
+                &self.actions,
+                attributes,
+                argv.as_ptr(),
+                envp.as_ptr(),
+            ))?;
+        }
+        Ok(Pid::from_raw(pid))
+    }
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        // SAFETY: both are initialized and not used after this.
+        unsafe {
+            libc::posix_spawn_file_actions_destroy(&mut self.actions);
+            libc::posix_spawnattr_destroy(&mut self.attributes);
+        }
+    }
+}
+
+fn pointers(strings: &[CString]) -> Vec<*mut c_char> {
+    let strings = strings.iter().map(|string| string.as_ptr().cast_mut());
+    strings.chain([ptr::null_mut()]).collect()
+}
+
+/// These functions return the error instead of setting `errno`.
+fn check(result: c_int) -> io::Result<()> {
+    match result {
+        0 => Ok(()),
+        code => Err(io::Error::from_raw_os_error(code)),
+    }
+}
+
+// Passed between threads with everything else a task owns.
+const _: () = {
+    const fn sendable<T: Send + Sync>() {}
+    sendable::<Child>();
+    sendable::<Program>();
+};

@@ -35,21 +35,6 @@ export type ErrorCode =
 
 export type Outcome = { result: unknown } | { error: ErrorBody };
 
-/**
- * A message the engine sends without being asked. It has no `id`, which is
- * how a client tells it from a [`Response`].
- */
-export type Push =
-  | {
-      push: "event";
-      topic: string;
-      seq: number;
-      kind: string;
-      payload: unknown;
-    }
-  | { push: "live"; topic: string; kind: string; payload: unknown }
-  | { push: "resync_required"; topic: string };
-
 export type Request = {
   /**
    * Chosen by the client and repeated in the response.
@@ -69,15 +54,3 @@ export type Response = { id: number } & (
   | { result: unknown }
   | { error: ErrorBody }
 );
-
-/**
- * Parameters of a subscription. The engine first replays every event of the
- * topic after `since_seq`, then sends new ones as they happen.
- */
-export type Subscribe = {
-  topic: string;
-  /**
-   * The last sequence number the client has seen. 0 replays everything.
-   */
-  since_seq: number;
-};

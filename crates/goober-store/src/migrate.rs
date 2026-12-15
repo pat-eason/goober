@@ -120,6 +120,7 @@ fn run(db: &mut Connection, pending: &[&Migration]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::connection::{Guard, open_writer};
+    use crate::history::watch::Watch;
     use crate::history::{projections, seed};
     use crate::testing::{data_dir, read_raw};
 
@@ -268,6 +269,81 @@ mod tests {
             assert!(set("other").is_err(), "{table}");
             let moved = db.execute(&format!("UPDATE {table} SET id = 'x'"), []);
             assert!(moved.is_err(), "{table}");
+        }
+    }
+
+    const MASK: &str = "GOOBER_TEST_MASK";
+
+    /// The store names the mode of every file itself, also of those that SQLite
+    /// makes: the log, its index and the copy from before a migration.
+    #[test]
+    fn migrate_and_purge_in_private_under_any_mask() {
+        for mask in ["000", "022"] {
+            // In a process of its own, because the mask is the whole process's.
+            let done = std::process::Command::new("/bin/sh")
+                .args(["-c", "umask \"$0\"; exec \"$@\"", mask])
+                .arg(std::env::current_exe().expect("this binary"))
+                .args(["--exact", "migrate::tests::migrate_under_a_mask"])
+                .args(["--ignored", "--nocapture"])
+                .env(MASK, mask)
+                .output()
+                .expect("runs");
+            let said =
+                String::from_utf8_lossy(&done.stdout) + String::from_utf8_lossy(&done.stderr);
+            assert!(done.status.success(), "{mask}: {said}");
+            assert!(said.contains("1 passed"), "{mask}: {said}");
+        }
+    }
+
+    /// Not a test by itself. The one above runs it.
+    #[test]
+    #[ignore = "started by another test"]
+    fn migrate_under_a_mask() {
+        let Ok(mask) = std::env::var(MASK) else {
+            return;
+        };
+        let mode = |path: &std::path::Path| {
+            use std::os::unix::fs::PermissionsExt;
+            let data = std::fs::metadata(path).expect("exists");
+            data.permissions().mode() & 0o777
+        };
+        let outside = data_dir();
+        let probe = outside.path().join("probe");
+        std::fs::write(&probe, "").expect("writes");
+        let mask = u32::from_str_radix(&mask, 8).expect("a mask");
+        assert_eq!(mode(&probe), 0o666 & !mask, "the mask is in force");
+
+        const COPY: [&str; 3] = [
+            "goober.db.bak.tmp",
+            "goober.db.bak",
+            "goober.db.bak.tmp-journal",
+        ];
+        const DATABASE: [&str; 4] = [
+            "goober.db",
+            "goober.db-wal",
+            "goober.db-shm",
+            "goober.db-journal",
+        ];
+        let dir = outside.path().join("data");
+        let watch = Watch::start(&dir, &[&COPY, &DATABASE]);
+        let store = crate::Store::open(&dir).expect("opens");
+        let world = seed(&store);
+        // A copy for the purge to find, and then one that a migration takes.
+        let files = Files::open(&dir).expect("opens");
+        let copy_to_purge = open_writer(&files.database(), &Guard::default()).expect("opens");
+        files.back_up(&copy_to_purge).expect("copies");
+        drop(copy_to_purge);
+        let outcome = store.purge(crate::Actor::User, &world.contents(&["message"]));
+        assert_eq!(outcome.expect("purges"), crate::PurgeOutcome::Finished);
+        assert!(!files.backup().exists());
+        store.close().expect("closes");
+        drop(open(&files, &[FIRST, SECOND]).expect("migrates"));
+        assert!(files.backup().exists());
+
+        let seen = watch.assert_private();
+        // It was quick enough to see what is there only for a moment.
+        for name in ["", COPY[0], COPY[1], DATABASE[0], DATABASE[1], DATABASE[2]] {
+            assert!(seen.contains_key(name), "{name:?} is not in {seen:?}");
         }
     }
 
