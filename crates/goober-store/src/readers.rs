@@ -135,7 +135,7 @@ impl Readers {
             .map(|(index, _)| *index)
             .collect();
         for index in old {
-            // No waiting: this runs after every write, and the next one tries
+            // No waiting: this runs before every write, and the next one tries
             // again.
             self.slots[index].end(Duration::ZERO);
         }

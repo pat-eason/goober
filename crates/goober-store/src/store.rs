@@ -273,6 +273,8 @@ impl Writer {
                 Some(at) => inbox.recv_timeout(at.saturating_duration_since(Instant::now())),
                 None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
+            // Before the job, so that the log it adds to can be copied back.
+            self.readers.end_older_than(self.options.read_limit);
             match message {
                 Ok(Message::Run(job)) => {
                     // A command's own panic is caught closer to it. This is
@@ -283,7 +285,6 @@ impl Writer {
                 Err(RecvTimeoutError::Timeout) => {}
                 Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => break,
             }
-            self.readers.end_older_than(self.options.read_limit);
             // Looked at after each job too, so that a stream of writes cannot
             // put it off.
             if self.retry_at.is_some_and(|at| at <= Instant::now()) {
