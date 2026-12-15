@@ -1,0 +1,612 @@
+# What providers charge, in US dollars per million tokens.
+#
+# Every number is copied from the provider's own page at `source` on the day
+# `as_of`. A model is listed only if its price and its id are both on official
+# pages. A model that is not listed still works: the user enters a price, or
+# turns both spending limits off.
+#
+# Standard service only. Goober never asks for a batch, priority, fast or flex
+# tier, and asks for the standard one where a provider lets an account default
+# to another.
+#
+#   input         tokens that are neither read from nor written to a cache
+#   cache_read    tokens read from a cache
+#   cache_write   tokens written to a cache, for the lifetime Goober uses. Left
+#                 out where the provider has no such price; input applies.
+#   output        tokens of the reply, thinking included
+#   context       how many tokens a prompt can have. Left out if not published.
+#   [model.long]  the prices of the whole request once its prompt has more than
+#                 `over` tokens
+#
+# To update: read the pages, change the numbers, the dates and the version.
+
+version = 1
+
+# Anthropic. cache_write is the price for one hour. Models that are retired or
+# have a retirement date are left out.
+
+[[model]]
+provider = "anthropic"
+id = "claude-fable-5-2"
+input = "8"
+cache_read = "0.20"
+cache_write = "16"
+output = "40"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-fable-5-1"
+input = "10"
+cache_read = "0.25"
+cache_write = "20"
+output = "50"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-fable-5"
+input = "10"
+cache_read = "1"
+cache_write = "20"
+output = "50"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-opus-5-5"
+input = "4"
+cache_read = "0.20"
+cache_write = "8"
+output = "20"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-opus-5"
+input = "5"
+cache_read = "0.50"
+cache_write = "10"
+output = "25"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-opus-4-8"
+input = "5"
+cache_read = "0.50"
+cache_write = "10"
+output = "25"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-opus-4-7"
+input = "5"
+cache_read = "0.50"
+cache_write = "10"
+output = "25"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-opus-4-6"
+input = "5"
+cache_read = "0.50"
+cache_write = "10"
+output = "25"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-sonnet-5-5"
+input = "2"
+cache_read = "0.10"
+cache_write = "4"
+output = "10"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-sonnet-5"
+input = "2"
+cache_read = "0.20"
+cache_write = "4"
+output = "10"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-sonnet-4-6"
+input = "3"
+cache_read = "0.30"
+cache_write = "6"
+output = "15"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-haiku-5-5"
+input = "0.10"
+cache_read = "0.01"
+cache_write = "0.20"
+output = "0.50"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+[model.long]
+over = 100_000
+input = "0.50"
+cache_read = "0.05"
+cache_write = "1"
+output = "2.50"
+
+[[model]]
+provider = "anthropic"
+id = "claude-haiku-4-5-20251001"
+input = "1"
+cache_read = "0.10"
+cache_write = "2"
+output = "5"
+context = 200_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+# The undated name of the model above.
+[[model]]
+provider = "anthropic"
+id = "claude-haiku-4-5"
+input = "1"
+cache_read = "0.10"
+cache_write = "2"
+output = "5"
+context = 200_000
+as_of = "2026-12-15"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+# OpenAI. cache_write is the price for 30 minutes, the only lifetime there is in
+# the API that Goober uses; it applies from GPT-5.6 on. context is the published
+# maximum of input tokens, or the context window where there is none. Deprecated
+# models are left out, and so are the "pro" models, which that API does not
+# serve.
+
+[[model]]
+provider = "openai"
+id = "gpt-6.3-astra"
+input = "8"
+cache_read = "0.40"
+cache_write = "10"
+output = "40"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "16"
+cache_read = "0.80"
+cache_write = "20"
+output = "60"
+
+[[model]]
+provider = "openai"
+id = "gpt-6.2-astra"
+input = "8"
+cache_read = "0.40"
+cache_write = "10"
+output = "40"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "16"
+cache_read = "0.80"
+cache_write = "20"
+output = "60"
+
+[[model]]
+provider = "openai"
+id = "gpt-6-astra"
+input = "10"
+cache_read = "1"
+cache_write = "12.50"
+output = "50"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "20"
+cache_read = "2"
+cache_write = "25"
+output = "75"
+
+[[model]]
+provider = "openai"
+id = "gpt-6.2-sol"
+input = "2"
+cache_read = "0.10"
+cache_write = "2.50"
+output = "10"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "4"
+cache_read = "0.20"
+cache_write = "5"
+output = "15"
+
+[[model]]
+provider = "openai"
+id = "gpt-6.1-sol"
+input = "2"
+cache_read = "0.10"
+cache_write = "2.50"
+output = "10"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "4"
+cache_read = "0.20"
+cache_write = "5"
+output = "15"
+
+[[model]]
+provider = "openai"
+id = "gpt-6-sol"
+input = "2"
+cache_read = "0.20"
+cache_write = "2.50"
+output = "10"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "4"
+cache_read = "0.40"
+cache_write = "5"
+output = "15"
+
+[[model]]
+provider = "openai"
+id = "gpt-6.1-terra"
+input = "1"
+cache_read = "0.05"
+cache_write = "1.25"
+output = "5"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "2"
+cache_read = "0.10"
+cache_write = "2.50"
+output = "7.50"
+
+[[model]]
+provider = "openai"
+id = "gpt-6-luna"
+input = "0.10"
+cache_read = "0.01"
+cache_write = "0.125"
+output = "0.50"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "0.20"
+cache_read = "0.02"
+cache_write = "0.25"
+output = "0.75"
+
+[[model]]
+provider = "openai"
+id = "gpt-5.6-sol"
+input = "5"
+cache_read = "0.50"
+cache_write = "6.25"
+output = "30"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "10"
+cache_read = "1"
+cache_write = "12.50"
+output = "45"
+
+[[model]]
+provider = "openai"
+id = "gpt-5.6-terra"
+input = "2"
+cache_read = "0.20"
+cache_write = "2.50"
+output = "12"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "4"
+cache_read = "0.40"
+cache_write = "5"
+output = "18"
+
+[[model]]
+provider = "openai"
+id = "gpt-5.6-luna"
+input = "0.20"
+cache_read = "0.02"
+cache_write = "0.25"
+output = "1.20"
+context = 922_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "0.40"
+cache_read = "0.04"
+cache_write = "0.50"
+output = "1.80"
+
+[[model]]
+provider = "openai"
+id = "gpt-5.5"
+input = "5"
+cache_read = "0.50"
+output = "30"
+context = 1_050_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "10"
+cache_read = "1"
+output = "45"
+
+[[model]]
+provider = "openai"
+id = "gpt-5.4"
+input = "2.50"
+cache_read = "0.25"
+output = "15"
+context = 1_050_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+[model.long]
+over = 272_000
+input = "5"
+cache_read = "0.50"
+output = "22.50"
+
+[[model]]
+provider = "openai"
+id = "gpt-5.4-mini"
+input = "0.75"
+cache_read = "0.075"
+output = "4.50"
+context = 272_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+
+[[model]]
+provider = "openai"
+id = "gpt-5.4-nano"
+input = "0.20"
+cache_read = "0.02"
+output = "1.25"
+context = 272_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+
+[[model]]
+provider = "openai"
+id = "gpt-5.2"
+input = "1.75"
+cache_read = "0.175"
+output = "14"
+context = 400_000
+as_of = "2026-12-15"
+source = "https://developers.openai.com/api/docs/pricing"
+
+# Fireworks, serverless. The ids and context lengths are on each model's own
+# page at https://fireworks.ai/models.
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/kimi-k3p1-pro"
+input = "2"
+cache_read = "0.20"
+output = "10"
+context = 1_040_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/kimi-k3"
+input = "3"
+cache_read = "0.30"
+output = "15"
+context = 1_040_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/glm-5p3"
+input = "1.40"
+cache_read = "0.26"
+output = "4.40"
+context = 1_040_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/glm-5p3-flash"
+input = "0.15"
+cache_read = "0.03"
+output = "0.50"
+context = 1_040_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/deepseek-v4p1-flash"
+input = "0.30"
+cache_read = "0.006"
+output = "1.20"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/deepseek-v4p1-flash-1017"
+input = "0.30"
+cache_read = "0.006"
+output = "1.20"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/deepseek-v4p1-flash-1214"
+input = "0.15"
+cache_read = "0.003"
+output = "0.60"
+context = 1_000_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/ember-1"
+input = "3"
+cache_read = "0.30"
+output = "15"
+context = 1_040_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/muse-spark-open"
+input = "1.25"
+cache_read = "0.15"
+output = "4.25"
+context = 1_040_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/inkling-2-small"
+input = "0.30"
+cache_read = "0.03"
+output = "1"
+context = 1_040_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/inkling-2-mini"
+input = "0.15"
+cache_read = "0.015"
+output = "0.50"
+context = 1_040_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/hy4-flash"
+input = "0.07"
+cache_read = "0.003"
+output = "0.281"
+context = 524_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/qwen4-max"
+input = "1.50"
+cache_read = "0.075"
+output = "4.50"
+context = 262_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/qwen3p8-max"
+input = "2"
+cache_read = "0.25"
+output = "6"
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/minimax-m3"
+input = "0.30"
+cache_read = "0.06"
+output = "1.20"
+context = 512_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b"
+input = "0.05"
+cache_read = "0.01"
+output = "0.20"
+context = 262_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/nemotron-3-ultra-nvfp4"
+input = "0.60"
+cache_read = "0.12"
+output = "2.40"
+context = 262_000
+as_of = "2026-12-15"
+source = "https://docs.fireworks.ai/serverless/pricing"

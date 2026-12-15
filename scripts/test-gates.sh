@@ -166,6 +166,49 @@ seed_pass "the definition itself" $G crates/goober-secrets/src/keychain.rs "$DEF
 seed_pass "the development service" $G crates/goober-engine/tests/keys.rs 'starts_with("app.goober.dev.")'
 seed_pass "docs may name it" $G docs/a.md "Keys are stored under $SERVICE_NEEDLE."
 
+# --- check-chat-isolation ---------------------------------------------------
+G=check-chat-isolation
+manifest() { # manifest REPO NAME DEPENDENCIES: a crate of a small workspace
+  put "$1" "crates/$2/Cargo.toml" "[package]
+name = \"$2\"
+version = \"0.0.0\"
+edition = \"2024\"
+$3"
+  put "$1" "crates/$2/src/lib.rs" ''
+}
+chat_repo() { # chat_repo CHAT_DEPENDENCIES: goober-chat among other crates
+  local r; r=$(new_repo)
+  rm -r "$r/crates"
+  put "$r" Cargo.toml '[workspace]
+resolver = "3"
+members = ["crates/*"]'
+  manifest "$r" goober-pty ''
+  manifest "$r" goober-agents ''
+  manifest "$r" between '[dependencies]
+goober-pty = { path = "../goober-pty" }'
+  manifest "$r" goober-chat "$1"
+  (cd "$r" && cargo generate-lockfile --offline --quiet)
+  echo "$r"
+}
+PTY='goober-pty = { path = "../goober-pty" }'
+expect_pass "no such dependency" "$(chat_repo '')" $G
+expect_fail "depends on goober-pty" "$(chat_repo "[dependencies]
+$PTY")" $G
+expect_fail "depends on goober-agents" "$(chat_repo '[dependencies]
+goober-agents = { path = "../goober-agents" }')" $G
+expect_fail "through another crate" "$(chat_repo '[dependencies]
+between = { path = "../between" }')" $G
+expect_fail "behind a feature" "$(chat_repo '[dependencies]
+goober-pty = { path = "../goober-pty", optional = true }')" $G
+expect_fail "on another platform" "$(chat_repo "[target.'cfg(windows)'.dependencies]
+$PTY")" $G
+expect_fail "in tests only" "$(chat_repo "[dev-dependencies]
+$PTY")" $G
+r=$(chat_repo ''); rm -r "$r/crates/goober-chat"
+expect_fail "the crate is missing" "$r" $G
+r=$(chat_repo ''); put "$r" crates/goober-chat/Cargo.toml 'not a manifest'
+expect_fail "the tree cannot be read" "$r" $G
+
 # --- check-process-kills ----------------------------------------------------
 G=check-process-kills
 seed_fail "pkill in a script" $G scripts/x.sh 'pkill -x goober-engine'

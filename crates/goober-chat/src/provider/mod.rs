@@ -1,0 +1,301 @@
+//! Asking a model for a reply.
+
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+use goober_secrets::Secret;
+use serde::Deserialize;
+
+use crate::context::{Block, DEFAULT_MAX_TOKENS};
+
+mod anthropic;
+mod compatible;
+#[cfg(any(test, feature = "fake-provider"))]
+mod fake;
+mod http;
+mod sse;
+#[cfg(test)]
+mod stub;
+
+pub use anthropic::Anthropic;
+pub use compatible::{Fireworks, OpenAi};
+#[cfg(any(test, feature = "fake-provider"))]
+pub use fake::FakeProvider;
+#[cfg(test)]
+pub(crate) use stub::{Answer, Stub};
+
+/// The companies Goober can talk to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderId {
+    Anthropic,
+    OpenAi,
+    Fireworks,
+}
+
+impl ProviderId {
+    pub const ALL: [Self; 3] = [Self::Anthropic, Self::OpenAi, Self::Fireworks];
+
+    /// Stable name, as stored and as used in the price table.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Anthropic => "anthropic",
+            Self::OpenAi => "openai",
+            Self::Fireworks => "fireworks",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|id| id.as_str() == name)
+    }
+}
+
+/// What to ask a model.
+///
+/// Made from a [`Render`](crate::context::Render). It has no place for tools:
+/// chat agents take text and give text.
+#[derive(Debug, Clone)]
+pub struct ProviderRequest {
+    pub(crate) model: String,
+    pub(crate) system: Vec<String>,
+    pub(crate) blocks: Vec<Block>,
+    /// Indexes of the blocks to cache up to, in order.
+    pub(crate) breakpoints: Vec<usize>,
+    pub(crate) max_tokens: u32,
+}
+
+impl ProviderRequest {
+    pub(crate) fn new(
+        model: String,
+        system: Vec<String>,
+        blocks: Vec<Block>,
+        breakpoints: Vec<usize>,
+    ) -> Self {
+        Self {
+            model,
+            system,
+            blocks,
+            breakpoints,
+            max_tokens: DEFAULT_MAX_TOKENS,
+        }
+    }
+
+    /// The longest reply to pay for, thinking included. At least one token.
+    #[must_use]
+    pub fn max_tokens(mut self, max_tokens: u32) -> Self {
+        self.max_tokens = max_tokens.max(1);
+        self
+    }
+
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+}
+
+/// How many tokens a reply took. None where the provider has not said, which is
+/// not the same as none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Usage {
+    /// Neither read from a cache nor written to one.
+    pub input_tokens: Option<u64>,
+    pub cache_read_tokens: Option<u64>,
+    pub cache_write_tokens: Option<u64>,
+    /// Thinking included.
+    pub output_tokens: Option<u64>,
+    /// The provider was held to one region, which can cost more.
+    pub regional: bool,
+}
+
+impl Usage {
+    /// The whole prompt. No prompt is empty, so a provider that reports nothing
+    /// for it has not reported it.
+    pub fn prompt_tokens(&self) -> Option<u64> {
+        let total = self
+            .input_tokens?
+            .saturating_add(self.cache_read_tokens?)
+            .saturating_add(self.cache_write_tokens?);
+        (total > 0).then_some(total)
+    }
+}
+
+/// Why a reply ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    /// The model was done.
+    EndTurn,
+    /// It reached the longest reply asked for. With a model that thinks first,
+    /// the text can be short or missing.
+    MaxTokens,
+    /// It reached the end of what it can read and write.
+    ContextWindow,
+    /// The model or the provider declined.
+    Refusal,
+    Other,
+}
+
+/// A piece of a reply, in the order it arrives. [`Chunk::Done`] or
+/// [`Chunk::Error`] is always the last one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Chunk {
+    Text(String),
+    /// What is known of the usage so far. A later one replaces it.
+    Usage(Usage),
+    Done(StopReason),
+    Error(ProviderError),
+}
+
+/// Why a provider gave no reply, or no complete one.
+///
+/// An error can be logged and shown. So it holds nothing a provider sent except
+/// the status and the time to wait: a provider's own message can quote the
+/// request, with the conversation and the key in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderError {
+    /// Too many requests. `retry_after` is what the provider asked for.
+    RateLimited { retry_after: Option<Duration> },
+    /// The provider has too much to do.
+    Overloaded { retry_after: Option<Duration> },
+    /// The key was refused.
+    Auth,
+    /// The account is out of credit or over a limit of its own.
+    Billing,
+    /// The conversation is longer than the model can read.
+    ContextFull,
+    /// The provider does not know the model, or not for this account.
+    ModelNotFound,
+    /// The request was refused for another reason.
+    Rejected { status: u16 },
+    /// The provider failed.
+    Server { status: u16 },
+    /// The provider sent us to another address, which is never followed.
+    Redirected { status: u16 },
+    /// No connection, so nothing was sent.
+    Unreachable,
+    /// The connection broke after the request was sent.
+    Interrupted,
+    /// Nothing arrived for too long after the request was sent.
+    TimedOut,
+    /// The answer made no sense.
+    BadResponse,
+    /// The key holds characters that no key has.
+    BadKey,
+}
+
+/// What an error says about money.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Billed {
+    No,
+    /// The model may have worked, so the request may cost something.
+    Maybe,
+}
+
+impl ProviderError {
+    /// Stable machine-readable code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::RateLimited { .. } => "rate_limited",
+            Self::Overloaded { .. } => "overloaded",
+            Self::Auth => "auth",
+            Self::Billing => "billing",
+            Self::ContextFull => "context_full",
+            Self::ModelNotFound => "model_not_found",
+            Self::Rejected { .. } => "rejected",
+            Self::Server { .. } => "provider_failed",
+            Self::Redirected { .. } => "redirected",
+            Self::Unreachable => "unreachable",
+            Self::Interrupted => "interrupted",
+            Self::TimedOut => "timed_out",
+            Self::BadResponse => "bad_response",
+            Self::BadKey => "bad_key",
+        }
+    }
+
+    /// Only a clear refusal, or a request that never left, is free for sure.
+    pub(crate) fn billed(&self) -> Billed {
+        match self {
+            Self::RateLimited { .. }
+            | Self::Overloaded { .. }
+            | Self::Auth
+            | Self::Billing
+            | Self::ContextFull
+            | Self::ModelNotFound
+            | Self::Rejected { .. }
+            | Self::Redirected { .. }
+            | Self::Unreachable
+            | Self::BadKey => Billed::No,
+            Self::Server { .. } | Self::Interrupted | Self::TimedOut | Self::BadResponse => {
+                Billed::Maybe
+            }
+        }
+    }
+}
+
+impl fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())?;
+        match self {
+            Self::RateLimited { retry_after } | Self::Overloaded { retry_after } => retry_after
+                .map_or(Ok(()), |wait| {
+                    write!(f, ": retry after {}s", wait.as_secs())
+                }),
+            Self::Rejected { status } | Self::Server { status } | Self::Redirected { status } => {
+                write!(f, ": status {status}")
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl std::error::Error for ProviderError {}
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// A company's chat API.
+///
+/// Use [`Call`](crate::call::Call) to send a request, which keeps to the
+/// spending limits. This trait alone does not.
+pub trait ChatProvider: Send + Sync {
+    fn id(&self) -> ProviderId;
+
+    /// Sends the request and returns once the reply begins.
+    ///
+    /// Tries again up to two times, but only after an answer or a failure that
+    /// cannot have cost anything. So of all the requests this sends, at most
+    /// one is paid for. Once a reply has begun nothing is sent again.
+    ///
+    /// Dropping the future or the stream closes the connection.
+    fn stream<'a>(
+        &'a self,
+        request: &ProviderRequest,
+        key: &'a Secret,
+    ) -> BoxFuture<'a, Result<ChatStream, ProviderError>>;
+}
+
+/// A reply as it arrives.
+pub struct ChatStream(Source);
+
+enum Source {
+    Http(Box<http::HttpStream>),
+    #[cfg(any(test, feature = "fake-provider"))]
+    Fake(fake::FakeStream),
+}
+
+impl ChatStream {
+    /// None after [`Chunk::Done`] or [`Chunk::Error`]. Nothing is lost when the
+    /// future is dropped before it is ready.
+    pub async fn next(&mut self) -> Option<Chunk> {
+        match &mut self.0 {
+            Source::Http(stream) => stream.next().await,
+            #[cfg(any(test, feature = "fake-provider"))]
+            Source::Fake(stream) => stream.next().await,
+        }
+    }
+}
+
+impl fmt::Debug for ChatStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ChatStream")
+    }
+}
