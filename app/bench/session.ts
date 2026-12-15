@@ -13,7 +13,6 @@ import {
   powerMonitor,
   screen,
 } from "electron";
-import { colorReducer } from "./colors.ts";
 import { EngineClient } from "./engine-client.ts";
 import { MemoryWatch } from "./memory.ts";
 import {
@@ -154,7 +153,7 @@ export class BenchSession {
 
   #api(): BenchApi {
     const engine = this.#engine;
-    const { perturb, variant } = this.#plan;
+    const { perturb } = this.#plan;
     return {
       plan: async () => this.#plan,
 
@@ -169,7 +168,6 @@ export class BenchSession {
 
       open: async (terminal) => {
         if (perturb?.attach_delay_ms) await sleep(perturb.attach_delay_ms);
-        const recolor = variant?.few_colors ? colorReducer() : undefined;
         const { port1, port2 } = new MessageChannelMain();
         this.#window.webContents.postMessage("pane", terminal, [port2]);
         const send = (message: ToPane) => port1.postMessage(message);
@@ -181,11 +179,7 @@ export class BenchSession {
           attached: ({ cols, rows, snapshot_bytes }) =>
             send({ cols, rows, snapshot_bytes }),
           // Copied, because the whole buffer behind a view would be sent.
-          output: (bytes) => {
-            const copy = new Uint8Array(bytes);
-            recolor?.(copy);
-            send(copy);
-          },
+          output: (bytes) => send(new Uint8Array(bytes)),
           ended: () => send(ENDED),
         });
       },
@@ -231,12 +225,13 @@ export class BenchSession {
         return this.#keyStampedAt;
       },
 
-      watchMemory: async () => {
-        this.#memoryWatch = new MemoryWatch();
+      watchMemory: async (footprints) => {
+        const scratch = dirname(this.#plan.out);
+        this.#memoryWatch = new MemoryWatch(scratch, footprints === true);
       },
 
       memory: async () => {
-        this.#memory = this.#memoryWatch?.stop(dirname(this.#plan.out)) ?? {};
+        this.#memory = (await this.#memoryWatch?.stop()) ?? {};
       },
 
       finish: (report) => this.#finish(report),

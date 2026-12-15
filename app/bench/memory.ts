@@ -6,9 +6,10 @@
 // footprint: what the system charges each process and what Activity Monitor
 //   shows. Counts shared clean pages for nobody.
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { promisify } from "node:util";
 import { app } from "electron";
 import { percentile, round } from "./shared.ts";
 
@@ -21,31 +22,52 @@ const LAST_SAMPLES = 10;
 const total = (metrics: Electron.ProcessMetric[]) =>
   metrics.reduce((sum, m) => sum + m.memory.workingSetSize * 1024, 0) / MB;
 
-export class MemoryWatch {
-  readonly #samples: number[] = [];
-  readonly #timer: NodeJS.Timeout;
+const FOOTPRINT_EVERY_MS = 10_000;
 
-  constructor() {
+const sumMb = (footprints: Map<number, number>) =>
+  round([...footprints.values()].reduce((a, b) => a + b, 0) / MB, 1);
+
+export class MemoryWatch {
+  readonly #scratch: string;
+  readonly #samples: number[] = [];
+  readonly #timers: NodeJS.Timeout[];
+  /** One after the other, because each takes a while. */
+  #timeline: Promise<number[]> = Promise.resolve([]);
+
+  constructor(scratch: string, followFootprint: boolean) {
+    this.#scratch = scratch;
     app.getAppMetrics(); // CPU use is counted from the previous call.
-    this.#timer = setInterval(
-      () => this.#samples.push(total(app.getAppMetrics())),
-      SAMPLE_MS,
+    this.#timers = [
+      setInterval(
+        () => this.#samples.push(total(app.getAppMetrics())),
+        SAMPLE_MS,
+      ),
+    ];
+    if (!followFootprint) return;
+    this.#timers.push(
+      setInterval(() => {
+        this.#timeline = this.#timeline.then(async (timeline) => {
+          const pids = app.getAppMetrics().map((m) => m.pid);
+          return [...timeline, sumMb(await footprint(pids, scratch))];
+        });
+      }, FOOTPRINT_EVERY_MS),
     );
   }
 
   /** Read everything once more, with the load still running. */
-  stop(scratch: string): Record<string, unknown> {
-    clearInterval(this.#timer);
+  async stop(): Promise<Record<string, unknown>> {
+    for (const timer of this.#timers) clearInterval(timer);
+    const timeline = await this.#timeline;
     const metrics = app.getAppMetrics();
     this.#samples.push(total(metrics));
     const pids = metrics.map((m) => m.pid);
-    const footprints = footprint(pids, scratch);
+    const footprints = await footprint(pids, this.#scratch);
     const last = this.#samples.slice(-LAST_SAMPLES);
-    const sum = [...footprints.values()].reduce((a, b) => a + b, 0);
     return {
+      ...(timeline.length > 0 ? growth([...timeline, sumMb(footprints)]) : {}),
       electron_total_mb: round(percentile(last, 50), 1),
       electron_total_max_mb: round(Math.max(...this.#samples), 1),
-      electron_footprint_mb: round(sum / MB, 1),
+      electron_footprint_mb: sumMb(footprints),
       memory_samples: last.length,
       electron_processes: metrics.map((m) => ({
         type: m.name ?? m.type,
@@ -61,13 +83,26 @@ export class MemoryWatch {
   }
 }
 
-function footprint(pids: number[], scratch: string): Map<number, number> {
+/** How much more it is at the end than half-way, when all caches are full. */
+function growth(timeline: number[]): Record<string, unknown> {
+  const half = timeline[Math.floor((timeline.length - 1) / 2)] as number;
+  const end = timeline.at(-1) as number;
+  return {
+    footprint_timeline_mb: timeline,
+    memory_growth_pct: round(100 * (end / half - 1), 1),
+  };
+}
+
+async function footprint(
+  pids: number[],
+  scratch: string,
+): Promise<Map<number, number>> {
   const file = join(scratch, "electron-footprint.json");
-  execFileSync(
-    "/usr/bin/footprint",
-    [...pids.flatMap((pid) => ["-p", String(pid)]), "-j", file],
-    { stdio: "ignore" },
-  );
+  await promisify(execFile)("/usr/bin/footprint", [
+    ...pids.flatMap((pid) => ["-p", String(pid)]),
+    "-j",
+    file,
+  ]);
   const report = JSON.parse(readFileSync(file, "utf8"));
   rmSync(file);
   const found = new Map<number, number>(

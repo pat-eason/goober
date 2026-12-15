@@ -11,7 +11,6 @@ import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
 import type { Report } from "../../bench/shell/run.ts";
 import { judge } from "../../bench/shell/thresholds.ts";
-import { colorReducer } from "./colors.ts";
 import { FrameReader } from "./engine-client.ts";
 import { percentile } from "./shared.ts";
 
@@ -74,23 +73,6 @@ test("percentiles are values that were measured", () => {
   expect(() => percentile([], 95)).toThrow("no samples");
 });
 
-test("the colour reducer keeps every byte in its place", () => {
-  const text =
-    "0042 \x1b[38;2;7;49;255mab12\x1b[38;2;0;100;31mx\x1b[0m\x1b[38;5;99m9";
-  const expected =
-    "0042 \x1b[38;2;5;50;200mab12\x1b[38;2;1;100;50mx\x1b[0m\x1b[38;5;99m9";
-  for (const size of [1, 4, text.length]) {
-    const reduce = colorReducer();
-    let result = "";
-    for (let at = 0; at < text.length; at += size) {
-      const part = Uint8Array.from(Buffer.from(text.slice(at, at + size)));
-      reduce(part);
-      result += Buffer.from(part).toString();
-    }
-    expect(result).toBe(expected);
-  }
-});
-
 test("verdicts use the median and respect the direction of the limit", () => {
   const verdicts = judge(
     new Map([
@@ -117,6 +99,38 @@ test("a report in which xterm.js failed cannot pass", () => {
     judge(new Map([["flood", [report]]])).map((v) => v.passes);
   expect(passes(good)).toEqual([true, true]);
   expect(passes(broken)).toEqual([false, false]);
+});
+
+test("the extreme load has to survive every run, not half of them", () => {
+  const good = {
+    renderer_errors: 0,
+    text_diff_cells: 0,
+    characters_not_drawn_pct: 0.1,
+    recovery_s: 1,
+    memory_growth_pct: 3,
+    electron_footprint_mb: 1500,
+  };
+  const missed = (...reports: Report[]) =>
+    judge(new Map([["extreme-colors", reports]]))
+      .filter((v) => v.passes === false)
+      .map((v) => v.key);
+  expect(missed(good, good, good)).toEqual([]);
+  expect(missed(good, { ...good, characters_not_drawn_pct: 80 }, good)).toEqual(
+    ["characters_not_drawn_pct"],
+  );
+  expect(missed(good, { ...good, recovery_s: 12 })).toEqual(["recovery_s"]);
+  expect(missed(good, { ...good, memory_growth_pct: 40 })).toEqual([
+    "memory_growth_pct",
+  ]);
+});
+
+test("footprint is shown beside the memory that is judged", () => {
+  const report = { electron_total_mb: 300, electron_footprint_mb: 9000 };
+  const verdicts = judge(new Map([["idle", [report]]]));
+  expect(verdicts.map((v) => [v.key, v.passes])).toEqual([
+    ["electron_total_mb", true],
+    ["electron_footprint_mb", null],
+  ]);
 });
 
 test("production code cannot import the benchmark", () => {

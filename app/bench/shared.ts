@@ -3,7 +3,13 @@
 /** One file in bench/shell/scenarios. The runner adds the run-time fields. */
 export interface Scenario {
   name: string;
-  engine: { sessions: number; active: number; bytes_per_sec: number };
+  engine: {
+    sessions: number;
+    active: number;
+    bytes_per_sec: number;
+    /** Of everything the sessions print. 512 fixed ones unless it says so. */
+    colors?: "512" | "random";
+  };
   /** Panes that show terminals 0 to n-1 of the engine, the streaming ones first. */
   panes: number;
   /** Flood one more pane with this much text, before any stream starts. */
@@ -14,7 +20,16 @@ export interface Scenario {
   keystrokes: number;
   /** Kill and relaunch the app this many times. Run by the runner. */
   cycles: number;
+  /**
+   * Afterwards, stop the streams, watch the frames for this long, and check
+   * that every pane still shows what the engine has. Also follows the
+   * `footprint` of the app during the load.
+   */
+  recovery_seconds?: number;
 }
+
+/** The longest p95 frame that counts as smooth (B3 and B4). */
+export const SMOOTH_FRAME_MS = 18;
 
 /**
  * Deliberate slow-downs, used by bench/shell/calibrate.ts to prove that each
@@ -40,10 +55,12 @@ export interface Perturb {
  * report names the ones it was made with and does not count for a threshold.
  */
 export interface Variant {
-  /** Reduce the 16 million colours of the load to 512. Same bytes and sequences. */
-  few_colors?: boolean;
+  /** Give all output to xterm.js as it is, however many colours it has. */
+  no_guard?: boolean;
   /** Draw with the DOM instead of WebGL. */
   dom?: boolean;
+  /** Characters as large as one would read them. Panes are then cut off. */
+  font_size?: number;
 }
 
 export interface Fixture {
@@ -114,7 +131,8 @@ export interface BenchApi {
   printQueries(terminal: number, queries: string): Promise<void>;
   /** Press and release one key. Returns the wall-clock time just before. */
   key(char: string): Promise<number>;
-  watchMemory(): Promise<void>;
+  /** With `footprints`, also read those every 10 seconds. Not for timing. */
+  watchMemory(footprints: boolean): Promise<void>;
   memory(): Promise<void>;
   finish(report: Record<string, unknown>): Promise<void>;
   fail(reason: string): Promise<void>;

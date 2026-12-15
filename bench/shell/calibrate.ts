@@ -19,7 +19,6 @@ const load = (perturb?: Perturb, change = short) =>
   runScenario("smoke", {
     background,
     change,
-    variant: { few_colors: true },
     ...(perturb ? { perturb } : {}),
   });
 

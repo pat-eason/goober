@@ -14,7 +14,8 @@ node bench/shell/calibrate.ts     # prove that the numbers move
 ```
 
 `bench:all` writes `bench/results/<step>-<run>.json` and `summary.json`, and
-prints each median beside its limit. While it runs, plug the computer in, close
+prints each median beside its limit. For `extreme-colors` it prints the worst
+run instead. While it runs, plug the computer in, close
 what you can, turn on Do Not Disturb and leave the keyboard, the mouse and the
 displays alone. A step is repeated, at most twice, if its window was covered or
 another app took the focus.
@@ -40,6 +41,14 @@ has as many cells as planned but fewer pixels than at a size one would read.
 | `flood` | 100 MB as fast as it goes into one pane, 7 quiet ones beside it |
 | `latency` | 200 keys. 7 streams and the typed-in pane are shown. The streams are 1/7 faster, so the window gets the 8 MB/s of `parked300` |
 | `restart` | 300 sessions, the app killed and started 20 times |
+| `extreme-colors` | `parked300` with any of 16 million colours. Then the streams stop, and every pane must still be right |
+
+All but the last print text in 512 fixed colours. Speed is judged on that.
+`extreme-colors` has no speed limit, but has to survive every single time: no
+exception, the engine's text in every cell (colours may differ), 99% of the
+characters really drawn, smooth frames again within 10 seconds, and a footprint
+that grows by no more than 10% in the second half of the load. `run.ts` exits 1
+if one of these fails.
 
 ## What each number is
 
@@ -52,7 +61,12 @@ has as many cells as planned but fewer pixels than at a size one would read.
 | `key_stamp_gap_p95_ms` | Main process clock just before the key is sent to that `timeStamp`. Near zero, so nothing is missing at the start |
 | `throughput_mb_s` | Bytes whose write callback ran, so parsed and not just received, from letting the program go to the last callback |
 | `electron_total_mb` | Resident memory of every process from `app.getAppMetrics()`, median of the last 10 seconds. The threshold uses this one |
-| `electron_footprint_mb` | `footprint` for the same processes at the end, what Activity Monitor shows |
+| `electron_footprint_mb` | `footprint` for the same processes at the end, what Activity Monitor shows. `bench:all` prints it beside the other, without a limit |
+| `characters_not_drawn_pct` | Share of the bright characters on screen without a single lit pixel in their cell, read back from the WebGL canvas |
+| `recovery_s` | Seconds after the streams were told to stop until the p95 frame of every later second is 18 ms or less |
+| `memory_growth_pct` | Last `footprint` of the load against the one half-way, from `footprint_timeline_mb` |
+| `guard_activations`, `guard_most_styles` | How often the colour guard stepped in, and the most colour combinations a pane used within a second |
+| `guard_ms_per_mb` | Time the guard took on the main thread for each megabyte of output |
 | `first_paint_ms` | From just before the app's process is created to the start of the frame after the first terminal was drawn |
 | `reopen_first_paint_ms` | The same for a new window in a running app |
 | `screen_diff_cells` | Cells, and cursors, that differ between xterm.js and the engine's `screen` |
@@ -86,12 +100,74 @@ by a person is counted, never stored, and also ends the run.
 A variant changes the load or the drawing. Its reports name it, and its numbers
 do not count for a threshold.
 
-- `{"few_colors": true}`: the same bytes and sequences with 512 colours instead
-  of 16 million. xterm.js keeps a picture of every character in every colour and
-  never throws one away, and the load generator picks a new random colour every
-  8 to 12 characters, so it makes thousands of new pictures for each frame.
-  `bench:all` runs this one too and prints it separately.
+- `{"no_guard": true}`: give xterm.js all output as it is.
+- `{"font_size": 13}`: characters of a size one would read, with panes cut off.
 - `{"dom": true}`: the DOM renderer instead of WebGL.
+
+## The colour guard
+
+xterm.js keeps a picture of every character in every combination of colours and
+never throws one away. Output that keeps inventing 24-bit colours makes it draw
+thousands of new pictures for each frame, take gigabytes of graphics memory, and
+then throw. `app/bench/renderer/color-guard.ts` sits in front of it.
+
+It passes output on unchanged until a pane has printed in more than 1,024
+combinations of text, background and underline colour within a second. From
+then on it rounds each component of a 24-bit colour to 8 steps, and to 4 and
+then 2 if pairs of colours are still too many. It stops when a second has no
+more than 512 combinations, or after a second without output. Only digits inside
+`CSI … m` change and their number stays the same, so text, attributes and layout
+cannot. Palette colours are never touched.
+
+1,024 is twice the load that speed is judged on and four times the 256-colour
+palette. A higher limit brings nothing: four times as much gave the same result,
+because runaway output passes any such limit within milliseconds.
+
+What it does not do:
+
+- Text that was rounded stays so until it is printed again or the pane attaches
+  again. The engine has the exact colours.
+- The snapshot of an attach is not rounded, because only its last screen is
+  ever drawn.
+- New colours that come slowly, fewer than 1,024 a second for hours, still fill
+  the cache in the end. That needs a fix in xterm.js, or a cache that forgets.
+
+## Two defects in xterm.js
+
+Both are in `@xterm/addon-webgl` 0.19.0, which is not patched here.
+
+**It throws.** `TextureAtlas.ts` line 1057, `this._glyphs.push(...p.glyphs)`,
+passes every picture of four cache pages as arguments of one call when it merges
+them. In Electron 45.7.0 that fails at 123,000 (`[].push(...new Array(123000))`
+alone throws the same `RangeError: Maximum call stack size exceeded`). From then
+on each drawing throws and the pane stands still. Smaller characters get there
+sooner, because more of them fit a page. One terminal is enough; this throws
+after about 1.4 million colours:
+
+```js
+const term = new Terminal({ cols: 120, rows: 40, fontSize: 5 });
+term.open(document.body);
+term.loadAddon(new WebglAddon());
+let c = 0;
+const next = () => {
+  let screen = "\x1b[H";
+  for (let i = 0; i < 4800; i++, c++)
+    screen += `\x1b[38;2;${c >> 16};${(c >> 8) & 255};${c & 255}mM`;
+  term.write(screen, () =>
+    requestAnimationFrame(() => requestAnimationFrame(next)),
+  );
+};
+next();
+```
+
+**It loses characters.** A merged page always starts at version 1
+(`TextureAtlas.ts` line 184) and often lands in the same place as the one
+before. `GlyphRenderer.ts` line 361 uploads a page only if the version in that
+place changed, so the old picture stays and characters are missing. It takes 16
+pages, which 512 colours fill at a normal size but not at the small one used
+here. In two runs of 8 panes with `font_size` 13, 60 and 268 of about 38,000
+characters were missing; giving every page a version of its own made it 0 in
+both. `{"font_size": 13}` shows it as `characters_not_drawn` in `parked300`.
 
 ## Probes
 

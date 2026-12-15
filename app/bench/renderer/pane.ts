@@ -11,6 +11,7 @@ import {
   type ToPane,
   type Variant,
 } from "../shared.ts";
+import { ColorGuard } from "./color-guard.ts";
 
 /** Bytes the engine may send ahead of what xterm.js has parsed. */
 const CREDIT_WINDOW = 512 * 1024;
@@ -41,6 +42,10 @@ export class Pane {
   /** Queries in live output that xterm.js was kept from answering. */
   swallowed = 0;
   onParsed: ParsedListener = () => {};
+  readonly guard: ColorGuard | undefined;
+  /** Time spent in the guard, and the output it looked at. */
+  guardMs = 0;
+  guardedBytes = 0;
 
   readonly #port: MessagePort;
   #snapshotLeft = -1;
@@ -62,6 +67,7 @@ export class Pane {
     this.id = id;
     this.#port = port;
     this.#creditDelay = creditDelay;
+    this.guard = variant.no_guard ? undefined : new ColorGuard();
     const paint = Promise.withResolvers<number>();
     const ended = Promise.withResolvers<void>();
     this.firstPaint = paint.promise;
@@ -115,7 +121,7 @@ export class Pane {
   #receive(message: ToPane): void {
     if (message === ENDED) {
       this.#ended = true;
-      if (this.#pending === 0) this.#resolveEnded();
+      this.#write(this.guard?.flush() ?? new Uint8Array(0), () => {});
       return;
     }
     if (!(message instanceof Uint8Array)) {
@@ -125,18 +131,33 @@ export class Pane {
       return;
     }
     const snapshot = Math.min(this.#snapshotLeft, message.length);
-    this.#snapshotLeft -= snapshot;
-    const completes = snapshot > 0 && this.#snapshotLeft === 0;
+    if (snapshot > 0) {
+      this.#snapshotLeft -= snapshot;
+      const completes = this.#snapshotLeft === 0;
+      // Not guarded: however long it is, only its last screen gets drawn.
+      this.#write(message.subarray(0, snapshot), () => {
+        if (completes) void this.nextPaint().then(this.#resolvePaint);
+      });
+    }
     const live = message.length - snapshot;
+    if (live === 0) return;
+    const start = performance.now();
+    const output = message.subarray(snapshot);
+    const bytes = this.guard?.filter(output, start) ?? output;
+    this.guardMs += performance.now() - start;
+    this.guardedBytes += live;
+    this.#write(bytes, () => {
+      this.#acknowledge(live);
+      this.onParsed(live, performance.now());
+    });
+  }
+
+  /** `parsed` runs when xterm.js has parsed these bytes, not before. */
+  #write(bytes: Uint8Array, parsed: () => void): void {
     this.#pending += 1;
-    // The callback runs when xterm.js has parsed these bytes, not before.
-    this.term.write(message, () => {
+    this.term.write(bytes, () => {
       this.#pending -= 1;
-      if (completes) void this.nextPaint().then(this.#resolvePaint);
-      if (live > 0) {
-        this.#acknowledge(live);
-        this.onParsed(live, performance.now());
-      }
+      parsed();
       if (this.#ended && this.#pending === 0) this.#resolveEnded();
     });
   }
@@ -165,6 +186,51 @@ export class Pane {
         rendered.dispose();
         requestAnimationFrame(() => resolve(performance.now()));
       });
+    });
+  }
+
+  /**
+   * Draw everything again and look at the picture: how many characters should
+   * be visible, and how many of those are not there. Cells that were parsed
+   * prove nothing about that. A pane that does not draw misses all of them.
+   */
+  async checkPicture(): Promise<{ visible: number; missing: number }> {
+    const picture = await this.#picture();
+    const { cols, rows } = this.term;
+    let visible = 0;
+    let missing = 0;
+    for (const [y, row] of this.cells().entries())
+      for (const [x, [text, color]] of row.entries()) {
+        if (text.trim() === "" || !isBright(color)) continue;
+        visible += 1;
+        if (!picture || !hasInk(picture, x / cols, y / rows, cols, rows))
+          missing += 1;
+      }
+    return { visible, missing };
+  }
+
+  #picture(): Promise<ImageData | undefined> {
+    const canvases = this.term.element?.querySelectorAll("canvas") ?? [];
+    // The one that is not 2D is drawn with WebGL.
+    const canvas = [...canvases].find((c) => c.getContext("2d") === null);
+    return new Promise((resolve) => {
+      if (!canvas) return resolve(undefined);
+      const { width, height } = canvas;
+      const timer = setTimeout(() => {
+        rendered.dispose();
+        resolve(undefined);
+      }, 2000);
+      const last = this.term.rows - 1;
+      const rendered = this.term.onRender(({ start, end }) => {
+        if (start > 0 || end < last) return;
+        rendered.dispose();
+        clearTimeout(timer);
+        // The picture is only there until this frame ends.
+        const copy = new OffscreenCanvas(width, height).getContext("2d");
+        copy?.drawImage(canvas, 0, 0);
+        resolve(copy?.getImageData(0, 0, width, height));
+      });
+      this.term.refresh(0, last);
     });
   }
 
@@ -205,15 +271,52 @@ export class Pane {
   }
 }
 
-/** Cells that differ, plus one if the cursor is somewhere else. */
-export function countDifferences(pane: Pane, engine: ScreenCells): number {
+/** Bright enough on black to be found in the picture. */
+function isBright(color: Cell[1]): boolean {
+  if (typeof color !== "string") return color === null;
+  const value = Number.parseInt(color.slice(1), 16);
+  return Math.max(value >> 16, (value >> 8) & 0xff, value & 0xff) >= 96;
+}
+
+/** Whether any pixel of one cell is not black. `left` and `top` are shares. */
+function hasInk(
+  { data, width, height }: ImageData,
+  left: number,
+  top: number,
+  cols: number,
+  rows: number,
+): boolean {
+  const x0 = Math.round(left * width);
+  const y0 = Math.round(top * height);
+  const x1 = Math.round(left * width + width / cols);
+  const y1 = Math.round(top * height + height / rows);
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const at = 4 * (y * width + x);
+      const [red = 0, green = 0, blue = 0] = data.subarray(at, at + 3);
+      if (Math.max(red, green, blue) > 12) return true;
+    }
+  return false;
+}
+
+/**
+ * Cells that differ, plus one if the cursor is somewhere else. Without colours
+ * it compares the text and the attributes, which the colour guard must keep.
+ */
+export function countDifferences(
+  pane: Pane,
+  engine: ScreenCells,
+  withColors = true,
+): number {
   const ours = pane.cells();
   if (engine.rows !== ours.length || engine.cols !== ours[0]?.length)
     return engine.rows * engine.cols;
+  const key = (cell: Cell | undefined) =>
+    JSON.stringify(withColors ? cell : [cell?.[0], cell?.[3]]);
   let count = 0;
   for (const [y, row] of engine.cells.entries())
     for (const [x, cell] of row.entries())
-      if (JSON.stringify(cell) !== JSON.stringify(ours[y]?.[x])) count += 1;
+      if (key(cell) !== key(ours[y]?.[x])) count += 1;
   const { cursorX, cursorY } = pane.term.buffer.active;
   const moved = engine.cursor.row !== cursorY || engine.cursor.col !== cursorX;
   return count + (moved ? 1 : 0);

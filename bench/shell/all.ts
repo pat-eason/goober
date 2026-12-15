@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Scenario } from "../../app/bench/shared.ts";
-import { build, type Options, type Report, runScenario } from "./run.ts";
+import { build, type Report, runScenario } from "./run.ts";
 import { judge, table } from "./thresholds.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
@@ -37,21 +37,24 @@ const engineSteps: [string, string[]][] = [
   ["engine-none", engineRun("none", 60)],
   ["sqlite", ["sqlite", "--events-per-sec=5000", "--seconds=20"]],
 ];
-const appSteps = ["idle", "parked300", "flood", "latency", "restart"];
-
-/** Same load with 512 colours instead of 16 million. Explains, never decides. */
-const explain = ["parked300", "flood", "latency"];
+const appSteps = [
+  "idle",
+  "parked300",
+  "flood",
+  "latency",
+  "restart",
+  "extreme-colors",
+];
 
 const shorter = (s: Scenario): Scenario => ({
   ...s,
   load_seconds: Math.min(s.load_seconds, 10),
 });
 
-async function app(name: string, file: string, options: Options = {}) {
+async function app(name: string, file: string): Promise<Report> {
   for (let attempt = 1; ; attempt++) {
     try {
       const report = await runScenario(name, {
-        ...options,
         background,
         ...(quick ? { change: shorter } : {}),
       });
@@ -95,20 +98,10 @@ for (let run = 1; run <= runs; run++) {
   }
 }
 
-const explained = new Map<string, Report[]>();
-for (const name of explain) {
-  console.log(`few colours: ${name}`);
-  const file = join(out, `${name}-few-colors.json`);
-  const variant = { few_colors: true };
-  explained.set(name, [await app(name, file, { variant })]);
-}
-
 const verdicts = judge(reports);
-const explanation = judge(explained);
 writeFileSync(
   join(out, "summary.json"),
-  `${JSON.stringify({ runs, quick, background, verdicts, explanation }, null, 2)}\n`,
+  `${JSON.stringify({ runs, quick, background, verdicts }, null, 2)}\n`,
 );
 console.log(`\n${table(verdicts)}`);
-console.log(`\nWith few colours, for explanation only:\n${table(explanation)}`);
 console.log(`\nReports are in ${out}`);

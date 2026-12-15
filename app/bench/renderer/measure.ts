@@ -1,7 +1,7 @@
 // The recorders. Each one measures what its name says; bench/shell/README.md
 // says where every timestamp is taken and what is left out.
 
-import { epoch, percentile, round, sleep } from "../shared.ts";
+import { epoch, percentile, round, SMOOTH_FRAME_MS, sleep } from "../shared.ts";
 import type { Pane } from "./pane.ts";
 
 /** A longer gap between frames than this is a dropped frame. */
@@ -56,6 +56,35 @@ export class FrameRecorder {
       long_task_total_ms: round(this.#longTasks.reduce((a, b) => a + b, 0)),
     };
   }
+}
+
+/**
+ * How long after a load the frames are smooth again: the end of the last whole
+ * second whose p95 frame was too long, or that had no frame at all.
+ */
+export async function recovery(
+  marker: HTMLElement,
+  seconds: number,
+): Promise<Record<string, unknown>> {
+  const start = performance.now();
+  const gaps: number[][] = Array.from({ length: seconds }, () => []);
+  await new Promise<void>((resolve) => {
+    let last = start;
+    const frame = (stamp: number) => {
+      gaps[Math.floor((stamp - start) / 1000)]?.push(stamp - last);
+      last = stamp;
+      marker.style.transform = `translateX(${Math.round(stamp) % 200}px)`;
+      if (stamp - start < seconds * 1000) requestAnimationFrame(frame);
+      else resolve();
+    };
+    requestAnimationFrame(frame);
+  });
+  const p95 = gaps.map((ms) => (ms.length > 0 ? percentile(ms, 95) : null));
+  const rough = p95.map((ms) => ms === null || ms > SMOOTH_FRAME_MS);
+  return {
+    recovery_s: rough.lastIndexOf(true) + 1,
+    recovery_frame_p95_by_second_ms: p95,
+  };
 }
 
 const deltas = (times: number[]): number[] =>

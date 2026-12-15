@@ -30,6 +30,7 @@ import {
   type Variant,
 } from "../../app/bench/shared.ts";
 import { type Program, programs } from "./fixtures.ts";
+import { judge, MUST_SURVIVE, table } from "./thresholds.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const ENGINE = join(ROOT, "target/release/engine-bench");
@@ -73,12 +74,16 @@ export async function runScenario(
   const run = new Run(scenario, options);
   try {
     const report = await run.measure();
+    // No p95 of a load that may stall everything is compared with a limit.
+    const judged = scenario.recovery_seconds === undefined;
+    const enforce = judged && !options.perturb && !options.change;
     const full = {
       scenario: scenario.name,
       measured_at: new Date().toISOString(),
+      colors: "512",
       ...scenario.engine,
       ...report,
-      samples: smallestSample(report, !options.perturb && !options.change),
+      samples: smallestSample(report, enforce),
     };
     if (out) {
       mkdirSync(dirname(out), { recursive: true });
@@ -137,12 +142,18 @@ class Run {
   }
 
   async #startEngine(): Promise<void> {
-    const { sessions, active, bytes_per_sec } = this.#scenario.engine;
+    const {
+      sessions,
+      active,
+      bytes_per_sec,
+      colors = "512",
+    } = this.#scenario.engine;
     const engine = this.#spawn(ENGINE, [
       "serve",
       `--sessions=${sessions}`,
       `--active=${active}`,
       `--bytes-per-sec=${bytes_per_sec}`,
+      `--colors=${colors}`,
     ]);
     this.#engine = engine;
     const lines = createInterface({
@@ -182,8 +193,8 @@ class Run {
       "YES",
     ]);
     app.stdout?.resume();
-    const { load_seconds, keystrokes } = this.#scenario;
-    const limit = (load_seconds + keystrokes + 60) * 1000;
+    const { load_seconds, keystrokes, recovery_seconds = 0 } = this.#scenario;
+    const limit = (load_seconds + keystrokes + recovery_seconds + 60) * 1000;
     const timer = setTimeout(() => app.kill("SIGKILL"), limit);
     const ended = exited(app);
     if (restart) {
@@ -397,6 +408,12 @@ if (import.meta.main) {
     values.out ?? join(ROOT, `bench/results/dev/${name}.json`),
   );
   build();
-  await runScenario(name, { out, background, variant });
+  const report = await runScenario(name, { out, background, variant });
   console.log(`wrote ${out}`);
+  const verdicts = judge(new Map([[name, [report]]]));
+  console.log(table(verdicts));
+  // The others are judged by the median of several runs. This one may not
+  // fail a single time.
+  if (MUST_SURVIVE.includes(name) && verdicts.some((v) => v.passes === false))
+    process.exitCode = 1;
 }

@@ -8,6 +8,7 @@ import {
   FrameRecorder,
   flood,
   idleFrameRate,
+  recovery,
   since,
   typeKeys,
 } from "./measure.ts";
@@ -64,7 +65,7 @@ async function mount(plan: RunPlan, terminal: number): Promise<Pane> {
     terminal,
     await port,
     place,
-    fontSize(),
+    plan.variant?.font_size ?? fontSize(),
     plan.perturb?.credit_delay_ms ?? 0,
     plan.variant ?? {},
   );
@@ -77,6 +78,7 @@ const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 async function measure(plan: RunPlan): Promise<Record<string, unknown>> {
   const { scenario, perturb } = plan;
+  const { recovery_seconds = 0 } = scenario;
   await bench.settle();
   const report: Record<string, unknown> = {};
 
@@ -107,9 +109,7 @@ async function measure(plan: RunPlan): Promise<Record<string, unknown>> {
     for (const [key, value] of Object.entries(frames.stop()))
       report[`flood_${key}`] = value;
     // Every byte arrived and was understood the same way.
-    report.flood_screen_diff_cells = plan.variant?.few_colors
-      ? null
-      : await difference(flooded);
+    report.flood_screen_diff_cells = await difference(flooded);
   }
 
   if (scenario.load_seconds > 0) {
@@ -120,7 +120,7 @@ async function measure(plan: RunPlan): Promise<Record<string, unknown>> {
       pane.onParsed = (bytes) => {
         parsed += bytes;
       };
-    await bench.watchMemory();
+    await bench.watchMemory(recovery_seconds > 0);
     const started = performance.now();
     const frames = new FrameRecorder(marker, perturb?.block_frame_ms);
     const loaded = sleep(scenario.load_seconds * 1000);
@@ -135,10 +135,41 @@ async function measure(plan: RunPlan): Promise<Record<string, unknown>> {
     await bench.memory();
   }
 
+  if (recovery_seconds > 0) {
+    // The same key that starts the streams stops them.
+    const stopped = bench.start(upTo(scenario.engine.active));
+    Object.assign(report, await recovery(marker, recovery_seconds));
+    await stopped;
+    let different = 0;
+    for (const pane of panes)
+      different += countDifferences(pane, await bench.screen(pane.id), false);
+    report.text_diff_cells = different;
+  }
+
+  // What was parsed is also there to see. Frames can be fast without that.
+  let visible = 0;
+  let missing = 0;
+  for (const pane of plan.variant?.dom ? [] : panes) {
+    const picture = await pane.checkPicture();
+    visible += picture.visible;
+    missing += picture.missing;
+  }
+
+  const guardMs = panes.reduce((sum, pane) => sum + pane.guardMs, 0);
+  const guarded = panes.reduce((sum, pane) => sum + pane.guardedBytes, 0);
+  const guards = panes.map((pane) => pane.guard);
   return {
     ...report,
+    characters_checked: visible,
+    characters_not_drawn: missing,
+    characters_not_drawn_pct:
+      visible > 0 ? round((100 * missing) / visible) : null,
+    // How often a pane had too many colours, and what looking for that costs.
+    guard_activations: guards.reduce((n, g) => n + (g?.activations ?? 0), 0),
+    guard_most_styles: Math.max(0, ...guards.map((g) => g?.mostStyles ?? 0)),
+    guard_ms_per_mb: guarded > 0 ? round(guardMs / (guarded / 1e6)) : null,
     panes: panes.length,
-    font_size_px: fontSize(),
+    font_size_px: plan.variant?.font_size ?? fontSize(),
     device_pixel_ratio: devicePixelRatio,
     webgl_contexts_max: contexts.max,
     webgl_contexts_live: contexts.live(),
