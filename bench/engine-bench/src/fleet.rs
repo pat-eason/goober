@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use goober_pty::{CommandSpec, GridMode, TermSize, Terminal};
+use loadgen::Colors;
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
 
@@ -24,6 +25,9 @@ pub struct FleetArgs {
     /// Output rate of each active terminal.
     #[arg(long, default_value_t = 1_000_000)]
     pub bytes_per_sec: u64,
+    /// Colours of everything they print.
+    #[arg(long, value_enum, default_value_t)]
+    pub colors: Colors,
     #[arg(long, value_enum, default_value = "screen")]
     pub grid: crate::Grid,
     #[arg(long, default_value_t = 120)]
@@ -55,6 +59,7 @@ impl Fleet {
                 format!("--lines={}", args.scrollback),
                 format!("--seed={seed}"),
                 format!("--cols={}", args.cols),
+                format!("--colors={}", args.colors.name()),
             ];
             if seed < args.active {
                 program.push(format!("--then-stream={}", args.bytes_per_sec));
@@ -72,7 +77,7 @@ impl Fleet {
         let deadline = Instant::now() + Duration::from_secs(120);
         for (seed, terminal) in self.terminals.iter().enumerate() {
             let args = &self.args;
-            let expected = loadgen::fill_len(seed as u64, args.scrollback, args.cols);
+            let expected = loadgen::fill_len(seed as u64, args.scrollback, args.cols, args.colors);
             while terminal.stats().output_bytes < expected {
                 if Instant::now() > deadline {
                     return Err(format!("terminal {seed} did not finish printing").into());

@@ -29,6 +29,7 @@ once and the snapshots are timed.
 | `--active` | 10 | Terminals that stream |
 | `--scrollback` | 2000 | Lines each terminal prints first. Not a history size |
 | `--bytes-per-sec` | 1000000 | Per active terminal |
+| `--colors` | `512` | Of everything the terminals print: 512 fixed ones, or `random` for any of 16 million. Also for `serve` |
 | `--grid` | `screen` | `screen`, `alacritty2000` or `none` |
 | `--cols`, `--rows` | 120, 40 | |
 | `--duration` | 60 | Seconds of streaming |
@@ -62,6 +63,9 @@ Good to know when reading them:
 - A printed line is full width and changes colour every 8 to 12 characters.
   That is dense for real output. It makes 2,000 lines overflow the ring, so
   `screen` is measured at its largest.
+- The colours make no difference to the engine, which keeps them in the cell
+  either way: the footprint of 300 terminals is 255 to 256 MB with both. They
+  do to a view; see [shell/README.md](shell/README.md).
 - CPU does not include the load generators. It also does not include sending
   output to a view, because nothing is attached. `serve` covers that.
 - The run fails if a terminal ends early, if attaching sends a program any
@@ -86,7 +90,7 @@ standard input closes or it gets `shutdown`. It prints one line when ready:
 
 Keep its standard input open for as long as it should live. Terminals are
 numbered from 0, and the first `--active` of them start streaming when sent a
-carriage return.
+carriage return. The next one stops them.
 
 **This is not the engine's protocol.** It has the planned framing, credit and
 attach behaviour so that a client can be measured against them. There is no
@@ -151,11 +155,13 @@ second binary; `target/release/loadgen` is for trying them by hand.
 
 | Mode | |
 |---|---|
-| `idle-fill --lines N [--then-stream RATE]` | Print lines, then nothing. With `--then-stream`, stream once a line is typed |
+| `idle-fill --lines N [--then-stream RATE]` | Print lines, then nothing. With `--then-stream`, each line typed starts or stops a stream |
 | `stream --bytes-per-sec R` | Coloured text at a steady rate |
 | `flood --mb N` | Coloured text as fast as possible, then exit |
 | `redraw --fps N` | Repaint a full-screen program |
 | `echo` | Print back every byte typed |
 
 `--seed` changes the text, `--cols` and `--rows` the layout, and `--wait` holds
-everything back until a line is typed.
+everything back until a line is typed. The first three print in 512 fixed
+colours, or with `--colors random` in any of 16 million, with the same
+characters and colour changes. `redraw` uses the 256-colour palette.
