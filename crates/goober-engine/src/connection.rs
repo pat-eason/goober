@@ -1,0 +1,378 @@
+//! One connection, from the handshake to the end.
+
+use std::future::poll_fn;
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::Instant;
+use std::{fmt, io};
+
+use goober_protocol::frame::{Credit, Frame, FrameDecoder, FrameError, FrameKind, encode};
+use goober_protocol::handshake::{Channel, MAX_HELLO, Reply};
+use goober_protocol::message::{ErrorBody, ErrorCode, Outcome, Request, Response};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::UnixStream;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
+use tokio::task::JoinSet;
+
+use crate::auth::authenticate;
+use crate::peer::{Peer, Refusal};
+use crate::process::{Kernel, Ticks};
+use crate::server::Server;
+
+/// Requests of one connection that may be waiting for an answer at once.
+/// Further ones stay unread.
+const MAX_RUNNING: usize = 64;
+
+/// Frames waiting to be written to a client that reads slowly.
+const MAX_OUTBOX: usize = 64;
+
+const READ_CHUNK: usize = 16 * 1024;
+
+/// Proof that a request came from the app.
+///
+/// This module makes one for each request on a connection that completed the
+/// app's handshake, and nothing else can: the constructor is private, and an
+/// origin cannot be copied. Anything that starts a process, types into a
+/// terminal or changes what the user owns takes one, so text from an agent, a
+/// hook or a provider can never get there on its own.
+#[derive(Debug)]
+pub struct AppOrigin {
+    connection: u64,
+}
+
+impl AppOrigin {
+    /// How `--print-protocol` names this origin.
+    pub const NAME: &'static str = "app";
+
+    fn new(connection: u64) -> Self {
+        Self { connection }
+    }
+
+    /// Which connection the request came in on.
+    pub fn connection(&self) -> u64 {
+        self.connection
+    }
+}
+
+/// A connection whose peer passed the first check.
+pub(crate) struct Accepted {
+    pub(crate) id: u64,
+    pub(crate) socket: UnixStream,
+    pub(crate) at: Ticks,
+    pub(crate) peer: Peer,
+}
+
+/// Why a connection ended, other than by the client closing it or the engine
+/// shutting down. Printing one never shows what the client sent.
+#[derive(Debug)]
+pub(crate) enum End {
+    Refused(Refusal),
+    /// The handshake was answered with this error code.
+    Rejected(String),
+    HandshakeTimeout,
+    Frame(FrameError),
+    /// A known frame type in the wrong place.
+    UnexpectedFrame(FrameKind),
+    /// A control frame that is not a request.
+    BadRequest,
+    Io(io::Error),
+}
+
+impl fmt::Display for End {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(refusal) => refusal.fmt(f),
+            Self::Rejected(code) => f.write_str(code),
+            Self::HandshakeTimeout => f.write_str("handshake_timeout"),
+            Self::Frame(err) => write!(f, "bad_frame: {err}"),
+            Self::UnexpectedFrame(kind) => write!(f, "unexpected_frame: {kind:?}"),
+            Self::BadRequest => f.write_str("bad_request"),
+            Self::Io(err) => write!(f, "io: {err}"),
+        }
+    }
+}
+
+impl From<FrameError> for End {
+    fn from(err: FrameError) -> Self {
+        Self::Frame(err)
+    }
+}
+
+impl From<io::Error> for End {
+    fn from(err: io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+impl From<Refusal> for End {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+/// Serve one connection. `unproven` is its place among the connections that
+/// have not authenticated yet, given back as soon as it has.
+pub(crate) async fn run(
+    server: &Server,
+    accepted: Accepted,
+    unproven: OwnedSemaphorePermit,
+    mut stopping: watch::Receiver<bool>,
+) -> Result<(), End> {
+    let Accepted {
+        id,
+        mut socket,
+        at,
+        peer,
+    } = accepted;
+    let mut decoder = FrameDecoder::with_max_payload(MAX_HELLO);
+    let handshake = async {
+        let Some(hello) = first_frame(&mut socket, &mut decoder).await? else {
+            return Ok(None);
+        };
+        server.gatekeeper.confirm(&socket, at, peer, &Kernel)?;
+        match authenticate(&hello, &server.token) {
+            Ok(channel) => {
+                socket.write_all(&server.welcome).await?;
+                Ok(Some(channel))
+            }
+            Err(err) => {
+                let code = err.code.clone();
+                socket.write_all(&reply_frame(&Reply::Error(err))?).await?;
+                Err(End::Rejected(code))
+            }
+        }
+    };
+    let channel = tokio::select! {
+        biased;
+        _ = stopping.wait_for(|stopping| *stopping) => return Ok(()),
+        shaken = tokio::time::timeout(server.limits.handshake, handshake) => {
+            shaken.map_err(|_| End::HandshakeTimeout)??
+        }
+    };
+    drop(unproven);
+    let Some(channel) = channel else {
+        return Ok(());
+    };
+    tracing::info!(connection = id, pid = peer.pid, ?channel, "connected");
+
+    decoder.lift_max_payload();
+    let (reader, writer) = socket.into_split();
+    let incoming = Incoming {
+        reader,
+        decoder,
+        chunk: vec![0; READ_CHUNK],
+        stopping,
+    };
+    match channel {
+        Channel::Control => control(server, id, incoming, writer).await,
+        Channel::Stream => stream(incoming).await,
+    }
+}
+
+/// The payload of the first frame, or `None` if the client left instead.
+async fn first_frame(
+    socket: &mut UnixStream,
+    decoder: &mut FrameDecoder,
+) -> Result<Option<Vec<u8>>, End> {
+    let mut chunk = [0; 1024];
+    loop {
+        match decoder.next_frame()? {
+            Some(frame) if frame.kind == FrameKind::Control => return Ok(Some(frame.payload)),
+            Some(frame) => return Err(End::UnexpectedFrame(frame.kind)),
+            None => {}
+        }
+        match socket.read(&mut chunk).await? {
+            0 => return Ok(None),
+            length => decoder.feed(&chunk[..length]),
+        }
+    }
+}
+
+pub(crate) fn reply_frame(reply: &Reply) -> io::Result<Vec<u8>> {
+    let json = serde_json::to_vec(reply)?;
+    encode(FrameKind::Control, &[&json]).map_err(io::Error::other)
+}
+
+/// The receiving half of an authenticated connection.
+struct Incoming {
+    reader: OwnedReadHalf,
+    decoder: FrameDecoder,
+    chunk: Vec<u8>,
+    stopping: watch::Receiver<bool>,
+}
+
+impl Incoming {
+    /// The next frame, or `None` when the client has left or the engine is
+    /// shutting down.
+    async fn next(&mut self) -> Result<Option<Frame>, End> {
+        loop {
+            if *self.stopping.borrow() {
+                return Ok(None);
+            }
+            if let Some(frame) = self.decoder.next_frame()? {
+                return Ok(Some(frame));
+            }
+            let length = tokio::select! {
+                biased;
+                _ = self.stopping.wait_for(|stopping| *stopping) => return Ok(None),
+                read = self.reader.read(&mut self.chunk) => read?,
+            };
+            if length == 0 {
+                return Ok(None);
+            }
+            self.decoder.feed(&self.chunk[..length]);
+        }
+    }
+}
+
+/// Answer requests until the client leaves, then let the running ones finish:
+/// half a change is worse than one nobody hears about.
+async fn control(
+    server: &Server,
+    id: u64,
+    mut incoming: Incoming,
+    writer: OwnedWriteHalf,
+) -> Result<(), End> {
+    let (outbox, frames) = mpsc::channel(MAX_OUTBOX);
+    let mut requests = Requests {
+        server,
+        connection: id,
+        outbox,
+        slots: Arc::new(Semaphore::new(MAX_RUNNING)),
+        running: JoinSet::new(),
+    };
+    let read = async move {
+        let end = loop {
+            match incoming.next().await {
+                Ok(Some(frame)) => {
+                    if let Err(end) = requests.start(frame).await {
+                        break Err(end);
+                    }
+                }
+                Ok(None) => break Ok(()),
+                Err(end) => break Err(end),
+            }
+        };
+        while requests.running.join_next().await.is_some() {}
+        end
+    };
+    let (end, ()) = tokio::join!(read, write(writer, frames));
+    end
+}
+
+/// Write frames until every sender is gone or the client stops taking them.
+async fn write(mut writer: OwnedWriteHalf, mut frames: mpsc::Receiver<Vec<u8>>) {
+    while let Some(frame) = frames.recv().await {
+        if writer.write_all(&frame).await.is_err() {
+            return;
+        }
+    }
+}
+
+struct Requests<'a> {
+    server: &'a Server,
+    connection: u64,
+    outbox: mpsc::Sender<Vec<u8>>,
+    slots: Arc<Semaphore>,
+    running: JoinSet<()>,
+}
+
+impl Requests<'_> {
+    async fn start(&mut self, frame: Frame) -> Result<(), End> {
+        if frame.kind != FrameKind::Control {
+            return Err(End::UnexpectedFrame(frame.kind));
+        }
+        let request: Request =
+            serde_json::from_slice(&frame.payload).map_err(|_| End::BadRequest)?;
+        while self.running.try_join_next().is_some() {}
+        let Ok(slot) = Arc::clone(&self.slots).acquire_owned().await else {
+            return Ok(()); // Nothing closes the semaphore.
+        };
+
+        let origin = AppOrigin::new(self.connection);
+        let answer = Answer {
+            connection: self.connection,
+            request: request.id,
+            started: Instant::now(),
+            outbox: self.outbox.clone(),
+            _slot: slot,
+        };
+        let registry = &self.server.registry;
+        let Some((method, mut call)) = registry.call(&request.method, origin, request.params)
+        else {
+            let err = ErrorBody::new(ErrorCode::UnknownMethod, "there is no such method");
+            answer.send("unknown", Outcome::Error(err)).await;
+            return Ok(());
+        };
+        // Start the handler here, so that requests take effect in the order they
+        // came. Most finish at once; one that has to wait moves to its own task.
+        let first = poll_fn(|cx| Poll::Ready(std::pin::Pin::new(&mut call).poll(cx))).await;
+        match first {
+            Poll::Ready(outcome) => answer.send(method, outcome).await,
+            Poll::Pending => {
+                self.running.spawn(async move {
+                    let outcome = call.await;
+                    answer.send(method, outcome).await;
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The answer a request is owed. Holds its place among the running requests.
+struct Answer {
+    connection: u64,
+    request: u64,
+    started: Instant,
+    outbox: mpsc::Sender<Vec<u8>>,
+    _slot: OwnedSemaphorePermit,
+}
+
+impl Answer {
+    async fn send(self, method: &'static str, outcome: Outcome) {
+        let error = match &outcome {
+            Outcome::Error(err) => Some(err.code.clone()),
+            Outcome::Result(_) => None,
+        };
+        tracing::debug!(
+            connection = self.connection,
+            request = self.request,
+            method,
+            duration_us = self.started.elapsed().as_micros() as u64,
+            error,
+            "answered"
+        );
+        let frame = response_frame(self.request, outcome).or_else(|_| {
+            let err = ErrorBody::new(
+                ErrorCode::ResponseTooLarge,
+                "the result does not fit in one frame",
+            );
+            response_frame(self.request, Outcome::Error(err))
+        });
+        if let Ok(frame) = frame {
+            // Fails only once the client has stopped reading.
+            let _ = self.outbox.send(frame).await;
+        }
+    }
+}
+
+fn response_frame(id: u64, outcome: Outcome) -> Result<Vec<u8>, FrameError> {
+    // Serializing a `Value` into memory cannot fail.
+    let json = serde_json::to_vec(&Response { id, outcome }).unwrap_or_default();
+    encode(FrameKind::Control, &[&json])
+}
+
+/// A stream connection carries terminal output out and credit in. There are no
+/// terminals yet, so credit is checked and dropped, like credit for a terminal
+/// that has just closed.
+async fn stream(mut incoming: Incoming) -> Result<(), End> {
+    while let Some(frame) = incoming.next().await? {
+        if frame.kind != FrameKind::Credit {
+            return Err(End::UnexpectedFrame(frame.kind));
+        }
+        Credit::decode(&frame.payload)?;
+    }
+    Ok(())
+}

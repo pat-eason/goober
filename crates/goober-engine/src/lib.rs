@@ -1,0 +1,146 @@
+//! The background engine.
+//!
+//! It listens on a Unix socket in the data directory and serves the app, and
+//! only the app. `docs/PROTOCOL.md` describes what goes over the socket and how
+//! a connection is let in.
+
+use std::io::{self, Write};
+use std::sync::Arc;
+use std::time::Duration;
+
+use goober_protocol::handshake::PROTOCOL_VERSION;
+use nix::sys::resource::{Resource, getrlimit};
+use nix::sys::stat::{Mode, umask};
+use serde_json::{Value, json};
+use tokio::net::UnixListener;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::watch;
+use tracing::level_filters::LevelFilter;
+
+mod auth;
+mod connection;
+mod daemon;
+mod error;
+mod peer;
+mod process;
+mod registry;
+mod run_dir;
+mod server;
+mod services;
+
+pub use connection::AppOrigin;
+pub use error::StartError;
+pub use registry::{MethodInfo, Registry};
+
+use peer::Gatekeeper;
+use run_dir::RunDir;
+use server::{Limits, Server};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Environment variable for how much the engine logs: `error`, `warn`, `info`
+/// (the default), `debug` or `trace`.
+pub const ENV_LOG: &str = "GOOBER_LOG";
+
+/// Run the engine until SIGTERM or SIGINT. With `detached` it first leaves the
+/// session it was started in, and logs to a file.
+pub fn run(detached: bool) -> Result<(), StartError> {
+    // Nothing the engine creates is for anybody else. Set before there are
+    // threads, because it applies to the whole process.
+    umask(Mode::S_IRWXG | Mode::S_IRWXO);
+    start_log();
+    if detached {
+        daemon::detach()?;
+    }
+    let data_dir = goober_paths::data_dir()?;
+    let run_dir = RunDir::lock(&data_dir)?;
+    if detached {
+        daemon::log_to_file(&data_dir)?;
+    }
+    tracing::info!(version = VERSION, pid = std::process::id(), "starting");
+    raise_nofile();
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let served = runtime.block_on(serve(&run_dir, detached));
+    run_dir.clear();
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    match &served {
+        Ok(()) => tracing::info!("stopped"),
+        Err(err) => tracing::error!(%err, "could not start"),
+    }
+    served
+}
+
+/// Start an engine that outlives the caller, and return once it is ready.
+pub fn start_detached() -> Result<(), StartError> {
+    daemon::start()
+}
+
+/// What `--print-protocol` prints.
+pub fn describe_protocol() -> Value {
+    json!({
+        "protocol": PROTOCOL_VERSION,
+        "methods": services::all().methods(),
+    })
+}
+
+async fn serve(run_dir: &RunDir, detached: bool) -> Result<(), StartError> {
+    // Before anyone can find the engine, so that stopping it always cleans up.
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+
+    // The token goes first: whoever can connect can also read the right one.
+    let token = auth::new_token()?;
+    run_dir.write_token(&token)?;
+    let gatekeeper = Gatekeeper::this_process();
+    let server = Server::new(services::all(), token, gatekeeper, Limits::default())?;
+    let listener = run_dir.listen()?;
+    listener.set_nonblocking(true)?;
+    let listener = UnixListener::from_std(listener)?;
+
+    let socket = run_dir.socket();
+    tracing::info!(socket = %socket.display(), "ready");
+    let ready = json!({"pid": std::process::id(), "socket": socket});
+    // Whoever started the engine may not be listening.
+    let _ = writeln!(io::stdout(), "{ready}");
+    if detached {
+        daemon::release_stdout()?;
+    }
+
+    let (stop, stopping) = watch::channel(false);
+    let serving = tokio::spawn(Arc::new(server).serve(listener, stopping));
+    let name = tokio::select! {
+        _ = terminate.recv() => "SIGTERM",
+        _ = interrupt.recv() => "SIGINT",
+    };
+    tracing::info!(signal = name, "stopping");
+    stop.send_replace(true);
+    serving.await.map_err(io::Error::from)?;
+    Ok(())
+}
+
+fn start_log() {
+    let level = std::env::var(ENV_LOG).ok();
+    let level = level.and_then(|level| level.parse().ok());
+    // Fails when a program that embeds the engine has a log of its own.
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(level.unwrap_or(LevelFilter::INFO))
+        .with_writer(io::stderr)
+        .with_target(false)
+        .try_init();
+}
+
+/// Make room for a few hundred terminals. Going without is better than not
+/// starting.
+fn raise_nofile() {
+    let raised = goober_pty::raise_nofile();
+    // Read back rather than trusted.
+    let soft = getrlimit(Resource::RLIMIT_NOFILE).map(|(soft, _)| soft);
+    match (raised, soft) {
+        (Ok(limit), Ok(soft)) => tracing::info!(before = limit.before, soft, "open file limit"),
+        (Err(err), _) => tracing::warn!(%err, "could not raise the open file limit"),
+        (_, Err(err)) => tracing::warn!(%err, "could not read the open file limit"),
+    }
+}
