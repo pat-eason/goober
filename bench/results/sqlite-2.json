@@ -1,0 +1,21 @@
+{
+  "batch_max": 1,
+  "commits": 99998,
+  "cpu_pct": 41.6,
+  "database_mb": 56.9,
+  "events": 99998,
+  "events_per_sec_offered": 5000,
+  "journal_mode": "wal",
+  "max_commit_ms": 14.804,
+  "max_queued_ms": 15.029,
+  "p50_commit_ms": 0.069,
+  "p95_commit_ms": 0.126,
+  "p99_commit_ms": 0.208,
+  "p99_queued_ms": 2.477,
+  "samples": 99998,
+  "seconds": 20,
+  "sqlite_version": "3.55.0",
+  "sustained_events_per_sec": 4998.7,
+  "synchronous": "NORMAL",
+  "tool": "engine-bench sqlite"
+}

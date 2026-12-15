@@ -1,0 +1,74 @@
+{
+  "active": 10,
+  "colors": "512",
+  "cols": 120,
+  "cpu_active_pct": 25.94,
+  "cpu_idle_pct": 0.0,
+  "duration_s": 540,
+  "engine_footprint_mb": 254.6,
+  "engine_rss_mb": 255.8,
+  "footprint_after_snapshots_mb": 268.7,
+  "footprint_per_session_kb": 844,
+  "grid_mode": "screen",
+  "idle_duration_s": 60,
+  "lines_printed": 2000,
+  "live_history_lines_max": 0,
+  "memory_source": "footprint",
+  "memory_timeline": [
+    {
+      "footprint_mb": 1.3,
+      "footprint_peak_mb": 1.3,
+      "phase": "no_terminals",
+      "rss_mb": 2.6,
+      "uptime_s": 0.0
+    },
+    {
+      "footprint_mb": 254.6,
+      "footprint_peak_mb": 254.6,
+      "phase": "printed",
+      "rss_mb": 255.7,
+      "uptime_s": 4.0
+    },
+    {
+      "footprint_mb": 254.6,
+      "footprint_peak_mb": 254.6,
+      "phase": "idle",
+      "rss_mb": 255.8,
+      "uptime_s": 64.1
+    },
+    {
+      "footprint_mb": 254.6,
+      "footprint_peak_mb": 254.6,
+      "phase": "streaming",
+      "rss_mb": 255.8,
+      "uptime_s": 604.1
+    },
+    {
+      "footprint_mb": 268.7,
+      "footprint_peak_mb": 268.7,
+      "phase": "after_snapshots",
+      "rss_mb": 269.9,
+      "uptime_s": 605.5
+    }
+  ],
+  "nofile_after": 1048576,
+  "nofile_before": 1048576,
+  "ring_mb": 157.3,
+  "rows": 40,
+  "samples": 300,
+  "sessions": 300,
+  "sessions_lost": 0,
+  "snapshot_bytes_max": 560465,
+  "snapshot_max_ms": 6.095,
+  "snapshot_p50_ms": 4.693,
+  "snapshot_p95_ms": 4.986,
+  "snapshot_samples": 300,
+  "spawn_max_ms": 13.93,
+  "spawn_p50_ms": 5.279,
+  "spawn_p95_ms": 7.702,
+  "spawn_samples": 300,
+  "spawn_total_s": 1.653,
+  "stream_mb_per_s": 10.031,
+  "tool": "engine-bench run",
+  "uptime_at_measurement_s": 604.1
+}
