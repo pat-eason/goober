@@ -1,0 +1,13 @@
+{
+  "name": "parked300",
+  "engine": {
+    "sessions": 300,
+    "active": 10,
+    "bytes_per_sec": 1000000
+  },
+  "panes": 8,
+  "flood_mb": 0,
+  "load_seconds": 60,
+  "keystrokes": 0,
+  "cycles": 0
+}

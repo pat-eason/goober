@@ -1,0 +1,13 @@
+{
+  "name": "smoke",
+  "engine": {
+    "sessions": 10,
+    "active": 4,
+    "bytes_per_sec": 1000000
+  },
+  "panes": 6,
+  "flood_mb": 40,
+  "load_seconds": 20,
+  "keystrokes": 100,
+  "cycles": 0
+}

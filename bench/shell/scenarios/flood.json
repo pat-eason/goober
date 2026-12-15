@@ -1,0 +1,13 @@
+{
+  "name": "flood",
+  "engine": {
+    "sessions": 300,
+    "active": 0,
+    "bytes_per_sec": 1000000
+  },
+  "panes": 7,
+  "flood_mb": 100,
+  "load_seconds": 0,
+  "keystrokes": 0,
+  "cycles": 0
+}
