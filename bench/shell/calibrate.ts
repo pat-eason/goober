@@ -66,8 +66,9 @@ const less = (by: number) => (a: number, b: number) => b < a - by;
 
 expect("keys held 40 ms", "input_latency_p50_ms", slowed, more(30));
 expect("credit held 50 ms", "throughput_mb_s", slowed, less(15));
-expect("300 MB allocated", "electron_total_mb", slowed, more(250));
-expect("300 MB allocated", "electron_footprint_mb", slowed, more(250));
+// Two equal runs differ by up to about 50 MB, so not all of it has to show.
+expect("300 MB allocated", "electron_total_mb", slowed, more(200));
+expect("300 MB allocated", "electron_footprint_mb", slowed, more(200));
 expect("every tenth frame 60 ms", "frame_p99_ms", stalled, more(40));
 expect("every tenth frame 60 ms", "dropped_frame_pct", stalled, more(5));
 expect("every tenth frame 60 ms", "long_tasks", stalled, more(20));
