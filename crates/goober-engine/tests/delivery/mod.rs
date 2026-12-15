@@ -75,6 +75,9 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         let runtime = tokio::runtime::Handle::current().metrics();
         Ok::<_, ErrorBody>(runtime.num_alive_tasks())
     });
+    registry.method("test.repeat", |_: AppOrigin, params: Text| async {
+        Ok::<_, ErrorBody>(params.text)
+    });
     let subscriptions = context.subscriptions.clone();
     registry.method("test.live", move |_: AppOrigin, live: Live| {
         let sent = subscriptions.live(&live.kind, live.payload);
@@ -270,6 +273,11 @@ impl Follower {
         for expected in after + 1..=last {
             assert_eq!(self.next_seq(), expected);
         }
+    }
+
+    /// How many messages were pushed before the answers received so far.
+    pub fn pushed_already(&self) -> usize {
+        self.pushed.len()
     }
 
     /// What has been pushed by the time the engine answers another request.

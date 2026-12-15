@@ -179,9 +179,7 @@ fn delivery_stays_between_its_answers() {
     let mut client = Follower::enter(&engine);
     client.append(600);
     for _ in 0..100 {
-        let id = client.send("events.subscribe", json!({"since_seq": 0}));
-        assert_eq!(client.answer(id)["result"]["seq"], 600);
-        // Nothing was pushed before the answer.
+        assert_eq!(client.subscribe(0), 600);
         let id = client.send("events.unsubscribe", json!({}));
         client.answer(id);
         let sent: Vec<u64> = client
@@ -191,6 +189,29 @@ fn delivery_stays_between_its_answers() {
             .collect();
         // From the first on and without a gap, however far it got.
         assert!(sent.iter().copied().eq(1..=sent.len() as u64), "{sent:?}");
+    }
+}
+
+/// The same while the answer has to wait behind large ones, which gives the
+/// first events all the time they would need to overtake it.
+#[test]
+fn delivery_starts_after_its_answer() {
+    let engine = start();
+    let mut client = Follower::enter(&engine);
+    client.append(100);
+    let large = json!({"text": "x".repeat(200_000)});
+    for _ in 0..20 {
+        let before: Vec<_> = (0..8)
+            .map(|_| client.send("test.repeat", large.clone()))
+            .collect();
+        let id = client.send("events.subscribe", json!({"since_seq": 0}));
+        for other in before {
+            client.answer(other);
+        }
+        assert_eq!(client.answer(id)["result"]["seq"], 100);
+        assert_eq!(client.pushed_already(), 0);
+        client.follow(0, 100);
+        client.call("events.unsubscribe", json!({}));
     }
 }
 
@@ -336,6 +357,18 @@ fn delivery_replay_does_not_hold_up_a_purge() {
 
     // The client has lost nothing by it. One more for the purge itself.
     client.follow(500, 4_002);
+}
+
+/// A client that has stopped reading does not keep the engine from stopping.
+#[test]
+fn delivery_to_a_stalled_client_ends_with_the_engine() {
+    let engine = start();
+    let mut client = Follower::enter(&engine);
+    client.append(5_000);
+    client.subscribe(0);
+    engine.signal(nix::sys::signal::Signal::SIGTERM);
+    let (status, _dir) = engine.wait();
+    assert_eq!(status.code(), Some(0));
 }
 
 /// The whole log again with the engine that ships: it has the methods, and
