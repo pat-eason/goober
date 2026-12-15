@@ -408,3 +408,17 @@ fn push_frame(push: &Push) -> Result<Vec<u8>, FrameError> {
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_connection_that_has_ended_is_forgotten() {
+        let all = Subscriptions::new(Database::closed());
+        let feeds: Vec<_> = (0..3).map(|connection| all.connect(connection)).collect();
+        assert_eq!(lock(&all.connections).len(), 3);
+        drop(feeds);
+        assert!(lock(&all.connections).is_empty());
+    }
+}
