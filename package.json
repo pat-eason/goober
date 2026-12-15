@@ -1,0 +1,24 @@
+{
+  "name": "goober-workspace",
+  "private": true,
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.19.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "biome check .",
+    "test": "vitest run --passWithNoTests",
+    "gates": "scripts/run-gates.sh",
+    "test:gates": "scripts/test-gates.sh",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm gates && pnpm test:gates"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

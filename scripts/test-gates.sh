@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+# Proves every gate can fail. Each case builds a throwaway git repo in a temp
+# directory, seeds one bad input, and asserts the gate exits non-zero; a clean
+# repo must pass. Also proves the plans_excluded rule (AC4) with a control.
+# Nothing here touches the real repo. Usage: test-gates.sh
+set -uo pipefail
+
+src=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/goober-gates.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+passed=0
+failed=0
+git_t() { git -c user.name=gate-test -c user.email=gate-test@example.invalid -c commit.gpgsign=false "$@"; }
+
+put() { # put REPO PATH CONTENT
+  mkdir -p "$(dirname "$1/$2")"
+  printf '%s\n' "$3" >"$1/$2"
+}
+
+new_repo() { # a clean repo that every gate passes
+  local d
+  d=$(mktemp -d "$work/r.XXXXXX")
+  git -C "$d" init -q -b main
+  cp -R "$src/scripts" "$d/scripts"
+  put "$d" README.md 'Goober runs Claude Code in a terminal.'
+  put "$d" crates/goober-paths/src/lib.rs "// $PATHS_NEEDLE"
+  put "$d" crates/goober-engine/src/main.rs 'fn main() {}'
+  put "$d" package.json '{"name":"goober-test","scripts":{"test":"true"}}'
+  put "$d" pnpm-lock.yaml "lockfileVersion: '9.0'"
+  put "$d" pnpm-workspace.yaml 'onlyBuiltDependencies: []'
+  put "$d" .github/workflows/ci.yml "name: CI
+on: [push]
+permissions:
+  contents: read
+jobs:
+  x:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@$SHA40
+      - uses: ./local-action"
+  echo "$d"
+}
+
+SHA40=0123456789abcdef0123456789abcdef01234567
+PATHS_NEEDLE='Library/Application Support/'"Goober"
+
+run() { # run REPO GATE -> exit status of the gate inside REPO
+  "$1/scripts/$2.sh" >"$work/last.out" 2>&1
+}
+
+expect_pass() { # expect_pass NAME REPO GATE
+  if run "$2" "$3"; then
+    passed=$((passed + 1)); echo "ok   $3: $1 passes"
+  else
+    failed=$((failed + 1)); echo "FAIL $3: $1 should pass"; sed 's/^/       /' "$work/last.out"
+  fi
+}
+
+expect_fail() { # expect_fail NAME REPO GATE
+  if run "$2" "$3"; then
+    failed=$((failed + 1)); echo "FAIL $3: $1 should fail but passed"
+  else
+    passed=$((passed + 1)); echo "ok   $3: $1 fails"
+  fi
+}
+
+seed_fail() { # seed_fail NAME GATE PATH CONTENT
+  local r; r=$(new_repo); put "$r" "$3" "$4"; expect_fail "$1" "$r" "$2"
+}
+seed_pass() { # seed_pass NAME GATE PATH CONTENT
+  local r; r=$(new_repo); put "$r" "$3" "$4"; expect_pass "$1" "$r" "$2"
+}
+
+# --- clean tree passes every gate -------------------------------------------
+clean=$(new_repo)
+for gate in "$src"/scripts/check-*.sh; do
+  g=$(basename "$gate" .sh)
+  expect_pass "clean tree" "$clean" "$g"
+done
+
+# --- plans_excluded (AC4) ---------------------------------------------------
+# Control: without the init script, a careless `git add .` stages __plans__/.
+ctl=$(mktemp -d "$work/ctl.XXXXXX")
+git -C "$ctl" init -q -b main
+put "$ctl" __plans__/x private
+put "$ctl" README.md hello
+git -C "$ctl" add .
+if [ -n "$(git -C "$ctl" ls-files __plans__)" ]; then
+  passed=$((passed + 1)); echo "ok   plans_excluded: control stages __plans__ without the exclude"
+else
+  failed=$((failed + 1)); echo "FAIL plans_excluded: control did not stage __plans__; the test cannot fail"
+fi
+
+# With the init script, the same careless add stages nothing from __plans__/.
+pe=$(mktemp -d "$work/pe.XXXXXX")
+cp -R "$src/scripts" "$pe/scripts"
+"$pe/scripts/init-local-git.sh" "$pe" >/dev/null
+put "$pe" __plans__/x private
+put "$pe" README.md hello
+git -C "$pe" add .
+git_t -C "$pe" commit -q -m "test"
+ls_files=$(git -C "$pe" ls-files __plans__)
+in_tree=$(git -C "$pe" ls-tree -r HEAD --name-only | grep -c '^__plans__/')
+remotes=$(git -C "$pe" remote)
+if [ -z "$ls_files" ] && [ "$in_tree" = 0 ] && [ -z "$remotes" ] &&
+  grep -qx '__plans__/' "$pe/.git/info/exclude"; then
+  passed=$((passed + 1)); echo "ok   plans_excluded: nothing from __plans__ tracked, exclude line present, no remote"
+else
+  failed=$((failed + 1)); echo "FAIL plans_excluded: tracked='$ls_files' tree=$in_tree remotes='$remotes'"
+fi
+"$pe/scripts/init-local-git.sh" "$pe" >/dev/null && echo "ok   plans_excluded: init script is re-runnable" && passed=$((passed + 1))
+expect_pass "after init and commit" "$pe" check-private-content
+
+# --- check-private-content --------------------------------------------------
+G=check-private-content
+r=$(new_repo); put "$r" __plans__/x private; git -C "$r" add -f __plans__/x
+expect_fail "tracked __plans__/x" "$r" $G
+seed_fail "untracked, unexcluded __plans__/x" $G __plans__/x private
+seed_fail "home path" $G notes.txt "$(printf 'see /Users/%s/code' someone)"
+r=$(new_repo); mkdir -p "$r/.git/info"; printf '# terms\nzzdenyzz\n' >"$r/.git/info/private-denylist"
+put "$r" notes.txt 'mentions ZzDenyZz here'
+expect_fail "denylist term in content (case-insensitive)" "$r" $G
+r=$(new_repo); printf 'zzdenyzz\n' >"$r/.git/info/private-denylist"; put "$r" zzdenyzz-notes.txt ok
+expect_fail "denylist term in a file name" "$r" $G
+r=$(new_repo); printf '# only a comment\n\n' >"$r/.git/info/private-denylist"
+expect_pass "denylist with no terms" "$r" $G
+
+# --- check-forbidden-strings ------------------------------------------------
+G=check-forbidden-strings
+seed_fail "credentials file" $G crates/x/src/a.rs 'let p = ".credentials";'
+seed_fail "auth.json" $G crates/x/src/a.rs 'open("auth.json")'
+seed_fail "keychain item name" $G crates/x/src/a.rs 'service = "Claude Code-credentials"'
+seed_fail "~/.claude.json" $G scripts/x.sh 'cat ~/.claude.json'
+seed_fail "~/.claude/settings.json" $G app/src/a.ts 'read("~/.claude/settings.json")'
+seed_pass "doc may mention them" $G docs/a.md 'Goober never reads auth.json or ~/.claude.json.'
+seed_pass "oauth.json is not auth.json" $G crates/x/src/a.rs 'open("oauth.json")'
+
+# --- check-naming -----------------------------------------------------------
+G=check-naming
+seed_fail "package name" $G app/package.json '{"name": "claude-code-desk"}'
+seed_fail "productName" $G app/builder.yml 'productName: Claude Code Desk'
+seed_fail "appId" $G app/builder.yml 'appId: com.example.claude-code'
+seed_fail "window title" $G app/src/main.ts "const w = { title: 'Claude Code' };"
+seed_fail "feature constant" $G crates/x/src/a.rs 'const FEATURE_NAME: &str = "Claude Code Panel";'
+seed_pass "docs may say it runs Claude Code" $G docs/a.md 'Goober runs Claude Code.'
+seed_pass "spawning the binary is fine" $G crates/x/src/a.rs 'Command::new("claude")'
+
+# --- check-data-dir ---------------------------------------------------------
+G=check-data-dir
+seed_fail "hard-coded in engine" $G crates/goober-engine/src/dirs.rs "const D: &str = \"~/$PATHS_NEEDLE\";"
+seed_fail "hard-coded in a script" $G scripts/x.sh "rm -rf \"\$HOME/$PATHS_NEEDLE\""
+seed_pass "docs may name it" $G docs/a.md "Release builds use $PATHS_NEEDLE."
+
+# --- check-process-kills ----------------------------------------------------
+G=check-process-kills
+seed_fail "pkill in a script" $G scripts/x.sh 'pkill -x goober-engine'
+seed_fail "killall in bench" $G bench/run.sh 'killall node'
+seed_fail "pgrep -f in a test" $G app/tests/a.test.ts 'exec("pgrep -f goober")'
+seed_fail "pgrep -fl in a script" $G scripts/y.sh 'pgrep -fl goober'
+seed_pass "kill by pid" $G scripts/x.sh 'kill "$pid"'
+seed_pass "docs may name them" $G docs/a.md 'Never use pkill.'
+
+# --- check-workflows --------------------------------------------------------
+G=check-workflows
+wf=.github/workflows/ci.yml
+pre="name: CI
+permissions:
+  contents: read
+jobs:
+  x:
+    runs-on: macos-15
+    steps:"
+seed_fail "pull_request_target" $G $wf "name: CI
+on: [pull_request_target]
+permissions:
+  contents: read
+jobs: {}"
+seed_fail "write permission" $G $wf "name: CI
+on: [push]
+permissions:
+  contents: write
+jobs: {}"
+seed_fail "write-all" $G $wf "name: CI
+on: [push]
+permissions: write-all
+jobs: {}"
+seed_fail "no permissions block" $G $wf "name: CI
+on: [push]
+jobs: {}"
+seed_fail "unpinned action (tag)" $G $wf "$pre
+      - uses: actions/checkout@v4"
+seed_fail "unpinned action (short sha)" $G $wf "$pre
+      - uses: actions/checkout@0123456"
+seed_fail "secret reference" $G $wf "$pre
+      - run: echo \${{ secrets.TOKEN }}"
+r=$(new_repo); rm -rf "$r/.github"; expect_fail "workflow directory missing" "$r" $G
+seed_pass "pinned action with comment" $G $wf "$pre
+      - uses: actions/checkout@$SHA40 # pull_request_target is only a comment here"
+
+# --- check-install-scripts --------------------------------------------------
+G=check-install-scripts
+seed_fail "allowlist has an entry" $G pnpm-workspace.yaml 'onlyBuiltDependencies:
+  - esbuild'
+seed_fail "allowlist declaration missing" $G pnpm-workspace.yaml 'packages: []'
+seed_fail "allowBuilds present" $G pnpm-workspace.yaml 'onlyBuiltDependencies: []
+allowBuilds:
+  esbuild: true'
+seed_fail "package.json allowlist" $G package.json '{"name":"x","pnpm":{"onlyBuiltDependencies":["esbuild"]}}'
+seed_fail "locked package requires a build" $G pnpm-lock.yaml "lockfileVersion: '9.0'
+packages:
+  esbuild@0.0.0:
+    requiresBuild: true"
+seed_fail "postinstall script" $G app/package.json '{"name":"x","scripts":{"postinstall":"node setup.js"}}'
+seed_fail "prepare script" $G package.json '{"name":"x","scripts":{"prepare":"husky"}}'
+r=$(new_repo); rm "$r/pnpm-workspace.yaml"; expect_fail "workspace file missing" "$r" $G
+
+echo
+echo "gates: $passed passed, $failed failed"
+[ "$failed" -eq 0 ]

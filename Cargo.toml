@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/goober-paths",
+  "crates/goober-protocol",
+  "crates/goober-store",
+  "crates/goober-secrets",
+  "crates/goober-pty",
+  "crates/goober-chat",
+  "crates/goober-agents",
+  "crates/goober-engine",
+  "crates/goober-hook",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,11 @@
+[package]
+name = "goober-paths"
+description = "Data-directory resolution with development-build isolation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"

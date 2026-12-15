@@ -1,0 +1,152 @@
+# Architecture
+
+Goober is a local, open-source agentic development environment: chat with
+several AI agents in a project, branch a side conversation and merge it back,
+then hand the plan to your own coding CLI in a worktree and terminal, and watch
+it from one place. Everything runs on your machine.
+
+This document describes the design. Version one is being built in stages; the
+repository currently holds the scaffold, so most of what follows is the target,
+not shipped behaviour. See [ROADMAP.md](ROADMAP.md) for what comes when and
+[SECURITY.md](SECURITY.md) for the rules every part must keep.
+
+## Processes
+
+Three kinds of process:
+
+1. **`goober-engine`** (Rust, tokio). One per user and data directory,
+   detached from the UI and started by the app when absent (a single-instance
+   `flock`). It owns pseudo-terminals, terminal state, the database, provider
+   calls, Keychain access and the hook socket. Quitting the app leaves the
+   engine and its sessions running. If the engine dies its terminals die with
+   it; on restart they are marked `lost`, and a coding session can be resumed
+   with the CLI's own resume command.
+2. **The Electron app.** A main process that holds the only engine connection,
+   and a sandboxed renderer (React, Vite, TypeScript) with no direct access to
+   the engine.
+3. **`goober-hook`**. A tiny binary that a coding CLI's hooks call to report
+   status. It prints nothing, exits 0 quickly, and cannot approve or deny
+   anything.
+
+Shells and coding CLIs are children of the engine inside pseudo-terminals. Each
+chat session and provider call runs in its own task with a panic boundary, so a
+fault in one cannot take the process down.
+
+## Data directory
+
+Every path comes from the `goober-paths` crate. `GOOBER_DATA_DIR` selects the
+data directory. Release builds default to the per-user application support
+directory. Debug builds require the variable and refuse to start if it is unset
+or points at the real directory, so development and tests can never touch live
+data. This is the only crate that names the real directory; a repository check
+enforces it.
+
+## Engine to UI protocol
+
+- **Transport:** a Unix domain socket in a private directory (mode 0700, socket
+  0600). No TCP listener. Two connections per client: one for control messages
+  (JSON frames) and one for terminal bytes (binary frames).
+- **Framing:** 4-byte big-endian length, 1-byte frame type, payload. Oversize
+  or unknown frames close the connection.
+- **Handshake:** `Hello` then `Welcome`, with an exact protocol version match, a
+  per-start random token, a peer user-id check, and refusal of any peer that
+  descends from the engine's own process.
+- **Requests** are `{id, method, params}` and get `{id, result | error}`.
+  Subscriptions take a sequence number and replay missed events, so restarting
+  the UI loses nothing. Each subscriber has a bounded queue; overflow tells the
+  client to resync from a snapshot.
+- **Terminal backpressure** is credit based: the client grants byte credit and
+  the engine stops reading a terminal when credit runs out.
+- **Types:** TypeScript types are generated from the Rust types and CI fails if
+  they are stale.
+
+Operations that start a process or send input to a terminal take an
+`AppOrigin` value that only the connection module can create, so the compiler
+enforces that they originate from the app and not from a hook or a provider.
+
+## Data model
+
+SQLite in WAL mode. An append-only event log is the source of truth; the
+tables the app reads are projections written in the same transaction and
+rebuildable from the log.
+
+- Event payloads carry identifiers and metadata only. They contain no message
+  text and no hash of it.
+- All text that people or agents write (messages, recaps, handoff notes,
+  titles, agent personas, the profile "about you" text) lives in one `content`
+  table. Text can be purged; events cannot be edited or deleted. A purge cannot
+  reach backups outside Goober, or text already sent to a provider.
+- Usage (tokens, cost, session lifecycle) is recorded from the first message so
+  later reports have history. Cost carries a basis: measured, estimated,
+  subscription-equivalent or unknown.
+- Terminal output is not stored in the database.
+
+## Terminals
+
+Each terminal has a headless grid (`alacritty_terminal`) that keeps the visible
+screen but no history, plus a 512 KiB ring of raw output. On attach the engine
+feeds the ring through a temporary grid with 2,000 lines of history, serializes
+the result as terminal sequences, discards it, then streams live frames. After
+a reattach, scrollback therefore reaches back only as far as the ring.
+
+The engine's grid is the only component that answers terminal queries, and it
+drops clipboard requests. Attach and replay write nothing to the terminal. In
+the renderer, xterm.js is a view that swallows replies to device queries.
+
+## Chat
+
+- **Providers** implement a `ChatProvider` trait that streams text, usage and
+  errors. Version one targets Anthropic, OpenAI and an OpenAI-compatible
+  provider. Origins are compiled in; redirects are off.
+- **Agents have no tools.** Text goes in and text comes out; nothing parses
+  agent output into commands.
+- **Context assembly.** The transcript is append-only and each agent has a seen
+  cursor. The view for one agent is a pure function of the events up to a
+  sequence number: its persona in `system`, its own turns as assistant turns,
+  everyone else's as tagged user text. Rendering at sequence n+1 keeps the
+  rendering at n as a prefix, which keeps provider prompt caches warm. Speaker
+  tags inside message bodies are escaped so an agent cannot forge another.
+- **Turn taking.** An agent replies when mentioned; with no mention the
+  session's lead agent replies. Agent-to-agent replies are capped per message.
+- **Spend limits** are user settings: an amount to ask before continuing, and a
+  daily stop. The first run asks for both and either can be changed or turned
+  off at any time. Before each call the engine reserves the estimated cost; if
+  a limit is on and the reserve would pass it, nothing is sent and the user is
+  asked.
+
+## Coding sessions
+
+A coding session runs the user's installed coding CLI in a real terminal, with
+hooks reporting status through `goober-hook` over a separate, report-only Unix
+socket. Hook settings are passed on the command line; Goober does not edit the
+CLI's own settings files. The adapter interface (`CodingAgentAdapter`) builds
+the launch command, turns hook payloads into status events, and finds usage
+after a run ends, so more CLIs can be added behind the same trait.
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `crates/goober-paths` | Data directory resolution (real) |
+| `crates/goober-protocol` | Wire types |
+| `crates/goober-store` | Event log and projections |
+| `crates/goober-secrets` | Secret types and Keychain access |
+| `crates/goober-pty` | Pseudo-terminal hosting and grids |
+| `crates/goober-chat` | Chat providers and context assembly |
+| `crates/goober-agents` | Coding-agent adapters |
+| `crates/goober-engine` | The engine binary |
+| `crates/goober-hook` | The hook binary |
+| `app/` | Electron app |
+| `packages/protocol/` | Generated TypeScript protocol types |
+| `scripts/` | Repository checks and tooling |
+| `docs/` | This documentation |
+
+`goober-chat` must never depend on `goober-pty` or `goober-agents`; this keeps
+chat output from ever reaching a terminal.
+
+## Supply chain
+
+`cargo deny` checks licences and advisories. Both ecosystems use lockfiles. No
+dependency may run an install script, and the allowlist is empty. CI uses
+read-only token permissions, no secrets, no `pull_request_target`, and actions
+pinned by commit.

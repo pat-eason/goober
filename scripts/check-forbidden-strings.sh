@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Goober never reads another tool's credential or settings files (I6).
+# Fails when source or scripts mention one of them. Docs (*.md, docs/) are
+# exempt; so are lockfiles and the two scripts that must name the strings.
+# Usage: check-forbidden-strings.sh [repo-root]
+set -euo pipefail
+. "$(dirname "$0")/lib/gate.sh"
+gate_init "${1:-}"
+
+exempt='(\.md$|^docs/|^__plans__/|(^|/)pnpm-lock\.yaml$|(^|/)Cargo\.lock$|^scripts/(check-forbidden-strings|test-gates)\.sh$)'
+patterns='(^|[^[:alnum:]_])auth\.json|\.credentials|Claude Code-credentials|\.claude\.json|\.claude/settings\.json'
+
+gate_fail_if_output "forbidden string found" \
+  "$(gate_grep -E "$patterns" . "$exempt")"
+
+gate_done

@@ -1,0 +1,93 @@
+# Security
+
+Goober runs agents and terminals on your machine, so its security model is
+written down. These eight invariants hold for every part of the product. A
+change that breaks one is a bug, whatever else it does.
+
+## Invariants
+
+### I1. Local socket only
+
+The engine listens on a Unix domain socket and nothing else; there is no TCP
+listener. Local authentication is the socket mode (0600) inside a 0700
+directory, a peer user-id check, a per-start random token, and refusal of any
+peer whose process descends from the engine.
+
+### I2. No secrets in the wrong places
+
+No secret appears in the database, logs, events, protocol responses, command
+lines or child environments, with one named exception: a per-terminal hook
+token that is report-only and dies with its terminal. No session text or hook
+text appears in events. API keys are write-only through the protocol, held in
+the macOS Keychain, and wrapped in types that redact themselves when printed.
+
+### I3. Text never becomes a command by itself
+
+No code path turns text from agents, repository files, web pages, terminal
+output or tickets into a command without a human-originated approval. This is
+enforced by:
+
+- the `AppOrigin` type, which only app connections can obtain and which the
+  process-starting and terminal-input operations require;
+- `goober-chat` having no dependency on `goober-pty` or `goober-agents`;
+- chat agents having no tools;
+- terminal output never producing input, and pasted escape characters being
+  stripped;
+- handoff briefs being passed as a command-line argument, never as keystrokes.
+
+### I4. A hardened renderer
+
+The renderer runs with context isolation and the sandbox on, Node integration
+off, no engine socket, a narrow typed preload, schema-validated IPC with sender
+checks, and a strict content security policy served from a custom `app://`
+protocol. Packaged builds turn off the Electron fuses that allow running as
+plain Node or attaching an inspector, and exit if started with a remote
+debugging port.
+
+### I5. Argument-vector spawning
+
+Processes are started from an argument vector, never through string
+interpolation. Login-environment starts use `$SHELL -l -i -c 'exec "$@"'` with
+the arguments passed positionally. Git commands started by the engine run with
+repository hooks and the filesystem monitor disabled.
+
+### I6. Other tools' credentials are off limits
+
+Goober never reads, copies or edits another tool's credential files, their
+Keychain entries, or that tool's user settings files. Hook settings reach a
+coding CLI only through a file passed on its command line. A repository check
+fails the build if source or scripts mention those files.
+
+### I7. Terminal escape sequences are restricted
+
+Escape sequences that read or write the clipboard, or that alter window state,
+are off by default.
+
+### I8. The hook reporter is silent and powerless
+
+`goober-hook` prints nothing, exits 0 within one second, reports status only,
+and cannot approve or deny anything. Hook output can reach an agent's context,
+and a decision object is how a permission hook decides, so the reporter never
+emits either.
+
+## Known limits
+
+These are gaps, stated plainly.
+
+- **Same-user malware.** The local checks keep other users and the engine's own
+  descendants out. They do not stop other malware running as you that does not
+  descend from the engine: such a process can read your files directly anyway.
+- **Descendant check.** A process that detaches and is re-parented is not
+  caught by the descendant check.
+- **Purge.** Purging text removes it from Goober's database. It cannot reach
+  Time Machine or disk snapshots, or text already sent to a provider, and
+  deleting a backup also removes the migration rollback it held.
+- **Checkout filters.** Engine git commands disable hooks, but filters
+  configured in a repository still run during checkout.
+- **Ad-hoc signing.** Local builds are not notarized.
+
+## Reporting a vulnerability
+
+Open a private security advisory on the project's repository once it is
+published, or contact the maintainers privately. Please do not file public
+issues for vulnerabilities.

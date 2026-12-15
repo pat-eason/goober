@@ -1,0 +1,8 @@
+packages:
+  - app
+  - packages/*
+
+# Dependency install scripts never run. The allowlist is empty on purpose;
+# scripts/check-install-scripts.sh fails if it is ever filled in.
+onlyBuiltDependencies: []
+strictDepBuilds: true
