@@ -1,0 +1,267 @@
+//! Bringing a database to the version this build knows.
+//!
+//! Forward only. All pending migrations run in one transaction, so a failure
+//! leaves the database at the version it had, and the one backup, taken before
+//! the first of them, is never a copy of something in between.
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+
+use crate::error::{Result, StoreError};
+use crate::event::now_ms;
+use crate::files::Files;
+use crate::projection::{Catalog, rebuild};
+
+pub(crate) struct Migration {
+    pub(crate) version: i64,
+    pub(crate) name: &'static str,
+    pub(crate) sql: &'static str,
+}
+
+/// Every file in `migrations/`, put here by `build.rs`.
+pub(crate) const MIGRATIONS: &[Migration] = include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
+
+/// A migration whose first line is this has changed a projection in a way that
+/// the log can fill again, for example by dropping and recreating it.
+const REBUILD: &str = "-- goober: rebuild projections";
+
+fn latest(migrations: &[Migration]) -> i64 {
+    migrations.last().map_or(0, |last| last.version)
+}
+
+/// The version of the database, or an error when this build must not open it.
+/// Changes nothing, not even the files SQLite keeps beside the database.
+pub(crate) fn check_version(files: &Files, migrations: &[Migration]) -> Result<i64> {
+    let Some(db) = files.inspect()? else {
+        return Ok(0);
+    };
+    let found = version(&db)?;
+    let supported = latest(migrations);
+    if found > supported {
+        return Err(StoreError::NewerDatabase { found, supported });
+    }
+    if found == 0 {
+        // A crash while creating the database leaves one without tables.
+        let tables: i64 =
+            db.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
+        if tables > 0 {
+            return Err(StoreError::NotGoober);
+        }
+    }
+    Ok(found)
+}
+
+fn version(db: &Connection) -> Result<i64> {
+    let known = db
+        .query_row(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'schema_version'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()?;
+    match known {
+        None => Ok(0),
+        Some(()) => Ok(db.query_row(
+            "SELECT coalesce(max(version), 0) FROM schema_version",
+            [],
+            |row| row.get(0),
+        )?),
+    }
+}
+
+/// Apply what is missing. Returns the version the database had.
+pub(crate) fn migrate(db: &mut Connection, files: &Files, migrations: &[Migration]) -> Result<i64> {
+    let from = version(db)?;
+    let pending: Vec<&Migration> = migrations.iter().filter(|m| m.version > from).collect();
+    let Some(last) = pending.last() else {
+        return Ok(from);
+    };
+    if from > 0 {
+        files.back_up(db)?;
+    }
+    run(db, &pending).map_err(|err| StoreError::Migration {
+        version: last.version,
+        why: err.to_string(),
+    })?;
+    Ok(from)
+}
+
+fn run(db: &mut Connection, pending: &[&Migration]) -> Result<()> {
+    let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Lets a migration recreate a table that others refer to. What it leaves
+    // is checked below.
+    transaction.execute_batch(
+        "PRAGMA defer_foreign_keys = ON;
+         CREATE TABLE IF NOT EXISTS schema_version (
+           version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL
+         ) STRICT;",
+    )?;
+    for migration in pending {
+        transaction.execute_batch(migration.sql)?;
+        transaction.execute(
+            "INSERT INTO schema_version VALUES (?1, ?2, ?3)",
+            (migration.version, migration.name, now_ms()),
+        )?;
+    }
+    if pending.iter().any(|m| m.sql.starts_with(REBUILD)) {
+        rebuild(&transaction, &Catalog::load(&transaction)?)?;
+    }
+    let broken = transaction
+        .query_row("PRAGMA foreign_key_check", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .optional()?;
+    if let Some(table) = broken {
+        return Err(StoreError::invalid(format!("{table} has a dangling key")));
+    }
+    Ok(transaction.commit()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::connection::{Guard, open_writer};
+    use crate::testing::{data_dir, read_raw};
+
+    const FIRST: Migration = Migration {
+        version: 1,
+        name: "0001_core",
+        sql: MIGRATIONS[0].sql,
+    };
+    const SECOND: Migration = Migration {
+        version: 2,
+        name: "0002_more",
+        sql: "ALTER TABLE project ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+    };
+
+    fn open(files: &Files, migrations: &[Migration]) -> Result<(Connection, i64)> {
+        check_version(files, migrations)?;
+        files.prepare_database()?;
+        let mut db = open_writer(&files.database(), &Guard::default())?;
+        let from = migrate(&mut db, files, migrations)?;
+        Ok((db, from))
+    }
+
+    fn columns(db: &Connection) -> Vec<String> {
+        db.prepare("SELECT name FROM pragma_table_info('project')")
+            .and_then(|mut names| names.query_map([], |row| row.get(0))?.collect())
+            .expect("lists")
+    }
+
+    #[test]
+    fn migrate_an_empty_database() {
+        let dir = data_dir();
+        let files = Files::open(dir.path()).expect("opens");
+        let (db, from) = open(&files, MIGRATIONS).expect("migrates");
+        assert_eq!(from, 0);
+        assert_eq!(version(&db).expect("reads"), latest(MIGRATIONS));
+        assert!(!files.backup().exists(), "nothing to back up");
+        drop(db);
+
+        let (_, from) = open(&files, MIGRATIONS).expect("opens again");
+        assert_eq!(from, latest(MIGRATIONS), "nothing left to do");
+    }
+
+    #[test]
+    fn migrate_an_older_database_after_one_backup() {
+        let dir = data_dir();
+        let files = Files::open(dir.path()).expect("opens");
+        drop(open(&files, &[FIRST]).expect("creates version 1"));
+
+        let third = Migration {
+            version: 3,
+            name: "0003_rebuild",
+            sql: "-- goober: rebuild projections\nALTER TABLE agent ADD COLUMN note INTEGER",
+        };
+        let (db, from) = open(&files, &[FIRST, SECOND, third]).expect("migrates");
+        assert_eq!(from, 1);
+        assert_eq!(version(&db).expect("reads"), 3);
+        assert!(columns(&db).contains(&"pinned".to_owned()));
+
+        let copy = Connection::open(files.backup()).expect("opens");
+        assert_eq!(version(&copy).expect("reads"), 1, "from before the first");
+        assert!(!columns(&copy).contains(&"pinned".to_owned()));
+        let copies = std::fs::read_dir(dir.path())
+            .expect("lists")
+            .filter(|entry| {
+                let name = entry.as_ref().expect("an entry").file_name();
+                name.to_string_lossy().contains("bak")
+            })
+            .count();
+        assert_eq!(copies, 1);
+    }
+
+    #[test]
+    fn migrate_failure_changes_nothing() {
+        let dir = data_dir();
+        let files = Files::open(dir.path()).expect("opens");
+        drop(open(&files, &[FIRST]).expect("creates version 1"));
+        let broken = Migration {
+            version: 3,
+            name: "0003_broken",
+            sql: "CREATE TABLE extra (x); SELECT * FROM missing;",
+        };
+        let failed = open(&files, &[FIRST, SECOND, broken]).map(|_| ());
+        assert!(matches!(
+            failed,
+            Err(StoreError::Migration { version: 3, .. })
+        ));
+        let (db, from) = open(&files, &[FIRST]).expect("still opens");
+        assert_eq!(from, 1, "the second was undone with the third");
+        assert!(!columns(&db).contains(&"pinned".to_owned()));
+    }
+
+    #[test]
+    fn migrate_refuses_a_newer_database_and_leaves_it_alone() {
+        for crashed in [false, true] {
+            let dir = data_dir();
+            let files = Files::open(dir.path()).expect("opens");
+            let (db, _) = open(&files, &[FIRST, SECOND]).expect("creates version 2");
+            if crashed {
+                // Keeps the log, with the version only in it.
+                std::mem::forget(db);
+            } else {
+                drop(db);
+            }
+            let names = || {
+                let mut names: Vec<_> = std::fs::read_dir(dir.path())
+                    .expect("lists")
+                    .map(|entry| entry.expect("an entry").file_name())
+                    .collect();
+                names.sort();
+                names
+            };
+            let before = (names(), read_raw(&files.database()), read_raw(&files.wal()));
+            assert_eq!(files.was_left_open(), crashed);
+
+            let refused = open(&files, &[FIRST]).map(|_| ());
+            assert!(matches!(
+                refused,
+                Err(StoreError::NewerDatabase {
+                    found: 2,
+                    supported: 1
+                })
+            ));
+            let after = (names(), read_raw(&files.database()), read_raw(&files.wal()));
+            assert!(before == after, "a file changed (crashed: {crashed})");
+        }
+    }
+
+    #[test]
+    fn migrate_refuses_a_database_that_is_not_ours() {
+        let dir = data_dir();
+        let files = Files::open(dir.path()).expect("opens");
+        Connection::open(files.database())
+            .and_then(|db| db.execute_batch("CREATE TABLE notes (x)"))
+            .expect("creates");
+        assert!(matches!(
+            open(&files, MIGRATIONS).map(|_| ()),
+            Err(StoreError::NotGoober)
+        ));
+
+        std::fs::write(files.database(), "not a database at all, only some text").expect("writes");
+        assert!(matches!(
+            open(&files, MIGRATIONS).map(|_| ()),
+            Err(StoreError::Corrupt)
+        ));
+    }
+}
