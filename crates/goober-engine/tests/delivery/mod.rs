@@ -6,15 +6,18 @@
 #![allow(dead_code)] // Not every test binary uses all of it.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use goober_engine::spawn::{Environment, Program};
 use goober_engine::{AppOrigin, Context, Registry, run_with};
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, PurgeOutcome, Store, StoreError};
 use goober_store::{RowChange, Value as Stored};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 use crate::common::{Client, Engine, temp_dir};
 
@@ -39,11 +42,25 @@ fn engine_process() {
 }
 
 pub fn start() -> Engine {
-    let mut command = Command::new(std::env::current_exe().expect("this binary"));
+    let command = Command::new(std::env::current_exe().expect("this binary"));
+    start_as(temp_dir(), command)
+}
+
+/// Start it with its data in `dir` and with this file mode mask, as a user with
+/// that mask would.
+pub fn start_under(mask: &str, dir: TempDir) -> Engine {
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", "umask \"$0\"; exec \"$@\"", mask])
+        .arg(std::env::current_exe().expect("this binary"));
+    start_as(dir, command)
+}
+
+fn start_as(dir: TempDir, mut command: Command) -> Engine {
     command
         .args(["--exact", "delivery::engine_process", "--ignored"])
         .env(PLAY_THE_ENGINE, "1");
-    Engine::start_in(temp_dir(), &mut command)
+    Engine::start_in(dir, &mut command)
 }
 
 #[derive(Deserialize)]
@@ -57,6 +74,12 @@ struct Append {
 #[derive(Deserialize)]
 struct Text {
     text: String,
+}
+
+#[derive(Deserialize)]
+struct MakeFiles {
+    dir: PathBuf,
+    terminal: bool,
 }
 
 #[derive(Deserialize)]
@@ -78,11 +101,31 @@ fn add_methods(context: &Context, registry: &mut Registry) {
     registry.method("test.repeat", |_: AppOrigin, params: Text| async {
         Ok::<_, ErrorBody>(params.text)
     });
+    registry.method("test.make_files", |_: AppOrigin, params: MakeFiles| async {
+        make_files(params)
+            .await
+            .map_err(|err| ErrorBody::new("make_files", err.to_string()))
+    });
     let subscriptions = context.subscriptions.clone();
     registry.method("test.live", move |_: AppOrigin, live: Live| {
         let sent = subscriptions.live(&live.kind, live.payload);
         async move { sent.map_err(|err| ErrorBody::new("live", err.to_string())) }
     });
+}
+
+/// Let a child of the engine make a file and a directory in `dir`, the way a
+/// program does that says nothing about their modes.
+async fn make_files(params: MakeFiles) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    let program = Program::new("/bin/sh", Environment::new())
+        .args(["-c", "echo x >file && /bin/mkdir directory"])
+        .dir(params.dir);
+    if !params.terminal {
+        return Ok(program.spawn()?.wait().await?.success());
+    }
+    let pair = nix::pty::openpty(None, None)?;
+    let device = nix::unistd::ttyname(&pair.slave)?;
+    let mut child = program.terminal(device).spawn()?;
+    Ok(child.wait().await?.success())
 }
 
 fn on_store<P>(

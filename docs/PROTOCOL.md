@@ -267,7 +267,24 @@ takes no lock and waits for no child.
 every descriptor above 2 in the child before the program runs. No service uses it
 yet.
 
-A child also starts with only the environment it is given, with default signal
+### File modes
+
+A child inherits the file mode mask of the process that starts it, and macOS
+cannot give it another one. So the engine keeps the mask it was started with,
+which is the user's. What a shell, a setup command or git creates has the
+permissions it would have outside Goober.
+
+What the engine creates itself never relies on that mask. Each file is created
+with mode 0600 and each directory with 0700, so there is no moment at which
+anybody else could open one. SQLite gives its log files the mode of the database,
+and the copy taken before a migration is made in a file that is private already.
+The socket is the one thing that cannot be created with a mode. The engine makes
+it at the very start, while it has one thread and no child, under a mask of 077,
+and puts the user's mask back before it goes on.
+
+### Environment and process group
+
+A child starts with only the environment it is given, with default signal
 handling, and as the leader of its own process group. `scripts/check-spawn-helper.sh`
 fails when code starts a process in another way. Its few exceptions are listed in
 it, each with the reason.

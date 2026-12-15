@@ -84,17 +84,20 @@ impl RunDir {
         self.publish(&new, TOKEN)
     }
 
-    /// Listen on the socket.
+    /// Make the socket, under a name that no client knows yet.
     ///
-    /// `bind` gives a new socket whatever mode the umask leaves, so it happens
-    /// under another name, in a directory only this user can enter. The name
-    /// clients know only ever leads to a finished socket.
-    pub(crate) fn listen(&self) -> Result<UnixListener, StartError> {
+    /// `bind` gives a new socket every permission that the process's mask does
+    /// not take away. So call this while the mask takes away everybody else's.
+    pub(crate) fn bind(&self) -> Result<UnixListener, StartError> {
         let new = self.prepare(SOCKET)?;
         let listener = UnixListener::bind(&new).map_err(at(&new))?;
         fs::set_permissions(&new, Permissions::from_mode(0o600)).map_err(at(&new))?;
-        self.publish(&new, SOCKET)?;
         Ok(listener)
+    }
+
+    /// Let clients find the socket that [`Self::bind`] made.
+    pub(crate) fn publish_socket(&self) -> Result<(), StartError> {
+        self.publish(&self.new_path(SOCKET), SOCKET)
     }
 
     /// Remove what clients look for. The lock stays: deleting it would let two
@@ -108,9 +111,13 @@ impl RunDir {
         }
     }
 
+    fn new_path(&self, name: &str) -> PathBuf {
+        self.path.join(name).with_extension(NEW)
+    }
+
     /// The path to prepare `name` under, free of what a crash left there.
     fn prepare(&self, name: &str) -> Result<PathBuf, StartError> {
-        let new = self.path.join(name).with_extension(NEW);
+        let new = self.new_path(name);
         match fs::remove_file(&new) {
             Err(err) if err.kind() != io::ErrorKind::NotFound => Err(at(&new)(err)),
             _ => Ok(new),

@@ -17,8 +17,14 @@
 //! stopped with everything it started. The group ends when its leader does, or
 //! when the [`Child`] is dropped, and the leader is always reaped.
 //!
-//! A child does inherit the engine's file mode mask, which is 077, and its
-//! limit on open files. macOS has no way to set either for a child.
+//! **File modes.** A child inherits the engine's file mode mask, and macOS has
+//! no way to give it another one. So the engine keeps the mask it was started
+//! with, which is the user's own, and what a child creates is as open or as
+//! private as the user wants it. In return the engine has to name the mode of
+//! everything it creates itself: 0600 for a file, 0700 for a directory.
+//!
+//! A child also inherits the engine's limit on open files, which is higher than
+//! the usual one.
 #![allow(unsafe_code)]
 
 use std::collections::BTreeMap;

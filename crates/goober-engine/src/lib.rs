@@ -5,6 +5,7 @@
 //! a connection is let in.
 
 use std::io::{self, Write};
+use std::os::unix::net;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -60,9 +61,7 @@ pub fn run_with(
     detached: bool,
     extend: impl FnOnce(&Context, &mut Registry),
 ) -> Result<(), StartError> {
-    // Nothing the engine creates is for anybody else. Set before there are
-    // threads, because it applies to the whole process.
-    umask(Mode::S_IRWXG | Mode::S_IRWXO);
+    let private = PrivateMask::set();
     start_log();
     if detached {
         daemon::detach()?;
@@ -72,6 +71,10 @@ pub fn run_with(
     if detached {
         daemon::log_to_file(&data_dir)?;
     }
+    let listener = run_dir.bind()?;
+    // Before the first thread and the first child. From here on, whatever the
+    // engine creates has to be given its mode by name.
+    drop(private);
     tracing::info!(version = VERSION, pid = std::process::id(), "starting");
     raise_nofile();
     let context = Context::new(Database::open(&data_dir)?);
@@ -82,7 +85,8 @@ pub fn run_with(
         .enable_all()
         .build()?;
     let subscriptions = context.subscriptions;
-    let served = runtime.block_on(serve(&run_dir, registry, subscriptions, detached));
+    let serving = serve(&run_dir, listener, registry, subscriptions, detached);
+    let served = runtime.block_on(serving);
     run_dir.clear();
     runtime.shutdown_timeout(Duration::from_secs(1));
     if let Err(err) = context.database.close() {
@@ -110,6 +114,7 @@ pub fn describe_protocol() -> Value {
 
 async fn serve(
     run_dir: &RunDir,
+    listener: net::UnixListener,
     registry: Registry,
     subscriptions: Subscriptions,
     detached: bool,
@@ -129,9 +134,9 @@ async fn serve(
         gatekeeper,
         Limits::default(),
     )?;
-    let listener = run_dir.listen()?;
     listener.set_nonblocking(true)?;
     let listener = UnixListener::from_std(listener)?;
+    run_dir.publish_socket()?;
 
     let socket = run_dir.socket();
     tracing::info!(socket = %socket.display(), "ready");
@@ -152,6 +157,27 @@ async fn serve(
     stop.send_replace(true);
     serving.await.map_err(io::Error::from)?;
     Ok(())
+}
+
+/// While this exists, nothing the process creates is for anybody else. Then the
+/// user's own file mode mask is back.
+///
+/// The mask belongs to the whole process and every child inherits it, and what
+/// people make in a terminal is none of the engine's business. So this is only
+/// for the start, while there is one thread and no child. It is needed for the
+/// socket: `bind` takes no mode and looks at nothing but the mask.
+struct PrivateMask(Mode);
+
+impl PrivateMask {
+    fn set() -> Self {
+        Self(umask(Mode::S_IRWXG | Mode::S_IRWXO))
+    }
+}
+
+impl Drop for PrivateMask {
+    fn drop(&mut self) {
+        umask(self.0);
+    }
 }
 
 fn start_log() {

@@ -301,12 +301,17 @@ fn perms() {
 
 #[test]
 fn perms_of_an_opened_up_run_directory_are_restored() {
-    let dir = temp_dir();
-    let run_dir = data_dir(&dir).join("run");
-    fs::create_dir_all(&run_dir).expect("create");
-    fs::set_permissions(&run_dir, fs::Permissions::from_mode(0o777)).expect("chmod");
-    let engine = Engine::start_in(dir, &mut Command::new(ENGINE));
-    assert_eq!(mode(&engine.run_dir()), 0o700);
+    // Whatever the mask is, and for one permission too many as for all.
+    for (found, mask) in [(0o777, "000"), (0o755, "022"), (0o701, "000")] {
+        let dir = temp_dir();
+        let data = data_dir(&dir);
+        let run_dir = data.join("run");
+        fs::create_dir_all(&run_dir).expect("create");
+        fs::set_permissions(&data, fs::Permissions::from_mode(0o700)).expect("chmod");
+        fs::set_permissions(&run_dir, fs::Permissions::from_mode(found)).expect("chmod");
+        let engine = Engine::start_in(dir, &mut shell(&format!("umask {mask}; exec \"$0\"")));
+        assert_eq!(mode(&engine.run_dir()), 0o700, "from {found:03o}");
+    }
 }
 
 #[test]
@@ -314,11 +319,14 @@ fn perms_that_let_others_in_are_refused() {
     let dir = temp_dir();
     let data = data_dir(&dir);
     fs::create_dir(&data).expect("create");
-    fs::set_permissions(&data, fs::Permissions::from_mode(0o777)).expect("chmod");
-    let output = run(&[], Some(&data), dir.path());
-    assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("unsafe_dir"), "{output:?}");
-    assert!(!data.join("run").exists());
+    // Everybody, the group alone, and others alone.
+    for found in [0o777, 0o720, 0o702] {
+        fs::set_permissions(&data, fs::Permissions::from_mode(found)).expect("chmod");
+        let output = run(&[], Some(&data), dir.path());
+        assert_eq!(output.status.code(), Some(1), "{found:03o}");
+        assert!(stderr(&output).contains("unsafe_dir"), "{output:?}");
+        assert!(!data.join("run").exists());
+    }
 
     // Somebody else's directory behind a link is not a run directory.
     let data = dir.path().join("linked");
