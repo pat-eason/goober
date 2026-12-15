@@ -368,7 +368,11 @@ fn messages_are_read_in_the_order_they_were_placed() {
             |row| row.get(3),
         )
         .expect("explains");
-    assert!(plan.contains("message_order"), "{plan}");
+    // With its last column, so that the order comes from the index too.
+    assert!(
+        plan.contains("message_order") && plan.contains("placed_seq"),
+        "{plan}"
+    );
 }
 
 /// Adding a repository again after it was removed makes a new one. What came
