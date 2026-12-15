@@ -26,7 +26,7 @@ const load = (perturb?: Perturb, change = short) =>
 const restart = (perturb?: Perturb) =>
   runScenario("restart", {
     background,
-    change: (scenario) => ({ ...scenario, cycles: 3 }),
+    change: (scenario) => ({ ...scenario, cycles: 5 }),
     ...(perturb ? { perturb } : {}),
   });
 
@@ -74,11 +74,12 @@ expect("every tenth frame 60 ms", "long_tasks", stalled, more(20));
 expect("4 fewer panes", "webgl_contexts_max", stalled, less(3));
 
 const quick = await restart();
-const delayed = await restart({ attach_delay_ms: 300 });
+// Less than the whole delay shows up: the graphics process starts meanwhile.
+const delayed = await restart({ attach_delay_ms: 600 });
 const again = await restart();
 const paint: [Report, Report, Report] = [quick, delayed, again];
-expect("attach held 300 ms", "first_paint_p50_ms", paint, more(250));
-expect("attach held 300 ms", "reopen_first_paint_p95_ms", paint, more(200));
+expect("attach held 600 ms", "first_paint_p50_ms", paint, more(400));
+expect("attach held 600 ms", "reopen_first_paint_p95_ms", paint, more(400));
 
 const hidden = await load({ hide_window: true }).then(
   () => "FAIL a run with a hidden window was reported",

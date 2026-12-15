@@ -57,7 +57,7 @@ has as many cells as planned but fewer pixels than at a size one would read.
 | `reopen_first_paint_ms` | The same for a new window in a running app |
 | `screen_diff_cells` | Cells, and cursors, that differ between xterm.js and the engine's `screen` |
 | `webgl_contexts_max` | WebGL contexts alive at once, counted at `getContext` |
-| `renderer_errors` | Exceptions thrown in the page, in practice by xterm.js |
+| `renderer_errors` | Exceptions thrown in the page, in practice by xterm.js. A pane that threw stops drawing and the window then looks fast, so `bench:all` passes nothing from a report that has any |
 | `idle_frame_hz`, `display_hz` | Frame rate measured with nothing to do, and the display's |
 | `samples` | Fewest values behind any p95 in the report. Under 20 is an error |
 

@@ -1,6 +1,6 @@
 // The whole benchmark, engine and app: `pnpm bench:all`. See README.md.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -66,6 +66,12 @@ async function app(name: string, file: string, options: Options = {}) {
     }
   }
 }
+
+// A display that goes to sleep during the engine steps would cover the window
+// of the next one. This ends by itself when this process does.
+spawn("/usr/bin/caffeinate", ["-d", "-i", "-w", String(process.pid)], {
+  stdio: "ignore",
+}).unref();
 
 mkdirSync(out, { recursive: true });
 build();
