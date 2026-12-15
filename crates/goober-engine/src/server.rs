@@ -16,6 +16,7 @@ use crate::connection::{self, Accepted, reply_frame};
 use crate::peer::Gatekeeper;
 use crate::process::{Kernel, Ticks};
 use crate::registry::Registry;
+use crate::subscriptions::Subscriptions;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
@@ -46,6 +47,7 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(250);
 
 pub(crate) struct Server {
     pub(crate) registry: Registry,
+    pub(crate) subscriptions: Subscriptions,
     pub(crate) token: Token,
     /// The `Welcome` frame. The same for every connection.
     pub(crate) welcome: Vec<u8>,
@@ -57,6 +59,7 @@ pub(crate) struct Server {
 impl Server {
     pub(crate) fn new(
         registry: Registry,
+        subscriptions: Subscriptions,
         token: Token,
         gatekeeper: Gatekeeper,
         limits: Limits,
@@ -69,6 +72,7 @@ impl Server {
         }))?;
         Ok(Self {
             registry,
+            subscriptions,
             token,
             welcome,
             gatekeeper,

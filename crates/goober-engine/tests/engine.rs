@@ -69,7 +69,7 @@ fn auth_right_token() {
         "welcome": {
             "protocol": PROTOCOL_VERSION,
             "engine_version": env!("CARGO_PKG_VERSION"),
-            "capabilities": ["engine"],
+            "capabilities": ["engine", "events"],
             "scopes": ["all"],
         }
     });

@@ -1,6 +1,7 @@
 //! One connection, from the handshake to the end.
 
 use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
 use std::time::Instant;
@@ -19,6 +20,7 @@ use crate::auth::authenticate;
 use crate::peer::{Peer, Refusal};
 use crate::process::{Kernel, Ticks};
 use crate::server::Server;
+use crate::subscriptions::Feed;
 
 /// Requests of one connection that may be waiting for an answer at once.
 /// Further ones stay unread.
@@ -39,19 +41,28 @@ const READ_CHUNK: usize = 16 * 1024;
 #[derive(Debug)]
 pub struct AppOrigin {
     connection: u64,
+    request: u64,
 }
 
 impl AppOrigin {
     /// How `--print-protocol` names this origin.
     pub const NAME: &'static str = "app";
 
-    fn new(connection: u64) -> Self {
-        Self { connection }
+    fn new(connection: u64, request: u64) -> Self {
+        Self {
+            connection,
+            request,
+        }
     }
 
     /// Which connection the request came in on.
     pub fn connection(&self) -> u64 {
         self.connection
+    }
+
+    /// The id the client gave the request.
+    pub(crate) fn request(&self) -> u64 {
+        self.request
     }
 }
 
@@ -234,7 +245,9 @@ async fn control(
     mut incoming: Incoming,
     writer: OwnedWriteHalf,
 ) -> Result<(), End> {
-    let (outbox, frames) = mpsc::channel(MAX_OUTBOX);
+    let (outbox, answers) = mpsc::channel(MAX_OUTBOX);
+    // Declared first, so that it is there until the last request has ended.
+    let feed = server.subscriptions.connect(id);
     let mut requests = Requests {
         server,
         connection: id,
@@ -257,15 +270,37 @@ async fn control(
         while requests.running.join_next().await.is_some() {}
         end
     };
-    let (end, ()) = tokio::join!(read, write(writer, frames));
+    let (end, ()) = tokio::join!(read, write(writer, answers, &feed));
     end
 }
 
-/// Write frames until every sender is gone or the client stops taking them.
-async fn write(mut writer: OwnedWriteHalf, mut frames: mpsc::Receiver<Vec<u8>>) {
-    while let Some(frame) = frames.recv().await {
-        if writer.write_all(&frame).await.is_err() {
-            return;
+/// The frame that answers a request, with the id of that request.
+type Answered = (u64, Vec<u8>);
+
+/// Write answers and events until no more answers can come or the client stops
+/// taking them. This is the only place that writes to the client, so a client
+/// that reads slowly holds up its own events and nobody else.
+async fn write(mut writer: OwnedWriteHalf, mut answers: mpsc::Receiver<Answered>, feed: &Feed) {
+    // Kept while answers are written: starting over each time would let a busy
+    // client starve its own events.
+    let mut events = pin!(feed.next());
+    loop {
+        tokio::select! {
+            answer = answers.recv() => {
+                let Some((request, frame)) = answer else {
+                    return;
+                };
+                if writer.write_all(&frame).await.is_err() {
+                    return;
+                }
+                feed.answered(request);
+            }
+            frames = &mut events => {
+                if writer.write_all(&frames).await.is_err() {
+                    return;
+                }
+                events.set(feed.next());
+            }
         }
     }
 }
@@ -273,7 +308,7 @@ async fn write(mut writer: OwnedWriteHalf, mut frames: mpsc::Receiver<Vec<u8>>) 
 struct Requests<'a> {
     server: &'a Server,
     connection: u64,
-    outbox: mpsc::Sender<Vec<u8>>,
+    outbox: mpsc::Sender<Answered>,
     slots: Arc<Semaphore>,
     running: JoinSet<()>,
 }
@@ -290,7 +325,7 @@ impl Requests<'_> {
             return Ok(()); // Nothing closes the semaphore.
         };
 
-        let origin = AppOrigin::new(self.connection);
+        let origin = AppOrigin::new(self.connection, request.id);
         let answer = Answer {
             connection: self.connection,
             request: request.id,
@@ -326,7 +361,7 @@ struct Answer {
     connection: u64,
     request: u64,
     started: Instant,
-    outbox: mpsc::Sender<Vec<u8>>,
+    outbox: mpsc::Sender<Answered>,
     _slot: OwnedSemaphorePermit,
 }
 
@@ -353,7 +388,7 @@ impl Answer {
         });
         if let Ok(frame) = frame {
             // Fails only once the client has stopped reading.
-            let _ = self.outbox.send(frame).await;
+            let _ = self.outbox.send((self.request, frame)).await;
         }
     }
 }

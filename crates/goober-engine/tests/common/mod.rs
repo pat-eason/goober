@@ -139,13 +139,14 @@ pub fn data_dir(dir: &TempDir) -> PathBuf {
     dir.path().join("d")
 }
 
-/// The first line of `output`, or `None` if it ends without one.
+/// The line an engine prints when it is ready, or `None` if it ends without
+/// one. A test that plays the engine prints something of its own before it.
 pub fn first_line(output: impl Read + Send + 'static) -> Option<String> {
     let (send, receive) = mpsc::channel();
     thread::spawn(move || {
-        let mut line = String::new();
-        let _ = BufReader::new(output).read_line(&mut line);
-        let _ = send.send(line);
+        let lines = BufReader::new(output).lines().map_while(Result::ok);
+        let mut ready = lines.filter_map(|line| Some(line[line.find('{')?..].to_owned()));
+        let _ = send.send(ready.next().unwrap_or_default());
     });
     let line = receive.recv_timeout(PATIENCE).expect("a line or the end");
     (!line.is_empty()).then_some(line)

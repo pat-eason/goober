@@ -20,6 +20,7 @@ use tracing::level_filters::LevelFilter;
 mod auth;
 mod connection;
 mod daemon;
+mod database;
 mod error;
 mod peer;
 mod process;
@@ -27,10 +28,14 @@ mod registry;
 mod run_dir;
 mod server;
 mod services;
+mod subscriptions;
 
 pub use connection::AppOrigin;
+pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
+pub use services::Context;
+pub use subscriptions::Subscriptions;
 
 use peer::Gatekeeper;
 use run_dir::RunDir;
@@ -45,6 +50,15 @@ pub const ENV_LOG: &str = "GOOBER_LOG";
 /// Run the engine until SIGTERM or SIGINT. With `detached` it first leaves the
 /// session it was started in, and logs to a file.
 pub fn run(detached: bool) -> Result<(), StartError> {
+    run_with(detached, |_, _| {})
+}
+
+/// Like [`run`], with methods of the caller's beside the engine's own. The
+/// engine's tests need some: nothing in the engine can write an event yet.
+pub fn run_with(
+    detached: bool,
+    extend: impl FnOnce(&Context, &mut Registry),
+) -> Result<(), StartError> {
     // Nothing the engine creates is for anybody else. Set before there are
     // threads, because it applies to the whole process.
     umask(Mode::S_IRWXG | Mode::S_IRWXO);
@@ -59,13 +73,20 @@ pub fn run(detached: bool) -> Result<(), StartError> {
     }
     tracing::info!(version = VERSION, pid = std::process::id(), "starting");
     raise_nofile();
+    let context = Context::new(Database::open(&data_dir)?);
+    let mut registry = services::all(&context);
+    extend(&context, &mut registry);
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let served = runtime.block_on(serve(&run_dir, detached));
+    let subscriptions = context.subscriptions;
+    let served = runtime.block_on(serve(&run_dir, registry, subscriptions, detached));
     run_dir.clear();
     runtime.shutdown_timeout(Duration::from_secs(1));
+    if let Err(err) = context.database.close() {
+        tracing::error!(%err, "could not close the database");
+    }
     match &served {
         Ok(()) => tracing::info!("stopped"),
         Err(err) => tracing::error!(%err, "could not start"),
@@ -82,11 +103,16 @@ pub fn start_detached() -> Result<(), StartError> {
 pub fn describe_protocol() -> Value {
     json!({
         "protocol": PROTOCOL_VERSION,
-        "methods": services::all().methods(),
+        "methods": services::all(&Context::new(Database::closed())).methods(),
     })
 }
 
-async fn serve(run_dir: &RunDir, detached: bool) -> Result<(), StartError> {
+async fn serve(
+    run_dir: &RunDir,
+    registry: Registry,
+    subscriptions: Subscriptions,
+    detached: bool,
+) -> Result<(), StartError> {
     // Before anyone can find the engine, so that stopping it always cleans up.
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -95,7 +121,13 @@ async fn serve(run_dir: &RunDir, detached: bool) -> Result<(), StartError> {
     let token = auth::new_token()?;
     run_dir.write_token(&token)?;
     let gatekeeper = Gatekeeper::this_process();
-    let server = Server::new(services::all(), token, gatekeeper, Limits::default())?;
+    let server = Server::new(
+        registry,
+        subscriptions,
+        token,
+        gatekeeper,
+        Limits::default(),
+    )?;
     let listener = run_dir.listen()?;
     listener.set_nonblocking(true)?;
     let listener = UnixListener::from_std(listener)?;

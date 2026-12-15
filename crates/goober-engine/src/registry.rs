@@ -179,13 +179,13 @@ pub(crate) fn internal_error() -> Outcome {
 /// ```compile_fail
 /// use goober_engine::AppOrigin;
 ///
-/// let origin = AppOrigin::new(1);
+/// let origin = AppOrigin::new(1, 1);
 /// ```
 ///
 /// ```compile_fail
 /// use goober_engine::AppOrigin;
 ///
-/// let origin = AppOrigin { connection: 1 };
+/// let origin = AppOrigin { connection: 1, request: 1 };
 /// ```
 ///
 /// Keeping one by copying it:
@@ -195,6 +195,34 @@ pub(crate) fn internal_error() -> Outcome {
 ///
 /// fn keep(origin: &AppOrigin) -> AppOrigin {
 ///     AppOrigin::clone(origin)
+/// }
+/// ```
+///
+/// Following the event log, which works like this:
+///
+/// ```
+/// use goober_engine::{AppOrigin, Subscriptions};
+///
+/// async fn follow(all: &Subscriptions, origin: &AppOrigin) {
+///     let _ = all.subscribe(origin, 0).await;
+/// }
+/// ```
+///
+/// and not without an origin, or with the number of somebody's connection:
+///
+/// ```compile_fail
+/// use goober_engine::{AppOrigin, Subscriptions};
+///
+/// async fn follow(all: &Subscriptions, origin: &AppOrigin) {
+///     let _ = all.subscribe(0).await;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use goober_engine::{AppOrigin, Subscriptions};
+///
+/// async fn follow(all: &Subscriptions, origin: &AppOrigin) {
+///     let _ = all.subscribe(origin.connection(), 0).await;
 /// }
 /// ```
 #[cfg(doctest)]
