@@ -75,7 +75,8 @@ pub(crate) fn pending(db: &Connection) -> Result<Option<i64>> {
         .flatten())
 }
 
-/// The second half of a purge. Waits up to `patience` for readers.
+/// The second half of a purge. Waits up to `patience` for readers and then
+/// ends those of the store itself, which can take a moment longer.
 pub(crate) fn finish(
     db: &Connection,
     files: &Files,
@@ -90,8 +91,9 @@ pub(crate) fn finish(
     if files.remove_backups().is_err() {
         return PurgeOutcome::NotFinished(PurgeBlock::Backup);
     }
+    let started = Instant::now();
     let paused = readers.map(|readers| readers.pause(patience));
-    let emptied = empty_log(db, files, patience);
+    let emptied = empty_log(db, files, patience.saturating_sub(started.elapsed()));
     drop(paused);
     match emptied {
         Ok(true) => {}

@@ -215,8 +215,10 @@ fn a_purge_ends_reads_that_are_in_the_way() {
         let name = if endless { "recap" } else { "message" };
         let (started, wait) = mpsc::channel();
         let (release, released) = mpsc::channel();
+        let store = &store;
         std::thread::scope(|scope| {
-            let store = &store;
+            // Dropped when an assertion fails, so that the reader ends too.
+            let release = release;
             let reader = scope.spawn(move || {
                 store.read(|r| {
                     events(r)?;

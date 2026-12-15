@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, ThreadId};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
@@ -15,7 +15,7 @@ use crate::event::{Actor, ContentId};
 use crate::files::Files;
 use crate::migrate::{MIGRATIONS, check_version, migrate};
 use crate::projection::{Catalog, rebuild};
-use crate::purge::{self, PurgeOutcome, empty_log};
+use crate::purge::{self, PurgeBlock, PurgeOutcome, empty_log};
 use crate::readers::{Reader, Readers};
 use crate::write::{Sink, WriteTx};
 
@@ -123,15 +123,16 @@ impl Store {
         let readers = Arc::new(Readers::open(&files.database(), options.readers)?);
 
         let (jobs, inbox) = mpsc::channel();
-        let writer = Writer {
+        let mut writer = Writer {
             db,
             guard,
             catalog,
             files,
             readers: Arc::clone(&readers),
             options,
-            unfinished: purge != PurgeOutcome::Finished,
+            retry_at: None,
         };
+        writer.schedule(purge);
         let thread = std::thread::Builder::new()
             .name("goober-store".to_owned())
             .spawn(move || writer.serve(&inbox))?;
@@ -185,7 +186,7 @@ impl Store {
 
     /// Try an unfinished purge again now. `Finished` when there is none.
     pub fn finish_purges(&self) -> Result<PurgeOutcome> {
-        self.run(|writer| Ok(writer.finish_purges(writer.options.purge_patience)))
+        self.run(|writer| Ok(writer.finish_purges()))
     }
 
     /// Empty every projection and fill it again from the log.
@@ -261,17 +262,16 @@ struct Writer {
     files: Files,
     readers: Arc<Readers>,
     options: StoreOptions,
-    /// A purge still has to clean the files.
-    unfinished: bool,
+    /// Set while a purge still has to clean the files.
+    retry_at: Option<Instant>,
 }
 
 impl Writer {
     fn serve(mut self, inbox: &Receiver<Message>) {
         loop {
-            let message = if self.unfinished {
-                inbox.recv_timeout(self.options.purge_retry)
-            } else {
-                inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            let message = match self.retry_at {
+                Some(at) => inbox.recv_timeout(at.saturating_duration_since(Instant::now())),
+                None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match message {
                 Ok(Message::Run(job)) => {
@@ -279,13 +279,18 @@ impl Writer {
                     // for the rest, so that one fault cannot stop all writes.
                     let _ = catch_unwind(AssertUnwindSafe(|| job(&mut self)));
                     self.roll_back();
-                    self.readers.end_older_than(self.options.read_limit);
                 }
-                // Does not wait: whoever is reading may stay for hours.
-                Err(RecvTimeoutError::Timeout) => {
-                    let _ = self.finish_purges(Duration::ZERO);
-                }
+                Err(RecvTimeoutError::Timeout) => {}
                 Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+            }
+            self.readers.end_older_than(self.options.read_limit);
+            // Looked at after each job too, so that a stream of writes cannot
+            // put it off.
+            if self.retry_at.is_some_and(|at| at <= Instant::now()) {
+                // Does not wait, and leaves the store's own reads alone: what
+                // is in the way may stay for hours.
+                let outcome = purge::finish(&self.db, &self.files, None, Duration::ZERO);
+                self.schedule(outcome);
             }
         }
         self.shut_down();
@@ -293,8 +298,8 @@ impl Writer {
 
     fn shut_down(mut self) {
         self.readers.close(self.options.purge_patience);
-        if self.unfinished {
-            let _ = self.finish_purges(self.options.purge_patience);
+        if self.retry_at.is_some() {
+            let _ = self.finish_purges();
         }
         // Closing does this too, but without telling anyone to wait. What
         // cannot be copied now is still in the log for the next start.
@@ -336,10 +341,11 @@ impl Writer {
             // The answer may be "not finished", and then this row has to
             // survive a power cut. Committing alone does not promise that.
             match self.files.flush_wal() {
-                Ok(()) => self.finish_purges(self.options.purge_patience),
+                Ok(()) => self.finish_purges(),
                 Err(_) => {
-                    self.unfinished = true;
-                    PurgeOutcome::NotFinished(purge::PurgeBlock::Database)
+                    let outcome = PurgeOutcome::NotFinished(PurgeBlock::Database);
+                    self.schedule(outcome);
+                    outcome
                 }
             }
         });
@@ -350,10 +356,19 @@ impl Writer {
         })
     }
 
-    fn finish_purges(&mut self, patience: Duration) -> PurgeOutcome {
+    fn finish_purges(&mut self) -> PurgeOutcome {
+        let patience = self.options.purge_patience;
         let outcome = purge::finish(&self.db, &self.files, Some(&self.readers), patience);
-        self.unfinished = outcome != PurgeOutcome::Finished;
+        self.schedule(outcome);
         outcome
+    }
+
+    /// Plan another try when there has to be one.
+    fn schedule(&mut self, outcome: PurgeOutcome) {
+        self.retry_at = match outcome {
+            PurgeOutcome::Finished => None,
+            PurgeOutcome::NotFinished(_) => Some(Instant::now() + self.options.purge_retry),
+        };
     }
 
     fn roll_back(&self) {

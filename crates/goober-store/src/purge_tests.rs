@@ -8,7 +8,6 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::event::{ContentKind, Id, NewEvent, RowChange, Value};
-use crate::purge::PurgeBlock;
 use crate::testing::{Canary, crash_copy, data_dir, read_raw};
 
 /// A database with one profile text and a backup that also holds it.
@@ -107,7 +106,7 @@ fn purge_in_steps(scene: &Scene) -> Vec<(&'static str, TempDir)> {
         }),
         at("after the last step", &|| {
             run(|writer, _| {
-                let outcome = writer.finish_purges(Duration::ZERO);
+                let outcome = writer.finish_purges();
                 assert_eq!(outcome, PurgeOutcome::Finished);
                 Ok(())
             });

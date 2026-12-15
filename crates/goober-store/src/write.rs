@@ -47,8 +47,9 @@ impl<'a> WriteTx<'a> {
     }
 
     /// Put a piece of text aside and get its id. It is stored with the first
-    /// event that refers to it; a command that leaves text without an event
-    /// fails, because nothing could ever find that text to purge it.
+    /// event that refers to it, and cannot be read before that. A command that
+    /// leaves text without an event fails, because nothing could ever find
+    /// that text to purge it.
     pub fn text(&mut self, kind: ContentKind, text: impl Into<String>) -> ContentId {
         let id = ContentId(Id::new());
         self.staged.push((id.clone(), kind, text.into()));
@@ -254,7 +255,8 @@ impl<'a> WriteTx<'a> {
 
     /// Deleting a document only marks it: its words stay in the index until
     /// the index's parts are merged. Merging all of them is the one operation
-    /// that leaves nothing behind. It does nothing when nothing was deleted.
+    /// that leaves nothing behind. It does nothing when nothing was deleted;
+    /// otherwise it rewrites the index, which takes longer the larger it is.
     fn clean_indexes(&self) -> Result<()> {
         self.db.execute(
             "INSERT INTO search_fts (search_fts) VALUES ('optimize')",

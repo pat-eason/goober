@@ -291,14 +291,31 @@ fn purge_busy_is_retried_without_being_asked() {
         .expect("reads");
     let outcome = store.purge(Actor::User, &world.contents(&["message"]));
     assert_ne!(outcome.expect("purges"), FINISHED);
-    std::thread::sleep(Duration::from_millis(200));
+    // Trying again does not cut off reads in Goober itself.
+    let count = |r: &goober_store::Reader<'_>| {
+        r.query("SELECT count(*) FROM content", [], |row| {
+            row.get::<_, i64>(0)
+        })
+    };
+    let read = store.read(|r| {
+        let before = count(r)?;
+        std::thread::sleep(Duration::from_millis(200));
+        Ok::<_, StoreError>((before, count(r)?))
+    });
+    let (before, after) = read.expect("the read was left alone");
+    assert_eq!(before, after);
     assert!(!canary.files(dir.path()).is_empty());
 
     drop(other);
+    // Writes arrive faster than the time between two tries.
     let deadline = Instant::now() + Duration::from_secs(20);
     while !canary.files(dir.path()).is_empty() {
         assert!(Instant::now() < deadline, "it was never retried");
-        std::thread::sleep(Duration::from_millis(20));
+        for _ in 0..20 {
+            store
+                .write(|tx| tx.append(NewEvent::new(Actor::System, "test.counted", "x", "x")))
+                .expect("writes");
+        }
     }
 }
 
