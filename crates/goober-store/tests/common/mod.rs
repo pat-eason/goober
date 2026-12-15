@@ -5,6 +5,7 @@
 
 #[path = "../../src/testing.rs"]
 pub mod testing;
+pub mod watch;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
