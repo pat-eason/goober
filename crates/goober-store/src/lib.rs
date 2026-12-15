@@ -69,9 +69,10 @@ mod purge;
 mod readers;
 mod recover;
 mod store;
-#[cfg(test)]
-mod testing;
 mod write;
+
+#[cfg(test)]
+use history::testing;
 
 pub use error::StoreError;
 pub use event::{

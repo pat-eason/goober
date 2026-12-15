@@ -4,7 +4,7 @@
 #![allow(dead_code, unused_imports)]
 
 #[path = "../../src/testing.rs"]
-mod testing;
+pub mod testing;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
