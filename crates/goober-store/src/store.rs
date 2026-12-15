@@ -32,6 +32,12 @@ pub struct StoreOptions {
     pub purge_retry: Duration,
     /// Called in each command's transaction, in this order.
     pub sinks: Vec<Box<dyn Sink>>,
+    /// Called after each command that appended events, once they are committed,
+    /// with the number of the last one. A read that starts now finds them. The
+    /// command's caller has not been answered yet.
+    ///
+    /// It runs on the writer thread, so it must not wait for anything.
+    pub on_commit: Option<Box<dyn Fn(i64) + Send>>,
 }
 
 impl Default for StoreOptions {
@@ -42,6 +48,7 @@ impl Default for StoreOptions {
             purge_patience: Duration::from_secs(2),
             purge_retry: Duration::from_secs(5),
             sinks: Vec::new(),
+            on_commit: None,
         }
     }
 }
@@ -338,6 +345,10 @@ impl Writer {
         if let Err(err) = self.db.execute_batch("COMMIT") {
             self.roll_back();
             return Err(StoreError::from(err).into());
+        }
+        if let Some(on_commit) = self.options.on_commit.as_ref().filter(|_| last_seq > 0) {
+            // The command is done, whatever happens in there.
+            let _ = catch_unwind(AssertUnwindSafe(|| on_commit(last_seq)));
         }
         let purge = purged.then(|| {
             // The answer may be "not finished", and then this row has to

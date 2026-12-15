@@ -5,7 +5,10 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::{BLOB, Canary, data_dir, database, projections, raw, read_raw, seed};
-use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value};
+use goober_store::{
+    Actor, ContentKind, Id, NewEvent, PurgeOutcome, RowChange, Store, StoreError, StoreOptions,
+    Value,
+};
 
 fn counts(dir: &std::path::Path) -> (i64, i64, i64) {
     let count = |table: &str| {
@@ -74,6 +77,51 @@ fn atomic() {
     let done = store.write(profile_event).expect("the writer still works");
     assert_eq!(done.last_seq, done.value);
     assert_eq!(counts(dir.path()), (2, 2, 2));
+}
+
+/// A read that starts when a commit is announced finds it, and nothing is
+/// announced that was undone or wrote no event.
+#[test]
+fn commits_are_announced_once_they_can_be_read() {
+    let dir = data_dir();
+    let (announce, announced) = std::sync::mpsc::channel();
+    let path = dir.path().to_owned();
+    let options = StoreOptions {
+        on_commit: Some(Box::new(move |seq| {
+            let newest: i64 = raw(&path)
+                .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))
+                .expect("reads");
+            announce.send((seq, newest)).expect("the test listens");
+            assert!(seq != 3, "a fault in there changes nothing");
+        })),
+        ..StoreOptions::default()
+    };
+    let store = Store::open_with(dir.path(), options).expect("opens");
+    store.write(profile_event).expect("works");
+    store
+        .write(|tx| {
+            profile_event(tx)?;
+            Err::<(), _>(StoreError::Closed)
+        })
+        .expect_err("undone");
+    store
+        .write(|tx| tx.query("SELECT 1", [], |_| Ok(())))
+        .expect("reads only");
+    let both = store.write(|tx| {
+        profile_event(tx)?;
+        profile_event(tx)
+    });
+    assert_eq!(both.expect("works").last_seq, 3);
+    let id = store.write(|tx| {
+        let text = tx.text(ContentKind::PROFILE, "Robin");
+        tx.append(NewEvent::new(Actor::User, "test.text", "test", &Id::new()).data("text", &text))?;
+        Ok::<_, StoreError>(text)
+    });
+    let outcome = store.purge(Actor::User, &[id.expect("works").value]);
+    assert_eq!(outcome.expect("works"), PurgeOutcome::Finished);
+    drop(store);
+    let announced: Vec<_> = announced.iter().collect();
+    assert_eq!(announced, [(1, 1), (3, 3), (4, 4), (5, 5)]);
 }
 
 #[test]
