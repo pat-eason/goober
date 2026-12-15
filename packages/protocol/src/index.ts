@@ -1,2 +1,3 @@
-// Types generated from the Rust protocol crate will live here. Stub.
-export {};
+// Everything here is generated from the Rust crate goober-protocol. Run
+// `pnpm gen:protocol` after changing it.
+export * from "./generated/index.js";

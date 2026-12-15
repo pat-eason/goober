@@ -1,1 +1,20 @@
-//! Wire types shared by the engine and its clients. Stub.
+//! Wire types shared by the engine and its clients. `docs/PROTOCOL.md` is the
+//! prose version.
+//!
+//! The TypeScript types in `packages/protocol` are written by this crate's
+//! tests: derive `ts_rs::TS` under `cfg(test)`, as the types here do, then run
+//! `pnpm gen:protocol`.
+
+pub mod agents;
+pub mod attention;
+pub mod chat;
+pub mod frame;
+pub mod handoff;
+pub mod handshake;
+pub mod message;
+pub mod terminal;
+pub mod threads;
+pub mod workspace;
+
+#[cfg(test)]
+mod typescript;
