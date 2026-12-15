@@ -1,0 +1,711 @@
+//! What the schema itself refuses, whoever asks. All of it is raw SQL on a
+//! connection that knows nothing of the store.
+
+mod common;
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use common::{Canary, World, data_dir, raw, seed};
+use goober_store::{Actor, Store};
+use rusqlite::Connection;
+use tempfile::TempDir;
+
+fn seeded() -> (TempDir, Store, World, Connection) {
+    let dir = data_dir();
+    let store = Store::open(dir.path()).expect("opens");
+    let world = seed(&store);
+    let db = raw(dir.path());
+    (dir, store, world, db)
+}
+
+#[track_caller]
+fn refused(db: &Connection, why: &str, sql: &str) {
+    let err = db.execute_batch(sql).expect_err(sql).to_string();
+    assert!(err.contains(why), "{sql}\n  said: {err}\n  not: {why}");
+}
+
+#[track_caller]
+fn accepted(db: &Connection, sql: &str) {
+    if let Err(err) = db.execute_batch(sql) {
+        panic!("{sql}\n  said: {err}");
+    }
+}
+
+/// `insert` with one part replaced, which has to be there.
+fn with(insert: &str, part: &str, other: &str) -> String {
+    assert!(insert.contains(part), "{part} is not in {insert}");
+    insert.replacen(part, other, 1)
+}
+
+#[test]
+fn immutable() {
+    let (_dir, store, _world, db) = seeded();
+    for sql in [
+        "UPDATE events SET kind = 'x'",
+        "UPDATE OR REPLACE events SET seq = 1 WHERE seq = 2",
+        "DELETE FROM events",
+        "DELETE FROM events WHERE seq = 1",
+        "REPLACE INTO events SELECT * FROM events WHERE seq = 1",
+        "INSERT INTO events (seq, id, ts, actor, kind, entity_type, entity_id, payload, v)
+           VALUES (1, 'new', 0, 'user', 'x', 'x', 'x', '{}', 1)",
+        "INSERT OR REPLACE INTO events (id, ts, actor, kind, entity_type, entity_id, payload, v)
+           SELECT id, 0, 'user', 'x', 'x', 'x', '{}', 1 FROM events WHERE seq = 1",
+        "INSERT INTO events (id, ts, actor, kind, entity_type, entity_id, payload, v)
+           SELECT id, 0, 'user', 'x', 'x', 'x', '{}', 1 FROM events WHERE seq = 1
+           ON CONFLICT DO UPDATE SET kind = 'x'",
+    ] {
+        refused(&db, "events are append only", sql);
+    }
+    for sql in [
+        "UPDATE content SET body = 'x'",
+        "UPDATE content SET kind = 'x'",
+        "REPLACE INTO content SELECT id, kind, 'x', created_seq FROM content LIMIT 1",
+    ] {
+        refused(&db, "content is never changed", sql);
+    }
+    for sql in [
+        "DELETE FROM content",
+        "DELETE FROM content WHERE kind = 'message'",
+    ] {
+        refused(&db, "goober_may_purge", sql);
+    }
+    // Not even a command can: its queries only read.
+    let blocked = store.write(|tx| {
+        tx.query("DELETE FROM content RETURNING id", [], |row| {
+            row.get::<_, String>(0)
+        })
+    });
+    assert!(blocked.is_err());
+    let blocked = store.read(|r| r.query("DELETE FROM content", [], |_| Ok(())));
+    assert!(blocked.is_err());
+}
+
+#[test]
+fn no_secret_columns() {
+    let (_dir, _store, _world, db) = seeded();
+    let columns: Vec<String> = db
+        .prepare(
+            "SELECT lower(c.name) FROM sqlite_schema AS m, pragma_table_info(m.name) AS c
+             WHERE m.type IN ('table', 'view')",
+        )
+        .expect("prepares")
+        .query_map([], |row| row.get(0))
+        .expect("runs")
+        .collect::<Result<_, _>>()
+        .expect("reads");
+    assert!(columns.len() > 200, "{} columns", columns.len());
+    for name in [
+        "api_key",
+        "secret",
+        "password",
+        "access_token",
+        "auth_token",
+    ] {
+        assert!(!columns.iter().any(|column| column == name), "{name}");
+    }
+}
+
+#[test]
+fn db_mode() {
+    let dir = data_dir();
+    let inner = dir.path().join("new");
+    let mode = |path: &Path| {
+        let data = std::fs::metadata(path).expect("exists");
+        data.permissions().mode() & 0o777
+    };
+    let files = ["goober.db", "goober.db-wal", "goober.db-shm"];
+    let store = Store::open(&inner).expect("opens");
+    seed(&store);
+    assert_eq!(mode(&inner), 0o700);
+    for file in files {
+        assert_eq!(mode(&inner.join(file)), 0o600, "{file}");
+    }
+    store.close().expect("closes");
+
+    // Someone widened it.
+    let wide = std::fs::Permissions::from_mode(0o644);
+    std::fs::set_permissions(inner.join("goober.db"), wide).expect("sets");
+    let store = Store::open(&inner).expect("opens");
+    seed_one(&store);
+    for file in files {
+        assert_eq!(mode(&inner.join(file)), 0o600, "{file}");
+    }
+}
+
+fn seed_one(store: &Store) {
+    store.recover_orphans().expect("writes");
+}
+
+/// Every column that holds a copy of text has its id beside it, and is known
+/// to the purge. A migration that forgets the second fails here.
+#[test]
+fn copies_of_text_are_declared() {
+    let (_dir, _store, _world, db) = seeded();
+    let undeclared: Vec<String> = db
+        .prepare(
+            "SELECT m.name || '.' || c.name
+             FROM sqlite_schema AS m, pragma_table_info(m.name) AS c
+             WHERE m.type = 'table'
+               AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) AS i
+                           WHERE i.name = c.name || '_content_id'
+                              OR i.name = replace(c.name, '_digest', '_content_id')
+                                 AND c.name LIKE '%_digest')
+               AND NOT EXISTS (SELECT 1 FROM content_copy
+                               WHERE table_name = m.name AND column_name = c.name)
+             ORDER BY 1",
+        )
+        .expect("prepares")
+        .query_map([], |row| row.get(0))
+        .expect("runs")
+        .collect::<Result<_, _>>()
+        .expect("reads");
+    // A number or a name from the registry, never a copy.
+    assert_eq!(undeclared, ["setting.value"]);
+    refused(
+        &db,
+        "CHECK",
+        "INSERT INTO setting VALUES ('k', 'text', 'content', 1)",
+    );
+    refused(
+        &db,
+        "CHECK",
+        "UPDATE workspace SET branch = 'x' WHERE kind = 'folder'",
+    );
+}
+
+#[test]
+fn workspace_constraints() {
+    let (_dir, _store, world, db) = seeded();
+    // Projects that have no workspace yet.
+    for project in ["p1", "p2"] {
+        accepted(
+            &db,
+            &format!(
+                "INSERT INTO project
+                   (id, channel_id, name_content_id, color, icon, created_seq, updated_seq)
+                 VALUES ('{project}', '{}', 'c', 'rose', 'leaf', 1, 1)",
+                world.id("channel")
+            ),
+        );
+    }
+    let repository = world.id("repository").as_str();
+    let worktree = format!(
+        "INSERT INTO workspace (id, project_id, kind, repository_id, base_ref_content_id,
+           base_commit, branch_content_id, created_by_goober, state, name_content_id,
+           path_content_id, path, created_seq, updated_seq)
+         VALUES ('w1', 'p1', 'worktree', '{repository}', 'base', 'commit', 'branch', 1,
+           'ready', 'name', 'path', '/tmp/one', 1, 1)"
+    );
+    for part in [
+        format!("'{repository}'"),
+        "'base'".into(),
+        "'commit'".into(),
+        "'branch'".into(),
+    ] {
+        refused(&db, "CHECK", &with(&worktree, &part, "NULL"));
+    }
+    refused(&db, "CHECK", &with(&worktree, "'worktree'", "'copy'"));
+    refused(&db, "CHECK", &with(&worktree, "'ready'", "'gone'"));
+    refused(&db, "FOREIGN KEY", &with(&worktree, repository, "nothing"));
+    accepted(&db, &worktree);
+
+    let folder = "INSERT INTO workspace (id, project_id, kind, repository_id, created_by_goober,
+           state, name_content_id, path_content_id, path, created_seq, updated_seq)
+         VALUES ('w2', 'p2', 'folder', NULL, 0, 'ready', 'name', 'path', '/tmp/two', 1, 1)";
+    refused(
+        &db,
+        "CHECK",
+        &with(folder, "NULL", &format!("'{repository}'")),
+    );
+    refused(
+        &db,
+        "path already claimed",
+        &with(folder, "/tmp/two", "/tmp/one"),
+    );
+    refused(
+        &db,
+        "path already claimed",
+        &with(&with(folder, "/tmp/two", "/tmp/one"), "INSERT", "REPLACE"),
+    );
+    refused(&db, "UNIQUE", &with(folder, "'p2'", "'p1'"));
+    accepted(&db, folder);
+    refused(
+        &db,
+        "path already claimed",
+        "UPDATE workspace SET path = '/tmp/one' WHERE id = 'w2'",
+    );
+
+    let build = format!(
+        "INSERT INTO build_worktree (id, project_id, repository_id, base_ref_content_id,
+           base_commit, branch_content_id, created_by_goober, state, name_content_id,
+           path_content_id, path, created_seq, updated_seq)
+         VALUES ('b1', 'p1', '{repository}', 'base', 'commit', 'branch', 1, 'ready', 'name',
+           'path', '/tmp/three', 1, 1)"
+    );
+    refused(
+        &db,
+        "path already claimed",
+        &with(&build, "/tmp/three", "/tmp/one"),
+    );
+    accepted(&db, &build);
+    refused(
+        &db,
+        "path already claimed",
+        "UPDATE workspace SET path = '/tmp/three' WHERE id = 'w2'",
+    );
+    // The claims can also be written to directly.
+    refused(
+        &db,
+        "UNIQUE",
+        "INSERT INTO path_claim VALUES ('/tmp/three', 'workspace', 'other')",
+    );
+    // A folder that Goober forgot can be used again.
+    accepted(
+        &db,
+        "UPDATE workspace SET state = 'forgotten' WHERE id = 'w1';
+         UPDATE workspace SET path = '/tmp/one' WHERE id = 'w2'",
+    );
+    refused(
+        &db,
+        "path already claimed",
+        "UPDATE workspace SET state = 'ready' WHERE id = 'w1'",
+    );
+
+    let repository = "INSERT INTO repository (id, git_common_dir_content_id, git_common_dir,
+           main_path_content_id, name_content_id, created_seq, updated_seq)
+         VALUES ('r1', 'dir', '/tmp/repo/.git', 'path', 'name', 1, 1)";
+    accepted(&db, repository);
+    refused(
+        &db,
+        "UNIQUE constraint failed: repository.git_common_dir",
+        &with(repository, "'r1'", "'r2'"),
+    );
+}
+
+#[test]
+fn review_constraints() {
+    let (_dir, _store, world, db) = seeded();
+    let workspace = format!("'{}'", world.id("workspace"));
+    let build = format!("'{}'", world.id("build worktree"));
+    let comment = format!(
+        "INSERT INTO review_comment (id, workspace_id, build_worktree_id, state, anchor_status,
+           anchor_content_id, quote_content_id, body_content_id, created_seq)
+         VALUES ('c1', {workspace}, NULL, 'draft', 'current', 'anchor', 'quote', 'body', 1)"
+    );
+    refused(&db, "CHECK", &with(&comment, "'draft'", "'open'"));
+    refused(&db, "CHECK", &with(&comment, "'current'", "'moved'"));
+    refused(&db, "CHECK", &with(&comment, "NULL", &build));
+    refused(&db, "CHECK", &with(&comment, &workspace, "NULL"));
+    refused(&db, "FOREIGN KEY", &with(&comment, &workspace, "'nothing'"));
+    accepted(&db, &comment);
+
+    let send = "INSERT INTO review_send (id, source, target_kind, sent_via, state,
+           rendered_content_id, created_seq, sent_seq)
+         VALUES ('s1', 'comments', 'coding', 'argv', 'sent', 'text', 1, 2)";
+    refused(&db, "CHECK", &with(send, "'coding'", "'email'"));
+    refused(&db, "CHECK", &with(send, "'argv'", "'keystrokes'"));
+    refused(&db, "CHECK", &with(send, "'sent'", "'lost'"));
+    refused(&db, "CHECK", &with(send, "'comments'", "'other'"));
+    refused(&db, "CHECK", &with(send, ", 2)", ", NULL)"));
+    accepted(&db, send);
+    accepted(&db, "INSERT INTO review_send_comment VALUES ('s1', 'c1')");
+    refused(
+        &db,
+        "UNIQUE",
+        "INSERT INTO review_send_comment VALUES ('s1', 'c1')",
+    );
+    // One comment in two sends.
+    accepted(
+        &db,
+        &with(&with(send, "'s1'", "'s2'"), "'sent'", "'queued'"),
+    );
+    accepted(&db, "INSERT INTO review_send_comment VALUES ('s2', 'c1')");
+}
+
+#[test]
+fn identifiers_schema() {
+    let (_dir, _store, world, db) = seeded();
+    for table in ["channel", "project"] {
+        let required: i64 = db
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info(?1)
+                 WHERE name IN ('color', 'icon') AND \"notnull\" = 1",
+                [table],
+                |row| row.get(0),
+            )
+            .expect("reads");
+        assert_eq!(required, 2, "{table}");
+    }
+    let key: Vec<String> = db
+        .prepare("SELECT name FROM pragma_table_info('project_agent') WHERE pk > 0 ORDER BY pk")
+        .expect("prepares")
+        .query_map([], |row| row.get(0))
+        .expect("runs")
+        .collect::<Result<_, _>>()
+        .expect("reads");
+    assert_eq!(key, ["project_id", "agent_id"]);
+    refused(
+        &db,
+        "UNIQUE",
+        &format!(
+            "INSERT INTO project_agent VALUES ('{}', '{}')",
+            world.id("project"),
+            world.id("sage")
+        ),
+    );
+
+    let channel = "INSERT INTO channel (id, name_content_id, color, icon, created_seq, updated_seq)
+         VALUES ('c1', 'name', 'sky', 'globe', 1, 1)";
+    refused(
+        &db,
+        "NOT NULL",
+        "INSERT INTO channel (id, name_content_id, created_seq, updated_seq)
+         VALUES ('c1', 'name', 1, 1)",
+    );
+    refused(&db, "NOT NULL", &with(channel, "'sky'", "NULL"));
+    refused(&db, "NOT NULL", &with(channel, "'globe'", "NULL"));
+    refused(&db, "CHECK", &with(channel, "'sky'", "'#87ceeb'"));
+    refused(&db, "CHECK", &with(channel, "'globe'", "'\u{1f310}'"));
+    accepted(&db, channel);
+    let stored: (String, String) = db
+        .query_row(
+            "SELECT color, icon FROM channel WHERE id = 'c1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("reads");
+    assert_eq!(stored, ("sky".to_owned(), "globe".to_owned()));
+}
+
+#[test]
+fn fts5_available() {
+    let (_dir, _store, _world, db) = seeded();
+    let (fts5, version): (i64, String) = db
+        .query_row(
+            "SELECT sqlite_compileoption_used('ENABLE_FTS5'), sqlite_version()",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("reads");
+    assert_eq!(fts5, 1);
+    let parts: Vec<u32> = version
+        .split('.')
+        .map(|n| n.parse().expect("a number"))
+        .collect();
+    assert!((parts[0], parts[1]) >= (3, 43), "{version}");
+
+    let find = |words: &str| -> Vec<i64> {
+        db.prepare("SELECT rowid FROM search_fts WHERE search_fts MATCH ?1")
+            .expect("prepares")
+            .query_map([words], |row| row.get(0))
+            .expect("runs")
+            .collect::<Result<_, _>>()
+            .expect("reads")
+    };
+    accepted(
+        &db,
+        "INSERT INTO search_fts (rowid, title, body) VALUES (7, 'Caf\u{e9} garden', 'watering')",
+    );
+    assert_eq!(find("cafe"), [7], "case and accents do not matter");
+    assert_eq!(find("wat*"), [7]);
+    assert!(find("xylophone").is_empty());
+    accepted(&db, "DELETE FROM search_fts WHERE rowid = 7");
+    assert!(find("wat*").is_empty());
+}
+
+#[test]
+fn assistant_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let action = "INSERT INTO assistant_action (id, principal, connection_label_content_id, tool,
+           group_id, tier, args_content_id, state, result_content_id, created_seq)
+         VALUES ('a1', 'mcp', 'label', 'rename', 'tidy', 'card', 'args', 'proposed', NULL, 1)";
+    refused(&db, "CHECK", &with(action, "'mcp'", "'user'"));
+    refused(&db, "CHECK", &with(action, "'card'", "'write'"));
+    refused(&db, "CHECK", &with(action, "'proposed'", "'done'"));
+    refused(&db, "CHECK", &with(action, "'label'", "NULL"));
+    refused(
+        &db,
+        "CHECK",
+        &with(&with(action, "'card'", "'read'"), "NULL", "'result'"),
+    );
+    accepted(&db, action);
+    accepted(
+        &db,
+        &with(
+            &with(&with(action, "'a1'", "'a2'"), "'mcp'", "'assistant'"),
+            "'label'",
+            "NULL",
+        ),
+    );
+
+    let approval = "INSERT INTO assistant_approval
+           (id, action_id, args_content_id, card_content_id, state, expires_at)
+         VALUES ('v1', 'a1', 'args', 'card', 'open', 1)";
+    refused(&db, "CHECK", &with(approval, "'open'", "'maybe'"));
+    accepted(&db, approval);
+    refused(
+        &db,
+        "UNIQUE constraint failed: assistant_approval.action_id",
+        &with(approval, "'v1'", "'v2'"),
+    );
+
+    let pairing = "INSERT INTO mcp_pairing (id, team_id, signing_identifier, name_content_id,
+           tier, project_scope, state, created_seq)
+         VALUES ('m1', 'TEAM', 'com.example.one', 'name', 'look', 'all', 'active', 1)";
+    refused(&db, "NOT NULL", &with(pairing, "'TEAM'", "NULL"));
+    refused(&db, "NOT NULL", &with(pairing, "'com.example.one'", "NULL"));
+    refused(&db, "CHECK", &with(pairing, "'TEAM'", "''"));
+    refused(&db, "CHECK", &with(pairing, "'look'", "'all'"));
+    refused(&db, "CHECK", &with(pairing, "'all'", "'none'"));
+    refused(&db, "CHECK", &with(pairing, "'active'", "'paused'"));
+    accepted(&db, pairing);
+    refused(&db, "UNIQUE", &with(pairing, "'m1'", "'m2'"));
+    refused(
+        &db,
+        "CHECK",
+        "INSERT INTO mcp_attempt VALUES ('t1', 1, 'name', 'bad mood')",
+    );
+
+    let event = "INSERT INTO events (id, ts, actor, kind, entity_type, entity_id, payload, v)
+         VALUES ('e1', 0, 'assistant', 'x', 'x', 'x', '{}', 1)";
+    refused(&db, "CHECK", &with(event, "'assistant'", "'robot'"));
+    accepted(&db, event);
+    let _ = world;
+}
+
+#[test]
+fn settings_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let kinds: Vec<(String, String, bool)> = db
+        .prepare(
+            "SELECT key, typeof(value), value_content_id IS NOT NULL FROM setting ORDER BY key",
+        )
+        .expect("prepares")
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .expect("runs")
+        .collect::<Result<_, _>>()
+        .expect("reads");
+    let expected = [
+        ("look.palette", "text", false),
+        ("look.size", "real", false),
+        ("workspaces_root", "null", true),
+    ];
+    assert_eq!(
+        kinds,
+        expected.map(|(key, kind, content)| (key.to_owned(), kind.to_owned(), content))
+    );
+    accepted(
+        &db,
+        "INSERT INTO setting_change (id, key, old_value, new_value, actor, seq)
+           VALUES ('x1', 'look.size', 14, 15, 'user', 1);
+         INSERT INTO setting_change (id, key, old_value, new_value, actor, seq, undone_seq)
+           VALUES ('x2', 'look.palette', 'charcoal', 'paper', 'assistant', 1, 2);",
+    );
+    refused(
+        &db,
+        "CHECK",
+        "INSERT INTO setting_change (id, key, actor, seq) VALUES ('x3', 'k', 'robot', 1)",
+    );
+    let canary = world.canary("setting text");
+    let events: String = db
+        .query_row("SELECT group_concat(payload) FROM events", [], |row| {
+            row.get(0)
+        })
+        .expect("reads");
+    assert_eq!(canary.pieces_in(events.as_bytes()), 0);
+    let stored: String = db
+        .query_row(
+            "SELECT body FROM content WHERE id = (SELECT new_content_id FROM setting_change
+             WHERE key = 'workspaces_root')",
+            [],
+            |row| row.get(0),
+        )
+        .expect("reads");
+    assert!(canary.pieces_in(stored.as_bytes()) > 0);
+}
+
+#[test]
+fn assistant_refs_schema() {
+    let (dir, store, world, db) = seeded();
+    let action = world.id("read action");
+    for text in [
+        "hello",
+        "What did you say about the garden",
+        "",
+        "look.palette",
+    ] {
+        refused(
+            &db,
+            "CHECK",
+            &format!("INSERT INTO assistant_action_ref VALUES ('{action}', 'message', '{text}')"),
+        );
+    }
+    refused(
+        &db,
+        "CHECK",
+        &format!("INSERT INTO assistant_action_ref VALUES ('{action}', 'some text', '{action}')"),
+    );
+    refused(
+        &db,
+        "CHECK",
+        &format!("UPDATE assistant_action SET result_content_id = 'x' WHERE id = '{action}'"),
+    );
+    let reference: String = db
+        .query_row("SELECT ref_id FROM assistant_action_ref", [], |row| {
+            row.get(0)
+        })
+        .expect("reads");
+    assert_eq!(reference, world.id("message").as_str());
+    drop(db);
+
+    let canary: &Canary = world.canary("message");
+    assert!(!canary.files(dir.path()).is_empty(), "the scan can find it");
+    let outcome = store
+        .purge(Actor::User, &world.contents(&["message"]))
+        .expect("purges");
+    assert_eq!(outcome, goober_store::PurgeOutcome::Finished);
+    assert_eq!(canary.files(dir.path()), []);
+}
+
+/// An approval is for a card that was drawn, and a purge finds its text.
+#[test]
+fn an_approval_needs_its_card() {
+    let (_dir, _store, world, db) = seeded();
+    refused(
+        &db,
+        "NOT NULL constraint failed: assistant_approval.card_content_id",
+        &format!(
+            "INSERT INTO assistant_approval
+               (id, action_id, args_content_id, card_digest, state, expires_at)
+             VALUES ('v1', '{}', 'args', 'digest', 'open', 1)",
+            world.id("read action")
+        ),
+    );
+}
+
+#[test]
+fn identifier_names() {
+    let (_dir, _store, _world, db) = seeded();
+    for table in ["channel", "project"] {
+        for column in ["color", "icon"] {
+            for name in ["sky", "git-branch", "web3", "arrow_up"] {
+                accepted(&db, &format!("UPDATE {table} SET {column} = '{name}'"));
+            }
+            for name in ["", "#87ceeb", "Sky", "two words", "a.b", "\u{1f310}"] {
+                let sql = format!("UPDATE {table} SET {column} = '{name}'");
+                refused(&db, "CHECK", &sql);
+            }
+        }
+    }
+}
+
+#[test]
+fn tool_names() {
+    let (_dir, _store, _world, db) = seeded();
+    for column in ["tool", "group_id"] {
+        accepted(
+            &db,
+            &format!("UPDATE assistant_action SET {column} = 'get_session'"),
+        );
+        for name in ["", "Rename", "rename2", "a-b", "a b", "../x", "\u{e9}"] {
+            let sql = format!("UPDATE assistant_action SET {column} = '{name}'");
+            refused(&db, "CHECK", &sql);
+        }
+    }
+}
+
+#[test]
+fn usage_names_its_message() {
+    let (_dir, _store, world, db) = seeded();
+    let cost: i64 = db
+        .query_row(
+            "SELECT sum(cost_micro_usd) FROM usage_event WHERE message_id = ?1",
+            [world.id("reply").as_str()],
+            |row| row.get(0),
+        )
+        .expect("reads");
+    assert_eq!(cost, 8_250);
+    refused(
+        &db,
+        "FOREIGN KEY",
+        "UPDATE usage_event SET message_id = 'nothing'",
+    );
+}
+
+/// The way to find text that nothing points at any more.
+#[test]
+fn replaced_text_is_found_through_its_event() {
+    let (_dir, _store, world, db) = seeded();
+    let sql = "SELECT c.id FROM events AS e JOIN content AS c ON c.created_seq = e.seq
+               WHERE e.entity_type = 'project' AND e.entity_id = ?1 ORDER BY e.seq";
+    let project = [world.id("project").as_str()];
+    let found: Vec<String> = db
+        .prepare(sql)
+        .expect("prepares")
+        .query_map(project, |row| row.get(0))
+        .expect("runs")
+        .collect::<Result<_, _>>()
+        .expect("reads");
+    let names = world.contents(&["project first name", "project name"]);
+    assert_eq!(
+        found,
+        names.iter().map(|id| id.as_str()).collect::<Vec<_>>()
+    );
+    let plan: Vec<String> = db
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .expect("prepares")
+        .query_map(project, |row| row.get(3))
+        .expect("runs")
+        .collect::<Result<_, _>>()
+        .expect("reads");
+    assert!(
+        plan.iter().any(|step| step.contains("content_created")),
+        "{plan:?}"
+    );
+}
+
+#[test]
+fn a_message_takes_its_place_once() {
+    let (_dir, _store, world, db) = seeded();
+    let waiting = world.id("waiting message");
+    let set = |value: &str| format!("UPDATE message SET {value} WHERE id = '{waiting}'");
+    // Only a queued message may be without one.
+    for state in ["streaming", "complete", "interrupted"] {
+        refused(&db, "CHECK", &set(&format!("state = '{state}'")));
+    }
+    accepted(&db, &set("state = 'complete', placed_seq = 900"));
+    for place in ["901", "899", "NULL"] {
+        refused(
+            &db,
+            "messages are never changed",
+            &set(&format!("placed_seq = {place}")),
+        );
+    }
+    accepted(&db, &set("placed_seq = 900, state = 'interrupted'"));
+}
+
+#[test]
+fn threads_and_messages_do_not_move() {
+    let (_dir, _store, world, db) = seeded();
+    let (thread, child) = (world.id("thread"), world.id("child thread"));
+    refused(
+        &db,
+        "where a thread branched never changes",
+        &format!("UPDATE thread SET parent_thread_id = '{child}' WHERE id = '{thread}'"),
+    );
+    accepted(&db, "UPDATE thread SET status = 'open', stack_pos = 3");
+    refused(
+        &db,
+        "newer than its parent",
+        &format!(
+            "INSERT INTO thread (id, session_id, parent_thread_id, status, created_seq, updated_seq)
+             SELECT 't1', session_id, id, 'open', created_seq, 1 FROM thread WHERE id = '{thread}'"
+        ),
+    );
+    refused(
+        &db,
+        "messages are never changed",
+        "UPDATE message SET body_content_id = 'other'",
+    );
+}
