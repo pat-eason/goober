@@ -1,1 +1,67 @@
-//! Pseudo-terminal hosting. Stub.
+//! Pseudo-terminal hosting.
+//!
+//! A [`Terminal`] runs one program on a pseudo-terminal and keeps running
+//! whether or not anyone is looking. A view attaches at any time and gets a
+//! [`Snapshot`] that redraws the terminal, followed by its live output.
+//!
+//! ```no_run
+//! use goober_pty::{CommandSpec, GridMode, TermSize, Terminal};
+//!
+//! # fn main() -> Result<(), goober_pty::PtyError> {
+//! goober_pty::raise_nofile()?;
+//! let command = CommandSpec {
+//!     argv: vec!["/bin/zsh".into(), "-l".into()],
+//!     env: vec![("TERM".into(), "xterm-256color".into())],
+//!     cwd: "/".into(),
+//! };
+//! let terminal = Terminal::spawn(&command, TermSize::new(120, 40), GridMode::default())?;
+//! terminal.write_input(b"ls\r")?;
+//! let view = terminal.attach();
+//! // Write view.snapshot.vt to the view, then whatever view.output yields.
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Memory
+//!
+//! A terminal keeps the visible screen and the last [`RING_CAPACITY`] bytes of
+//! raw output, and no scrollback. On attach the raw output is replayed through
+//! a temporary grid with [`ATTACH_HISTORY`] lines to rebuild the scrollback,
+//! and that grid is thrown away. The visible screen always comes from the live
+//! grid, so it is right even when the output that drew it has left the ring.
+//! Scrollback is best effort: lines printed before a resize are wrapped to the
+//! current width.
+//!
+//! # One responder
+//!
+//! Programs ask their terminal questions (device attributes, cursor position,
+//! colours) and the answer arrives as input. The live grid is the only thing
+//! that answers. Snapshots are built on a grid that has no way to, and contain
+//! no query themselves. Live output passed to a view does contain the
+//! program's queries, so a view must not answer them.
+//!
+//! Clipboard requests (OSC 52) are dropped.
+
+mod error;
+mod limits;
+mod palette;
+mod pty;
+mod ring;
+mod screen;
+mod snapshot;
+#[cfg(test)]
+mod snapshot_tests;
+mod stream;
+mod terminal;
+#[cfg(test)]
+mod terminal_tests;
+
+pub use error::PtyError;
+pub use limits::{NofileLimit, raise_nofile};
+pub use pty::CommandSpec;
+pub use screen::{Screen, ScreenCell, ScreenColor, TermSize};
+pub use snapshot::Snapshot;
+pub use stream::{HIGH_WATERMARK, OutputStream, Received};
+pub use terminal::{
+    ATTACH_HISTORY, Attachment, ExitStatus, GridMode, RING_CAPACITY, Terminal, TerminalStats,
+};
