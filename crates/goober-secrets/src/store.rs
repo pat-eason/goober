@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::{error, fmt};
+use std::{error, fmt, io};
 
 use crate::Secret;
 
@@ -19,6 +19,12 @@ pub enum SecretError {
     EmptyName,
     /// A development build asked for the service of the real app.
     ServiceIsLive,
+    /// The data directory does not exist or cannot be looked at, so the
+    /// service that belongs to it is not known.
+    DataDir(io::ErrorKind),
+    /// Where the real app keeps its data could not be found out, so no
+    /// directory can be told apart from it.
+    LiveDirUnknown,
 }
 
 impl SecretError {
@@ -30,6 +36,8 @@ impl SecretError {
             Self::NotText => "secret_not_text",
             Self::EmptyName => "secret_name_empty",
             Self::ServiceIsLive => "secret_service_is_live",
+            Self::DataDir(_) => "secret_data_dir",
+            Self::LiveDirUnknown => "secret_live_dir_unknown",
         }
     }
 }
@@ -39,7 +47,8 @@ impl fmt::Display for SecretError {
         write!(f, "{}", self.code())?;
         match self {
             Self::Denied(status) | Self::Keychain(status) => write!(f, ": status {status}"),
-            Self::NotText | Self::EmptyName | Self::ServiceIsLive => Ok(()),
+            Self::DataDir(kind) => write!(f, ": {kind}"),
+            Self::NotText | Self::EmptyName | Self::ServiceIsLive | Self::LiveDirUnknown => Ok(()),
         }
     }
 }

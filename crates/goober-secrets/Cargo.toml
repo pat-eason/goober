@@ -8,7 +8,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-# Names the development Keychain service after the data directory.
+goober-paths = { path = "../goober-paths" }
+# Looks up the user's home directory without trusting $HOME.
+nix = { version = "0.32.0", features = ["user"] }
+# Names a Keychain service after its data directory.
 sha2 = { version = "0.11.3", default-features = false }
 # Overwrites a secret's memory when it is dropped.
 zeroize = "1.9.2"

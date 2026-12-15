@@ -20,6 +20,9 @@ lines or child environments, with one named exception: a per-terminal hook
 token that is report-only and dies with its terminal. No session text or hook
 text appears in events. API keys are write-only through the protocol, held in
 the macOS Keychain, and wrapped in types that redact themselves when printed.
+Only the live data directory uses the Keychain service that holds your real
+keys, `app.goober.secrets`. Any other data directory gets a service of its own,
+in every build, and a development build refuses the live directory.
 
 ### I3. Text never becomes a command by itself
 

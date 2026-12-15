@@ -399,6 +399,8 @@ dependencies = [
 name = "goober-secrets"
 version = "0.0.0"
 dependencies = [
+ "goober-paths",
+ "nix 0.32.0",
  "security-framework",
  "sha2",
  "tempfile",
