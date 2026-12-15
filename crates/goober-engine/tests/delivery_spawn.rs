@@ -228,7 +228,8 @@ fn secrets_are_kept_out_of_the_environment() {
     let env = Environment::new()
         .set("GOOBER_HOOK_TOKEN", "canary")
         .expect("allowed");
-    let printed = format!("{:?}", Program::new(SHELL, env));
+    let program = Program::new(SHELL, env).args(["canary"]).dir("/canary");
+    let printed = format!("{program:?}");
     assert!(printed.contains("GOOBER_HOOK_TOKEN"), "{printed}");
     assert!(!printed.contains("canary"), "{printed}");
 }

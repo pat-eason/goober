@@ -66,8 +66,9 @@ pub enum SpawnError {
     /// The program is not named by an absolute path. Looking it up would let
     /// the environment decide what runs.
     NotAbsolute(PathBuf),
-    /// The working directory is not a directory.
-    Directory(PathBuf),
+    /// The working directory is not a directory. Which one is for the caller to
+    /// say: a user's path does not belong in a log.
+    Directory,
     /// An argument, a path or a variable that cannot be passed on: it has a
     /// zero byte in it, or is the name of a variable and empty or with a "=".
     Malformed(&'static str),
@@ -82,7 +83,7 @@ impl SpawnError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::NotAbsolute(_) => "program_not_absolute",
-            Self::Directory(_) => "working_directory_missing",
+            Self::Directory => "working_directory_missing",
             Self::Malformed(_) => "malformed_argument",
             Self::SecretName(_) => "secret_in_environment",
             Self::System(..) => "spawn_failed",
@@ -95,7 +96,7 @@ impl fmt::Display for SpawnError {
         write!(f, "{}: ", self.code())?;
         match self {
             Self::NotAbsolute(path) => write!(f, "{} is not an absolute path", path.display()),
-            Self::Directory(path) => write!(f, "{} is not a directory", path.display()),
+            Self::Directory => f.write_str("the working directory is not there"),
             Self::Malformed(what) => write!(f, "{what} cannot be passed to a program"),
             Self::SecretName(name) => write!(f, "{name} may not be given to a program"),
             Self::System(program, err) => write!(f, "{}: {err}", program.display()),
@@ -191,7 +192,6 @@ pub enum Stream {
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug)]
 pub struct Program {
     path: PathBuf,
     args: Vec<OsString>,
@@ -200,10 +200,20 @@ pub struct Program {
     stdio: Stdio,
 }
 
-#[derive(Debug)]
 enum Stdio {
     Streams([Stream; 3]),
     Terminal(PathBuf),
+}
+
+/// Leaves out the arguments and the directory, which can be what a user wrote.
+impl fmt::Debug for Program {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Program")
+            .field("path", &self.path)
+            .field("args", &self.args.len())
+            .field("env", &self.env)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Program {
@@ -264,7 +274,7 @@ impl Program {
         }
         // The system would report this like a program that does not exist.
         if !self.dir.is_dir() {
-            return Err(SpawnError::Directory(self.dir));
+            return Err(SpawnError::Directory);
         }
         let path = c_string(self.path.as_os_str(), "the program's path")?;
         let dir = c_string(self.dir.as_os_str(), "the working directory")?;
