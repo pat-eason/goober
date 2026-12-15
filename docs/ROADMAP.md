@@ -9,8 +9,11 @@ room for it. There are no dates.
 Built in six stages. Each one after the first ends in something you can run.
 
 1. **Know the stack.** A benchmark that can overturn the technology choice
-   (Rust engine, Electron UI) before anything depends on it. *In progress.*
-2. **Talk.** Agents on more than one provider, streaming multi-agent chat, and
+   (Rust engine, Electron UI) before anything depends on it. *Done:* the choice
+   held. See the [decision](decisions/0001-stack.md) and the
+   [numbers](../bench/RESULTS.md).
+2. **Talk.** *In progress:* the engine and its local storage are built, and chat
+   is next. Agents on more than one provider, streaming multi-agent chat, and
    spend limits you set. Channels, projects and sessions, where a project can be
    its own copy of a repository on its own git branch. Search over an index kept
    on your Mac, settings for how everything looks, a first-run setup, message
