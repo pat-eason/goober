@@ -10,6 +10,9 @@ members = [
   "crates/goober-agents",
   "crates/goober-engine",
   "crates/goober-hook",
+  # Measurement tools. Not part of the product; nothing in crates/ may use them.
+  "bench/loadgen",
+  "bench/engine-bench",
 ]
 
 [workspace.package]
