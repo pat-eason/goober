@@ -56,7 +56,7 @@ mod tests {
     #[test]
     fn the_service_is_not_a_production_one() {
         assert_eq!(super::SERVICE, "app.goober.bench");
-        for production in ["app.goober.secrets", "app.goober.dev"] {
+        for production in [goober_secrets::RELEASE_SERVICE, "app.goober.dev"] {
             assert!(!super::SERVICE.starts_with(production));
         }
     }

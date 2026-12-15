@@ -10,5 +10,9 @@ publish.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7.0"
 
+# Only for the name of the service that the probe must not use.
+[dev-dependencies]
+goober-secrets = { path = "../../crates/goober-secrets" }
+
 [lints]
 workspace = true

@@ -44,6 +44,7 @@ jobs:
 
 SHA40=0123456789abcdef0123456789abcdef01234567
 PATHS_NEEDLE='Library/Application Support/'"Goober"
+SERVICE_NEEDLE='app.goober.'"secrets"
 
 run() { # run REPO GATE -> exit status of the gate inside REPO
   "$1/scripts/$2.sh" >"$work/last.out" 2>&1
@@ -151,6 +152,19 @@ G=check-data-dir
 seed_fail "hard-coded in engine" $G crates/goober-engine/src/dirs.rs "const D: &str = \"~/$PATHS_NEEDLE\";"
 seed_fail "hard-coded in a script" $G scripts/x.sh "rm -rf \"\$HOME/$PATHS_NEEDLE\""
 seed_pass "docs may name it" $G docs/a.md "Release builds use $PATHS_NEEDLE."
+
+# --- check-keychain-service -------------------------------------------------
+G=check-keychain-service
+DEFINITION="pub const RELEASE_SERVICE: &str = \"$SERVICE_NEEDLE\";"
+seed_fail "hard-coded in a test" $G crates/goober-engine/tests/keys.rs "KeychainStore::new(\"$SERVICE_NEEDLE\".to_owned())"
+seed_fail "hard-coded in a script" $G scripts/x.sh "security delete-generic-password -s $SERVICE_NEEDLE"
+seed_fail "hard-coded in a benchmark" $G bench/x/src/main.rs "const SERVICE: &str = \"$SERVICE_NEEDLE\";"
+seed_fail "defined a second time elsewhere" $G crates/goober-engine/src/keys.rs "$DEFINITION"
+seed_fail "written out again beside the definition" $G crates/goober-secrets/src/keychain.rs "$DEFINITION
+assert_ne!(name, \"$SERVICE_NEEDLE\");"
+seed_pass "the definition itself" $G crates/goober-secrets/src/keychain.rs "$DEFINITION"
+seed_pass "the development service" $G crates/goober-engine/tests/keys.rs 'starts_with("app.goober.dev.")'
+seed_pass "docs may name it" $G docs/a.md "Keys are stored under $SERVICE_NEEDLE."
 
 # --- check-process-kills ----------------------------------------------------
 G=check-process-kills
