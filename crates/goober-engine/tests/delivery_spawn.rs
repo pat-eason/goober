@@ -165,12 +165,18 @@ async fn accept_spawn_no_leak() {
     assert!(sockets > 1, "the listener and a connection: {leaked:?}");
     assert!(leaked.len() > sockets, "and the log: {leaked:?}");
 
+    // At least so many children, and more on a machine that is slow to accept,
+    // until there was a connection for each.
     let before = accepted.load(Ordering::Relaxed);
+    let started = Arc::new(AtomicUsize::new(0));
     let mut children = tokio::task::JoinSet::new();
     for _ in 0..AT_ONCE {
-        let lister = lister.clone();
+        let (lister, started) = (lister.clone(), Arc::clone(&started));
+        let accepted = Arc::clone(&accepted);
         children.spawn(async move {
-            for _ in 0..CHILDREN / AT_ONCE {
+            while started.fetch_add(1, Ordering::Relaxed) < CHILDREN
+                || accepted.load(Ordering::Relaxed) - before < CHILDREN
+            {
                 let program = Program::new(&lister, Environment::new());
                 let listing = run(program.args(LISTER).stdout(Stream::Pipe)).await;
                 assert_eq!(beyond_standard(&listing), Vec::<String>::new());
@@ -181,8 +187,10 @@ async fn accept_spawn_no_leak() {
         done.expect("no child has more than its own");
     }
     let during = accepted.load(Ordering::Relaxed) - before;
-    println!("accept_spawn_no_leak: {CHILDREN} children, {during} connections accepted meanwhile");
-    assert!(during >= CHILDREN, "only {during} connections");
+    // Each of those that stopped had counted one it did not start.
+    let started = started.load(Ordering::Relaxed) - AT_ONCE;
+    println!("accept_spawn_no_leak: {started} children, {during} connections accepted meanwhile");
+    assert!(started >= CHILDREN && during >= CHILDREN);
 
     stop.store(true, Ordering::Relaxed);
     connecting.join().expect("connects");

@@ -21,9 +21,6 @@ use tempfile::TempDir;
 
 use crate::common::{Client, Engine, temp_dir};
 
-/// What 99 of 100 commits have to stay under.
-pub const SLOW_COMMIT: Duration = Duration::from_millis(25);
-
 const PLAY_THE_ENGINE: &str = "GOOBER_TEST_ENGINE";
 
 /// Not a test. [`start`] runs this binary again with only this in it.
@@ -164,13 +161,13 @@ fn append(store: &Store, params: Append) -> Result<Value, StoreError> {
         times.push(started.elapsed());
         last = done.last_seq;
     }
-    times.sort();
-    let at = |percent: usize| {
-        let index = (times.len() * percent).div_ceil(100).max(1) - 1;
-        times.get(index).map(Duration::as_micros)
-    };
-    let slow = times.iter().filter(|time| **time > SLOW_COMMIT).count();
-    Ok(json!({"seq": last, "slow": slow, "p50_us": at(50), "p99_us": at(99), "max_us": at(100)}))
+    let times: Vec<_> = times.iter().map(Duration::as_micros).collect();
+    Ok(json!({"seq": last, "times_us": times}))
+}
+
+/// The same on a store of this process, with no engine around it.
+pub fn append_alone(store: &Store, count: usize) -> Value {
+    append(store, Append { count, ids: 0 }).expect("appends")
 }
 
 /// Appends an event and then changes its mind.

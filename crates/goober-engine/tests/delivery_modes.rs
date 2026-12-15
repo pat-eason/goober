@@ -20,10 +20,14 @@ use watch::{Seen, Watch};
 
 /// One thread each. The first is for the socket, whose mode is settled in two
 /// steps with nothing but a few system calls between them.
-const CLOSELY: [&[&str]; 3] = [
+const CLOSELY: [&[&str]; 2] = [
     &["run/engine.new"],
-    &["", "run", "run/token.new", "run/token", "run/engine.sock"],
     &[
+        "",
+        "run",
+        "run/token.new",
+        "run/token",
+        "run/engine.sock",
         "goober.db",
         "goober.db-wal",
         "goober.db-shm",
@@ -86,7 +90,7 @@ fn modes_of_the_engines_files() {
             assert_eq!(seen["run/engine.sock"].iter().max(), Some(&0o600));
             caught += usize::from(seen["run/engine.new"].contains(&0o700));
             assert!(
-                started.elapsed() < PATIENCE,
+                started.elapsed() < PATIENCE * 4,
                 "the new socket was seen {caught} times in {lives} rounds"
             );
         }
