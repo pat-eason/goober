@@ -137,8 +137,9 @@ mod tests {
             "fn f<'a>(x: &'a [u8]) -> Option<&'a u8> { x.get(0x1F) }",
             "\u{0}\u{1}\u{fffd}",
         ] {
+            let text = text.repeat(1_000);
             let bytes = u64::try_from(text.len()).expect("small");
-            assert!(estimate(&request(&[text]), None).at_most >= bytes, "{text}");
+            assert!(estimate(&request(&[&text]), None).at_most >= bytes);
         }
         // Many short messages: what surrounds them counts as well.
         let many = vec!["a"; 1_000];

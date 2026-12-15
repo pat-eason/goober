@@ -125,13 +125,13 @@ fn reserve() -> u64 {
 
 #[tokio::test]
 async fn burst_reserve() {
-    let reserve = reserve();
     // Every input token as if written to the cache, and a reply of full length.
-    let request = request();
-    let bytes: usize = request.system.iter().map(String::len).sum::<usize>()
-        + request.blocks.iter().map(|b| b.text.len()).sum::<usize>();
-    let least = u64::try_from(bytes).expect("small") * 2 + 4096 * 5;
-    assert!(reserve >= least, "{reserve} for {bytes} bytes");
+    let books = Books::new();
+    let long = "bean".repeat(10_000);
+    let request = render(&viewer("ana"), &[says(user(), &long)]).request(MODEL);
+    let provider = fake(0);
+    let call = Call::admit(&provider, request, books.terms(&OFF)).expect("no limits");
+    assert!(call.reserve().expect("priced").get() >= 40_000 * 2 + 4096 * 5);
 
     // A real request over the wire, counted by the server.
     let reply = concat!(
@@ -143,6 +143,7 @@ async fn burst_reserve() {
     let stub = Stub::start(vec![Answer::events(reply)]).await;
     let provider = Anthropic::stub(stub.address);
     let books = Books::new();
+    let reserve = reserve();
     // Room for one, and for what the first one really costs, less one millionth.
     let tight = limits(amount(reserve + COST - 1), Limit::Off);
     let (_, settlement) = books.go(&provider, &tight).await.expect("fits");

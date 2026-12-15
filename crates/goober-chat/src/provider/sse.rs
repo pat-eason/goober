@@ -94,6 +94,7 @@ mod tests {
             ("data:a\n\n", vec!["a"]),
             ("data:  a\n\n", vec![" a"]),
             ("data: a\r\n\r\n", vec!["a"]),
+            ("data: a\r\ndata: b\r\n\r\n", vec!["a\nb"]),
             ("data: a\r\r", vec!["a"]),
             ("data: a\r\n\ndata: b\n\r\n", vec!["a", "b"]),
             ("data: a\ndata: b\n\n", vec!["a\nb"]),
