@@ -63,15 +63,17 @@ pub(crate) fn spawn(
     }
     builder.cwd(&command.cwd);
 
-    // Allocating a pseudo-terminal fails only when the system has run out of
-    // them or of descriptors, and portable-pty reports that as plain text.
-    let pair = native_pty_system()
-        .openpty(PtySize {
+    // Apart from lost races, allocating a pseudo-terminal fails only when the
+    // system has run out of them or of descriptors, and portable-pty reports
+    // that as plain text.
+    let pair = retry_lost_race(|| {
+        native_pty_system().openpty(PtySize {
             rows: size.rows,
             cols: size.cols,
             ..PtySize::default()
         })
-        .map_err(|err| PtyError::Unavailable(format!("{err:#}")))?;
+    })
+    .map_err(|err| PtyError::Unavailable(format!("{err:#}")))?;
     let raw = pair
         .master
         .as_raw_fd()
@@ -82,6 +84,28 @@ pub(crate) fn spawn(
         .spawn_command(builder)
         .map_err(PtyError::from_spawn)?;
     Ok((master, child))
+}
+
+/// `EREDRIVEOPEN`, a code macOS means to keep to itself: "open it again". Two
+/// processes that open `/dev/ptmx` at the same moment can be given the same
+/// terminal, and the second one gets this instead of a descriptor.
+const LOST_RACE: i32 = -6;
+
+/// Losing three times in a row has not been seen, even with 24 processes doing
+/// nothing but opening terminals.
+const OPEN_ATTEMPTS: usize = 10;
+
+/// Call `open` again when it lost the race for a terminal, and only then.
+fn retry_lost_race<T>(mut open: impl FnMut() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    // portable-pty passes the system's error on as text.
+    let lost = format!("{:?}", io::Error::from_raw_os_error(LOST_RACE));
+    for _ in 1..OPEN_ATTEMPTS {
+        match open() {
+            Err(err) if format!("{err:#}").contains(&lost) => std::thread::yield_now(),
+            result => return result,
+        }
+    }
+    open()
 }
 
 /// Duplicate the master so this crate owns a descriptor it can read, write and
@@ -249,6 +273,48 @@ impl Master {
                 Err(Errno::INTR) => {}
                 Err(err) => return Err(err.into()),
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fail with `errors` in turn, then succeed. Returns the outcome and the
+    /// number of calls.
+    fn open_after(errors: &[i32]) -> (anyhow::Result<()>, usize) {
+        let mut calls = 0;
+        let result = retry_lost_race(|| {
+            calls += 1;
+            match errors.get(calls - 1) {
+                // How portable-pty reports it.
+                Some(code) => anyhow::bail!(
+                    "failed to openpty: {:?}",
+                    io::Error::from_raw_os_error(*code)
+                ),
+                None => Ok(()),
+            }
+        });
+        (result, calls)
+    }
+
+    #[test]
+    fn only_a_lost_race_is_tried_again() {
+        let (result, calls) = open_after(&[LOST_RACE, LOST_RACE]);
+        assert!(result.is_ok());
+        assert_eq!(calls, 3);
+
+        let (result, calls) = open_after(&[LOST_RACE; 1_000]);
+        assert!(result.is_err());
+        assert_eq!(calls, OPEN_ATTEMPTS);
+
+        // ENXIO, out of terminals, and EMFILE, out of descriptors. -60 is not
+        // a real code, but it starts like the one that counts.
+        for code in [6, 24, -60] {
+            let (result, calls) = open_after(&[code]);
+            assert!(result.is_err());
+            assert_eq!(calls, 1, "{code}");
         }
     }
 }
