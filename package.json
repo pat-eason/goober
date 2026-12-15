@@ -3,16 +3,18 @@
   "private": true,
   "version": "0.0.0",
   "license": "Apache-2.0",
+  "type": "module",
   "packageManager": "pnpm@10.19.0",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p app/bench/tsconfig.json",
     "lint": "biome check .",
     "test": "vitest run --passWithNoTests",
     "gates": "scripts/run-gates.sh",
     "test:gates": "scripts/test-gates.sh",
+    "bench:all": "node bench/shell/all.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm gates && pnpm test:gates"
   },
   "devDependencies": {
@@ -20,5 +22,10 @@
     "@types/node": "24.19.5",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "electron-winstaller": "-"
+    }
   }
 }

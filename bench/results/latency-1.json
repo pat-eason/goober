@@ -1,0 +1,112 @@
+{
+  "scenario": "latency",
+  "measured_at": "2026-12-15T20:30:10.520Z",
+  "colors": "512",
+  "sessions": 300,
+  "active": 10,
+  "bytes_per_sec": 1142858,
+  "display_hz": 120.00000762939453,
+  "display_scale": 2,
+  "window_px": [
+    3456,
+    2168
+  ],
+  "electron": "45.7.0",
+  "chrome": "156.0.8078.129",
+  "cpu": "Apple M4 Max",
+  "cpu_count": 14,
+  "load_average_start": [
+    5.61,
+    5.51,
+    5.17
+  ],
+  "on_battery": false,
+  "thermal_state": "nominal",
+  "load_average_end": [
+    5.19,
+    5.42,
+    5.15
+  ],
+  "perturb": null,
+  "variant": null,
+  "focused": true,
+  "unexpected_input_bytes": 0,
+  "engine_query_reply_bytes": 33,
+  "queries_swallowed": 8,
+  "idle_frame_hz": 120.5,
+  "input_latency_p50_ms": 21.1,
+  "input_latency_p95_ms": 25.7,
+  "input_latency_max_ms": 27.6,
+  "input_to_parsed_p50_ms": 9.1,
+  "input_to_parsed_p95_ms": 13.5,
+  "key_stamp_gap_p95_ms": -0.145,
+  "keystroke_samples": 200,
+  "frame_p50_ms": 8.3,
+  "frame_p95_ms": 9.2,
+  "frame_p99_ms": 9.4,
+  "frame_max_ms": 16.7,
+  "dropped_frame_pct": 0,
+  "frames_per_s": 119.9,
+  "frame_callback_p95_ms": 10.1,
+  "frame_callback_p99_ms": 11.3,
+  "frame_histogram_ms": {
+    "7": 82,
+    "8": 1745,
+    "9": 567,
+    "16": 1,
+    "17": 2
+  },
+  "frame_samples": 2397,
+  "long_tasks": 0,
+  "long_task_max_ms": 0,
+  "long_task_total_ms": 0,
+  "parsed_mb_per_s": 8.02,
+  "characters_checked": 31366,
+  "characters_not_drawn": 0,
+  "characters_not_drawn_pct": 0,
+  "guard_activations": 0,
+  "guard_most_styles": 512,
+  "guard_ms_per_mb": 3.826,
+  "panes": 8,
+  "font_size_px": 5.5,
+  "device_pixel_ratio": 2,
+  "webgl_contexts_max": 8,
+  "webgl_contexts_live": 8,
+  "webgl_contexts_lost": 0,
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Max, Unspecified Version)",
+  "ballast_bytes": 0,
+  "renderer_errors": 0,
+  "renderer_error_first": null,
+  "electron_total_mb": 820.9,
+  "electron_total_max_mb": 828.5,
+  "electron_footprint_mb": 1006,
+  "memory_samples": 10,
+  "electron_processes": [
+    {
+      "type": "Browser",
+      "working_set_mb": 211.1,
+      "footprint_mb": 61.5,
+      "cpu_pct": 0.5
+    },
+    {
+      "type": "GPU",
+      "working_set_mb": 138.6,
+      "footprint_mb": 708.5,
+      "cpu_pct": 1.2
+    },
+    {
+      "type": "Network Service",
+      "working_set_mb": 49.7,
+      "footprint_mb": 7.3,
+      "cpu_pct": 0
+    },
+    {
+      "type": "Tab",
+      "working_set_mb": 424.5,
+      "footprint_mb": 228.6,
+      "cpu_pct": 6.3
+    }
+  ],
+  "processes_not_in_metrics": [],
+  "samples": 200
+}

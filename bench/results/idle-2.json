@@ -1,0 +1,103 @@
+{
+  "scenario": "idle",
+  "measured_at": "2026-12-15T20:47:16.425Z",
+  "colors": "512",
+  "sessions": 0,
+  "active": 0,
+  "bytes_per_sec": 1000000,
+  "display_hz": 120.00000762939453,
+  "display_scale": 2,
+  "window_px": [
+    3456,
+    2168
+  ],
+  "electron": "45.7.0",
+  "chrome": "156.0.8078.129",
+  "cpu": "Apple M4 Max",
+  "cpu_count": 14,
+  "load_average_start": [
+    1.36,
+    2.15,
+    3.35
+  ],
+  "on_battery": false,
+  "thermal_state": "nominal",
+  "load_average_end": [
+    1.74,
+    2.19,
+    3.33
+  ],
+  "perturb": null,
+  "variant": null,
+  "focused": true,
+  "unexpected_input_bytes": 0,
+  "engine_query_reply_bytes": 0,
+  "idle_frame_hz": 120.5,
+  "frame_p50_ms": 8.3,
+  "frame_p95_ms": 9.1,
+  "frame_p99_ms": 9.3,
+  "frame_max_ms": 16.8,
+  "dropped_frame_pct": 0,
+  "frames_per_s": 119.9,
+  "frame_callback_p95_ms": 9.2,
+  "frame_callback_p99_ms": 9.4,
+  "frame_histogram_ms": {
+    "7": 41,
+    "8": 1519,
+    "9": 238,
+    "17": 1
+  },
+  "frame_samples": 1799,
+  "long_tasks": 0,
+  "long_task_max_ms": 0,
+  "long_task_total_ms": 0,
+  "parsed_mb_per_s": 0,
+  "characters_checked": 0,
+  "characters_not_drawn": 0,
+  "characters_not_drawn_pct": null,
+  "guard_activations": 0,
+  "guard_most_styles": 0,
+  "guard_ms_per_mb": null,
+  "panes": 0,
+  "font_size_px": 5.5,
+  "device_pixel_ratio": 2,
+  "webgl_contexts_max": 0,
+  "webgl_contexts_live": 0,
+  "webgl_contexts_lost": 0,
+  "gpu": "",
+  "ballast_bytes": 0,
+  "renderer_errors": 0,
+  "renderer_error_first": null,
+  "electron_total_mb": 408.6,
+  "electron_total_max_mb": 413.2,
+  "electron_footprint_mb": 339.2,
+  "memory_samples": 10,
+  "electron_processes": [
+    {
+      "type": "Browser",
+      "working_set_mb": 172.4,
+      "footprint_mb": 45.9,
+      "cpu_pct": 0
+    },
+    {
+      "type": "GPU",
+      "working_set_mb": 81.3,
+      "footprint_mb": 261.5,
+      "cpu_pct": 1.2
+    },
+    {
+      "type": "Network Service",
+      "working_set_mb": 49.6,
+      "footprint_mb": 7.3,
+      "cpu_pct": 0
+    },
+    {
+      "type": "Tab",
+      "working_set_mb": 109.9,
+      "footprint_mb": 24.5,
+      "cpu_pct": 1
+    }
+  ],
+  "processes_not_in_metrics": [],
+  "samples": 1799
+}

@@ -1,0 +1,452 @@
+{
+  "runs": 3,
+  "quick": false,
+  "background": false,
+  "verdicts": [
+    {
+      "id": "B1",
+      "what": "engine memory, MB",
+      "report": "engine-screen",
+      "key": "engine_footprint_mb",
+      "most": 1000,
+      "median": 255.3,
+      "runs": [
+        255.3,
+        254.6,
+        255.4
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B2",
+      "what": "app memory, 300 sessions, MB",
+      "report": "parked300",
+      "key": "electron_total_mb",
+      "most": 900,
+      "median": 847.5,
+      "runs": [
+        969.1,
+        837.2,
+        847.5
+      ],
+      "samples": 10,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B2",
+      "what": "  its footprint",
+      "report": "parked300",
+      "key": "electron_footprint_mb",
+      "median": 1012.2,
+      "runs": [
+        1060.9,
+        1003.1,
+        1012.2
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": null
+    },
+    {
+      "id": "B2",
+      "what": "app memory, no session, MB",
+      "report": "idle",
+      "key": "electron_total_mb",
+      "most": 350,
+      "median": 407.8,
+      "runs": [
+        407.8,
+        408.6,
+        407.7
+      ],
+      "samples": 10,
+      "renderer_errors": 0,
+      "passes": false
+    },
+    {
+      "id": "B2",
+      "what": "  its footprint",
+      "report": "idle",
+      "key": "electron_footprint_mb",
+      "median": 339.6,
+      "runs": [
+        339.6,
+        339.2,
+        347.3
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": null
+    },
+    {
+      "id": "B3",
+      "what": "flood, MB/s",
+      "report": "flood",
+      "key": "throughput_mb_s",
+      "least": 20,
+      "median": 51.96,
+      "runs": [
+        51.03,
+        51.96,
+        52.62
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B3",
+      "what": "frame p95 in a flood, ms",
+      "report": "flood",
+      "key": "flood_frame_p95_ms",
+      "most": 18,
+      "median": 16.7,
+      "runs": [
+        16.7,
+        16.7,
+        16.7
+      ],
+      "samples": 206,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B4",
+      "what": "frame p95, ms",
+      "report": "parked300",
+      "key": "frame_p95_ms",
+      "most": 18,
+      "median": 10.1,
+      "runs": [
+        17.1,
+        9.2,
+        10.1
+      ],
+      "samples": 5088,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B4",
+      "what": "frame p99, ms",
+      "report": "parked300",
+      "key": "frame_p99_ms",
+      "most": 33,
+      "median": 10.3,
+      "runs": [
+        17.6,
+        9.3,
+        10.3
+      ],
+      "samples": 5088,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B4",
+      "what": "dropped frames, %",
+      "report": "parked300",
+      "key": "dropped_frame_pct",
+      "most": 1,
+      "median": 0,
+      "runs": [
+        0.02,
+        0,
+        0
+      ],
+      "samples": 5088,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B5",
+      "what": "key to screen p50, ms",
+      "report": "latency",
+      "key": "input_latency_p50_ms",
+      "most": 25,
+      "median": 20.3,
+      "runs": [
+        21.1,
+        20.3,
+        19.8
+      ],
+      "samples": 200,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B5",
+      "what": "key to screen p95, ms",
+      "report": "latency",
+      "key": "input_latency_p95_ms",
+      "most": 50,
+      "median": 25.6,
+      "runs": [
+        25.7,
+        25.6,
+        25.2
+      ],
+      "samples": 200,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B6",
+      "what": "first paint p95, ms",
+      "report": "restart",
+      "key": "first_paint_p95_ms",
+      "most": 750,
+      "median": 747.8,
+      "runs": [
+        749.6,
+        747.8,
+        741
+      ],
+      "samples": 20,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B6",
+      "what": "cells that differ",
+      "report": "restart",
+      "key": "screen_diff_cells",
+      "most": 0,
+      "median": 0,
+      "runs": [
+        0,
+        0,
+        0
+      ],
+      "samples": 200,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B6",
+      "what": "sessions lost",
+      "report": "restart",
+      "key": "sessions_lost",
+      "most": 0,
+      "median": 0,
+      "runs": [
+        0,
+        0,
+        0
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B6",
+      "what": "engine memory change, %",
+      "report": "restart",
+      "key": "engine_footprint_change_pct",
+      "most": 5,
+      "median": 6.55,
+      "runs": [
+        6.07,
+        6.55,
+        7.03
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": false
+    },
+    {
+      "id": "B7",
+      "what": "engine CPU idle, %",
+      "report": "engine-screen",
+      "key": "cpu_idle_pct",
+      "most": 1,
+      "median": 0,
+      "runs": [
+        0,
+        0,
+        0
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B7",
+      "what": "engine CPU streaming, %",
+      "report": "engine-screen",
+      "key": "cpu_active_pct",
+      "most": 40,
+      "median": 25.94,
+      "runs": [
+        22.01,
+        25.94,
+        33.38
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B8",
+      "what": "spawn p95, ms",
+      "report": "engine-screen",
+      "key": "spawn_p95_ms",
+      "most": 100,
+      "median": 7.852,
+      "runs": [
+        8.056,
+        7.702,
+        7.852
+      ],
+      "samples": 300,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B8",
+      "what": "300 spawns, s",
+      "report": "engine-screen",
+      "key": "spawn_total_s",
+      "most": 30,
+      "median": 1.654,
+      "runs": [
+        1.742,
+        1.653,
+        1.654
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B10",
+      "what": "events per second",
+      "report": "sqlite",
+      "key": "sustained_events_per_sec",
+      "least": 2000,
+      "median": 4998.4,
+      "runs": [
+        4998.4,
+        4998.7,
+        4997.4
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "B10",
+      "what": "commit p99, ms",
+      "report": "sqlite",
+      "key": "p99_commit_ms",
+      "most": 25,
+      "median": 0.221,
+      "runs": [
+        0.326,
+        0.208,
+        0.221
+      ],
+      "samples": 99997,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "X",
+      "what": "errors in xterm.js",
+      "report": "extreme-colors",
+      "key": "renderer_errors",
+      "most": 0,
+      "median": 0,
+      "runs": [
+        0,
+        0,
+        0
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "X",
+      "what": "cells with other text",
+      "report": "extreme-colors",
+      "key": "text_diff_cells",
+      "most": 0,
+      "median": 0,
+      "runs": [
+        0,
+        0,
+        0
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "X",
+      "what": "characters not drawn, %",
+      "report": "extreme-colors",
+      "key": "characters_not_drawn_pct",
+      "most": 1,
+      "median": 0.423,
+      "runs": [
+        0.217,
+        0.049,
+        0.423
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "X",
+      "what": "seconds until smooth",
+      "report": "extreme-colors",
+      "key": "recovery_s",
+      "most": 10,
+      "median": 0,
+      "runs": [
+        0,
+        0,
+        0
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "X",
+      "what": "footprint growth, 2nd half, %",
+      "report": "extreme-colors",
+      "key": "memory_growth_pct",
+      "most": 10,
+      "median": 7.8,
+      "runs": [
+        -1,
+        7.8,
+        -0.1
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": true
+    },
+    {
+      "id": "X",
+      "what": "  its footprint",
+      "report": "extreme-colors",
+      "key": "electron_footprint_mb",
+      "median": 1485.5,
+      "runs": [
+        1396.8,
+        1485.5,
+        1331.9
+      ],
+      "samples": null,
+      "renderer_errors": 0,
+      "passes": null
+    }
+  ]
+}

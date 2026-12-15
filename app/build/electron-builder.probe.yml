@@ -1,0 +1,21 @@
+# The notification probe, packaged the way the product will be: same bundle id,
+# same entitlements, ad-hoc signed. Used by scripts/probe-notification.sh.
+appId: app.goober.desktop
+productName: Goober Probe
+directories:
+  app: dist/bench
+  output: dist/probe
+  buildResources: build
+files:
+  - "**/*"
+asar: true
+npmRebuild: false
+publish: null
+mac:
+  target: dir
+  identity: "-"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  icon: null

@@ -1,0 +1,13 @@
+{
+  "name": "restart",
+  "engine": {
+    "sessions": 295,
+    "active": 10,
+    "bytes_per_sec": 1000000
+  },
+  "panes": 3,
+  "flood_mb": 0,
+  "load_seconds": 0,
+  "keystrokes": 0,
+  "cycles": 20
+}

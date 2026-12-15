@@ -93,6 +93,7 @@ pub fn run(args: Args) -> Result<()> {
         "cols": args.fleet.cols,
         "rows": args.fleet.rows,
         "grid_mode": args.fleet.grid.name(),
+        "colors": args.fleet.colors.name(),
         "duration_s": args.duration,
         "idle_duration_s": args.idle_duration,
         "uptime_at_measurement_s": round(measured_at.as_secs_f64(), 1),

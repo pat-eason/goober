@@ -1,0 +1,13 @@
+{
+  "name": "latency",
+  "engine": {
+    "sessions": 300,
+    "active": 10,
+    "bytes_per_sec": 1142858
+  },
+  "panes": 7,
+  "flood_mb": 0,
+  "load_seconds": 20,
+  "keystrokes": 200,
+  "cycles": 0
+}

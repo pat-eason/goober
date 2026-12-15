@@ -1,0 +1,131 @@
+{
+  "scenario": "extreme-colors",
+  "measured_at": "2026-12-15T20:51:02.331Z",
+  "colors": "random",
+  "sessions": 300,
+  "active": 10,
+  "bytes_per_sec": 1000000,
+  "display_hz": 120.00000762939453,
+  "display_scale": 2,
+  "window_px": [
+    3456,
+    2168
+  ],
+  "electron": "45.7.0",
+  "chrome": "156.0.8078.129",
+  "cpu": "Apple M4 Max",
+  "cpu_count": 14,
+  "load_average_start": [
+    6.12,
+    3.69,
+    3.74
+  ],
+  "on_battery": false,
+  "thermal_state": "nominal",
+  "load_average_end": [
+    4.47,
+    3.81,
+    3.79
+  ],
+  "perturb": null,
+  "variant": null,
+  "focused": true,
+  "unexpected_input_bytes": 0,
+  "engine_query_reply_bytes": 0,
+  "idle_frame_hz": 119,
+  "frame_p50_ms": 8.8,
+  "frame_p95_ms": 17.2,
+  "frame_p99_ms": 17.6,
+  "frame_max_ms": 17.8,
+  "dropped_frame_pct": 0,
+  "frames_per_s": 85.6,
+  "frame_callback_p95_ms": 13.1,
+  "frame_callback_p99_ms": 14.2,
+  "frame_histogram_ms": {
+    "7": 125,
+    "8": 2139,
+    "9": 813,
+    "16": 498,
+    "17": 1386,
+    "18": 177
+  },
+  "frame_samples": 5138,
+  "long_tasks": 0,
+  "long_task_max_ms": 0,
+  "long_task_total_ms": 0,
+  "parsed_mb_per_s": 8.02,
+  "recovery_s": 0,
+  "recovery_frame_p95_by_second_ms": [
+    9.3,
+    9.3,
+    9.3,
+    9.3,
+    9.3,
+    9.3,
+    9.3,
+    9.3,
+    9.2,
+    9.3,
+    9.3,
+    9
+  ],
+  "text_diff_cells": 0,
+  "characters_checked": 34612,
+  "characters_not_drawn": 17,
+  "characters_not_drawn_pct": 0.049,
+  "guard_activations": 8,
+  "guard_most_styles": 1025,
+  "guard_ms_per_mb": 4.549,
+  "panes": 8,
+  "font_size_px": 5.5,
+  "device_pixel_ratio": 2,
+  "webgl_contexts_max": 8,
+  "webgl_contexts_live": 8,
+  "webgl_contexts_lost": 0,
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Max, Unspecified Version)",
+  "ballast_bytes": 0,
+  "renderer_errors": 0,
+  "renderer_error_first": null,
+  "footprint_timeline_mb": [
+    1351.5,
+    1354.6,
+    1356.9,
+    1378.3,
+    1557.6,
+    1493.7,
+    1485.5
+  ],
+  "memory_growth_pct": 7.8,
+  "electron_total_mb": 1223.1,
+  "electron_total_max_mb": 1227.9,
+  "electron_footprint_mb": 1485.5,
+  "memory_samples": 10,
+  "electron_processes": [
+    {
+      "type": "Browser",
+      "working_set_mb": 209.5,
+      "footprint_mb": 46.7,
+      "cpu_pct": 0.7
+    },
+    {
+      "type": "GPU",
+      "working_set_mb": 145.8,
+      "footprint_mb": 938.4,
+      "cpu_pct": 1.4
+    },
+    {
+      "type": "Network Service",
+      "working_set_mb": 49.7,
+      "footprint_mb": 7.2,
+      "cpu_pct": 0
+    },
+    {
+      "type": "Tab",
+      "working_set_mb": 808.2,
+      "footprint_mb": 493.2,
+      "cpu_pct": 7.6
+    }
+  ],
+  "processes_not_in_metrics": [],
+  "samples": 5138
+}
