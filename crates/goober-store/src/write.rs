@@ -112,6 +112,10 @@ impl<'a> WriteTx<'a> {
     /// search index become unreachable. Once the command is committed the
     /// store also removes what is left of it in its files; see
     /// [`PurgeOutcome`](crate::PurgeOutcome) for whether that was possible.
+    ///
+    /// That second part is done even when no id had text left, or none was
+    /// given: the files can still hold words of documents that were taken out
+    /// of the search index, such as the paths of a workspace that went away.
     pub fn purge<'i>(
         &mut self,
         actor: Actor,
@@ -125,6 +129,10 @@ impl<'a> WriteTx<'a> {
             }
         }
         let Some(first) = present.first() else {
+            // Without any event there is no text and no index either.
+            if let Some(seq) = self.newest_event()? {
+                self.clean_files_after(seq)?;
+            }
             return Ok(0);
         };
         let event = NewEvent::new(actor, PURGED, "content", &first.0)
@@ -148,9 +156,24 @@ impl<'a> WriteTx<'a> {
         if deleted != present.len() {
             return Err(StoreError::invalid("a purge missed text"));
         }
-        self.db
-            .execute("INSERT INTO purge_pending (seq) VALUES (?1)", [seq])?;
+        self.clean_files_after(seq)?;
         Ok(deleted)
+    }
+
+    /// Note, in this transaction, that the files have to be cleaned after it.
+    fn clean_files_after(&self, seq: i64) -> Result<()> {
+        // An earlier purge that has not finished may have noted the same event.
+        self.db.execute(
+            "INSERT INTO purge_pending (seq) VALUES (?1) ON CONFLICT DO NOTHING",
+            [seq],
+        )?;
+        Ok(())
+    }
+
+    fn newest_event(&self) -> Result<Option<i64>> {
+        Ok(self
+            .db
+            .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))?)
     }
 
     /// Run a query. It sees what this command has written so far, and can only
@@ -178,12 +201,27 @@ impl<'a> WriteTx<'a> {
         if unowned && doc.kind != SearchDoc::FILE {
             return Err(StoreError::invalid("indexed text needs its content id"));
         }
+        if doc.kind == SearchDoc::FILE {
+            let path = doc
+                .scope_id
+                .and_then(|scope| doc.ref_id.strip_prefix(scope)?.strip_prefix('/'));
+            if path.is_none_or(str::is_empty) {
+                return Err(StoreError::invalid(
+                    "a file's ref_id is its workspace's id (its scope_id), a slash and its path",
+                ));
+            }
+        }
+        // A purge cleans the index on behalf of an event, so there has to be
+        // one before there are words to clean.
+        let newest = self
+            .newest_event()?
+            .ok_or_else(|| StoreError::invalid("nothing to index before the first event"))?;
         self.unindex(doc.kind, doc.ref_id)?;
         self.db
             .prepare_cached(
                 "INSERT INTO search_doc
                    (kind, ref_id, scope_id, title_content_id, body_content_id, updated_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, (SELECT coalesce(max(seq), 0) FROM events))",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?
             .execute((
                 doc.kind,
@@ -191,6 +229,7 @@ impl<'a> WriteTx<'a> {
                 doc.scope_id,
                 doc.title_content_id.map(ContentId::as_str),
                 doc.body_content_id.map(ContentId::as_str),
+                newest,
             ))?;
         let rowid = self.db.last_insert_rowid();
         self.db
@@ -280,7 +319,9 @@ impl<'a> WriteTx<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct SearchDoc<'a> {
     pub kind: &'a str,
-    /// The id of what it describes; for a file, its place in the workspace.
+    /// The id of what it describes. A file's ref_id is its workspace's id, a
+    /// slash and its path, and its `scope_id` is the workspace's id. The same
+    /// path in two workspaces is two documents.
     pub ref_id: &'a str,
     /// Where it belongs, for narrowing a search and for removing many at once.
     pub scope_id: Option<&'a str>,

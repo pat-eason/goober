@@ -17,6 +17,11 @@ use crate::error::{Result, StoreError};
 /// The payload format this build writes.
 pub(crate) const PAYLOAD_VERSION: i64 = 1;
 
+/// Names that only Goober gives. An outside program can ask for a tool that
+/// does not exist, and what it called that tool may be anything: it would stay
+/// in the log for ever. Record such a call under a fixed name.
+const OWN_NAMES: [&str; 2] = ["tool", "group_id"];
+
 /// Crockford's base 32, as used by ULIDs.
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -218,6 +223,13 @@ impl Value {
             Inner::Int(value) => json!(value),
             Inner::Real(value) => json!(value),
             Inner::Name(value) => json!(value),
+            // The name is checked before any of it reaches the database, and
+            // the error does not repeat the value.
+            Inner::Token(_) if OWN_NAMES.contains(&name) => {
+                return Err(StoreError::invalid(format!(
+                    "{name} takes only a name that is written in the source"
+                )));
+            }
             Inner::Token(value) => json!(value),
             Inner::Commit(value) if name.ends_with("commit") => json!(value),
             Inner::Commit(_) => {

@@ -322,6 +322,202 @@ fn recover_orphans_marks_what_was_running() {
     assert_eq!(states(), ["lost", "lost"]);
 }
 
+/// A message typed during a burst belongs after the replies it waited for, and
+/// one that still waits belongs nowhere yet.
+#[test]
+fn messages_are_read_in_the_order_they_were_placed() {
+    let dir = data_dir();
+    let store = Store::open(dir.path()).expect("opens");
+    let world = seed(&store);
+    let read = |sql: &'static str| -> Vec<String> {
+        let session = world.id("session").to_string();
+        store
+            .read(|r| r.query(sql, [&session], |row| row.get(0)))
+            .expect("reads")
+    };
+    let ids = |names: &[&str]| -> Vec<String> {
+        names
+            .iter()
+            .map(|name| world.id(name).to_string())
+            .collect()
+    };
+    let conversation = "SELECT id FROM message WHERE session_id = ?1 AND thread_id IS NULL
+         AND placed_seq IS NOT NULL ORDER BY placed_seq, created_seq";
+    let waiting = "SELECT id FROM message WHERE session_id = ?1 AND thread_id IS NULL
+         AND placed_seq IS NULL ORDER BY created_seq";
+    for _ in 0..2 {
+        assert_eq!(
+            read(conversation),
+            ids(&["message", "reply", "follow-up", "recap", "handoff note"])
+        );
+        assert_eq!(read(waiting), ids(&["waiting message"]));
+        // The same after a rebuild.
+        store.rebuild_projections().expect("rebuilds");
+    }
+    let written = "SELECT id FROM message WHERE session_id = ?1 AND thread_id IS NULL
+         ORDER BY created_seq LIMIT 3";
+    assert_eq!(
+        read(written),
+        ids(&["message", "follow-up", "reply"]),
+        "which is not the order they were written in"
+    );
+    let plan: String = raw(dir.path())
+        .query_row(
+            &format!("EXPLAIN QUERY PLAN {conversation}"),
+            [world.id("session").as_str()],
+            |row| row.get(3),
+        )
+        .expect("explains");
+    assert!(plan.contains("message_order"), "{plan}");
+}
+
+/// Adding a repository again after it was removed makes a new one. What came
+/// from the old one still refers to the old one.
+#[test]
+fn a_removed_repository_can_be_added_again() {
+    const DIR: &str = "/tmp/example/.git";
+    let dir = data_dir();
+    let store = Store::open(dir.path()).expect("opens");
+    let world = seed(&store);
+    let add = || {
+        store.write(|tx| {
+            let git_dir = tx.text(ContentKind::PATH, DIR);
+            let path = tx.text(ContentKind::PATH, "/tmp/example");
+            let name = tx.text(ContentKind::NAME, "example");
+            let id = Id::new();
+            let row = RowChange::insert(
+                "repository",
+                [("id", (&id).into())],
+                [
+                    ("git_common_dir_content_id", (&git_dir).into()),
+                    ("main_path_content_id", (&path).into()),
+                    ("name_content_id", (&name).into()),
+                    ("created_seq", Value::SEQ),
+                    ("updated_seq", Value::SEQ),
+                ],
+            );
+            let event = NewEvent::new(Actor::User, "repository.added", "repository", &id);
+            tx.append(event.row(row))?;
+            Ok::<_, StoreError>((id, vec![git_dir, path, name]))
+        })
+    };
+    let (first, texts) = add().expect("adds").value;
+    let again = add().map(|_| ());
+    assert!(matches!(&again, Err(StoreError::Constraint(why))
+        if why == "UNIQUE constraint failed: repository.git_common_dir"));
+
+    // A workspace came from it and was forgotten, so the row has to stay.
+    let (workspace, from) = (world.id("workspace").clone(), first.clone());
+    store
+        .write(move |tx| {
+            let row = RowChange::update(
+                "workspace",
+                [("id", (&workspace).into())],
+                [
+                    ("repository_id", (&from).into()),
+                    ("state", "forgotten".into()),
+                    ("updated_seq", Value::SEQ),
+                ],
+            );
+            tx.append(
+                NewEvent::new(Actor::User, "workspace.forgotten", "workspace", &workspace).row(row),
+            )
+        })
+        .expect("forgets");
+    let removed = first.clone();
+    let done = store
+        .write(move |tx| {
+            let row = RowChange::update(
+                "repository",
+                [("id", (&removed).into())],
+                [("removed_seq", Value::SEQ), ("updated_seq", Value::SEQ)],
+            );
+            tx.append(
+                NewEvent::new(Actor::User, "repository.removed", "repository", &removed).row(row),
+            )?;
+            tx.purge(Actor::User, &texts)
+        })
+        .expect("removes");
+    assert_eq!(done.purge, Some(goober_store::PurgeOutcome::Finished));
+
+    let (second, _) = add().expect("adds it again").value;
+    assert_ne!(first, second);
+    let rows = || -> Vec<(String, bool, Option<String>)> {
+        store
+            .read(|r| {
+                r.query(
+                    "SELECT id, removed_seq IS NOT NULL, git_common_dir FROM repository
+                     WHERE id IN (?1, ?2) ORDER BY created_seq",
+                    [first.as_str(), second.as_str()],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+            })
+            .expect("reads")
+    };
+    let expected = [
+        (first.to_string(), true, None),
+        (second.to_string(), false, Some(DIR.to_owned())),
+    ];
+    assert_eq!(rows(), expected);
+    let before = projections(dir.path());
+    store.rebuild_projections().expect("rebuilds");
+    assert!(projections(dir.path()) == before);
+}
+
+/// Whatever an outside program calls a tool that does not exist, its words do
+/// not get into the log, the files or the error.
+#[test]
+fn an_unknown_tool_name_is_not_kept() {
+    // Letters and underscores, so the schema alone would take it.
+    const ASKED: &str = "read_the_diary_of_robin";
+    let dir = data_dir();
+    let store = Store::open(dir.path()).expect("opens");
+    let world = seed(&store);
+    let before = counts(dir.path());
+    let session = world.id("assistant session").clone();
+    for (column, other) in [("tool", "group_id"), ("group_id", "tool")] {
+        let session = session.clone();
+        let refused = store.write(move |tx| {
+            let args = tx.text(ContentKind::ASSISTANT_ARGS, "{}");
+            let id = Id::new();
+            let row = RowChange::insert(
+                "assistant_action",
+                [("id", (&id).into())],
+                [
+                    ("session_id", (&session).into()),
+                    ("principal", "assistant".into()),
+                    (column, Value::token(ASKED)?),
+                    (other, "find".into()),
+                    ("tier", "read".into()),
+                    ("args_content_id", (&args).into()),
+                    ("state", "failed".into()),
+                    ("created_seq", Value::SEQ),
+                ],
+            );
+            let event = NewEvent::new(Actor::Mcp, "assistant.refused", "assistant_action", &id);
+            tx.append(event.row(row))
+        });
+        let err = refused.map(|_| ()).expect_err("is refused");
+        assert!(matches!(err, StoreError::Invalid(_)));
+        assert!(!format!("{err} {err:?}").contains(ASKED), "{err:?}");
+    }
+    // Nor as a detail of the event.
+    let refused = store.write(|tx| {
+        let event = NewEvent::new(Actor::Mcp, "assistant.refused", "assistant_action", "x");
+        tx.append(event.data("tool", Value::token(ASKED)?))
+    });
+    assert!(matches!(refused, Err(StoreError::Invalid(_))));
+
+    assert_eq!(counts(dir.path()), before);
+    for file in ["goober.db", "goober.db-wal"] {
+        let bytes = read_raw(&dir.path().join(file));
+        let found = bytes
+            .windows(ASKED.len())
+            .any(|window| window == ASKED.as_bytes());
+        assert!(!found, "{file}");
+    }
+}
+
 #[test]
 fn text_is_read_back_until_it_is_purged() {
     let dir = data_dir();

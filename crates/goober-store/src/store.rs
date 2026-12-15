@@ -177,7 +177,8 @@ impl Store {
     }
 
     /// Delete text for good. See [`WriteTx::purge`] to do it as part of a
-    /// larger command. Ids whose text is already gone are not an error.
+    /// larger command. Ids whose text is already gone are not an error, and
+    /// the files are cleaned of words removed from the search index either way.
     pub fn purge(&self, actor: Actor, ids: &[ContentId]) -> Result<PurgeOutcome> {
         let ids = ids.to_vec();
         let done = self.write(move |tx| tx.purge(actor, &ids))?;

@@ -339,6 +339,10 @@ pub(crate) fn forget(db: &Connection, catalog: &Catalog, ids: &str) -> Result<()
 pub(crate) fn rebuild(db: &Connection, catalog: &Catalog) -> Result<()> {
     // Until the commit, so that tables can be emptied in any order.
     db.execute_batch("PRAGMA defer_foreign_keys = ON")?;
+    // Normally the triggers of the tables below do this. But a migration that
+    // has just recreated one of them dropped it without firing a trigger, and
+    // the claims it left would refuse the same paths again.
+    db.execute("DELETE FROM path_claim", [])?;
     for name in catalog.names() {
         db.execute(&format!("DELETE FROM \"{name}\""), [])?;
     }

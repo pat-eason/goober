@@ -51,10 +51,18 @@
 //! See [`PurgeOutcome`], and the `purge` module's own text for the steps.
 //! What a purge cannot reach is listed in `docs/SECURITY.md`.
 
+#[cfg(test)]
+extern crate self as goober_store;
+
 mod connection;
 mod error;
 mod event;
 mod files;
+/// The invented history of the tests in `tests/`, which name this crate as an
+/// outside user would.
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod history;
 mod migrate;
 mod projection;
 mod purge;

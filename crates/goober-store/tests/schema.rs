@@ -440,8 +440,8 @@ fn assistant_schema() {
     );
 
     let approval = "INSERT INTO assistant_approval
-           (id, action_id, args_content_id, state, expires_at)
-         VALUES ('v1', 'a1', 'args', 'open', 1)";
+           (id, action_id, args_content_id, card_content_id, state, expires_at)
+         VALUES ('v1', 'a1', 'args', 'card', 'open', 1)";
     refused(&db, "CHECK", &with(approval, "'open'", "'maybe'"));
     accepted(&db, approval);
     refused(
@@ -566,6 +566,123 @@ fn assistant_refs_schema() {
         .expect("purges");
     assert_eq!(outcome, goober_store::PurgeOutcome::Finished);
     assert_eq!(canary.files(dir.path()), []);
+}
+
+/// An approval is for a card that was drawn, and a purge finds its text.
+#[test]
+fn an_approval_needs_its_card() {
+    let (_dir, _store, world, db) = seeded();
+    refused(
+        &db,
+        "NOT NULL constraint failed: assistant_approval.card_content_id",
+        &format!(
+            "INSERT INTO assistant_approval
+               (id, action_id, args_content_id, card_digest, state, expires_at)
+             VALUES ('v1', '{}', 'args', 'digest', 'open', 1)",
+            world.id("read action")
+        ),
+    );
+}
+
+#[test]
+fn identifier_names() {
+    let (_dir, _store, _world, db) = seeded();
+    for table in ["channel", "project"] {
+        for column in ["color", "icon"] {
+            for name in ["sky", "git-branch", "web3", "arrow_up"] {
+                accepted(&db, &format!("UPDATE {table} SET {column} = '{name}'"));
+            }
+            for name in ["", "#87ceeb", "Sky", "two words", "a.b", "\u{1f310}"] {
+                let sql = format!("UPDATE {table} SET {column} = '{name}'");
+                refused(&db, "CHECK", &sql);
+            }
+        }
+    }
+}
+
+#[test]
+fn tool_names() {
+    let (_dir, _store, _world, db) = seeded();
+    for column in ["tool", "group_id"] {
+        accepted(
+            &db,
+            &format!("UPDATE assistant_action SET {column} = 'get_session'"),
+        );
+        for name in ["", "Rename", "rename2", "a-b", "a b", "../x", "\u{e9}"] {
+            let sql = format!("UPDATE assistant_action SET {column} = '{name}'");
+            refused(&db, "CHECK", &sql);
+        }
+    }
+}
+
+#[test]
+fn usage_names_its_message() {
+    let (_dir, _store, world, db) = seeded();
+    let cost: i64 = db
+        .query_row(
+            "SELECT sum(cost_micro_usd) FROM usage_event WHERE message_id = ?1",
+            [world.id("reply").as_str()],
+            |row| row.get(0),
+        )
+        .expect("reads");
+    assert_eq!(cost, 8_250);
+    refused(
+        &db,
+        "FOREIGN KEY",
+        "UPDATE usage_event SET message_id = 'nothing'",
+    );
+}
+
+/// The way to find text that nothing points at any more.
+#[test]
+fn replaced_text_is_found_through_its_event() {
+    let (_dir, _store, world, db) = seeded();
+    let sql = "SELECT c.id FROM events AS e JOIN content AS c ON c.created_seq = e.seq
+               WHERE e.entity_type = 'project' AND e.entity_id = ?1 ORDER BY e.seq";
+    let project = [world.id("project").as_str()];
+    let found: Vec<String> = db
+        .prepare(sql)
+        .expect("prepares")
+        .query_map(project, |row| row.get(0))
+        .expect("runs")
+        .collect::<Result<_, _>>()
+        .expect("reads");
+    let names = world.contents(&["project first name", "project name"]);
+    assert_eq!(
+        found,
+        names.iter().map(|id| id.as_str()).collect::<Vec<_>>()
+    );
+    let plan: Vec<String> = db
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .expect("prepares")
+        .query_map(project, |row| row.get(3))
+        .expect("runs")
+        .collect::<Result<_, _>>()
+        .expect("reads");
+    assert!(
+        plan.iter().any(|step| step.contains("content_created")),
+        "{plan:?}"
+    );
+}
+
+#[test]
+fn a_message_takes_its_place_once() {
+    let (_dir, _store, world, db) = seeded();
+    let waiting = world.id("waiting message");
+    let set = |value: &str| format!("UPDATE message SET {value} WHERE id = '{waiting}'");
+    // Only a queued message may be without one.
+    for state in ["streaming", "complete", "interrupted"] {
+        refused(&db, "CHECK", &set(&format!("state = '{state}'")));
+    }
+    accepted(&db, &set("state = 'complete', placed_seq = 900"));
+    for place in ["901", "899", "NULL"] {
+        refused(
+            &db,
+            "messages are never changed",
+            &set(&format!("placed_seq = {place}")),
+        );
+    }
+    accepted(&db, &set("placed_seq = 900, state = 'interrupted'"));
 }
 
 #[test]

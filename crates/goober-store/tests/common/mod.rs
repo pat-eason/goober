@@ -198,6 +198,7 @@ pub fn seed(store: &Store) -> World {
 
 const CREATED: Set = ("created_seq", Value::SEQ);
 const UPDATED: Set = ("updated_seq", Value::SEQ);
+const PLACED: Set = ("placed_seq", Value::SEQ);
 
 fn people(s: &mut Scene<'_, '_>) {
     let name = s.text("profile name", ContentKind::PROFILE);
@@ -375,9 +376,28 @@ fn message(s: &mut Scene<'_, '_>, name: &'static str, kind: &'static str, extra:
         ("body_content_id", body),
         ("state", "complete".into()),
         CREATED,
+        PLACED,
     ];
     set.extend(extra);
     s.add(name, "message", set);
+}
+
+/// A message typed while a burst runs: it has no place yet.
+fn queued_message(s: &mut Scene<'_, '_>, name: &'static str) {
+    let body = s.text(name, ContentKind::MESSAGE);
+    let session = s.id("session");
+    s.add(
+        name,
+        "message",
+        vec![
+            ("session_id", session),
+            ("kind", "chat".into()),
+            ("author", "user".into()),
+            ("body_content_id", body),
+            ("state", "queued".into()),
+            CREATED,
+        ],
+    );
 }
 
 fn conversation(s: &mut Scene<'_, '_>) {
@@ -411,6 +431,8 @@ fn conversation(s: &mut Scene<'_, '_>) {
             CREATED,
         ],
     );
+    // Typed before the agent answers, and placed after the answer.
+    queued_message(s, "follow-up");
     // An agent's message starts without a body and gets one when it is done.
     let (session, agent, burst) = (s.id("session"), s.id("sage"), s.id("burst"));
     s.add(
@@ -424,6 +446,7 @@ fn conversation(s: &mut Scene<'_, '_>) {
             ("agent_id", agent),
             ("state", "streaming".into()),
             CREATED,
+            PLACED,
         ],
     );
     let body = s.text("reply", ContentKind::MESSAGE);
@@ -438,6 +461,9 @@ fn conversation(s: &mut Scene<'_, '_>) {
             ("ended_seq", Value::SEQ),
         ],
     );
+    let placed = vec![("state", "complete".into()), PLACED];
+    s.update("follow-up", "message", placed);
+    queued_message(s, "waiting message");
 
     let title = s.text("thread title", ContentKind::TITLE);
     let (session, fork) = (s.id("session"), s.id("reply"));
@@ -497,6 +523,7 @@ fn conversation(s: &mut Scene<'_, '_>) {
         ],
     );
     let (session, burst, agent) = (s.id("session"), s.id("burst"), s.id("sage"));
+    let answer = s.id("reply");
     s.add(
         "usage",
         "usage_event",
@@ -507,6 +534,7 @@ fn conversation(s: &mut Scene<'_, '_>) {
             ("purpose", "reply".into()),
             ("session_id", session),
             ("burst_id", burst),
+            ("message_id", answer),
             ("agent_id", agent),
             ("provider", "anthropic".into()),
             ("model", Value::token("claude-opus-5").expect("a token")),

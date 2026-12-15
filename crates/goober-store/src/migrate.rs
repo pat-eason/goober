@@ -120,6 +120,7 @@ fn run(db: &mut Connection, pending: &[&Migration]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::connection::{Guard, open_writer};
+    use crate::history::{projections, seed};
     use crate::testing::{data_dir, read_raw};
 
     const FIRST: Migration = Migration {
@@ -188,6 +189,86 @@ mod tests {
             })
             .count();
         assert_eq!(copies, 1);
+    }
+
+    /// The documented way to change a constraint: recreate the tables and let
+    /// the log fill them, in the migration's own transaction.
+    #[test]
+    fn migrate_recreates_tables_from_the_log() {
+        let dir = data_dir();
+        let store = crate::Store::open(dir.path()).expect("opens");
+        seed(&store);
+        store.close().expect("closes");
+        let before = projections(dir.path());
+
+        let changes = [
+            (
+                "workspace",
+                "'trashed', 'forgotten'",
+                "'trashed', 'forgotten', 'paused'",
+            ),
+            (
+                "thread",
+                "'discarded', 'handed_off'",
+                "'discarded', 'handed_off', 'paused'",
+            ),
+            (
+                "message",
+                "'complete', 'interrupted'",
+                "'complete', 'interrupted', 'paused'",
+            ),
+        ];
+        let mut sql = format!("{REBUILD}\n");
+        let db = Connection::open(dir.path().join("goober.db")).expect("opens");
+        for (table, old, new) in changes {
+            let parts: Vec<String> = db
+                .prepare(
+                    "SELECT sql FROM sqlite_schema WHERE tbl_name = ?1 AND sql IS NOT NULL
+                     ORDER BY type <> 'table', type, name",
+                )
+                .and_then(|mut parts| parts.query_map([table], |row| row.get(0))?.collect())
+                .expect("reads");
+            assert!(parts.len() > 2 && parts[0].contains(old), "{table}");
+            sql.push_str(
+                &format!("DROP TABLE {table};\n{};\n", parts.join(";\n")).replace(old, new),
+            );
+        }
+        drop(db);
+        let recreate = Migration {
+            version: 2,
+            name: "0002_recreate",
+            sql: sql.leak(),
+        };
+
+        let files = Files::open(dir.path()).expect("opens");
+        let (db, from) = open(&files, &[FIRST, recreate]).expect("migrates");
+        assert_eq!(from, 1);
+        let after = projections(dir.path());
+        for (table, rows) in &before {
+            assert_eq!(rows, &after[table], "{table}");
+        }
+        assert_eq!(before.len(), after.len());
+        // The new constraint holds, and so do the triggers that came back.
+        for (table, column) in [
+            ("workspace", "state"),
+            ("thread", "status"),
+            ("message", "state"),
+        ] {
+            let set = |value: &str| {
+                let id = format!("(SELECT min(id) FROM {table})");
+                let place = if table == "message" {
+                    ", placed_seq = coalesce(placed_seq, 900)"
+                } else {
+                    ""
+                };
+                let sql = format!("UPDATE {table} SET {column} = '{value}'{place} WHERE id = {id}");
+                db.execute(&sql, [])
+            };
+            assert_eq!(set("paused").expect("is allowed now"), 1, "{table}");
+            assert!(set("other").is_err(), "{table}");
+            let moved = db.execute(&format!("UPDATE {table} SET id = 'x'"), []);
+            assert!(moved.is_err(), "{table}");
+        }
     }
 
     #[test]

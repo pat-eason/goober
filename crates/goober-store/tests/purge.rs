@@ -55,6 +55,7 @@ fn messages(store: &Store, world: &World, texts: Vec<String>) -> Vec<ContentId> 
                             ("body_content_id", (&body).into()),
                             ("state", "complete".into()),
                             ("created_seq", Value::SEQ),
+                            ("placed_seq", Value::SEQ),
                         ],
                     );
                     let event = NewEvent::new(Actor::User, "message.created", "message", &id);
@@ -515,7 +516,7 @@ fn search_purge_after_the_index_changed() {
     let indexed = store.write(move |tx| {
         tx.index(&SearchDoc {
             kind: SearchDoc::FILE,
-            ref_id: "a file",
+            ref_id: "a workspace/a file",
             scope_id: Some("a workspace"),
             title_content_id: None,
             title: &text,
@@ -547,14 +548,147 @@ fn search_purge_after_the_index_changed() {
     let gone = Canary::any_of(canaries[..30].iter().chain([&path]));
     assert_eq!(gone.files(dir.path()), []);
     assert_eq!(
-        reports.try_iter().filter(|id| id != "\"a file\"").count(),
+        reports
+            .try_iter()
+            .filter(|id| id != "\"a workspace/a file\"")
+            .count(),
         30
     );
     for canary in &canaries[30..] {
         assert_eq!(found_by(dir.path(), first_word(canary)), ["message"]);
     }
-    // Nothing was left to do, and that is quick to find out.
+    // Purging the same texts again is fine.
     assert_eq!(store.purge(Actor::User, &ids).expect("purges"), FINISHED);
+}
+
+fn index_file(store: &Store, workspace: &str, path: &str) -> Result<(), StoreError> {
+    let (scope, path) = (workspace.to_owned(), path.to_owned());
+    let done = store.write(move |tx| {
+        tx.index(&SearchDoc {
+            kind: SearchDoc::FILE,
+            ref_id: &format!("{scope}/{path}"),
+            scope_id: Some(&scope),
+            title_content_id: None,
+            title: &path,
+            body_content_id: None,
+            body: "",
+        })
+    });
+    done.map(|_| ())
+}
+
+/// A workspace's file paths are in the search index and nowhere in `content`,
+/// so a purge has no text to delete. It still has to clean the files, or say
+/// that it could not.
+#[test]
+fn purge_with_nothing_left_still_cleans_the_files() {
+    let dir = data_dir();
+    let options = StoreOptions {
+        purge_patience: Duration::from_millis(50),
+        purge_retry: Duration::from_secs(3600),
+        ..StoreOptions::default()
+    };
+    let store = Store::open_with(dir.path(), options).expect("opens");
+    let world = seed(&store);
+    let message = world.contents(&["message"]);
+    assert_eq!(store.purge(Actor::User, &message).expect("works"), FINISHED);
+
+    // With no ids, and with one whose text is already gone.
+    for ids in [vec![], message] {
+        let path = Canary::new();
+        index_file(&store, "a workspace", &path.text).expect("indexes");
+        store
+            .write(|tx| tx.unindex_scope(SearchDoc::FILE, "a workspace"))
+            .expect("removes");
+        assert!(!path.files(dir.path()).is_empty(), "the scan finds it");
+
+        let other = raw(dir.path());
+        other
+            .execute_batch("BEGIN; SELECT count(*) FROM content;")
+            .expect("reads");
+        let outcome = store.purge(Actor::User, &ids).expect("works");
+        assert_eq!(outcome, PurgeOutcome::NotFinished(PurgeBlock::InUse));
+        assert!(!path.files(dir.path()).is_empty(), "and it is the truth");
+        drop(other);
+
+        assert_eq!(store.purge(Actor::User, &ids).expect("works"), FINISHED);
+        assert_eq!(path.files(dir.path()), []);
+    }
+
+    // Before the first event there is nothing to clean, and nothing that could
+    // need it can be stored.
+    let empty = data_dir();
+    let store = Store::open(empty.path()).expect("opens");
+    assert_eq!(store.purge(Actor::User, &[]).expect("works"), FINISHED);
+    let early = index_file(&store, "a workspace", "src/main.rs");
+    assert!(matches!(early, Err(StoreError::Invalid(_))));
+}
+
+#[test]
+fn a_file_is_indexed_once_per_workspace() {
+    let dir = data_dir();
+    let store = Store::open(dir.path()).expect("opens");
+    let world = seed(&store);
+    let (one, two) = (world.id("workspace"), world.id("folder"));
+    for workspace in [one, two, one] {
+        index_file(&store, workspace.as_str(), "src/main.rs").expect("indexes");
+    }
+    let scopes = || -> Vec<String> {
+        raw(dir.path())
+            .prepare("SELECT scope_id FROM search_doc WHERE kind = 'file' ORDER BY id")
+            .expect("prepares")
+            .query_map([], |row| row.get(0))
+            .expect("runs")
+            .collect::<Result<_, _>>()
+            .expect("reads")
+    };
+    assert_eq!(
+        scopes(),
+        [two.as_str(), one.as_str()],
+        "the other one stays"
+    );
+    assert_eq!(found_by(dir.path(), "main"), ["file", "file"]);
+
+    // A caller that gets it wrong is told what is wrong, not what the schema
+    // is called, and the error does not repeat the path.
+    let wrong = [
+        ("src/main.rs", Some("a workspace")),
+        ("a workspace", Some("a workspace")),
+        ("a workspace/", Some("a workspace")),
+        ("a workspace 2/src/main.rs", Some("a workspace")),
+        ("a workspace/src/main.rs", None),
+    ];
+    for (ref_id, scope_id) in wrong {
+        let refused = store.write(move |tx| {
+            tx.index(&SearchDoc {
+                kind: SearchDoc::FILE,
+                ref_id,
+                scope_id,
+                title_content_id: None,
+                title: "main",
+                body_content_id: None,
+                body: "",
+            })
+        });
+        match refused {
+            Err(StoreError::Invalid(why)) => {
+                assert!(why.contains("a slash and its path"), "{why}");
+                assert!(!why.contains("main.rs"), "{why}");
+            }
+            other => panic!("{ref_id}: {other:?}"),
+        }
+    }
+    // And the schema holds whoever writes to it.
+    let db = raw(dir.path());
+    for (ref_id, scope_id) in [("src/main.rs", Some("w")), ("w/src/main.rs", None)] {
+        let refused = db.execute(
+            "INSERT INTO search_doc (kind, ref_id, scope_id, updated_seq)
+             VALUES ('file', ?1, ?2, 1)",
+            (ref_id, scope_id),
+        );
+        let why = refused.expect_err("is refused").to_string();
+        assert!(why.contains("CHECK"), "{why}");
+    }
 }
 
 /// SQLite keeps samples of indexed values if someone asks it to ANALYZE.

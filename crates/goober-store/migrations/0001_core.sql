@@ -1,5 +1,5 @@
 -- The whole core schema. Never edited after it ships: changes are new
--- numbered files beside this one.
+-- numbered files beside this one. Read README.md here before adding one.
 --
 -- Three kinds of table:
 --   * `events` is the append-only log and the source of truth. It holds ids
@@ -59,6 +59,9 @@ CREATE TABLE content (
   body TEXT NOT NULL,
   created_seq INTEGER NOT NULL REFERENCES events (seq)
 ) STRICT;
+-- From an event to its text. Replaced text has no projection pointing at it
+-- any more, so this is how a purge of everything about one thing finds it.
+CREATE INDEX content_created ON content (created_seq);
 
 CREATE TRIGGER content_no_update BEFORE UPDATE ON content
 BEGIN SELECT RAISE(ABORT, 'content is never changed'); END;
@@ -124,8 +127,8 @@ CREATE TABLE channel (
   id TEXT PRIMARY KEY NOT NULL,
   name_content_id TEXT NOT NULL,
   purpose_content_id TEXT,
-  color TEXT NOT NULL CHECK (color <> '' AND color NOT GLOB '*[^a-z]*'),
-  icon TEXT NOT NULL CHECK (icon <> '' AND icon NOT GLOB '*[^a-z]*'),
+  color TEXT NOT NULL CHECK (color <> '' AND color NOT GLOB '*[^a-z0-9_-]*'),
+  icon TEXT NOT NULL CHECK (icon <> '' AND icon NOT GLOB '*[^a-z0-9_-]*'),
   lead_agent_id TEXT REFERENCES agent (id),
   archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
   created_seq INTEGER NOT NULL,
@@ -148,8 +151,8 @@ CREATE TABLE project (
   name_content_id TEXT NOT NULL,
   name TEXT,
   purpose_content_id TEXT,
-  color TEXT NOT NULL CHECK (color <> '' AND color NOT GLOB '*[^a-z]*'),
-  icon TEXT NOT NULL CHECK (icon <> '' AND icon NOT GLOB '*[^a-z]*'),
+  color TEXT NOT NULL CHECK (color <> '' AND color NOT GLOB '*[^a-z0-9_-]*'),
+  icon TEXT NOT NULL CHECK (icon <> '' AND icon NOT GLOB '*[^a-z0-9_-]*'),
   coding_tool TEXT,
   state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed')),
   created_seq INTEGER NOT NULL,
@@ -177,6 +180,11 @@ CREATE TABLE repository (
   copy_content_id TEXT,
   created_seq INTEGER NOT NULL,
   updated_seq INTEGER NOT NULL,
+  -- Set when the user removed it. The row stays, because the workspaces that
+  -- came from it still refer to it. The command that sets this also purges the
+  -- row's text, which clears git_common_dir: adding the same repository again
+  -- is then a new row with a new id.
+  removed_seq INTEGER,
   CHECK (default_base_ref IS NULL OR default_base_ref_content_id IS NOT NULL)
 ) STRICT;
 
@@ -384,16 +392,27 @@ CREATE TABLE message (
   source_thread_id TEXT REFERENCES thread (id),
   purged INTEGER NOT NULL DEFAULT 0 CHECK (purged IN (0, 1)),
   created_seq INTEGER NOT NULL,
+  -- Where it stands in the conversation, which is not always when it was
+  -- written: a message typed during a burst waits, and takes its place after
+  -- the replies it waited for. Set once.
+  --
+  -- A conversation is read with ORDER BY placed_seq, created_seq. A queued
+  -- message that has no place yet is not part of it: no agent is shown it, and
+  -- the app lists it after everything else, by created_seq, as waiting. Leave
+  -- it out with placed_seq IS NOT NULL, because SQLite sorts NULL first.
+  placed_seq INTEGER,
+  CHECK (state = 'queued' OR placed_seq IS NOT NULL),
   CHECK ((author = 'agent') = (agent_id IS NOT NULL))
 ) STRICT;
-CREATE INDEX message_order ON message (session_id, thread_id, created_seq);
+CREATE INDEX message_order ON message (session_id, thread_id, placed_seq);
 CREATE INDEX message_body ON message (body_content_id);
 CREATE INDEX message_source_thread ON message (source_thread_id);
 
--- The body may be set once, when streaming ends.
+-- The body may be set once, when streaming ends, and the place once, when a
+-- queued message gets its turn.
 CREATE TRIGGER message_is_fixed
 BEFORE UPDATE OF id, session_id, thread_id, kind, author, agent_id, body_content_id,
-  created_seq ON message
+  created_seq, placed_seq ON message
 WHEN OLD.id IS NOT NEW.id
   OR OLD.session_id IS NOT NEW.session_id
   OR OLD.thread_id IS NOT NEW.thread_id
@@ -402,6 +421,7 @@ WHEN OLD.id IS NOT NEW.id
   OR OLD.agent_id IS NOT NEW.agent_id
   OR (OLD.body_content_id IS NOT NULL AND OLD.body_content_id IS NOT NEW.body_content_id)
   OR OLD.created_seq IS NOT NEW.created_seq
+  OR (OLD.placed_seq IS NOT NULL AND OLD.placed_seq IS NOT NEW.placed_seq)
 BEGIN SELECT RAISE(ABORT, 'messages are never changed'); END;
 
 -- Coding runs and terminals ---------------------------------------------------
@@ -467,6 +487,9 @@ CREATE TABLE usage_event (
   purpose TEXT,
   session_id TEXT REFERENCES session (id),
   burst_id TEXT REFERENCES burst (id),
+  -- The message the call produced. An agent can speak twice in one burst, so
+  -- the burst and the agent do not say which.
+  message_id TEXT REFERENCES message (id),
   coding_run_id TEXT REFERENCES coding_run (id),
   tool_session_id TEXT,
   agent_id TEXT REFERENCES agent (id),
@@ -603,8 +626,9 @@ CREATE TABLE assistant_action (
   connection_label_content_id TEXT,
   -- Random; an outside caller asks after its request with it.
   handle TEXT UNIQUE,
-  tool TEXT NOT NULL,
-  group_id TEXT NOT NULL,
+  -- Names from Goober's own list of tools, never what a caller sent.
+  tool TEXT NOT NULL CHECK (tool <> '' AND tool NOT GLOB '*[^a-z_]*'),
+  group_id TEXT NOT NULL CHECK (group_id <> '' AND group_id NOT GLOB '*[^a-z_]*'),
   tier TEXT NOT NULL CHECK (tier IN ('read', 'setting', 'card')),
   args_content_id TEXT NOT NULL,
   args_digest TEXT,
@@ -629,7 +653,7 @@ CREATE TABLE assistant_approval (
   action_id TEXT NOT NULL UNIQUE REFERENCES assistant_action (id),
   args_content_id TEXT NOT NULL,
   args_digest TEXT,
-  card_content_id TEXT,
+  card_content_id TEXT NOT NULL,
   card_digest TEXT,
   state TEXT NOT NULL CHECK (state IN ('open', 'used', 'expired')),
   expires_at INTEGER NOT NULL,
@@ -662,7 +686,11 @@ CREATE TABLE search_doc (
   updated_seq INTEGER NOT NULL,
   UNIQUE (kind, ref_id),
   -- A file's path has no content row; it goes when its workspace goes.
-  CHECK (title_content_id IS NOT NULL OR body_content_id IS NOT NULL OR kind = 'file')
+  CHECK (title_content_id IS NOT NULL OR body_content_id IS NOT NULL OR kind = 'file'),
+  -- A file's ref_id is its workspace's id, a slash and its path, so that the
+  -- same path in two workspaces is two documents.
+  CHECK (kind <> 'file' OR (scope_id IS NOT NULL
+    AND substr(ref_id, 1, length(scope_id) + 1) = scope_id || '/'))
 ) STRICT;
 CREATE INDEX search_doc_scope ON search_doc (scope_id);
 CREATE INDEX search_doc_title ON search_doc (title_content_id);
