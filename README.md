@@ -2,18 +2,23 @@
 
 A local, open-source agentic development environment for macOS.
 
+**[See what it will look like, and read the manual](https://pat-eason.github.io/goober-web/)**
+
 Chat with several AI agents inside a project, branch a side conversation into a
 thread and merge it back, then hand the plan to your own coding CLI in a git
 worktree and terminal, and watch it from one place. A Rust engine owns
 terminals, sessions, storage and secrets in a background process; an Electron
 app is the UI. Everything runs on your machine, and there is no telemetry.
 
-**Status: early scaffold.** The repository currently holds the workspace, the
-data-directory isolation crate and the repository checks. There is nothing to
-install yet. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: early.** The repository currently holds the workspace, the
+data-directory isolation crate, the start of the terminal engine with its
+benchmarks, and the repository checks. There is nothing to install yet. See
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Documentation
 
+- [Website and manual](https://pat-eason.github.io/goober-web/), describing
+  version one as it is designed
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security model](docs/SECURITY.md)
 - [Roadmap](docs/ROADMAP.md)
