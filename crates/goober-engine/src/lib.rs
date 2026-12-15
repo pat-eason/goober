@@ -28,6 +28,7 @@ mod registry;
 mod run_dir;
 mod server;
 mod services;
+pub mod spawn;
 mod subscriptions;
 
 pub use connection::AppOrigin;

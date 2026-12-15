@@ -175,6 +175,63 @@ seed_fail "pgrep -fl in a script" $G scripts/y.sh 'pgrep -fl goober'
 seed_pass "kill by pid" $G scripts/x.sh 'kill "$pid"'
 seed_pass "docs may name them" $G docs/a.md 'Never use pkill.'
 
+# --- check-spawn-helper -----------------------------------------------------
+G=check-spawn-helper
+SERVICE=crates/goober-engine/src/services/x.rs
+seed_fail "std Command" $G $SERVICE 'let child = std::process::Command::new("git").spawn();'
+seed_fail "std Command under another name" $G $SERVICE 'use std::process::Command as Runner;'
+seed_fail "std Command in a long import" $G $SERVICE 'use std::{
+    process::{
+        Child, Command,
+    },
+};'
+seed_fail "everything of std::process" $G $SERVICE 'use std::process::*;'
+seed_fail "tokio Command" $G $SERVICE 'tokio::process::Command::new("git")'
+seed_fail "tokio module" $G $SERVICE 'use tokio::process as run;'
+seed_fail "nix fork" $G $SERVICE 'match unsafe { fork() } { _ => {} }'
+seed_fail "nix fork by path" $G $SERVICE 'use nix::unistd::{fork, setsid};'
+seed_fail "nix exec" $G $SERVICE 'nix::unistd::execve(&path, &argv, &envp)?;'
+seed_fail "nix posix_spawn" $G $SERVICE 'nix::spawn::posix_spawn(&path, &actions, &attributes, &argv, &envp)?;'
+seed_fail "nix forkpty" $G $SERVICE 'nix::pty::forkpty(None, None)'
+seed_fail "libc posix_spawnp" $G $SERVICE 'libc::posix_spawnp(&mut pid, path, actions, attributes, argv, envp)'
+seed_fail "libc system" $G $SERVICE 'unsafe { libc::system(line.as_ptr()) };'
+seed_fail "own declaration" $G $SERVICE 'unsafe extern "C" {
+    fn system(line: *const c_char) -> c_int;
+}'
+seed_fail "portable-pty" $G $SERVICE 'pair.slave.spawn_command(builder)'
+seed_fail "a crate the engine uses" $G crates/goober-worktree/src/git.rs 'Command::new("/usr/bin/git")'
+seed_fail "after a block of tests" $G $SERVICE '#[cfg(test)]
+mod tests {
+    use std::process::Command;
+}
+fn run() { Command::new("git"); }'
+seed_fail "a module that only sounds like tests" $G $SERVICE 'mod tests {
+    use std::process::Command;
+}'
+seed_fail "a test file compiled into the engine" $G $SERVICE '#[path = "x_tests.rs"]
+mod x;'
+EXCEPTION='let mut engine = Command::new(std::env::current_exe()?)'
+IMPORT='use std::process::{Command, Stdio};'
+seed_pass "a line that is excepted" $G crates/goober-engine/src/daemon.rs "$IMPORT
+$EXCEPTION"
+seed_fail "the same line twice" $G crates/goober-engine/src/daemon.rs "$IMPORT
+$EXCEPTION
+$EXCEPTION"
+seed_fail "another line of that file" $G crates/goober-engine/src/daemon.rs "$IMPORT
+$EXCEPTION
+Command::new(\"git\")"
+seed_fail "an excepted line elsewhere" $G $SERVICE "$EXCEPTION"
+seed_fail "an exception that is no longer needed" $G crates/goober-engine/src/daemon.rs "$IMPORT"
+seed_pass "the helper itself" $G crates/goober-engine/src/spawn.rs 'libc::posix_spawn(&mut pid, path, actions, attributes, argv, envp)'
+seed_pass "using the helper" $G $SERVICE 'Program::new("/usr/bin/git", env).spawn()?;'
+seed_pass "tests may start what they need" $G $SERVICE '#[cfg(test)]
+mod tests {
+    use std::process::Command;
+}'
+seed_pass "comments and other words" $G $SERVICE '// A Command is a closure. See fork().
+let fork_message_id = thread.fork(message);
+let exit: std::process::ExitStatus = status;'
+
 # --- check-workflows --------------------------------------------------------
 G=check-workflows
 wf=.github/workflows/ci.yml
