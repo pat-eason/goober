@@ -150,7 +150,7 @@ pub fn render(viewer: &Viewer, entries: &[Entry]) -> Render {
         blocks.push(block);
     }
     Render {
-        system: system(viewer),
+        system: instructions(viewer),
         blocks,
     }
 }
@@ -164,7 +164,7 @@ fn from_others(tag: &str, text: &str) -> Block {
 
 /// The persona, then what the user says about themselves, then how to read the
 /// conversation.
-fn system(viewer: &Viewer) -> Vec<String> {
+fn instructions(viewer: &Viewer) -> Vec<String> {
     let mut parts = Vec::with_capacity(3);
     if !viewer.persona.trim().is_empty() {
         parts.push(viewer.persona.clone());
