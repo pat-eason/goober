@@ -49,6 +49,13 @@ jobs:
       - name: pnpm install
         run: pnpm install --frozen-lockfile
 
+      # `git status` also sees a generated file that was never committed.
+      - name: Protocol types are up to date
+        run: |
+          pnpm gen:protocol
+          git diff --exit-code packages/protocol
+          test -z "$(git status --porcelain packages/protocol)"
+
       - name: Fetch Electron binary
         run: scripts/get-electron.sh
 

@@ -1,14 +1,53 @@
-//! Background engine. Stub: only resolves the data directory, so a
-//! development build already refuses to run without an isolated one.
-
 use std::process::ExitCode;
 
+use goober_engine::{StartError, VERSION, describe_protocol, run, start_detached};
+
+const USAGE: &str = "\
+Usage: goober-engine [OPTION]
+
+Runs the engine in the foreground until SIGTERM or SIGINT.
+
+  --daemonize       start the engine in the background and exit once it is ready
+  --version         print the version
+  --print-protocol  print the protocol version and every method, as JSON
+  --help            print this
+
+GOOBER_DATA_DIR selects the data directory. GOOBER_LOG is one of error, warn,
+info, debug and trace.";
+
 fn main() -> ExitCode {
-    match goober_paths::data_dir() {
-        Ok(_) => ExitCode::SUCCESS,
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args: Vec<_> = args.iter().map(|arg| arg.to_str()).collect();
+    match args[..] {
+        [] => report(run(false)),
+        // What `--daemonize` starts. Not for use by hand.
+        [Some("--detached")] => report(run(true)),
+        [Some("--daemonize")] => report(start_detached()),
+        [Some("--version")] => {
+            println!("goober-engine {VERSION}");
+            ExitCode::SUCCESS
+        }
+        [Some("--print-protocol")] => {
+            println!("{:#}", describe_protocol());
+            ExitCode::SUCCESS
+        }
+        [Some("--help")] => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn report(result: Result<(), StartError>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("goober-engine: {err}");
-            ExitCode::FAILURE
+            ExitCode::from(err.exit_code())
         }
     }
 }

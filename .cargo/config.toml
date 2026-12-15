@@ -1,0 +1,7 @@
+# The tests of goober-protocol write TypeScript types wherever these say. A
+# plain `cargo test` writes under target/; scripts/gen-protocol.sh overrides the
+# directory to update packages/protocol.
+[env]
+TS_RS_EXPORT_DIR = { value = "target/protocol-types", relative = true }
+TS_RS_IMPORT_EXTENSION = "js"
+TS_RS_LARGE_INT = "number"
