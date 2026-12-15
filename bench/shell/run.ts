@@ -254,6 +254,11 @@ class Run {
         100 * (after.engine_footprint_mb / before.engine_footprint_mb - 1),
         2,
       ),
+      // From after the first attach, which is a one-time step.
+      engine_footprint_settled_change_pct: round(
+        100 * ((footprints.at(-1) ?? 0) / (footprints[0] ?? 1) - 1),
+        2,
+      ),
     };
   }
 

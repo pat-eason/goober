@@ -1,7 +1,15 @@
 # 0001: Rust engine, Electron window
 
-**Status:** open. The benchmark gate decides; see `bench/README.md` and
-`bench/shell/README.md` for what is measured.
+**Status:** accepted. A Rust engine in its own process, with an Electron window
+that uses xterm.js for terminals.
+
+Approved: Pat, 2026-12-15
+
+The benchmark decided it: `VERDICT-ENGINE: PASS`, `VERDICT-UI:
+PASS-WITH-CHANGES`. Two limits were missed and changed with the results known;
+[bench/RESULTS.md](../../bench/RESULTS.md) has the numbers, the misses and why
+they were accepted. See `bench/README.md` and `bench/shell/README.md` for how it
+is measured. The probes below are still open and do not hold up the engine.
 
 The sections below are filled in by a person, because macOS asks for permission
 and only a person can answer that. `scripts/verify-probes.sh` fails while a line

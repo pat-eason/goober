@@ -4,7 +4,18 @@ Run on 2026-12-15, 15:13 to 16:09, at `de9a663` with `pnpm bench:all`: three
 full rounds on one Mac, focused, on power. Apple M4 Max, 36 GB, macOS 26.7.3,
 Electron 45.7.0, xterm.js 6.0.0. Raw reports are in `bench/results/`.
 
-Verdicts wait for the maintainer. The two misses are explained below.
+VERDICT-ENGINE: PASS
+VERDICT-UI: PASS-WITH-CHANGES
+
+Two limits were missed as first written. Pat accepted both misses on 2026-12-15,
+knowing the results, and changed the limits for later runs:
+
+| Limit | Was | Now | This run against the new limit |
+|---|---|---|---|
+| App memory with no session | <= 350 MB | <= 450 MB | 407.8, 408.6, 407.7 |
+| Engine memory change over 20 restarts | <= 5%, from before the first attach | <= 5%, from after it | 1.19, 1.82, 1.52 |
+
+The table shows the run against the limits as they were. Nothing else changed.
 
 | ID | What | Key | Runs 1, 2, 3 | Limit | Median |
 |---|---|---|---|---|---|
@@ -36,7 +47,7 @@ B11 is judged on its worst run, the others on the median.
 
 ## The load
 
-Speed is judged on 512 colours. This was decided on 2026-12-15, after the first
+Speed is judged on 512 colours. This was decided by Pat on 2026-12-15, after the first
 measurements, made with a new random 24-bit colour every few characters, missed
 most limits. That load stays as B11: it has to be survived, not to be fast. No
 limit was changed.

@@ -11,7 +11,8 @@
       "!**/__plans__",
       "!**/target",
       "!**/pnpm-lock.yaml",
-      "!**/*.md"
+      "!**/*.md",
+      "!bench/results"
     ]
   },
   "formatter": {
