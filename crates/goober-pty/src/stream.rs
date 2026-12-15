@@ -105,6 +105,10 @@ impl Queue {
         true
     }
 
+    pub fn is_detached(&self) -> bool {
+        self.lock().detached
+    }
+
     /// Block while the view is too far behind.
     pub fn wait_for_room(&self) {
         let full =

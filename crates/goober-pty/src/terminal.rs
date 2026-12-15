@@ -170,6 +170,7 @@ impl Terminal {
         if session.ended {
             queue.end();
         }
+        session.views.retain(|view| !view.is_detached());
         session.views.push(queue);
         drop(session);
         Attachment {

@@ -1,0 +1,21 @@
+[package]
+name = "engine-bench"
+description = "Benchmark: the engine's terminal and database layers under load"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+goober-paths = { path = "../../crates/goober-paths" }
+goober-pty = { path = "../../crates/goober-pty" }
+loadgen = { path = "../loadgen" }
+nix = { version = "0.32.0", features = ["resource", "signal"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde_json = "1.0.157"
+tempfile = "3.27"
+
+[lints]
+workspace = true

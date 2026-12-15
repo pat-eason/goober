@@ -41,6 +41,12 @@
 //! program's queries, so a view must not answer them.
 //!
 //! Clipboard requests (OSC 52) are dropped.
+//!
+//! # Known limits
+//!
+//! The emulator puts no bound on the length of an unterminated escape string
+//! or on the number of combining marks in one cell, so a hostile program can
+//! still make its terminal use memory without limit.
 
 mod error;
 mod limits;
