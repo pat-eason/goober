@@ -13,6 +13,7 @@ members = [
   # Measurement tools. Not part of the product; nothing in crates/ may use them.
   "bench/loadgen",
   "bench/engine-bench",
+  "bench/keychain-probe",
 ]
 
 [workspace.package]
