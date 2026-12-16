@@ -353,6 +353,26 @@ fn a_damaged_index_is_made_again() {
     assert_eq!(desk.files(&workspace, &["src/late.rs"]), (1, 0));
 }
 
+/// An index that the store has given up on can still be readable. It is not
+/// searched, because nothing that was written since is in it.
+#[test]
+fn an_index_that_was_given_up_is_not_searched() {
+    let (desk, ..) = used();
+    let query = Query {
+        text: "payment".to_owned(),
+        kinds: SearchKind::ALL.to_vec(),
+        scope: Scope::Everything,
+        limit: 20,
+    };
+    assert!(search(&desk.store, &query).is_ok_and(|found| !found.groups.is_empty()));
+    desk.store.give_up_index().expect("writes it down");
+    let refused = search(&desk.store, &query);
+    assert!(matches!(
+        refused,
+        Err(SearchError::Store(StoreError::Corrupt))
+    ));
+}
+
 /// When the next start has to make the index again.
 #[test]
 fn a_start_knows_whether_the_index_is_good() {
