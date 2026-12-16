@@ -7,7 +7,7 @@ use std::path::Path;
 
 use goober_protocol::project_workspace::{CheckWorkspaces, WorkspacesChecked};
 use goober_protocol::workspace::WorkspaceState;
-use goober_store::{Actor, StoreError};
+use goober_store::{Actor, Id, StoreError};
 use goober_worktree::find_record;
 use tokio::time::timeout;
 
@@ -59,8 +59,11 @@ impl ProjectWorkspaces {
         }
         let service = self.clone();
         tokio::spawn(async move {
-            if let Err(err) = service.look_at_unfinished().await {
-                tracing::error!(%err, "could not look at workspaces that were being made");
+            let unfinished = std::mem::take(&mut *lock(&service.inner.unfinished));
+            for id in unfinished {
+                if let Err(err) = service.look_at_unfinished(id).await {
+                    tracing::error!(%err, "could not look at a workspace that was being made");
+                }
             }
             if let Err(err) = service.check(CheckWorkspaces::default()).await {
                 tracing::error!(%err, "could not look at the folders of workspaces");
@@ -69,47 +72,44 @@ impl ProjectWorkspaces {
         Ok(())
     }
 
-    /// The engine ended while it made these. Say what became of them.
-    async fn look_at_unfinished(&self) -> Result<(), WorkspaceError> {
-        let unfinished = std::mem::take(&mut *lock(&self.inner.unfinished));
-        for id in unfinished {
-            let text = id.to_string();
-            let found = self.read(move |r| {
-                let found = state::find(r, &text)?;
-                let repository = match &found.repository {
-                    Some(id) => Some(repositories::find(r, id.as_str())?),
-                    None => None,
-                };
-                Ok((found, repository.and_then(|it| it.common_dir)))
-            });
-            let (found, common_dir) = found.await?;
-            let is_there = self.look(&found).await != There::Nothing;
-            let path = found.path.clone().unwrap_or_default();
-            let record = blocking(move || {
-                let record = common_dir.map(|dir| find_record(&dir, Path::new(&path)));
-                Ok(record.and_then(Result::ok).flatten())
-            });
-            let is_whole = is_there && record.await?.is_some_and(|record| !record.unfinished);
-            let done = self.write(move |tx| {
-                // Git was done, and only the setup is missing. Or it was not,
-                // and then `workspace.setup_retry` notices that.
-                let (to, event) = if is_whole {
-                    let event = failed(&id, "engine_stopped".into());
-                    (WorkspaceState::SetupFailed, event)
+    /// The engine ended while it made this one. Say what became of it.
+    async fn look_at_unfinished(&self, id: Id) -> Result<(), WorkspaceError> {
+        let text = id.to_string();
+        let found = self.read(move |r| {
+            let found = state::find(r, &text)?;
+            let repository = match &found.repository {
+                Some(id) => Some(repositories::find(r, id.as_str())?),
+                None => None,
+            };
+            Ok((found, repository.and_then(|it| it.common_dir)))
+        });
+        let (found, common_dir) = found.await?;
+        let is_there = self.look(&found).await != There::Nothing;
+        let path = found.path.clone().unwrap_or_default();
+        let record = blocking(move || {
+            let record = common_dir.map(|dir| find_record(&dir, Path::new(&path)));
+            Ok(record.and_then(Result::ok).flatten())
+        });
+        let is_whole = is_there && record.await?.is_some_and(|record| !record.unfinished);
+        let done = self.write(move |tx| {
+            // Git was done, and only the setup is missing. Or it was not, and
+            // then `workspace.setup_retry` notices that.
+            let (to, event) = if is_whole {
+                let event = failed(&id, "engine_stopped".into());
+                (WorkspaceState::SetupFailed, event)
+            } else {
+                let event = state::event(Actor::System, CREATE_FAILED, &id);
+                let event = Why::from("engine_stopped").add_to(event);
+                let to = if is_there {
+                    WorkspaceState::SetupFailed
                 } else {
-                    let event = state::event(Actor::System, CREATE_FAILED, &id);
-                    let event = Why::from("engine_stopped").add_to(event);
-                    let to = if is_there {
-                        WorkspaceState::SetupFailed
-                    } else {
-                        WorkspaceState::Missing
-                    };
-                    (to, event.data("directory_left", is_there))
+                    WorkspaceState::Missing
                 };
-                state::step(tx, &id, &[WorkspaceState::Creating], to, event)
-            });
-            done.await?;
-        }
+                (to, event.data("directory_left", is_there))
+            };
+            state::step(tx, &id, &[WorkspaceState::Creating], to, event)
+        });
+        done.await?;
         Ok(())
     }
 
