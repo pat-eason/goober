@@ -43,8 +43,8 @@
 }
 
 .avatar {
-  width: 28px;
-  height: 28px;
+  width: calc(28px * var(--text-scale));
+  height: calc(28px * var(--text-scale));
   background: var(--identity);
   border-radius: 50%;
   color: var(--color-identity-ink);

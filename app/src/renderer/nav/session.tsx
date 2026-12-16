@@ -28,7 +28,7 @@ export function SessionPage({
         <span className="marked">
           <ProjectMark color={project.color} icon={project.icon} />
           <Name of={project.name} />
-          {state !== "open" && <span>closed</span>}
+          {state !== "open" && <span>(closed)</span>}
         </span>
       }
     >
