@@ -108,9 +108,10 @@ fn project_purge() {
     let mut app = Follower::enter(&engine);
     let sage = app.agent("sage");
     let channel = app.channel(&[&sage]);
-    let repository = app.call("test.seed", json!({"texts": {}}));
-
     let [first, name, purpose, branch] = [(); 4].map(|()| Canary::new());
+    // Somebody had a terminal open there before it was a project.
+    let early = json!({"texts": {"shell folder": root.join(&first.0)}});
+    let repository = app.call("test.seed", early);
     let project = app.value(
         "project.create",
         json!({
@@ -133,13 +134,13 @@ fn project_purge() {
     let stays: BTreeMap<_, _> = STAYS.iter().map(|name| (*name, Canary::new())).collect();
     let texts = goes.iter().chain(&stays);
     let mut texts: BTreeMap<_, _> = texts.map(|(name, it)| (*name, it.0.clone())).collect();
-    // A terminal that belongs to nobody, in a folder of the project.
+    // And another one later, further down.
     let deep = Canary::new();
-    texts.insert("foreign terminal folder", format!("{path}/{}", deep.0));
+    texts.insert("shell folder", format!("{path}/{}", deep.0));
     let seed = json!({"project": id, "session": session["id"], "texts": texts});
     app.call("test.seed", seed);
 
-    // Beside it, another project in the same channel with a run of its own.
+    // Beside it, another project in the same channel.
     let neighbour = Canary::new();
     let other = real.join(&neighbour.0);
     std::fs::create_dir(&other).expect("create");

@@ -12,7 +12,7 @@ use serde_json::{Value as Json, json};
 
 #[derive(Deserialize)]
 pub struct Seed {
-    /// Without one, only a repository is made.
+    /// Without one, only a repository and a terminal are made.
     project: Option<String>,
     #[serde(default)]
     session: Option<String>,
@@ -59,6 +59,7 @@ pub fn seed(store: &Store, params: Seed) -> Result<Json, StoreError> {
             texts: &params.texts,
         };
         let repository = repository(&mut scene)?;
+        shell(&mut scene)?;
         if let Some(project) = params.project {
             let project = Id::parse(&project)?;
             around(&mut scene, &project, &repository)?;
@@ -87,8 +88,7 @@ fn repository(s: &mut Scene<'_, '_>) -> Result<Id, StoreError> {
     )
 }
 
-/// A build worktree that was moved once, a run, and terminals: one of the
-/// run's, and one that belongs to no project but is in a folder of this one.
+/// A build worktree that was moved once, and a run with its terminal.
 fn around(s: &mut Scene<'_, '_>, project: &Id, repository: &Id) -> Result<(), StoreError> {
     let name = s.text("build name", ContentKind::NAME);
     let path = s.text("earlier build path", ContentKind::PATH);
@@ -151,7 +151,12 @@ fn around(s: &mut Scene<'_, '_>, project: &Id, repository: &Id) -> Result<(), St
             CREATED,
         ],
     )?;
-    let cwd = s.text("foreign terminal folder", ContentKind::PATH);
+    Ok(())
+}
+
+/// A terminal that belongs to no project.
+fn shell(s: &mut Scene<'_, '_>) -> Result<(), StoreError> {
+    let cwd = s.text("shell folder", ContentKind::PATH);
     s.add(
         "terminal",
         vec![

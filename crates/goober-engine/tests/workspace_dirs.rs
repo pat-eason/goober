@@ -49,6 +49,21 @@ fn workspace_dirs() {
     let claimed = app.query("SELECT path FROM path_claim");
     assert_eq!(claimed, [[stored.to_str().expect("text")]]);
 
+    // Moved away, with a link in its place: the same folder by another name.
+    let moved = real.join("free/app");
+    fs::rename(&stored, &moved).expect("rename");
+    symlink(&moved, &stored).expect("link");
+    for (path, why) in [
+        ("free/app", "folder_in_workspace"),
+        ("free/app/src", "folder_in_workspace"),
+        ("free", "folder_contains_workspace"),
+    ] {
+        let params = folder_params(&channel, "Bad", &real.join(path));
+        assert_eq!(app.code("project.create", params), why, "{path}");
+    }
+    fs::remove_file(&stored).expect("remove the link");
+    fs::rename(&moved, &stored).expect("rename");
+
     // A neighbour whose name starts the same is no part of it.
     app.folder(&channel, "Two", &real.join("code/app-two"));
 
