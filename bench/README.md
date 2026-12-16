@@ -93,7 +93,10 @@ searches with 20 results of each kind and their marks, and the text is the
 beginning of words in use. `commands_with_index` and `commands_without_index` are
 the same commands on the same database. While the index is made again another
 thread writes a message every few milliseconds, and `write_beside_it` is how long
-each of these took. Commands, purges and the rebuild wait for the drive, so other
+each of these took. For a purge, `finished_after` is when its text is out of every
+file, and `longest_wait_of_others` the longest that one small write took
+meanwhile. `purge_after_that` also takes out the files of the workspace before
+it, which means writing the whole index again. Commands, purges and the rebuild wait for the drive, so other
 programs that write make them slower. `load_averages` are those before and after.
 
 ## `engine-bench serve`

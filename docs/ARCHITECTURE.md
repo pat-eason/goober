@@ -195,10 +195,10 @@ tokenizer, and asks it. Nothing in Goober imitates the tokenizer.
 
 The index itself only knows which words are in which document. To take a document
 out of it, SQLite has to be told the words that were put in, so the store keeps
-what was indexed in a table beside it, `search_text`. Triggers move words in and
-out with its rows, and the schema refuses to delete a text while a document is
-made from it. So the words cannot be left behind, whatever a later version does
-with a text before it is indexed.
+what was indexed in a table beside it, `search_text`, and goes by that. The words
+go first, then this text, then the document, and then the text in `content`, all
+in one transaction. The schema refuses any other order. So the words cannot be
+left behind, whatever a later version does with a text before it is indexed.
 
 Taking the words out of every page is quick for one message and slow for
 thousands of files. A command that removes a lot only marks the documents, and
