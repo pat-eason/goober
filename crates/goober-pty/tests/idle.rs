@@ -6,7 +6,8 @@ use std::time::Duration;
 use goober_pty::{CommandSpec, GridMode, TermSize, Terminal, raise_nofile};
 use nix::sys::resource::{UsageWho, getrusage};
 
-const TERMINALS: usize = 100;
+/// Few enough to leave pseudo-terminals for others: macOS has 511 for everyone.
+const TERMINALS: usize = 40;
 
 /// How often a thread of this process has stopped running, which is at least
 /// how often one was woken. Unlike CPU time this does not depend on the
