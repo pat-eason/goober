@@ -94,12 +94,26 @@ export function Log({
   const [away, setAway] = useState(!follows.current);
   const [nearness, setNearness] = useState<Nearness>();
 
+  const goDown = useCallback((box: HTMLElement) => {
+    box.scrollTop = box.scrollHeight;
+    last.current = box.scrollTop;
+  }, []);
+  // Asked after each scroll event and before the view goes along, because the
+  // event can come after that. Then somebody who went up would be taken back.
+  const look = useCallback((box: HTMLElement) => {
+    const left = box.scrollHeight - box.clientHeight - box.scrollTop;
+    const up = box.scrollTop < last.current;
+    last.current = box.scrollTop;
+    // When it only got longer the user has gone nowhere.
+    if (left <= AT_END) follows.current = true;
+    else if (up) follows.current = false;
+    setAway(!follows.current);
+  }, []);
   const toEnd = useCallback(() => {
-    const box = scroller.current;
     follows.current = true;
     setAway(false);
-    if (box) box.scrollTop = box.scrollHeight;
-  }, []);
+    if (scroller.current) goDown(scroller.current);
+  }, [goDown]);
   useImperativeHandle(
     ref,
     () => ({ toEnd, focus: () => scroller.current?.focus() }),
@@ -117,36 +131,26 @@ export function Log({
     const box = scroller.current as HTMLElement;
     const { position } = conversation;
     if (position) restore(box, position);
-    else box.scrollTop = box.scrollHeight;
+    else goDown(box);
     last.current = box.scrollTop;
     return () => {
       conversation.position = follows.current ? undefined : positionIn(box);
     };
-  }, [conversation]);
+  }, [conversation, goDown]);
 
   // Everything that can make it higher or lower: a message, a piece of one, a
   // wider window, a larger text, a higher field below it.
   useLayoutEffect(() => {
     const box = scroller.current as HTMLElement;
     const follow = () => {
-      if (follows.current) box.scrollTop = box.scrollHeight;
+      if (follows.current) look(box);
+      if (follows.current) goDown(box);
     };
     const observer = new ResizeObserver(follow);
     observer.observe(box);
     observer.observe(content.current as Element);
     return () => observer.disconnect();
-  }, []);
-
-  const moved = () => {
-    const box = scroller.current as HTMLElement;
-    const left = box.scrollHeight - box.clientHeight - box.scrollTop;
-    const up = box.scrollTop < last.current;
-    last.current = box.scrollTop;
-    // When it only got longer the user has gone nowhere.
-    if (left <= AT_END) follows.current = true;
-    else if (up) follows.current = false;
-    setAway(!follows.current);
-  };
+  }, [goDown, look]);
 
   return (
     <div className="log-frame">
@@ -157,7 +161,7 @@ export function Log({
         aria-description="Press Enter to go from message to message with the arrow keys."
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, also by keys.
         tabIndex={0}
-        onScroll={moved}
+        onScroll={({ currentTarget }) => look(currentTarget)}
         onKeyDown={step}
       >
         <Steady scroller={scroller} first={chunks[0]?.key} follows={follows}>

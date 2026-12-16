@@ -14,8 +14,10 @@ const MOST = 180;
 /** An engine with one long session. It answers what the chat asks. */
 class LongTalk {
   seq = COUNT + 10;
-  /** Earlier parts that were asked for, while a test holds them back. */
+  /** Parts that were asked for, while a test holds them back. */
   held: (() => void)[] | undefined;
+  /** It holds the newest part, and not the earlier ones. */
+  holdsFirst = false;
   /** Whether a purge has reached all files. */
   finished = false;
   /** What each purge was asked to do with the copies. */
@@ -36,7 +38,13 @@ class LongTalk {
           if (found === undefined) client.fail(id, "unknown_method");
           else client.answer(id, found);
         };
-        if (talk.held && (params as Params).before) talk.held.push(answer);
+        const isFirst = (params as Params).before === undefined;
+        if (
+          talk.held &&
+          method === "message.list" &&
+          isFirst === talk.holdsFirst
+        )
+          talk.held.push(answer);
         else answer();
       },
     });
@@ -227,7 +235,9 @@ async function openTalk(goober: Goober, old?: Page): Promise<Page> {
   await page.evaluate(() => {
     location.hash = "#/projects/session/s";
   });
-  await expect(page.getByText(`Message number ${COUNT}`)).toBeVisible();
+  // It is there a moment before the view has gone to it. Whoever goes up before
+  // that has gone nowhere.
+  await expect(page.getByText(`Message number ${COUNT}`)).toBeInViewport();
   return page;
 }
 
@@ -302,6 +312,71 @@ test("long_session: only what is near the view is in the page, and nothing jumps
   await expect
     .poll(async () => (await count(page)).messages)
     .toBeLessThanOrEqual(MOST);
+  await goober.close();
+  await talk.stub.stop();
+});
+
+test("who goes up in the moment in which it opens is not taken back down", async ({
+  goober,
+}) => {
+  const talk = await LongTalk.start(goober.dir);
+  talk.held = [];
+  talk.holdsFirst = true;
+  const page = await goober.launch();
+  await page.evaluate(() => {
+    location.hash = "#/projects/session/s";
+  });
+  await expect.poll(() => talk.held?.length).toBe(1);
+  const log = page.locator(".log");
+  // Right after the app has gone to the end, before the next frame.
+  await log.evaluate((log) => {
+    const content = log.querySelector(".log-content") as Element;
+    const up = new ResizeObserver(() => {
+      if (log.scrollTop === 0) return;
+      log.scrollTop = 0;
+      up.disconnect();
+    });
+    up.observe(content);
+  });
+  const { held } = talk;
+  talk.held = undefined;
+  for (const answer of held) answer();
+  await expect(page.locator("[data-message]").first()).toBeAttached();
+  await expect(
+    page.getByRole("button", { name: "Go to the end" }),
+  ).toBeVisible();
+  // Anything that changes a height, such as a larger text.
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty("--text-scale", "1.2"),
+  );
+  // The part before it has come, or several.
+  await expect.poll(() => page.locator(".chunk").count()).toBeGreaterThan(3);
+  const fromEnd = () =>
+    log.evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+  expect(await fromEnd()).toBeGreaterThan(1_000);
+
+  // The same once more, with a height that changes before the app has heard
+  // that somebody scrolled. The event is kept from it for that long.
+  await page.getByRole("button", { name: "Go to the end" }).click();
+  await expect.poll(fromEnd).toBeLessThan(8);
+  await log.evaluate(async (log) => {
+    const keep = (event: Event) => event.stopImmediatePropagation();
+    window.addEventListener("scroll", keep, true);
+    const resized = new Promise<void>((resolve) => {
+      let times = 0;
+      const each = new ResizeObserver(() => {
+        // Once when it begins, and once for the change.
+        if (++times === 2) resolve();
+      });
+      each.observe(log.querySelector(".log-content") as Element);
+    });
+    await new Promise(requestAnimationFrame);
+    log.scrollTop -= 3_000;
+    document.documentElement.style.setProperty("--text-scale", "1.3");
+    await resized;
+    window.removeEventListener("scroll", keep, true);
+  });
+  expect(await fromEnd()).toBeGreaterThan(1_000);
   await goober.close();
   await talk.stub.stop();
 });
