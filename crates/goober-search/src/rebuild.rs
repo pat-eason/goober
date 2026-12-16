@@ -24,10 +24,10 @@ use crate::docs::{Again, SOURCES, Source, refresh};
 use crate::files;
 
 /// How long one transaction may go on taking rows. Others wait that long, for
-/// the document that was begun, and for the commit. Longer ones would not be
-/// faster in all: the more words come at once, the more of the index SQLite
-/// tidies up in the same commit.
-pub(crate) const ROOM: Duration = Duration::from_millis(5);
+/// the document that was begun, and for the commit, which takes longer the more
+/// words there are. With less, many more pages are written in all: each commit
+/// writes the same few again.
+pub(crate) const ROOM: Duration = Duration::from_millis(10);
 
 /// How many rows are looked up at once. [`ROOM`] usually ends a step earlier.
 const ROWS: i64 = 64;
@@ -227,7 +227,7 @@ impl Rebuild {
         let started = Instant::now();
         let (stage, again, old) = (self.stage.clone(), self.again, self.old);
         self.stage = store.write(move |tx| step(tx, stage, again, old))?.value;
-        Ok(started.elapsed() / 2)
+        Ok(started.elapsed() / 4)
     }
 
     /// Do all that is left without a pause.
