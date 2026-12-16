@@ -1,6 +1,6 @@
 // What the page can ask for. The preload offers exactly this as
-// `window.goober`, and nothing here names a socket, a token, a path or a
-// process.
+// `window.goober`, and nothing here names a socket, a token or a process. The
+// only path is one that the user has just chosen.
 
 import type {
   Attached,
@@ -119,6 +119,13 @@ export interface GooberApi {
    * own, and nothing else leads to one.
    */
   terminalPort(terminal: string, credit: number): void;
+  /**
+   * Let the user choose a folder in a dialog of the system. Gives its path, or
+   * null when they chose none. It only opens right after a click or a key, and
+   * there is one at a time. Whether a project can use the folder is for the
+   * engine to say.
+   */
+  chooseFolder(): Promise<string | null>;
   /** Told at once, and again whenever it changes. Returns a function that ends it. */
   onStatus(handler: (status: EngineStatus) => void): () => void;
 }
@@ -131,6 +138,7 @@ export const CHANNEL = {
   watchStatus: "goober:watch-status",
   status: "goober:status",
   openLink: "goober:open-link",
+  chooseFolder: "goober:choose-folder",
 } as const;
 
 export const appError = (code: AppErrorCode, message: string): ErrorBody => ({

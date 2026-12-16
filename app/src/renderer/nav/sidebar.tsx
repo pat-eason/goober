@@ -1,0 +1,184 @@
+// What is beside the screen: the channels with their projects and sessions, or
+// the sections while the settings are open. And the way to a new session, which
+// is in the top bar of every screen.
+
+import type { Session } from "@goober/protocol";
+import { useMemo } from "react";
+import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
+import { Name } from "../identifiers/names.tsx";
+import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
+import { SettingsNav } from "../settings/settings.tsx";
+import { useRoute } from "../shell/routes.ts";
+import { Slot } from "../shell/slots.tsx";
+import { type ProjectBranch, tree } from "./data/arrange.ts";
+import { useAll, useOne } from "./data/workspace.ts";
+import "./nav.css";
+import { PROJECTS, placeOf } from "./places.ts";
+import { Ready } from "./ready.tsx";
+
+/** Sessions of a project in the tree. The rest are on the project's page. */
+const MOST_SESSIONS = 8;
+
+export function Sidebar() {
+  const { screen } = useRoute();
+  return (
+    <>
+      <Slot name="actions">
+        <NewSessionButton />
+      </Slot>
+      {screen === "settings" ? <SettingsNav /> : <Tree />}
+    </>
+  );
+}
+
+/** In the project that is open, or in the one the user picks. */
+function NewSessionButton() {
+  const here = useHere();
+  const projects = useAll("projects");
+  const some = [...projects.values()].some(({ state }) => state === "open");
+  if (!some) return null;
+  return (
+    <ButtonLink href={placeOf.newSession(here.project)}>
+      <PlusIcon />
+      New session
+    </ButtonLink>
+  );
+}
+
+/** What the address is about, with what it belongs to. */
+export function useHere(): {
+  channel?: string | undefined;
+  project?: string | undefined;
+  session?: string | undefined;
+} {
+  const { screen, rest } = useRoute();
+  const [kind, id = ""] = screen === PROJECTS ? rest : [];
+  const session = useOne("sessions", kind === "session" ? id : "");
+  if (kind === "session") return { session: id, project: session?.project_id };
+  if (kind === "project") return { project: id };
+  if (kind === "channel") return { channel: id };
+  return {};
+}
+
+function Tree() {
+  const channels = useAll("channels");
+  const projects = useAll("projects");
+  const sessions = useAll("sessions");
+  const branches = useMemo(
+    () => tree(channels, projects, sessions),
+    [channels, projects, sessions],
+  );
+  const here = useHere();
+  return (
+    <div className="tree" data-tour-part="nav-tree">
+      <Ready>
+        {branches.length === 0 && (
+          <p className="empty">
+            Channels hold your projects, and the agents who work on them. Start
+            with one.
+          </p>
+        )}
+        <ul>
+          {branches.map(({ channel, projects }) => (
+            <li key={channel.id}>
+              <a
+                className="tree-item tree-channel"
+                href={placeOf.channel(channel.id)}
+                aria-current={here.channel === channel.id ? "page" : undefined}
+              >
+                <ChannelMark color={channel.color} icon={channel.icon} />
+                <Name of={channel.name} />
+              </a>
+              {projects.length > 0 && (
+                <ul>
+                  {projects.map((branch) => (
+                    <ProjectItem
+                      key={branch.project.id}
+                      {...branch}
+                      open={
+                        here.session === undefined &&
+                        here.project === branch.project.id
+                      }
+                      session={here.session}
+                    />
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="tree-new">
+          {branches.length > 0 && (
+            <ButtonLink weight="quiet" href={placeOf.newProject(here.channel)}>
+              <PlusIcon />
+              New project
+            </ButtonLink>
+          )}
+          <ButtonLink weight="quiet" href={placeOf.newChannel}>
+            <PlusIcon />
+            New channel
+          </ButtonLink>
+        </div>
+      </Ready>
+    </div>
+  );
+}
+
+function ProjectItem({
+  project,
+  sessions,
+  open,
+  session,
+}: ProjectBranch & { open: boolean; session: string | undefined }) {
+  // The one that is open is always there.
+  const shown = sessions.filter(
+    ({ id }, at) => at < MOST_SESSIONS || id === session,
+  );
+  return (
+    <li>
+      <a
+        className="tree-item tree-project"
+        href={placeOf.project(project.id)}
+        aria-current={open ? "page" : undefined}
+      >
+        <ProjectMark color={project.color} icon={project.icon} />
+        <Name of={project.name} />
+      </a>
+      {sessions.length > 0 && (
+        <ul>
+          {shown.map((each) => (
+            <SessionItem
+              key={each.id}
+              session={each}
+              open={each.id === session}
+            />
+          ))}
+          {sessions.length > shown.length && (
+            <li>
+              <a
+                className="tree-item tree-session soft"
+                href={placeOf.project(project.id)}
+              >
+                {sessions.length - shown.length} more
+              </a>
+            </li>
+          )}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function SessionItem({ session, open }: { session: Session; open: boolean }) {
+  return (
+    <li>
+      <a
+        className="tree-item tree-session"
+        href={placeOf.session(session.id)}
+        aria-current={open ? "page" : undefined}
+      >
+        <Name of={session.title} none="Untitled session" />
+      </a>
+    </li>
+  );
+}
