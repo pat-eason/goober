@@ -20,7 +20,7 @@ import type {
 import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { type Kind, Mirror } from "../nav/data/mirror.ts";
-import { hasCode } from "../nav/data/problems.ts";
+import { hasCode, Refusal } from "../nav/data/problems.ts";
 import { call, follow } from "../shell/engine.ts";
 
 /** A list leaves the setup out, so it is undefined until it was asked for. */
@@ -138,6 +138,28 @@ export async function saveSetup(
   return value.old_text;
 }
 
+/**
+ * Refuse to go on when the setup that the user has in front of them is not the
+ * one that would run. Another window can have changed it a moment ago. They see
+ * the new one after this.
+ */
+export async function checkSetup(
+  id: string,
+  { command, files }: { command: string; files: readonly string[] },
+): Promise<void> {
+  const { seq, value } = await call("repository.get", { id });
+  mirror.put("repositories", id, { seq, value: entryOf(value) });
+  const same =
+    (value.setup_command ?? "") === command &&
+    value.copy_files.length === files.length &&
+    value.copy_files.every((file, at) => file === files[at]);
+  if (!same)
+    throw new Refusal(
+      "The setup of this repository was changed a moment ago. Look at it again.",
+      "setup_command",
+    );
+}
+
 export async function removeRepository(id: string): Promise<TextPurge> {
   const { value } = await call("repository.remove", { id });
   loadRepository(id);
@@ -167,15 +189,21 @@ export const setRoot = (path?: string): Promise<WorkspacesRoot> =>
 // The setup ------------------------------------------------------------------------
 
 /**
- * What the last attempt in a workspace was asked to do, as far as this window
- * began it. The engine only says how it ends.
+ * What the last attempt in a project was asked to do, as far as this window
+ * began it. The engine only says how it goes on.
  */
-export const useAttempts = create<Readonly<Record<string, Setup>>>()(
-  () => ({}),
-);
+export const useAttempts = create<
+  Readonly<Record<string, Attempt | undefined>>
+>()(() => ({}));
 
-export const noteAttempt = (workspace: string, setup: Setup): void =>
-  useAttempts.setState({ [workspace]: setup });
+/** Unknown when somebody else began it, and this window only sees it run. */
+type Attempt = Setup | "unknown";
+
+/** Nothing when it is over, and the user has seen how it ended. */
+export const noteAttempt = (
+  project: string,
+  setup: Attempt | undefined,
+): void => useAttempts.setState({ [project]: setup });
 
 export const readSetupLog = (id: string, from: number): Promise<SetupLog> =>
   call("workspace.setup_log", { id, from });
@@ -184,19 +212,21 @@ export const cancelSetup = (id: string): Promise<unknown> =>
   call("workspace.setup_cancel", { id });
 
 /** With `skip` the command is left out, and the files are copied. */
-export async function retrySetup(id: string, setup: Setup): Promise<void> {
+export async function retrySetup(
+  { id, workspace }: Project,
+  setup: Setup,
+): Promise<void> {
+  const before = useAttempts.getState()[id];
   noteAttempt(id, setup);
-  await call("workspace.setup_retry", { id, setup });
+  try {
+    await call("workspace.setup_retry", { id: workspace.id, setup });
+  } catch (error) {
+    noteAttempt(id, before);
+    throw error;
+  }
 }
 
 // Going and coming back --------------------------------------------------------------
-
-/**
- * Ask the engine to look for a folder. What is new comes as an event and changes
- * the project, so there is nothing to wait for.
- */
-export const lookForFolder = (id: string): Promise<unknown> =>
-  call("workspace.check", { id });
 
 export const readReport = (id: string): Promise<WorkspaceReport> =>
   call("workspace.report", { id });
@@ -207,16 +237,20 @@ export const removeWorkspace = (
   seen: string,
 ): Promise<WorkspaceRemoval> => call("workspace.remove", { id, seen });
 
-/** Without `setup` nothing is copied and nothing runs in a new folder. */
+/** `setup` is for a new folder, if it comes to that. */
 export async function recoverWorkspace(
-  id: string,
-  setup?: Setup,
+  { id, workspace }: Project,
+  setup: Setup,
 ): Promise<WorkspaceRecovery> {
-  if (setup !== undefined) noteAttempt(id, setup);
-  return call("workspace.recover", {
-    id,
-    ...(setup === undefined ? {} : { setup }),
-  });
+  noteAttempt(id, setup);
+  let how: WorkspaceRecovery | undefined;
+  try {
+    how = await call("workspace.recover", { id: workspace.id, setup });
+    return how;
+  } finally {
+    // A folder that was there is not set up again.
+    if (how?.outcome !== "recreated") noteAttempt(id, undefined);
+  }
 }
 
 export const restoreFromTrash = (id: string): Promise<WorkspaceRecovery> =>
@@ -224,7 +258,3 @@ export const restoreFromTrash = (id: string): Promise<WorkspaceRecovery> =>
 
 export const forgetWorkspace = async (id: string): Promise<string | null> =>
   (await call("workspace.forget", { id })).rescued;
-
-/** Whether a project has a folder that Goober made. */
-export const isWorktree = ({ workspace }: Project): boolean =>
-  workspace.kind === "worktree";

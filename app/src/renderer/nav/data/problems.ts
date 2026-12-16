@@ -220,6 +220,9 @@ const SENTENCES: Record<string, string> = {
   workspace_unfinished_work:
     "Git is in the middle of a rebase or a merge here, or has submodules of it. Put the folder back to go on with that. A new one would lose it.",
 
+  record_not_cleared:
+    "Git still has a record of the old folder, and couldn't let go of it.",
+
   // The branch of a workspace that is gone.
   branch_not_found:
     "The branch of this workspace isn't in the repository any more.",
@@ -308,7 +311,8 @@ const SENTENCES: Record<string, string> = {
   redirected:
     "The provider's address led somewhere else, and Goober doesn't follow.",
   unreachable: "Goober couldn't reach the provider. Are you online?",
-  interrupted: "The connection to the provider broke off. Try again.",
+  // Also when something with a workspace was stopped half way.
+  interrupted: "It broke off in the middle. Look how it is now, and try again.",
   timed_out: "The provider took too long to answer. Try again.",
   bad_response: "The provider's answer made no sense to Goober.",
   bad_key: "The key has characters in it that can't be sent. Replace it.",

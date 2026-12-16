@@ -2,7 +2,7 @@
 
 import type { Project, Session } from "@goober/protocol";
 import { ProjectMark } from "../identifiers/marks.tsx";
-import { FolderPath, Name, written } from "../identifiers/names.tsx";
+import { Name, written } from "../identifiers/names.tsx";
 import {
   About,
   ButtonLink,
@@ -10,11 +10,14 @@ import {
   Page,
   Section,
 } from "../settings/parts/parts.tsx";
+import { terminalsAddress } from "../terminal/screen.tsx";
+import { WorkspaceDetails } from "../workspaces/details.tsx";
+import { MoveProject } from "../workspaces/move-project.tsx";
+import { WorkspacePanel } from "../workspaces/workspace-panel.tsx";
 import { newestFirst } from "./data/arrange.ts";
 import { useAll } from "./data/workspace.ts";
 import { SettingsIcon } from "./icons.tsx";
 import { placeOf } from "./places.ts";
-import { WorkspaceLine } from "./workspace-line.tsx";
 
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 
@@ -40,6 +43,9 @@ export function ProjectPage({ project }: { project: Project }) {
           >
             <SettingsIcon />
           </ButtonLink>
+          {!closed && workspace.state === "ready" && (
+            <ButtonLink href={terminalsAddress(id)}>Terminals</ButtonLink>
+          )}
           {!closed && (
             <ButtonLink weight="main" href={placeOf.newSession(id)}>
               New session
@@ -48,7 +54,8 @@ export function ProjectPage({ project }: { project: Project }) {
         </div>
       }
     >
-      <WorkspaceLine project={project} />
+      <MoveProject project={project} />
+      <WorkspacePanel project={project} />
       {written(purpose) !== "" && (
         <p className="purpose" dir="auto">
           {written(purpose)}
@@ -69,27 +76,7 @@ export function ProjectPage({ project }: { project: Project }) {
           <Sessions sessions={ended} />
         </Section>
       )}
-      <Section title="Workspace">
-        <dl className="facts">
-          <dt>Folder</dt>
-          <dd>
-            <FolderPath of={workspace.path} />
-          </dd>
-          {workspace.branch !== null && (
-            <>
-              <dt>Branch</dt>
-              <dd>
-                <FolderPath of={workspace.branch} />
-              </dd>
-            </>
-          )}
-        </dl>
-        {workspace.kind === "folder" && workspace.path !== "purged" && (
-          <p className="note">
-            Folder, not isolated. What runs here works on these files directly.
-          </p>
-        )}
-      </Section>
+      <WorkspaceDetails project={project} />
     </Page>
   );
 }
