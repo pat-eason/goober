@@ -345,7 +345,7 @@ RUST=crates/goober-engine/src/services/x.rs
 TSX=app/src/renderer/files/viewer.tsx
 seed_fail "hidden_list_seeded: a range" $G $RUST "matches!(it, '\\u{202A}'..='\\u{202E}')"
 seed_fail "a range as numbers" $G $RUST 'let list = [(0x202a..=0x202e)];'
-seed_fail "a range in a script" $G $TSX 'const HIDDEN = /[‪-‮]/gu;'
+seed_fail "a range in a script" $G $TSX 'const HIDDEN = /[\u202a-\u202e]/gu;'
 seed_fail "a range with braces" $G $TSX 'const HIDDEN = /[\u{e0000}-\u{e007f}]/gu;'
 seed_fail "pairs of numbers" $G $TSX 'const HIDDEN = [[0x2066, 0x2069]];'
 seed_fail "a whole class" $G $TSX 'const HIDDEN = /\p{Cf}/gu;'
@@ -355,7 +355,7 @@ let b = '\\u{2060}';
 let c = '\\u{feff}';"
 seed_fail "one that nobody sees" $G $TSX "const name = \"a$(printf '\342\200\256')b\";"
 seed_pass "a byte order mark" $G $RUST "let rest = text.strip_prefix('\\u{feff}');"
-seed_pass "marks around a name" $G $TSX 'const isolated = `⁨${name}⁩`;'
+seed_pass "marks around a name" $G $TSX 'const isolated = `\u2068${name}\u2069`;'
 seed_pass "in tests" $G $RUST "#[cfg(test)]
 mod tests {
     const ALL: [char; 3] = ['\\u{200b}', '\\u{2060}', '\\u{feff}'];

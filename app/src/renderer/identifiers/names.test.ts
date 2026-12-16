@@ -4,12 +4,12 @@ import { marked } from "./names.tsx";
 
 test("characters that nobody sees are written out", () => {
   for (const [path, shown] of [
-    ["/plain/café/\u{1f33f}", "/plain/café/\u{1f33f}"],
-    ["/a‮b", "/a<U+202E>b"],
-    ["/a​", "/a<U+200B>"],
+    ["/plain/caf\u{e9}/\u{1f33f}", "/plain/caf\u{e9}/\u{1f33f}"],
+    ["/a\u{202e}b", "/a<U+202E>b"],
+    ["/a\u{200b}", "/a<U+200B>"],
     ["/a\u{e0041}b", "/a<U+E0041>b"],
     ["/a\nb", "/a<U+000A>b"],
-    ["/a⁨b⁩", "/a<U+2068>b<U+2069>"],
+    ["/a\u{2068}b\u{2069}", "/a<U+2068>b<U+2069>"],
   ] as const)
     expect(marked(path)).toBe(shown);
 });
