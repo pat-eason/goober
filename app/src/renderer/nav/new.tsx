@@ -6,7 +6,6 @@ import { FolderPath, Name, plainName, written } from "../identifiers/names.tsx";
 import { useLimitsFirst } from "../settings/limits-first.ts";
 import { CreateForm } from "../settings/parts/form.tsx";
 import {
-  About,
   Button,
   ButtonLink,
   Choice,
@@ -14,7 +13,9 @@ import {
   Page,
   Problem,
   TextField,
+  useAction,
 } from "../settings/parts/parts.tsx";
+import { Toggle } from "../settings/parts/saved.tsx";
 import { Refusal } from "./data/problems.ts";
 import {
   createChannel,
@@ -72,25 +73,19 @@ export function NewChannel() {
                 </legend>
                 <div className="rows">
                   {agents.map((agent) => (
-                    <div key={agent.id} className="row toggle">
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={!without.includes(agent.id)}
-                          onChange={({ target }) =>
-                            setWithout(
-                              target.checked
-                                ? without.filter((id) => id !== agent.id)
-                                : [...without, agent.id],
-                            )
-                          }
-                        />
-                        <About
-                          name={<Name of={agent.name} />}
-                          note={`@${written(agent.handle)}`}
-                        />
-                      </label>
-                    </div>
+                    <Toggle
+                      key={agent.id}
+                      name={<Name of={agent.name} />}
+                      note={`@${written(agent.handle)}`}
+                      on={!without.includes(agent.id)}
+                      save={async (on) =>
+                        setWithout((without) =>
+                          on
+                            ? without.filter((id) => id !== agent.id)
+                            : [...without, agent.id],
+                        )
+                      }
+                    />
                   ))}
                 </div>
               </fieldset>
@@ -111,11 +106,13 @@ export function NewProject({ channel: wanted }: { channel: string }) {
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [path, setPath] = useState<string>();
-  const choose = async () => {
-    const path = await window.goober.chooseFolder();
-    // Closed without a choice, so the one from before still counts.
-    if (path !== null) setPath(path);
-  };
+  const dialog = useAction();
+  const choose = () =>
+    dialog.run(async () => {
+      const path = await window.goober.chooseFolder();
+      // Closed without a choice, so the one from before still counts.
+      if (path !== null) setPath(path);
+    });
   const create = async () => {
     if (channel === undefined) return;
     if (path === undefined) throw new Refusal("Choose a folder first.", "path");
@@ -142,7 +139,7 @@ export function NewProject({ channel: wanted }: { channel: string }) {
             action="Add project"
             create={create}
             fields={(problem) => {
-              const about = problem("path");
+              const about = problem("path") ?? dialog.problem;
               return (
                 <>
                   <div className="two">
@@ -167,6 +164,7 @@ export function NewProject({ channel: wanted }: { channel: string }) {
                     <legend className="label">Folder</legend>
                     <div className="folder-choice">
                       <Button
+                        busy={dialog.busy}
                         data-invalid={about !== undefined || undefined}
                         onClick={() => void choose()}
                       >

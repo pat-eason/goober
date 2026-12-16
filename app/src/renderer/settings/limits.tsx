@@ -104,8 +104,10 @@ function LimitCard({
   const on = limit !== "off" || turningOn;
 
   const store = async (next: SpendLimit) => {
+    const sent = typed;
     if (!(await run(() => save(next)))) return;
-    setTyped(undefined);
+    // Unless the user has gone on typing.
+    setTyped((now) => (now === sent ? undefined : now));
     setTurningOn(false);
     const said = next === "off" ? "off" : showDollars(next.micro_usd);
     announce(`${label}: ${said}.`);
