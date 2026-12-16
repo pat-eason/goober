@@ -21,22 +21,6 @@ export const HARDENED = {
   navigateOnDragDrop: false,
 } as const satisfies WebPreferences;
 
-/** Longer addresses are not something a person follows. */
-const MAX_ADDRESS = 2_048;
-
-/**
- * The address to hand to the user's browser, or undefined. Only https, because
- * every other scheme can start some program, and no name or password in it,
- * because those are there to make an address look like another one.
- */
-export function externalAddress(address: string): string | undefined {
-  if (address.length > MAX_ADDRESS || !URL.canParse(address)) return undefined;
-  const url = new URL(address);
-  if (url.protocol !== "https:" || url.username || url.password)
-    return undefined;
-  return url.href;
-}
-
 /**
  * For Chromium's `--host-resolver-rules`: no name leads anywhere, and no
  * number that stands in place of one. It is the floor under everything else

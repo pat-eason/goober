@@ -1,6 +1,6 @@
 import { Terminal } from "@xterm/xterm";
 import { expect, test } from "vitest";
-import { externalAddress } from "../../../main/hardening.ts";
+import { externalAddress } from "../../../preload/address.ts";
 import { findAddresses, linksAt, linksOnScreen, readLink } from "./links.ts";
 
 const found = (text: string) =>

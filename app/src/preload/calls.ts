@@ -5,6 +5,7 @@ import type {
   AddRepository,
   Agent,
   AgentDetails,
+  AllowedSite,
   Burst,
   ById,
   ChannelPurge,
@@ -146,6 +147,8 @@ export interface Calls {
   "secrets.delete": Call<SecretName, SecretDeleted>;
   "settings.get": Call<GetSettings, Versioned<Partial<SettingValues>>>;
   "settings.set": Call<SetSetting, Versioned<SettingsChanged>>;
+  "links.allow_site": Call<AllowedSite, Versioned<SettingsChanged>>;
+  "links.remove_site": Call<AllowedSite, Versioned<SettingsChanged>>;
   "session.send_message": Call<SendMessage, Versioned<Message>>;
   "session.send_waiting": Call<ById, Empty>;
   "session.purge": Call<PurgeText, Versioned<ChatPurge>>;

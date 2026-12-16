@@ -13,6 +13,8 @@ export const placeOf = {
   projectSettings: (id: string) =>
     addressOf(PROJECTS, "project", id, "settings"),
   session: (id: string) => addressOf(PROJECTS, "session", id),
+  sessionSettings: (id: string) =>
+    addressOf(PROJECTS, "session", id, "settings"),
   newChannel: addressOf(PROJECTS, "new-channel"),
   /** In this channel, unless the user picks another. */
   newProject: (channel?: string) =>
