@@ -623,6 +623,43 @@ async fn threads_prefix_stable_depth() {
     assert!(deepest >= 10, "only {deepest} trees are 5 deep");
 }
 
+/// The view says how many blocks a thread shares with its parent: as many as
+/// the parent has up to the message that the thread branched from.
+#[tokio::test]
+async fn threads_cache_shared_prefix_count() {
+    let ground = Ground::new().await;
+    let (session, agents) = (ground.session().await, ground.agents.clone());
+    let checked = ground.write(move |tx| {
+        let main = Place::main(session.clone());
+        for upto in 1..=12 {
+            let last = fill(tx, &main, &agents, 1 + upto % 3)?;
+            let up_to_here = view(tx, &main, &agents[0])?.expect("takes part").render;
+            let new = NewThread {
+                from: main.clone(),
+                at: BranchPoint::Message(last),
+                title: None,
+                origin: None,
+            };
+            let thread = fork(tx, Actor::User, new)?;
+            let place = Place {
+                session: session.clone(),
+                thread: Some(thread),
+            };
+            for own in 0..3 {
+                let thread = view(tx, &place, &agents[0])?.expect("takes part").render;
+                assert_eq!(thread.shared, up_to_here.blocks.len());
+                assert_eq!(thread.blocks.len(), thread.shared + own);
+                assert_eq!(thread.blocks[..thread.shared], up_to_here.blocks);
+                fill(tx, &place, &agents, 1)?;
+            }
+            // More in the main line changes nothing for those before.
+            fill(tx, &main, &agents, 1)?;
+        }
+        Ok(())
+    });
+    checked.await;
+}
+
 /// Counts the queries that go through it.
 struct Counting<'a, 'b>(&'a WriteTx<'b>, Cell<usize>);
 
@@ -713,7 +750,7 @@ async fn threads_queries_do_not_grow() {
             for (depth, line) in lines.iter().enumerate() {
                 let db = Counting(tx, Cell::new(0));
                 let view = view(&db, line, &agents[0])?.expect("takes part");
-                let more = usize::from(depth == 0 || depth < lines.len() - 1) * 2;
+                let more = usize::from(depth < lines.len() - 1) * 2;
                 assert_eq!(view.render.blocks.len(), (depth + 1) * each + more);
                 assert_eq!(view.render.shared, depth * each);
                 counts.push(db.1.get());

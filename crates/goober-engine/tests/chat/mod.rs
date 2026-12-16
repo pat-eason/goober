@@ -14,6 +14,7 @@ use goober_engine::threads::{BranchPoint, NewThread, fork};
 use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
+use goober_protocol::threads::ThreadStatus;
 use goober_store::{
     Actor, ContentKind, Id, NewEvent, RowChange, SearchDoc, Store, StoreError, Value as Stored,
 };
@@ -97,6 +98,21 @@ struct Branch {
     brief: Option<String>,
 }
 
+/// What came out of a thread, in the main line or in another thread.
+#[derive(Deserialize)]
+struct BringBack {
+    session: String,
+    source: String,
+    kind: String,
+    into: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Close {
+    id: String,
+    status: String,
+}
+
 #[derive(Deserialize)]
 struct Indexed {
     message: String,
@@ -120,6 +136,25 @@ fn add_methods(context: &Context, registry: &mut Registry) {
     });
     on_store(context, registry, "test.branch", |store, it: Branch| {
         Ok(json!(store.write(move |tx| branch(tx, it))?.value))
+    });
+    on_store(
+        context,
+        registry,
+        "test.bring_back",
+        |store, it: BringBack| Ok(json!(store.write(move |tx| bring_back(tx, it))?.value)),
+    );
+    // The state of a thread that a merge will set one day.
+    on_store(context, registry, "test.close", |store, it: Close| {
+        let status = ThreadStatus::from_name(&it.status).expect("a status");
+        let thread = parse(&it.id);
+        let set = [
+            ("status", status.as_str().into()),
+            ("updated_seq", Stored::SEQ),
+        ];
+        let row = RowChange::update("thread", [("id", (&thread).into())], set);
+        let event = NewEvent::new(Actor::System, "test.closed", "thread", &thread).row(row);
+        store.write(move |tx| tx.append(event))?;
+        Ok(Value::Null)
     });
     on_store(context, registry, "test.index", |store, it: Indexed| {
         let done = store.write(move |tx| {
@@ -274,8 +309,37 @@ fn dump(store: &Store) -> Result<BTreeMap<String, Vec<Vec<String>>>, StoreError>
     })
 }
 
-/// A thread with one message, and what was made from it, as the service for
-/// threads will write them one day. Answers with the ids.
+/// The message that a merge will write one day.
+fn bring_back(tx: &mut goober_store::WriteTx<'_>, it: BringBack) -> Result<String, StoreError> {
+    let kind = match it.kind.as_str() {
+        "recap" => "recap",
+        "merge" => "merge",
+        _ => "handoff",
+    };
+    let id = Id::new();
+    let body = tx.text(ContentKind::RECAP, "What came out of it");
+    let into = it.into.as_deref().map(parse);
+    let row = RowChange::insert(
+        "message",
+        [("id", (&id).into())],
+        [
+            ("session_id", (&parse(&it.session)).into()),
+            ("thread_id", into.as_ref().into()),
+            ("kind", kind.into()),
+            ("author", "user".into()),
+            ("source_thread_id", (&parse(&it.source)).into()),
+            ("body_content_id", (&body).into()),
+            ("state", "complete".into()),
+            ("created_seq", Stored::SEQ),
+            ("placed_seq", Stored::SEQ),
+        ],
+    );
+    tx.append(NewEvent::new(Actor::System, "test.added", "message", &id).row(row))?;
+    Ok(id.to_string())
+}
+
+/// A thread with one message, and what was made from it, as a merge will write
+/// it one day. Answers with the ids.
 fn branch(tx: &mut goober_store::WriteTx<'_>, it: Branch) -> Result<Value, StoreError> {
     let (session, from) = (parse(&it.session), parse(&it.from));
     let parent = it.parent.as_deref().map(parse);

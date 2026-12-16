@@ -112,6 +112,46 @@ fn threads_render() {
     assert_eq!(blocks(&later)[..three.len()], three);
 }
 
+/// What the parent has up to the branch is cached up to there, so that it is
+/// one entry for the thread, for the next thread from the same message, and for
+/// the parent.
+#[test]
+fn threads_cache_shared_prefix() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = app.room(&["ana", "ben"]);
+    app.no_limits();
+    app.subscribe(0);
+    let last = |app: &mut Follower| app.requests("openai").pop().expect("a request");
+    app.replies(&["1", "2", "3"]);
+    talk(&mut app, &room, None, "@ana One");
+    let second = talk(&mut app, &room, None, "@ben Two");
+    // The last request of the parent before the branch, with Ana's own reply
+    // in it, ends with the message that the threads branch from.
+    let third = talk(&mut app, &room, None, "@ana Three");
+    let parent = last(&mut app);
+    assert_eq!(parent["breakpoints"], json!([1, 4]));
+    app.replies(&["x", "y", "z", "4"]);
+    for _ in 0..2 {
+        let thread = app.fork(&room.session, None, &third[0]);
+        talk(&mut app, &room, Some(&thread), "@ana Aside");
+        let child = last(&mut app);
+        let shared = blocks(&parent).len();
+        assert_eq!(blocks(&child)[..shared], blocks(&parent));
+        assert_eq!(child["breakpoints"], json!([1, 4, 5]));
+    }
+    // Another agent has a cache of its own, and another branch another end.
+    let thread = app.fork(&room.session, None, &second[0]);
+    talk(&mut app, &room, Some(&thread), "@ben Aside");
+    assert_eq!(last(&mut app)["breakpoints"], json!([2, 3]));
+    // With an own reply in the thread there are four, the most there can be.
+    talk(&mut app, &room, Some(&thread), "@ana Aside");
+    assert_eq!(last(&mut app)["breakpoints"], json!([1, 2, 5]));
+    app.replies(&["5"]);
+    talk(&mut app, &room, Some(&thread), "@ana Again");
+    assert_eq!(last(&mut app)["breakpoints"], json!([1, 2, 6, 7]));
+}
+
 trait Threads {
     fn value_of_threads(&mut self, session: &str) -> Vec<String>;
 }
