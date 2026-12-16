@@ -54,6 +54,12 @@ function inDollars(micro: number): string {
   return `$${whole}.${rest.replace(/0{1,4}$/, "")}`;
 }
 
+/** The same with two digits that count, rounded up. Only for less than $1. */
+function atAGlance(micro: number): string {
+  const step = 10 ** Math.max(0, String(micro).length - 2);
+  return inDollars(Math.ceil(micro / step) * step);
+}
+
 /** Files below a folder that have a text in them. */
 async function filesWith(folder: string, text: string): Promise<string[]> {
   const found: string[] = [];
@@ -404,8 +410,9 @@ test("agent_links_ask: a link shows where it leads, and asks", async ({
   ]);
   const dialog = page.getByRole("dialog");
   await links.first().click();
-  await expect(dialog).toContainText(evil);
-  await expect(dialog.locator("strong")).toHaveText("evil.example");
+  await expect(dialog).toContainText("Open evil.example?");
+  await expect(dialog.getByLabel("Address")).toHaveValue(evil);
+  await expect(dialog).toContainText("An agent can have put something");
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   expect(await violations(page)).toEqual([]);
   expect(await opened()).toEqual([]);
@@ -500,10 +507,27 @@ test("cost: each reply shows what the books say, and says when nobody knows", as
   const books = ledger();
   expect(books).toHaveLength(3);
   expect(new Set(books.map(({ cost }) => cost)).size).toBe(3);
-  for (const { id, cost } of books)
-    await expect(
-      page.locator(`[data-message="${id}"] .message-cost`),
-    ).toHaveText(inDollars(cost as number));
+  let rounded = 0;
+  for (const { id, cost } of books) {
+    const message = page.locator(`[data-message="${id}"]`);
+    const amount = message.locator(".message-cost .amount");
+    await expect(amount).toHaveText(atAGlance(cost as number), {
+      useInnerText: true,
+    });
+    // Every digit for whoever asks, with the mouse or with the keyboard.
+    const exact = inDollars(cost as number);
+    if (exact === atAGlance(cost as number)) continue;
+    rounded++;
+    await expect(amount).toHaveAttribute("title", `Exactly ${exact}`);
+    await page.locator(".log").press("Enter");
+    while (!(await message.evaluate((it) => it === document.activeElement)))
+      await page.keyboard.press("ArrowUp");
+    await expect(amount).toHaveText(
+      `${atAGlance(cost as number)}, exactly ${exact}`,
+      { useInnerText: true },
+    );
+  }
+  expect(rounded).toBe(2);
   const total = books.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
   await expect(page.locator(".session-cost")).toHaveAttribute(
     "title",
@@ -558,7 +582,11 @@ test("continue_prompt: a person says yes, once, to the amount that is shown", as
   await expect(question).toContainText(/Continue\? The reply from .*Margo/);
   const { burst } = await ws.call("message.list", { session_id: session });
   const reserve = burst?.question?.reserve_micro_usd as number;
-  await expect(question).toContainText(`costs ${inDollars(reserve)} at most`);
+  await expect(question).toContainText(`costs ${atAGlance(reserve)} at most`);
+  await expect(question.locator(".bar-text")).toHaveAttribute(
+    "title",
+    new RegExp(`Exactly \\${inDollars(reserve)} at most for this reply`),
+  );
   await expect(question).toContainText("passes $0.0001");
   // Nothing has the keyboard that would say yes to a key that is still down.
   await expect(field(page)).toBeFocused();

@@ -270,6 +270,22 @@ async function repository(ws: Workspace): Promise<string> {
   return repository.id;
 }
 
+test("a project leads to its terminals for as long as it is open", async ({
+  ws,
+}) => {
+  const { project } = await ws.project();
+  const { page } = ws;
+  await ws.open("projects", "project", project);
+  const link = page.locator("main").getByRole("link", { name: "Terminals" });
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`#/terminals/${project}$`));
+  await expect(page.locator("main")).toContainText("checkout");
+  await ws.call("project.close", { id: project });
+  await ws.open("projects", "project", project);
+  await expect(page.getByText("Closed. Nothing new can start")).toBeVisible();
+  await expect(link).toHaveCount(0);
+});
+
 test("worktree: a project in one can be used, whatever became of its folder", async ({
   ws,
 }) => {

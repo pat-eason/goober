@@ -1,6 +1,6 @@
 // Links in what a program printed. Nothing here opens one: it finds them, and
 // says what may be opened. The user sees the whole address first, whatever the
-// text in the terminal says (see link-question.tsx).
+// text in the terminal says (see settings/parts/open-links.tsx).
 
 import type { IBufferLine, IBufferRange, Terminal } from "@xterm/xterm";
 

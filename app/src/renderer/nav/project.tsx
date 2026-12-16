@@ -10,6 +10,7 @@ import {
   Page,
   Section,
 } from "../settings/parts/parts.tsx";
+import { terminalsAddress } from "../terminal/screen.tsx";
 import { newestFirst } from "./data/arrange.ts";
 import { useAll } from "./data/workspace.ts";
 import { SettingsIcon } from "./icons.tsx";
@@ -41,9 +42,12 @@ export function ProjectPage({ project }: { project: Project }) {
             <SettingsIcon />
           </ButtonLink>
           {!closed && (
-            <ButtonLink weight="main" href={placeOf.newSession(id)}>
-              New session
-            </ButtonLink>
+            <>
+              <ButtonLink href={terminalsAddress(id)}>Terminals</ButtonLink>
+              <ButtonLink weight="main" href={placeOf.newSession(id)}>
+                New session
+              </ButtonLink>
+            </>
           )}
         </div>
       }

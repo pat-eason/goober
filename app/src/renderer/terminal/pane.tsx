@@ -6,12 +6,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useSetting } from "../nav/data/workspace.ts";
 import { toast } from "../settings/parts/messages.ts";
+import { OpenLinks } from "../settings/parts/open-links.tsx";
 import { Button } from "../settings/parts/parts.tsx";
 import { useEngineStatus } from "../shell/engine.ts";
 import { clearAttention, wantsAttention } from "./attention.ts";
 import { isFinishing, refreshTerminal, useTerminal } from "./data.ts";
 import { TerminalView, type ViewState } from "./emulator/view.ts";
-import { LinkQuestion } from "./input/link-question.tsx";
 import type { Link } from "./input/links.ts";
 import type { Paste } from "./input/paste.ts";
 import { PasteQuestion } from "./input/paste-question.tsx";
@@ -186,11 +186,15 @@ export function TerminalPane({
         />
       )}
       {question?.links && (
-        <LinkQuestion
-          key={question.number}
-          links={question.links}
-          close={close}
-        />
+        <OpenLinks key={question.number} links={question.links} close={close}>
+          {question.links.length > 0 && (
+            <p>
+              A program printed{" "}
+              {question.links.length === 1 ? "this address" : "these"}. Open
+              only what you expected.
+            </p>
+          )}
+        </OpenLinks>
       )}
     </section>
   );

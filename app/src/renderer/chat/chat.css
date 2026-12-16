@@ -220,6 +220,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* All the digits, for whoever is in the message or the question with the
+   keyboard. With a mouse they are in the tooltip. */
+:not(:is(.message, .bar):is(:focus-visible, :has(:focus-visible)) *).exact {
+  display: none;
+}
+
 .message > .card {
   margin-block-start: var(--space-3);
 }
@@ -444,20 +450,6 @@
   font-family: var(--font-code);
   font-size: var(--text-small);
   unicode-bidi: isolate;
-}
-
-.link-target > .code {
-  font-size: var(--text-small);
-}
-
-.link-target {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-well);
-  border: var(--edge) solid var(--color-well-edge);
-  border-radius: var(--radius-card);
 }
 
 .always {

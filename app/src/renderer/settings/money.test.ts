@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { formatDollars, parseDollars, showDollars } from "./money.ts";
+import {
+  formatDollars,
+  parseDollars,
+  roundDollars,
+  showDollars,
+} from "./money.ts";
 
 test("dollars become whole millionths", () => {
   for (const [text, micro] of [
@@ -62,6 +67,28 @@ test("an amount is shown as it is stored", () => {
       const micro = digit * place;
       expect(parseDollars(formatDollars(micro))).toBe(micro);
     }
+});
+
+test("a cost has two digits that count, and is never less than it was", () => {
+  for (const [micro, text] of [
+    [0, "$0.00"],
+    [1, "$0.000001"],
+    [99, "$0.000099"],
+    [101, "$0.00011"],
+    [600, "$0.0006"],
+    [10_882, "$0.011"],
+    [96_044, "$0.097"],
+    [100_000, "$0.10"],
+    [614_201, "$0.62"],
+    [990_001, "$1.00"],
+    [1_000_000, "$1.00"],
+    [12_345_678, "$12.35"],
+    [1_000_000_000_000, "$1000000.00"],
+  ] as const)
+    expect(roundDollars(micro), String(micro)).toBe(text);
+});
+
+test("an amount for reading", () => {
   expect(showDollars(10_000_000)).toBe("$10");
   expect(showDollars(2_500_000)).toBe("$2.50");
 });
