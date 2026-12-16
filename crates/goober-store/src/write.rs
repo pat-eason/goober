@@ -363,11 +363,14 @@ impl<'a> WriteTx<'a> {
                 }
             }
         }
-        // Last, because the index writes what it has in memory before each.
-        for id in gone {
+        // Last and all at once. The trigger makes SQLite set up an undo for each
+        // such statement, and the index writes what it has in memory before it.
+        if !gone.is_empty() {
             self.db
-                .prepare_cached("DELETE FROM search_doc WHERE id = ?1")?
-                .execute([id])?;
+                .prepare_cached(
+                    "DELETE FROM search_doc WHERE id IN (SELECT value FROM json_each(?1))",
+                )?
+                .execute([json!(gone).to_string()])?;
         }
         Ok(())
     }
