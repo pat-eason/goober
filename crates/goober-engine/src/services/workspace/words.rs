@@ -59,6 +59,15 @@ fn within(field: &'static str, text: &str, most: usize) -> Result<(), WorkspaceE
     Ok(())
 }
 
+fn is_joiner(it: char) -> bool {
+    matches!(it, '\u{200C}' | '\u{200D}')
+}
+
+/// A variation selector.
+fn is_selector(it: char) -> bool {
+    matches!(it, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
 /// Whether a line of text shows less than it holds, or in another order.
 fn has_hidden(text: &str) -> bool {
     let mut before = None;
@@ -66,21 +75,24 @@ fn has_hidden(text: &str) -> bool {
     while let Some(this) = rest.next() {
         let hidden = match this {
             // They join or separate the letters of some scripts and the parts
-            // of some emoji. Between other characters they only hide.
+            // of some emoji. Between other characters they only hide, and a
+            // row of them can spell out a message that nobody sees.
             '\u{200C}' | '\u{200D}' => {
-                let wide = |it: Option<char>| it.is_some_and(|it| !it.is_ascii());
-                !wide(before) || !wide(rest.peek().copied())
+                let wide = |it: Option<char>| it.is_some_and(|it| !it.is_ascii() && !is_joiner(it));
+                !wide(before) || !wide(rest.peek().copied().filter(|it| !is_selector(*it)))
             }
-            // They choose how the character before them is drawn. Digits, `#`
-            // and `*` are there because of the emoji for keys.
-            '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}' => !before
-                .is_some_and(|it| !it.is_ascii() || it.is_ascii_digit() || it == '#' || it == '*'),
+            // They choose how the character before them is drawn, one for each.
+            // Digits, `#` and `*` are there because of the emoji for keys.
+            this if is_selector(this) => !before.is_some_and(|it| {
+                let drawn = !it.is_ascii() || it.is_ascii_digit() || it == '#' || it == '*';
+                drawn && !is_selector(it) && !is_joiner(it)
+            }),
             _ => {
                 this.is_control()
                     || matches!(this,
                         // Nothing to see.
                         '\u{AD}' | '\u{34F}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
-                        | '\u{180B}'..='\u{180F}' | '\u{200B}' | '\u{3164}' | '\u{FEFF}'
+                        | '\u{180B}'..='\u{180F}' | '\u{200B}' | '\u{2800}' | '\u{3164}' | '\u{FEFF}'
                         | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}' | '\u{1D173}'..='\u{1D17A}'
                         // Copies of ASCII that nothing draws.
                         | '\u{E0000}'..='\u{E0FFF}'
@@ -193,6 +205,11 @@ mod tests {
             // A decomposed letter stays decomposed.
             ("Cafe\u{301}", "Cafe\u{301}"),
             ("\u{1F469}\u{200D}\u{1F4BB}", "\u{1F469}\u{200D}\u{1F4BB}"),
+            // A heart on fire: a joiner may follow a selector.
+            (
+                "\u{2764}\u{FE0F}\u{200D}\u{1F525}",
+                "\u{2764}\u{FE0F}\u{200D}\u{1F525}",
+            ),
             (
                 "\u{2764}\u{FE0F} 1\u{FE0F}\u{20E3}",
                 "\u{2764}\u{FE0F} 1\u{FE0F}\u{20E3}",
@@ -230,6 +247,13 @@ mod tests {
             "a\u{200D}b",
             "\u{1F469}\u{200D}",
             "a\u{FE0F}",
+            // One emoji can carry a whole sentence behind it.
+            "\u{1F469}\u{E0162}\u{E0165}\u{E015E}",
+            "\u{2764}\u{FE0F}\u{FE0F}",
+            "\u{1F469}\u{200D}\u{FE0F}\u{1F4BB}",
+            "\u{645}\u{200C}\u{200C}\u{62E}",
+            "\u{1F469}\u{200D}\u{200C}\u{200D}\u{1F4BB}",
+            "blank\u{2800}x",
         ] {
             let refused = name("name", bad).expect_err("refused");
             assert_eq!(refused.code(), "name_characters", "{bad:?}");
