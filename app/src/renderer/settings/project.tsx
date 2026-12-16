@@ -1,7 +1,6 @@
 // Everything about one project.
 
-import type { CodingTool, Project, ProjectPurge } from "@goober/protocol";
-import { useState } from "react";
+import type { CodingTool, Project } from "@goober/protocol";
 import { ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { IdentityPicker } from "../identifiers/picker.tsx";
@@ -12,25 +11,21 @@ import {
   setProjectOpen,
   updateProject,
   useAll,
-  useOne,
   useSetting,
 } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
+import { WorkspaceLine } from "../nav/workspace-line.tsx";
 import { PutAwayRow } from "./parts/archive-row.tsx";
-import { Confirm } from "./parts/confirm.tsx";
-import { Deleted, OUT_OF_REACH } from "./parts/delete-text.tsx";
-import { forgetMessages } from "./parts/messages.ts";
 import {
-  About,
-  Button,
   ButtonLink,
   Page,
   Problem,
-  Row,
   Section,
   useSaving,
 } from "./parts/parts.tsx";
+import { PurgeRow } from "./parts/purge-row.tsx";
 import { SavedChoice, SavedText, UNCHANGED } from "./parts/saved.tsx";
+import { ProjectAgents } from "./project-agents.tsx";
 import { TOOL_NAMES } from "./tools.tsx";
 
 export function ProjectSettings({ project }: { project: Project }) {
@@ -45,6 +40,7 @@ export function ProjectSettings({ project }: { project: Project }) {
   const channels = [...useAll("channels").values()].filter(
     ({ id, archived }) => !archived || id === channel_id,
   );
+  const hidden = channels.find(({ archived }) => archived);
   return (
     <Page
       mark={<ProjectMark color={color} icon={icon} size="page" />}
@@ -53,11 +49,12 @@ export function ProjectSettings({ project }: { project: Project }) {
         purged
           ? "Project settings. Its name and folder were deleted for good."
           : closed
-            ? "Project settings. It is closed, so its name and texts can't change."
+            ? "Project settings. It is closed, so its name, texts and agents can't change."
             : "Project settings"
       }
       end={<ButtonLink href={placeOf.project(id)}>Open project</ButtonLink>}
     >
+      <WorkspaceLine project={project} />
       <div className="stack">
         <div className="two">
           {!purged && (
@@ -75,10 +72,18 @@ export function ProjectSettings({ project }: { project: Project }) {
           )}
           <SavedChoice
             label="Channel"
+            note={
+              hidden &&
+              (hidden.name === "purged"
+                ? "The name of this channel was deleted, so this project isn't in the sidebar. Move it to another channel to see it there."
+                : "This channel is archived, so this project isn't in the sidebar.")
+            }
             value={channel_id}
             options={channels.map(({ id, name, archived }) => [
               id,
-              archived ? `${plainName(name)}, archived` : plainName(name),
+              archived && name !== "purged"
+                ? `${plainName(name)}, archived`
+                : plainName(name),
             ])}
             save={(channel) => moveProject(id, channel)}
           />
@@ -124,7 +129,7 @@ export function ProjectSettings({ project }: { project: Project }) {
           <Section title="Building">
             <Tool project={project} disabled={closed} />
           </Section>
-          <Agents channel={channel_id} />
+          <ProjectAgents project={project} />
         </>
       )}
       <div>
@@ -166,116 +171,40 @@ function Tool({ project, disabled }: { project: Project; disabled: boolean }) {
   );
 }
 
-/** Who a new session here starts with. They come from the channel. */
-function Agents({ channel: id }: { channel: string }) {
-  const channel = useOne("channels", id);
-  const agents = useAll("agents");
-  const names = (channel?.agents ?? []).flatMap((id) => {
-    const agent = agents.get(id);
-    return agent && !agent.archived ? [plainName(agent.name)] : [];
-  });
-  const from = plainName(channel?.name);
-  return (
-    <Section
-      title="Agents"
-      note={
-        names.length === 0
-          ? `There is nobody in ${from} yet, so nobody would answer here.`
-          : `${new Intl.ListFormat("en").format(names)} ${names.length === 1 ? "comes" : "come"} from ${from}.`
-      }
-    >
-      <div className="buttons">
-        <ButtonLink href={placeOf.channel(id)}>Channel settings</ButtonLink>
-      </div>
-    </Section>
-  );
-}
-
-const counted = (count: number, one: string, many: string) =>
-  `${count.toLocaleString("en")} ${count === 1 ? one : many}`;
-
 /** Deletes what the project is called and where it is. The rest stays. */
-function Purge({ project: { id, name } }: { project: Project }) {
-  const [asking, setAsking] = useState(false);
-  const [result, setResult] = useState<ProjectPurge>();
-  const job = async () => {
-    setResult(await purgeProject(id));
-    // The one about closing it has its name, and an Undo that can't work now.
-    forgetMessages();
-  };
-  const purged = name === "purged";
+function Purge({ project: { id, name, workspace } }: { project: Project }) {
+  const worktree = workspace.kind === "worktree";
   return (
-    <>
-      <Row
-        end={
-          <Button onClick={() => (purged ? void job() : setAsking(true))}>
-            {purged ? "Show what was kept" : "Delete"}
-          </Button>
-        }
-      >
-        <About
-          name={
-            purged
-              ? "The name and folder of this project were deleted"
-              : "Delete its name and folder from Goober"
-          }
-          note={
-            purged
-              ? "It can't be opened again. What was said in it stays."
-              : "For good. The files in the folder and what was said in sessions stay."
-          }
-        />
-      </Row>
-      {result && (
-        <div className="card">
-          <div className="stack">
-            <Deleted result={result} again={job}>
-              The name, purpose and folder are deleted for good.
-            </Deleted>
-            <div>
-              <p>Goober kept what was said in this project:</p>
-              <ul className="kept">
-                <li>{counted(result.kept.messages, "message", "messages")}</li>
-                <li>
-                  {counted(
-                    result.kept.titles,
-                    "title of a session or thread",
-                    "titles of sessions and threads",
-                  )}
-                </li>
-                <li>
-                  {counted(
-                    result.kept.briefs,
-                    "instruction to a coding run",
-                    "instructions to coding runs",
-                  )}
-                </li>
-              </ul>
-              <p className="note">Any of it can repeat the project's name.</p>
-            </div>
-          </div>
-        </div>
-      )}
-      {asking && (
-        <Confirm
-          title={`Delete the name and folder of ${plainName(name)}?`}
-          action="Delete them for good"
-          run={job}
-          close={() => setAsking(false)}
-        >
-          <p>
-            What goes: the project's name, what it's for, the path of its
-            folder, and every earlier version of these. The project can't be
-            opened again.
-          </p>
-          <p>
-            What stays: the folder on your Mac with everything in it, and in
-            Goober the project's sessions with their messages and titles. Those
-            can repeat the project's name.
-          </p>
-          <p className="soft">This can't be undone. {OUT_OF_REACH}</p>
-        </Confirm>
-      )}
-    </>
+    <PurgeRow
+      purged={name === "purged"}
+      row={{
+        name: "Delete its name and folder from Goober",
+        note: "For good. The files in the folder and what was said in sessions stay.",
+      }}
+      done={{
+        name: "The name and folder of this project were deleted",
+        note: "It can't be opened again. What was said in it stays.",
+        said: "The name, purpose and folder are deleted for good.",
+        kept: "Goober kept what was said in this project:",
+        repeats: "Any of it can repeat the project's name.",
+      }}
+      title={`Delete the name and folder of ${plainName(name)}?`}
+      action="Delete them for good"
+      purge={async () => {
+        const { kept, ...result } = await purgeProject(id);
+        return { ...result, remains: { said: kept } };
+      }}
+    >
+      <p>
+        What goes: the project's name, what it's for, the path of its folder
+        {worktree && ", the name of its branch, the log of its setup"}, and
+        every earlier version of these. The project can't be opened again.
+      </p>
+      <p>
+        What stays: the folder on your Mac with everything in it
+        {worktree && ", its branch"}, and in Goober the project's sessions with
+        their messages and titles. Those can repeat the project's name.
+      </p>
+    </PurgeRow>
   );
 }

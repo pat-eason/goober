@@ -7,6 +7,7 @@
 
 import type {
   Agent,
+  ChannelPurge,
   ChatChannel,
   CreateAgent,
   CreateChannel,
@@ -341,6 +342,12 @@ export const setChannelArchived = (
     () => call(archived ? "channel.archive" : "channel.restore", { id }),
   );
 
+/** See `purgeAbout`. The channel can look archived before it is. */
+export async function purgeChannel(id: string): Promise<ChannelPurge> {
+  await mirror.settled("channels", id);
+  return (await call("channel.purge", { id })).value;
+}
+
 /** `lead` is null when nobody is left. */
 export const setChannelAgents = (
   id: string,
@@ -405,6 +412,59 @@ export const moveProject = (id: string, channel_id: string): Promise<void> =>
     (now) => ({ ...now, channel_id }),
     () => call("project.move", { id, channel_id }),
   );
+
+/**
+ * The whole list goes to the engine. So `next` gets it when its turn has come,
+ * with what every change before this one has made of it.
+ */
+const changeProjectAgents = (
+  id: string,
+  next: (now: readonly string[]) => string[],
+): Promise<void> =>
+  mirror.change(
+    "projects",
+    id,
+    (now) => now,
+    () => {
+      const now = mirror.state().things.projects.get(id)?.agents ?? [];
+      return call("project.set_agents", { id, agents: next(now) });
+    },
+  );
+
+/** In this project only, after those that are. */
+export const addProjectAgent = (id: string, agent: string): Promise<void> =>
+  changeProjectAgents(id, (now) => [...without(now, agent), agent]);
+
+/** Gives a function that puts the agent back where it was. */
+export async function removeProjectAgent(
+  id: string,
+  agent: string,
+): Promise<() => Promise<void>> {
+  let place = 0;
+  await changeProjectAgents(id, (now) => {
+    place = now.indexOf(agent);
+    return without(now, agent);
+  });
+  return () =>
+    changeProjectAgents(id, (now) =>
+      without(now, agent).toSpliced(place, 0, agent),
+    );
+}
+
+const without = (agents: readonly string[], agent: string): string[] =>
+  agents.filter((each) => each !== agent);
+
+/**
+ * Look whether the folder of a workspace is there. What is new comes as an
+ * event. This says whether it is gone, or that nobody can tell.
+ */
+export async function findWorkspace(
+  id: string,
+): Promise<"there" | "gone" | "unknown"> {
+  const { returned, unknown } = await call("workspace.check", { id });
+  if (unknown.includes(id)) return "unknown";
+  return returned.includes(id) ? "there" : "gone";
+}
 
 /** Opening looks at the folder first, so it does not show before it is done. */
 export const setProjectOpen = (id: string, open: boolean): Promise<void> =>

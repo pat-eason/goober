@@ -1,12 +1,13 @@
 // Everything about one channel.
 
-import type { ChatChannel } from "@goober/protocol";
+import type { ChatChannel, Project } from "@goober/protocol";
 import { Avatar, ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { IdentityPicker } from "../identifiers/picker.tsx";
 import { withAgent } from "../nav/data/arrange.ts";
 import {
   type AgentEntry,
+  purgeChannel,
   setChannelAgents,
   setChannelArchived,
   setLook,
@@ -25,6 +26,7 @@ import {
   Section,
   useSaving,
 } from "./parts/parts.tsx";
+import { PurgeRow } from "./parts/purge-row.tsx";
 import { SavedText, Toggle, UNCHANGED } from "./parts/saved.tsx";
 
 export function ChannelSettings({ channel }: { channel: ChatChannel }) {
@@ -33,55 +35,75 @@ export function ChannelSettings({ channel }: { channel: ChatChannel }) {
     ({ channel_id }) => channel_id === id,
   );
   const look = useSaving(UNCHANGED);
-  const first = projects.find(({ state }) => state === "open");
+  const open = projects.filter(({ state }) => state === "open");
+  const [first] = open;
+  // Without a name it can't be used any more, so there is nothing to change.
+  const purged = name === "purged";
   return (
     <Page
       mark={<ChannelMark color={color} icon={icon} size="page" />}
       title={<Name of={name} />}
       lead={
-        archived
-          ? "Channel settings. It is archived, and hidden with its projects."
-          : "Channel settings"
+        purged
+          ? "Channel settings. Its name was deleted for good, so it can't come back."
+          : archived
+            ? "Channel settings. It is archived, and hidden with its projects."
+            : "Channel settings"
       }
     >
-      <div className="stack">
-        <SavedText
-          label="Name"
-          value={written(name)}
-          save={(name) => updateChannel({ id, name })}
-        />
-        <SavedText
-          label="What it's for. Agents here read this."
-          lines={3}
-          value={written(purpose)}
-          save={(purpose) => updateChannel({ id, purpose })}
-        />
-      </div>
-      <div className="stack">
-        <IdentityPicker
-          color={color}
-          icon={icon}
-          choose={(change) =>
-            void look.run(() => setLook("channels", { id, ...change }))
-          }
-        >
-          <div className="marked marked-channel">
-            <ChannelMark color={color} icon={icon} />
-            <Name of={name} />
+      {!purged && (
+        <>
+          <div className="stack">
+            <SavedText
+              label="Name"
+              value={written(name)}
+              save={(name) => updateChannel({ id, name })}
+            />
+            <SavedText
+              label="What it's for. Agents here read this."
+              lines={3}
+              value={written(purpose)}
+              save={(purpose) => updateChannel({ id, purpose })}
+            />
           </div>
-          {first && (
-            <div className="marked">
-              <ProjectMark color={first.color} icon={first.icon} />
-              <Name of={first.name} />
-            </div>
-          )}
-        </IdentityPicker>
-        {look.problem !== undefined && <Problem>{look.problem}</Problem>}
-      </div>
-      <Members channel={channel} />
-      <Section title="Projects">
+          <div className="stack">
+            <IdentityPicker
+              color={color}
+              icon={icon}
+              choose={(change) =>
+                void look.run(() => setLook("channels", { id, ...change }))
+              }
+            >
+              <div className="marked marked-channel">
+                <ChannelMark color={color} icon={icon} />
+                <Name of={name} />
+              </div>
+              {first && (
+                <div className="marked">
+                  <ProjectMark color={first.color} icon={first.icon} />
+                  <Name of={first.name} />
+                </div>
+              )}
+            </IdentityPicker>
+            {look.problem !== undefined && <Problem>{look.problem}</Problem>}
+          </div>
+          <Members channel={channel} />
+        </>
+      )}
+      <Section
+        title="Projects"
+        note={
+          purged && projects.length > 0
+            ? "They stay as they are. Each can move to another channel, in its settings."
+            : undefined
+        }
+      >
         {projects.length === 0 ? (
-          <p className="soft">There are none in this channel yet.</p>
+          <p className="soft">
+            {purged
+              ? "There are none in this channel."
+              : "There are none in this channel yet."}
+          </p>
         ) : (
           <div>
             {projects.map((project) => (
@@ -98,15 +120,76 @@ export function ChannelSettings({ channel }: { channel: ChatChannel }) {
           </div>
         )}
       </Section>
-      <ArchiveRow
-        archived={archived}
-        what="channel"
-        name={plainName(name)}
-        note="Hides it and its projects from the sidebar. Workspaces and sessions stay as they are."
-        archivedNote="Shows it and its projects in the sidebar again."
-        set={(archived) => setChannelArchived(id, archived)}
-      />
+      <div>
+        {!purged && (
+          <ArchiveRow
+            archived={archived}
+            what="channel"
+            name={plainName(name)}
+            note="Hides it and its projects from the sidebar. Workspaces and sessions stay as they are."
+            archivedNote="Shows it and its projects in the sidebar again."
+            set={(archived) => setChannelArchived(id, archived)}
+          />
+        )}
+        {archived && <Purge channel={channel} open={open} />}
+      </div>
     </Page>
+  );
+}
+
+const list = new Intl.ListFormat("en");
+
+/** Which projects are in the way, by name as long as there are few. */
+function inTheWay(open: readonly Project[]): string {
+  const said =
+    open.length > 3
+      ? `${open.length} projects in this channel`
+      : list.format(open.map(({ name }) => plainName(name)));
+  return open.length === 1
+    ? `${said} is still open. Close it first, or move it to another channel.`
+    : `${said} are still open. Close them first, or move them to another channel.`;
+}
+
+/** Deletes what the channel is called. Its projects stay. */
+function Purge({
+  channel: { id, name },
+  open,
+}: {
+  channel: ChatChannel;
+  /** They have to go before it can be done. */
+  open: readonly Project[];
+}) {
+  return (
+    <PurgeRow
+      purged={name === "purged"}
+      row={{
+        name: "Delete its name from Goober",
+        note: "For good. Its projects and what was said in them stay.",
+      }}
+      done={{
+        name: "The name of this channel was deleted",
+        note: "Its projects and what was said in them stay.",
+        said: "The name and purpose are deleted for good.",
+        kept: "Goober kept what is in the channel's projects:",
+        repeats: "Any of it can repeat the channel's name.",
+      }}
+      blocked={open.length > 0 ? inTheWay(open) : undefined}
+      title={`Delete the name of ${plainName(name)}?`}
+      action="Delete it for good"
+      purge={async () => {
+        const { kept, ...result } = await purgeChannel(id);
+        return { ...result, remains: kept };
+      }}
+    >
+      <p>
+        What goes: the channel's name, what it's for, and every earlier version
+        of these. The channel can't be used or brought back any more.
+      </p>
+      <p>
+        What stays: the projects in it with their own names, and their sessions
+        with messages and titles. Those can repeat the channel's name.
+      </p>
+    </PurgeRow>
   );
 }
 

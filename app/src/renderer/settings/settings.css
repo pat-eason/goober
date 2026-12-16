@@ -49,6 +49,14 @@
   font-weight: var(--weight-normal);
 }
 
+.member {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
 .lead {
   display: flex;
   align-items: center;

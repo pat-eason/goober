@@ -323,6 +323,19 @@ test("changes of one thing wait for each other, and the last one counts", async 
   await other.done;
 });
 
+test("a change whose turn has come sees what the one before it made", async () => {
+  await loaded();
+  const add = (letter: string) =>
+    mirror.change(
+      "words",
+      "a",
+      (now) => now,
+      async () => engine.write("a", `${words().a}${letter}`),
+    );
+  await Promise.all([add("1"), add("2"), add("3")]);
+  expect(words().a).toBe("apple123");
+});
+
 test("what has to come after a change can wait for it", async () => {
   await loaded();
   await mirror.settled("words", "a");

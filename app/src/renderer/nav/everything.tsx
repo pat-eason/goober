@@ -61,7 +61,11 @@ export function Everything() {
         {archived.length > 0 && (
           <Section
             title="Archived"
-            note="Hidden from the sidebar, with their projects. Open one to bring it back."
+            note={
+              archived.every(({ name }) => name === "purged")
+                ? "Hidden from the sidebar, with their projects. A channel whose name was deleted can't come back."
+                : "Hidden from the sidebar, with their projects. Open one to bring it back."
+            }
           >
             <div className="everything">{archived.map(block)}</div>
           </Section>

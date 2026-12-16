@@ -7,6 +7,7 @@ import type {
   AgentDetails,
   Burst,
   ById,
+  ChannelPurge,
   ChatChannel,
   ChatPurge,
   CheckCopyFiles,
@@ -53,6 +54,7 @@ import type {
   SetLimits,
   SetLook,
   SetPrice,
+  SetProjectAgents,
   SetSecret,
   SetSetting,
   SetSetup,
@@ -103,12 +105,14 @@ export interface Calls {
   "channel.get": Call<ById, Versioned<ChatChannel>>;
   "channel.archive": Call<ById, Versioned<ChatChannel>>;
   "channel.restore": Call<ById, Versioned<ChatChannel>>;
+  "channel.purge": Call<ById, Versioned<ChannelPurge>>;
   "channel.list": Call<ListChannels, Page<ChatChannel>>;
   "project.create": Call<CreateProject, Versioned<Project>>;
   "project.rename": Call<RenameProject, Versioned<Project>>;
   "project.update": Call<UpdateProject, Versioned<Project>>;
   "project.set_look": Call<SetLook, Versioned<Project>>;
   "project.move": Call<MoveProject, Versioned<Project>>;
+  "project.set_agents": Call<SetProjectAgents, Versioned<Project>>;
   "project.get": Call<ById, Versioned<Project>>;
   "project.close": Call<ById, Versioned<Project>>;
   "project.reopen": Call<ById, Versioned<Project>>;

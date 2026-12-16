@@ -27,6 +27,8 @@ import { FolderIcon } from "./icons.tsx";
 import { goTo, placeOf } from "./places.ts";
 import { Trail } from "./trail.tsx";
 
+const list = new Intl.ListFormat("en");
+
 export function NewChannel() {
   const agents = [...useAll("agents").values()].filter(
     ({ archived }) => !archived,
@@ -205,14 +207,22 @@ export function NewSession({ project: wanted }: { project: string }) {
   // Agents answer in it, and that costs something.
   useLimitsFirst();
   const channels = useAll("channels");
+  const agents = useAll("agents");
+  // One in an archived channel is only offered to somebody who comes from it.
   const projects = [...useAll("projects").values()].filter(
-    ({ state, channel_id }) =>
-      state === "open" && channels.get(channel_id)?.archived === false,
+    ({ id, state, channel_id }) =>
+      state === "open" &&
+      (id === wanted || channels.get(channel_id)?.archived === false),
   );
   const [chosen, setChosen] = useState(wanted);
   const project = projects.find(({ id }) => id === chosen) ?? projects[0];
   const [title, setTitle] = useState("");
   const channel = channels.get(project?.channel_id ?? "");
+  const extra = (project?.agents ?? []).flatMap((id) => {
+    const agent = agents.get(id);
+    const joins = agent?.archived === false && !channel?.agents.includes(id);
+    return joins ? [plainName(agent.name)] : [];
+  });
   const create = async () => {
     if (project === undefined) return;
     goTo(
@@ -256,7 +266,10 @@ export function NewSession({ project: wanted }: { project: string }) {
                   <p className="note marked">
                     <ChannelMark color={channel.color} icon={channel.icon} />
                     <span>
-                      The agents of <Name of={channel.name} /> take part.
+                      The agents of <Name of={channel.name} /> take part
+                      {extra.length > 0 &&
+                        `, and ${list.format(extra)} from this project`}
+                      .
                     </span>
                   </p>
                 )}
@@ -266,6 +279,9 @@ export function NewSession({ project: wanted }: { project: string }) {
                     <div className="buttons">
                       <ButtonLink href={placeOf.channel(project.channel_id)}>
                         Channel settings
+                      </ButtonLink>
+                      <ButtonLink href={placeOf.projectSettings(project.id)}>
+                        Project settings
                       </ButtonLink>
                     </div>
                   </>

@@ -1,6 +1,6 @@
 // The page of a project: its sessions, and where its files are.
 
-import type { Project, Session, WorkspaceState } from "@goober/protocol";
+import type { Project, Session } from "@goober/protocol";
 import { ProjectMark } from "../identifiers/marks.tsx";
 import { FolderPath, Name, written } from "../identifiers/names.tsx";
 import {
@@ -14,19 +14,9 @@ import { newestFirst } from "./data/arrange.ts";
 import { useAll } from "./data/workspace.ts";
 import { SettingsIcon } from "./icons.tsx";
 import { placeOf } from "./places.ts";
+import { WorkspaceLine } from "./workspace-line.tsx";
 
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
-
-/** What to say about a folder that cannot be used right now. */
-const STATES: Partial<Record<WorkspaceState, string>> = {
-  creating: "Goober is making it",
-  setup_running: "Its setup is running",
-  setup_failed: "Its setup didn't finish",
-  missing: "It isn't where it was",
-  removing: "Goober is moving it to the Trash",
-  trashed: "In the Trash",
-  forgotten: "Goober gave it up",
-};
 
 export function ProjectPage({ project }: { project: Project }) {
   const { id, name, purpose, color, icon, workspace } = project;
@@ -58,6 +48,7 @@ export function ProjectPage({ project }: { project: Project }) {
         </div>
       }
     >
+      <WorkspaceLine project={project} />
       {written(purpose) !== "" && (
         <p className="purpose" dir="auto">
           {written(purpose)}
@@ -90,12 +81,6 @@ export function ProjectPage({ project }: { project: Project }) {
               <dd>
                 <FolderPath of={workspace.branch} />
               </dd>
-            </>
-          )}
-          {STATES[workspace.state] !== undefined && (
-            <>
-              <dt>State</dt>
-              <dd>{STATES[workspace.state]}</dd>
             </>
           )}
         </dl>

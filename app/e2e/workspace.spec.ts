@@ -1,6 +1,6 @@
 import { mkdir, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { COLORS, ICONS } from "@goober/protocol";
+import { COLORS, ICONS, type WorkspaceState } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import { StubEngine } from "../src/main/engine/testing/stub-engine.ts";
 import {
@@ -659,15 +659,27 @@ async function everyScreen(ws: Workspace): Promise<string[][]> {
     project_id: project,
   });
   await ws.call("session.close", { id: closed });
-  await ws.call("agent.create", {
+  const { agent } = await ws.call("agent.create", {
     handle: "finch",
     name: "Finch",
     provider: "fireworks",
     model: "accounts/fireworks/models/unlisted",
   });
+  await ws.call("project.set_agents", { id: project, agents: [agent.id] });
+  // A channel that is only archived, and one whose name is gone as well.
+  const ended: string[] = [];
+  for (const name of ["Platform", "Campaigns"]) {
+    const { id } = await ws.call("channel.create", { name });
+    await ws.call("channel.archive", { id });
+    ended.push(id);
+  }
+  const [archived = "", purged = ""] = ended;
+  await ws.call("channel.purge", { id: purged });
   return [
     ["projects"],
     ["projects", "channel", channel],
+    ["projects", "channel", archived],
+    ["projects", "channel", purged],
     ["projects", "project", project],
     ["projects", "project", project, "settings"],
     ["projects", "session", session],
@@ -801,6 +813,7 @@ class SmallEngine {
   seq = 7;
   name = "Before";
   closed = false;
+  workspace: WorkspaceState = "ready";
   /** Methods whose requests get no answer until `release`. */
   readonly held = new Set<string>();
   readonly #waiting: (() => void)[] = [];
@@ -852,10 +865,11 @@ class SmallEngine {
       name: { text: "checkout" },
       coding_tool: null,
       state: this.closed ? "closed" : "open",
+      agents: [],
       workspace: {
         id: "w",
-        kind: "folder",
-        state: "ready",
+        kind: this.workspace === "ready" ? "folder" : "worktree",
+        state: this.workspace,
         path: { text: "/shop" },
         branch: null,
         repository_id: null,
@@ -875,6 +889,10 @@ class SmallEngine {
         return page([channel]);
       case "project.list":
         return page([project]);
+      case "project.get":
+        return { seq, value: project };
+      case "workspace.check":
+        return { missing: [], returned: [], unknown: [] };
       case "project.close":
         this.closed = true;
         return { seq, value: { ...project, state: "closed" } };
@@ -914,6 +932,51 @@ test("deleting waits until what was changed before is done", async ({
   expect(engine.asked("project.purge")).toBe(1);
   // What was said about closing it is gone too.
   await expect(page.getByText("is closed.")).toHaveCount(0);
+  await goober.close();
+  await engine.stub.stop();
+});
+
+test("worktree: each state is one line, and follows the engine", async ({
+  goober,
+}) => {
+  const engine = await SmallEngine.start(goober.dir);
+  engine.workspace = "creating";
+  const page = await goober.launch();
+  await expect(tree(page)).toContainText("checkout");
+  const line = page.locator("[data-workspace]");
+  const said: Partial<Record<WorkspaceState, string>> = {
+    creating: "still making",
+    setup_running: "is running",
+    setup_failed: "didn't finish",
+    missing: "isn't where it was",
+    removing: "to the Trash",
+    trashed: "is in the Trash",
+    forgotten: "doesn't know",
+  };
+  for (const settings of ["", "/settings"]) {
+    await page.evaluate((settings) => {
+      location.hash = `#/projects/project/p${settings}`;
+    }, settings);
+    for (const [state, words] of Object.entries(said)) {
+      engine.workspace = state as WorkspaceState;
+      engine.seq++;
+      // As the engine does it: the event doesn't say whose workspace it is.
+      await expect.poll(() => engine.stub.followers().length).toBe(1);
+      engine.stub.followers()[0]?.push({
+        push: "event",
+        seq: engine.seq,
+        ts: 0,
+        actor: "system",
+        kind: "workspace.changed",
+        entity_type: "workspace",
+        entity_id: "w",
+        data: {},
+      });
+      await expect(line).toHaveAttribute("data-workspace", state);
+      await expect(line).toContainText(words);
+      await expect(line).toContainText("go on with its sessions");
+    }
+  }
   await goober.close();
   await engine.stub.stop();
 });
