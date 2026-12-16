@@ -168,13 +168,13 @@ fn terminal_spawn_through_helper() {
     knocking.join().expect("knocks");
 }
 
-fn host(script: &str) -> Terminal {
+fn host(program: &str, args: &[&str]) -> Terminal {
     let env = Environment::new()
         .set("PATH", "/usr/bin:/bin")
         .expect("plain");
     let pty = Pty::open(TermSize::new(80, 24)).expect("a terminal");
-    Program::new("/bin/sh", env)
-        .args(["-c", script])
+    Program::new(program, env)
+        .args(args)
         .host(pty, GridMode::ScreenOnly)
         .expect("starts")
 }
@@ -185,7 +185,7 @@ fn host(script: &str) -> Terminal {
 #[test]
 fn no_program_is_signalled_after_it_was_collected() {
     for round in 0..60 {
-        let terminal = host("exit 3");
+        let terminal = host("/bin/sh", &["-c", "exit 3"]);
         thread::scope(|scope| {
             for _ in 0..3 {
                 scope.spawn(|| {
@@ -210,10 +210,10 @@ fn no_program_is_signalled_after_it_was_collected() {
 
 #[test]
 fn a_terminal_controls_the_program_on_it() {
-    // Neither of these opens the terminal by itself, as many shells do.
-    let script = "exec perl -e 'open T, \">\", \"/dev/tty\" or die; print T \"through tty\\n\"; \
-                  exec \"/bin/ps\", \"-o\", \"pid=,pgid=,tpgid=\", \"-p\", $$'";
-    let terminal = host(script);
+    // Without a shell before it: many take the terminal by themselves.
+    let script = "open T, '>', '/dev/tty' or die; print T \"through tty\\n\"; close T; \
+                  exec '/bin/ps', '-o', 'pid=,pgid=,tpgid=', '-p', $$";
+    let terminal = host("/usr/bin/perl", &["-e", script]);
     assert_eq!(terminal.wait(PATIENCE), Some(ExitStatus::Code(0)));
     let text = terminal.screen().expect("a screen").text();
     assert_eq!(text[0], "through tty");

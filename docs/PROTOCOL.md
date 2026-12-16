@@ -479,7 +479,8 @@ does. The engine, other terminals and other clients go on. Other views of the
 same terminal wait with the program.
 
 Credit adds up and cannot run over. Credit for a view that has ended, or that
-never was, does nothing.
+does not exist yet, does nothing. So send the first in the request, and more only
+for output that has come.
 
 A client that does not read its stream connection at all gets `stream_stalled`
 for a new view while four snapshots are waiting to be read.

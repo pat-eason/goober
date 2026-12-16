@@ -11,12 +11,21 @@ use common::{Engine, temp_dir, wait_for};
 use goober_engine::spawn::{Environment, Program};
 use goober_pty::{GridMode, HIGH_WATERMARK, Pty, Screen, TermSize};
 use serde_json::json;
-use terminal::{App, MUCH, perl, start};
+use terminal::{App, MUCH, perl, start, start_with};
 
 /// Longer than the 0.6 seconds for which macOS keeps the last output of a
 /// program that nobody reads. On a slow machine waiting too short can only miss
 /// a bug, not fail.
 const LATE: Duration = Duration::from_secs(3);
+
+/// An engine whose user has the shell that macOS gives to everybody. It matters
+/// for the last output: when `sh` has started a program, macOS does not throw
+/// it away, so a test with that one would prove nothing.
+fn start_with_zsh() -> Engine {
+    start_with(temp_dir(), |command| {
+        command.env("SHELL", "/bin/zsh");
+    })
+}
 
 /// Hand-written output. Each leaves the terminal in a state that is easy to
 /// get wrong.
@@ -357,7 +366,7 @@ fn lines(from: usize, count: usize) -> String {
 
 #[test]
 fn terminal_exit_while_stalled() {
-    let engine = start();
+    let engine = start_with_zsh();
     let mut app = App::enter(&engine);
     let dir = temp_dir();
     let cues = dir.path().to_str().expect("text");
@@ -397,7 +406,7 @@ fn terminal_exit_while_stalled() {
 
 #[test]
 fn terminal_stall_then_finish() {
-    let engine = start();
+    let engine = start_with_zsh();
     let mut app = App::enter(&engine);
     let dir = temp_dir();
     let cues = dir.path().to_str().expect("text");
@@ -431,7 +440,7 @@ fn terminal_stall_then_finish() {
 /// the app can tell that the program is only waiting for that.
 #[test]
 fn a_program_that_finished_behind_ctrl_s_is_reported() {
-    let engine = start();
+    let engine = start_with_zsh();
     let mut app = App::enter(&engine);
     let dir = temp_dir();
     let cues = dir.path().to_str().expect("text");
