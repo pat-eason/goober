@@ -214,12 +214,14 @@ impl Seat {
     }
 
     /// Show `view` what `attachment` has, for as long as it is attached.
-    /// `place` is given back once the snapshot was sent.
+    /// `place` is given back once the snapshot was sent. `recorded` becomes true
+    /// when the end of the program is in the database, or could not be stored.
     pub(super) fn show(
         self: Arc<Self>,
         view: Arc<View>,
         attachment: Attachment,
         place: OwnedSemaphorePermit,
+        recorded: watch::Receiver<bool>,
     ) {
         let Attachment { snapshot, output } = attachment;
         let Some(wire) = self.lock().wire.clone() else {
@@ -229,7 +231,7 @@ impl Seat {
         tokio::spawn(async move {
             // It only fails when the client has gone, and then nobody needs to
             // be told.
-            let _ = view.send_all(&wire, snapshot.vt, place).await;
+            let _ = view.send_all(&wire, snapshot.vt, place, recorded).await;
             let mut state = self.lock();
             let current = state.views.get(&view.number);
             if current.is_some_and(|it| Arc::ptr_eq(it, &view)) {
@@ -484,6 +486,7 @@ impl View {
         wire: &Wire,
         snapshot: Vec<u8>,
         place: OwnedSemaphorePermit,
+        mut recorded: watch::Receiver<bool>,
     ) -> Result<(), Gone> {
         for part in snapshot.chunks(FRAME_OUTPUT) {
             let frame = || (!self.is_detached()).then(|| self.frame(part));
@@ -495,7 +498,14 @@ impl View {
         loop {
             match self.wait_for(1).await {
                 Found::Output => {}
-                Found::End => return wire.send(|| Some(self.frame(&[]))).await,
+                Found::End => {
+                    // So that whoever sees the end finds it with `terminal.get`.
+                    // Everything the program printed is on its way already.
+                    // Fails when the terminal is gone, and then it was stored.
+                    let _ = recorded.wait_for(|done| *done).await;
+                    let end = || (!self.is_detached()).then(|| self.frame(&[]));
+                    return wire.send(end).await;
+                }
                 Found::Detached => return Ok(()),
             }
             if let Some(sent) = sent {
@@ -572,8 +582,13 @@ mod tests {
     use std::io::Write;
     use std::net::Shutdown;
     use std::os::unix::net::UnixStream;
+    use std::pin::pin;
+
+    use goober_pty::{GridMode, Pty, TermSize};
+    use tokio::io::AsyncReadExt;
 
     use super::*;
+    use crate::spawn::{Environment, Program};
 
     const APP: i32 = 10;
 
@@ -744,6 +759,50 @@ mod tests {
         drop(bound);
         assert_eq!(code(last + 1).as_deref(), Some("no_stream"));
         assert!(seated.seat.lock().views.is_empty());
+    }
+
+    /// Everything a program printed comes at once, and the end of the view only
+    /// when the end of the program is stored.
+    #[tokio::test]
+    async fn the_end_of_a_view_waits_for_the_stored_end() {
+        let env = Environment::new();
+        let program = Program::new("/bin/echo", env).args(["last"]);
+        let pty = Pty::open(TermSize::new(80, 24)).expect("a terminal");
+        let terminal = program.host(pty, GridMode::ScreenOnly).expect("starts");
+        terminal.ended().await;
+
+        let streams = Streams::default();
+        let (seated, _app) = connect(&streams, 1);
+        let (ours, theirs) = tokio::net::UnixStream::pair().expect("a pair");
+        let word = seated.seat.bind().expect("random").binding;
+        let claim = streams.claim(Some(&word), APP);
+        let claim = claim.unwrap_or_else(|_| panic!("a good binding was refused"));
+        let bound = claim.take(ours.into_split().1, b"").await;
+        let _bound = bound.expect("a place");
+
+        let (stored, recorded) = watch::channel(false);
+        let seat = Arc::clone(&seated.seat);
+        let view = seat
+            .open_view(1, 1_000)
+            .unwrap_or_else(|_| panic!("a view"));
+        let place = Arc::clone(&seat.snapshots).acquire_owned().await;
+        seat.show(view, terminal.attach(), place.expect("a place"), recorded);
+
+        let mut theirs = tokio::io::BufReader::new(theirs);
+        let mut frame = async || {
+            let length = theirs.read_u32().await.expect("a length");
+            let mut frame = vec![0; length as usize + 1];
+            theirs.read_exact(&mut frame).await.expect("a frame");
+            frame.split_off(5)
+        };
+        let shown = String::from_utf8(frame().await).expect("text");
+        assert!(shown.contains("last"), "{shown:?}");
+        // However long it takes. A slow machine can only miss a mistake here.
+        let mut end = pin!(frame());
+        let early = tokio::time::timeout(Duration::from_millis(300), &mut end).await;
+        assert!(early.is_err(), "it ended too early");
+        stored.send_replace(true);
+        assert_eq!(end.await, b"");
     }
 
     fn view(credit: u32) -> View {

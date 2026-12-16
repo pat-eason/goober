@@ -1147,8 +1147,16 @@ folder.
 3. What follows is live output, from exactly where the snapshot ends. It uses up
    credit. `credit` in the request is the first, and credit frames add to it.
    Grant more as the emulator finishes with what it has.
-4. An output frame without output ends the view: the program has ended and the
-   client has everything it printed. `terminal.detach` ends it without one.
+4. An output frame without output ends the view: the program has ended, the client
+   has everything it printed, and the end is stored. So `terminal.get` after that
+   frame says `exited` and how. `terminal.detach` ends a view without one.
+
+The last output does not wait for the end to be stored, only that last frame does.
+There is one exception. If the end cannot be stored, for example because the disk
+is full, the view ends all the same. The terminal stays `running` then, and is
+`lost` after the next start of the engine. The event `terminal.exited` travels on
+the other connection, so it can come before or after the last frame. It never
+comes before the end is stored, and not at all if that failed.
 
 Output is sent at once after a pause, and otherwise every 16 ms or 128 KiB.
 
