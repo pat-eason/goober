@@ -548,7 +548,7 @@ fn profile_edit_note() {
 /// The whole view of both agents, before and after one of them and the user got
 /// new names.
 #[test]
-fn u8_followups_names() {
+fn followups_names() {
     let engine = start();
     let mut app = Follower::enter(&engine);
     app.value("profile.update", json!({"name": "Pat"}));
@@ -600,7 +600,7 @@ fn u8_followups_names() {
 }
 
 #[test]
-fn u8_followups_short_reply() {
+fn followups_short_reply() {
     let engine = start();
     let mut app = Follower::enter(&engine);
     let room = app.room(&["ana"]);

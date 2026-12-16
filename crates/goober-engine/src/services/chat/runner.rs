@@ -28,7 +28,7 @@ use tokio::sync::{oneshot, watch};
 use super::history::{self, Place};
 use super::till::{Belongs, Held, How, Order, Stop, whole};
 use super::turn::{Turn, note};
-use super::{Chat, ChatError, lock, messages};
+use super::{Chat, ChatError, lock, look_up, messages};
 use crate::services::workspace::{Rows, participants};
 
 /// How long the engine waits for replies to be stored when it shuts down.
@@ -230,12 +230,8 @@ impl Chat {
             // Read again each time: while the user thought about a question
             // they may have changed the agent.
             let (here, who) = key.clone();
-            let view = self
-                .inner
-                .database
-                .run(move |store| store.read(|r| history::view(r, &here, &who)))
-                .await;
-            let view = match view {
+            let view = look_up(&self.inner.database, move |r| history::view(r, &here, &who));
+            let view = match view.await {
                 Ok(Some(view)) => view,
                 Ok(None) => return Next::GoOn,
                 Err(err) => return fault(err),

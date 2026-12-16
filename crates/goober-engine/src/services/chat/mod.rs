@@ -19,6 +19,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use goober_chat::tokens::KnownPrefix;
 use goober_protocol::chat::{
@@ -26,7 +27,7 @@ use goober_protocol::chat::{
 };
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::ById;
-use goober_store::{Actor, Committed, Id, Reader, WriteTx};
+use goober_store::{Actor, Committed, Id, Reader, StoreError, WriteTx};
 
 use crate::Secrets;
 use crate::connection::AppOrigin;
@@ -110,6 +111,27 @@ impl Chat {
         job: impl FnOnce(&mut WriteTx<'_>) -> Result<T, ChatError> + Send + 'static,
     ) -> Result<Committed<T>, ChatError> {
         self.inner.database.run(move |store| store.write(job)).await
+    }
+}
+
+/// Read something that a reply cannot go on without. A purge in any session
+/// stops all reads for a moment and may end this one, which is no reason to
+/// break off a conversation. A client that gets such an error asks again, and
+/// here there is none.
+async fn look_up<T: Send + 'static>(
+    database: &Database,
+    job: impl Fn(&Reader<'_>) -> Result<T, StoreError> + Clone + Send + 'static,
+) -> Result<T, StoreError> {
+    let mut tries = 0;
+    loop {
+        let job = job.clone();
+        match database.run(move |store| store.read(job)).await {
+            Err(StoreError::ReadersBusy | StoreError::ReadExpired) if tries < 20 => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            done => return done,
+        }
     }
 }
 

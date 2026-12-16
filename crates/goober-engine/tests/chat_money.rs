@@ -556,7 +556,7 @@ fn daily_cap_after_a_crash() {
 }
 
 #[test]
-fn u8_followups_midnight() {
+fn followups_midnight() {
     let engine = start();
     let mut app = Follower::enter(&engine);
     let room = app.room(&["ana"]);
@@ -623,7 +623,7 @@ fn u8_followups_midnight() {
 
 /// A request that is under way at midnight belongs to the day it began on.
 #[test]
-fn u8_followups_over_midnight() {
+fn followups_over_midnight() {
     let engine = start();
     let mut app = Follower::enter(&engine);
     let room = app.room(&["ana"]);
@@ -647,7 +647,7 @@ fn u8_followups_over_midnight() {
 }
 
 #[test]
-fn u8_followups_estimated() {
+fn followups_estimated() {
     let engine = start();
     let mut app = Follower::enter(&engine);
     let room = app.room(&["ana"]);
@@ -685,7 +685,7 @@ fn u8_followups_estimated() {
 }
 
 #[test]
-fn u8_followups_known_prefix() {
+fn followups_known_prefix() {
     let engine = start();
     let mut app = Follower::enter(&engine);
     let room = app.room(&["ana"]);

@@ -365,6 +365,37 @@ fn purge_not_finished() {
     assert_eq!(again["finished"], true);
 }
 
+/// What is being written in one session neither keeps the purge of another from
+/// finishing nor is harmed by it.
+#[test]
+fn purge_beside_a_reply() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = app.room(&["ana", "ben@fireworks"]);
+    let other = app.session(&room.project);
+    app.no_limits();
+    app.subscribe(0);
+    let text = Canary::new();
+    app.script("openai", json!([{"text": [text.0]}]));
+    app.say(&other, "@ana hello");
+    app.until("burst.finished");
+    app.script("openai", json!([{"text": ["One @ben"], "open": true}]));
+    app.script("fireworks", json!([{"text": ["Two"]}]));
+    app.say(&room.session, "@ana go");
+    app.until_text("@ben");
+    for _ in 0..10 {
+        let purged = app.value("session.purge", json!({"id": other}));
+        assert_eq!(purged["finished"], true);
+    }
+    app.more("openai", json!({}));
+    app.until("burst.finished");
+    assert_eq!(
+        app.lines(&room.session),
+        ["user: @ana go", "agent: One @ben", "agent: Two"]
+    );
+    assert_eq!(files_with(&engine.data_dir(), &[&text]), [""; 0]);
+}
+
 /// A draft is being made from the text, so the text cannot go meanwhile.
 #[test]
 fn purge_waits_for_a_draft() {

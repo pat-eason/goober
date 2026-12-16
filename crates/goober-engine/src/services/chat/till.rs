@@ -52,7 +52,7 @@ use tokio::time::Instant;
 
 use super::clock::Clock;
 use super::providers::Providers;
-use super::settings;
+use super::{look_up, settings};
 use crate::Secrets;
 use crate::database::Database;
 use crate::services::workspace::Rows;
@@ -231,15 +231,11 @@ impl Till {
         } = order;
         let model = request.model().to_owned();
         let token = Value::token(&model)?;
-        let (limits, prices) = self
-            .database
-            .run(move |store| {
-                store.read(|r| {
-                    let prices = settings::prices(r, id, &model)?;
-                    Ok::<_, StoreError>((settings::limits(r)?, prices))
-                })
-            })
-            .await?;
+        let (limits, prices) = look_up(&self.database, move |r| {
+            let prices = settings::prices(r, id, &model)?;
+            Ok((settings::limits(r)?, prices))
+        })
+        .await?;
         // Also refused by `admit`, but that is after a new day has begun, and
         // no day begins with a request that is not sent.
         if !settings::chosen(&limits) {
@@ -406,25 +402,22 @@ impl Till {
 
     /// The day as the last engine left it.
     async fn load(&self) -> Result<Option<Day>, StoreError> {
-        self.database
-            .run(|store| {
-                store.read(|r| {
-                    let last = r.one(
-                        "SELECT start_seq, day FROM spend_day ORDER BY start_seq DESC LIMIT 1",
-                        [],
-                        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
-                    )?;
-                    let Some((start, day)) = last else {
-                        return Ok(None);
-                    };
-                    Ok(Some(Day {
-                        day,
-                        start,
-                        ledger: Ledger::new(MicroUsd::new(spent_since(r, start)?)),
-                    }))
-                })
-            })
-            .await
+        look_up(&self.database, |r| {
+            let last = r.one(
+                "SELECT start_seq, day FROM spend_day ORDER BY start_seq DESC LIMIT 1",
+                [],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+            )?;
+            let Some((start, day)) = last else {
+                return Ok(None);
+            };
+            Ok(Some(Day {
+                day,
+                start,
+                ledger: Ledger::new(MicroUsd::new(spent_since(r, start)?)),
+            }))
+        })
+        .await
     }
 
     /// For showing. Begins no day.
