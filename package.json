@@ -9,7 +9,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p app/bench/tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p app/bench/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
     "lint": "biome check .",
     "test": "vitest run --passWithNoTests",
     "gates": "scripts/run-gates.sh",
