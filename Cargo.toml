@@ -4,6 +4,7 @@ members = [
   "crates/goober-paths",
   "crates/goober-protocol",
   "crates/goober-store",
+  "crates/goober-search",
   "crates/goober-secrets",
   "crates/goober-pty",
   "crates/goober-chat",

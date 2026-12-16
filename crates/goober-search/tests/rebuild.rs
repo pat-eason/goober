@@ -1,0 +1,324 @@
+//! Making the index again gives the same index, whatever happens meanwhile.
+
+mod common;
+
+use common::{
+    Canary, Desk, Dice, To, crash_copy, data_dir, expected, group, lines, open, postings, raw, seed,
+};
+use goober_protocol::search::SearchKind;
+use goober_search::{Reason, Rebuild, needed};
+use goober_store::{Actor, ContentKind, Id, NewEvent, Store, StoreError, Value};
+
+fn begin(store: &Store) -> Rebuild {
+    Rebuild::begin(store, Actor::User, Reason::Requested).expect("begins")
+}
+
+fn rebuild(store: &Store) {
+    begin(store).finish(store).expect("makes the index again");
+}
+
+const WORDS: [&str; 16] = [
+    "payment", "step", "cart", "card", "checkout", "branch", "review", "token", "price", "limit",
+    "rate", "retry", "queue", "copy", "draft", "plan",
+];
+
+fn text(dice: &mut Dice, words: usize) -> String {
+    let words = (0..=dice.below(words)).map(|_| *dice.pick(&WORDS));
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// A desk with some hundred things that were renamed and purged now and then.
+fn used() -> (Desk, Vec<Id>, Id) {
+    let desk = Desk::new();
+    let mut dice = Dice(7);
+    let channel = desk.channel("Growth", "checkout and cart");
+    let (project, workspace) = desk.project(&channel, "shop", "payment and price");
+    let mut sessions = Vec::new();
+    let mut messages = Vec::new();
+    for _ in 0..40 {
+        let session = desk.session(&project, &text(&mut dice, 5));
+        desk.thread(&session, &text(&mut dice, 5));
+        for _ in 0..6 {
+            messages.push(desk.message(&session, &text(&mut dice, 40)));
+        }
+        sessions.push(session);
+    }
+    for session in sessions.iter().step_by(4) {
+        let title = text(&mut dice, 4);
+        let title = To::Text(ContentKind::TITLE, &title);
+        desk.change("session", session, vec![("title_content_id", title)]);
+    }
+    for message in messages.iter().step_by(40) {
+        desk.purge("message", "body_content_id", message);
+    }
+    let paths: Vec<_> = (0..80)
+        .map(|number| {
+            format!(
+                "src/{}/{}{number}.rs",
+                text(&mut dice, 1),
+                text(&mut dice, 1)
+            )
+        })
+        .collect();
+    let paths: Vec<_> = paths.iter().map(String::as_str).collect();
+    desk.files(&workspace, &paths);
+    (desk, sessions, workspace)
+}
+
+/// What somebody could type, from one letter to three words.
+fn queries() -> Vec<String> {
+    let mut dice = Dice(11);
+    let mut queries = Vec::new();
+    while queries.len() < 50 {
+        let words: Vec<_> = (0..1 + dice.below(3)).map(|_| *dice.pick(&WORDS)).collect();
+        let query = words.join(" ");
+        let last = words.last().map_or(0, |last| last.len());
+        let query = &query[..query.len() - dice.below(last)];
+        if !queries.iter().any(|it| it == query) {
+            queries.push(query.to_owned());
+        }
+    }
+    queries
+}
+
+#[test]
+fn search_rebuild() {
+    let (desk, ..) = used();
+    let followed = postings(desk.path());
+    let answers: Vec<_> = queries().iter().map(|query| desk.find(query)).collect();
+    let some = answers
+        .iter()
+        .filter(|found| !found.groups.is_empty())
+        .count();
+    assert!(some > 40, "{some}");
+
+    rebuild(&desk.store);
+    assert!(postings(desk.path()) == followed);
+    for (query, mut before) in queries().iter().zip(answers) {
+        // The two events of the rebuild itself.
+        before.seq += 2;
+        assert_eq!(desk.find(query), before, "{query}");
+    }
+
+    // The documents that have words and a row.
+    let numbers = || -> std::collections::BTreeSet<i64> {
+        let db = raw(desk.path());
+        let mut numbers = db
+            .prepare(
+                "SELECT id FROM search_doc WHERE ref_id <> 'nothing'
+                 INTERSECT SELECT id FROM search_fts_docsize",
+            )
+            .expect("prepares");
+        let numbers = numbers.query_map([], |row| row.get(0)).expect("runs");
+        numbers.collect::<Result<_, _>>().expect("reads")
+    };
+    // Damaged in three ways. Whoever deletes a document takes its words along.
+    for (damage, what) in [
+        ("DELETE FROM search_doc WHERE id % 3 = 0", "documents"),
+        ("DELETE FROM search_fts WHERE rowid % 5 = 0", "words"),
+        (
+            "INSERT INTO search_doc (kind, ref_id, title_content_id, updated_seq)
+             VALUES ('session', 'nothing', 'nothing', 1)",
+            "a document of nothing",
+        ),
+    ] {
+        assert_eq!(needed(&desk.store).expect("looks"), None, "before {what}");
+        let changed = raw(desk.path()).execute(damage, []).expect("damages");
+        assert!(changed > 0);
+        let reason = needed(&desk.store).expect("looks");
+        assert_eq!(reason, Some(Reason::Differs), "{what}");
+        let good = numbers();
+        Rebuild::begin(&desk.store, Actor::System, Reason::Differs)
+            .and_then(|rebuild| rebuild.finish(&desk.store))
+            .expect("makes the index again");
+        assert!(numbers().is_superset(&good), "what was good was left alone");
+        let now: Vec<_> = postings(desk.path())
+            .into_iter()
+            .filter(|it| it.0 != "file")
+            .collect();
+        let should: Vec<_> = expected(desk.path()).into_iter().collect();
+        assert!(now == should, "{what}");
+    }
+    assert_eq!(needed(&desk.store).expect("looks"), None);
+}
+
+/// While it is under way others write, also the rows it is about to come to and
+/// those it has done. A step is one transaction and takes a limited number of
+/// rows, so nobody waits for more than that.
+#[test]
+fn a_rebuild_goes_on_beside_other_commands() {
+    let (desk, sessions, workspace) = used();
+    let mut dice = Dice(13);
+    let mut rebuild = begin(&desk.store);
+    let last = || -> i64 {
+        let sql = "SELECT max(id) FROM search_doc";
+        raw(desk.path())
+            .query_row(sql, [], |row| row.get(0))
+            .expect("reads")
+    };
+    let mut steps = 0;
+    while !rebuild.is_done() {
+        let before = last();
+        rebuild.step(&desk.store).expect("does a part");
+        assert!(last() - before <= 256, "{}", last() - before);
+        steps += 1;
+        // Everything is found at every moment.
+        assert_eq!(desk.find("growth").groups.len(), 1);
+        let session = dice.pick(&sessions).clone();
+        let title = text(&mut dice, 4);
+        let title = To::Text(ContentKind::TITLE, &title);
+        desk.change("session", &session, vec![("title_content_id", title)]);
+        desk.message(&session, &text(&mut dice, 20));
+        desk.message(&session, "to be purged quokka");
+        let quokka = desk.find("quokka");
+        let quokka = Id::parse(&group(&quokka, SearchKind::Message)[0].id).expect("an id");
+        desk.purge("message", "body_content_id", &quokka);
+        desk.files(&workspace, &[&format!("src/{steps}.rs"), "src/kept.rs"]);
+    }
+    assert!(steps >= 8, "{steps}");
+    let now: Vec<_> = postings(desk.path()).into_iter().collect();
+    let (files, rest): (Vec<_>, Vec<_>) = now.into_iter().partition(|it| it.0 == "file");
+    let should: Vec<_> = expected(desk.path()).into_iter().collect();
+    assert!(rest == should);
+    let files: std::collections::BTreeSet<_> = files.iter().map(|it| it.1.clone()).collect();
+    assert_eq!(files.len(), 2);
+    assert_eq!(needed(&desk.store).expect("looks"), None);
+}
+
+/// After a crash at any step the next start begins again, and a text that was
+/// purged on the way is in no file then and afterwards.
+#[test]
+fn a_rebuild_survives_a_crash_and_a_purge() {
+    let (desk, sessions, _) = used();
+    let canary = Canary::with_words(40);
+    let early = desk.message(&sessions[0], &canary.text);
+    let late_canary = Canary::with_words(40);
+    let late = desk.message(&sessions[0], &late_canary.text);
+
+    let mut rebuild = begin(&desk.store);
+    let mut steps = 0;
+    while !rebuild.is_done() {
+        let dir = data_dir();
+        crash_copy(desk.path(), dir.path());
+        let store = open(dir.path());
+        // Its reason still stands.
+        assert_eq!(
+            needed(&store).expect("looks"),
+            Some(Reason::Requested),
+            "{steps}"
+        );
+        let mut again = begin(&store);
+        for _ in 0..steps.min(3) {
+            again.step(&store).expect("does a part");
+        }
+        // A purge in the middle of it, and another crash after that.
+        if steps < 2 {
+            let purge = |id: &Id| {
+                let sql = "SELECT body_content_id FROM message WHERE id = ?1";
+                let body = store.read(|r| r.query(sql, [id.as_str()], |row| row.get(0)));
+                let body: String = body.expect("reads").remove(0);
+                let body = goober_store::ContentId::parse(&body).expect("an id");
+                let outcome = store.purge(Actor::User, &[body]).expect("purges");
+                assert_eq!(outcome, goober_store::PurgeOutcome::Finished);
+            };
+            purge(&early);
+            assert_eq!(canary.files(dir.path()), []);
+            again.step(&store).expect("does a part");
+            let crashed = data_dir();
+            crash_copy(dir.path(), crashed.path());
+            let store = open(crashed.path());
+            assert_eq!(needed(&store).expect("looks"), Some(Reason::Requested));
+            begin(&store).finish(&store).expect("makes the index again");
+            assert_eq!(canary.files(crashed.path()), [], "it did not come back");
+            assert!(!late_canary.files(crashed.path()).is_empty());
+        }
+        again.finish(&store).expect("makes the index again");
+        assert_eq!(needed(&store).expect("looks"), None);
+        rebuild.step(&desk.store).expect("does a part");
+        steps += 1;
+    }
+    desk.purge("message", "body_content_id", &late);
+    assert_eq!(late_canary.files(desk.path()), []);
+    desk.store.close().expect("closes");
+    assert_eq!(late_canary.files(desk.path()), []);
+}
+
+/// When the next start has to make the index again.
+#[test]
+fn a_start_knows_whether_the_index_is_good() {
+    // A new database, also after its first events.
+    let desk = Desk::new();
+    assert_eq!(needed(&desk.store).expect("looks"), None);
+    desk.channel("quokka", "");
+    let desk = desk.reopen();
+    assert_eq!(needed(&desk.store).expect("looks"), None);
+
+    // One that was filled before there was an index.
+    let dir = data_dir();
+    let store = Store::open(dir.path()).expect("opens");
+    seed(&store);
+    store.close().expect("closes");
+    let store = open(dir.path());
+    assert_eq!(needed(&store).expect("looks"), Some(Reason::Differs));
+    rebuild(&store);
+    assert_eq!(needed(&store).expect("looks"), None);
+    assert!(postings(dir.path()) == expected(dir.path()));
+
+    // One that this start has migrated, for as long as it runs.
+    store.close().expect("closes");
+    raw(dir.path())
+        .execute_batch(
+            "DROP TRIGGER search_doc_takes_its_words;
+             DELETE FROM schema_version WHERE version = (SELECT max(version) FROM schema_version);",
+        )
+        .expect("goes back one version");
+    let store = open(dir.path());
+    assert_eq!(needed(&store).expect("looks"), Some(Reason::Migrated));
+    store.close().expect("closes");
+    let store = open(dir.path());
+    assert_eq!(needed(&store).expect("looks"), None);
+
+    // One that another build has made.
+    let other = store.write(|tx| {
+        tx.append(
+            NewEvent::new(
+                Actor::System,
+                "search.rebuilt",
+                "search_index",
+                "search_index",
+            )
+            .data("version", Value::from(0)),
+        )
+    });
+    other.expect("writes");
+    assert_eq!(needed(&store).expect("looks"), Some(Reason::OtherVersion));
+    rebuild(&store);
+    assert_eq!(needed(&store).expect("looks"), None);
+}
+
+/// A step that fails changes nothing and can be tried again.
+#[test]
+fn a_step_can_be_tried_again() {
+    let (desk, ..) = used();
+    let before = postings(desk.path());
+    let mut rebuild = begin(&desk.store);
+    rebuild.step(&desk.store).expect("does a part");
+    let fault = "CREATE TRIGGER fault BEFORE INSERT ON search_doc WHEN NEW.kind = 'message'
+                 BEGIN SELECT RAISE(ABORT, 'injected'); END";
+    raw(desk.path()).execute_batch(fault).expect("creates");
+    let failed = loop {
+        if let Err(err) = rebuild.step(&desk.store) {
+            break err;
+        }
+        assert!(!rebuild.is_done());
+    };
+    assert!(matches!(failed, StoreError::Constraint(_)));
+    assert!(rebuild.step(&desk.store).is_err());
+    assert!(postings(desk.path()) == before);
+    raw(desk.path())
+        .execute_batch("DROP TRIGGER fault")
+        .expect("drops");
+    rebuild.finish(&desk.store).expect("goes on");
+    assert!(postings(desk.path()) == before);
+    assert!(!lines(&desk.find("payment")).is_empty());
+}

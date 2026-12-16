@@ -1,0 +1,335 @@
+//! Making the index again from what is in the projections.
+//!
+//! It is done in many small transactions while everything else goes on. Each of
+//! them takes a few rows, reads their texts and writes their documents, so at no
+//! moment is there a document in the index that the projections do not have. A
+//! purge in the middle finds every document it has to find, and a text that it
+//! deleted cannot come back, because nothing is carried from one transaction to
+//! the next but the id of the last row. What is searched meanwhile finds the old
+//! document of a row or the new one.
+//!
+//! When the index may have lost something, only what is missing or wrong is
+//! written. When somebody asks for it, or when this build makes other words out
+//! of a text, every document is.
+//!
+//! The log says when a rebuild began and when it was done. If the last thing it
+//! says is that one began, the engine died, and the next start begins again.
+
+use std::time::{Duration, Instant};
+
+use goober_store::{Actor, NewEvent, SearchDoc, Store, StoreError, WriteTx};
+
+use crate::Rows;
+use crate::docs::{Again, SOURCES, Source, refresh};
+use crate::files;
+
+/// How long one transaction may go on taking rows. Others wait that long, for
+/// the document that was begun, and for the commit. Longer ones would not be
+/// faster in all: the more words come at once, the more of the index SQLite
+/// tidies up in the same commit.
+pub(crate) const ROOM: Duration = Duration::from_millis(5);
+
+/// How many rows are looked up at once. [`ROOM`] usually ends a step earlier.
+const ROWS: i64 = 256;
+
+/// Counted up when the same text gives other words than before. An index from
+/// an earlier version is then made again at the next start.
+const VERSION: i64 = 1;
+
+/// The events, and what they are about.
+const STARTED: &str = "search.rebuild_started";
+const DONE: &str = "search.rebuilt";
+const ENTITY: &str = "search_index";
+
+/// Why the index is made again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Somebody asked for it.
+    Requested,
+    /// This build makes other words out of the same text.
+    OtherVersion,
+    /// The database was changed by a migration.
+    Migrated,
+    /// The index does not have the documents it should.
+    Differs,
+}
+
+impl Reason {
+    const ALL: [Self; 4] = [
+        Self::Requested,
+        Self::OtherVersion,
+        Self::Migrated,
+        Self::Differs,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Requested => "requested",
+            Self::OtherVersion => "other_version",
+            Self::Migrated => "migrated",
+            Self::Differs => "differs",
+        }
+    }
+
+    /// Whether the documents that look good are written again too.
+    fn again(self) -> Again {
+        match self {
+            Self::Requested | Self::OtherVersion => Again::Always,
+            Self::Migrated | Self::Differs => Again::IfOther,
+        }
+    }
+}
+
+/// Whether the index has to be made again, for the engine to ask at its start.
+///
+/// The numbers of documents are compared kind by kind, each in a read of its
+/// own, so that none of them takes long.
+pub fn needed(store: &Store) -> Result<Option<Reason>, StoreError> {
+    let (last, events, newest) = store.read(|r| {
+        let last = r.one(
+            "SELECT kind, json_extract(payload, '$.data.version'),
+               json_extract(payload, '$.data.reason')
+             FROM events
+             WHERE entity_type = ?1 AND entity_id = ?1 ORDER BY seq DESC LIMIT 1",
+            [ENTITY],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )?;
+        let events = r.one("SELECT 1 FROM events LIMIT 1", [], |_| Ok(()))?;
+        let newest = r.one("SELECT max(version) FROM schema_version", [], |row| {
+            row.get::<_, i64>(0)
+        })?;
+        Ok::<_, StoreError>((last, events.is_some(), newest.unwrap_or(0)))
+    })?;
+    if !events {
+        // Nothing was ever said, and nothing can be indexed yet either.
+        return Ok(None);
+    }
+    // An index that was never made again has been followed from the first event
+    // on, by version 1.
+    let version = last.as_ref().map_or(1, |(_, version, _)| *version);
+    if version != VERSION {
+        return Ok(Some(Reason::OtherVersion));
+    }
+    if let Some((kind, _, reason)) = last
+        && kind == STARTED
+    {
+        // It was not finished, so the reason for it still stands.
+        let reason = Reason::ALL
+            .into_iter()
+            .find(|it| Some(it.as_str()) == reason.as_deref());
+        return Ok(Some(reason.unwrap_or(Reason::OtherVersion)));
+    }
+    let from = store.opened().from_version;
+    if from > 0 && from < newest {
+        return Ok(Some(Reason::Migrated));
+    }
+    for source in SOURCES.iter() {
+        let (expected, found) = store.read(|r| source.count(r))?;
+        if expected != found {
+            return Ok(Some(Reason::Differs));
+        }
+    }
+    let (documents, with_words) = store.read(|r| counts(r))?;
+    Ok((documents != with_words).then_some(Reason::Differs))
+}
+
+/// How many documents there are, and how many of them have their words.
+fn counts(db: &impl Rows) -> Result<(i64, i64), StoreError> {
+    let counts = db.one(
+        "SELECT (SELECT count(*) FROM search_doc), (SELECT count(*) FROM search_fts_docsize)",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(counts.unwrap_or_default())
+}
+
+/// What is left to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Stage {
+    /// Write the document of every row of a table, the newest first. It is the
+    /// `at`-th of [`SOURCES`], and the rows after this id are done.
+    Rows {
+        at: usize,
+        before: Option<String>,
+    },
+    /// Look at the documents that were there before and have not been written
+    /// since: those of files, and those of rows that are not there any more.
+    Old {
+        after: i64,
+    },
+    /// Say that it is done.
+    Last,
+    Nothing,
+}
+
+/// A rebuild that is under way. Only one at a time.
+pub struct Rebuild {
+    stage: Stage,
+    again: Again,
+    /// The largest number of a document when it began.
+    old: i64,
+}
+
+impl Rebuild {
+    /// Write down that it begins. Nothing else is done yet.
+    pub fn begin(store: &Store, actor: Actor, reason: Reason) -> Result<Self, StoreError> {
+        let done = store.write(move |tx| {
+            tx.append(
+                NewEvent::new(actor, STARTED, ENTITY, ENTITY)
+                    .data("version", VERSION)
+                    .data("reason", reason.as_str()),
+            )?;
+            let old = tx.one("SELECT coalesce(max(id), 0) FROM search_doc", [], |row| {
+                row.get(0)
+            })?;
+            Ok::<_, StoreError>(old.unwrap_or(0))
+        })?;
+        Ok(Self {
+            stage: Stage::Rows {
+                at: 0,
+                before: None,
+            },
+            again: reason.again(),
+            old: done.value,
+        })
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.stage == Stage::Nothing
+    }
+
+    /// Do a little of it, in one transaction. After an error the same step can
+    /// be tried again.
+    ///
+    /// Returns how long to leave the store to others before the next one. They
+    /// do not have to wait for the steps to come to an end either way, but
+    /// somebody who writes one thing after the other would wait for a step each
+    /// time.
+    pub fn step(&mut self, store: &Store) -> Result<Duration, StoreError> {
+        let started = Instant::now();
+        let (stage, again, old) = (self.stage.clone(), self.again, self.old);
+        self.stage = store.write(move |tx| step(tx, stage, again, old))?.value;
+        Ok(started.elapsed() / 2)
+    }
+
+    /// Do all that is left without a pause.
+    pub fn finish(mut self, store: &Store) -> Result<(), StoreError> {
+        while !self.is_done() {
+            self.step(store)?;
+        }
+        Ok(())
+    }
+}
+
+fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, old: i64) -> Result<Stage, StoreError> {
+    let started = Instant::now();
+    match stage {
+        Stage::Rows { at, before } => {
+            let Some(source) = SOURCES.get(at) else {
+                return Ok(Stage::Old { after: 0 });
+            };
+            let ids = tx.rows(
+                &format!(
+                    "SELECT id FROM {} WHERE ?1 IS NULL OR id < ?1 ORDER BY id DESC LIMIT {ROWS}",
+                    source.table
+                ),
+                [before.as_deref()],
+                |row| row.get::<_, String>(0),
+            )?;
+            for id in &ids {
+                refresh(tx, source, id, again)?;
+                if started.elapsed() > ROOM {
+                    return Ok(Stage::Rows {
+                        at,
+                        before: Some(id.clone()),
+                    });
+                }
+            }
+            Ok(match ids.last().filter(|_| ids.len() as i64 == ROWS) {
+                Some(last) => Stage::Rows {
+                    at,
+                    before: Some(last.clone()),
+                },
+                None => Stage::Rows {
+                    at: at + 1,
+                    before: None,
+                },
+            })
+        }
+        Stage::Old { after } => {
+            let docs = tx.rows(
+                &format!(
+                    "SELECT id, kind, ref_id, scope_id,
+                       EXISTS (SELECT 1 FROM search_fts_docsize WHERE id = d.id)
+                     FROM search_doc AS d
+                     WHERE id > ?1 AND id <= ?2 ORDER BY id LIMIT {ROWS}"
+                ),
+                [after, old],
+                |row| {
+                    Ok(Old {
+                        number: row.get(0)?,
+                        kind: row.get(1)?,
+                        ref_id: row.get(2)?,
+                        scope: row.get(3)?,
+                        has_words: row.get(4)?,
+                    })
+                },
+            )?;
+            let mut after = after;
+            for doc in &docs {
+                look_at(tx, doc, again)?;
+                after = doc.number;
+                if started.elapsed() > ROOM {
+                    return Ok(Stage::Old { after });
+                }
+            }
+            Ok(match docs.is_empty() {
+                true => Stage::Last,
+                false => Stage::Old { after },
+            })
+        }
+        Stage::Last => {
+            let (documents, _) = counts(tx)?;
+            tx.append(
+                NewEvent::new(Actor::System, DONE, ENTITY, ENTITY)
+                    .data("version", VERSION)
+                    .data("documents", documents),
+            )?;
+            Ok(Stage::Nothing)
+        }
+        Stage::Nothing => Ok(Stage::Nothing),
+    }
+}
+
+/// A document that was there before the rebuild began.
+struct Old {
+    number: i64,
+    kind: String,
+    ref_id: String,
+    scope: Option<String>,
+    has_words: bool,
+}
+
+/// Keep it, write it again, or take it out.
+fn look_at(tx: &mut WriteTx<'_>, doc: &Old, again: Again) -> Result<(), StoreError> {
+    if let Some(source) = Source::of_kind(&doc.kind) {
+        // All that there should be have been written by now, if they had to be.
+        return refresh(tx, source, &doc.ref_id, Again::IfOther);
+    }
+    let tree = doc.scope.as_deref().unwrap_or_default();
+    match files::path_in(&doc.ref_id, tree) {
+        Some(path) if doc.kind == SearchDoc::FILE && files::is_kept(tx, tree)? => {
+            if again == Again::Always || !doc.has_words {
+                files::index(tx, tree, path)?;
+            }
+            Ok(())
+        }
+        _ => tx.unindex(&doc.kind, &doc.ref_id),
+    }
+}

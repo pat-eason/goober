@@ -1,0 +1,21 @@
+[package]
+name = "goober-search"
+description = "The search index"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+goober-protocol = { path = "../goober-protocol" }
+goober-store = { path = "../goober-store" }
+# The store decides the version, and how SQLite is built.
+rusqlite = { version = "0.44.0", default-features = false }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[lints]
+workspace = true
