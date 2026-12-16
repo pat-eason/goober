@@ -178,9 +178,10 @@ in its sessions.
 
 ## The search index
 
-- The index is a copy of some texts, taken apart into words, and a purge reaches
-  it like the texts themselves: the words are gone from every file when the purge
-  is finished. Making the index again cannot bring one back.
+- The index is a copy of some texts, once as it was indexed and once taken apart
+  into words. A purge reaches both like the texts themselves: they are gone from
+  every file when the purge is finished. Making the index again cannot bring one
+  back. If the index is damaged, a purge empties all of it.
 - Never indexed are API keys, terminal output, what is in files, the paths of
   ignored files, setup commands, comments on files, personas, the text about the
   user, and the assistant's conversation with everything its tools returned. The
@@ -189,8 +190,8 @@ in its sessions.
 - What somebody searches for is turned into words before it gets to the database,
   and is in no log, no event and no error.
 - A name that was replaced, or a file of a workspace that went to the Trash, is
-  not found any more at once. Its words stay in the database file until the next
-  purge of anything.
+  not found any more at once. Some of its words can stay in the database file
+  until the next purge of anything.
 
 ## Purging a channel
 

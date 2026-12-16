@@ -82,6 +82,15 @@ test("every error that the protocol lists has words of its own", () => {
   expect([...new Set(without)].sort()).toEqual(LATER.toSorted());
 });
 
+test("it knows whatever can keep a deletion from finishing", () => {
+  const codes = codesUnder("### Purging a project").filter(
+    (code) => code !== "blocked_by",
+  );
+  expect(codes.length).toBe(4);
+  const unknown = explainBlock("brand_new");
+  expect(codes.filter((code) => explainBlock(code) === unknown)).toEqual([]);
+});
+
 test("it says what was not done, unless nobody knows", () => {
   const error = (code: string) => new EngineError(code, "");
   expect(explainUndone("Not saved.", error("name_empty"))).toBe(

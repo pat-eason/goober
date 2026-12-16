@@ -442,6 +442,16 @@ While `finished` is false the purge is not done: nothing shows the text any more
 but a file still holds some of it, and `blocked_by` says why. The engine keeps
 trying. Ask again to learn whether it is done.
 
+| `blocked_by` | What is in the way |
+|---|---|
+| `database_in_use` | Another program is reading the database |
+| `search_index_not_clean` | The engine stopped while words were taken out of the search index. It goes on at its next start |
+| `backup_not_deleted` | The copy from before the last migration cannot be deleted |
+| `database_write_failed` | Writing failed, for example on a full disk |
+
+The answer comes when the purge is done or stuck. With a large database that can
+take some seconds. Other requests go on meanwhile.
+
 ### Purging a channel
 
 `channel.purge` deletes the name and the purpose of a channel for good, with
@@ -1318,7 +1328,9 @@ itself. What goes with it can be newer.
 The engine compares the index with the database when it starts, and completes it
 in the background if something is missing. `search.rebuild` writes all of it
 again. Both go on beside everything else, and `rebuilding` is true in the
-answers meanwhile. The events are `search.rebuild_started`, with the `reason`,
+answers meanwhile. If the index turns out to be damaged, the engine empties it
+and makes it again without being asked. Until then nothing is found, and
+everything else goes on. The events are `search.rebuild_started`, with the `reason`,
 and `search.rebuilt`, with the number of `documents`. They are about the entity
 `search_index`.
 

@@ -74,7 +74,8 @@ rebuildable from the log.
   text and no hash of it.
 - All text that people or agents write (messages, recaps, handoff notes,
   titles, agent personas, the profile "about you" text) lives in one `content`
-  table. Text can be purged; events cannot be edited or deleted. A purge cannot
+  table, and what can be searched for also [beside the index](#search). Text can
+  be purged; events cannot be edited or deleted. A purge cannot
   reach backups outside Goober, or text already sent to a provider.
 - Usage (tokens, cost, session lifecycle) is recorded from the first message so
   later reports have history. Cost carries a basis: measured, estimated,
@@ -179,9 +180,8 @@ after a run ends, so more CLIs can be added behind the same trait.
 
 `goober-search` keeps a full-text index (SQLite FTS5) in the engine's database.
 It is a sink of the store: it is told which rows a command changed and writes
-their documents in the same transaction, whatever the command was. The index
-knows which words are in which document and has no text. Everything an answer
-shows is read from the projections.
+their documents in the same transaction, whatever the command was. Everything an
+answer shows is read from the projections.
 
 Which texts can be found is one list, `catalog.rs`. A test compares it with the
 schema, so a new text column, kind of message or kind of session fails the tests
@@ -193,9 +193,31 @@ what is searched for. To say which letters of a result match, the engine puts th
 few texts of an answer into a second index, in memory and with the same
 tokenizer, and asks it. Nothing in Goober imitates the tokenizer.
 
-A purge merges the whole index, because that is the only way to get a word out
-of it, and the time this takes grows with the index. `bench/results/` has the
-numbers.
+The index itself only knows which words are in which document. To take a document
+out of it, SQLite has to be told the words that were put in, so the store keeps
+what was indexed in a table beside it, `search_text`. Triggers move words in and
+out with its rows, and the schema refuses to delete a text while a document is
+made from it. So the words cannot be left behind, whatever a later version does
+with a text before it is indexed.
+
+Taking the words out of every page is quick for one message and slow for
+thousands of files. A command that removes a lot only marks the documents, and
+the next purge writes the index again in short transactions, with other commands
+between them. Every purge also finishes the merges that SQLite has begun by
+itself, because a half-done merge keeps the beginnings of some words. How far that
+is is in the database, so a crash does not lose it, and a purge is called
+finished when there is nothing left to do.
+
+If the index is damaged, commands go through without it. The store empties it,
+the engine makes it again from the projections and logs that it did.
+
+### How long a search takes
+
+Searching for the first two letters of a word takes the longest, and the time
+grows with the index, because every document with such a word is looked at to find
+the best ones. The aim is 100 ms for 19 of 20 searches. It is met with 200,000
+documents and not with 500,000. `bench/results/search-latency.json` has the
+numbers for these and for commands, purges and making the index again.
 
 ## Repository layout
 
