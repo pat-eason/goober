@@ -50,11 +50,13 @@ export function confine(
     outside(url);
     return { action: "deny" };
   });
-  contents.on("will-navigate", (event) => {
+  // Comes first, and for frames inside the page too. Preventing it also keeps
+  // `will-navigate` from coming.
+  contents.on("will-frame-navigate", (event) => {
     event.preventDefault();
-    outside(event.url);
+    if (event.isMainFrame) outside(event.url);
   });
-  contents.on("will-frame-navigate", (event) => event.preventDefault());
+  contents.on("will-navigate", (event) => event.preventDefault());
   contents.on("will-redirect", (event) => event.preventDefault());
   contents.on("will-attach-webview", (event) => event.preventDefault());
 }

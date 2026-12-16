@@ -69,6 +69,9 @@ function prepare(): { dataDir: string; engine: string } {
 }
 
 const { dataDir, engine } = prepare();
+const appears = appearance();
+// Before anything else, or the app takes the keyboard as it starts.
+if (appears !== "shown") app.setActivationPolicy("accessory");
 
 // Chromium's own files. By default they would go to a directory that is named
 // after the app, which is the live data directory whatever this one is.
@@ -92,9 +95,6 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 async function run(): Promise<void> {
-  const appears = appearance();
-  if (appears !== "shown") app.setActivationPolicy("accessory");
-
   // Both come before any page. They hold for everything that ever gets one,
   // not only for the window below.
   app.on("session-created", (session) => lockDown(session, app.isPackaged));
@@ -142,14 +142,10 @@ async function run(): Promise<void> {
   // As is usual on macOS, the app stays when its window is closed.
   app.on("window-all-closed", () => {});
 
-  let gone = false;
+  // The windows are closed by now, and only the link is left to let go of.
   app.on("will-quit", (event) => {
-    if (gone) return;
     event.preventDefault();
-    void link.close().finally(() => {
-      gone = true;
-      app.quit();
-    });
+    void link.close().finally(() => app.exit(0));
   });
 
   link.open();

@@ -27,7 +27,7 @@ import {
 } from "../frames.ts";
 
 /** Short, because a socket path has to fit in 104 bytes. */
-export const tempDir = (): Promise<string> => mkdtemp("/tmp/gb-");
+export const tempDir = (): Promise<string> => mkdtemp("/tmp/gb-app-");
 
 export class Client {
   readonly socket: Socket;

@@ -46,9 +46,13 @@ export function Shell({
             <nav className="sidebar panel" aria-label="Workspace">
               {sidebar}
             </nav>
-            <main className="screen panel" ref={main} tabIndex={-1}>
-              <screen.Component key={screen.id} rest={route.rest} />
-            </main>
+            <div className="screen panel">
+              {/* Not the panel itself. In a row whose order is the one that is
+                  seen, Tab would skip all of an item that it cannot stop at. */}
+              <main ref={main} tabIndex={-1}>
+                <screen.Component key={screen.id} rest={route.rest} />
+              </main>
+            </div>
           </div>
         </div>
         <footer className="status-bar">

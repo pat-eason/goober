@@ -234,21 +234,25 @@ a {
 }
 
 .screen {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: var(--space-3);
   min-width: 0;
   padding: var(--pad-screen);
   overflow-y: auto;
 }
 
+main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 100%;
+}
+
 /* It is focused when it opens, and it is not something to press. */
-.screen:focus-visible {
+main:focus-visible {
   outline: none;
 }
 
-.screen > p {
+main > p {
   max-width: var(--size-text-column);
   font-size: var(--text-reading);
 }
