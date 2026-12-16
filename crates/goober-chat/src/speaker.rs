@@ -25,6 +25,8 @@
 
 use std::fmt::Write as _;
 
+use goober_text::is_hidden;
+
 use crate::names::{APP, Handle};
 
 /// Opens and closes a thread that was merged into a conversation in full.
@@ -193,18 +195,16 @@ fn is_line_break(c: char) -> bool {
     )
 }
 
-/// Takes no room on the line, or only empty room.
+/// Takes no room on the line, or only empty room. That is more than what hides:
+/// marks above and below a letter are seen, but a tag with some is still one.
 pub(crate) fn is_invisible(c: char) -> bool {
     c.is_whitespace()
         || c.is_control()
+        || is_hidden(c)
         || matches!(
             c,
-            '\u{ad}' | '\u{34f}' | '\u{300}'..='\u{36f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
-            | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{1ab0}'..='\u{1aff}'
-            | '\u{1dc0}'..='\u{1dff}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{20d0}'..='\u{20ff}' | '\u{2800}' | '\u{3164}'
-            | '\u{fe00}'..='\u{fe0f}' | '\u{fe20}'..='\u{fe2f}' | '\u{feff}' | '\u{ffa0}'
-            | '\u{fff0}'..='\u{fffd}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}'
+            '\u{300}'..='\u{36f}' | '\u{1ab0}'..='\u{1aff}' | '\u{1dc0}'..='\u{1dff}'
+            | '\u{20d0}'..='\u{20ff}' | '\u{fe20}'..='\u{fe2f}' | '\u{fffc}'..='\u{fffd}'
         )
 }
 

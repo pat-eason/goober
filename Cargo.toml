@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
   "crates/goober-paths",
+  "crates/goober-text",
+  "crates/goober-files",
   "crates/goober-protocol",
   "crates/goober-store",
   "crates/goober-secrets",
