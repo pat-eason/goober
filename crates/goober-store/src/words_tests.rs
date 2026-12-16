@@ -254,6 +254,12 @@ fn every(nth: usize) -> Vec<usize> {
 fn a_merge_that_is_half_done_keeps_beginnings_of_words() {
     let shelf = Shelf::new();
     shelf.begin_merging();
+    // More new parts than there are in the merge. SQLite turns to those first,
+    // and must not stop there.
+    for _ in 0..TEXTS / PART + 2 {
+        shelf.add(vec!["a late message".to_owned()]);
+    }
+    assert!(is_merging(&shelf.raw()));
     let gone = every(4);
     let in_index = |gone: &[usize]| {
         let sql = "SELECT block FROM search_fts_data
