@@ -192,7 +192,7 @@ pub const SETTINGS: &[Spec] = &[
     Spec::new("assistant.tier.make", Assistant, name(ASK, "ask")).user_only(),
     Spec::new("assistant.tier.tidy", Assistant, name(ASK, "ask")).user_only(),
     // Inside Goober, and from any other app.
-    Spec::new("assistant.shortcut.app", Assistant, shortcut("Command+J")).user_only(),
+    Spec::new("assistant.shortcut.app", Assistant, shortcut("Cmd+J")).user_only(),
     Spec::new("assistant.shortcut.global", Assistant, shortcut("")).user_only(),
 
     Spec::new("mcp.enabled", Mcp, switch(false)).user_only(),

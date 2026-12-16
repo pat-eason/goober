@@ -464,7 +464,7 @@ about one setting, whose key is the `entity_id`.
 | `assistant.tier.chat` | ask, off | `"ask"` | no | yes | no |
 | `assistant.tier.make` | ask, off | `"ask"` | no | yes | no |
 | `assistant.tier.tidy` | ask, off | `"ask"` | no | yes | no |
-| `assistant.shortcut.app` | one line, up to 64 characters | `"Command+J"` | no | yes | no |
+| `assistant.shortcut.app` | one line, up to 64 characters | `"Cmd+J"` | no | yes | no |
 | `assistant.shortcut.global` | one line, up to 64 characters | `""` | no | yes | no |
 | `mcp.enabled` | on or off | `false` | no | yes | no |
 | `workspaces_root` | one line, up to 1023 characters | none | no | yes | no |

@@ -100,7 +100,7 @@ fn another(key: &str) -> Value {
         | "assistant.tier.chat"
         | "assistant.tier.make"
         | "assistant.tier.tidy" => json!("off"),
-        "assistant.shortcut.app" | "assistant.shortcut.global" => json!("Command+K"),
+        "assistant.shortcut.app" | "assistant.shortcut.global" => json!("Cmd+K"),
         "workspaces_root" => json!("/somewhere"),
         "links.allowed_sites" => json!(["example.com"]),
         "limits.burst_ask" | "limits.daily_stop" => json!(5),

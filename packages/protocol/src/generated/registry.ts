@@ -282,7 +282,7 @@ export const SETTINGS = {
     most: 64,
     lines: false,
     empty: true,
-    default: "Command+J",
+    default: "Cmd+J",
     tool_access: "none",
     user_only: true,
     undoable: false,
