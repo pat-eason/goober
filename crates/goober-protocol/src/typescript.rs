@@ -6,6 +6,7 @@ use std::fs;
 
 use ts_rs::Config;
 
+use crate::chat::ChatLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
 use crate::workspace::{Color, Icon, Limits};
@@ -30,6 +31,14 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let chat_limits = [
+        ("message", ChatLimits::MESSAGE as u64),
+        ("microUsd", ChatLimits::MICRO_USD),
+        ("rate", ChatLimits::RATE),
+        ("page", u64::from(ChatLimits::PAGE)),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let constants = format!(
         "// This file was generated from the Rust crate goober-protocol. Do not edit it.\n\
          import type {{ ProtocolVersion }} from \"./handshake.js\";\n\
@@ -46,7 +55,9 @@ fn export_bindings_constants() {
          /** The icons of channels and projects, in the order they are given out. */\n\
          export const ICONS: readonly Icon[] = {icons};\n\n\
          /** The most a client may send. Lengths count code points, as `[...text].length` does. */\n\
-         export const LIMITS = {{ {limits} }} as const;\n",
+         export const LIMITS = {{ {limits} }} as const;\n\n\
+         /** The same for the chat. `microUsd` is the largest limit, `rate` the highest price. */\n\
+         export const CHAT_LIMITS = {{ {chat_limits} }} as const;\n",
         version.major,
         version.minor,
         FrameKind::Control as u8,

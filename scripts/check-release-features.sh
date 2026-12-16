@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# The scripted providers and the methods that script them are for tests. A
+# release build of the engine has neither. Builds one and looks: no symbol and
+# no text of theirs may be in it. Also proves that it can tell, by finding
+# something that has to be there.
+# Usage: check-release-features.sh [repo-root] [engine]
+#   engine  look into this file instead of building one
+set -euo pipefail
+. "$(dirname "$0")/lib/gate.sh"
+engine=${2:-}
+gate_init "${1:-}"
+
+if [ -z "$engine" ]; then
+  if [ ! -f crates/goober-engine/Cargo.toml ]; then
+    # Only in a checkout without Rust code, such as the ones of test-gates.sh.
+    if [ -f Cargo.toml ]; then gate_fail "crates/goober-engine is missing"; fi
+    gate_done
+  fi
+  # The path comes from cargo, because the target directory can be elsewhere.
+  if ! built=$(cargo build --release --locked --quiet -p goober-engine \
+    --message-format=json-render-diagnostics); then
+    gate_fail "the release build failed"
+    gate_done
+  fi
+  engine=$(printf '%s\n' "$built" |
+    sed -n 's/.*"executable":"\([^"]*goober-engine\)".*/\1/p' | tail -1)
+fi
+if [ ! -f "$engine" ]; then
+  gate_fail "there is no engine to look into"
+  gate_done
+fi
+
+names=$(nm "$engine" 2>/dev/null || true)
+# Counted rather than `grep -q`, which would close the pipe on its first find.
+if [ "$(printf '%s\n' "$names" | grep -c 'ChatProvider\|Anthropic' || true)" -eq 0 ]; then
+  gate_fail "the engine has no symbol of a provider, so this check sees nothing"
+fi
+gate_fail_if_output "a release build has the scripted provider" \
+  "$(printf '%s\n' "$names" | grep -i 'FakeProvider\|FakeStream' | head -5 || true)"
+gate_fail_if_output "a release build has the methods of the scripted provider" \
+  "$(strings - "$engine" | grep -E 'fake\.(script|more|requests|today)' | head -5 || true)"
+
+gate_done

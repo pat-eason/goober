@@ -1,0 +1,636 @@
+//! Who speaks next, in every conversation at once.
+//!
+//! A conversation in which something is to be done has one task. It takes the
+//! oldest waiting message, gives it its place, lets the agents reply one after
+//! the other, and goes on with the next message until none is left. Tasks know
+//! nothing of each other, so a provider that does not answer holds up its own
+//! conversation and no other.
+//!
+//! What a client can do to a burst goes through two things the task listens
+//! to: [`Stop`], and the answer to a question. Whether an answer is still
+//! wanted is decided in the database, in one transaction. So of two clients
+//! that say yes to the same question one is told that it was answered already,
+//! and the request leaves once.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use goober_chat::AgentId;
+use goober_chat::burst::Burst;
+use goober_chat::call::Refusal;
+use goober_chat::money::MicroUsd;
+use goober_chat::spend::{Approval, AskReason, Ledger};
+use goober_protocol::chat::{Burst as WireBurst, ContinueBurst};
+use goober_protocol::workspace::Versioned;
+use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
+use tokio::sync::{oneshot, watch};
+
+use super::history::{self, Place};
+use super::till::{Belongs, Held, How, Order, Stop, whole};
+use super::turn::{Turn, note};
+use super::{Chat, ChatError, lock, look_up, messages};
+use crate::services::workspace::{Rows, participants};
+
+/// How long the engine waits for replies to be stored when it shuts down.
+const GOODBYE: Duration = Duration::from_secs(2);
+
+/// Everything that is going on. Holds no text.
+#[derive(Default)]
+pub(super) struct Traffic {
+    lines: HashMap<Place, Line>,
+    /// Sessions that a draft is being made from, and how many.
+    pub drafting: HashMap<Id, usize>,
+    /// Sessions that text is being purged in.
+    pub purging: HashMap<Id, usize>,
+    /// The engine is shutting down, so nothing new begins.
+    closed: bool,
+}
+
+/// A conversation with a task of its own.
+#[derive(Default)]
+struct Line {
+    /// Something was sent since the task last looked for waiting messages.
+    again: bool,
+    active: Option<Active>,
+}
+
+/// The burst that is going on.
+struct Active {
+    id: Id,
+    stop: watch::Sender<Option<Actor>>,
+    /// Set while the burst waits for an answer.
+    answer: Option<oneshot::Sender<()>>,
+}
+
+/// A burst that has begun.
+struct Begun {
+    id: Id,
+    burst: Burst,
+}
+
+/// What became of one agent's turn.
+enum Next {
+    GoOn,
+    Stop(Actor),
+    /// The engine could not write it down.
+    Fault,
+}
+
+enum Answer {
+    Yes,
+    Stopped(Actor),
+}
+
+impl Chat {
+    /// Let waiting messages here have their turn. Returns at once.
+    pub(super) fn start(&self, place: Place) {
+        let mut traffic = lock(&self.inner.traffic);
+        if traffic.closed {
+            return;
+        }
+        if let Some(line) = traffic.lines.get_mut(&place) {
+            line.again = true;
+            return;
+        }
+        traffic.lines.insert(place.clone(), Line::default());
+        drop(traffic);
+        tokio::spawn(self.clone().work(place));
+    }
+
+    async fn work(self, place: Place) {
+        let mut gone = Gone {
+            chat: &self,
+            place: &place,
+            left: false,
+        };
+        loop {
+            // There is no burst now, so one that the database calls running
+            // was left behind by a fault.
+            if let Err(err) = self.mend(Some(place.clone())).await {
+                tracing::error!(%err, "could not tidy up a conversation");
+                break;
+            }
+            match self.begin(&place).await {
+                Ok(Some((begun, stop))) => self.talk(&place, begun, stop).await,
+                Ok(None) if self.leave(&place) => {
+                    gone.left = true;
+                    break;
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    tracing::error!(%err, "could not begin to answer a message");
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Ends the task, unless something was sent in the meantime.
+    fn leave(&self, place: &Place) -> bool {
+        let mut traffic = lock(&self.inner.traffic);
+        if let Some(line) = traffic.lines.get_mut(place)
+            && std::mem::take(&mut line.again)
+        {
+            return false;
+        }
+        traffic.lines.remove(place);
+        true
+    }
+
+    /// Give the oldest waiting message its place. None when there is none.
+    async fn begin(&self, place: &Place) -> Result<Option<(Begun, Stop)>, StoreError> {
+        let id = Id::new();
+        let (ask, stop) = Stop::new();
+        {
+            // Before the burst is in the database, so that whoever sees it
+            // there can stop it.
+            let mut traffic = lock(&self.inner.traffic);
+            if traffic.closed {
+                return Ok(None);
+            }
+            let line = traffic.lines.entry(place.clone()).or_default();
+            line.active = Some(Active {
+                id: id.clone(),
+                stop: ask,
+                answer: None,
+            });
+        }
+        let here = place.clone();
+        let begun = self
+            .inner
+            .database
+            .run(move |store| store.write(move |tx| begin(tx, &here, id)))
+            .await?;
+        if begun.value.is_none() {
+            self.over(place);
+        }
+        Ok(begun.value.map(|begun| (begun, stop)))
+    }
+
+    fn over(&self, place: &Place) {
+        if let Some(line) = lock(&self.inner.traffic).lines.get_mut(place) {
+            line.active = None;
+        }
+    }
+
+    async fn talk(&self, place: &Place, begun: Begun, stop: Stop) {
+        let Begun { id, mut burst } = begun;
+        let spent = Ledger::default();
+        let next = loop {
+            if let Some(by) = stop.by() {
+                break Next::Stop(by);
+            }
+            let Some(agent) = burst.next_turn() else {
+                break Next::GoOn;
+            };
+            match self
+                .turn(place, &id, &agent, &mut burst, &spent, &stop)
+                .await
+            {
+                Next::GoOn => {}
+                other => break other,
+            }
+        };
+        let (kind, state, actor) = match next {
+            Next::GoOn => ("burst.finished", "finished", Actor::System),
+            Next::Stop(Actor::System) | Next::Fault => {
+                ("burst.interrupted", "interrupted", Actor::System)
+            }
+            Next::Stop(by) => ("burst.stopped", "stopped", by),
+        };
+        let event = ended(&id, &place.session, kind, state, actor, Some(burst.hops()));
+        if let Err(err) = self.append(event).await {
+            // Mended before the next one begins.
+            tracing::error!(%err, "could not write down the end of a burst");
+        }
+        // Whoever waits for this one to be over waits for `stop` to go away.
+        self.over(place);
+        drop(stop);
+    }
+
+    async fn turn(
+        &self,
+        place: &Place,
+        burst_id: &Id,
+        agent: &AgentId,
+        burst: &mut Burst,
+        spent: &Ledger,
+        stop: &Stop,
+    ) -> Next {
+        let fault = |err: StoreError| {
+            tracing::error!(%err, "a reply could not be written down");
+            Next::Fault
+        };
+        let Ok(agent) = Id::parse(agent.as_str()) else {
+            return Next::GoOn;
+        };
+        let key = (place.clone(), agent.clone());
+        let mut approval = None;
+        loop {
+            // Read again each time: while the user thought about a question
+            // they may have changed the agent.
+            let (here, who) = key.clone();
+            let view = look_up(&self.inner.database, move |r| history::view(r, &here, &who));
+            let view = match view.await {
+                Ok(Some(view)) => view,
+                Ok(None) => return Next::GoOn,
+                Err(err) => return fault(err),
+            };
+            let known = lock(&self.inner.known).get(&key).cloned();
+            let mut turn = Turn::new(&self.inner, place, burst_id, &agent, &mut *burst);
+            let order = Order {
+                provider: view.provider,
+                request: view.render.request(view.model),
+                purpose: "reply",
+                belongs: Belongs {
+                    session: Some(place.session.clone()),
+                    burst: Some(burst_id.clone()),
+                    message: Some(turn.message.clone()),
+                    agent: Some(agent.clone()),
+                },
+                burst: Some(spent),
+                known: known.as_ref(),
+                approval: Option::take(&mut approval),
+            };
+            let held = match self.inner.till.call(order, &mut turn, stop.clone()).await {
+                Ok(done) => {
+                    if let Some(known) = done.known {
+                        lock(&self.inner.known).insert(key, known);
+                    }
+                    return match done.how {
+                        How::Stopped(by) => Next::Stop(by),
+                        _ => Next::GoOn,
+                    };
+                }
+                Err(Held::Store(err)) => return fault(err),
+                Err(Held::Refused(Refusal::ContextFull { tokens, window })) => {
+                    // Nothing the user could change makes it shorter.
+                    let event = turn.missing("context_full", Some((tokens, window)));
+                    return match self.append(event).await {
+                        Ok(()) => Next::GoOn,
+                        Err(err) => fault(err),
+                    };
+                }
+                Err(held) => held,
+            };
+            drop(turn);
+            let asked = match &held {
+                Held::Stopped => Ok(Answer::Stopped(stop.by().unwrap_or(Actor::System))),
+                held => {
+                    let question = Asking::about(held);
+                    self.ask(place, burst_id, &agent, question, stop.clone())
+                        .await
+                }
+            };
+            match asked {
+                Ok(Answer::Yes) => approval = yes(held),
+                Ok(Answer::Stopped(by)) => return Next::Stop(by),
+                Err(err) => return fault(err),
+            }
+        }
+    }
+
+    /// Ask the user and wait, for as long as it takes.
+    async fn ask(
+        &self,
+        place: &Place,
+        burst: &Id,
+        agent: &Id,
+        question: Asking,
+        mut stop: Stop,
+    ) -> Result<Answer, StoreError> {
+        let (answer, answered) = oneshot::channel();
+        if let Some(active) = lock(&self.inner.traffic)
+            .lines
+            .get_mut(place)
+            .and_then(|line| line.active.as_mut())
+        {
+            active.answer = Some(answer);
+        }
+        self.append(question.event(burst, &place.session, agent))
+            .await?;
+        tokio::select! {
+            biased;
+            by = stop.asked() => Ok(Answer::Stopped(by)),
+            Ok(()) = answered => Ok(Answer::Yes),
+        }
+    }
+
+    /// The user's yes to a question. The request that was held is tried again,
+    /// and may be held again for another reason.
+    ///
+    /// This allows spending above a limit, so it is for the user's own click.
+    /// Nobody who acts for the user may be given it.
+    pub async fn go_on(
+        &self,
+        actor: Actor,
+        params: ContinueBurst,
+    ) -> Result<Versioned<WireBurst>, ChatError> {
+        let id = Id::parse(&params.id).map_err(|_| no_burst())?;
+        let burst = id.clone();
+        let done = self
+            .write(move |tx| {
+                let asked = tx.one(
+                    "SELECT session_id, state, question_seq FROM burst WHERE id = ?1",
+                    [burst.as_str()],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, Option<i64>>(2)?,
+                        ))
+                    },
+                )?;
+                let (session, state, question) = asked.ok_or_else(no_burst)?;
+                if state != "waiting" || question.map(i64::unsigned_abs) != Some(params.question) {
+                    return Err(ChatError::refused(
+                        "question_answered",
+                        "this question is no longer open",
+                    ));
+                }
+                let session = Id::parse(&session)?;
+                let running = std::iter::once(("state", "running".into())).chain(no_question());
+                tx.append(
+                    NewEvent::new(actor, "burst.continued", "burst", &burst)
+                        .data("session_id", &session)
+                        .row(RowChange::update(
+                            "burst",
+                            [("id", (&burst).into())],
+                            running,
+                        )),
+                )?;
+                messages::one_burst(tx, &burst)
+            })
+            .await?;
+        // Only one caller gets here for each question.
+        let mut traffic = lock(&self.inner.traffic);
+        let mut lines = traffic.lines.values_mut();
+        let active = lines.find_map(|line| line.active.as_mut().filter(|it| it.id == id));
+        if let Some(answer) = active.and_then(|active| active.answer.take()) {
+            // Fails when the burst has just been stopped.
+            let _ = answer.send(());
+        }
+        Ok(done.value)
+    }
+
+    /// Ends a burst and waits until what there is of the reply is stored. The
+    /// next waiting message has its turn then. Not an error when it is over
+    /// already.
+    pub async fn stop(&self, actor: Actor, id: String) -> Result<Versioned<WireBurst>, ChatError> {
+        let id = Id::parse(&id).map_err(|_| no_burst())?;
+        let stop = {
+            let traffic = lock(&self.inner.traffic);
+            let mut active = traffic.lines.values().filter_map(|it| it.active.as_ref());
+            active.find(|it| it.id == id).map(|it| it.stop.clone())
+        };
+        if let Some(stop) = stop {
+            stop.send_if_modified(|by| {
+                let first = by.is_none();
+                by.get_or_insert(actor);
+                first
+            });
+            stop.closed().await;
+        }
+        self.read(move |r| messages::one_burst(r, &id)).await
+    }
+
+    /// Stop everything and store what there is, for an engine that ends.
+    pub(crate) async fn shut_down(&self) {
+        let all: Vec<_> = {
+            let mut traffic = lock(&self.inner.traffic);
+            traffic.closed = true;
+            let active = traffic.lines.values().filter_map(|it| it.active.as_ref());
+            active.map(|it| it.stop.clone()).collect()
+        };
+        for stop in &all {
+            stop.send_if_modified(|by| {
+                by.get_or_insert(Actor::System);
+                true
+            });
+        }
+        let stored = async {
+            for stop in &all {
+                stop.closed().await;
+            }
+        };
+        if tokio::time::timeout(GOODBYE, stored).await.is_err() {
+            tracing::warn!("stopped before every reply was stored");
+        }
+    }
+
+    async fn append(&self, event: NewEvent) -> Result<(), StoreError> {
+        let done = self
+            .inner
+            .database
+            .run(move |store| store.write(move |tx| tx.append(event)))
+            .await;
+        done.map(drop)
+    }
+}
+
+/// Takes a conversation off the list when its task ends by a fault or a panic.
+/// The next message starts another task, which tidies up first.
+struct Gone<'a> {
+    chat: &'a Chat,
+    place: &'a Place,
+    /// It ended as it should and is off the list. There may be another by now.
+    left: bool,
+}
+
+impl Drop for Gone<'_> {
+    fn drop(&mut self) {
+        if !self.left {
+            lock(&self.chat.inner.traffic).lines.remove(self.place);
+        }
+    }
+}
+
+fn no_burst() -> ChatError {
+    ChatError::refused("burst_not_found", "there is no such burst")
+}
+
+/// What the request may cost, if that was the question.
+fn yes(held: Held) -> Option<Approval> {
+    match held {
+        Held::Refused(Refusal::Ask(ask)) => Some(ask.approve()),
+        _ => None,
+    }
+}
+
+/// A question, as it is stored.
+struct Asking {
+    code: &'static str,
+    reason: Option<&'static str>,
+    reserve: Option<MicroUsd>,
+    spent: Option<MicroUsd>,
+    limit: Option<MicroUsd>,
+}
+
+impl Asking {
+    fn about(held: &Held) -> Self {
+        let plain = |code| Self {
+            code,
+            reason: None,
+            reserve: None,
+            spent: None,
+            limit: None,
+        };
+        match held {
+            Held::Refused(Refusal::Ask(ask)) => Self {
+                code: "ask_to_continue",
+                reason: Some(match ask.reason {
+                    AskReason::Limit => "limit",
+                    AskReason::Overrun => "overrun",
+                    AskReason::Unpriced => "unpriced",
+                }),
+                reserve: Some(ask.reserve),
+                spent: Some(ask.spent),
+                limit: Some(ask.limit),
+            },
+            Held::Refused(Refusal::DailyStop {
+                reserve,
+                spent,
+                limit,
+            }) => Self {
+                reserve: Some(*reserve),
+                spent: Some(*spent),
+                limit: Some(*limit),
+                ..plain("daily_stop")
+            },
+            Held::Refused(refusal) => plain(refusal.code()),
+            Held::NoKey => plain("no_key"),
+            Held::Keys(code) => plain(code),
+            Held::NoProvider => plain("provider_unavailable"),
+            // These two are not asked about.
+            Held::Stopped | Held::Store(_) => plain("internal"),
+        }
+    }
+
+    fn event(&self, burst: &Id, session: &Id, agent: &Id) -> NewEvent {
+        let amount = |amount: Option<MicroUsd>| amount.map(|amount| whole(amount.get())).into();
+        NewEvent::new(Actor::System, "burst.waiting", "burst", burst)
+            .data("session_id", session)
+            .data("agent_id", agent)
+            .data("code", self.code)
+            .row(RowChange::update(
+                "burst",
+                [("id", burst.into())],
+                [
+                    ("state", "waiting".into()),
+                    ("question_seq", Value::SEQ),
+                    ("question_code", self.code.into()),
+                    ("question_reason", self.reason.into()),
+                    ("question_agent_id", agent.into()),
+                    ("question_reserve", amount(self.reserve)),
+                    ("question_spent", amount(self.spent)),
+                    ("question_limit", amount(self.limit)),
+                ],
+            ))
+    }
+}
+
+fn no_question() -> impl Iterator<Item = (&'static str, Value)> {
+    [
+        "question_seq",
+        "question_code",
+        "question_reason",
+        "question_agent_id",
+        "question_reserve",
+        "question_spent",
+        "question_limit",
+    ]
+    .into_iter()
+    .map(|column| (column, Value::NULL))
+}
+
+/// The end of a burst. What it was waiting for does not matter any more.
+pub(super) fn ended(
+    burst: &Id,
+    session: &Id,
+    kind: &'static str,
+    state: &'static str,
+    actor: Actor,
+    hops: Option<u32>,
+) -> NewEvent {
+    let mut set = vec![("state", state.into()), ("ended_seq", Value::SEQ)];
+    set.extend(hops.map(|hops| ("hops", i64::from(hops).into())));
+    set.extend(no_question());
+    NewEvent::new(actor, kind, "burst", burst)
+        .data("session_id", session)
+        .row(RowChange::update("burst", [("id", burst.into())], set))
+}
+
+/// In one transaction: the message takes its place, the burst begins, and if
+/// the user changed the text about themselves since the last message here, the
+/// agents are told.
+fn begin(tx: &mut WriteTx<'_>, place: &Place, id: Id) -> Result<Option<Begun>, StoreError> {
+    let Some(all) = participants(tx, &place.session)? else {
+        return Ok(None);
+    };
+    if all.state != goober_protocol::workspace::SessionState::Open {
+        return Ok(None);
+    }
+    let Some(lead) = history::lead(&all) else {
+        return Ok(None);
+    };
+    let waiting = tx.one(
+        "SELECT m.id, c.body FROM message AS m JOIN content AS c ON c.id = m.body_content_id
+         WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND m.placed_seq IS NULL
+           AND m.state = 'queued'
+         ORDER BY m.created_seq LIMIT 1",
+        (
+            place.session.as_str(),
+            place.thread.as_ref().map(Id::as_str),
+        ),
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    let Some((message, text)) = waiting else {
+        return Ok(None);
+    };
+    let message = Id::parse(&message)?;
+    tx.append(
+        NewEvent::new(Actor::System, "burst.started", "burst", &id)
+            .data("session_id", &place.session)
+            .data("thread_id", place.thread.as_ref())
+            .data("message_id", &message)
+            .row(RowChange::insert(
+                "burst",
+                [("id", (&id).into())],
+                [
+                    ("session_id", (&place.session).into()),
+                    ("thread_id", place.thread.as_ref().into()),
+                    ("message_id", (&message).into()),
+                    ("state", "running".into()),
+                    ("created_seq", Value::SEQ),
+                ],
+            ))
+            .row(RowChange::update(
+                "message",
+                [("id", (&message).into())],
+                [
+                    ("state", "complete".into()),
+                    ("burst_id", (&id).into()),
+                    ("placed_seq", Value::SEQ),
+                ],
+            )),
+    )?;
+    if let Some(news) = history::profile_news(tx, place, &all)? {
+        // The profile's own text, so that a purge of that reaches this.
+        let about = news.unwrap_or_else(|| tx.text(ContentKind::PROFILE, ""));
+        note(tx, place, &id, "profile", &about)?;
+    }
+
+    let members = history::members(tx, &all)?;
+    let chosen = tx.rows(
+        "SELECT agent_id FROM message_recipient WHERE message_id = ?1 ORDER BY position",
+        [message.as_str()],
+        |row| row.get::<_, String>(0),
+    )?;
+    let burst = if chosen.is_empty() {
+        Burst::new(&text, members, &AgentId::new(lead.as_str()))
+    } else {
+        let chosen = chosen.into_iter().map(AgentId::new).collect();
+        Burst::for_agents(chosen, members)
+    };
+    Ok(Some(Begun { id, burst }))
+}

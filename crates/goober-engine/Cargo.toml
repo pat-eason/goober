@@ -7,6 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# For end-to-end tests: every provider is a scripted one, with methods to script
+# it, and API keys are kept in memory. Never on in a release build, which
+# scripts/check-release-features.sh makes sure of.
+test-providers = ["goober-chat/fake-provider"]
+
 [dependencies]
 getrandom = "0.4.4"
 goober-chat = { path = "../goober-chat" }
@@ -28,10 +34,14 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
 
 [dev-dependencies]
+# This crate itself, so that its tests get an engine that cannot contact a
+# provider. Cargo leaves this out of every other build.
+goober-engine = { path = ".", features = ["test-providers"] }
 nix = { version = "0.32.0", features = ["term"] }
 tempfile = "3.27"
 
 # `deny` rather than the workspace `forbid`: process.rs needs three audited
-# calls into libproc, whose safe wrapper crate runs bindgen at build time.
+# calls into libproc, whose safe wrapper crate runs bindgen at build time, and
+# services/chat/clock.rs one into libc for the local date.
 [lints.rust]
 unsafe_code = "deny"

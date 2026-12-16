@@ -87,9 +87,8 @@ export const WAYS_OUT = {
   "signing in with another site": ({ tcp, name }: Target) => {
     const configURL = `https://${name}:${tcp}/secret.json`;
     const identity = { providers: [{ configURL, clientId: "x" }] };
-    navigator.credentials
-      .get({ identity } as CredentialRequestOptions)
-      .catch(() => {});
+    const { credentials } = navigator;
+    credentials.get({ identity } as CredentialRequestOptions).catch(() => {});
   },
   fetch: ({ tcp, name }: Target) => {
     fetch(`https://${name}:${tcp}/secret`).catch(() => {});

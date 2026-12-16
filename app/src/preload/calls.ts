@@ -4,32 +4,47 @@
 import type {
   Agent,
   AgentDetails,
+  Burst,
   ById,
   ChatChannel,
+  ChatPurge,
+  ContinueBurst,
   CreateAgent,
   CreateChannel,
   CreateProject,
   CreateSession,
   Empty,
   ListAll,
+  ListMessages,
   ListProjects,
   ListSessions,
+  Message,
+  MessagePage,
   Method,
+  ModelName,
+  ModelPrice,
   Page,
   Profile,
   Project,
   ProjectPurge,
+  ProviderTest,
   RenameProject,
   RenameSession,
   SecretDeleted,
   SecretExists,
   SecretName,
+  SendMessage,
   Session,
   SetChannelAgents,
+  SetLimits,
+  SetPrice,
   SetSecret,
+  SpendLimits,
   TextPurge,
   UpdateAgent,
   UpdateProfile,
+  UsageSession,
+  UsageToday,
   Versioned,
 } from "@goober/protocol";
 
@@ -72,6 +87,22 @@ export interface Calls {
   "secrets.set": Call<SetSecret, Empty>;
   "secrets.exists": Call<SecretName, SecretExists>;
   "secrets.delete": Call<SecretName, SecretDeleted>;
+  "session.send_message": Call<SendMessage, Versioned<Message>>;
+  "session.send_waiting": Call<ById, Empty>;
+  "session.purge": Call<ById, Versioned<ChatPurge>>;
+  "message.list": Call<ListMessages, MessagePage>;
+  "message.get": Call<ById, Versioned<Message>>;
+  "message.purge": Call<ById, Versioned<ChatPurge>>;
+  "burst.get": Call<ById, Versioned<Burst>>;
+  "burst.stop": Call<ById, Versioned<Burst>>;
+  "burst.continue": Call<ContinueBurst, Versioned<Burst>>;
+  "limits.get": Call<Empty, SpendLimits>;
+  "limits.set": Call<SetLimits, SpendLimits>;
+  "price.get": Call<ModelName, ModelPrice>;
+  "price.set": Call<SetPrice, ModelPrice>;
+  "usage.today": Call<Empty, UsageToday>;
+  "usage.session": Call<ById, UsageSession>;
+  "provider.test": Call<ModelName, ProviderTest>;
 }
 
 /** What can be called by name: those above that the engine really has. */

@@ -13,7 +13,7 @@ use crate::connection::{Guard, lock, open_writer};
 use crate::error::{Result, StoreError};
 use crate::event::{Actor, ContentId};
 use crate::files::Files;
-use crate::migrate::{MIGRATIONS, check_version, migrate};
+use crate::migrate::{MIGRATIONS, Migration, check_version, migrate};
 use crate::projection::{Catalog, rebuild};
 use crate::purge::{self, PurgeBlock, PurgeOutcome, empty_log};
 use crate::readers::{Reader, Readers};
@@ -103,6 +103,15 @@ impl Store {
     }
 
     pub fn open_with(data_dir: &Path, options: StoreOptions) -> Result<Self> {
+        Self::open_at(data_dir, options, MIGRATIONS)
+    }
+
+    /// With fewer migrations it is the store of an earlier build.
+    pub(crate) fn open_at(
+        data_dir: &Path,
+        options: StoreOptions,
+        migrations: &[Migration],
+    ) -> Result<Self> {
         let home = std::env::var_os("HOME");
         goober_paths::resolve(
             Some(data_dir.as_os_str()),
@@ -110,7 +119,7 @@ impl Store {
             cfg!(debug_assertions),
         )?;
         let files = Files::open(data_dir)?;
-        let version = check_version(&files, MIGRATIONS)?;
+        let version = check_version(&files, migrations)?;
         let checked = files.was_left_open();
         files.prepare_database()?;
 
@@ -125,7 +134,7 @@ impl Store {
         if version > 0 {
             purge = purge::finish(&db, &files, None, options.purge_patience);
         }
-        let from_version = migrate(&mut db, &files, MIGRATIONS)?;
+        let from_version = migrate(&mut db, &files, migrations)?;
         let catalog = Catalog::load(&db)?;
         let readers = Arc::new(Readers::open(&files.database(), options.readers)?);
 
