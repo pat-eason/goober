@@ -16,12 +16,15 @@
 //! thread and the first message in it are there together or not at all.
 
 use goober_protocol::message::ErrorBody;
-use goober_protocol::threads::{ForkThread, ListThreads, Thread, ThreadLimits, ThreadStatus};
+use goober_protocol::thread_merge::MergeMode;
+use goober_protocol::threads::{
+    ForkThread, ListThreads, RenameThread, Thread, ThreadLimits, ThreadStatus,
+};
 use goober_protocol::workspace::{ById, Limits, Page, SessionState, Versioned};
-use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
+use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
 
 use super::chat::Place;
-use super::workspace::{Rows, Window, WorkspaceError, short, text, versioned};
+use super::workspace::{Rows, Window, WorkspaceError, same, short, text, versioned};
 use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::registry::Registry;
@@ -64,7 +67,7 @@ const THREAD: &str = "
          SELECT p.parent_thread_id FROM up JOIN thread AS p ON p.id = up.id
            WHERE p.parent_thread_id IS NOT NULL)
        SELECT count(*) FROM up),
-      t.title_content_id, c.body, t.status, t.origin, e.ts, t.created_seq
+      t.title_content_id, c.body, t.status, t.origin, e.ts, t.merge_mode, t.created_seq
     FROM thread AS t
       JOIN events AS e ON e.seq = t.created_seq
       LEFT JOIN message AS fork ON fork.id = t.fork_message_id
@@ -72,6 +75,7 @@ const THREAD: &str = "
 
 fn thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
     let status: String = row.get(8)?;
+    let mode: Option<String> = row.get(11)?;
     Ok(Thread {
         id: row.get(0)?,
         session_id: row.get(1)?,
@@ -82,6 +86,7 @@ fn thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
         title: text(row, 6, 7)?,
         // The schema allows no other, and a later one is not open.
         status: ThreadStatus::from_name(&status).unwrap_or(ThreadStatus::Discarded),
+        merge_mode: mode.as_deref().and_then(MergeMode::from_name),
         origin: row.get(9)?,
         created_at: row.get(10)?,
     })
@@ -139,7 +144,7 @@ impl Threads {
                  ORDER BY t.created_seq LIMIT ?3"
             );
             let of = (session.as_str(), window.after(), window.rows(), closed);
-            let found = r.rows(&sql, of, |row| Ok((row.get(11)?, thread(row)?)))?;
+            let found = r.rows(&sql, of, |row| Ok((row.get(12)?, thread(row)?)))?;
             window.page(r, found)
         };
         self.database.run(move |store| store.read(job)).await
@@ -183,6 +188,39 @@ impl Threads {
                     NewEvent::new(actor, kind, "thread", &id)
                         .data("session_id", &session)
                         .row(RowChange::update("thread", [("id", (&id).into())], row)),
+                )?;
+            }
+            versioned(tx, find(tx, &id)?)
+        })
+        .await
+    }
+
+    /// Also of one that is over. Agents that were told its title when it came
+    /// back go on seeing the one it had then. The old title is kept like every
+    /// text that was replaced, until the session is purged.
+    pub async fn rename(
+        &self,
+        actor: Actor,
+        params: RenameThread,
+    ) -> Result<Versioned<Thread>, ThreadError> {
+        self.write(move |tx| {
+            let new = short("title", &params.title, Limits::TITLE)?;
+            let id = parse(&params.id)?;
+            let now = find(tx, &id)?;
+            if !same(now.title.as_ref(), new.as_deref()) {
+                let session = Id::parse(&now.session_id)?;
+                let old = title_id(tx, &id)?;
+                let new = new.map(|new| tx.text(ContentKind::TITLE, new));
+                let set = [
+                    ("title_content_id", new.as_ref().into()),
+                    ("updated_seq", Value::SEQ),
+                ];
+                tx.append(
+                    NewEvent::new(actor, "thread.renamed", "thread", &id)
+                        .data("session_id", &session)
+                        .data("title_content_id", new.as_ref())
+                        .data("previous_title_content_id", old.as_ref())
+                        .row(RowChange::update("thread", [("id", (&id).into())], set)),
                 )?;
             }
             versioned(tx, find(tx, &id)?)
@@ -335,9 +373,31 @@ fn last_branch_point(db: &impl Rows, from: &Place) -> Result<Option<Id>, ThreadE
     Ok(last.map(|last| Id::parse(&last)).transpose()?)
 }
 
+/// The id of the text that a thread is called.
+pub(super) fn title_id(db: &impl Rows, id: &Id) -> Result<Option<ContentId>, ThreadError> {
+    let found = db.one(
+        "SELECT title_content_id FROM thread WHERE id = ?1",
+        [id.as_str()],
+        |row| row.get::<_, Option<String>>(0),
+    )?;
+    let title = found.flatten();
+    Ok(title.map(|title| ContentId::parse(&title)).transpose()?)
+}
+
 pub fn find(db: &impl Rows, id: &Id) -> Result<Thread, ThreadError> {
     let sql = format!("{THREAD} WHERE t.id = ?1");
     db.one(&sql, [id.as_str()], thread)?.ok_or_else(no_thread)
+}
+
+/// The threads that a query gives the ids of, in the order in which they
+/// branched off.
+pub(super) fn find_all(
+    db: &impl Rows,
+    ids: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<Thread>, ThreadError> {
+    let sql = format!("{THREAD} WHERE t.id IN ({ids}) ORDER BY t.created_seq");
+    Ok(db.rows(&sql, params, thread)?)
 }
 
 /// A thread of this session, and of no other.
@@ -372,7 +432,7 @@ pub(super) fn check_open(db: &impl Rows, line: &Place) -> Result<(), ThreadError
     }
 }
 
-fn session_state(db: &impl Rows, session: &Id) -> Result<SessionState, ThreadError> {
+pub(super) fn session_state(db: &impl Rows, session: &Id) -> Result<SessionState, ThreadError> {
     let state = db.one(
         "SELECT state FROM session WHERE id = ?1 AND kind = 'chat'",
         [session.as_str()],
@@ -400,7 +460,7 @@ fn no_message() -> ThreadError {
     ThreadError::refused("message_not_found", "there is no such message here")
 }
 
-fn is_closed() -> ThreadError {
+pub(super) fn is_closed() -> ThreadError {
     ThreadError::refused(
         "thread_closed",
         "the thread was merged, let go or handed off",
@@ -418,6 +478,7 @@ pub(super) fn register(registry: &mut Registry, threads: &Threads) {
     on.add("thread.list", |it, p: ListThreads| async move { it.threads(p, true).await });
     on.add("thread.list_open", |it, p: ListThreads| async move { it.threads(p, false).await });
     on.add("thread.park", |it, p: ById| async move { it.park(USER, p.id).await });
+    on.add("thread.rename", |it, p: RenameThread| async move { it.rename(USER, p).await });
     on.add("thread.reopen", |it, p: ById| async move { it.reopen(USER, p.id).await });
 }
 

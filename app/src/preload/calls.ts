@@ -13,12 +13,14 @@ import type {
   ChatPurge,
   CheckCopyFiles,
   CheckWorkspaces,
+  ConfirmMerge,
   ContinueBurst,
   CopyFilesChecked,
   CreateAgent,
   CreateChannel,
   CreateProject,
   CreateSession,
+  DraftMerge,
   Empty,
   ForkThread,
   GetSettings,
@@ -30,6 +32,9 @@ import type {
   ListSessions,
   ListTerminals,
   ListThreads,
+  MergeDraft,
+  Merged,
+  MergePreview,
   Message,
   MessagePage,
   Method,
@@ -41,8 +46,10 @@ import type {
   Project,
   ProjectPurge,
   ProviderTest,
+  PurgeText,
   RenameProject,
   RenameSession,
+  RenameThread,
   Repository,
   RepositoryDetails,
   RepositoryRefs,
@@ -138,10 +145,10 @@ export interface Calls {
   "links.remove_site": Call<AllowedSite, Versioned<SettingsChanged>>;
   "session.send_message": Call<SendMessage, Versioned<Message>>;
   "session.send_waiting": Call<ById, Empty>;
-  "session.purge": Call<ById, Versioned<ChatPurge>>;
+  "session.purge": Call<PurgeText, Versioned<ChatPurge>>;
   "message.list": Call<ListMessages, MessagePage>;
   "message.get": Call<ById, Versioned<Message>>;
-  "message.purge": Call<ById, Versioned<ChatPurge>>;
+  "message.purge": Call<PurgeText, Versioned<ChatPurge>>;
   "burst.get": Call<ById, Versioned<Burst>>;
   "burst.stop": Call<ById, Versioned<Burst>>;
   "burst.continue": Call<ContinueBurst, Versioned<Burst>>;
@@ -149,8 +156,13 @@ export interface Calls {
   "thread.get": Call<ById, Versioned<Thread>>;
   "thread.list": Call<ListThreads, Page<Thread>>;
   "thread.list_open": Call<ListThreads, Page<Thread>>;
+  "thread.rename": Call<RenameThread, Versioned<Thread>>;
   "thread.park": Call<ById, Versioned<Thread>>;
   "thread.reopen": Call<ById, Versioned<Thread>>;
+  "thread.merge.preview": Call<ById, Versioned<MergePreview>>;
+  "thread.merge.draft": Call<DraftMerge, Versioned<MergeDraft>>;
+  "thread.merge.confirm": Call<ConfirmMerge, Versioned<Merged>>;
+  "thread.discard": Call<ById, Versioned<Thread>>;
   "limits.get": Call<Empty, SpendLimits>;
   "limits.set": Call<SetLimits, SpendLimits>;
   "price.get": Call<ModelName, ModelPrice>;
