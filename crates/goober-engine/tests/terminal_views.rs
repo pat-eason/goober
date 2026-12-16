@@ -5,9 +5,9 @@ mod terminal;
 
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use common::{Engine, temp_dir, wait_for};
+use common::{Engine, PATIENCE, temp_dir, wait_for};
 use goober_engine::spawn::{Environment, Program};
 use goober_pty::{GridMode, HIGH_WATERMARK, Pty, Screen, TermSize};
 use serde_json::json;
@@ -309,13 +309,17 @@ fn footprint(engine: &Engine) -> u64 {
 /// how much it has printed. A pause before the engine has all that it keeps for
 /// a view only means that the machine is busy.
 fn settled(app: &mut App, id: &str) -> u64 {
-    let mut last = 0;
-    wait_for("the program to wait", || {
+    let (mut last, mut since) = (0, Instant::now());
+    loop {
         std::thread::sleep(Duration::from_millis(300));
-        let now = app.look(id)["output_bytes"].as_u64().expect("a number");
-        let still = std::mem::replace(&mut last, now) == now;
-        (still && now >= HIGH_WATERMARK as u64).then_some(now)
-    })
+        let now = app.printed(id);
+        if now != last {
+            (last, since) = (now, Instant::now());
+        } else if now >= HIGH_WATERMARK as u64 {
+            return now;
+        }
+        assert!(since.elapsed() < PATIENCE, "it stopped after {now} bytes");
+    }
 }
 
 #[test]
@@ -357,10 +361,7 @@ fn terminal_backpressure() {
 
     // Letting go of the view lets the program run.
     app.call("terminal.detach", json!({ "view": view }));
-    wait_for("output to run free", || {
-        let now = app.look(&id)["output_bytes"].as_u64().expect("a number");
-        (now > held + 4 * most).then_some(())
-    });
+    app.wait_for_output(&id, held + 4 * most);
 }
 
 /// `count` lines of 16 bytes on the terminal, starting with line `from`.
