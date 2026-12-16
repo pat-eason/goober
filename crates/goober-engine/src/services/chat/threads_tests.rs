@@ -954,6 +954,44 @@ async fn threads_queries_do_not_grow() {
     assert_eq!(counts.len(), 1, "{counts:?}");
 }
 
+/// The same when all of them came back as a whole, each into the one above, so
+/// that the last one stands in the main line with the others inside.
+#[tokio::test]
+async fn merge_queries_do_not_grow() {
+    let ground = Ground::new().await;
+    let mut counts = BTreeSet::new();
+    for each in [2, 40] {
+        let (session, agents) = (ground.session().await, ground.agents.clone());
+        let counted = ground.write(move |tx| {
+            let lines = chain(tx, &session, &agents, each)?;
+            let drafts = Drafts::new();
+            let mut counts = Vec::new();
+            for depth in (1..lines.len()).rev() {
+                let into = &lines[depth - 1];
+                let thread = lines[depth].thread.as_ref().expect("a thread");
+                let full = ConfirmFull {
+                    into_thread_id: into.thread.as_ref().map(Id::to_string),
+                };
+                let params = ConfirmMerge {
+                    id: thread.to_string(),
+                    seq: super::messages::newest(tx)?,
+                    how: ConfirmHow::Full(full),
+                };
+                confirm(tx, Actor::User, &drafts, params)?;
+                let db = Counting(tx, Cell::new(0));
+                let view = view(&db, into, &agents[0])?.expect("takes part");
+                let last = view.render.blocks.last().expect("a block");
+                let merges = last.text.matches("has returned to this").count();
+                assert_eq!(merges, lines.len() - depth);
+                counts.push(db.1.get());
+            }
+            Ok(counts)
+        });
+        counts.extend(counted.await);
+    }
+    assert_eq!(counts.len(), 1, "{counts:?}");
+}
+
 /// Not a test of anything: prints how long things take in a big session.
 #[tokio::test]
 #[ignore = "a measurement; run it alone in a release build"]

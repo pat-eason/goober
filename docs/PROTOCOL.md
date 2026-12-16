@@ -909,7 +909,9 @@ change it, throw it away, or write their own without a draft.
 of the draft if there was one, or else that of the preview. If something in the
 thread was said or deleted since, the answer is `merge_stale` and nothing has
 happened. The same goes for `into_thread_id`, where the user was told it goes, and
-`merge_target_changed`. Nobody may be writing in the thread or where it goes.
+`merge_target_changed`. A `draft_id` is as old as its draft, whatever the `seq`
+is, because a draft can repeat what was deleted since. Leave it out only when the
+text is not made from one. Nobody may be writing in the thread or where it goes.
 Everything happens in one transaction: either the message is there and the thread
 is over, or neither.
 

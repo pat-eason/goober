@@ -78,17 +78,22 @@ impl Drafts {
         }
     }
 
-    fn id(&self, thread: &Id, text: &str) -> String {
+    fn id(&self, thread: &Id, text: &str, seq: u64) -> String {
         let code = self.key.hash_one((thread.as_str(), text));
-        format!("{}-{code:016x}", self.engine)
+        format!("{}-{seq}-{code:016x}", self.engine)
     }
 
     /// Whether the user changed a draft before confirming it. None when that
     /// cannot be told, or when there was none.
     fn edited(&self, draft: Option<&str>, thread: &Id, text: &str) -> Option<bool> {
         let draft = draft.filter(|draft| draft.starts_with(self.engine.as_str()))?;
-        Some(draft != self.id(thread, text))
+        Some(draft != self.id(thread, text, seq_of(draft)?))
     }
+}
+
+/// The last event before what a draft was made from.
+fn seq_of(draft: &str) -> Option<u64> {
+    draft.split('-').nth(1)?.parse().ok()
 }
 
 /// Where the result of a thread goes.
@@ -154,7 +159,7 @@ impl ThreadMerges {
         Ok(Versioned {
             seq: done.seq,
             value: MergeDraft {
-                draft_id: self.drafts.id(&id, &done.text),
+                draft_id: self.drafts.id(&id, &done.text, done.seq),
                 agent_id: done.agent.to_string(),
                 text: done.text,
                 complete: done.complete,
@@ -220,7 +225,15 @@ pub(super) fn confirm(
             "the session is closed",
         ));
     }
-    if changed_since(tx, &here, params.seq)? {
+    let draft = match &params.how {
+        ConfirmHow::Recap(it) => it.draft_id.as_deref(),
+        ConfirmHow::Handoff(it) => it.draft_id.as_deref(),
+        ConfirmHow::Full(_) => None,
+    };
+    // A draft can repeat what was deleted after it was made, however new the
+    // preview beside it is.
+    let seq = draft.and_then(seq_of).unwrap_or(params.seq);
+    if changed_since(tx, &here, seq.min(params.seq))? {
         return Err(MergeError::refused(
             "merge_stale",
             "something in the thread has changed since; look at it again",
@@ -618,14 +631,15 @@ mod tests {
     fn a_draft_is_known_by_its_text() {
         let (drafts, earlier) = (Drafts::new(), Drafts::new());
         let (thread, other) = (Id::new(), Id::new());
-        let id = drafts.id(&thread, "Beans.");
+        let id = drafts.id(&thread, "Beans.", 7);
         assert!(!id.contains("Beans"));
+        assert_eq!(seq_of(&id), Some(7));
         let edited = |of: &str, text| drafts.edited(Some(of), &thread, text);
         assert_eq!(edited(&id, "Beans."), Some(false));
         assert_eq!(edited(&id, "Beans. "), Some(true));
         assert_eq!(drafts.edited(Some(&id), &other, "Beans."), Some(true));
         // From before a restart, made up, or none.
-        assert_eq!(edited(&earlier.id(&thread, "Beans."), "Beans."), None);
+        assert_eq!(edited(&earlier.id(&thread, "Beans.", 7), "Beans."), None);
         assert_eq!(edited("x", "Beans."), None);
         assert_eq!(drafts.edited(None, &thread, "Beans."), None);
     }
