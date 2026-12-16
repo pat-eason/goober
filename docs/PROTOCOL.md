@@ -129,7 +129,9 @@ gets into the `Hello` of the other one:
 
 A binding is 32 random bytes and is compared in constant time. It is good for one
 attempt, for 30 seconds, for the process that asked for it, and for as long as
-its control connection is open. Asking again makes the one before it worthless.
+its control connection is open. Once the client has closed that one, a binding is
+refused, also when the engine has not got to clearing up yet. Asking again makes
+the one before it worthless.
 
 - When the control connection ends, the engine closes the stream connection.
 - When the stream connection ends, its views end. The control connection goes on
@@ -1177,9 +1179,13 @@ A terminal whose program has ended can still be attached to, until
 
 `terminal.kill` and `terminal.close` send SIGHUP to the program's process group
 and SIGKILL after three seconds. When the program ends, what is left of its group
-is killed and the system hangs up the group in the foreground. A job that a shell
-put into a group of its own and that ignores the hangup lives on, as `nohup` is
-meant to.
+is killed and the system hangs up the group in the foreground.
+
+A shell puts each job into a group of its own and passes the hangup on to them.
+If the shell has to be killed, the engine does that for it. A job that ignores the
+hangup lives on, as `nohup` is meant to. So can one that was started at the very
+moment the terminal was closed: zsh can lose a hangup that comes before the job's
+own program runs.
 
 ### Escape sequences
 
