@@ -43,7 +43,7 @@ enforced by:
 The renderer runs with context isolation and the sandbox on, Node integration
 off, no engine socket, a narrow typed preload, schema-validated IPC with sender
 checks, and a strict content security policy served from a custom `app://`
-protocol. Packaged builds turn off the Electron fuses that allow running as
+protocol. It reaches nothing on the network, by any means. Packaged builds turn off the Electron fuses that allow running as
 plain Node or attaching an inspector, and exit if started with a remote
 debugging port.
 
@@ -92,9 +92,31 @@ reaches the file system, so no path leads out of it. Every answer carries the
 content policy. The session lives in memory: no cache, service worker or storage
 is left for a later version.
 
-**Where pages can go.** Nowhere. Navigation, new windows and embedded pages are
-refused, and so is every permission and every request to the network. An `https`
-address without a name or password in it is handed to the user's browser.
+**Where pages can go.** Nowhere. Navigation, new windows, embedded pages and
+saving files are refused, and so is every permission. An `https` address without
+a name or password in it is handed to the user's browser.
+
+**The network.** The app never uses it. Everything outside goes through the
+engine. Five levels keep a page that was taken over from doing otherwise, because
+each alone leaves something open:
+
+| Level | Leaves open when it is the only one |
+|---|---|
+| `Content-Security-Policy` | WebRTC, looking up names |
+| Requests are cancelled in the main process | WebRTC, WebTransport, looking up names, signing in with another site (FedCM) |
+| `Connection-Allowlist: (response-origin)` | Nothing that we know of |
+| Chromium resolves no name and no address (`--host-resolver-rules`) | WebRTC over UDP to a numeric address |
+| WebRTC may use UDP only through a proxy, and there is none | All that is not WebRTC over UDP |
+
+`app/e2e/leak.spec.ts` tries each way out against each level alone, with
+listeners on the same machine, and against the app with all of them. It also
+reads Chromium's own network log, which shows that the app looks up no name and
+opens no connection from its start to its end. Two things look like levels and
+are none: Chromium ignores the `webrtc` directive of the content policy, and it
+has no switch that removes WebRTC.
+
+What is left is what the user sees: a page can ask for an `https` address to be
+opened in the browser, and the address can carry data.
 
 **The engine.** A packaged app starts the engine it ships with. A development
 build has to be told which one, in `GOOBER_ENGINE_BIN`, by absolute path. `PATH`
