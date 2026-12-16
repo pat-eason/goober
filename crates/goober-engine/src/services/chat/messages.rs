@@ -28,6 +28,11 @@ const MESSAGE: &str = "
       LEFT JOIN content AS c ON c.id = m.body_content_id
       LEFT JOIN usage_event AS u ON u.message_id = m.id";
 
+/// How often to read again because a reply was finished in between. Once is
+/// enough for that; the rest is for the next one that begins. A reply whose end
+/// could not be stored would otherwise be read for ever.
+const AGAIN: u32 = 3;
+
 /// A message that was purged before it had its turn is gone altogether.
 const WAITING: &str = "m.state = 'queued' AND m.purged = 0";
 
@@ -154,12 +159,14 @@ pub(super) fn one_burst(db: &impl Rows, id: &Id) -> Result<Versioned<Burst>, Cha
 impl Chat {
     pub async fn message(&self, id: String) -> Result<Versioned<Message>, ChatError> {
         let id = Id::parse(&id).map_err(|_| no_message())?;
+        let mut again = AGAIN;
         loop {
             let of = id.clone();
             let mut found = self.read(move |r| stored(r, &of)).await?;
-            if self.so_far(std::slice::from_mut(&mut found.value)) {
+            if self.so_far(std::slice::from_mut(&mut found.value)) || again == 0 {
                 return Ok(found);
             }
+            again -= 1;
         }
     }
 
@@ -188,14 +195,16 @@ impl Chat {
         let limit = params.limit.unwrap_or(ChatLimits::PAGE);
         let limit = i64::from(limit.clamp(1, ChatLimits::PAGE));
         let last = params.before.is_none();
+        let mut again = AGAIN;
         loop {
             let session = session.clone();
             let mut page = self
                 .read(move |r| page(r, &session, before, limit, last))
                 .await?;
-            if self.so_far(&mut page.messages) {
+            if self.so_far(&mut page.messages) || again == 0 {
                 return Ok(page);
             }
+            again -= 1;
         }
     }
 

@@ -322,6 +322,9 @@ impl Chat {
 
     /// The user's yes to a question. The request that was held is tried again,
     /// and may be held again for another reason.
+    ///
+    /// This allows spending above a limit, so it is for the user's own click.
+    /// Nobody who acts for the user may be given it.
     pub async fn go_on(
         &self,
         actor: Actor,
@@ -576,7 +579,8 @@ fn begin(tx: &mut WriteTx<'_>, place: &Place, id: Id) -> Result<Option<Begun>, S
     };
     let waiting = tx.one(
         "SELECT m.id, c.body FROM message AS m JOIN content AS c ON c.id = m.body_content_id
-         WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND m.state = 'queued'
+         WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND m.placed_seq IS NULL
+           AND m.state = 'queued'
          ORDER BY m.created_seq LIMIT 1",
         (
             place.session.as_str(),

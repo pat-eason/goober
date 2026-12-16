@@ -35,10 +35,17 @@ impl Chat {
 fn mend(tx: &mut WriteTx<'_>, place: Option<&Place>) -> Result<usize, StoreError> {
     let session = place.map(|place| place.session.as_str());
     let thread = place.and_then(|place| place.thread.as_ref().map(Id::as_str));
+    // Two ways to say it, because only the first one finds its rows through an
+    // index, and that is the one that runs before every burst.
+    let here = match place {
+        Some(_) => "session_id = ?1 AND thread_id IS ?2",
+        None => "?1 IS NULL AND ?2 IS NULL",
+    };
     let replies = tx.query(
-        "SELECT id, session_id FROM message
-         WHERE state = 'streaming' AND (?1 IS NULL OR (session_id = ?1 AND thread_id IS ?2))
-         ORDER BY created_seq",
+        &format!(
+            "SELECT id, session_id FROM message WHERE {here} AND state = 'streaming'
+             ORDER BY created_seq"
+        ),
         (session, thread),
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
@@ -69,10 +76,10 @@ fn mend(tx: &mut WriteTx<'_>, place: Option<&Place>) -> Result<usize, StoreError
     }
 
     let bursts = tx.query(
-        "SELECT id, session_id FROM burst
-         WHERE state IN ('running', 'waiting')
-           AND (?1 IS NULL OR (session_id = ?1 AND thread_id IS ?2))
-         ORDER BY created_seq",
+        &format!(
+            "SELECT id, session_id FROM burst WHERE {here} AND state IN ('running', 'waiting')
+             ORDER BY created_seq"
+        ),
         (session, thread),
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
