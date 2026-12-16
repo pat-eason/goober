@@ -445,12 +445,12 @@ trying. Ask again to learn whether it is done.
 | `blocked_by` | What is in the way |
 |---|---|
 | `database_in_use` | Another program is reading the database |
-| `search_index_not_clean` | The engine stopped while words were taken out of the search index. It goes on at its next start |
+| `search_index_not_clean` | Words are still being taken out of the search index. That goes on by itself, also after a start |
 | `backup_not_deleted` | The copy from before the last migration cannot be deleted |
 | `database_write_failed` | Writing failed, for example on a full disk |
 
-The answer comes when the purge is done or stuck. With a large database that can
-take some seconds. Other requests go on meanwhile.
+The answer comes when the purge is done or stuck, and after about ten seconds in
+any case. Other requests go on meanwhile.
 
 ### Purging a channel
 
@@ -1326,16 +1326,19 @@ itself. What goes with it can be newer.
 ### Making the index again
 
 The engine compares the index with the database when it starts, and completes it
-in the background if something is missing. `search.rebuild` writes all of it
-again. Both go on beside everything else, and `rebuilding` is true in the
-answers meanwhile. If the index turns out to be damaged, the engine empties it
-and makes it again without being asked. Until then nothing is found, and
-everything else goes on. The events are `search.rebuild_started`, with the `reason`,
-and `search.rebuilt`, with the number of `documents`. They are about the entity
+in the background if something is missing. Everything else is found meanwhile.
+`search.rebuild` throws the index away and fills it again, the newest things
+first. The engine does the same without being asked when the index turns out to be
+damaged. Until it is done, a search finds only what is in the index by then.
+
+Both go on beside everything else, and `rebuilding` is true in the answers
+meanwhile. The events are `search.rebuild_started`, with the `reason`, and
+`search.rebuilt`, with the number of `documents`. They are about the entity
 `search_index`.
 
-A workspace's files are in no other place. So those that the index has lost come
-back when the workspace is looked at again.
+The list of a workspace's files is in no other place and stays where it is. Files
+that were added while the index was damaged come when the workspace is looked at
+again.
 
 ### Errors of the search
 

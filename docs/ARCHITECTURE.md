@@ -195,18 +195,22 @@ tokenizer, and asks it. Nothing in Goober imitates the tokenizer.
 
 The index itself only knows which words are in which document. To take a document
 out of it, SQLite has to be told the words that were put in, so the store keeps
-what was indexed in a table beside it, `search_text`, and goes by that. The words
-go first, then this text, then the document, and then the text in `content`, all
-in one transaction. The schema refuses any other order. So the words cannot be
-left behind, whatever a later version does with a text before it is indexed.
+what was indexed in a table beside it, `search_text`, and goes by that. The schema
+refuses to delete this text while its words are in the index, and to delete the
+text in `content` while there is a document for it. So words cannot be left
+behind, whatever a later version does with a text before it is indexed.
 
 Taking the words out of every page is quick for one message and slow for
-thousands of files. A command that removes a lot only marks the documents, and
-the next purge writes the index again in short transactions, with other commands
-between them. Every purge also finishes the merges that SQLite has begun by
-itself, because a half-done merge keeps the beginnings of some words. How far that
-is is in the database, so a crash does not lose it, and a purge is called
-finished when there is nothing left to do.
+thousands of files. When a command removes a lot, only the documents go with it.
+The store then takes out their words in short transactions, with other commands
+between them. A purge also finishes the merges that SQLite has begun by itself,
+because a half-done merge keeps the beginnings of some words. What is left to do
+is in the database, so a crash does not lose it, and a purge is called finished
+when nothing is left.
+
+Marking documents as removed and merging the whole index would be less work for
+thousands of them. It leaves words behind: the marks contain them, and after some
+merges even SQLite's `optimize` keeps the marks.
 
 If the index is damaged, commands go through without it. The store empties it,
 the engine makes it again from the projections and logs that it did.
