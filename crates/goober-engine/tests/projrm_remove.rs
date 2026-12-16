@@ -307,9 +307,17 @@ fn a_yes_is_for_what_was_shown() {
     let detached = scene.agree(&two, &empty["seen"]);
     assert_eq!(detached["outcome"], "workspace_changed");
     assert_eq!(kinds(&detached["report"]), [""; 0]);
-    // Now they are the same but for their names.
+    // Another commit, which others have too.
+    let start = git(&main, &["rev-parse", "main"]);
+    write(&main.join("later.txt"), "x");
+    commit(&main, "later");
+    git(&path(&two), &["checkout", "-q", "--detach", "main"]);
+    let moved = scene.agree(&two, &detached["report"]["seen"]);
+    assert_eq!(moved["outcome"], "workspace_changed");
+    assert_eq!(kinds(&moved["report"]), [""; 0]);
+    // This one is the same as the other was, but for its name.
     let three = scene.project(&repository, "three", json!({}));
-    git(&path(&three), &["checkout", "-q", "--detach"]);
+    git(&path(&three), &["checkout", "-q", "--detach", &start]);
     let other = scene.agree(&three, &detached["report"]["seen"]);
     assert_eq!(other["outcome"], "workspace_changed");
     assert_eq!(scene.agree(&one, &seen)["outcome"], "trashed");

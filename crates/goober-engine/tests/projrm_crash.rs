@@ -197,6 +197,12 @@ fn a_crash_while_a_folder_is_attached() {
         let (main, repository) = scene.repository("shop");
         let one = with_work(&mut scene, &repository, "one");
         let tree = path(&one);
+        // It has come back once before, so its last record had the same name as
+        // the one that is being made.
+        scene.remove(&one);
+        scene
+            .app
+            .call("workspace.restore_from_trash", workspace_of(&one));
         let (before, work) = (snapshot(&tree), snapshot(&tree.join("src")));
         scene.remove(&one);
         let there = scene.trash().join("one");
