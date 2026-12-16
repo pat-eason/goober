@@ -37,7 +37,13 @@ impl Harness {
         Self::start_as(outsider, registry, limits)
     }
 
-    fn start_as(gatekeeper: Gatekeeper, registry: Registry, limits: Limits) -> Self {
+    fn start_as(gatekeeper: Gatekeeper, mut registry: Registry, limits: Limits) -> Self {
+        let streams = Streams::default();
+        let all = streams.clone();
+        registry.method("test.bind", move |origin: AppOrigin, _: Empty| {
+            let bound = all.seat(origin.connection()).expect("a seat").bind();
+            async { Ok::<_, ErrorBody>(bound.expect("random")) }
+        });
         let dir = tempfile::Builder::new()
             .prefix("gb-")
             .tempdir_in("/tmp")
@@ -45,7 +51,7 @@ impl Harness {
         let listener = UnixListener::bind(dir.path().join("s")).expect("bind");
         let token = new_token().expect("token");
         let nobody = Subscriptions::new(Database::closed());
-        let server = Server::new(registry, nobody, token.clone(), gatekeeper, limits);
+        let server = Server::new(registry, nobody, streams, token.clone(), gatekeeper, limits);
         let server = server.expect("server");
         let (stop, stopping) = watch::channel(false);
         let serving = tokio::spawn(Arc::new(server).serve(listener, stopping));
@@ -68,6 +74,24 @@ impl Harness {
     async fn enter(&self, channel: &str) -> Client {
         let mut client = self.connect().await;
         client.hello(&self.token, channel).await;
+        let reply = client.json().await.expect("a reply");
+        assert!(reply["welcome"].is_object(), "{reply}");
+        client
+    }
+
+    /// The stream connection that belongs to `control`.
+    async fn enter_stream(&self, control: &mut Client) -> Client {
+        control.request(0, "test.bind", json!({})).await;
+        let bound = control.json().await.expect("an answer");
+        let mut client = self.connect().await;
+        let hello = json!({
+            "protocol": PROTOCOL_VERSION,
+            "client_kind": "app",
+            "channel": "stream",
+            "token": self.token,
+            "binding": bound["result"]["binding"],
+        });
+        client.send_json(&hello).await;
         let reply = client.json().await.expect("a reply");
         assert!(reply["welcome"].is_object(), "{reply}");
         client
@@ -247,8 +271,8 @@ async fn all_connections_are_bounded() {
         ..Limits::default()
     };
     let engine = Harness::start(Registry::default(), limits);
-    let _control = engine.enter("control").await;
-    let _stream = engine.enter("stream").await;
+    let mut control = engine.enter("control").await;
+    let _stream = engine.enter_stream(&mut control).await;
     engine.connect().await.assert_closed_in_silence().await;
 }
 
@@ -271,10 +295,7 @@ async fn a_hello_has_a_small_limit() {
 #[tokio::test]
 async fn bad_frames_close_an_open_connection() {
     let engine = Harness::start(Registry::default(), Limits::default());
-    let credit = Credit {
-        terminal: 1,
-        bytes: 1,
-    };
+    let credit = Credit { view: 1, bytes: 1 };
     let on_control = [
         vec![0, 0x40, 0, 1, 1],
         vec![0, 0, 0, 0, 9],
@@ -295,12 +316,28 @@ async fn bad_frames_close_an_open_connection() {
         encode_output(1, b"x").expect("encode"),
         encode(FrameKind::Control, &[b"{}"]).expect("encode"),
     ];
+    let mut control = engine.enter("control").await;
     for bytes in on_stream {
-        let mut client = engine.enter("stream").await;
+        let mut client = engine.enter_stream(&mut control).await;
         client.send(&credit.encode()).await;
         client.send(&bytes).await;
         client.assert_closed_in_silence().await;
     }
+}
+
+/// Both ways round, and when the app starts over with its stream connection.
+#[tokio::test]
+async fn a_stream_connection_lasts_as_long_as_its_control_connection() {
+    let engine = Harness::start(Registry::default(), Limits::default());
+    let mut control = engine.enter("control").await;
+    let first = engine.enter_stream(&mut control).await;
+    let second = engine.enter_stream(&mut control).await;
+    first.assert_closed_in_silence().await;
+    // The control connection does not mind.
+    drop(second);
+    let third = engine.enter_stream(&mut control).await;
+    drop(control);
+    third.assert_closed_in_silence().await;
 }
 
 #[tokio::test]
@@ -449,6 +486,26 @@ async fn shutdown_does_not_wait_for_ever() {
     engine.stop.send_replace(true);
     let stopped = timeout(PATIENCE, engine.serving).await;
     stopped.expect("stopped in time").expect("stopped cleanly");
+}
+
+#[tokio::test]
+async fn terminals_are_bounded() {
+    let secrets = Arc::new(goober_secrets::MemoryStore::new());
+    let nowhere = std::path::Path::new("/nonexistent");
+    let context = crate::Context::new(Database::closed(), secrets, nowhere);
+    let engine = Harness::start(crate::services::all(&context), Limits::default());
+    let mut client = engine.enter("control").await;
+    let mut refusal = async |id| {
+        let spawn = json!({"argv": ["true"], "cols": 80, "rows": 24});
+        client.request(id, "terminal.spawn", spawn).await;
+        let answer = client.json().await.expect("an answer");
+        answer["error"]["code"].as_str().map(str::to_owned)
+    };
+    // With room for one it gets as far as the database, which is closed.
+    context.terminals.leave_places(1);
+    assert_eq!(refusal(1).await.as_deref(), Some("internal"));
+    context.terminals.leave_places(0);
+    assert_eq!(refusal(2).await.as_deref(), Some("too_many_terminals"));
 }
 
 #[test]

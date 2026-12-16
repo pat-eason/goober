@@ -72,7 +72,8 @@ fn auth_right_token() {
             // `fake` says that this engine was built for tests.
             "capabilities": [
                 "agent", "burst", "channel", "engine", "events", "fake", "limits", "message",
-                "price", "profile", "project", "provider", "secrets", "session", "usage",
+                "price", "profile", "project", "provider", "secrets", "session", "terminal",
+                "usage",
             ],
             "scopes": ["all"],
         }
@@ -270,12 +271,9 @@ fn origin_enforced_over_the_whole_registry() {
         }
 
         // As the app, on the connection that is not for requests.
-        let mut client = engine.connect();
-        let mut hello = hello(&token);
-        hello["channel"] = json!("stream");
-        client.send(&hello);
+        let mut control = engine.enter();
+        let mut client = engine.enter_stream(&mut control);
         client.send(&request);
-        assert!(client.receive().expect("a reply")["welcome"].is_object());
         assert_eq!(client.receive(), None);
     }
 }

@@ -15,11 +15,13 @@ use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
+use zeroize::Zeroize;
 
 use crate::auth::authenticate;
 use crate::peer::{Peer, Refusal};
 use crate::process::{Kernel, Ticks};
 use crate::server::Server;
+use crate::services::terminal::{Bound, Claim};
 use crate::subscriptions::Feed;
 
 /// Requests of one connection that may be waiting for an answer at once.
@@ -142,11 +144,16 @@ pub(crate) async fn run(
             return Ok(None);
         };
         server.gatekeeper.confirm(&socket, at, peer, &Kernel)?;
-        match authenticate(&hello, &server.token) {
-            Ok(channel) => {
-                socket.write_all(&server.welcome).await?;
-                Ok(Some(channel))
+        let purpose = authenticate(&hello.payload, &server.token);
+        let entrance = purpose.and_then(|it| match it.channel {
+            Channel::Control => Ok(Entrance::Control),
+            Channel::Stream => {
+                let claim = server.streams.claim(it.binding.as_ref(), peer.pid);
+                claim.map(Entrance::Stream)
             }
+        });
+        match entrance {
+            Ok(entrance) => Ok(Some(entrance)),
             Err(err) => {
                 let code = err.code.clone();
                 socket.write_all(&reply_frame(&Reply::Error(err))?).await?;
@@ -154,7 +161,7 @@ pub(crate) async fn run(
             }
         }
     };
-    let channel = tokio::select! {
+    let entrance = tokio::select! {
         biased;
         _ = stopping.wait_for(|stopping| *stopping) => return Ok(()),
         shaken = tokio::time::timeout(server.limits.handshake, handshake) => {
@@ -162,41 +169,59 @@ pub(crate) async fn run(
         }
     };
     drop(unproven);
-    let Some(channel) = channel else {
+    let Some(entrance) = entrance else {
         return Ok(());
     };
-    tracing::info!(connection = id, pid = peer.pid, ?channel, "connected");
 
     decoder.lift_max_payload();
-    let (reader, writer) = socket.into_split();
+    let (reader, mut writer) = socket.into_split();
     let incoming = Incoming {
         reader,
         decoder,
         chunk: vec![0; READ_CHUNK],
         stopping,
     };
-    match channel {
-        Channel::Control => control(server, id, incoming, writer).await,
-        Channel::Stream => stream(incoming).await,
+    let pid = peer.pid;
+    match entrance {
+        Entrance::Control => {
+            writer.write_all(&server.welcome).await?;
+            tracing::info!(connection = id, pid, channel = "control", "connected");
+            control(server, id, pid, incoming, writer).await
+        }
+        Entrance::Stream(claim) => {
+            let Some(bound) = claim.take(writer, &server.welcome).await else {
+                return Ok(());
+            };
+            tracing::info!(connection = id, pid, channel = "stream", "connected");
+            stream(incoming, bound).await
+        }
     }
 }
 
-/// The payload of the first frame, or `None` if the client left instead.
+/// What a connection was let in for.
+enum Entrance {
+    Control,
+    Stream(Claim),
+}
+
+/// The first frame, or `None` if the client left instead.
 async fn first_frame(
     socket: &mut UnixStream,
     decoder: &mut FrameDecoder,
-) -> Result<Option<Vec<u8>>, End> {
+) -> Result<Option<Frame>, End> {
     let mut chunk = [0; 1024];
     loop {
         match decoder.next_frame()? {
-            Some(frame) if frame.kind == FrameKind::Control => return Ok(Some(frame.payload)),
+            Some(frame) if frame.kind == FrameKind::Control => return Ok(Some(frame)),
             Some(frame) => return Err(End::UnexpectedFrame(frame.kind)),
             None => {}
         }
-        match socket.read(&mut chunk).await? {
-            0 => return Ok(None),
-            length => decoder.feed(&chunk[..length]),
+        let length = socket.read(&mut chunk).await?;
+        if length == 0 {
+            return Ok(None);
         }
+        decoder.feed(&chunk[..length]);
+        chunk[..length].zeroize();
     }
 }
 
@@ -233,6 +258,9 @@ impl Incoming {
                 return Ok(None);
             }
             self.decoder.feed(&self.chunk[..length]);
+            // It can be an API key on its way to the Keychain, or a password
+            // somebody types. The decoder and the frame do the same.
+            self.chunk[..length].zeroize();
         }
     }
 }
@@ -242,12 +270,14 @@ impl Incoming {
 async fn control(
     server: &Server,
     id: u64,
+    pid: i32,
     mut incoming: Incoming,
     writer: OwnedWriteHalf,
 ) -> Result<(), End> {
     let (outbox, answers) = mpsc::channel(MAX_OUTBOX);
     // Declared first, so that it is there until the last request has ended.
     let feed = server.subscriptions.connect(id);
+    let seated = server.streams.connect(id, pid);
     let mut requests = Requests {
         server,
         connection: id,
@@ -267,6 +297,9 @@ async fn control(
                 Err(end) => break Err(end),
             }
         };
+        // Before the requests: one of them can be waiting for the stream
+        // connection to take something, which it may never do now.
+        drop(seated);
         while requests.running.join_next().await.is_some() {}
         end
     };
@@ -320,6 +353,7 @@ impl Requests<'_> {
         }
         let request: Request =
             serde_json::from_slice(&frame.payload).map_err(|_| End::BadRequest)?;
+        drop(frame);
         while self.running.try_join_next().is_some() {}
         let Ok(slot) = Arc::clone(&self.slots).acquire_owned().await else {
             return Ok(()); // Nothing closes the semaphore.
@@ -399,15 +433,24 @@ fn response_frame(id: u64, outcome: Outcome) -> Result<Vec<u8>, FrameError> {
     encode(FrameKind::Control, &[&json])
 }
 
-/// A stream connection carries terminal output out and credit in. There are no
-/// terminals yet, so credit is checked and dropped, like credit for a terminal
-/// that has just closed.
-async fn stream(mut incoming: Incoming) -> Result<(), End> {
-    while let Some(frame) = incoming.next().await? {
+/// A stream connection carries terminal output out and credit in. This reads the
+/// credit; each view has a task of its own that writes. It ends with the control
+/// connection it belongs to.
+async fn stream(mut incoming: Incoming, bound: Bound) -> Result<(), End> {
+    let mut cut = pin!(bound.cut());
+    loop {
+        let frame = tokio::select! {
+            biased;
+            () = &mut cut => return Ok(()),
+            frame = incoming.next() => frame?,
+        };
+        let Some(frame) = frame else {
+            return Ok(());
+        };
         if frame.kind != FrameKind::Credit {
             return Err(End::UnexpectedFrame(frame.kind));
         }
-        Credit::decode(&frame.payload)?;
+        let Credit { view, bytes } = Credit::decode(&frame.payload)?;
+        bound.credit(view, bytes);
     }
-    Ok(())
 }

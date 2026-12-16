@@ -5,7 +5,12 @@ use std::fs;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use goober_pty::{CommandSpec, GridMode, PtyError, TermSize, Terminal, raise_nofile};
+use goober_pty::raise_nofile;
+
+#[path = "../src/testing.rs"]
+mod testing;
+
+use testing::spawn;
 
 const LONG: Duration = Duration::from_secs(20);
 
@@ -14,15 +19,6 @@ const PER_TERMINAL: usize = 2;
 
 /// Prints the descriptors a program starts with.
 const LIST_OPEN: &str = r#"print join(" ", grep { -e "/dev/fd/$_" } 0..255)"#;
-
-fn spawn(argv: &[&str]) -> Result<Terminal, PtyError> {
-    let command = CommandSpec {
-        argv: argv.iter().map(Into::into).collect(),
-        env: vec![("PATH".into(), "/usr/bin:/bin".into())],
-        cwd: "/".into(),
-    };
-    Terminal::spawn(&command, TermSize::new(80, 24), GridMode::ScreenOnly)
-}
 
 /// Descriptors this process has open, always counting the one for the listing.
 fn open() -> usize {
@@ -57,7 +53,7 @@ fn every_descriptor_is_accounted_for() {
 
         for _ in 0..20 {
             let failed = spawn(&["no-such-program"]);
-            assert_eq!(failed.err().map(|err| err.code()), Some("spawn_failed"));
+            assert_eq!(failed.err().map(|err| err.code()), Some("io"));
         }
         assert_eq!(open(), before + 20 * PER_TERMINAL, "a failed spawn leaks");
 

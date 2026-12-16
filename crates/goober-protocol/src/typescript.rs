@@ -9,6 +9,7 @@ use ts_rs::Config;
 use crate::chat::ChatLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
+use crate::terminal::TerminalLimits;
 use crate::workspace::{Color, Icon, Limits};
 
 #[test]
@@ -39,6 +40,19 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let terminals = [
+        ("terminals", TerminalLimits::TERMINALS),
+        ("views", TerminalLimits::VIEWS),
+        ("cols", TerminalLimits::COLS.into()),
+        ("rows", TerminalLimits::ROWS.into()),
+        ("args", TerminalLimits::ARGS),
+        ("argsBytes", TerminalLimits::ARGS_BYTES),
+        ("variables", TerminalLimits::VARIABLES),
+        ("variablesBytes", TerminalLimits::VARIABLES_BYTES),
+        ("inputBytes", TerminalLimits::INPUT_BYTES),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let constants = format!(
         "// This file was generated from the Rust crate goober-protocol. Do not edit it.\n\
          import type {{ ProtocolVersion }} from \"./handshake.js\";\n\
@@ -57,7 +71,9 @@ fn export_bindings_constants() {
          /** The most a client may send. Lengths count code points, as `[...text].length` does. */\n\
          export const LIMITS = {{ {limits} }} as const;\n\n\
          /** The same for the chat. `microUsd` is the largest limit, `rate` the highest price. */\n\
-         export const CHAT_LIMITS = {{ {chat_limits} }} as const;\n",
+         export const CHAT_LIMITS = {{ {chat_limits} }} as const;\n\n\
+         /** The most that terminals take. Sizes of text are in bytes, as UTF-8. */\n\
+         export const TERMINAL_LIMITS = {{ {terminals} }} as const;\n",
         version.major,
         version.minor,
         FrameKind::Control as u8,

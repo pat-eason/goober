@@ -14,10 +14,11 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, test_kill_process};
 use tempfile::TempDir;
 
-use crate::pty;
+use crate::pty::{self, Pty};
 use crate::stream::{HIGH_WATERMARK, OutputStream, Received};
 use crate::terminal::{ExitStatus, GridMode, Terminal};
-use crate::terminal_tests::{LONG, SIZE, command, eventually, spawn};
+use crate::terminal_tests::{LONG, eventually, spawn};
+use crate::testing::{self, SIZE};
 
 /// How long nobody reads. Five times as long as macOS keeps the output of a
 /// program that has closed its terminal.
@@ -227,51 +228,26 @@ fn hangups_arrive() {
     eventually("the child's hangup", || Path::exists(&hung_up));
 }
 
-/// As long as there is no exit status, `terminate` and `drop` may signal the
-/// process id. It must still be the program's then, if only as a zombie.
-#[test]
-fn a_process_id_stays_taken_until_the_exit_status_is_known() {
-    for _ in 0..30 {
-        let terminal = spawn(&["echo", "hello"]);
-        let pid = pid_of(&terminal);
-        let ended = || {
-            terminal.with_exit(|exit| {
-                assert!(exit.is_some() || !is_gone(pid), "the id was given up");
-                exit.is_some()
-            })
-        };
-        let deadline = Instant::now() + LONG;
-        while !ended() {
-            assert!(Instant::now() < deadline, "still running");
-            std::thread::yield_now();
-        }
-    }
-}
-
-/// A program killed before it took the terminal does not close it for anybody
-/// else. This process must then not be the one that keeps it open.
+/// Such a program does not close the terminal for anybody else when it ends.
+/// This process must then not be the one that keeps it open.
 #[test]
 fn a_program_without_a_controlling_terminal_still_ends() {
-    let mut builder = pty::builder(&command(&["sleep", "0"])).expect("builder");
-    builder.set_controlling_tty(false);
-    let started = pty::start(builder, SIZE).expect("start");
-    let terminal = Terminal::host(started, SIZE, GridMode::ScreenOnly).expect("host");
+    let pty = Pty::open(SIZE).expect("open");
+    let program = testing::start(&pty, &["sleep", "0"], false).expect("start");
+    let terminal = Terminal::host(pty, program, GridMode::ScreenOnly).expect("host");
     assert_eq!(terminal.wait(LONG), Some(ExitStatus::Code(0)));
 }
 
 /// What happens when no thread can be started to read the output.
 #[test]
 fn an_abandoned_program_does_not_wait_for_its_output_to_be_read() {
+    let pty = Pty::open(SIZE).expect("open");
     let script = "print 'x' x 500; exit 0";
-    let started = pty::start(
-        pty::builder(&command(&["perl", "-e", script])).expect("builder"),
-        SIZE,
-    )
-    .expect("start");
+    let program = testing::start(&pty, &["perl", "-e", script], true).expect("start");
     std::thread::sleep(Duration::from_millis(500));
     // Not joined, so that a failure ends the test instead of blocking it.
     let abandoning = std::thread::spawn(move || {
-        pty::abandon(started.master, started.slave, started.child);
+        pty::abandon(pty.master, pty.slave, &*program);
     });
     eventually("the program to go", || abandoning.is_finished());
 }

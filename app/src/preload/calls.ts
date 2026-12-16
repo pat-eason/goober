@@ -18,6 +18,7 @@ import type {
   ListMessages,
   ListProjects,
   ListSessions,
+  ListTerminals,
   Message,
   MessagePage,
   Method,
@@ -30,6 +31,7 @@ import type {
   ProviderTest,
   RenameProject,
   RenameSession,
+  ResizeTerminal,
   SecretDeleted,
   SecretExists,
   SecretName,
@@ -39,7 +41,10 @@ import type {
   SetLimits,
   SetPrice,
   SetSecret,
+  SpawnTerminal,
   SpendLimits,
+  Terminal,
+  TerminalInput,
   TextPurge,
   UpdateAgent,
   UpdateProfile,
@@ -103,6 +108,14 @@ export interface Calls {
   "usage.today": Call<Empty, UsageToday>;
   "usage.session": Call<ById, UsageSession>;
   "provider.test": Call<ModelName, ProviderTest>;
+  // What a terminal shows comes over a port: see `GooberApi.terminalPort`.
+  "terminal.spawn": Call<SpawnTerminal, Versioned<Terminal>>;
+  "terminal.get": Call<ById, Versioned<Terminal>>;
+  "terminal.list": Call<ListTerminals, Page<Terminal>>;
+  "terminal.input": Call<TerminalInput, Empty>;
+  "terminal.resize": Call<ResizeTerminal, Empty>;
+  "terminal.kill": Call<ById, Versioned<Terminal>>;
+  "terminal.close": Call<ById, Empty>;
 }
 
 /** What can be called by name: those above that the engine really has. */

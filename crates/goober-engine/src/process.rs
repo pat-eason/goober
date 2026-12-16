@@ -27,6 +27,34 @@ pub(crate) trait Processes {
 
 pub(crate) struct Kernel;
 
+/// "Process is working its way in exit()". From `sys/proc_info.h`; the `libc`
+/// crate does not have it.
+const PROC_FLAG_INEXIT: u32 = 4;
+
+impl Kernel {
+    /// Whether the process has finished and is not gone yet. On a terminal it
+    /// stays like that until everything it printed has been read.
+    pub(crate) fn is_exiting(&self, pid: i32) -> bool {
+        let mut info = MaybeUninit::<libc::proc_bsdinfo>::uninit();
+        let size = size_of::<libc::proc_bsdinfo>() as i32;
+        // 1 asks for processes that are ending as well. Without it the kernel
+        // says that there is no such process.
+        // SAFETY: the buffer is valid for writes of the `size` bytes passed.
+        let written = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTBSDINFO,
+                1,
+                info.as_mut_ptr().cast(),
+                size,
+            )
+        };
+        // SAFETY: when the kernel has filled the whole record it is plain
+        // integers and characters.
+        written == size && unsafe { info.assume_init() }.pbi_flags & PROC_FLAG_INEXIT != 0
+    }
+}
+
 impl Processes for Kernel {
     fn parent(&self, pid: i32) -> Option<i32> {
         // The short record is the one the kernel gives out for every user's

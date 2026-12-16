@@ -1,10 +1,10 @@
 //! The terminals a benchmark runs.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use goober_pty::{CommandSpec, GridMode, TermSize, Terminal};
+use goober_engine::spawn::{Environment, Program};
+use goober_pty::{GridMode, Pty, TermSize, Terminal};
 use loadgen::Colors;
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
@@ -141,13 +141,12 @@ impl Launcher {
     }
 
     pub fn start(&self, program: &[String], size: TermSize) -> Result<Terminal> {
-        let mut argv = vec![self.program.clone().into_os_string(), "loadgen".into()];
-        argv.extend(program.iter().map(OsString::from));
-        let command = CommandSpec {
-            argv,
-            env: vec![("TERM".into(), "xterm-256color".into())],
-            cwd: self.cwd.clone(),
-        };
-        Ok(Terminal::spawn(&command, size, self.mode)?)
+        // The way the engine starts everything.
+        let env = Environment::new().set("TERM", "xterm-256color")?;
+        let generator = Program::new(&self.program, env)
+            .args(["loadgen"])
+            .args(program)
+            .dir(&self.cwd);
+        Ok(generator.host(Pty::open(size)?, self.mode)?)
     }
 }

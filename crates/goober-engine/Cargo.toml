@@ -32,6 +32,8 @@ subtle = { version = "2.6.1", default-features = false }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
+# Overwrites what came over the socket once it was taken apart.
+zeroize = "1.9.2"
 
 [dev-dependencies]
 # This crate itself, so that its tests get an engine that cannot contact a

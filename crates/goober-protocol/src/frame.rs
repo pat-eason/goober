@@ -3,7 +3,10 @@
 //! Every [`FrameError`] is final. The stream has no way to find the next frame
 //! after a bad one, so whoever gets an error closes the connection.
 
-use std::{error, fmt};
+use std::ops::Range;
+use std::{error, fmt, mem};
+
+use zeroize::Zeroize;
 
 /// Length and type byte.
 pub const HEADER_LEN: usize = 5;
@@ -11,7 +14,7 @@ pub const HEADER_LEN: usize = 5;
 /// Largest payload of a control frame: 4 MiB.
 pub const MAX_CONTROL: usize = 4 * 1024 * 1024;
 
-/// Largest payload of a terminal output frame, terminal id included: 256 KiB.
+/// Largest payload of a terminal output frame, view number included: 256 KiB.
 pub const MAX_TERMINAL: usize = 256 * 1024;
 
 /// What a frame carries. The discriminant is the type byte.
@@ -43,10 +46,24 @@ impl FrameKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Overwrites its payload when it is dropped. Printing one shows no more than
+/// how long it is.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Frame {
     pub kind: FrameKind,
     pub payload: Vec<u8>,
+}
+
+impl fmt::Debug for Frame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?} frame of {} bytes", self.kind, self.payload.len())
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        self.payload.zeroize();
+    }
 }
 
 /// Why a stream of frames cannot go on.
@@ -96,12 +113,37 @@ pub fn encode(kind: FrameKind, parts: &[&[u8]]) -> Result<Vec<u8>, FrameError> {
 ///
 /// A header is judged as soon as its five bytes are in. Memory grows with the
 /// bytes that arrived, never with the length a header claims.
-#[derive(Debug)]
+///
+/// A frame can hold an API key or a password that somebody types. So bytes are
+/// overwritten here as soon as they have become a [`Frame`], and where they
+/// were kept before there was more of them.
 pub struct FrameDecoder {
-    received: Vec<u8>,
+    /// All zeros except for what is in `waiting`.
+    buffer: Vec<u8>,
+    /// Where the bytes are that are not part of a frame yet.
+    waiting: Range<usize>,
     /// Extra limit on every payload, below the limit of its kind.
     max_payload: usize,
     failed: Option<FrameError>,
+}
+
+/// Leaves out what was received.
+impl fmt::Debug for FrameDecoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FrameDecoder")
+            .field("waiting", &self.waiting.len())
+            .field("failed", &self.failed)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Room an empty decoder may keep.
+const KEPT_BUFFER: usize = 64 * 1024;
+
+impl Drop for FrameDecoder {
+    fn drop(&mut self) {
+        self.forget();
+    }
 }
 
 impl Default for FrameDecoder {
@@ -115,7 +157,8 @@ impl FrameDecoder {
     /// that has not earned the full limits yet.
     pub fn with_max_payload(max_payload: usize) -> Self {
         Self {
-            received: Vec::new(),
+            buffer: Vec::new(),
+            waiting: 0..0,
             max_payload,
             failed: None,
         }
@@ -127,9 +170,39 @@ impl FrameDecoder {
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
-        if self.failed.is_none() {
-            self.received.extend_from_slice(bytes);
+        if self.failed.is_some() {
+            return;
         }
+        if self.waiting.end + bytes.len() > self.buffer.len() {
+            self.make_room(bytes.len());
+        }
+        let end = self.waiting.end + bytes.len();
+        self.buffer[self.waiting.end..end].copy_from_slice(bytes);
+        self.waiting.end = end;
+    }
+
+    /// Put what is waiting at the front, with room for `more` behind it.
+    fn make_room(&mut self, more: usize) {
+        let waiting = self.waiting.clone();
+        let length = waiting.len();
+        if length + more > self.buffer.len() {
+            // Not left to `Vec`, which would give the old memory back as it is.
+            let size = (length + more).next_power_of_two();
+            let mut larger = vec![0; size];
+            larger[..length].copy_from_slice(&self.buffer[waiting.clone()]);
+            let mut old = mem::replace(&mut self.buffer, larger);
+            old[waiting].zeroize();
+        } else {
+            self.buffer.copy_within(waiting.clone(), 0);
+            self.buffer[length.max(waiting.start)..waiting.end].zeroize();
+        }
+        self.waiting = 0..length;
+    }
+
+    /// Overwrite and drop what is waiting.
+    fn forget(&mut self) {
+        self.buffer[self.waiting.clone()].zeroize();
+        self.waiting = 0..0;
     }
 
     /// The next whole frame, or `None` until more bytes arrive. Once this has
@@ -140,12 +213,14 @@ impl FrameDecoder {
         }
         self.parse().inspect_err(|err| {
             self.failed = Some(*err);
-            self.received = Vec::new();
+            self.forget();
+            self.buffer = Vec::new();
         })
     }
 
     fn parse(&mut self) -> Result<Option<Frame>, FrameError> {
-        let Some((&[a, b, c, d, kind], rest)) = self.received.split_first_chunk() else {
+        let received = &self.buffer[self.waiting.clone()];
+        let Some((&[a, b, c, d, kind], rest)) = received.split_first_chunk() else {
             return Ok(None);
         };
         let kind = FrameKind::from_byte(kind).ok_or(FrameError::UnknownType(kind))?;
@@ -158,16 +233,26 @@ impl FrameDecoder {
             return Ok(None);
         };
         let payload = payload.to_vec();
-        self.received.drain(..HEADER_LEN + length);
+        let after = self.waiting.start + HEADER_LEN + length;
+        self.buffer[self.waiting.start..after].zeroize();
+        self.waiting.start = after;
+        if self.waiting.is_empty() {
+            self.waiting = 0..0;
+            // One large frame does not cost its size for ever.
+            if self.buffer.len() > KEPT_BUFFER {
+                self.buffer = Vec::new();
+            }
+        }
         Ok(Some(Frame { kind, payload }))
     }
 }
 
-/// The payload of a [`FrameKind::Credit`] frame: the terminal id and the number
-/// of further output bytes the client will take, both 4-byte big-endian.
+/// The payload of a [`FrameKind::Credit`] frame: the number of a view and the
+/// number of further output bytes the client will take for it, both 4-byte
+/// big-endian.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Credit {
-    pub terminal: u32,
+    pub view: u32,
     pub bytes: u32,
 }
 
@@ -179,7 +264,7 @@ impl Credit {
         let mut frame = Vec::with_capacity(HEADER_LEN + Self::LEN);
         frame.extend_from_slice(&(Self::LEN as u32).to_be_bytes());
         frame.push(FrameKind::Credit as u8);
-        frame.extend_from_slice(&self.terminal.to_be_bytes());
+        frame.extend_from_slice(&self.view.to_be_bytes());
         frame.extend_from_slice(&self.bytes.to_be_bytes());
         frame
     }
@@ -189,16 +274,16 @@ impl Credit {
             return Err(FrameError::BadCredit);
         };
         Ok(Self {
-            terminal: u32::from_be_bytes([a, b, c, d]),
+            view: u32::from_be_bytes([a, b, c, d]),
             bytes: u32::from_be_bytes([e, f, g, h]),
         })
     }
 }
 
-/// Build a [`FrameKind::Output`] frame: the 4-byte big-endian terminal id, then
+/// Build a [`FrameKind::Output`] frame: the 4-byte big-endian view number, then
 /// the output.
-pub fn encode_output(terminal: u32, output: &[u8]) -> Result<Vec<u8>, FrameError> {
-    encode(FrameKind::Output, &[&terminal.to_be_bytes(), output])
+pub fn encode_output(view: u32, output: &[u8]) -> Result<Vec<u8>, FrameError> {
+    encode(FrameKind::Output, &[&view.to_be_bytes(), output])
 }
 
 #[cfg(test)]
@@ -225,7 +310,7 @@ mod tests {
         // A good frame afterwards does not bring the stream back.
         decoder.feed(&encode(FrameKind::Control, &[b"{}"]).expect("encode"));
         assert_eq!(decoder.next_frame(), Err(err));
-        assert!(decoder.received.is_empty());
+        assert!(decoder.buffer.is_empty());
         err
     }
 
@@ -236,7 +321,7 @@ mod tests {
             encode(FrameKind::Control, &[]).expect("empty"),
             encode_output(7, b"abc").expect("output"),
             Credit {
-                terminal: 7,
+                view: 7,
                 bytes: 65_536,
             }
             .encode(),
@@ -259,7 +344,7 @@ mod tests {
         assert_eq!(frames[1].payload, b"");
         assert_eq!(frames[2].payload, b"\0\0\0\x07abc");
         let credit = Credit::decode(&frames[3].payload).expect("credit");
-        assert_eq!((credit.terminal, credit.bytes), (7, 65_536));
+        assert_eq!((credit.view, credit.bytes), (7, 65_536));
     }
 
     #[test]
@@ -354,6 +439,48 @@ mod tests {
         }
     }
 
+    /// Everything the decoder holds that is not waiting to become a frame.
+    fn spent(decoder: &FrameDecoder) -> impl Iterator<Item = &u8> {
+        let Range { start, end } = decoder.waiting;
+        decoder.buffer[..start].iter().chain(&decoder.buffer[end..])
+    }
+
+    /// A frame may hold an API key. What happens to memory the decoder gave
+    /// back is tested with an allocator of its own, in the engine's tests.
+    #[test]
+    fn what_became_a_frame_is_overwritten() {
+        let secret = [0xab; 300];
+        let key = encode(FrameKind::Control, &[&secret]).expect("encode");
+        // Pieces of these sizes start and end frames in every place, and make
+        // the decoder move what is left and grow.
+        for size in [1, 4, 5, 299, 304, 305, 306, 610, 700, 5_000] {
+            let mut decoder = FrameDecoder::default();
+            let mut frames = 0;
+            for piece in key.repeat(40).chunks(size) {
+                decoder.feed(piece);
+                while let Some(frame) = decoder.next_frame().expect("decode") {
+                    assert_eq!(frame.payload, secret);
+                    frames += 1;
+                    assert!(spent(&decoder).all(|byte| *byte == 0), "{size}");
+                }
+                assert!(spent(&decoder).all(|byte| *byte == 0), "{size}");
+            }
+            assert_eq!(frames, 40);
+            assert!(decoder.waiting.is_empty());
+        }
+    }
+
+    #[test]
+    fn printing_shows_nothing_that_was_received() {
+        let frame = encode(FrameKind::Control, &[b"AAAA"]).expect("encode");
+        let mut decoder = FrameDecoder::default();
+        decoder.feed(&[&frame[..], b"AA"].concat());
+        let frame = decoder.next_frame().expect("decode").expect("a frame");
+        for printed in [format!("{decoder:?}"), format!("{frame:?}")] {
+            assert!(!printed.contains("65"), "{printed}");
+        }
+    }
+
     /// Random bytes, and valid frames with random damage, in random pieces. The
     /// decoder may refuse them, and must neither panic nor hold on to more than
     /// it was given.
@@ -383,7 +510,7 @@ mod tests {
                 while let Ok(Some(frame)) = decoder.next_frame() {
                     assert!(frame.payload.len() <= wire.len());
                 }
-                assert!(decoder.received.len() <= wire.len());
+                assert!(decoder.waiting.len() <= wire.len());
             }
         }
     }

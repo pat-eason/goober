@@ -1,37 +1,24 @@
 //! Tests that run real programs on real pseudo-terminals.
 
-use std::ffi::OsString;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, test_kill_process};
 
+use crate::PtyError;
+use crate::pty::{End, Pty};
 use crate::screen::{Grid, Screen, TermSize};
 use crate::stream::{HIGH_WATERMARK, OutputStream, Received};
-use crate::terminal::{ATTACH_HISTORY, ExitStatus, GridMode, Terminal};
-use crate::{CommandSpec, PtyError};
+use crate::terminal::{ATTACH_HISTORY, ExitStatus, Terminal};
+use crate::testing;
 
-pub(crate) const SIZE: TermSize = TermSize {
-    cols: 120,
-    rows: 40,
-};
 pub(crate) const LONG: Duration = Duration::from_secs(20);
 
-pub(crate) fn command(argv: &[&str]) -> CommandSpec {
-    CommandSpec {
-        argv: argv.iter().map(OsString::from).collect(),
-        env: [
-            ("PATH", "/usr/bin:/bin"),
-            ("TERM", "xterm-256color"),
-            ("PS1", "$ "),
-        ]
-        .map(|(name, value)| (name.into(), value.into()))
-        .to_vec(),
-        cwd: "/".into(),
-    }
-}
-
 pub(crate) fn spawn(argv: &[&str]) -> Terminal {
-    Terminal::spawn(&command(argv), SIZE, GridMode::ScreenOnly).expect("spawn")
+    testing::spawn(argv).expect("spawn")
 }
 
 #[track_caller]
@@ -88,44 +75,68 @@ fn nonzero_exit_status() {
 }
 
 #[test]
-fn bad_requests_are_typed_errors() {
-    let code = |command: &CommandSpec, size| {
-        Terminal::spawn(command, size, GridMode::ScreenOnly)
-            .err()
-            .map(|err| err.code())
-    };
-    assert_eq!(code(&command(&[]), SIZE), Some("empty_argv"));
-    assert_eq!(
-        code(&command(&["no-such-program"]), SIZE),
-        Some("spawn_failed")
-    );
-    assert_eq!(
-        code(&command(&["true"]), TermSize::new(0, 40)),
-        Some("invalid_size")
-    );
-    // Starting in some other directory instead would be worse than failing.
-    let mut elsewhere = command(&["true"]);
-    elsewhere.cwd = "/no/such/directory".into();
-    assert_eq!(code(&elsewhere, SIZE), Some("working_directory"));
+fn a_terminal_needs_a_usable_size() {
+    for (cols, rows) in [(0, 40), (1, 40), (80, 0)] {
+        let refused = Pty::open(TermSize::new(cols, rows)).err();
+        assert_eq!(refused.map(|err| err.code()), Some("invalid_size"));
+    }
+}
+
+/// Without this, Backspace at a plain prompt takes one byte of a character.
+#[test]
+fn the_terminal_knows_that_input_is_utf8() {
+    let terminal = spawn(&["stty", "-a"]);
+    assert_eq!(terminal.wait(LONG), Some(ExitStatus::Code(0)));
+    let printed = String::from_utf8(terminal.printed()).expect("text");
+    let settings: Vec<_> = printed.split_whitespace().collect();
+    assert!(settings.contains(&"iutf8"), "{printed}");
+}
+
+/// Counts how often it was woken.
+#[derive(Default)]
+struct Alarm(AtomicUsize);
+
+impl Alarm {
+    fn rings(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Wake for Alarm {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 #[test]
-fn the_environment_is_exactly_what_was_given() {
-    let terminal = spawn(&["env"]);
-    terminal.wait(LONG);
-    let screen = terminal.screen().expect("live grid").text();
-    // Names only, so that a failure cannot print anyone's values.
-    let mut names: Vec<&str> = screen
-        .iter()
-        .filter_map(|line| line.split_once('=').map(|(name, _)| name))
-        .collect();
-    names.sort_unstable();
-    assert_eq!(names, ["PATH", "PS1", "SHELL", "TERM"]);
-    let debug = format!("{:?}", command(&["env"]));
-    assert!(
-        debug.contains("TERM") && !debug.contains("xterm"),
-        "{debug}"
-    );
+fn async_code_is_woken_for_output_and_for_the_end() {
+    let (output, end) = (Arc::<Alarm>::default(), Arc::<Alarm>::default());
+    let (output_waker, end_waker) = (Waker::from(output.clone()), Waker::from(end.clone()));
+    let mut for_output = Context::from_waker(&output_waker);
+    let mut for_end = Context::from_waker(&end_waker);
+
+    let terminal = spawn(&["cat"]);
+    let view = terminal.attach().output;
+    let mut ended = pin!(terminal.ended());
+    for _ in 0..3 {
+        assert!(ended.as_mut().poll(&mut for_end).is_pending());
+    }
+    assert!(view.poll_ready(&mut for_output, 8).is_pending());
+
+    // Typed and printed back: 7 bytes are not enough, 14 are.
+    terminal.write_input(b"one\r").expect("input");
+    eventually("the first line", || view.pending() >= 10);
+    assert_eq!(output.rings(), 1);
+    assert!(view.poll_ready(&mut for_output, 8).is_ready());
+    assert_eq!(end.rings(), 0);
+
+    // The end wakes one who waits for more than there will ever be.
+    assert!(view.poll_ready(&mut for_output, 1_000).is_pending());
+    terminal.write_input(b"\x04").expect("end of input");
+    eventually("the end", || output.rings() == 2 && end.rings() == 1);
+    assert!(view.poll_ready(&mut for_output, 1_000).is_ready());
+    let status = ended.as_mut().poll(&mut for_end);
+    assert_eq!(status, Poll::Ready(ExitStatus::Code(0)));
 }
 
 #[test]
@@ -232,6 +243,25 @@ fn a_held_back_program_can_still_be_ended() {
     });
     let status = terminal.terminate(LONG);
     assert!(matches!(status, ExitStatus::Signal(_)), "{status:?}");
+}
+
+/// Between the hangup and the kill nothing holds a program back, so that it can
+/// end. One that does not want to must not fill the memory meanwhile.
+#[test]
+fn a_program_that_will_not_end_is_not_kept_for_a_slow_view() {
+    let terminal = spawn(&["sh", "-c", "trap '' HUP; exec yes"]);
+    let view = terminal.attach().output;
+    eventually("the view to fall behind", || {
+        view.pending() >= HIGH_WATERMARK
+    });
+    let before = terminal.stats().output_bytes;
+    terminal.end(End::HangUp);
+    eventually("much more output", || {
+        terminal.stats().output_bytes > before + 8 * HIGH_WATERMARK as u64
+    });
+    assert!(view.pending() <= 2 * HIGH_WATERMARK + 4 * 1024);
+    terminal.end(End::Kill);
+    assert!(terminal.wait(LONG).is_some());
 }
 
 /// A program that prints queries and never reads its input must not freeze
