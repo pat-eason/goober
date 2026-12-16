@@ -3,6 +3,11 @@
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { projects } from "./nav/projects.tsx";
+import { Sidebar } from "./nav/sidebar.tsx";
+import { agents } from "./settings/agents.tsx";
+import { Toasts } from "./settings/parts/toast.tsx";
+import { settings } from "./settings/settings.tsx";
 import { home } from "./shell/home.tsx";
 import { Shell } from "./shell/shell.tsx";
 import { charcoal } from "./shell/tokens/charcoal.ts";
@@ -12,9 +17,7 @@ applyPalette(charcoal);
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <Shell
-      screens={[home]}
-      sidebar={<p className="empty">Channels and projects are listed here.</p>}
-    />
+    <Shell screens={[home, projects, agents, settings]} sidebar={<Sidebar />} />
+    <Toasts />
   </StrictMode>,
 );

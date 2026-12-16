@@ -1,0 +1,302 @@
+// What went wrong, in words for the person who just did something. The engine's
+// own messages are for whoever writes a client.
+
+import { EngineError } from "../../shell/engine.ts";
+
+const KEYCHAIN =
+  "The Mac Keychain didn't let Goober in. Unlock it, or allow Goober when macOS asks, and try again.";
+
+/** By the codes of docs/PROTOCOL.md and those that the app adds. */
+const SENTENCES: Record<string, string> = {
+  // The connection.
+  not_connected:
+    "Goober isn't connected to its engine right now. Try again in a moment.",
+  connection_lost:
+    "The connection was lost before the engine answered, so this may or may not have worked. Look before you try again.",
+  too_many_requests: "Goober is busy with too much at once. Try again.",
+  bad_request: "Goober couldn't send this to its engine.",
+  bad_params: "Goober's engine didn't understand this request.",
+  unknown_method: "Goober's engine can't do this.",
+  response_too_large: "The engine's answer was too large to show.",
+  internal:
+    "Something went wrong in Goober's engine, and nothing was changed. Try again.",
+
+  // Things that are gone.
+  agent_not_found: "This agent isn't there any more.",
+  channel_not_found: "This channel isn't there any more.",
+  project_not_found: "This project isn't there any more.",
+  session_not_found: "This session isn't there any more.",
+
+  // Names and texts.
+  name_empty: "It needs a name.",
+  name_characters:
+    "It can't have line breaks, or characters that hide or reorder text.",
+  text_too_long: "It's too long.",
+  handle_invalid:
+    "Start with a letter. Use 2 to 32 lowercase letters, numbers, - or _.",
+  handle_reserved: "Goober speaks under this handle itself. Pick another.",
+  handle_taken: "Another agent already uses this handle. Pick another.",
+  provider_unknown: "Goober doesn't know this provider.",
+  model_invalid:
+    "Enter the provider's own id of the model, without spaces. An API key doesn't belong here.",
+  identifier_unknown: "Goober doesn't know this colour or icon.",
+  coding_tool_unknown: "Goober doesn't know this coding tool.",
+
+  // Agents of a channel or session.
+  too_many_agents: "That's more agents than can take part.",
+  agent_twice: "One of the agents is in the list twice.",
+  agent_archived: "One of the agents is archived. Bring it back first.",
+  agents_required:
+    "Nobody would answer there. Add an agent to the channel or the project first.",
+  lead_not_in_agents: "Whoever answers by default has to be in the channel.",
+
+  // States.
+  channel_archived: "This channel is archived. Bring it back first.",
+  channel_not_archived: "Archive the channel first.",
+  channel_in_use:
+    "A project in this channel is open. Close it, or move it to another channel, and try again.",
+  channel_purged:
+    "The name of this channel was deleted for good, so it can't come back or get another one.",
+  project_closed: "This project is closed. Open it again first.",
+  project_open: "Close the project first.",
+  project_purged:
+    "It can't be opened again, because where its files are was deleted.",
+  workspace_forgotten:
+    "It can't be opened again, because Goober gave up its folder. Make a new project for the folder.",
+  workspace_kind_unavailable: "Goober can't make separate copies yet.",
+
+  // Folders.
+  folder_not_absolute: "Choose the folder again. This isn't a full path.",
+  folder_not_found: "There is no folder there.",
+  folder_not_a_folder: "That's a file. Choose a folder.",
+  folder_link_loop: "The links in this path lead in a circle.",
+  folder_not_readable:
+    "Goober can't open this folder. macOS may have to allow it first, in System Settings, Privacy & Security.",
+  folder_characters:
+    "The path of this folder has line breaks or control characters in it. Rename the folder first.",
+  folder_path_too_long: "The path of this folder is longer than macOS allows.",
+  folder_in_workspace:
+    "Another project uses this folder, or one around it. That project may be closed. Choose another folder.",
+  folder_contains_workspace:
+    "Another project uses a folder inside this one. That project may be closed. Choose another folder.",
+  folder_in_workspaces_root:
+    "Goober keeps its own copies there. Choose another folder.",
+  folder_contains_workspaces_root:
+    "The place where Goober keeps its own copies is inside this folder. Choose another one.",
+  folder_reserved:
+    "A project can't use your whole home folder, the system's folders or Goober's own. Choose a folder inside your home folder.",
+  folder_changed:
+    "The folder was moved or replaced. Put it back where it was, or choose it again.",
+
+  // Repositories.
+  repository_not_found: "This repository isn't in Goober any more.",
+  repository_removed:
+    "The files are gone, and so is their repository. Add the repository again and make a new project.",
+  repository_exists: "Goober has this repository already.",
+  repository_in_use: "An open project uses this repository. Close it first.",
+  repository_has_trashed_workspaces:
+    "A workspace from this repository is in the Trash. Put it back or give it up first.",
+  not_a_work_tree:
+    "This isn't the top folder of a git repository. Choose the folder that has the repository's files in it.",
+  repository_unreadable:
+    "Git can't read this repository. Run git status in it to see why.",
+  repository_too_large:
+    "This repository has more branches, tags or files than Goober can read.",
+  repository_incomplete:
+    "This copy of the repository lacks some of its files. Fetch them with git first. Goober doesn't use the network for that.",
+  repository_has_config_hooks:
+    "The git settings of this repository, or your own, start programs by themselves, so Goober doesn't use it.",
+  submodules_unsupported:
+    "This repository has submodules in it, and Goober can't work with those yet.",
+  repository_missing: "The folder of the repository isn't where it was.",
+  repository_changed: "Another repository is in this one's folder now.",
+  repository_busy:
+    "Goober is making another workspace from this repository. Try again in a moment.",
+
+  // What a worktree starts from, and what it is called.
+  base_ref_invalid: "That can't be the name of a branch, a tag or a commit.",
+  base_ref_not_found:
+    "The repository has no branch, tag or commit with this name.",
+  base_ref_detached:
+    "The repository isn't on a branch right now, so say which one to start from.",
+  branch_invalid: "Git doesn't allow this name for a branch.",
+  branch_exists: "The repository has a branch with this name already.",
+  branch_blocked:
+    "A branch with a similar name is in the way, so git can't make this one.",
+  branch_not_made: "Git couldn't make the branch.",
+  workspace_name_invalid:
+    "A folder gets this name, so it needs a letter or a number in it, and can't start with a dash.",
+  path_exists:
+    "There is a workspace with this name already. Pick another name.",
+
+  // Making a worktree and setting it up.
+  workspace_not_found: "This workspace isn't there any more.",
+  workspace_missing: "The folder of this workspace isn't where it was.",
+  workspace_incomplete: "Git didn't finish making this workspace.",
+  workspace_busy:
+    "Goober is still busy with the files of this project. Try again in a moment.",
+  workspace_is_folder:
+    "This project works in a folder of yours, so there is nothing to set up.",
+  worktree_not_made: "Git couldn't make the workspace.",
+  checkout_filter_failed:
+    "A filter that the repository uses for its files failed, for example Git LFS.",
+  disk_full: "There isn't enough room on the disk.",
+  git_missing:
+    "There is no git on this Mac. Running xcode-select --install in a terminal gets one.",
+  git_too_old: "The git on this Mac is too old for this.",
+  git_not_started: "Goober couldn't start git.",
+  git_timed_out: "Git took too long, so Goober stopped it.",
+  command_characters:
+    "The command has characters in it that hide or reorder text. Type it again.",
+  setup_running: "The setup is still running.",
+  setup_not_failed: "The setup didn't fail, so there is nothing to try again.",
+  setup_not_defined:
+    "The repository isn't in Goober any more, and its setup went with it.",
+  setup_log_not_read: "Goober couldn't read the log of the setup.",
+  setup_log_not_deleted:
+    "The log of the setup couldn't be deleted, so nothing was. Try again.",
+  engine_stopping:
+    "Goober's engine is ending and starts nothing new. Try again in a moment.",
+
+  // Files that are copied into a worktree.
+  copy_path_outside: "This isn't a file inside the repository.",
+  copy_symlink:
+    "This file is a link, or lies behind one, and Goober doesn't copy those.",
+  copy_not_regular: "Name one file. Folders and patterns aren't copied.",
+  copy_not_found: "There is no such file in your checkout.",
+  copy_not_ignored:
+    "Git doesn't ignore this file, so it is in the workspace already or should be committed.",
+  copy_too_large: "This file is too large to copy.",
+  copy_too_many: "Those are more files than Goober copies.",
+  copy_twice: "One of the files is in the list twice.",
+  copy_failed: "The file couldn't be copied.",
+
+  // Where worktrees are made.
+  workspace_root_invalid:
+    "Choose a folder whose path has no spaces in it. Some developer tools break on them.",
+  workspace_root_outside: "Workspaces can't be in this folder. Choose another.",
+  workspace_root_unsafe:
+    "This folder has to belong to you, and nobody else may be able to change it.",
+  workspace_root_changed:
+    "The folder for workspaces was moved or replaced. Choose it again.",
+  workspace_root_not_writable: "Goober can't write to this folder.",
+  workspace_root_in_repository:
+    "This folder is inside a git repository. Choose one outside.",
+  workspace_root_in_project:
+    "The folder of a project is inside this one, or around it. Choose another.",
+  workspace_folder_failed: "Goober couldn't make the folder for the workspace.",
+
+  // Keys.
+  key_invalid:
+    "That doesn't look like a key. A key has no spaces or line breaks in it.",
+  no_key: "There is no key for this provider yet.",
+  keychain_denied: KEYCHAIN,
+  keychain: KEYCHAIN,
+  secret_store_failed: KEYCHAIN,
+  secret_not_text:
+    "What the Keychain has under this name isn't a key. Add the key again.",
+
+  // Money.
+  limits_not_set: "Choose both spending limits first. Either can be off.",
+  amount_too_large: "That's too much. The most is a million dollars.",
+  price_unknown:
+    "Goober doesn't know what this model costs, and can't keep to your limits without that.",
+  daily_stop:
+    "This could pass your limit for today, so nothing was sent. Raise the limit or try again tomorrow.",
+  ask_to_continue:
+    "This could cost more than the amount you want to be asked about, so nothing was sent.",
+
+  // Settings.
+  setting_unknown: "Goober's engine doesn't know this setting.",
+  setting_wrong_type: "This setting can't be that.",
+  setting_out_of_range: "This is outside of what is possible here.",
+  setting_user_only: "This setting is changed in a place of its own.",
+  setting_elsewhere: "This setting is changed in a place of its own.",
+  setting_change_not_found: "There is nothing to undo any more.",
+  setting_changed_since:
+    "It was changed again since then, so it stays as it is.",
+  setting_not_undoable: "This can't be undone.",
+  setting_text_purged:
+    "What was there before has been deleted, so it can't come back.",
+  setting_not_text: "There is no text in this setting to delete.",
+  host_invalid: "That isn't the name of a website.",
+
+  // What a provider said to a test.
+  auth: "The provider refused this key. Replace it, or check the key on the provider's website.",
+  billing:
+    "The provider wants to be paid first. Look at the billing page on its website.",
+  rate_limited:
+    "The provider wants fewer requests for now. Try again in a while.",
+  overloaded: "The provider is overloaded. Try again in a while.",
+  model_not_found:
+    "The provider doesn't know this model, or your key can't use it.",
+  rejected: "The provider didn't accept the request.",
+  provider_failed: "Something went wrong at the provider. Try again later.",
+  redirected:
+    "The provider's address led somewhere else, and Goober doesn't follow.",
+  unreachable: "Goober couldn't reach the provider. Are you online?",
+  interrupted: "The connection to the provider broke off. Try again.",
+  timed_out: "The provider took too long to answer. Try again.",
+  bad_response: "The provider's answer made no sense to Goober.",
+  bad_key: "The key has characters in it that can't be sent. Replace it.",
+  context_full: "The provider says the request is too long for this model.",
+  provider_unavailable: "Goober couldn't set up a connection to the provider.",
+
+  // Why a deletion isn't finished.
+  database_in_use: "something is still reading Goober's files",
+  backup_not_deleted: "a backup that Goober made can't be deleted",
+  database_write_failed: "Goober can't write to its files",
+};
+
+const known = (code: string): string | undefined =>
+  Object.hasOwn(SENTENCES, code) ? SENTENCES[code] : undefined;
+
+/** Something that the app says in words of its own. `message` is for the user. */
+export class Refusal extends Error {
+  /** The name that the engine has for what is wrong, as in its parameters. */
+  readonly field: string | undefined;
+
+  constructor(message: string, field?: string) {
+    super(message);
+    this.field = field;
+  }
+}
+
+/** Which of several fields an error is about. The engine says it first. */
+export function fieldOf(error: unknown): string | undefined {
+  if (error instanceof Refusal) return error.field;
+  if (!(error instanceof EngineError)) return undefined;
+  return /^([a-z_]+): /.exec(error.message)?.[1];
+}
+
+/**
+ * The same, after the words for what has not happened, such as "Not saved.".
+ * When the connection was lost nobody knows whether it has.
+ */
+export const explainUndone = (undone: string, error: unknown): string =>
+  undone === "" || hasCode(error, "connection_lost")
+    ? explain(error)
+    : `${undone} ${explain(error)}`;
+
+/** One or two sentences about an error of `call`. Never empty. */
+export function explain(error: unknown): string {
+  if (error instanceof Refusal) return error.message;
+  if (!(error instanceof EngineError))
+    return "Something went wrong in Goober, and it can't say what.";
+  return explainCode(error.code);
+}
+
+export function explainCode(code: string): string {
+  return (
+    known(code) ??
+    // A newer engine. The code is the only thing that helps to look it up.
+    `That didn't work, and Goober can't explain why. The reason is called "${code.slice(0, 64)}".`
+  );
+}
+
+/** The end of "Not finished yet, because ...". */
+export const explainBlock = (code: string | null): string =>
+  (code !== null && known(code)) || "a file still holds some of the text";
+
+export const hasCode = (error: unknown, code: string): boolean =>
+  error instanceof EngineError && error.code === code;

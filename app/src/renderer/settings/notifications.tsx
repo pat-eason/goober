@@ -1,0 +1,76 @@
+import { setSetting, useSetting } from "../nav/data/workspace.ts";
+import { Toggle } from "./parts/saved.tsx";
+import type { Section } from "./section.ts";
+
+const NOTIFICATIONS = [
+  {
+    id: "notify.need",
+    label: "A session needs you",
+    note: "Says which session and project, never what it asked.",
+    synonyms: ["alert", "waiting", "question", "blocked"],
+  },
+  {
+    id: "notify.done",
+    label: "A build finishes",
+    note: "Only when Goober isn't in front.",
+    synonyms: ["alert", "done", "ready", "complete"],
+  },
+  {
+    id: "notify.limit",
+    label: "A spending limit is reached",
+    note: "Chat agents pause until you answer.",
+    synonyms: ["alert", "money", "budget", "cost"],
+  },
+  {
+    id: "notify.sound",
+    label: "Play a sound",
+    note: "With every notification above.",
+    synonyms: ["mute", "quiet", "noise", "audio"],
+  },
+] as const;
+
+function Notifications() {
+  return (
+    <div className="rows">
+      {NOTIFICATIONS.map(({ id, label, note }) => (
+        <Notification key={id} id={id} label={label} note={note} />
+      ))}
+    </div>
+  );
+}
+
+function Notification({
+  id,
+  label,
+  note,
+}: {
+  id: (typeof NOTIFICATIONS)[number]["id"];
+  label: string;
+  note: string;
+}) {
+  const on = useSetting(id);
+  return (
+    <Toggle
+      data-setting-id={id}
+      name={label}
+      note={note}
+      on={on === true}
+      save={(on) => setSetting(id, on)}
+    />
+  );
+}
+
+export const notifications: Section = {
+  id: "notifications",
+  label: "Notifications",
+  title: "Notifications",
+  lead: "Goober only interrupts when a session needs you or finishes.",
+  controls: NOTIFICATIONS.map(({ id, label, synonyms }) => ({
+    id,
+    label,
+    synonyms,
+    kind: "switch",
+    apply: (on) => setSetting(id, on),
+  })),
+  Component: Notifications,
+};

@@ -1,0 +1,541 @@
+// What the app knows of the user's workspace: the page's one mirror of the
+// profile, agents, channels, projects, sessions, settings and limits, the hooks
+// that read it, and everything the user can do with them.
+//
+// API keys are not here. The log says nothing about them, and asking for one can
+// make macOS ask the user. See settings/keys.tsx.
+
+import type {
+  Agent,
+  ChannelPurge,
+  ChatChannel,
+  CreateAgent,
+  CreateChannel,
+  CreateProject,
+  CreateSession,
+  Event,
+  Page,
+  Profile,
+  Project,
+  ProjectPurge,
+  Session,
+  SetLimits,
+  SetLook,
+  SettingValues,
+  SpendLimits,
+  StoredText,
+  TextPurge,
+  UpdateAgent,
+  UpdateChannel,
+  UpdateProfile,
+  UpdateProject,
+} from "@goober/protocol";
+import { useSyncExternalStore } from "react";
+import { call, follow } from "../../shell/engine.ts";
+import { type Kind, Mirror, type MirrorState, type Of } from "./mirror.ts";
+
+/** Lists leave the persona out, so it is undefined until it was asked for. */
+export type AgentEntry = Agent & { persona?: StoredText | null };
+
+/** There is one user, and one pair of limits. */
+const ME = "user";
+const LIMITS = "limits";
+
+/** Every page of a list. The first one is the oldest. */
+async function pages<T extends { id: string }>(
+  ask: (after: { after?: number }) => Promise<Page<T>>,
+): Promise<{ seq: number; items: [string, T][] }> {
+  const first = await ask({});
+  const items = first.items.map((item): [string, T] => [item.id, item]);
+  for (let { next } = first; next !== null; ) {
+    const page = await ask({ after: next });
+    items.push(...page.items.map((item): [string, T] => [item.id, item]));
+    next = page.next;
+  }
+  return { seq: first.seq, items };
+}
+
+/** Undefined for one that is gone, which is an answer and not a failure. */
+async function unlessGone<T>(
+  code: string,
+  ask: Promise<{ seq: number; value: T }>,
+): Promise<{ seq: number; value: T | undefined }> {
+  try {
+    return await ask;
+  } catch (error) {
+    if ((error as { code?: string }).code !== code) throw error;
+    return { seq: Number.MAX_SAFE_INTEGER, value: undefined };
+  }
+}
+
+const agents: Kind<AgentEntry> = {
+  all: () => pages<Agent>((page) => call("agent.list", page)),
+  async one(id) {
+    const ask = call("agent.get", { id });
+    const { seq, value } = await unlessGone("agent_not_found", ask);
+    return { seq, value: value && { ...value.agent, persona: value.persona } };
+  },
+  about: (event) =>
+    event.entity_type === "agent" ? event.entity_id : undefined,
+};
+
+const channels: Kind<ChatChannel> = {
+  all: () =>
+    pages((page) => call("channel.list", { ...page, with_archived: true })),
+  one: (id) => unlessGone("channel_not_found", call("channel.get", { id })),
+  about: (event) =>
+    event.entity_type === "channel" ? event.entity_id : undefined,
+};
+
+const projects: Kind<Project> = {
+  all: () =>
+    pages((page) => call("project.list", { ...page, with_archived: true })),
+  one: (id) => unlessGone("project_not_found", call("project.get", { id })),
+  about: (event) =>
+    event.entity_type === "project" ? event.entity_id : projectOf(event),
+};
+
+/** The project of each workspace that was made while the app looked on. */
+const made = new Map<string, string>();
+
+/**
+ * A project says how its workspace is, and events about a workspace don't say
+ * whose it is. Only the first one does. It can come together with the next ones
+ * before the app has asked for the project, so it is remembered.
+ */
+function projectOf({
+  entity_type,
+  entity_id,
+  data,
+}: Event): string | undefined {
+  if (entity_type !== "workspace") return undefined;
+  if (typeof data.project_id === "string") made.set(entity_id, data.project_id);
+  const known = made.get(entity_id);
+  if (known !== undefined) return known;
+  for (const { id, workspace } of mirror.state().things.projects.values())
+    if (workspace.id === entity_id) return id;
+  return undefined;
+}
+
+const sessions: Kind<Session> = {
+  all: () => pages((page) => call("session.list", page)),
+  one: (id) => unlessGone("session_not_found", call("session.get", { id })),
+  about: (event) =>
+    event.entity_type === "session" ? event.entity_id : undefined,
+};
+
+const profile: Kind<Profile> = {
+  async all() {
+    const { seq, value } = await call("profile.get", {});
+    return { seq, items: [[ME, value]] };
+  },
+  one: () => call("profile.get", {}),
+  about: (event) => (event.entity_type === "profile" ? ME : undefined),
+};
+
+type Key = keyof SettingValues;
+type SettingValue = SettingValues[Key];
+
+const isLimit = (key: string) => key.startsWith("limits.");
+
+const settings: Kind<SettingValue> = {
+  async all() {
+    const { seq, value } = await call("settings.get", {});
+    return { seq, items: Object.entries(value) };
+  },
+  async one(key) {
+    const { seq, value } = await call("settings.get", { keys: [key] });
+    return { seq, value: value[key as Key] };
+  },
+  about: (event) =>
+    event.entity_type === "setting" && !isLimit(event.entity_id)
+      ? event.entity_id
+      : undefined,
+};
+
+/**
+ * `limits.get` does not say how new its answer is. So something that does is
+ * asked first, and then the limits are at least that new.
+ */
+async function readLimits(): Promise<{ seq: number; value: SpendLimits }> {
+  const { seq } = await call("settings.get", { keys: [] });
+  return { seq, value: await call("limits.get", {}) };
+}
+
+const limits: Kind<SpendLimits> = {
+  async all() {
+    const { seq, value } = await readLimits();
+    return { seq, items: [[LIMITS, value]] };
+  },
+  one: readLimits,
+  about: (event) =>
+    event.entity_type === "setting" && isLimit(event.entity_id)
+      ? LIMITS
+      : undefined,
+};
+
+const KINDS = {
+  agents,
+  channels,
+  projects,
+  sessions,
+  profile,
+  settings,
+  limits,
+};
+type KindName = keyof typeof KINDS;
+type State = MirrorState<typeof KINDS>;
+export type Things = State["things"];
+
+const mirror = new Mirror(KINDS, follow);
+window.goober.onStatus(({ state }) => {
+  if (state === "connected") mirror.connected();
+});
+
+// Reading ----------------------------------------------------------------------
+
+/** `select` has to give back the same thing while nothing has changed. */
+function useMirror<T>(select: (state: State) => T): T {
+  const read = () => select(mirror.state());
+  return useSyncExternalStore(mirror.watch, read, read);
+}
+
+export const usePhase = (): State["phase"] => useMirror(({ phase }) => phase);
+
+/** All of a kind, by id. */
+export const useAll = <N extends KindName>(name: N): Things[N] =>
+  useMirror(({ things }) => things[name]);
+
+/** Undefined when there is none with this id, or not yet: see `usePhase`. */
+export const useOne = <N extends KindName>(
+  name: N,
+  id: string,
+): Of<(typeof KINDS)[N]> | undefined =>
+  useMirror(
+    ({ things }) => things[name].get(id) as Of<(typeof KINDS)[N]> | undefined,
+  );
+
+const NOBODY: Profile = { name: null, call_me: null, about: null };
+export const useProfile = (): Profile => useOne("profile", ME) ?? NOBODY;
+
+/** Undefined until it is known. */
+export const useSetting = <K extends Key>(
+  key: K,
+): SettingValues[K] | undefined =>
+  useOne("settings", key) as SettingValues[K] | undefined;
+
+/** Undefined until they are known. A null in them is one never chosen. */
+export const useLimits = (): SpendLimits | undefined =>
+  useOne("limits", LIMITS);
+
+/** The persona too, which the list does not have. */
+export const loadAgent = (id: string): void => mirror.refresh("agents", id);
+
+// Changing ----------------------------------------------------------------------
+
+const text = (written: string): StoredText => ({ text: written });
+const textOrNone = (written: string): StoredText | null =>
+  written === "" ? null : text(written);
+
+/** What a patch changes, without the fields that the user left alone. */
+const only = <T extends object>(change: T): Partial<T> =>
+  Object.fromEntries(
+    Object.entries(change).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+
+export function updateProfile(change: UpdateProfile): Promise<void> {
+  const fields = Object.entries(change).map(([field, written]) => [
+    field,
+    textOrNone(written),
+  ]);
+  return mirror.change(
+    "profile",
+    ME,
+    (now) => ({ ...now, ...Object.fromEntries(fields) }),
+    () => call("profile.update", change),
+  );
+}
+
+// Deleting for good. Nothing shows at once here: until it is deleted it is
+// there. It waits for changes that are under way, because a text that is saved
+// after the deletion would stay.
+
+export async function purgeAbout(): Promise<TextPurge> {
+  await mirror.settled("profile", ME);
+  return (await call("profile.purge_about", {})).value;
+}
+
+export async function createAgent(params: CreateAgent): Promise<string> {
+  const { seq, value } = await call("agent.create", params);
+  const { agent, persona } = value;
+  mirror.put("agents", agent.id, { seq, value: { ...agent, persona } });
+  return agent.id;
+}
+
+const agentCall = async (
+  method: "agent.update" | "agent.archive" | "agent.restore",
+  params: UpdateAgent,
+) => {
+  const { seq, value } = await call(method, params);
+  return { seq, value: { ...value.agent, persona: value.persona } };
+};
+
+export const updateAgent = (change: UpdateAgent): Promise<void> =>
+  mirror.change(
+    "agents",
+    change.id,
+    (now) => ({
+      ...now,
+      ...only({
+        name: change.name === undefined ? undefined : text(change.name),
+        provider: change.provider,
+        model: change.model,
+      }),
+    }),
+    () => agentCall("agent.update", change),
+  );
+
+export const setAgentArchived = (
+  id: string,
+  archived: boolean,
+): Promise<void> =>
+  mirror.change(
+    "agents",
+    id,
+    (now) => ({ ...now, archived }),
+    () => agentCall(archived ? "agent.archive" : "agent.restore", { id }),
+  );
+
+/** See `purgeAbout`. */
+export async function purgePersona(id: string): Promise<TextPurge> {
+  await mirror.settled("agents", id);
+  return (await call("agent.purge_persona", { id })).value;
+}
+
+export async function createChannel(params: CreateChannel): Promise<string> {
+  const answer = await call("channel.create", params);
+  mirror.put("channels", answer.value.id, answer);
+  return answer.value.id;
+}
+
+export const updateChannel = (change: UpdateChannel): Promise<void> =>
+  mirror.change(
+    "channels",
+    change.id,
+    (now) => ({
+      ...now,
+      ...only({
+        name: change.name === undefined ? undefined : text(change.name),
+      }),
+    }),
+    () => call("channel.update", change),
+  );
+
+export const setChannelArchived = (
+  id: string,
+  archived: boolean,
+): Promise<void> =>
+  mirror.change(
+    "channels",
+    id,
+    (now) => ({ ...now, archived }),
+    () => call(archived ? "channel.archive" : "channel.restore", { id }),
+  );
+
+/** See `purgeAbout`. The channel can look archived before it is. */
+export async function purgeChannel(id: string): Promise<ChannelPurge> {
+  await mirror.settled("channels", id);
+  return (await call("channel.purge", { id })).value;
+}
+
+/** `lead` is null when nobody is left. */
+export const setChannelAgents = (
+  id: string,
+  agents: string[],
+  lead: string | null,
+): Promise<void> =>
+  mirror.change(
+    "channels",
+    id,
+    (now) => ({ ...now, agents, lead }),
+    () =>
+      call("channel.set_agents", {
+        id,
+        agents,
+        ...(lead === null ? {} : { lead }),
+      }),
+  );
+
+export const setLook = (
+  name: "channels" | "projects",
+  look: SetLook,
+): Promise<void> =>
+  name === "channels"
+    ? mirror.change(
+        "channels",
+        look.id,
+        (now) => ({ ...now, ...look }),
+        () => call("channel.set_look", look),
+      )
+    : mirror.change(
+        "projects",
+        look.id,
+        (now) => ({ ...now, ...look }),
+        () => call("project.set_look", look),
+      );
+
+export async function createProject(params: CreateProject): Promise<string> {
+  const answer = await call("project.create", params);
+  mirror.put("projects", answer.value.id, answer);
+  return answer.value.id;
+}
+
+export const updateProject = (change: UpdateProject): Promise<void> =>
+  mirror.change(
+    "projects",
+    change.id,
+    (now) => ({
+      ...now,
+      ...only({
+        name: change.name === undefined ? undefined : text(change.name),
+        coding_tool:
+          change.coding_tool === "" ? null : (change.coding_tool as never),
+      }),
+    }),
+    () => call("project.update", change),
+  );
+
+export const moveProject = (id: string, channel_id: string): Promise<void> =>
+  mirror.change(
+    "projects",
+    id,
+    (now) => ({ ...now, channel_id }),
+    () => call("project.move", { id, channel_id }),
+  );
+
+/**
+ * The whole list goes to the engine. So `next` gets it when its turn has come,
+ * with what every change before this one has made of it.
+ */
+const changeProjectAgents = (
+  id: string,
+  next: (now: readonly string[]) => string[],
+): Promise<void> =>
+  mirror.change(
+    "projects",
+    id,
+    (now) => now,
+    () => {
+      const now = mirror.state().things.projects.get(id)?.agents ?? [];
+      return call("project.set_agents", { id, agents: next(now) });
+    },
+  );
+
+/** In this project only, after those that are. */
+export const addProjectAgent = (id: string, agent: string): Promise<void> =>
+  changeProjectAgents(id, (now) => [...without(now, agent), agent]);
+
+/** Gives a function that puts the agent back where it was. */
+export async function removeProjectAgent(
+  id: string,
+  agent: string,
+): Promise<() => Promise<void>> {
+  let place = 0;
+  await changeProjectAgents(id, (now) => {
+    place = now.indexOf(agent);
+    return without(now, agent);
+  });
+  return () =>
+    changeProjectAgents(id, (now) =>
+      without(now, agent).toSpliced(place, 0, agent),
+    );
+}
+
+const without = (agents: readonly string[], agent: string): string[] =>
+  agents.filter((each) => each !== agent);
+
+/**
+ * Look whether the folder of a workspace is there. What is new comes as an
+ * event. This says whether it is gone, or that nobody can tell.
+ */
+export async function findWorkspace(
+  id: string,
+): Promise<"there" | "gone" | "unknown"> {
+  const { returned, unknown } = await call("workspace.check", { id });
+  if (unknown.includes(id)) return "unknown";
+  return returned.includes(id) ? "there" : "gone";
+}
+
+/** Opening looks at the folder first, so it does not show before it is done. */
+export const setProjectOpen = (id: string, open: boolean): Promise<void> =>
+  mirror.change(
+    "projects",
+    id,
+    (now) => (open ? now : { ...now, state: "closed" }),
+    () => call(open ? "project.reopen" : "project.close", { id }),
+  );
+
+/** See `purgeAbout`. The project can look closed before it is. */
+export async function purgeProject(id: string): Promise<ProjectPurge> {
+  await mirror.settled("projects", id);
+  return (await call("project.purge", { id })).value;
+}
+
+export async function createSession(params: CreateSession): Promise<string> {
+  const answer = await call("session.create", params);
+  mirror.put("sessions", answer.value.id, answer);
+  return answer.value.id;
+}
+
+/** An empty title takes it away. */
+export const renameSession = (id: string, title: string): Promise<void> =>
+  mirror.change(
+    "sessions",
+    id,
+    (now) => ({ ...now, title: textOrNone(title) }),
+    () => call("session.rename", { id, title }),
+  );
+
+const SESSION = {
+  open: "session.reopen",
+  closed: "session.close",
+  archived: "session.archive",
+} as const;
+
+export const setSessionState = (
+  id: string,
+  state: Session["state"],
+): Promise<void> =>
+  mirror.change(
+    "sessions",
+    id,
+    (now) => ({ ...now, state }),
+    () => call(SESSION[state], { id }),
+  );
+
+/** Null goes back to the default. */
+export const setSetting = <K extends Key>(
+  key: K,
+  value: SettingValues[K] & (boolean | number | string),
+): Promise<void> =>
+  mirror.change(
+    "settings",
+    key,
+    () => value,
+    async () => {
+      const { seq, value: done } = await call("settings.set", { key, value });
+      return { seq, value: done.values[key] as SettingValue };
+    },
+  );
+
+/** Does not show before it is stored. Nobody should rely on a limit that isn't. */
+export const setLimits = (change: SetLimits): Promise<void> =>
+  mirror.change(
+    "limits",
+    LIMITS,
+    (now) => now,
+    async () => {
+      await call("limits.set", change);
+      return readLimits();
+    },
+  );
