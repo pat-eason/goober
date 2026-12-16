@@ -36,6 +36,9 @@ export function toast(message: Message): void {
 
 export const dismiss = (): void => set({ ...state, shown: undefined });
 
+/** For when something is deleted for good, which a message can still name. */
+export const forgetMessages = (): void => set({});
+
 export function useMessages(): State {
   const read = () => state;
   return useSyncExternalStore(watch, read, read);

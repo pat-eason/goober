@@ -19,7 +19,9 @@ export function Trail({
               </span>
             )}
             {href === undefined ? (
-              <span aria-current="page">{name}</span>
+              <span aria-current={at === parts.length - 1 ? "page" : undefined}>
+                {name}
+              </span>
             ) : (
               <a href={href}>{name}</a>
             )}

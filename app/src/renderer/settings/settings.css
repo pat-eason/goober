@@ -98,7 +98,7 @@
 }
 
 .amount {
-  width: 92px;
+  width: calc(92px * var(--text-scale));
 }
 
 .works {

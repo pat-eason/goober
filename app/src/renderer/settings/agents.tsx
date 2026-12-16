@@ -4,6 +4,7 @@ import type { ChatChannel } from "@goober/protocol";
 import { useEffect, useState } from "react";
 import { Avatar, ChannelMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
+import { withAgent } from "../nav/data/arrange.ts";
 import { hasCode, Refusal } from "../nav/data/problems.ts";
 import {
   type AgentEntry,
@@ -301,7 +302,7 @@ function AgentPage({ id, agents }: { id: string; agents: AgentMap }) {
           <p className="soft">This can't be undone. {OUT_OF_REACH}</p>
         </DeleteText>
       </div>
-      <Channels agent={id} />
+      <Channels agent={id} archived={archived} />
       <ArchiveRow
         archived={archived}
         what="agent"
@@ -368,7 +369,7 @@ function KeyCard({ provider }: { provider: string }) {
   );
 }
 
-function Channels({ agent }: { agent: string }) {
+function Channels({ agent, archived }: { agent: string; archived: boolean }) {
   const channels = [...useAll("channels").values()].filter(
     ({ archived }) => !archived,
   );
@@ -382,7 +383,12 @@ function Channels({ agent }: { agent: string }) {
       )}
       <div className="rows">
         {channels.map((channel) => (
-          <Membership key={channel.id} channel={channel} agent={agent} />
+          <Membership
+            key={channel.id}
+            channel={channel}
+            agent={agent}
+            archived={archived}
+          />
         ))}
       </div>
     </Section>
@@ -392,9 +398,11 @@ function Channels({ agent }: { agent: string }) {
 function Membership({
   channel: { id, name, color, icon, agents, lead },
   agent,
+  archived,
 }: {
   channel: ChatChannel;
   agent: string;
+  archived: boolean;
 }) {
   const member = agents.includes(agent);
   return (
@@ -402,6 +410,8 @@ function Membership({
       before={<ChannelMark color={color} icon={icon} />}
       name={<Name of={name} />}
       on={member}
+      // An archived one can only leave.
+      disabled={archived && !member}
       save={(join) =>
         setChannelAgents(id, ...withAgent(agents, lead, agent, join))
       }
@@ -416,19 +426,6 @@ function Membership({
       }
     />
   );
-}
-
-/** The agents of a channel, with or without this one, and who leads them. */
-export function withAgent(
-  agents: readonly string[],
-  lead: string | null,
-  agent: string,
-  join: boolean,
-): [agents: string[], lead: string | null] {
-  const others = agents.filter((each) => each !== agent);
-  const now = join ? [...others, agent] : others;
-  const stays = lead !== null && now.includes(lead);
-  return [now, stays ? lead : (now[0] ?? null)];
 }
 
 export const agents: Screen = {

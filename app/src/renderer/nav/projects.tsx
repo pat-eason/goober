@@ -6,10 +6,10 @@ import { Name } from "../identifiers/names.tsx";
 import { ChannelSettings } from "../settings/channel.tsx";
 import { ButtonLink, Empty, Page } from "../settings/parts/parts.tsx";
 import { ProjectSettings } from "../settings/project.tsx";
-import { Icon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { useOne } from "./data/workspace.ts";
 import { Everything } from "./everything.tsx";
+import { FolderIcon } from "./icons.tsx";
 import { NewChannel, NewProject, NewSession } from "./new.tsx";
 import { PROJECTS, placeOf } from "./places.ts";
 import { ProjectPage } from "./project.tsx";
@@ -122,11 +122,7 @@ function Nothing({ what }: { what: string }) {
 export const projects: Screen = {
   id: PROJECTS,
   label: "Projects",
-  icon: (
-    <Icon>
-      <path d="M2 4.500h4l1.300 1.500H14v6.500H2z" />
-    </Icon>
-  ),
+  icon: <FolderIcon />,
   place: "start",
   Component: Projects,
 };

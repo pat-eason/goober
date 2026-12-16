@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { explain } from "../../nav/data/problems.ts";
+import { explainUndone } from "../../nav/data/problems.ts";
 import { Icon, StoppedIcon } from "../../shell/icons.tsx";
 import { focusAfterOpening, toast } from "./messages.ts";
 import "./parts.css";
@@ -84,9 +84,10 @@ export function Problem({
 
 /**
  * Carry something out and keep what went wrong. If the user has left the screen
- * by then, the problem goes after them.
+ * by then, the problem goes after them. `undone` says what has not happened when
+ * there is one, such as "Not saved.".
  */
-export function useSaving() {
+export function useSaving(undone = "") {
   const [problem, setProblem] = useState<string>();
   const there = useRef(false);
   useEffect(() => {
@@ -105,8 +106,9 @@ export function useSaving() {
         await job();
         return true;
       } catch (error) {
-        if (there.current) setProblem(explain(error));
-        else toast({ text: explain(error) });
+        const text = explainUndone(undone, error);
+        if (there.current) setProblem(text);
+        else toast({ text });
         return false;
       }
     },
@@ -114,8 +116,8 @@ export function useSaving() {
 }
 
 /** The same for a button, which does nothing more until it is done. */
-export function useAction() {
-  const { run, ...saving } = useSaving();
+export function useAction(undone = "") {
+  const { run, ...saving } = useSaving(undone);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   return {

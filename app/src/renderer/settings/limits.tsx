@@ -99,7 +99,7 @@ function LimitCard({
     limit === null || limit === "off" ? "" : formatDollars(limit.micro_usd);
   const [typed, setTyped] = useState<string>();
   const [turningOn, setTurningOn] = useState(false);
-  const { problem, run, forget } = useSaving();
+  const { problem, run, forget } = useSaving("Not saved.");
   const amount = useRef<HTMLInputElement>(null);
   const on = limit !== "off" || turningOn;
 
@@ -117,7 +117,7 @@ function LimitCard({
     if (micro_usd !== undefined) return void store({ micro_usd });
     void run(async () => {
       throw new Refusal(
-        "Enter an amount such as 2.50, up to a million dollars, or choose no limit.",
+        `Enter an amount such as 2.50, up to a million dollars, or ${limit === null ? "choose no limit" : "turn the limit off"}.`,
       );
     });
   };
@@ -193,7 +193,7 @@ function LimitCard({
           </>
         )}
       </form>
-      {problem !== undefined && <Problem>Not saved. {problem}</Problem>}
+      {problem !== undefined && <Problem>{problem}</Problem>}
     </div>
   );
 }

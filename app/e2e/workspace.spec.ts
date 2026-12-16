@@ -2,6 +2,7 @@ import { mkdir, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { COLORS, ICONS } from "@goober/protocol";
 import type { Page } from "@playwright/test";
+import { StubEngine } from "../src/main/engine/testing/stub-engine.ts";
 import {
   expect,
   expectReachable,
@@ -389,6 +390,8 @@ test("channel_project_settings: what is changed stays, and archiving only hides"
   await expect(tree(page)).not.toContainText("Platform");
   await expect(tree(page)).not.toContainText("checkout-redesign");
   await expect(page.locator(".toast")).toContainText("is archived");
+  // It stays for as long as the pointer is on it.
+  await page.locator(".toast p").hover();
   await expect(page.getByRole("button", { name: "Bring back" })).toBeFocused();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(tree(page)).toContainText("checkout-redesign");
@@ -545,6 +548,9 @@ test("followup_controls: deleting for good asks first and says what it kept", as
   await expect(dialog).toContainText("What stays: the folder on your Mac");
   await dialog.getByRole("button", { name: "Delete them for good" }).click();
   await expect(heading(page)).toHaveText("Deleted name");
+  // Nothing on the screen repeats it, such as the message about closing it.
+  await expect(page.locator(".toast")).toHaveCount(0);
+  expect(await page.content()).not.toContain("checkout");
   await expect(heading(page).locator(".purged")).toBeVisible();
   const kept = page.locator(".kept li");
   await expect(kept).toHaveText([
@@ -615,6 +621,7 @@ test("names: somebody's text is text, whatever is in it", async ({ ws }) => {
       ["projects", "project", project],
       ["projects", "channel", channel],
       ["agents", margo],
+      ["settings", "keys"],
     ]) {
       await ws.open(...address);
       await expectNoSideways(page, `${width} ${address.join("/")}`);
@@ -692,6 +699,7 @@ test("a11y: every screen, empty and not, and everything by keyboard", async ({
   await ws.open("agents");
   await page.getByRole("button", { name: "Archive" }).click();
   await expect(page.locator(".toast")).toBeVisible();
+  await page.locator(".toast p").hover();
   await expect(
     page.getByRole("status").getByText("You can undo this"),
   ).toHaveCount(1);
@@ -767,7 +775,8 @@ test("mirror: what another client does shows up, also after the engine was gone"
     "sand",
   );
   process.kill(pid, "SIGKILL");
-  await expect(page.getByRole("alert")).toContainText("connection was lost");
+  // Nobody knows whether it was changed, so it does not say that it was not.
+  await expect(page.getByRole("alert")).toHaveText(/^The connection was lost/);
   await expect(page.locator(".page-header .mark")).toHaveAttribute(
     "data-color",
     "rose",
@@ -780,6 +789,60 @@ test("mirror: what another client does shows up, also after the engine was gone"
   await expect
     .poll(() => ws.call("channel.get", { id: channel }))
     .toMatchObject({ color: "sand" });
+});
+
+test("mirror: a page that fell behind gets everything again", async ({
+  goober,
+}) => {
+  let name = "Before";
+  let seq = 7;
+  const page = (items: object[]) => ({ seq, items, next: null });
+  const channel = () => ({
+    id: "c",
+    name: { text: name },
+    purpose: null,
+    color: "rose",
+    icon: "cart",
+    agents: [],
+    lead: null,
+    archived: false,
+  });
+  const answers: Record<string, () => object> = {
+    "profile.get": () => ({
+      seq,
+      value: { name: null, call_me: null, about: null },
+    }),
+    "settings.get": () => ({ seq, value: {} }),
+    "limits.get": () => ({ burst_ask: "off", daily_stop: "off" }),
+    "agent.list": () => page([]),
+    "channel.list": () => page([channel()]),
+    "project.list": () => page([]),
+    "session.list": () => page([]),
+    "events.subscribe": () => ({ seq }),
+  };
+  const stub = await StubEngine.start(goober.dir, {
+    request(client, { id, method }) {
+      const answer = answers[method];
+      if (answer === undefined) client.fail(id, "unknown_method");
+      else client.answer(id, answer());
+    },
+  });
+  await goober.launch();
+  await expect(tree(goober.page)).toContainText("Before");
+  const since = () =>
+    stub
+      .followers()
+      .flatMap(({ requests }) => requests.map(({ params }) => params));
+  await expect.poll(since).toEqual([{ since_seq: 7 }]);
+
+  // The numbers go back, as they do when a power cut has undone something.
+  name = "After";
+  seq = 3;
+  stub.followers()[0]?.push({ push: "resync_required" });
+  await expect(tree(goober.page)).toContainText("After");
+  await expect.poll(since).toEqual([{ since_seq: 7 }, { since_seq: 3 }]);
+  await goober.close();
+  await stub.stop();
 });
 
 test("drafts: typing is not disturbed by what changes meanwhile", async ({

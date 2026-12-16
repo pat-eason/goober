@@ -15,6 +15,9 @@ import {
 import { announce } from "./messages.ts";
 import { About, Choice, Problem, TextField, useSaving } from "./parts.tsx";
 
+/** What a choice says when it could not be made. */
+export const UNCHANGED = "Not changed.";
+
 /**
  * Saved on Enter, when the focus leaves it, and when the screen goes away.
  * While nobody is typing it shows what is stored, also when that changes.
@@ -39,7 +42,7 @@ export function SavedText({
 }) {
   /** Undefined while it is what is stored. */
   const [typed, setTyped] = useState<string>();
-  const { problem, run, forget } = useSaving();
+  const { problem, run, forget } = useSaving("Not saved.");
   const latest = useRef<string>(undefined);
   const saving = useRef<string>(undefined);
 
@@ -77,7 +80,7 @@ export function SavedText({
       label={label}
       lines={lines}
       value={typed ?? stored}
-      problem={problem === undefined ? undefined : `Not saved. ${problem}`}
+      problem={problem}
       onText={type}
       onBlur={() => void commit()}
       onKeyDown={(event) => {
@@ -103,11 +106,11 @@ export function SavedChoice<T extends string>({
   disabled?: boolean;
   "data-setting-id"?: string;
 }) {
-  const { problem, run } = useSaving();
+  const { problem, run } = useSaving(UNCHANGED);
   return (
     <Choice
       {...rest}
-      problem={problem === undefined ? undefined : `Not changed. ${problem}`}
+      problem={problem}
       onChoose={(value) => void run(() => save(value))}
     />
   );
@@ -134,7 +137,7 @@ export function Toggle({
   disabled?: boolean;
   "data-setting-id"?: string;
 }) {
-  const { problem, run } = useSaving();
+  const { problem, run } = useSaving(UNCHANGED);
   return (
     <div className="row toggle">
       <label>
@@ -151,7 +154,7 @@ export function Toggle({
         <About name={name} note={note} />
       </label>
       {end}
-      {problem !== undefined && <Problem>Not changed. {problem}</Problem>}
+      {problem !== undefined && <Problem>{problem}</Problem>}
     </div>
   );
 }

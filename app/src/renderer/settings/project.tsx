@@ -29,14 +29,14 @@ import {
   Section,
   useSaving,
 } from "./parts/parts.tsx";
-import { SavedChoice, SavedText } from "./parts/saved.tsx";
+import { SavedChoice, SavedText, UNCHANGED } from "./parts/saved.tsx";
 import { TOOL_NAMES } from "./tools.tsx";
 
 export function ProjectSettings({ project }: { project: Project }) {
   const { id, name, purpose, color, icon, channel_id, workspace } = project;
   const closed = project.state === "closed";
   const purged = name === "purged";
-  const look = useSaving();
+  const look = useSaving(UNCHANGED);
   const session = [...useAll("sessions").values()].find(
     ({ project_id }) => project_id === id,
   );
@@ -49,25 +49,29 @@ export function ProjectSettings({ project }: { project: Project }) {
       mark={<ProjectMark color={color} icon={icon} size="page" />}
       title={<Name of={name} />}
       lead={
-        closed
-          ? "Project settings. It is closed, so its name and texts can't change."
-          : "Project settings"
+        purged
+          ? "Project settings. Its name and folder were deleted for good."
+          : closed
+            ? "Project settings. It is closed, so its name and texts can't change."
+            : "Project settings"
       }
       end={<ButtonLink href={placeOf.project(id)}>Open project</ButtonLink>}
     >
       <div className="stack">
         <div className="two">
-          <SavedText
-            label="Name"
-            note={
-              workspace.kind === "folder"
-                ? "The folder keeps its name."
-                : "The branch and folder keep their names."
-            }
-            disabled={closed}
-            value={written(name)}
-            save={(name) => updateProject({ id, name })}
-          />
+          {!purged && (
+            <SavedText
+              label="Name"
+              note={
+                workspace.kind === "folder"
+                  ? "The folder keeps its name."
+                  : "The branch and folder keep their names."
+              }
+              disabled={closed}
+              value={written(name)}
+              save={(name) => updateProject({ id, name })}
+            />
+          )}
           <SavedChoice
             label="Channel"
             value={channel_id}
@@ -78,13 +82,15 @@ export function ProjectSettings({ project }: { project: Project }) {
             save={(channel) => moveProject(id, channel)}
           />
         </div>
-        <SavedText
-          label="What it's for. Agents here read this."
-          lines={3}
-          disabled={closed}
-          value={written(purpose)}
-          save={(purpose) => updateProject({ id, purpose })}
-        />
+        {!purged && (
+          <SavedText
+            label="What it's for. Agents here read this."
+            lines={3}
+            disabled={closed}
+            value={written(purpose)}
+            save={(purpose) => updateProject({ id, purpose })}
+          />
+        )}
       </div>
       <div className="stack">
         <IdentityPicker
@@ -110,14 +116,16 @@ export function ProjectSettings({ project }: { project: Project }) {
             </div>
           )}
         </IdentityPicker>
-        {look.problem !== undefined && (
-          <Problem>Not changed. {look.problem}</Problem>
-        )}
+        {look.problem !== undefined && <Problem>{look.problem}</Problem>}
       </div>
-      <Section title="Building">
-        <Tool project={project} disabled={closed} />
-      </Section>
-      <Agents channel={channel_id} />
+      {!purged && (
+        <>
+          <Section title="Building">
+            <Tool project={project} disabled={closed} />
+          </Section>
+          <Agents channel={channel_id} />
+        </>
+      )}
       <div>
         {!purged && (
           <PutAwayRow

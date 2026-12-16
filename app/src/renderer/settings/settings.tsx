@@ -1,8 +1,8 @@
 // The frame of the settings. What is in them comes from registry.ts.
 
 import { useEffect } from "react";
+import { SettingsIcon } from "../nav/icons.tsx";
 import { Ready } from "../nav/ready.tsx";
-import { Icon } from "../shell/icons.tsx";
 import { addressOf, useRoute } from "../shell/routes.ts";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
@@ -81,12 +81,7 @@ function Opened({ setting }: { setting: string | undefined }) {
 export const settings: Screen = {
   id: "settings",
   label: "Settings",
-  icon: (
-    <Icon>
-      <circle cx="8" cy="8" r="2" />
-      <path d="M8 1.800v2M8 12.200v2M1.800 8h2M12.200 8h2M3.600 3.600 5 5M11 11l1.400 1.400M3.600 12.400 5 11M11 5l1.400-1.400" />
-    </Icon>
-  ),
+  icon: <SettingsIcon />,
   place: "end",
   Component: Settings,
 };

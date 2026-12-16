@@ -4,6 +4,7 @@ import type { ChatChannel } from "@goober/protocol";
 import { Avatar, ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { IdentityPicker } from "../identifiers/picker.tsx";
+import { withAgent } from "../nav/data/arrange.ts";
 import {
   type AgentEntry,
   setChannelAgents,
@@ -14,7 +15,6 @@ import {
 } from "../nav/data/workspace.ts";
 import { ProjectRow } from "../nav/everything.tsx";
 import { placeOf } from "../nav/places.ts";
-import { withAgent } from "./agents.tsx";
 import { ArchiveRow } from "./parts/archive-row.tsx";
 import {
   ButtonLink,
@@ -25,15 +25,15 @@ import {
   Section,
   useSaving,
 } from "./parts/parts.tsx";
-import { SavedText, Toggle } from "./parts/saved.tsx";
+import { SavedText, Toggle, UNCHANGED } from "./parts/saved.tsx";
 
 export function ChannelSettings({ channel }: { channel: ChatChannel }) {
   const { id, name, purpose, color, icon, archived } = channel;
   const projects = [...useAll("projects").values()].filter(
     ({ channel_id }) => channel_id === id,
   );
-  const look = useSaving();
-  const [first] = projects;
+  const look = useSaving(UNCHANGED);
+  const first = projects.find(({ state }) => state === "open");
   return (
     <Page
       mark={<ChannelMark color={color} icon={icon} size="page" />}
@@ -76,9 +76,7 @@ export function ChannelSettings({ channel }: { channel: ChatChannel }) {
             </div>
           )}
         </IdentityPicker>
-        {look.problem !== undefined && (
-          <Problem>Not changed. {look.problem}</Problem>
-        )}
+        {look.problem !== undefined && <Problem>{look.problem}</Problem>}
       </div>
       <Members channel={channel} />
       <Section title="Projects">
@@ -119,7 +117,7 @@ function Members({
   channel: ChatChannel;
 }) {
   const agents = [...useAll("agents").values()];
-  const leading = useSaving();
+  const leading = useSaving(UNCHANGED);
   // An archived agent stays where it was, and cannot be added again.
   const shown = agents.filter(
     (agent) => !agent.archived || members.includes(agent.id),
@@ -159,9 +157,7 @@ function Members({
           ))}
         </div>
       )}
-      {leading.problem !== undefined && (
-        <Problem>Not changed. {leading.problem}</Problem>
-      )}
+      {leading.problem !== undefined && <Problem>{leading.problem}</Problem>}
       {shown.length > 0 && !someone && (
         <p className="soft" role="status">
           Pick at least one agent, or sessions here will have nobody to answer.

@@ -221,7 +221,7 @@ function KeyForm({
   const field = useRef<HTMLInputElement>(null);
   /** Another number makes another field, which knows nothing of the last one. */
   const [round, setRound] = useState(0);
-  const { busy, problem, run } = useAction();
+  const { busy, problem, run } = useAction("Not saved.");
   // biome-ignore lint/correctness/useExhaustiveDependencies: each field gets the focus once.
   useEffect(() => field.current?.focus(), [round]);
 
@@ -259,8 +259,7 @@ function KeyForm({
       </Button>
       {problem !== undefined && (
         <Problem>
-          Not saved. {problem} The field is empty again, so paste the key once
-          more.
+          {problem} The field is empty again, so paste the key once more.
         </Problem>
       )}
     </form>

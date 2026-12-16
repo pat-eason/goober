@@ -136,6 +136,12 @@
   font-size: var(--text-interface);
 }
 
+/* They can have a name in them, and a name can be one endless word. */
+:is(.page, .dialog) :is(p, .note, .problem) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A set of controls, without the frame that browsers draw around one. */
 .plain {
   min-width: 0;
@@ -197,7 +203,7 @@
 /* A short field at the end of a row, with its label and note at the start. */
 .field.aside {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px;
+  grid-template-columns: minmax(0, 1fr) calc(92px * var(--text-scale));
   gap: 0 var(--space-4);
   align-items: center;
   padding-block-start: var(--space-4);

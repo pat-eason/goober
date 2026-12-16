@@ -84,7 +84,7 @@ export function PriceForm({
     rate === undefined ? "" : formatDollars(rate);
   const [input, setInput] = useState(start(rates?.input));
   const [output, setOutput] = useState(start(rates?.output));
-  const { busy, problem, run } = useAction();
+  const { busy, problem, run } = useAction("Not saved.");
 
   const save = () =>
     run(async () => {
@@ -135,7 +135,7 @@ export function PriceForm({
         Text that the provider keeps for a while counts at the highest price it
         has for that.
       </p>
-      {problem !== undefined && <Problem>Not saved. {problem}</Problem>}
+      {problem !== undefined && <Problem>{problem}</Problem>}
       <div className="buttons">
         <Button type="submit" busy={busy}>
           Save price

@@ -22,8 +22,9 @@
   text-overflow: ellipsis;
 }
 
-/* What it is all in can be cut first. */
-.trail > a {
+/* What it is all in. It is cut long before the place itself. */
+.trail > :not([aria-current]) {
+  flex-shrink: 20;
   color: var(--color-ink-soft);
   font-weight: var(--weight-normal);
   text-decoration: none;
@@ -33,9 +34,8 @@
   color: var(--color-ink);
 }
 
-.trail > .between {
+.trail > .between:not([aria-current]) {
   flex: none;
-  color: var(--color-ink-soft);
 }
 
 .trail > a:focus-visible {

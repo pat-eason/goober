@@ -2,7 +2,7 @@ import { type CodingTool, SETTINGS } from "@goober/protocol";
 import { Refusal } from "../nav/data/problems.ts";
 import { setSetting, useSetting } from "../nav/data/workspace.ts";
 import { Problem, useSaving } from "./parts/parts.tsx";
-import { SavedText } from "./parts/saved.tsx";
+import { SavedText, UNCHANGED } from "./parts/saved.tsx";
 import type { Section } from "./section.ts";
 
 /** What each program calls itself. */
@@ -18,7 +18,7 @@ const { min, max } = SETTINGS["tools.warn_above"];
 function Tools() {
   const chosen = useSetting("tools.build_with");
   const warn = useSetting("tools.warn_above");
-  const { problem, run } = useSaving();
+  const { problem, run } = useSaving(UNCHANGED);
   return (
     <>
       <fieldset className="rows plain" data-setting-id="tools.build_with">
@@ -36,7 +36,7 @@ function Tools() {
             <span className="about-name">{TOOL_NAMES[tool]}</span>
           </label>
         ))}
-        {problem !== undefined && <Problem>Not changed. {problem}</Problem>}
+        {problem !== undefined && <Problem>{problem}</Problem>}
       </fieldset>
       <p className="note">
         The marked tool is used for new builds unless a project says otherwise.
