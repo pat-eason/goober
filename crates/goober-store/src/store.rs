@@ -2,7 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, ThreadId};
 use std::time::{Duration, Instant};
@@ -17,6 +17,7 @@ use crate::migrate::{MIGRATIONS, Migration, check_version, migrate};
 use crate::projection::{Catalog, rebuild};
 use crate::purge::{self, PurgeBlock, PurgeOutcome, empty_log};
 use crate::readers::{Reader, Readers};
+use crate::words;
 use crate::write::{Sink, WriteTx};
 
 /// Settings that tests and the engine may change. The defaults suit the app.
@@ -38,6 +39,10 @@ pub struct StoreOptions {
     ///
     /// It runs on the writer thread, so it must not wait for anything.
     pub on_commit: Option<Box<dyn Fn(i64) + Send>>,
+    /// Called when the search index turns out to be damaged. Commands go through
+    /// without it, until somebody calls [`Store::empty_index`] and fills it
+    /// again. Like `on_commit`, it must not wait for anything.
+    pub on_index_damaged: Option<Box<dyn Fn() + Send>>,
 }
 
 impl Default for StoreOptions {
@@ -49,6 +54,7 @@ impl Default for StoreOptions {
             purge_retry: Duration::from_secs(5),
             sinks: Vec::new(),
             on_commit: None,
+            on_index_damaged: None,
         }
     }
 }
@@ -125,14 +131,14 @@ impl Store {
 
         let guard = Guard::default();
         let mut db = open_writer(&files.database(), &guard)?;
-        if checked {
-            quick_check(&db)?;
+        if checked && !is_sound(&db)? && version >= words::SINCE {
+            words::alone(&db, words::give_up)?;
         }
         // Before the migration, which would otherwise take a new backup and
         // then lose it to this.
         let mut purge = PurgeOutcome::Finished;
         if version > 0 {
-            purge = purge::finish(&db, &files, None, options.purge_patience);
+            purge = purge::finish_at_start(&db, &files, version, options.purge_patience);
         }
         let from_version = migrate(&mut db, &files, migrations)?;
         let catalog = Catalog::load(&db)?;
@@ -147,6 +153,9 @@ impl Store {
             readers: Arc::clone(&readers),
             options,
             retry_at: None,
+            cleaning: false,
+            step: words::STEP,
+            waiting: Vec::new(),
         };
         writer.schedule(purge);
         let thread = std::thread::Builder::new()
@@ -172,13 +181,26 @@ impl Store {
     /// Run one command in one transaction and wait until it is committed.
     ///
     /// When `f` fails or panics, nothing it did is kept.
+    ///
+    /// When it purged text, this also waits until the words of that text are out
+    /// of the search index, which can take seconds if the index is large. Other
+    /// commands go on meanwhile.
     pub fn write<T, E, F>(&self, f: F) -> Result<Committed<T>, E>
     where
         F: FnOnce(&mut WriteTx<'_>) -> Result<T, E> + Send + 'static,
         T: Send + 'static,
         E: From<StoreError> + Send + 'static,
     {
-        self.run(|writer| writer.command(f))
+        let Done {
+            value,
+            last_seq,
+            purging,
+        } = self.run(|writer| writer.command(f))?;
+        Ok(Committed {
+            value,
+            last_seq,
+            purge: purging.map(Purging::wait),
+        })
     }
 
     /// Run `f` on the calling thread. All its queries see the same moment.
@@ -203,7 +225,26 @@ impl Store {
 
     /// Try an unfinished purge again now. `Finished` when there is none.
     pub fn finish_purges(&self) -> Result<PurgeOutcome> {
-        self.run(|writer| Ok(writer.finish_purges()))
+        let purging = self.run(|writer| Ok::<_, StoreError>(writer.finish_purges()))?;
+        Ok(purging.wait())
+    }
+
+    /// Throw everything out of the search index, so that it can be filled again.
+    /// It works on a damaged index too, and is the only thing that does.
+    ///
+    /// Everybody waits while it is done.
+    pub fn empty_index(&self) -> Result<()> {
+        self.run(|writer| words::alone(&writer.db, words::empty))
+    }
+
+    /// Say that the search index is damaged, when reading it has shown that.
+    /// See [`WriteTx::indexing`] for what that means.
+    pub fn give_up_index(&self) -> Result<()> {
+        self.run(|writer| {
+            words::alone(&writer.db, words::give_up)?;
+            writer.tell_of_damage();
+            Ok(())
+        })
     }
 
     /// Empty every projection and fill it again from the log.
@@ -263,12 +304,58 @@ impl Drop for Store {
     }
 }
 
-fn quick_check(db: &Connection) -> Result<()> {
-    let answer: String = db.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
-    if answer != "ok" {
-        return Err(StoreError::Corrupt);
+/// Whether all of the database is sound. False when only the search index is
+/// not, which can be made again, and an error when something else is.
+fn is_sound(db: &Connection) -> Result<bool> {
+    let passes = |sql: &str| -> Result<bool> {
+        let answer: String = db.query_row(sql, [], |row| row.get(0))?;
+        Ok(answer == "ok")
+    };
+    if passes("PRAGMA quick_check(1)")? {
+        return Ok(true);
     }
-    Ok(())
+    let others: Vec<String> = db
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table'
+               AND name NOT LIKE 'search\\_%' ESCAPE '\\'",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for table in others {
+        // The name comes from a migration.
+        if !passes(&format!("PRAGMA quick_check(\"{table}\")"))? {
+            return Err(StoreError::Corrupt);
+        }
+    }
+    Ok(false)
+}
+
+/// What the writer thread says about a command.
+struct Done<T> {
+    value: T,
+    last_seq: i64,
+    purging: Option<Purging>,
+}
+
+/// How a purge ends.
+enum Purging {
+    Over(PurgeOutcome),
+    /// The search index is being cleaned, and the answer comes after that.
+    Later(Receiver<PurgeOutcome>),
+}
+
+impl Purging {
+    /// Not for the writer thread, which does the work that this waits for.
+    fn wait(self) -> PurgeOutcome {
+        match self {
+            Self::Over(outcome) => outcome,
+            // Without an answer the thread has ended, and the next start does
+            // the rest.
+            Self::Later(answer) => answer
+                .recv()
+                .unwrap_or(PurgeOutcome::NotFinished(PurgeBlock::Index)),
+        }
+    }
 }
 
 /// Everything that only the writer thread touches.
@@ -281,14 +368,24 @@ struct Writer {
     options: StoreOptions,
     /// Set while a purge still has to clean the files.
     retry_at: Option<Instant>,
+    /// A purge has words to take out of the search index, and is at it.
+    cleaning: bool,
+    /// For how long at a time.
+    step: Duration,
+    /// Who wants to know when that is done.
+    waiting: Vec<SyncSender<PurgeOutcome>>,
 }
 
 impl Writer {
     fn serve(mut self, inbox: &Receiver<Message>) {
         loop {
-            let message = match self.retry_at {
-                Some(at) => inbox.recv_timeout(at.saturating_duration_since(Instant::now())),
-                None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            let message = if self.cleaning {
+                // One command, if there is one, and then a step.
+                inbox.recv_timeout(Duration::ZERO)
+            } else if let Some(at) = self.retry_at {
+                inbox.recv_timeout(at.saturating_duration_since(Instant::now()))
+            } else {
+                inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
             // Before the job, so that the log it adds to can be copied back.
             self.readers.end_older_than(self.options.read_limit);
@@ -304,11 +401,14 @@ impl Writer {
             }
             // Looked at after each job too, so that a stream of writes cannot
             // put it off.
-            if self.retry_at.is_some_and(|at| at <= Instant::now()) {
+            if self.cleaning {
+                self.clean_a_little();
+            } else if self.retry_at.is_some_and(|at| at <= Instant::now()) {
                 // Does not wait, and leaves the store's own reads alone: what
                 // is in the way may stay for hours.
                 let outcome = purge::finish(&self.db, &self.files, None, Duration::ZERO);
                 self.schedule(outcome);
+                self.cleaning = outcome == PurgeOutcome::NotFinished(PurgeBlock::Index);
             }
         }
         self.shut_down();
@@ -317,14 +417,67 @@ impl Writer {
     fn shut_down(mut self) {
         self.readers.close(self.options.purge_patience);
         if self.retry_at.is_some() {
-            let _ = self.finish_purges();
+            self.cleaning |= !words::is_clean(&self.db).unwrap_or(true);
+        }
+        // Whoever quits does not wait for long. The next start does the rest.
+        let deadline = Instant::now() + self.options.purge_patience;
+        while self.cleaning && Instant::now() < deadline {
+            self.clean_a_little();
+        }
+        if self.cleaning {
+            self.answer(PurgeOutcome::NotFinished(PurgeBlock::Index));
+        } else if self.retry_at.is_some() {
+            let _ = self.finish_files();
         }
         // Closing does this too, but without telling anyone to wait. What
         // cannot be copied now is still in the log for the next start.
         let _ = empty_log(&self.db, &self.files, Duration::from_millis(500));
     }
 
-    fn command<T, E, F>(&mut self, f: F) -> Result<Committed<T>, E>
+    /// Do one step of cleaning the search index, and if it was the last one,
+    /// the rest of the purge.
+    fn clean_a_little(&mut self) {
+        let mut damaged = false;
+        let done = words::clean_alone(&self.db, self.step, || damaged = true);
+        if damaged {
+            self.tell_of_damage();
+        }
+        match done {
+            Ok(false) => {}
+            // Nobody else is asked to wait when nobody waits for this.
+            Ok(true) if self.waiting.is_empty() => {
+                let outcome = purge::finish(&self.db, &self.files, None, Duration::ZERO);
+                self.schedule(outcome);
+                self.answer(outcome);
+            }
+            Ok(true) => {
+                let outcome = self.finish_files();
+                self.answer(outcome);
+            }
+            Err(_) => {
+                self.roll_back();
+                let outcome = PurgeOutcome::NotFinished(PurgeBlock::Database);
+                self.schedule(outcome);
+                self.answer(outcome);
+            }
+        }
+    }
+
+    /// The cleaning is over, for now or for good.
+    fn answer(&mut self, outcome: PurgeOutcome) {
+        self.cleaning = false;
+        for waiting in self.waiting.drain(..) {
+            let _ = waiting.send(outcome);
+        }
+    }
+
+    fn tell_of_damage(&self) {
+        if let Some(tell) = &self.options.on_index_damaged {
+            let _ = catch_unwind(AssertUnwindSafe(tell));
+        }
+    }
+
+    fn command<T, E, F>(&mut self, f: F) -> Result<Done<T>, E>
     where
         F: FnOnce(&mut WriteTx<'_>) -> Result<T, E>,
         E: From<StoreError>,
@@ -339,7 +492,7 @@ impl Writer {
             tx.finish(sinks)?;
             Ok(value)
         }));
-        let (last_seq, purged) = (tx.last_seq, tx.purged);
+        let (last_seq, purged, found_damage) = (tx.last_seq, tx.purged, tx.found_damage);
         let value = match outcome {
             Ok(Ok(value)) => value,
             Ok(Err(err)) => {
@@ -359,7 +512,10 @@ impl Writer {
             // The command is done, whatever happens in there.
             let _ = catch_unwind(AssertUnwindSafe(|| on_commit(last_seq)));
         }
-        let purge = purged.then(|| {
+        if found_damage {
+            self.tell_of_damage();
+        }
+        let purging = purged.then(|| {
             // The answer may be "not finished", and then this row has to
             // survive a power cut. Committing alone does not promise that.
             match self.files.flush_wal() {
@@ -367,18 +523,28 @@ impl Writer {
                 Err(_) => {
                     let outcome = PurgeOutcome::NotFinished(PurgeBlock::Database);
                     self.schedule(outcome);
-                    outcome
+                    Purging::Over(outcome)
                 }
             }
         });
-        Ok(Committed {
+        Ok(Done {
             value,
             last_seq,
-            purge,
+            purging,
         })
     }
 
-    fn finish_purges(&mut self) -> PurgeOutcome {
+    fn finish_purges(&mut self) -> Purging {
+        if !matches!(words::is_clean(&self.db), Ok(false)) {
+            return Purging::Over(self.finish_files());
+        }
+        let (answer, later) = mpsc::sync_channel(1);
+        self.waiting.push(answer);
+        self.cleaning = true;
+        Purging::Later(later)
+    }
+
+    fn finish_files(&mut self) -> PurgeOutcome {
         let patience = self.options.purge_patience;
         let outcome = purge::finish(&self.db, &self.files, Some(&self.readers), patience);
         self.schedule(outcome);
@@ -403,3 +569,7 @@ impl Writer {
 #[cfg(test)]
 #[path = "purge_tests.rs"]
 mod purge_tests;
+
+#[cfg(test)]
+#[path = "words_tests.rs"]
+mod words_tests;

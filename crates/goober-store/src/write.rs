@@ -2,6 +2,7 @@
 //! transaction.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use rusqlite::{Connection, Params, Row};
 use serde_json::json;
@@ -11,12 +12,17 @@ use crate::error::{Result, StoreError};
 use crate::event::{Actor, ContentId, ContentKind, Id, NewEvent, PAYLOAD_VERSION, Value, now_ms};
 use crate::projection::{At, Catalog, Change, PURGED, PURGED_IDS, apply, body, forget};
 use crate::readers;
+use crate::words;
 
 /// Told about the rows each command changed, inside its transaction. The
 /// search index is kept up to date this way.
 ///
 /// A search document that a purge removed is reported as a change to
 /// `search_doc`, so that what remains of it can be indexed again.
+///
+/// When a sink runs into a damaged search index, what it did is undone, the
+/// command goes through without it, and the index waits to be emptied. So a sink
+/// must not append events.
 pub trait Sink: Send {
     fn changed(&mut self, tx: &mut WriteTx<'_>, changes: &[Change]) -> Result<()>;
 }
@@ -31,6 +37,14 @@ pub struct WriteTx<'a> {
     changes: Vec<Change>,
     pub(crate) last_seq: i64,
     pub(crate) purged: bool,
+    /// Within [`Self::indexing`].
+    in_index: bool,
+    /// This command found out that the search index is damaged.
+    pub(crate) found_damage: bool,
+    /// How much text this command took out of the index.
+    taken_out: i64,
+    /// It was too much, and the rest is only marked. See `words`.
+    marking: bool,
 }
 
 impl<'a> WriteTx<'a> {
@@ -43,6 +57,10 @@ impl<'a> WriteTx<'a> {
             changes: Vec::new(),
             last_seq: 0,
             purged: false,
+            in_index: false,
+            found_damage: false,
+            taken_out: 0,
+            marking: false,
         }
     }
 
@@ -116,6 +134,9 @@ impl<'a> WriteTx<'a> {
     /// That second part is done even when no id had text left, or none was
     /// given: the files can still hold words of documents that were taken out
     /// of the search index, such as the paths of a workspace that went away.
+    ///
+    /// The words go before the text, and the schema refuses it the other way
+    /// round: without the text nobody could say which words to look for.
     pub fn purge<'i>(
         &mut self,
         actor: Actor,
@@ -216,6 +237,10 @@ impl<'a> WriteTx<'a> {
         let newest = self
             .newest_event()?
             .ok_or_else(|| StoreError::invalid("nothing to index before the first event"))?;
+        self.indexing(|tx| tx.put_in(doc, newest)).map(drop)
+    }
+
+    fn put_in(&mut self, doc: &SearchDoc<'_>, newest: i64) -> Result<()> {
         self.unindex(doc.kind, doc.ref_id)?;
         self.db
             .prepare_cached(
@@ -231,15 +256,16 @@ impl<'a> WriteTx<'a> {
                 doc.body_content_id.map(ContentId::as_str),
                 newest,
             ))?;
-        let rowid = self.db.last_insert_rowid();
+        // A trigger puts the words into the index.
+        let id = self.db.last_insert_rowid();
         self.db
-            .prepare_cached("INSERT INTO search_fts (rowid, title, body) VALUES (?1, ?2, ?3)")?
-            .execute((rowid, doc.title, doc.body))?;
+            .prepare_cached("INSERT INTO search_text (id, title, body) VALUES (?1, ?2, ?3)")?
+            .execute((id, doc.title, doc.body))?;
         Ok(())
     }
 
-    /// Take a document out of the search index. Its words can stay in the
-    /// index's file until the next purge.
+    /// Take a document out of the search index. Some of its words can stay in
+    /// the files until the next purge.
     pub fn unindex(&mut self, kind: &str, ref_id: &str) -> Result<()> {
         self.remove_docs("kind = ?1 AND ref_id = ?2", [kind, ref_id])
             .map(drop)
@@ -252,17 +278,46 @@ impl<'a> WriteTx<'a> {
     }
 
     fn remove_docs(&mut self, filter: &str, params: impl Params) -> Result<()> {
-        let docs: Vec<(i64, String, String)> = self
+        self.indexing(|tx| tx.take_out(filter, params)).map(drop)
+    }
+
+    fn take_out(&mut self, filter: &str, params: impl Params) -> Result<()> {
+        struct Doc {
+            id: i64,
+            kind: String,
+            ref_id: String,
+            size: i64,
+        }
+        let docs: Vec<Doc> = self
             .db
             .prepare_cached(&format!(
-                "SELECT id, kind, ref_id FROM search_doc WHERE {filter}"
+                "SELECT d.id, kind, ref_id, coalesce(octet_length(title) + octet_length(body), 0)
+                 FROM search_doc AS d LEFT JOIN search_text AS t ON t.id = d.id WHERE {filter}"
             ))?
-            .query_map(params, |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .query_map(params, |row| {
+                Ok(Doc {
+                    id: row.get(0)?,
+                    kind: row.get(1)?,
+                    ref_id: row.get(2)?,
+                    size: row.get(3)?,
+                })
+            })?
             .collect::<rusqlite::Result<_>>()?;
-        for (id, kind, ref_id) in docs {
-            self.db
-                .prepare_cached("DELETE FROM search_fts WHERE rowid = ?1")?
-                .execute([id])?;
+        if docs.is_empty() {
+            return Ok(());
+        }
+        self.taken_out += docs.iter().map(|doc| doc.size).sum::<i64>();
+        // If the next purge has to write all of the index anyway, there is no
+        // use in being thorough now.
+        if !self.marking && (self.taken_out > words::AT_ONCE || words::has_leftovers(self.db)?) {
+            words::only_mark(self.db)?;
+            self.marking = true;
+        }
+        for Doc {
+            id, kind, ref_id, ..
+        } in docs
+        {
+            // Triggers take its words and its text along.
             self.db
                 .prepare_cached("DELETE FROM search_doc WHERE id = ?1")?
                 .execute([id])?;
@@ -277,14 +332,57 @@ impl<'a> WriteTx<'a> {
         Ok(())
     }
 
+    /// Change several documents of the search index. Doing it here and not one
+    /// by one writes far fewer pages.
+    ///
+    /// None when the index is damaged. Then `work` was not run, or all it did
+    /// is undone, and the command can go on: a person has to be able to send a
+    /// message whatever is wrong with the index. Nothing is written to it until
+    /// [`Store::empty_index`](crate::Store::empty_index), and then it can be
+    /// filled again. `work` must not append events.
+    pub fn indexing<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<Option<T>> {
+        if self.in_index {
+            return work(self).map(Some);
+        }
+        if words::is_damaged(self.db)? {
+            return Ok(None);
+        }
+        let (events, changes) = (self.last_seq, self.changes.len());
+        self.db.execute_batch("SAVEPOINT indexing")?;
+        self.in_index = true;
+        let done = work(self).and_then(|done| {
+            words::settle(self.db)?;
+            Ok(done)
+        });
+        self.in_index = false;
+        if done.is_err() {
+            self.db.execute_batch("ROLLBACK TO indexing")?;
+        }
+        self.db.execute_batch("RELEASE indexing")?;
+        match done {
+            Ok(done) => Ok(Some(done)),
+            // An event that was undone must not be reported as written.
+            Err(StoreError::Corrupt) if self.last_seq == events => {
+                self.changes.truncate(changes);
+                words::give_up(self.db)?;
+                self.found_damage = true;
+                Ok(None)
+            }
+            Err(err) => Err(err),
+        }
+    }
+
     /// The last steps before the commit.
     pub(crate) fn finish(&mut self, sinks: &mut [Box<dyn Sink>]) -> Result<()> {
         let changes = std::mem::take(&mut self.changes);
         for sink in sinks {
-            sink.changed(self, &changes)?;
+            self.indexing(|tx| sink.changed(tx, &changes))?;
         }
         if !self.staged.is_empty() {
             return Err(StoreError::invalid("text that no event refers to"));
+        }
+        if self.marking {
+            self.indexing(|tx| words::take_out_words(tx.db))?;
         }
         if self.purged {
             self.clean_indexes()?;
@@ -292,15 +390,11 @@ impl<'a> WriteTx<'a> {
         Ok(())
     }
 
-    /// Deleting a document only marks it: its words stay in the index until
-    /// the index's parts are merged. Merging all of them is the one operation
-    /// that leaves nothing behind. It does nothing when nothing was deleted;
-    /// otherwise it rewrites the index, which takes longer the larger it is.
-    fn clean_indexes(&self) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO search_fts (search_fts) VALUES ('optimize')",
-            [],
-        )?;
+    /// Often there is little to do, and then it is done here and now. The store
+    /// does the rest after the commit, with other commands in between.
+    fn clean_indexes(&mut self) -> Result<()> {
+        words::needs_cleaning(self.db)?;
+        self.indexing(|tx| words::clean(tx.db, Duration::ZERO))?;
         // Goober never runs ANALYZE, but if someone did, this table holds
         // samples of indexed values, paths among them.
         let sampled: bool = self.db.query_row(
@@ -315,7 +409,8 @@ impl<'a> WriteTx<'a> {
     }
 }
 
-/// What to put into the search index. The index keeps no copy of the text.
+/// What to put into the search index. The store keeps it beside the index, to
+/// know later which words to take out.
 #[derive(Debug, Clone, Copy)]
 pub struct SearchDoc<'a> {
     pub kind: &'a str,

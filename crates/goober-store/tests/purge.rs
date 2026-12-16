@@ -344,6 +344,10 @@ fn shadow_tables(dir: &Path) -> Vec<(&'static str, Vec<u8>)> {
             "SELECT CAST(concat_ws('|', kind, ref_id, scope_id, title_content_id,
                body_content_id) AS BLOB) FROM search_doc",
         ),
+        (
+            "search_text",
+            "SELECT CAST(title || '|' || body AS BLOB) FROM search_text",
+        ),
     ]
     .into_iter()
     .map(|(table, sql)| {
@@ -404,7 +408,7 @@ fn search_purge() {
         .expect("inserts");
         let words = world.canary(text).text.as_str();
         db.execute(
-            "INSERT INTO search_fts (rowid, title, body) VALUES (?1, ?2, ?3)",
+            "INSERT INTO search_text (id, title, body) VALUES (?1, ?2, ?3)",
             (
                 db.last_insert_rowid(),
                 if in_body { "" } else { words },

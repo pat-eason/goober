@@ -3,19 +3,23 @@
 //! A purge has two halves.
 //!
 //! **In the command's transaction** ([`WriteTx::purge`](crate::WriteTx::purge)):
-//! the content rows, every copy in a projection, every digest and the search
-//! entries go, the index is merged, a `content.purged` event is appended, and
-//! a row in `purge_pending` says that the files still have to be cleaned. The
-//! connection overwrites freed space with zeros, so the new pages are clean.
-//! After the commit the write-ahead log is flushed to the drive. From then on
-//! no query can return the text, whatever happens next.
+//! the search entries, every copy in a projection, every digest and the content
+//! rows go, a `content.purged` event is appended, and a row in `purge_pending`
+//! says that the files still have to be cleaned. The connection overwrites freed
+//! space with zeros, so the new pages are clean. After the commit the
+//! write-ahead log is flushed to the drive. From then on no query can return the
+//! text, whatever happens next.
 //!
-//! **After it** ([`finish`]), because old pages can still be in three places:
+//! **After it**, because words can still be in parts of the search index and old
+//! pages in three places:
 //!
-//! 1. The backup from before the last migration is deleted.
-//! 2. Reads are paused, and a truncating checkpoint copies the clean pages over
+//! 1. What is left to do in the index is done (see the `words` module). With a
+//!    large index that takes many short transactions, and other commands run
+//!    between them.
+//! 2. The backup from before the last migration is deleted ([`finish`]).
+//! 3. Reads are paused, and a truncating checkpoint copies the clean pages over
 //!    the old ones in the database file and empties the write-ahead log.
-//! 3. Only when the log is seen to be empty is the `purge_pending` row removed.
+//! 4. Only when the log is seen to be empty is the `purge_pending` row removed.
 //!
 //! Every step can be repeated, and a crash between any two of them leaves the
 //! row, so the next start does the second half again before anyone can use the
@@ -31,6 +35,7 @@ use crate::connection::BUSY_TIMEOUT;
 use crate::error::{Result, StoreError};
 use crate::files::Files;
 use crate::readers::Readers;
+use crate::words;
 
 /// Whether purged text is gone from Goober's files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +53,8 @@ pub enum PurgeOutcome {
 pub enum PurgeBlock {
     /// Another program is reading the database.
     InUse,
+    /// Words of it are still being taken out of the search index.
+    Index,
     /// The backup could not be deleted.
     Backup,
     /// Writing to the database failed, for example on a full disk.
@@ -59,6 +66,7 @@ impl PurgeBlock {
     pub fn code(self) -> &'static str {
         match self {
             Self::InUse => "database_in_use",
+            Self::Index => "search_index_not_clean",
             Self::Backup => "backup_not_deleted",
             Self::Database => "database_write_failed",
         }
@@ -75,9 +83,45 @@ pub(crate) fn pending(db: &Connection) -> Result<Option<i64>> {
         .flatten())
 }
 
-/// The second half of a purge. Waits up to `patience` for readers and then
-/// ends those of the store itself, which can take a moment longer.
+/// The second half of a purge that the last engine did not finish, before anyone
+/// can use the store.
+pub(crate) fn finish_at_start(
+    db: &Connection,
+    files: &Files,
+    version: i64,
+    patience: Duration,
+) -> PurgeOutcome {
+    // Earlier versions have nothing to do in the index.
+    if version >= words::SINCE && matches!(pending(db), Ok(Some(_))) {
+        loop {
+            match words::clean_alone(db, words::STEP, || ()) {
+                Ok(false) => {}
+                Ok(true) => break,
+                Err(_) => return PurgeOutcome::NotFinished(PurgeBlock::Database),
+            }
+        }
+        return finish(db, files, None, patience);
+    }
+    finish_files(db, files, None, patience)
+}
+
+/// The second half of a purge, once the index is clean. Waits up to `patience`
+/// for readers and then ends those of the store itself, which can take a moment
+/// longer.
 pub(crate) fn finish(
+    db: &Connection,
+    files: &Files,
+    readers: Option<&Readers>,
+    patience: Duration,
+) -> PurgeOutcome {
+    match words::is_clean(db) {
+        Ok(true) => finish_files(db, files, readers, patience),
+        Ok(false) => PurgeOutcome::NotFinished(PurgeBlock::Index),
+        Err(_) => PurgeOutcome::NotFinished(PurgeBlock::Database),
+    }
+}
+
+fn finish_files(
     db: &Connection,
     files: &Files,
     readers: Option<&Readers>,
