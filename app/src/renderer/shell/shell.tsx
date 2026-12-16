@@ -1,0 +1,123 @@
+// The frame of the window: top bar, icon strip, sidebar, the screen on display
+// and the status bar. How they are arranged is in layout/shell.css, and follows
+// the attributes of the document that layout/layout.ts sets.
+
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Banner } from "./banner.tsx";
+import { useEngineStatus } from "./engine.ts";
+import { Logo } from "./icons.tsx";
+import "./layout/shell.css";
+import { addressOf, useRoute } from "./routes.ts";
+import type { Screen } from "./screens.ts";
+import { SlotContext } from "./slots.tsx";
+import "./tokens/fonts.css";
+import "./tokens/tokens.css";
+
+export function Shell({
+  screens,
+  sidebar,
+}: {
+  /** In the order of their icons. The first one is where the app opens. */
+  screens: readonly [Screen, ...Screen[]];
+  sidebar: ReactNode;
+}) {
+  const route = useRoute();
+  const screen = screens.find(({ id }) => id === route.screen) ?? screens[0];
+  const [crumbs, setCrumbs] = useState<HTMLElement | null>(null);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  const [meters, setMeters] = useState<HTMLElement | null>(null);
+  const slots = useMemo(
+    () => ({ crumbs, actions, meters }),
+    [crumbs, actions, meters],
+  );
+  const main = useFocusOnChange(screen.id);
+  return (
+    <SlotContext value={slots}>
+      <div className="shell">
+        <header className="top-bar">
+          <Logo />
+          <div className="crumbs" ref={setCrumbs} />
+          <div className="actions" ref={setActions} />
+        </header>
+        <Banner />
+        <div className="body">
+          <Strip screens={screens} shown={screen.id} />
+          <div className="work">
+            <nav className="sidebar panel" aria-label="Workspace">
+              {sidebar}
+            </nav>
+            <main className="screen panel" ref={main} tabIndex={-1}>
+              <screen.Component key={screen.id} rest={route.rest} />
+            </main>
+          </div>
+        </div>
+        <footer className="status-bar">
+          <Connection />
+          <div className="meters" ref={setMeters} />
+        </footer>
+      </div>
+    </SlotContext>
+  );
+}
+
+function Strip({
+  screens,
+  shown,
+}: {
+  screens: readonly Screen[];
+  shown: string;
+}) {
+  return (
+    <nav className="strip panel" aria-label="Goober">
+      {(["start", "end"] as const).map((place) => (
+        <div className="strip-group" key={place}>
+          {screens
+            .filter((screen) => screen.place === place)
+            .map(({ id, label, icon }) => (
+              <a
+                key={id}
+                className="strip-item"
+                href={addressOf(id)}
+                title={label}
+                aria-current={id === shown ? "page" : undefined}
+              >
+                {icon}
+                <span className="strip-name">{label}</span>
+              </a>
+            ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+const STATE = {
+  connecting: "Connecting",
+  connected: "Connected",
+  reconnecting: "Not connected",
+};
+
+function Connection() {
+  const { state } = useEngineStatus();
+  return (
+    <span className="connection" data-engine={state}>
+      <span className="dot" aria-hidden="true" />
+      {STATE[state]}
+    </span>
+  );
+}
+
+/**
+ * Move the keyboard to a new screen when the user goes there, or it stays on
+ * an icon and the next Tab leads away from what was just opened.
+ */
+function useFocusOnChange(id: string) {
+  const ref = useRef<HTMLElement>(null);
+  const before = useRef(id);
+  useEffect(() => {
+    if (before.current === id) return;
+    before.current = id;
+    ref.current?.focus();
+  }, [id]);
+  return ref;
+}
