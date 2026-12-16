@@ -2,6 +2,7 @@ import type { TextPurge } from "@goober/protocol";
 import { type ReactNode, useState } from "react";
 import { explainBlock } from "../../nav/data/problems.ts";
 import { Confirm } from "./confirm.tsx";
+import { forgetMessages } from "./messages.ts";
 import { Button, Problem, useAction } from "./parts.tsx";
 
 /** What no deletion reaches. Said every time before there is no way back. */
@@ -56,7 +57,10 @@ export function DeleteText({
 }) {
   const [asking, setAsking] = useState(false);
   const [result, setResult] = useState<TextPurge>();
-  const job = async () => setResult(await purge());
+  const job = async () => {
+    setResult(await purge());
+    forgetMessages();
+  };
   return (
     <>
       <div className="buttons">

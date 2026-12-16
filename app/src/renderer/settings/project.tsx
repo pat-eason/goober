@@ -19,6 +19,7 @@ import { placeOf } from "../nav/places.ts";
 import { PutAwayRow } from "./parts/archive-row.tsx";
 import { Confirm } from "./parts/confirm.tsx";
 import { Deleted, OUT_OF_REACH } from "./parts/delete-text.tsx";
+import { forgetMessages } from "./parts/messages.ts";
 import {
   About,
   Button,
@@ -197,7 +198,11 @@ const counted = (count: number, one: string, many: string) =>
 function Purge({ project: { id, name } }: { project: Project }) {
   const [asking, setAsking] = useState(false);
   const [result, setResult] = useState<ProjectPurge>();
-  const job = async () => setResult(await purgeProject(id));
+  const job = async () => {
+    setResult(await purgeProject(id));
+    // The one about closing it has its name, and an Undo that can't work now.
+    forgetMessages();
+  };
   const purged = name === "purged";
   return (
     <>

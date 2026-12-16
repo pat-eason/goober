@@ -165,6 +165,15 @@ export class Mirror<K extends Kinds> {
     }
   }
 
+  /**
+   * Once no change of this thing is under way, whatever came of them. For a
+   * request that is no change here but has to come after them, such as deleting
+   * what the last one wrote.
+   */
+  async settled(name: keyof K & string, id: string): Promise<void> {
+    await this.#changes.get(keyOf({ name, id }));
+  }
+
   #goOn(): void {
     clearTimeout(this.#pause);
     this.#pause = undefined;

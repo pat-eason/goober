@@ -15,6 +15,7 @@ import type {
   Page,
   Profile,
   Project,
+  ProjectPurge,
   Session,
   SetLimits,
   SetLook,
@@ -237,9 +238,14 @@ export function updateProfile(change: UpdateProfile): Promise<void> {
   );
 }
 
-/** Nothing shows at once here: until it is deleted it is there. */
-export const purgeAbout = async (): Promise<TextPurge> =>
-  (await call("profile.purge_about", {})).value;
+// Deleting for good. Nothing shows at once here: until it is deleted it is
+// there. It waits for changes that are under way, because a text that is saved
+// after the deletion would stay.
+
+export async function purgeAbout(): Promise<TextPurge> {
+  await mirror.settled("profile", ME);
+  return (await call("profile.purge_about", {})).value;
+}
 
 export async function createAgent(params: CreateAgent): Promise<string> {
   const { seq, value } = await call("agent.create", params);
@@ -282,8 +288,11 @@ export const setAgentArchived = (
     () => agentCall(archived ? "agent.archive" : "agent.restore", { id }),
   );
 
-export const purgePersona = async (id: string): Promise<TextPurge> =>
-  (await call("agent.purge_persona", { id })).value;
+/** See `purgeAbout`. */
+export async function purgePersona(id: string): Promise<TextPurge> {
+  await mirror.settled("agents", id);
+  return (await call("agent.purge_persona", { id })).value;
+}
 
 export async function createChannel(params: CreateChannel): Promise<string> {
   const answer = await call("channel.create", params);
@@ -389,8 +398,11 @@ export const setProjectOpen = (id: string, open: boolean): Promise<void> =>
     () => call(open ? "project.reopen" : "project.close", { id }),
   );
 
-export const purgeProject = async (id: string) =>
-  (await call("project.purge", { id })).value;
+/** See `purgeAbout`. The project can look closed before it is. */
+export async function purgeProject(id: string): Promise<ProjectPurge> {
+  await mirror.settled("projects", id);
+  return (await call("project.purge", { id })).value;
+}
 
 export async function createSession(params: CreateSession): Promise<string> {
   const answer = await call("session.create", params);

@@ -542,11 +542,16 @@ test("followup_controls: deleting for good asks first and says what it kept", as
   // What a project is called and where it is.
   await ws.open("projects", "project", project, "settings");
   await expect(page.getByText("Delete its name and folder")).toHaveCount(0);
+  // It looks closed at once. Whoever is faster than the engine has to wait for
+  // it, and the message about closing comes while the name is being deleted.
+  const engine = (await ws.goober.enginePid()) as number;
+  process.kill(engine, "SIGSTOP");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(dialog).toContainText("What goes:");
   await expect(dialog).toContainText("What stays: the folder on your Mac");
   await dialog.getByRole("button", { name: "Delete them for good" }).click();
+  process.kill(engine, "SIGCONT");
   await expect(heading(page)).toHaveText("Deleted name");
   // Nothing on the screen repeats it, such as the message about closing it.
   await expect(page.locator(".toast")).toHaveCount(0);

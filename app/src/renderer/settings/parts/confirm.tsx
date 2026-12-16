@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
-import { forgetMessages, keepFocus } from "./messages.ts";
+import { keepFocus } from "./messages.ts";
 import { Button, Problem, useAction } from "./parts.tsx";
 
 /**
@@ -49,8 +49,6 @@ export function Confirm({
           weight="main"
           busy={busy}
           onClick={async () => {
-            // First, so that what is said about the deletion itself stays.
-            forgetMessages();
             if (await run(job)) dialog.current?.close();
           }}
         >

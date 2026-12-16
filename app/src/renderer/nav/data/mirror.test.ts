@@ -323,6 +323,25 @@ test("changes of one thing wait for each other, and the last one counts", async 
   await other.done;
 });
 
+test("what has to come after a change can wait for it", async () => {
+  await loaded();
+  await mirror.settled("words", "a");
+  const { answer, done } = change("a", "1");
+  const second = change("a", "2");
+  let settled = false;
+  const waiting = mirror.settled("words", "a").then(() => {
+    settled = true;
+  });
+  answer.resolve(engine.write("a", "1"));
+  await done;
+  await settle();
+  expect(settled).toBe(false);
+  second.answer.reject(new Error("no"));
+  await expect(second.done).rejects.toThrow("no");
+  await waiting;
+  expect(settled).toBe(true);
+});
+
 test("whoever watches is told of each change, until they leave", async () => {
   let told = 0;
   const leave = mirror.watch(() => told++);
