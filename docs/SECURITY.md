@@ -165,6 +165,11 @@ engine opens it.
 Purging a project removes what it is called and where it is, not what was said
 in its sessions.
 
+## Purging a channel
+
+Purging a channel removes its name and purpose, not its projects or what was
+said in them.
+
 ## Settings
 
 - Text that the assistant reads can tell it to change a setting. What it may
@@ -247,8 +252,9 @@ These are gaps, stated plainly.
   deleting a backup also removes the migration rollback it held. A recap or a
   note that was made from a message is a text of its own: purging the message
   lists it and does not delete it.
-- **Channels cannot be purged.** There is no method yet that deletes the name and
-  purpose of a channel, or what they were before.
+- **A channel is purged at its end.** The name and purpose of a channel that is
+  in use cannot be purged, nor only what they were before: it has to be archived
+  first, without an open project in it, and cannot be restored afterwards.
 - **Spending and power cuts.** A crash of the engine never makes the day's total
   too low. A power cut can undo the last commits, and with them the record of a
   request that had just left.
