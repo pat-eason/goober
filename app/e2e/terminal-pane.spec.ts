@@ -7,6 +7,7 @@ import type { Terminal, Versioned } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import type {} from "../bench/prod/stage.ts";
 import { CREDIT } from "../src/renderer/terminal/emulator/feed.ts";
+import { MOST_PIXELS } from "../src/renderer/terminal/emulator/graphics.ts";
 import { expect, type Goober, STAGE, test } from "./goober.ts";
 
 const ESC = "\x1b";
@@ -390,6 +391,36 @@ test("a program that prints without end waits for the pane", async ({
   await page.evaluate((pane) => window.stage.focus(pane), pane);
   await page.keyboard.press("Control+c");
   await expect.poll(() => state(page, pane)).toBe("finished");
+  expect(await errors(page)).toEqual([]);
+});
+
+test("new colours that come slowly and never end do not pile up", async ({
+  goober,
+}) => {
+  const page = await start(goober);
+  const pane = await show(page, "");
+  const { most_pixels, activations, renewals, pixels } = await page.evaluate(
+    async (pane) => ({
+      ...(await window.stage.drip(pane, 0, 900)),
+      renewals: window.stage.graphics.renewals,
+      pixels: window.stage.graphics.pixels,
+    }),
+    pane,
+  );
+  // The colour guard has nothing to say about them.
+  expect(activations).toBe(0);
+  expect(renewals).toBeGreaterThan(0);
+  expect(pixels).toBeGreaterThan(0);
+  // What is drawn until a pane can start over comes on top.
+  expect(most_pixels).toBeLessThan(1.5 * MOST_PIXELS);
+  // Every word is there, also those that were drawn right after it.
+  const picture = await page.evaluate(
+    (pane) => window.stage.picture(pane),
+    pane,
+  );
+  expect(picture.visible).toBeGreaterThan(500);
+  expect(picture.missing).toBe(0);
+  expect(await page.evaluate(() => window.stage.contexts.max)).toBe(1);
   expect(await errors(page)).toEqual([]);
 });
 
