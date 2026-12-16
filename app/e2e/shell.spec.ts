@@ -69,7 +69,11 @@ test("hardening: a page is given no permission", async ({ goober }) => {
   const answers = await page.evaluate(async () => [
     await Notification.requestPermission(),
     (await navigator.permissions.query({ name: "geolocation" })).state,
-    await navigator.clipboard.readText().catch((err: Error) => err.name),
+    // What is on it is nobody's business, also when this test fails.
+    await navigator.clipboard.readText().then(
+      () => "read",
+      (err: Error) => err.name,
+    ),
   ]);
   expect(answers).toEqual(["denied", "denied", "NotAllowedError"]);
 });
