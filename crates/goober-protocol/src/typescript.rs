@@ -8,20 +8,45 @@ use ts_rs::Config;
 
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
+use crate::workspace::{Color, Icon, Limits};
 
 #[test]
 fn export_bindings_constants() {
     let version = PROTOCOL_VERSION;
+    let quoted = |names: Vec<&str>| format!("{names:?}");
+    let colors = quoted(Color::ALL.iter().map(|it| it.as_str()).collect());
+    let icons = quoted(Icon::ALL.iter().map(|it| it.as_str()).collect());
+    let limits = [
+        ("name", Limits::NAME),
+        ("title", Limits::TITLE),
+        ("purpose", Limits::PURPOSE),
+        ("persona", Limits::PERSONA),
+        ("about", Limits::ABOUT),
+        ("model", Limits::MODEL),
+        ("pathBytes", Limits::PATH_BYTES),
+        ("secretBytes", Limits::SECRET_BYTES),
+        ("agents", Limits::AGENTS),
+        ("page", Limits::PAGE as usize),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let constants = format!(
         "// This file was generated from the Rust crate goober-protocol. Do not edit it.\n\
-         import type {{ ProtocolVersion }} from \"./handshake.js\";\n\n\
+         import type {{ ProtocolVersion }} from \"./handshake.js\";\n\
+         import type {{ Color, Icon }} from \"./workspace.js\";\n\n\
          export const PROTOCOL_VERSION: ProtocolVersion = {{ major: {}, minor: {} }};\n\n\
          /** The byte after a frame's length. */\n\
          export const FRAME_TYPE = {{ control: {}, output: {}, credit: {} }} as const;\n\n\
          /** Bytes before a frame's payload. */\n\
          export const FRAME_HEADER_LENGTH = {HEADER_LEN};\n\n\
          /** Largest payload of each frame type, in bytes. */\n\
-         export const MAX_PAYLOAD = {{ control: {MAX_CONTROL}, output: {MAX_TERMINAL}, credit: {} }} as const;\n",
+         export const MAX_PAYLOAD = {{ control: {MAX_CONTROL}, output: {MAX_TERMINAL}, credit: {} }} as const;\n\n\
+         /** The colours of channels and projects, in the order they are given out. */\n\
+         export const COLORS: readonly Color[] = {colors};\n\n\
+         /** The icons of channels and projects, in the order they are given out. */\n\
+         export const ICONS: readonly Icon[] = {icons};\n\n\
+         /** The most a client may send. Lengths count code points, as `[...text].length` does. */\n\
+         export const LIMITS = {{ {limits} }} as const;\n",
         version.major,
         version.minor,
         FrameKind::Control as u8,

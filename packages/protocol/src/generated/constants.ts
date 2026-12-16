@@ -1,5 +1,6 @@
 // This file was generated from the Rust crate goober-protocol. Do not edit it.
 import type { ProtocolVersion } from "./handshake.js";
+import type { Color, Icon } from "./workspace.js";
 
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 0, minor: 1 };
 
@@ -14,4 +15,52 @@ export const MAX_PAYLOAD = {
   control: 4194304,
   output: 262144,
   credit: 8,
+} as const;
+
+/** The colours of channels and projects, in the order they are given out. */
+export const COLORS: readonly Color[] = [
+  "rose",
+  "lilac",
+  "periwinkle",
+  "sky",
+  "mint",
+  "sage",
+  "sand",
+  "grey",
+];
+
+/** The icons of channels and projects, in the order they are given out. */
+export const ICONS: readonly Icon[] = [
+  "cart",
+  "tag",
+  "card",
+  "leaf",
+  "rocket",
+  "bolt",
+  "book",
+  "layers",
+  "box",
+  "flask",
+  "shield",
+  "flag",
+  "chart",
+  "globe",
+  "compass",
+  "wrench",
+  "bell",
+  "camera",
+];
+
+/** The most a client may send. Lengths count code points, as `[...text].length` does. */
+export const LIMITS = {
+  name: 100,
+  title: 200,
+  purpose: 500,
+  persona: 20000,
+  about: 10000,
+  model: 128,
+  pathBytes: 1023,
+  secretBytes: 4096,
+  agents: 16,
+  page: 500,
 } as const;
