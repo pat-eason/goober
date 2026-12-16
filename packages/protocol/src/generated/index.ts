@@ -4,5 +4,7 @@ export * from "./events.js";
 export * from "./handshake.js";
 export * from "./message.js";
 export * from "./methods.js";
+export * from "./registry.js";
+export * from "./settings.js";
 export * from "./terminal.js";
 export * from "./workspace.js";

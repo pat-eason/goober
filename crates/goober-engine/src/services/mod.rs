@@ -8,12 +8,14 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 use chat::Chat;
+use settings::Settings;
 use terminal::Terminals;
 use workspace::Workspace;
 
 pub mod chat;
 mod engine;
 mod events;
+pub mod settings;
 pub mod terminal;
 pub mod workspace;
 
@@ -26,6 +28,7 @@ pub struct Context {
     pub terminals: Terminals,
     pub workspace: Workspace,
     pub chat: Chat,
+    pub settings: Settings,
 }
 
 impl Context {
@@ -35,6 +38,7 @@ impl Context {
             terminals: Terminals::new(database.clone(), data_dir),
             workspace: Workspace::new(database.clone(), data_dir),
             chat: Chat::new(database.clone(), subscriptions.clone(), secrets.clone()),
+            settings: Settings::new(database.clone()),
             subscriptions,
             database,
             secrets,
@@ -50,5 +54,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     workspace::register(&mut registry, context);
     chat::register(&mut registry, &context.chat);
     terminal::register(&mut registry, context);
+    settings::register(&mut registry, &context.settings);
     registry
 }

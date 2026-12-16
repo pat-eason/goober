@@ -73,7 +73,7 @@ impl Workspace {
 }
 
 /// What the client is told about a purge.
-fn outcome(purge: Option<PurgeOutcome>) -> TextPurge {
+pub(in crate::services) fn outcome(purge: Option<PurgeOutcome>) -> TextPurge {
     report(purge);
     // A purge that the store says nothing about is not a finished one.
     let blocked_by = match purge {

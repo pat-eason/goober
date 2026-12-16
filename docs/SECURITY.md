@@ -165,6 +165,25 @@ engine opens it.
 Purging a project removes what it is called and where it is, not what was said
 in its sessions.
 
+## Settings
+
+- Text that the assistant reads can tell it to change a setting. What it may
+  change without a click is a written list of things that concern how Goober looks
+  and sounds. A new setting is not on it unless somebody puts it there and changes
+  the test that has the list too. Everything else needs a card or cannot be
+  changed by a tool at all.
+- The engine checks this in the transaction of the change, with the one who asks,
+  whatever was checked before. For one message of the user at most three changes
+  are made at once, an undo does not make room for more, and one click takes back
+  all of them.
+- The assistant cannot choose a palette in which something cannot be read.
+- What it may do, its shortcuts, whether other tools can connect, where workspaces
+  are, the spending limits and the sites that a link opens without a question are
+  for the user only. `settings.set` writes none of them. No setting holds a key.
+- Values from the database are checked like those from a request. A colour is
+  three numbers and a name is one of a list, so neither can carry anything into a
+  style sheet.
+
 ## Chat and spending
 
 - There is one function that sends a request to a provider. It holds every
@@ -228,6 +247,8 @@ These are gaps, stated plainly.
   deleting a backup also removes the migration rollback it held. A recap or a
   note that was made from a message is a text of its own: purging the message
   lists it and does not delete it.
+- **Channels cannot be purged.** There is no method yet that deletes the name and
+  purpose of a channel, or what they were before.
 - **Spending and power cuts.** A crash of the engine never makes the day's total
   too low. A power cut can undo the last commits, and with them the record of a
   request that had just left.

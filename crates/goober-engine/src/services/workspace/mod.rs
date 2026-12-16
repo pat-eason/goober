@@ -20,9 +20,9 @@ use std::sync::{Arc, OnceLock};
 
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::{
-    ById, CreateAgent, CreateChannel, CreateProject, CreateSession, ListAll, ListProjects,
-    ListSessions, RenameProject, RenameSession, SecretName, SetChannelAgents, SetSecret,
-    UpdateAgent, UpdateProfile,
+    ById, CreateAgent, CreateChannel, CreateProject, CreateSession, ListAll, ListChannels,
+    ListProjects, ListSessions, MoveProject, RenameProject, RenameSession, SecretName,
+    SetChannelAgents, SetLook, SetSecret, UpdateAgent, UpdateChannel, UpdateProfile, UpdateProject,
 };
 use goober_store::{Actor, Committed, Reader, WriteTx};
 
@@ -33,6 +33,7 @@ use crate::registry::Registry;
 use super::Context;
 
 mod agents;
+mod arrange;
 mod channels;
 mod error;
 mod folders;
@@ -44,12 +45,15 @@ mod purge;
 mod rows;
 mod secrets;
 mod sessions;
-mod words;
+pub(crate) mod words;
 
 pub use error::WorkspaceError;
 pub use participants::{Participant, Participants, participants};
 pub use provision::{NewProject, Pending, PlannedWorktree, Provisioner, Worktree};
 pub use rows::Rows;
+
+pub(super) use purge::outcome as purge_outcome;
+pub(super) use rows::versioned;
 
 use folders::Ground;
 
@@ -122,8 +126,12 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
 
     on.add("channel.create", |it, p: CreateChannel| async move { it.create_channel(USER, p).await });
     on.add("channel.get", |it, p: ById| async move { it.channel(p.id).await });
-    on.add("channel.list", |it, p: ListAll| async move { it.channels(p).await });
+    on.add("channel.list", |it, p: ListChannels| async move { it.channels(p).await });
     on.add("channel.set_agents", |it, p: SetChannelAgents| async move { it.set_channel_agents(USER, p).await });
+    on.add("channel.update", |it, p: UpdateChannel| async move { it.update_channel(USER, p).await });
+    on.add("channel.set_look", |it, p: SetLook| async move { it.set_channel_look(USER, p).await });
+    on.add("channel.archive", |it, p: ById| async move { it.archive_channel(USER, p.id).await });
+    on.add("channel.restore", |it, p: ById| async move { it.restore_channel(USER, p.id).await });
 
     on.add("project.create", |it, p: CreateProject| async move { it.create_project(USER, p).await });
     on.add("project.get", |it, p: ById| async move { it.project(p.id).await });
@@ -132,6 +140,9 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("project.close", |it, p: ById| async move { it.close_project(USER, p.id).await });
     on.add("project.reopen", |it, p: ById| async move { it.reopen_project(USER, p.id).await });
     on.add("project.purge", |it, p: ById| async move { it.purge_project(USER, p.id).await });
+    on.add("project.update", |it, p: UpdateProject| async move { it.update_project(USER, p).await });
+    on.add("project.set_look", |it, p: SetLook| async move { it.set_project_look(USER, p).await });
+    on.add("project.move", |it, p: MoveProject| async move { it.move_project(USER, p).await });
 
     on.add("session.create", |it, p: CreateSession| async move { it.create_session(USER, p).await });
     on.add("session.get", |it, p: ById| async move { it.session(p.id).await });

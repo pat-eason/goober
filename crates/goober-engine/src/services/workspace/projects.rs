@@ -19,7 +19,7 @@ use super::{Rows, Workspace, WorkspaceError, channels, purge};
 const PROJECT: &str = "
     SELECT p.id, p.channel_id, p.name_content_id, n.body, p.purpose_content_id, u.body, p.color,
       p.icon, p.state, w.id, w.kind, w.state, w.path_content_id, l.body, w.branch_content_id,
-      b.body, w.repository_id, p.created_seq
+      b.body, w.repository_id, p.created_seq, p.coding_tool
     FROM project AS p
       JOIN workspace AS w ON w.project_id = p.id
       LEFT JOIN content AS n ON n.id = p.name_content_id
@@ -36,6 +36,7 @@ fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
         color: row.get(6)?,
         icon: row.get(7)?,
         state: row.get(8)?,
+        coding_tool: row.get(18)?,
         workspace: wire::Workspace {
             id: row.get(9)?,
             kind: row.get(10)?,
@@ -88,16 +89,19 @@ impl Workspace {
         self.read(move |r| versioned(r, find(r, &id)?.1)).await
     }
 
-    /// Closed ones too, oldest first.
+    /// Closed ones too, oldest first. Those of archived channels only when they
+    /// or their channel are asked for.
     pub async fn projects(&self, params: ListProjects) -> Result<Page<Project>, WorkspaceError> {
         let window = Window::new(params.after, params.limit);
         self.read(move |r| {
             let sql = format!(
                 "{PROJECT} WHERE p.created_seq > ?1 AND (?3 IS NULL OR p.channel_id = ?3)
+                   AND (?3 IS NOT NULL OR ?4
+                     OR p.channel_id IN (SELECT id FROM channel WHERE archived = 0))
                  ORDER BY p.created_seq LIMIT ?2"
             );
-            let channel = params.channel_id;
-            let found = r.rows(&sql, (window.after(), window.rows(), channel), |row| {
+            let (channel, all) = (params.channel_id, params.with_archived);
+            let found = r.rows(&sql, (window.after(), window.rows(), channel, all), |row| {
                 Ok((row.get(17)?, project(row)?))
             })?;
             window.page(r, found)
@@ -324,7 +328,7 @@ pub(super) fn check_open(project: &Project) -> Result<(), WorkspaceError> {
     Ok(())
 }
 
-fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<Project>, WorkspaceError> {
+pub(super) fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<Project>, WorkspaceError> {
     versioned(tx, find(tx, id.as_str())?.1)
 }
 
@@ -343,12 +347,7 @@ fn record(
     site: &Site,
 ) -> Result<(), WorkspaceError> {
     let (channel, now) = channels::find(tx, &draft.channel)?;
-    if now.archived {
-        return Err(WorkspaceError::refused(
-            "channel_archived",
-            "channel_id: this channel is archived",
-        ));
-    }
+    channels::check_listed(&now)?;
     // Another client may have taken the folder since it was looked at. Both
     // paths are the drive's own spelling, so comparing letters is enough here.
     let taken = taken(tx)?;
@@ -440,7 +439,7 @@ fn take_back(tx: &mut WriteTx<'_>, actor: Actor, project: &Id) -> Result<(), Wor
     Ok(())
 }
 
-fn rename(
+pub(super) fn rename(
     tx: &mut WriteTx<'_>,
     actor: Actor,
     params: &RenameProject,
@@ -487,6 +486,7 @@ mod tests {
                 purpose: None,
                 color: "rose".to_owned(),
                 icon: "cart".to_owned(),
+                coding_tool: None,
                 state: "closed".to_owned(),
                 workspace: wire::Workspace {
                     id: String::new(),

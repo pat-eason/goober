@@ -1,7 +1,7 @@
 //! Channels, and which agents are in them.
 
 use goober_protocol::workspace::{
-    ChatChannel, CreateChannel, Limits, ListAll, Page, SetChannelAgents, Versioned,
+    ChatChannel, CreateChannel, Limits, ListChannels, Page, SetChannelAgents, Versioned,
 };
 use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
 
@@ -39,12 +39,19 @@ impl Workspace {
         self.read(move |r| versioned(r, find(r, &id)?.1)).await
     }
 
-    /// Archived ones too, oldest first.
-    pub async fn channels(&self, params: ListAll) -> Result<Page<ChatChannel>, WorkspaceError> {
+    /// Oldest first. Archived ones only when they are asked for.
+    pub async fn channels(
+        &self,
+        params: ListChannels,
+    ) -> Result<Page<ChatChannel>, WorkspaceError> {
         let window = Window::new(params.after, params.limit);
+        let all = params.with_archived;
         self.read(move |r| {
-            let sql = format!("{CHANNEL} WHERE c.created_seq > ?1 ORDER BY c.created_seq LIMIT ?2");
-            let found = r.rows(&sql, (window.after(), window.rows()), |row| {
+            let sql = format!(
+                "{CHANNEL} WHERE c.created_seq > ?1 AND (?3 OR c.archived = 0)
+                 ORDER BY c.created_seq LIMIT ?2"
+            );
+            let found = r.rows(&sql, (window.after(), window.rows(), all), |row| {
                 Ok((row.get(10)?, channel(row)?))
             })?;
             window.page(r, found)
@@ -80,7 +87,18 @@ pub(super) fn find(db: &impl Rows, text_id: &str) -> Result<(Id, ChatChannel), W
     Ok((id, found))
 }
 
-fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<ChatChannel>, WorkspaceError> {
+/// Refuse a channel that is archived, for something that would be hidden in it.
+pub(super) fn check_listed(channel: &ChatChannel) -> Result<(), WorkspaceError> {
+    if channel.archived {
+        return Err(WorkspaceError::refused(
+            "channel_archived",
+            "channel_id: this channel is archived",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<ChatChannel>, WorkspaceError> {
     versioned(tx, find(tx, id.as_str())?.1)
 }
 

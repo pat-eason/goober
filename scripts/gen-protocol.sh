@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Write the TypeScript protocol types from the Rust crate goober-protocol into
-# packages/protocol/src/generated, and beside them the names of the methods the
-# engine has. CI runs this and fails if anything changed.
+# packages/protocol/src/generated, and beside them the list of settings and the
+# names of the engine's methods. CI runs this and fails if anything changed.
 # Usage: gen-protocol.sh
 set -euo pipefail
 
@@ -31,6 +31,7 @@ export type Method = (typeof METHODS)[number];
 `,
 );
 EOF
+TS_RS_EXPORT_DIR="$new" cargo test --quiet -p goober-engine --lib export_bindings
 index=$(cd "$new" && printf 'export * from "./%s";\n' *.ts | sed 's/\.ts"/.js"/')
 printf '%s\n' "$index" >"$new/index.ts"
 

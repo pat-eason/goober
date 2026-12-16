@@ -199,8 +199,8 @@ repeats what the client sent, because that can be a secret.
 
 `goober-engine --print-protocol` lists every method and who may call it. Today
 they are `engine.ping`, which does nothing, the two that follow the event log,
-those of [the workspace](#the-workspace), those of [the chat](#the-chat) and those
-of [terminals](#terminals).
+those of [the workspace](#the-workspace), of [the settings](#the-settings), of
+[the chat](#the-chat) and of [terminals](#terminals).
 
 Two requests that are on their way at once can be carried out in either order.
 So wait for the answer before you send something that depends on it.
@@ -296,9 +296,11 @@ and answers are the types in `workspace.ts`.
 | `agent.purge_persona` | `ById` | `Versioned<TextPurge>` |
 | `agent.list` | `ListAll` | `Page<Agent>` |
 | `channel.create`, `channel.set_agents` | `CreateChannel`, `SetChannelAgents` | `Versioned<ChatChannel>` |
-| `channel.get` | `ById` | `Versioned<ChatChannel>` |
-| `channel.list` | `ListAll` | `Page<ChatChannel>` |
+| `channel.update`, `channel.set_look` | `UpdateChannel`, `SetLook` | `Versioned<ChatChannel>` |
+| `channel.get`, `channel.archive`, `channel.restore` | `ById` | `Versioned<ChatChannel>` |
+| `channel.list` | `ListChannels` | `Page<ChatChannel>` |
 | `project.create`, `project.rename` | `CreateProject`, `RenameProject` | `Versioned<Project>` |
+| `project.update`, `project.set_look`, `project.move` | `UpdateProject`, `SetLook`, `MoveProject` | `Versioned<Project>` |
 | `project.get`, `project.close`, `project.reopen` | `ById` | `Versioned<Project>` |
 | `project.list` | `ListProjects` | `Page<Project>` |
 | `project.purge` | `ById` | `Versioned<ProjectPurge>` |
@@ -316,7 +318,8 @@ that subscribes from there is told of every later change and of none that it has
 already seen. An event names what changed in `entity_type` and `entity_id`. The
 client asks for that one thing again with its `get` method.
 
-Lists include what is archived or closed. They come in pages of at most 500
+Lists include what is archived or closed, except for archived channels: see
+[Channels](#channels-and-where-projects-are). They come in pages of at most 500
 items, and `next` leads to the following page. Each page has a `seq` of its own.
 Subscribe from the first one's. Then something can be both in a later page and
 in an event, and asking for it again does no harm.
@@ -353,10 +356,32 @@ their names. Refused are:
 The folder of a project can be moved later, and a drive can go away. The stored
 path does not change then. Whoever starts something there has to look again.
 
+### Channels, and where projects are
+
+`channel.archive` takes a channel and its projects out of `channel.list` and
+`project.list`, and does nothing else. Sessions, workspaces and files stay, what
+runs goes on, and each of them can still be asked for by its id. Both lists have
+them with `with_archived`, and `project.list` with the channel's own
+`channel_id`. `session.list` leaves nothing out.
+
+A project can be moved out of an archived channel but not into one, and none can
+be created there. If its channel is archived later, it is hidden with it.
+
+`project.move` changes nothing but the channel. Sessions keep their agents. One
+that is created later without `agents` gets those of the new channel, after them
+the project's own, and the new channel's lead agent.
+
+`project.move` and `project.set_look` work on a closed project too, because one
+whose folder is gone can never be opened again. `project.rename` and
+`project.update` answer `project_closed`.
+
+An event about a change says what was there before: `previous_channel_id`,
+`previous_color`, `previous_icon`, and the ids of replaced texts.
+
 ### Ways back
 
-`agent.restore`, `session.reopen` and `project.reopen` undo `archive` and
-`close`.
+`agent.restore`, `channel.restore`, `session.reopen` and `project.reopen` undo
+`archive` and `close`.
 
 - A session can be reopened whether it was closed or archived, as long as its
   project is open. It keeps its agents.
@@ -407,6 +432,7 @@ back. `secrets.exists` only says whether there is one.
 | `handle_invalid`, `handle_reserved`, `handle_taken` | `handle_taken` says so when the other agent is archived |
 | `provider_unknown`, `model_invalid` | |
 | `identifier_unknown` | Not one of `COLORS` or `ICONS` |
+| `coding_tool_unknown` | Not one of `CodingTool` |
 | `too_many_agents`, `agent_twice`, `agent_archived`, `agents_required`, `lead_not_in_agents` | About a list of agents |
 | `channel_archived`, `project_closed`, `project_open` | It has to be in another state for this |
 | `project_purged`, `workspace_forgotten` | It cannot be reopened, because nobody knows its folder any more |
@@ -416,6 +442,140 @@ back. `secrets.exists` only says whether there is one.
 | `folder_changed` | The folder was replaced while the engine looked at it, or a link is where the folder of a closed project was |
 | `key_invalid` | A key is 1 to 4,096 printable ASCII characters without spaces |
 | `keychain_denied`, `keychain`, `secret_store_failed` | The Keychain is locked, the user said no, or it failed |
+
+## The settings
+
+The list of settings is in the engine. `registry.ts` is made from it, with
+`SETTINGS`, which describes every key, and `SettingValues`, which has the type of
+every value. The parameters and answers are the types in `settings.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `settings.get` | `GetSettings` | `Versioned<Partial<SettingValues>>` |
+| `settings.set` | `SetSetting` | `Versioned<SettingsChanged>` |
+| `settings.reset` | `ResetSettings` | `Versioned<SettingsChanged>` |
+| `settings.undo` | `UndoSetting` | `Versioned<SettingsChanged>` |
+| `settings.undo_all` | `UndoAllSettings` | `Versioned<SettingsUndone>` |
+| `settings.purge` | `PurgeSetting` | `Versioned<TextPurge>` |
+| `settings.check_palette` | `CheckPalette` | `PaletteCheck` |
+| `links.allow_site`, `links.remove_site` | `AllowedSite` | `Versioned<SettingsChanged>` |
+
+`settings.get` without `keys` gives every setting except the spending limits. A
+setting that nobody has chosen has its default, or null if there is none. Setting
+null goes back to that. `settings.reset` does it for a whole group, and for
+`look` that is the standard look.
+
+Setting what is so already writes no event. A change is the event
+`setting.changed`, an undo `setting.undone` and a purge `setting.purged`. Each is
+about one setting, whose key is the `entity_id`.
+
+### Every setting
+
+| Key | Value | Default | Tools | `user_only` | Undo |
+|---|---|---|---|---|---|
+| `look.palette` | charcoal, midnight, spruce, plum, paper, high_contrast, own | `"charcoal"` | at once | no | yes |
+| `look.own_base` | `#rrggbb` | `"#1c1a22"` | at once | no | yes |
+| `look.own_track` | `#rrggbb` | `"#9ad0c2"` | at once | no | yes |
+| `look.font` | figtree, inter, ibm_plex_sans, atkinson_hyperlegible, system | `"figtree"` | at once | no | yes |
+| `look.mono` | jetbrains_mono, fira_code, ibm_plex_mono, menlo | `"jetbrains_mono"` | at once | no | yes |
+| `look.size` | 12 to 18 | `14` | at once | no | yes |
+| `look.mono_size` | 11 to 20 | `13` | at once | no | yes |
+| `look.space` | compact, roomy | `"compact"` | at once | no | yes |
+| `look.strip` | left, right, top, bottom | `"left"` | at once | no | yes |
+| `look.names` | icons, icons_and_names | `"icons"` | at once | no | yes |
+| `look.session_side` | left, right | `"left"` | at once | no | yes |
+| `look.home_scene` | rotate, valley, coast, lake | `"rotate"` | at once | no | yes |
+| `look.home_animate` | on or off | `true` | at once | no | yes |
+| `notify.need` | on or off | `true` | card | no | yes |
+| `notify.done` | on or off | `true` | card | no | yes |
+| `notify.limit` | on or off | `true` | card | no | yes |
+| `notify.sound` | on or off | `false` | at once | no | yes |
+| `tools.build_with` | claude, codex, opencode, pi | `"claude"` | card | no | yes |
+| `tools.warn_above` | 1 to 99 | `6` | card | no | yes |
+| `assistant.name` | one line, up to 100 characters | `"Goober"` | no | no | yes |
+| `assistant.character` | peanut, station_cat, night_owl, engine, robot | `"peanut"` | no | no | yes |
+| `assistant.color` | rose, lilac, periwinkle, sky, mint, sage, sand, grey | `"sand"` | no | no | yes |
+| `assistant.model` | `provider/model` | none | no | no | yes |
+| `assistant.manner` | text, up to 2000 characters | `"Short and friendly. Tell me what you did, not how."` | no | no | yes |
+| `assistant.tier.look` | right_away, ask, off | `"right_away"` | no | yes | no |
+| `assistant.tier.chat` | ask, off | `"ask"` | no | yes | no |
+| `assistant.tier.make` | ask, off | `"ask"` | no | yes | no |
+| `assistant.tier.tidy` | ask, off | `"ask"` | no | yes | no |
+| `assistant.shortcut.app` | one line, up to 64 characters | `"Cmd+J"` | no | yes | no |
+| `assistant.shortcut.global` | one line, up to 64 characters | `""` | no | yes | no |
+| `mcp.enabled` | on or off | `false` | no | yes | no |
+| `workspaces_root` | one line, up to 1023 characters | none | no | yes | no |
+| `links.allowed_sites` | up to 200 host names | `[]` | no | yes | no |
+| `limits.burst_ask` | see `limits.get` | none | no | yes | no |
+| `limits.daily_stop` | see `limits.get` | none | no | yes | no |
+| `onboarding.done` | on or off | `false` | no | no | no |
+| `onboarding.tour_seen` | on or off | `false` | no | no | no |
+
+**Tools** says what the assistant may do with it: nothing, ask with a card, or
+change it at once. `settings.set` refuses what is `user_only`, because the service
+it belongs to has a method of its own for it. So far those are `limits.set`,
+`links.allow_site` and `links.remove_site`. The others come with the services that
+use them.
+
+A value of another version of Goober that does not fit this list counts as if
+nobody had chosen one, and a key that is not in it is ignored. Neither is an
+error.
+
+### Undo
+
+`change_ids` in an answer is what `settings.undo` takes. An undo puts back what
+was there before, also if that was nothing.
+
+- The changes of one setting come off in the order opposite to the one they were
+  made in. An earlier one answers `setting_changed_since`. That holds even if the
+  value is what the earlier one had made it, because somebody has chosen it again.
+- Undoing a change a second time does nothing and is not an error. An undo is no
+  change itself. To go forward again, set the value.
+- `setting_text_purged` means that the text from before was deleted.
+
+`settings.undo_all` takes back what the assistant changed at once because of one
+message of the user, which are at most three changes. What was changed again since
+then stays as it is and is in `kept`.
+
+### Text in settings
+
+The name and manner of the assistant, shortcuts, the place of the workspaces and
+the allowed sites are text that somebody wrote. Events have their ids only. A text
+that was replaced is kept for an undo. `settings.purge` deletes every text that a
+setting has and had, and it goes back to its default. Of a setting that is
+`user_only` the text in use stays, because only its own method changes it.
+
+### A palette of the user's own
+
+`settings.check_palette` works out the whole palette from two colours and says
+which parts cannot be read: text has to have a contrast of 4.5 to 1 with the
+ground, the panels and the cards, and the tracks and the colour for what waits 3
+to 1 with the panels. Draw the palette from this answer, so that what was checked
+is what is shown. The user may keep one that falls short. The assistant gets
+`setting_contrast`.
+
+### Sites that open without a question
+
+`links.allowed_sites` has the hosts for which a link in an agent's message opens
+without asking. Compare them with the `hostname` of the link's `URL`, letter for
+letter: `example.com` does not stand for `docs.example.com`, and a port makes no
+difference. A name is in small letters and without a port, a path or a wildcard,
+and one in another script has the form that starts with `xn--`.
+
+### Errors of the settings
+
+| Code | When |
+|---|---|
+| `setting_unknown` | There is no such key |
+| `setting_wrong_type`, `setting_out_of_range` | The message says what it has to be |
+| `name_characters`, `text_too_long` | As for [other names](#names-and-other-text) |
+| `setting_user_only` | It has a method of its own |
+| `setting_elsewhere` | The spending limits are read with `limits.get` |
+| `setting_change_not_found`, `setting_changed_since`, `setting_not_undoable`, `setting_text_purged` | See [Undo](#undo) |
+| `message_not_found` | `settings.undo_all`: it is not an id |
+| `setting_not_text` | There is nothing to purge in it |
+| `host_invalid` | See [Sites](#sites-that-open-without-a-question) |
+| `setting_not_for_tools`, `setting_needs_card`, `setting_too_many_changes`, `setting_contrast` | Only for the assistant and tools outside of Goober |
 
 ## The chat
 
