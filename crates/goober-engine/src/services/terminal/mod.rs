@@ -804,6 +804,67 @@ impl Methods<'_> {
     }
 }
 
+/// What the compiler must refuse. Starting a program takes an origin, which
+/// only a request of the app has:
+///
+/// ```
+/// use goober_engine::AppOrigin;
+/// use goober_engine::terminal::{Start, Terminals};
+///
+/// async fn start(terminals: &Terminals, origin: &AppOrigin, start: Start) {
+///     let _ = terminals.start(origin, start).await;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use goober_engine::AppOrigin;
+/// use goober_engine::terminal::{Start, Terminals};
+///
+/// async fn start(terminals: &Terminals, origin: &AppOrigin, start: Start) {
+///     let _ = terminals.start(start).await;
+/// }
+/// ```
+///
+/// Looking at one is for everybody in the engine:
+///
+/// ```
+/// use goober_engine::AppOrigin;
+/// use goober_engine::terminal::Terminals;
+/// use goober_protocol::terminal::TerminalInput;
+///
+/// fn input(terminals: &Terminals, origin: &AppOrigin, params: TerminalInput) {
+///     let _ = terminals.look(&params.id);
+/// }
+/// ```
+///
+/// Typing is for nobody, not even with an origin and everything else that it
+/// takes:
+///
+/// ```compile_fail
+/// use goober_engine::AppOrigin;
+/// use goober_engine::terminal::Terminals;
+/// use goober_protocol::terminal::TerminalInput;
+///
+/// fn input(terminals: &Terminals, origin: &AppOrigin, params: TerminalInput) {
+///     let _ = terminals.type_in(origin, params);
+/// }
+/// ```
+///
+/// The same inside this crate: `type_in` is private to its module, so another
+/// service that names it does not compile (E0624).
+#[cfg(doctest)]
+pub mod input_enforced {}
+
+#[cfg(test)]
+impl Terminals {
+    /// Pretend that there are so many terminals that only this much room is
+    /// left.
+    pub(crate) fn leave_places(&self, left: usize) {
+        let now = self.inner.places.available_permits();
+        self.inner.places.forget_permits(now - left);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

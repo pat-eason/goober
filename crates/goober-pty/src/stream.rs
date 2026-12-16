@@ -90,6 +90,10 @@ impl Drop for OutputStream {
     }
 }
 
+/// What a view that does not read keeps of a program that was told to end and
+/// goes on printing. Nothing holds that program back any more.
+const MAX_UNREAD: usize = 2 * HIGH_WATERMARK;
+
 /// Space an empty queue may hold on to.
 const KEPT_CAPACITY: usize = 64 * 1024;
 
@@ -108,6 +112,8 @@ struct QueueState {
     detached: bool,
     /// Set when the terminal is closing and must not wait for the view.
     unthrottled: bool,
+    /// The view gets nothing of what is printed from here on.
+    cut: bool,
     /// The task to wake, and how many bytes it waits for.
     waiting: Option<(usize, Waker)>,
 }
@@ -122,6 +128,10 @@ impl Queue {
         let mut state = self.lock();
         if state.detached {
             return false;
+        }
+        state.cut |= state.unthrottled && state.bytes.len() >= MAX_UNREAD;
+        if state.cut {
+            return true;
         }
         state.bytes.extend(bytes);
         let length = state.bytes.len();

@@ -488,6 +488,26 @@ async fn shutdown_does_not_wait_for_ever() {
     stopped.expect("stopped in time").expect("stopped cleanly");
 }
 
+#[tokio::test]
+async fn terminals_are_bounded() {
+    let secrets = Arc::new(goober_secrets::MemoryStore::new());
+    let nowhere = std::path::Path::new("/nonexistent");
+    let context = crate::Context::new(Database::closed(), secrets, nowhere);
+    let engine = Harness::start(crate::services::all(&context), Limits::default());
+    let mut client = engine.enter("control").await;
+    let mut refusal = async |id| {
+        let spawn = json!({"argv": ["true"], "cols": 80, "rows": 24});
+        client.request(id, "terminal.spawn", spawn).await;
+        let answer = client.json().await.expect("an answer");
+        answer["error"]["code"].as_str().map(str::to_owned)
+    };
+    // With room for one it gets as far as the database, which is closed.
+    context.terminals.leave_places(1);
+    assert_eq!(refusal(1).await.as_deref(), Some("internal"));
+    context.terminals.leave_places(0);
+    assert_eq!(refusal(2).await.as_deref(), Some("too_many_terminals"));
+}
+
 #[test]
 fn the_log_of_refusals_stays_small() {
     let log = RefusalLog::default();

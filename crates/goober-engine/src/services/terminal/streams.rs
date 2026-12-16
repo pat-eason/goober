@@ -576,6 +576,44 @@ mod tests {
         assert!(!streams.is_connected(1) && streams.is_connected(2));
     }
 
+    #[tokio::test]
+    async fn views_are_numbered_and_bounded() {
+        let streams = Streams::default();
+        let seated = streams.connect(1, APP);
+        let code = |number| match seated.seat.open_view(number, 0) {
+            Ok(_) => None,
+            Err(err) => Some(err.code().to_owned()),
+        };
+        assert_eq!(code(1).as_deref(), Some("no_stream"));
+
+        let (ours, _theirs) = tokio::net::UnixStream::pair().expect("a pair");
+        let word = seated.seat.bind().expect("random").binding;
+        let Ok(claim) = streams.claim(Some(&word), APP) else {
+            panic!("a good binding was refused");
+        };
+        let bound = claim.take(ours.into_split().1, b"welcome").await;
+        let bound = bound.expect("a place");
+
+        // Larger every time, and no more than there may be.
+        assert_eq!(code(0).as_deref(), Some("view_number_used"));
+        assert_eq!(code(7), None);
+        for used in [7, 3] {
+            assert_eq!(code(used).as_deref(), Some("view_number_used"));
+        }
+        let last = 7 + TerminalLimits::VIEWS as u32;
+        for number in 8..last {
+            assert_eq!(code(number), None);
+        }
+        assert_eq!(code(last).as_deref(), Some("too_many_views"));
+        seated.seat.close_view(9);
+        assert_eq!(code(last), None);
+
+        // They go with the stream connection.
+        drop(bound);
+        assert_eq!(code(last + 1).as_deref(), Some("no_stream"));
+        assert!(seated.seat.lock().views.is_empty());
+    }
+
     fn view(credit: u32) -> View {
         View {
             number: 1,

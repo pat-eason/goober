@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, test_kill_process};
 
 use crate::PtyError;
-use crate::pty::Pty;
+use crate::pty::{End, Pty};
 use crate::screen::{Grid, Screen, TermSize};
 use crate::stream::{HIGH_WATERMARK, OutputStream, Received};
 use crate::terminal::{ATTACH_HISTORY, ExitStatus, Terminal};
@@ -243,6 +243,25 @@ fn a_held_back_program_can_still_be_ended() {
     });
     let status = terminal.terminate(LONG);
     assert!(matches!(status, ExitStatus::Signal(_)), "{status:?}");
+}
+
+/// Between the hangup and the kill nothing holds a program back, so that it can
+/// end. One that does not want to must not fill the memory meanwhile.
+#[test]
+fn a_program_that_will_not_end_is_not_kept_for_a_slow_view() {
+    let terminal = spawn(&["sh", "-c", "trap '' HUP; exec yes"]);
+    let view = terminal.attach().output;
+    eventually("the view to fall behind", || {
+        view.pending() >= HIGH_WATERMARK
+    });
+    let before = terminal.stats().output_bytes;
+    terminal.end(End::HangUp);
+    eventually("much more output", || {
+        terminal.stats().output_bytes > before + 8 * HIGH_WATERMARK as u64
+    });
+    assert!(view.pending() <= 2 * HIGH_WATERMARK + 4 * 1024);
+    terminal.end(End::Kill);
+    assert!(terminal.wait(LONG).is_some());
 }
 
 /// A program that prints queries and never reads its input must not freeze
