@@ -144,6 +144,28 @@ CLI's own settings files. The adapter interface (`CodingAgentAdapter`) builds
 the launch command, turns hook payloads into status events, and finds usage
 after a run ends, so more CLIs can be added behind the same trait.
 
+## Search
+
+`goober-search` keeps a full-text index (SQLite FTS5) in the engine's database.
+It is a sink of the store: it is told which rows a command changed and writes
+their documents in the same transaction, whatever the command was. The index
+knows which words are in which document and has no text. Everything an answer
+shows is read from the projections.
+
+Which texts can be found is one list, `catalog.rs`. A test compares it with the
+schema, so a new text column, kind of message or kind of session fails the tests
+until somebody has decided about it there.
+
+SQLite's tokenizer takes a stretch of Chinese or Thai for one word. The texts are
+therefore given to it with a space between the letters of such scripts, and so is
+what is searched for. To say which letters of a result match, the engine puts the
+few texts of an answer into a second index, in memory and with the same
+tokenizer, and asks it. Nothing in Goober imitates the tokenizer.
+
+A purge merges the whole index, because that is the only way to get a word out
+of it, and the time this takes grows with the index. `bench/results/` has the
+numbers.
+
 ## Repository layout
 
 | Path | Purpose |
@@ -151,6 +173,7 @@ after a run ends, so more CLIs can be added behind the same trait.
 | `crates/goober-paths` | Data directory resolution (real) |
 | `crates/goober-protocol` | Wire types |
 | `crates/goober-store` | Event log and projections |
+| `crates/goober-search` | The search index |
 | `crates/goober-secrets` | Secret types and Keychain access |
 | `crates/goober-pty` | Pseudo-terminal hosting and grids |
 | `crates/goober-chat` | Chat providers and context assembly |

@@ -81,6 +81,20 @@ triggers, a text row, and a projection update, in WAL mode with
 `synchronous=NORMAL`. `sustained_events_per_sec` runs to the last commit, so
 falling behind lowers it. `--events-per-sec 0` finds the ceiling.
 
+## The search index
+
+```sh
+GOOBER_SEARCH_DOCS=200000 cargo test --release -p goober-search search_latency -- --ignored --nocapture
+```
+
+Fills a store with that many things of every kind, a third of them files, by way
+of events, and writes `bench/results/search-latency.json`. `queries` are whole
+searches with 20 results of each kind and their marks, and the text is the
+beginning of words in use. `commands_with_index` and `commands_without_index` are
+the same commands on the same database. While the index is made again another
+thread writes a message every few milliseconds, and `write_beside_it` is how long
+each of these took. The load of the machine at the end is in the file.
+
 ## `engine-bench serve`
 
 Starts the same terminals as `run`, then serves them on a Unix socket until its

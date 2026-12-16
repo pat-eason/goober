@@ -78,6 +78,22 @@ emits either.
 Purging a project removes what it is called and where it is, not what was said
 in its sessions.
 
+## The search index
+
+- The index is a copy of some texts, taken apart into words, and a purge reaches
+  it like the texts themselves: the words are gone from every file when the purge
+  is finished. Making the index again cannot bring one back.
+- Never indexed are API keys, terminal output, what is in files, the paths of
+  ignored files, setup commands, comments on files, personas, the text about the
+  user, and the assistant's conversation with everything its tools returned. The
+  list is `crates/goober-search/src/catalog.rs`, and a text that is not on it
+  fails the tests.
+- What somebody searches for is turned into words before it gets to the database,
+  and is in no log, no event and no error.
+- A name that was replaced, or a file of a workspace that went to the Trash, is
+  not found any more at once. Its words stay in the database file until the next
+  purge of anything.
+
 ## Chat and spending
 
 - There is one function that sends a request to a provider. It holds every
