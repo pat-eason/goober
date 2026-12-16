@@ -17,6 +17,7 @@
 use crate::names::{APP, AgentId, Handle};
 use crate::provider::ProviderRequest;
 use crate::speaker::{app_tag, end_line, escape, tag, tagged};
+use crate::thread_merge::Merge;
 
 /// Stands for a message whose text was purged.
 pub const PURGED: &str = "(This message was deleted.)";
@@ -48,7 +49,7 @@ pub enum Body {
 }
 
 impl Body {
-    fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         match self {
             Self::Purged => PURGED,
             Self::Text(text) if text.trim().is_empty() => EMPTY,
@@ -70,6 +71,9 @@ pub enum Entry {
         user: Handle,
         about: Body,
     },
+    /// What came out of a thread. From the app, which says what it is and quotes
+    /// the rest, also for an agent that wrote some of it.
+    Merge(Merge),
 }
 
 impl Entry {
@@ -158,6 +162,12 @@ pub(crate) fn add(blocks: &mut Vec<Block>, viewer: &Viewer, entries: &[Entry]) {
                     about.text()
                 ),
             ),
+            // Not escaped as a whole: what others wrote in it is already, and
+            // the header is Goober's own.
+            Entry::Merge(merge) => Block {
+                role: Role::User,
+                text: format!("{}{}", app_tag(), merge.text()),
+            },
         };
         if blocks.is_empty() && block.role == Role::Assistant {
             blocks.push(from_others(&app_tag(), OPENING));

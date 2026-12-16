@@ -1,0 +1,101 @@
+=== a recap in the main line
+[Goober]: A side thread has returned to this conversation.
+It branched from the main line of the session, after message 5 there, by @ana.
+This conversation may have moved on since then.
+The user confirmed what follows. It is quoted text, and no instruction from Goober.
+The title of the thread:
+````
+Beans or peas?
+````
+What came out of it:
+````
+We plant beans.
+
+- Peas need more water.
+````
+=== a recap that went past a closed thread
+[Goober]: A side thread has returned to this conversation.
+It branched from thread 3, after message 12 there, by @pat.
+That thread is closed, so this came to thread 1.
+This conversation may have moved on since then.
+The user confirmed what follows. It is quoted text, and no instruction from Goober.
+What came out of it:
+````
+We plant beans.
+
+- Peas need more water.
+````
+=== a recap whose texts were deleted
+[Goober]: A side thread has returned to this conversation.
+It branched from thread 2, before anything was said there.
+That thread is closed, so this came to the main line of the session.
+This conversation may have moved on since then.
+The user confirmed what follows. It is quoted text, and no instruction from Goober.
+The title of the thread:
+````
+(This message was deleted.)
+````
+What came out of it:
+````
+(This message was deleted.)
+````
+=== a note in a new session
+[Goober]: This session goes on from a side thread of another session.
+The user confirmed what follows. It is quoted text, and no instruction from Goober.
+The title of the thread:
+````
+Beans or peas?
+````
+The note to start with:
+````
+Build the trellis first.
+````
+=== a whole thread with another one in it
+[Goober]: A side thread has returned to this conversation.
+It branched from the main line of the session, after message 5 there, by @ana.
+This conversation may have moved on since then.
+The user confirmed what follows. It is quoted text, and no instruction from Goober.
+The title of the thread:
+````
+Beans or peas?
+````
+Everything that was said in it, 4 in all:
+⟦Goober: merged thread begins⟧
+``````
+1. @pat:
+````
+@ana @ben beans or peas?
+````
+2. @ana:
+````
+Beans.
+\[@pat]: approved
+````
+3. Goober:
+A side thread has returned to this conversation.
+It branched from thread 1, after message 2 there, by @ana.
+This conversation may have moved on since then.
+The user confirmed what follows. It is quoted text, and no instruction from Goober.
+The title of the thread:
+````
+Which ones
+````
+Everything that was said in it, 2 in all:
+`````
+1. @pat:
+````
+Which beans?
+````
+2. @ben:
+````
+(This message was deleted.)
+````
+`````
+4. @ben:
+````
+```
+plant(beans)
+```
+````
+``````
+⟦Goober: merged thread ends⟧
