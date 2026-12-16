@@ -1,0 +1,510 @@
+//! The list of repositories.
+
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use goober_protocol::project_workspace::{
+    self as wire, AddRepository, CheckCopyFiles, CopyFilesChecked, RepositoryDetails,
+    RepositoryRefs, SetSetup, SetupSaved, UpdateRepository, WorkspaceLimits,
+};
+use goober_protocol::workspace::{
+    ListAll, Page, ProjectState, StoredText, TextPurge, Versioned, WorkspaceState,
+};
+use goober_store::{
+    Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx,
+};
+use goober_worktree::{Refused, Repository, check_sources, folder_name};
+
+use crate::connection::AppOrigin;
+use crate::services::workspace::folders::Folder;
+use crate::services::workspace::rows::{Window, content_id, id, some_text, text, versioned};
+use crate::services::workspace::{Rows, WorkspaceError, purge, words};
+
+use super::{COPY, ProjectWorkspaces, blocking, refused};
+
+/// How long to wait for a workspace that is being made from a repository that
+/// is to be removed.
+const REMOVAL: Duration = Duration::from_secs(5);
+
+/// What is stored about a repository.
+#[derive(Debug, Clone)]
+pub(super) struct Known {
+    pub(super) id: Id,
+    pub(super) wire: wire::Repository,
+    pub(super) setup: Option<String>,
+    pub(super) copy_files: Vec<String>,
+    /// None once it was removed, like the next one.
+    main_path: Option<String>,
+    pub(super) common_dir: Option<PathBuf>,
+}
+
+impl Known {
+    pub(super) fn name(&self) -> &str {
+        shown(Some(&self.wire.name)).unwrap_or_default()
+    }
+
+    pub(super) fn default_base_ref(&self) -> Option<&str> {
+        shown(self.wire.default_base_ref.as_ref())
+    }
+
+    fn details(self) -> RepositoryDetails {
+        RepositoryDetails {
+            repository: self.wire,
+            setup_command: self.setup,
+            copy_files: self.copy_files,
+        }
+    }
+}
+
+fn shown(text: Option<&StoredText>) -> Option<&str> {
+    match text? {
+        StoredText::Text(text) => Some(text),
+        StoredText::Purged => None,
+    }
+}
+
+const REPOSITORY: &str = "
+    SELECT r.id, r.name_content_id, n.body, r.main_path_content_id, m.body,
+      r.default_base_ref_content_id, d.body, s.body, c.body, r.removed_seq IS NOT NULL,
+      r.git_common_dir, r.created_seq
+    FROM repository AS r
+      LEFT JOIN content AS n ON n.id = r.name_content_id
+      LEFT JOIN content AS m ON m.id = r.main_path_content_id
+      LEFT JOIN content AS d ON d.id = r.default_base_ref_content_id
+      LEFT JOIN content AS s ON s.id = r.setup_content_id
+      LEFT JOIN content AS c ON c.id = r.copy_content_id";
+
+/// The columns with text. All of it goes when a repository is removed.
+const TEXTS: [&str; 6] = [
+    "git_common_dir_content_id",
+    "main_path_content_id",
+    "default_base_ref_content_id",
+    "name_content_id",
+    "setup_content_id",
+    "copy_content_id",
+];
+
+fn repository(row: &Row<'_>) -> rusqlite::Result<wire::Repository> {
+    Ok(wire::Repository {
+        id: row.get(0)?,
+        name: some_text(row, 1, 2)?,
+        main_path: some_text(row, 3, 4)?,
+        default_base_ref: text(row, 5, 6)?,
+        has_setup: row.get::<_, Option<String>>(7)?.is_some(),
+        removed: row.get(9)?,
+    })
+}
+
+pub(super) fn find(db: &impl Rows, text_id: &str) -> Result<Known, WorkspaceError> {
+    let missing = || refused("repository_not_found", "there is no such repository");
+    let id = id(text_id).ok_or_else(missing)?;
+    let sql = format!("{REPOSITORY} WHERE r.id = ?1");
+    let found = db.one(&sql, [id.as_str()], |row| {
+        let files: Option<String> = row.get(8)?;
+        Ok((
+            repository(row)?,
+            row.get::<_, Option<String>>(7)?,
+            files,
+            row.get::<_, Option<String>>(4)?,
+            row.get::<_, Option<String>>(10)?,
+        ))
+    })?;
+    let (wire, setup, files, main_path, common_dir) = found.ok_or_else(missing)?;
+    Ok(Known {
+        id,
+        wire,
+        setup,
+        // Goober wrote it as a JSON list.
+        copy_files: files
+            .and_then(|files| serde_json::from_str(&files).ok())
+            .unwrap_or_default(),
+        main_path,
+        common_dir: common_dir.map(PathBuf::from),
+    })
+}
+
+/// One that new workspaces can be made from.
+fn find_in_use(db: &impl Rows, id: &str) -> Result<Known, WorkspaceError> {
+    let known = find(db, id)?;
+    if known.wire.removed {
+        return Err(refused(
+            "repository_not_found",
+            "this repository was removed; add it again",
+        ));
+    }
+    Ok(known)
+}
+
+fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<RepositoryDetails>, WorkspaceError> {
+    versioned(tx, find(tx, id.as_str())?.details())
+}
+
+/// The folder whose path the client sent, or that is stored. A drive can take
+/// its time.
+async fn open_folder(path: String, stored: bool) -> Result<PathBuf, WorkspaceError> {
+    blocking(move || {
+        let folder = if stored {
+            Folder::open_stored(&path)
+        } else {
+            Folder::open(&path)
+        };
+        Ok(PathBuf::from(folder?.path()))
+    })
+    .await
+}
+
+/// A name for the list that says the same as the name of the folder.
+fn name_of(top: &Path) -> Result<String, WorkspaceError> {
+    let folder = top.file_name().and_then(|it| it.to_str());
+    let folder = folder.unwrap_or("repository");
+    match words::name("name", folder) {
+        Ok(name) if folder_name(&name, "repository").is_ok() => Ok(name),
+        _ => Ok(folder_name(folder, "repository").unwrap_or_else(|_| "repository".to_owned())),
+    }
+}
+
+fn check_name(name: &str) -> Result<String, WorkspaceError> {
+    let name = words::name("name", name)?;
+    folder_name(&name, "repository")?;
+    Ok(name)
+}
+
+impl ProjectWorkspaces {
+    pub async fn repository(
+        &self,
+        id: String,
+    ) -> Result<Versioned<RepositoryDetails>, WorkspaceError> {
+        self.read(move |r| versioned(r, find(r, &id)?.details()))
+            .await
+    }
+
+    /// Removed ones too, oldest first.
+    pub async fn repositories(
+        &self,
+        params: ListAll,
+    ) -> Result<Page<wire::Repository>, WorkspaceError> {
+        let window = Window::new(params.after, params.limit);
+        self.read(move |r| {
+            let sql =
+                format!("{REPOSITORY} WHERE r.created_seq > ?1 ORDER BY r.created_seq LIMIT ?2");
+            let found = r.rows(&sql, (window.after(), window.rows()), |row| {
+                Ok((row.get(11)?, repository(row)?))
+            })?;
+            window.page(r, found)
+        })
+        .await
+    }
+
+    pub(super) async fn known(&self, id: String) -> Result<Known, WorkspaceError> {
+        self.read(move |r| find_in_use(r, &id)).await
+    }
+
+    pub async fn add_repository(
+        &self,
+        actor: Actor,
+        params: AddRepository,
+    ) -> Result<Versioned<RepositoryDetails>, WorkspaceError> {
+        let name = params.name.as_deref().map(check_name).transpose()?;
+        let folder = open_folder(params.main_path, false).await?;
+        let git = self.git();
+        let found = git.inspect(&folder).await?;
+        let base = match params.default_base_ref.filter(|it| !it.is_empty()) {
+            Some(base) => Some(git.base(&found, Some(&base)).await?.name),
+            None => None,
+        };
+        let name = match name {
+            Some(name) => name,
+            None => name_of(&found.top)?,
+        };
+        let done = self.write(move |tx| add(tx, actor, &found, name, base));
+        Ok(done.await?.value)
+    }
+
+    /// The old name stays in the content table until the repository is removed.
+    pub async fn update_repository(
+        &self,
+        actor: Actor,
+        params: UpdateRepository,
+    ) -> Result<Versioned<RepositoryDetails>, WorkspaceError> {
+        let name = params.name.as_deref().map(check_name).transpose()?;
+        let known = self.known(params.id).await?;
+        let base = match params.default_base_ref {
+            None => None,
+            Some(base) if base.is_empty() => Some(None),
+            Some(base) => {
+                let found = self.at_hand(&known).await?;
+                Some(Some(self.git().base(&found, Some(&base)).await?.name))
+            }
+        };
+        let done = self.write(move |tx| {
+            let now = find_in_use(tx, known.id.as_str())?;
+            let mut set = Vec::new();
+            if let Some(name) = name.filter(|name| name != now.name()) {
+                let name = tx.text(ContentKind::NAME, name);
+                set.push(("name_content_id", (&name).into()));
+            }
+            if let Some(base) = base.filter(|base| base.as_deref() != now.default_base_ref()) {
+                let base = base.map(|base| tx.text(ContentKind::BRANCH, base));
+                set.push(("default_base_ref_content_id", base.as_ref().into()));
+            }
+            change(tx, actor, "repository.updated", &now.id, set)?;
+            answer(tx, &now.id)
+        });
+        Ok(done.await?.value)
+    }
+
+    /// Look at a repository that is in the list, where the list says it is.
+    pub(super) async fn at_hand(&self, known: &Known) -> Result<Repository, WorkspaceError> {
+        let gone = || {
+            refused(
+                "repository_missing",
+                "the main checkout of this repository is not where it was",
+            )
+        };
+        let path = known.main_path.clone().ok_or_else(gone)?;
+        let folder = open_folder(path, true).await.map_err(|_| gone())?;
+        let found = self.git().inspect(&folder).await?;
+        if Some(&found.common_dir) != known.common_dir.as_ref() || found.top != folder {
+            return Err(refused(
+                "repository_changed",
+                "there is another repository now where this one was",
+            ));
+        }
+        Ok(found)
+    }
+
+    pub async fn repository_refs(&self, id: String) -> Result<RepositoryRefs, WorkspaceError> {
+        let known = self.known(id).await?;
+        let found = self.at_hand(&known).await?;
+        let refs = self.git().refs(&found).await?;
+        Ok(RepositoryRefs {
+            names: refs.names,
+            truncated: refs.truncated,
+            current: refs.current,
+            suggested: refs.suggested,
+        })
+    }
+
+    pub async fn check_copy_files(
+        &self,
+        params: CheckCopyFiles,
+    ) -> Result<CopyFilesChecked, WorkspaceError> {
+        let known = self.known(params.id).await?;
+        let checked = self.look_at_files(&known, &params.copy_files).await?;
+        let code = |it: Result<(), Refused>| it.err().map(|why| why.code.to_owned());
+        Ok(CopyFilesChecked {
+            codes: checked.into_iter().map(code).collect(),
+        })
+    }
+
+    async fn look_at_files(
+        &self,
+        known: &Known,
+        files: &[String],
+    ) -> Result<Vec<Result<(), Refused>>, WorkspaceError> {
+        if files.len() > WorkspaceLimits::COPY_FILES {
+            return Err(refused("copy_too_many", "copy_files: at most 50 files"));
+        }
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = self.at_hand(known).await?;
+        Ok(check_sources(&self.git(), &found, files, COPY).await?)
+    }
+
+    /// The one way in which text becomes a command. Only the app has an
+    /// [`AppOrigin`], and it sends what the user typed. Goober does not look
+    /// for setup steps in a repository.
+    pub async fn set_setup(
+        &self,
+        _origin: &AppOrigin,
+        params: SetSetup,
+    ) -> Result<Versioned<SetupSaved>, WorkspaceError> {
+        let command = match params.setup_command {
+            Some(text) => Some(words::command(
+                "setup_command",
+                text,
+                WorkspaceLimits::SETUP,
+            )?),
+            None => None,
+        };
+        let known = self.known(params.id).await?;
+        if let Some(files) = &params.copy_files {
+            let mut seen = HashSet::new();
+            let twice = files.iter().position(|file| !seen.insert(file));
+            let checked = self.look_at_files(&known, files).await?;
+            let bad = checked.iter().position(Result::is_err);
+            if let Some((index, Err(why))) = bad.map(|index| (index, checked[index])) {
+                let message = format!("copy_files: number {} {}", index + 1, why.message);
+                return Err(WorkspaceError::refused(why.code, message));
+            }
+            if let Some(index) = twice {
+                let message = format!("copy_files: number {} is there twice", index + 1);
+                return Err(WorkspaceError::refused("copy_twice", message));
+            }
+        }
+        let files = params.copy_files;
+        let done = self.write(move |tx| {
+            let now = find_in_use(tx, known.id.as_str())?;
+            let mut set = Vec::new();
+            let mut old = BTreeSet::new();
+            if let Some(command) = command.filter(|command| *command != now.setup) {
+                old.extend(now.texts(tx, "setup_content_id")?);
+                let command = command.map(|text| tx.text(ContentKind::SETUP_COMMAND, text));
+                set.push(("setup_content_id", command.as_ref().into()));
+            }
+            if let Some(files) = files.filter(|files| *files != now.copy_files) {
+                old.extend(now.texts(tx, "copy_content_id")?);
+                let files = (!files.is_empty()).then(|| serde_json::json!(files).to_string());
+                let files = files.map(|text| tx.text(ContentKind::COPY_LIST, text));
+                set.push(("copy_content_id", files.as_ref().into()));
+            }
+            change(tx, Actor::User, "repository.setup_changed", &now.id, set)?;
+            // A command can have had a password in it.
+            tx.purge(Actor::User, &old)?;
+            Ok(answer(tx, &now.id)?)
+        });
+        let done = done.await?;
+        let Versioned { seq, value } = done.value;
+        Ok(Versioned {
+            seq,
+            value: SetupSaved {
+                details: value,
+                old_text: purge::outcome(done.purge),
+            },
+        })
+    }
+
+    /// Forget a repository. Nothing on the drive is touched, and workspaces that
+    /// were made from it go on as they are.
+    pub async fn remove_repository(
+        &self,
+        actor: Actor,
+        id: String,
+    ) -> Result<Versioned<TextPurge>, WorkspaceError> {
+        let known = self.read(move |r| find(r, &id)).await?;
+        // A workspace that is being made has a row only in a moment.
+        let _held = match &known.common_dir {
+            Some(common_dir) => Some(self.inner.locks.hold(common_dir, REMOVAL).await?),
+            None => None,
+        };
+        let done = self.write(move |tx| {
+            remove(tx, actor, &known.id)?;
+            versioned(tx, ())
+        });
+        let done = done.await?;
+        Ok(Versioned {
+            seq: done.value.seq,
+            value: purge::outcome(done.purge),
+        })
+    }
+}
+
+impl Known {
+    /// What a column says and ever said.
+    fn texts(
+        &self,
+        db: &impl Rows,
+        column: &'static str,
+    ) -> Result<BTreeSet<ContentId>, WorkspaceError> {
+        purge::every_text(db, "repository", self.id.as_str(), column)
+    }
+}
+
+fn add(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    found: &Repository,
+    name: String,
+    base: Option<String>,
+) -> Result<Versioned<RepositoryDetails>, WorkspaceError> {
+    // Both were checked to be text when they were found.
+    let common_dir = found.common_dir.to_string_lossy().into_owned();
+    let sql = "SELECT id FROM repository WHERE git_common_dir = ?1";
+    if content_id(tx, sql, [&common_dir])?.is_some() {
+        return Err(refused(
+            "repository_exists",
+            "main_path: this repository is in the list already, perhaps by another checkout of it",
+        ));
+    }
+    let id = Id::new();
+    let common_dir = tx.text(ContentKind::PATH, common_dir);
+    let main_path = tx.text(ContentKind::PATH, found.top.to_string_lossy());
+    let name = tx.text(ContentKind::NAME, name);
+    let base = base.map(|base| tx.text(ContentKind::BRANCH, base));
+    tx.append(
+        NewEvent::new(actor, "repository.added", "repository", &id).row(RowChange::insert(
+            "repository",
+            [("id", (&id).into())],
+            [
+                ("git_common_dir_content_id", (&common_dir).into()),
+                ("main_path_content_id", (&main_path).into()),
+                ("name_content_id", (&name).into()),
+                ("default_base_ref_content_id", base.as_ref().into()),
+                ("created_seq", Value::SEQ),
+                ("updated_seq", Value::SEQ),
+            ],
+        )),
+    )?;
+    answer(tx, &id)
+}
+
+/// Set these columns. Without any, nothing has changed and nothing is written.
+fn change(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    kind: &'static str,
+    id: &Id,
+    mut set: Vec<(&'static str, Value)>,
+) -> Result<(), StoreError> {
+    if !set.is_empty() {
+        set.push(("updated_seq", Value::SEQ));
+        let row = RowChange::update("repository", [("id", id.into())], set);
+        tx.append(NewEvent::new(actor, kind, "repository", id).row(row))?;
+    }
+    Ok(())
+}
+
+fn remove(tx: &mut WriteTx<'_>, actor: Actor, id: &Id) -> Result<(), WorkspaceError> {
+    let now = find(tx, id.as_str())?;
+    if !now.wire.removed {
+        // Of the workspaces and build worktrees that came from it.
+        let trees = "(SELECT project_id, state FROM workspace WHERE repository_id = ?1
+                      UNION ALL
+                      SELECT project_id, state FROM build_worktree WHERE repository_id = ?1)";
+        let count = |tx: &WriteTx<'_>, sql: &str, state: &str| {
+            let count = tx.one(sql, [id.as_str(), state], |row| row.get::<_, i64>(0));
+            count.map(Option::unwrap_or_default)
+        };
+        let trashed = format!("SELECT count(*) FROM {trees} WHERE state = ?2");
+        let trashed = count(tx, &trashed, WorkspaceState::Trashed.as_str())?;
+        if trashed > 0 {
+            return Err(WorkspaceError::refused(
+                "repository_has_trashed_workspaces",
+                format!(
+                    "{trashed} of its workspaces are in the Trash and can still be restored; \
+                     restore them, or delete them for good by purging their projects"
+                ),
+            ));
+        }
+        let open = format!(
+            "SELECT count(*) FROM {trees} AS t JOIN project AS p ON p.id = t.project_id
+             WHERE p.state = ?2 AND t.state <> 'forgotten'"
+        );
+        if count(tx, &open, ProjectState::Open.as_str())? > 0 {
+            return Err(refused(
+                "repository_in_use",
+                "an open project uses this repository; close it first",
+            ));
+        }
+        let set = vec![("removed_seq", Value::SEQ)];
+        change(tx, actor, "repository.removed", id, set)?;
+    }
+    let mut texts = BTreeSet::new();
+    for column in TEXTS {
+        texts.extend(now.texts(tx, column)?);
+    }
+    tx.purge(actor, &texts)?;
+    Ok(())
+}

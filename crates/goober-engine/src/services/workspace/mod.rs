@@ -35,16 +35,16 @@ use super::Context;
 mod agents;
 mod channels;
 mod error;
-mod folders;
+pub(super) mod folders;
 mod participants;
 mod profile;
 mod projects;
 mod provision;
-mod purge;
-mod rows;
+pub(super) mod purge;
+pub(super) mod rows;
 mod secrets;
 mod sessions;
-mod words;
+pub(super) mod words;
 
 pub use error::WorkspaceError;
 pub use participants::{Participant, Participants, participants};
@@ -85,6 +85,11 @@ impl Workspace {
     pub fn provide_worktrees(&self, provisioner: Arc<dyn Provisioner>) {
         let first = self.inner.worktrees.set(provisioner).is_ok();
         assert!(first, "worktrees are provided twice");
+    }
+
+    /// Whether somebody makes worktrees.
+    pub(crate) fn has_worktrees(&self) -> bool {
+        self.inner.worktrees.get().is_some()
     }
 
     async fn read<T: Send + 'static>(

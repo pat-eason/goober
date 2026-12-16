@@ -553,6 +553,7 @@ dependencies = [
  "goober-pty",
  "goober-secrets",
  "goober-store",
+ "goober-worktree",
  "libc",
  "nix 0.32.0",
  "rusqlite",
@@ -572,6 +573,9 @@ version = "0.0.0"
 [[package]]
 name = "goober-paths"
 version = "0.0.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "goober-protocol"

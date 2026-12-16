@@ -15,7 +15,7 @@
 //! | The index of the user's checkout, which even `status` rewrites | `GIT_OPTIONAL_LOCKS=0`, and no command here writes it |
 //! | Names in a commit that macOS takes for `.git` | `core.protectHFS` and `core.protectNTFS` are on |
 //! | A ref that looks like an option | Refused by its shape. Git gets full names and ids |
-//! | File names that are patterns | `GIT_LITERAL_PATHSPECS` |
+//! | File names that are patterns | No command here takes one. For `check-ignore` they are refused before |
 //! | Editors, pagers, aliases, diff drivers, signature checks | Nothing here uses them. An alias cannot replace a command |
 //! | `GIT_DIR`, `GIT_TRACE` and others from the environment | None is passed on |
 //! | Finding the repository of a folder further up | Looking stops at the folder. Later commands name the directory |
@@ -196,7 +196,6 @@ impl Git {
             // Every protocol that is in this list is allowed. None is.
             ("GIT_ALLOW_PROTOCOL", "".into()),
             ("GIT_TERMINAL_PROMPT", "0".into()),
-            ("GIT_LITERAL_PATHSPECS", "1".into()),
             // Messages that can be told apart, and names that are UTF-8.
             ("LC_ALL", "en_US.UTF-8".into()),
             ("PATH", programs()),

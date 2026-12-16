@@ -306,12 +306,16 @@ impl Git {
     pub async fn check_branch(&self, repository: &Repository, name: &str) -> Result<(), Refused> {
         check_branch_name(name)?;
         let first = name.split('/').next().unwrap_or(name);
+        // The first one finds only a branch with just this name when the case is
+        // another.
         let pattern = format!("refs/heads/{first}");
+        let below = format!("{pattern}/**");
         let question = [
             "for-each-ref",
             "--ignore-case",
             "--format=%(refname)",
             &pattern,
+            &below,
         ];
         let asked = self.ask(repository.about(), Takes::Look, &question, Vec::new());
         let answer = asked.await?;

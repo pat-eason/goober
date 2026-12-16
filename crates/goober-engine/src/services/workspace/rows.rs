@@ -59,7 +59,10 @@ fn newest(db: &impl Rows) -> Result<u64, StoreError> {
 
 /// Put the event that `value` goes up to beside it. Both have to come from the
 /// same `db`: an event between two reads would be missed or told twice.
-pub(super) fn versioned<T>(db: &impl Rows, value: T) -> Result<Versioned<T>, WorkspaceError> {
+pub(in crate::services) fn versioned<T>(
+    db: &impl Rows,
+    value: T,
+) -> Result<Versioned<T>, WorkspaceError> {
     Ok(Versioned {
         seq: newest(db)?,
         value,
@@ -67,20 +70,28 @@ pub(super) fn versioned<T>(db: &impl Rows, value: T) -> Result<Versioned<T>, Wor
 }
 
 /// An id that a client sent. None when it is not one.
-pub(super) fn id(text: &str) -> Option<Id> {
+pub(in crate::services) fn id(text: &str) -> Option<Id> {
     Id::parse(text).ok()
 }
 
 /// Text from two columns: the id of the content row, and the body that was
 /// found for it.
-pub(super) fn text(row: &Row<'_>, id: usize, body: usize) -> rusqlite::Result<Option<StoredText>> {
+pub(in crate::services) fn text(
+    row: &Row<'_>,
+    id: usize,
+    body: usize,
+) -> rusqlite::Result<Option<StoredText>> {
     let id: Option<String> = row.get(id)?;
     let body: Option<String> = row.get(body)?;
     Ok(id.map(|_| body.map_or(StoredText::Purged, StoredText::Text)))
 }
 
 /// Like [`text`], for a column that is never NULL.
-pub(super) fn some_text(row: &Row<'_>, id: usize, body: usize) -> rusqlite::Result<StoredText> {
+pub(in crate::services) fn some_text(
+    row: &Row<'_>,
+    id: usize,
+    body: usize,
+) -> rusqlite::Result<StoredText> {
     Ok(text(row, id, body)?.unwrap_or(StoredText::Purged))
 }
 
@@ -100,7 +111,7 @@ pub(super) fn same(now: Option<&StoredText>, new: Option<&str>) -> bool {
 }
 
 /// The content id in one column of a query's first row.
-pub(super) fn content_id(
+pub(in crate::services) fn content_id(
     db: &impl Rows,
     sql: &str,
     params: impl Params,
@@ -110,13 +121,13 @@ pub(super) fn content_id(
 }
 
 /// Which part of a list to read.
-pub(super) struct Window {
+pub(in crate::services) struct Window {
     after: Option<i64>,
     limit: usize,
 }
 
 impl Window {
-    pub(super) fn new(after: Option<u64>, limit: Option<u32>) -> Self {
+    pub(in crate::services) fn new(after: Option<u64>, limit: Option<u32>) -> Self {
         let limit = limit.unwrap_or(Limits::PAGE).clamp(1, Limits::PAGE);
         Self {
             after: after.map(|after| i64::try_from(after).unwrap_or(i64::MAX)),
@@ -126,7 +137,7 @@ impl Window {
 
     /// Rows come in the order of the events that made them, starting after
     /// this one.
-    pub(super) fn after(&self) -> i64 {
+    pub(in crate::services) fn after(&self) -> i64 {
         self.after.unwrap_or(0)
     }
 
@@ -137,12 +148,12 @@ impl Window {
 
     /// How many rows to ask for: one more than go into the page, to know
     /// whether there is another.
-    pub(super) fn rows(&self) -> i64 {
+    pub(in crate::services) fn rows(&self) -> i64 {
         self.limit as i64 + 1
     }
 
     /// `items` come with the number of the event that made each.
-    pub(super) fn page<T>(
+    pub(in crate::services) fn page<T>(
         &self,
         db: &impl Rows,
         mut items: Vec<(i64, T)>,

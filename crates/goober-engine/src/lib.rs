@@ -38,7 +38,7 @@ pub use connection::AppOrigin;
 pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
-pub use services::{Context, chat, workspace};
+pub use services::{Context, chat, project_workspace, project_workspace_runner, workspace};
 pub use subscriptions::Subscriptions;
 
 use peer::Gatekeeper;
@@ -98,16 +98,20 @@ pub fn run_with(
     let context = Context::new(database, secrets, &data_dir);
     let mut registry = services::all(&context);
     extend(&context, &mut registry);
+    context.project_workspaces.serve(&context.workspace);
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     let subscriptions = context.subscriptions;
     let chat = context.chat;
+    let project_workspaces = context.project_workspaces;
     let served = runtime.block_on(async {
         // Before anybody can look at what the last engine left.
         chat.recover().await?;
+        project_workspaces.recover().await?;
         let served = serve(&run_dir, listener, registry, subscriptions, detached).await;
+        project_workspaces.shut_down().await;
         chat.shut_down().await;
         served
     });

@@ -13,6 +13,8 @@
 //!    next state with events of its own.
 //! 4. If that fails, the project is taken back and its text is purged, so the
 //!    client finds nothing but the error.
+//!
+//! Before a project is purged, [`Provisioner::let_go`] is asked.
 
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -48,6 +50,13 @@ pub trait Provisioner: Send + Sync {
     /// What this returns can hold a lock, for example one per repository. It
     /// is kept until the worktree is made or given up.
     fn plan(&self, new: NewProject) -> Pending<'_, Box<dyn PlannedWorktree>>;
+
+    /// The project of this workspace is closed and is to be purged. End what
+    /// still goes on there, and delete what is kept about it outside of the
+    /// database. Nothing is purged when this fails.
+    fn let_go(&self, _workspace: Id) -> Pending<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 pub trait PlannedWorktree: Send {
@@ -56,8 +65,10 @@ pub trait PlannedWorktree: Send {
     /// Make it. Both rows exist by now, and the workspace is in the state
     /// `creating`.
     ///
-    /// On an error, leave nothing behind: no directory, no branch, and no rows
-    /// that refer to the project.
+    /// An error means that nothing is left behind: no directory, no branch, and
+    /// no rows that refer to the project. If something is, and it cannot be
+    /// removed without a doubt, say so in the state of the workspace and return
+    /// no error. The rows stay then, and tell the user where it is.
     fn create(self: Box<Self>) -> Pending<'static, ()>;
 }
 

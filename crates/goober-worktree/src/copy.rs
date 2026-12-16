@@ -97,7 +97,8 @@ pub fn check_path(path: &str) -> Result<(), Refused> {
     if path.len() > PATH_BYTES || path.contains(char::is_control) || !path.split('/').all(part) {
         return Err(OUTSIDE);
     }
-    if path.contains(['*', '?', '[']) {
+    // Git reads more into a colon at the start, and it cannot be told not to.
+    if path.contains(['*', '?', '[']) || path.starts_with(':') {
         return Err(NOT_REGULAR);
     }
     Ok(())
@@ -458,6 +459,8 @@ mod tests {
             ("*.env", NOT_REGULAR),
             (".env?", NOT_REGULAR),
             ("[a]", NOT_REGULAR),
+            (":/x", NOT_REGULAR),
+            (":(top)x", NOT_REGULAR),
         ] {
             assert_eq!(check_path(bad), Err(why), "{bad:?}");
         }
