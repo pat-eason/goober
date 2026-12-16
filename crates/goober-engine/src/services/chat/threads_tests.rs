@@ -682,6 +682,27 @@ impl Tree {
         Ok(())
     }
 
+    /// For every message: the lines that show it and no other, and every text
+    /// that was made from a conversation with it, through however many others,
+    /// and no other.
+    fn check_reach(&self, db: &impl Rows) -> Result<(), ChatError> {
+        let all = || self.lines.iter().flat_map(|line| &line.own);
+        for message in all().map(Item::id) {
+            let found = shown_in(db, A_MESSAGE, message, false)?;
+            for line in &self.lines {
+                assert_eq!(found.contains(&line.place), line.shows(message));
+            }
+            let copies = db.rows(&reach(A_MESSAGE, COPIES), [message.as_str()], |row| {
+                row.get::<_, String>(1)
+            })?;
+            let copies: BTreeSet<_> = copies.into_iter().collect();
+            let made = all().filter(|it| it.made_from.contains(message) && it.mark != PURGED);
+            let made: BTreeSet<_> = made.map(|it| it.id().to_string()).collect();
+            assert_eq!(copies, made);
+        }
+        Ok(())
+    }
+
     /// A purged message shows the same placeholder in its place wherever it is
     /// shown, and nothing else changes.
     fn purge(&mut self, tx: &mut WriteTx<'_>) -> Result<(), ChatError> {
@@ -696,21 +717,6 @@ impl Tree {
         }
         let gone = gone.id();
         let shows = |line: &Line| line.shows(gone);
-        let found = shown_in(tx, A_MESSAGE, gone, false)?;
-        for line in &self.lines {
-            assert_eq!(found.contains(&line.place), shows(line));
-        }
-        // Every text that was made from a conversation with it, through however
-        // many others, and no other.
-        let copies = tx.rows(&reach(A_MESSAGE, COPIES), [gone.as_str()], |row| {
-            row.get::<_, String>(1)
-        })?;
-        let copies: BTreeSet<_> = copies.into_iter().collect();
-        let all = self.lines.iter().flat_map(|line| &line.own);
-        let made = all.filter(|item| item.made_from.contains(gone) && item.mark != PURGED);
-        let made: BTreeSet<_> = made.map(|item| item.id().to_string()).collect();
-        assert_eq!(copies, made);
-
         let text = tx.one(
             "SELECT body_content_id FROM message WHERE id = ?1",
             [gone.as_str()],
@@ -765,6 +771,7 @@ async fn threads_prefix_stable_depth() {
                     }
                     tree.check(tx, 0..3)?;
                     for _ in 0..2 {
+                        tree.check_reach(tx)?;
                         tree.purge(tx)?;
                     }
                     let deep = tree.lines.iter().any(|line| line.depth == 5);
