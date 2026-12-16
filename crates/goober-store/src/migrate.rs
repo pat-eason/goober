@@ -121,7 +121,7 @@ mod tests {
     use super::*;
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
-    use crate::history::{projections, seed};
+    use crate::history::{projections, seed_chat, seed_first};
     use crate::testing::{data_dir, read_raw};
 
     const FIRST: Migration = Migration {
@@ -147,6 +147,48 @@ mod tests {
         db.prepare("SELECT name FROM pragma_table_info('project')")
             .and_then(|mut names| names.query_map([], |row| row.get(0))?.collect())
             .expect("lists")
+    }
+
+    /// The store of the first build.
+    fn first_store(dir: &std::path::Path) -> crate::Store {
+        crate::Store::open_at(dir, crate::StoreOptions::default(), &[FIRST]).expect("opens")
+    }
+
+    /// A migrated database and one that was filled again from its log are the
+    /// same, so no value came from the migration alone.
+    #[test]
+    fn migration_rebuild_identical() {
+        let dir = data_dir();
+        let store = first_store(dir.path());
+        let world = seed_first(&store);
+        store.close().expect("closes");
+        let first = projections(dir.path());
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        assert_eq!(store.opened().from_version, 1);
+        let migrated = projections(dir.path());
+        for (table, rows) in &first {
+            let now = &migrated[table];
+            assert_eq!(rows.len(), now.len(), "{table}");
+            for row in rows {
+                // New columns come last, and an old row has nothing in them.
+                let same = |new: &&String| {
+                    let rest = new.strip_prefix(row.as_str());
+                    rest.is_some_and(|rest| rest.replace("|Null", "").is_empty())
+                };
+                assert!(now.iter().any(|new| same(&new)), "{table}: {row}");
+            }
+        }
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        seed_chat(&store, world);
+        let filled = projections(dir.path());
+        assert!(filled != migrated);
+        let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
+        assert!(empty.is_empty(), "the history leaves out {empty:?}");
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled);
     }
 
     #[test]
@@ -197,8 +239,8 @@ mod tests {
     #[test]
     fn migrate_recreates_tables_from_the_log() {
         let dir = data_dir();
-        let store = crate::Store::open(dir.path()).expect("opens");
-        seed(&store);
+        let store = first_store(dir.path());
+        seed_first(&store);
         store.close().expect("closes");
         let before = projections(dir.path());
 
@@ -326,8 +368,8 @@ mod tests {
         ];
         let dir = outside.path().join("data");
         let watch = Watch::start(&dir, &[&COPY, &DATABASE]);
-        let store = crate::Store::open(&dir).expect("opens");
-        let world = seed(&store);
+        let store = first_store(&dir);
+        let world = seed_first(&store);
         // A copy for the purge to find, and then one that a migration takes.
         let files = Files::open(&dir).expect("opens");
         let copy_to_purge = open_writer(&files.database(), &Guard::default()).expect("opens");

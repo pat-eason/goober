@@ -173,24 +173,47 @@ impl Scene<'_, '_> {
 
 /// Append the history and return where everything is.
 pub fn seed(store: &Store) -> World {
-    let canaries = (0..80).map(|_| Canary::new()).collect();
+    let world = seed_first(store);
+    seed_chat(store, world)
+}
+
+/// The part that a database of version 1 can hold.
+pub fn seed_first(store: &Store) -> World {
+    let world = World {
+        ids: BTreeMap::new(),
+        texts: BTreeMap::new(),
+    };
+    play(store, 80, world, |scene| {
+        people(scene);
+        projects(scene);
+        conversation(scene);
+        coding(scene);
+        review(scene);
+        settings(scene);
+        assistant(scene);
+    })
+}
+
+/// What came with version 2.
+pub fn seed_chat(store: &Store, world: World) -> World {
+    play(store, 4, world, chat)
+}
+
+fn play(
+    store: &Store,
+    canaries: usize,
+    world: World,
+    scenes: impl FnOnce(&mut Scene<'_, '_>) + Send + 'static,
+) -> World {
+    let canaries = (0..canaries).map(|_| Canary::new()).collect();
     store
         .write(move |tx| {
             let mut scene = Scene {
                 tx,
                 canaries,
-                world: World {
-                    ids: BTreeMap::new(),
-                    texts: BTreeMap::new(),
-                },
+                world,
             };
-            people(&mut scene);
-            projects(&mut scene);
-            conversation(&mut scene);
-            coding(&mut scene);
-            review(&mut scene);
-            settings(&mut scene);
-            assistant(&mut scene);
+            scenes(&mut scene);
             Ok::<_, StoreError>(scene.world)
         })
         .expect("the history is valid")
@@ -544,6 +567,120 @@ fn conversation(s: &mut Scene<'_, '_>) {
             ("cost_micro_usd", 8_250i64.into()),
             ("cost_basis", "estimated".into()),
             ("seq", Value::SEQ),
+        ],
+    );
+}
+
+/// A question that was asked and answered, a reply that broke off, a price the
+/// user entered and a day to count in.
+fn chat(s: &mut Scene<'_, '_>) {
+    let day = NewEvent::new(Actor::System, "test.added", "spend_day", "spend_day").row(
+        RowChange::insert(
+            "spend_day",
+            [("start_seq", Value::SEQ)],
+            [("day", 20_000i64.into())],
+        ),
+    );
+    s.tx.append(day).expect("appends");
+    let price = NewEvent::new(Actor::User, "test.added", "model_price", "model_price").row(
+        RowChange::upsert(
+            "model_price",
+            [
+                ("provider", "anthropic".into()),
+                ("model", Value::token("claude-x").expect("a token")),
+            ],
+            [
+                ("input", 1i64.into()),
+                ("cache_read", 2i64.into()),
+                ("cache_write", 3i64.into()),
+                ("output", 4i64.into()),
+                UPDATED,
+            ],
+        ),
+    );
+    s.tx.append(price).expect("appends");
+
+    queued_message(s, "chosen message");
+    let key = vec![
+        ("message_id", s.id("chosen message")),
+        ("agent_id", s.id("sage")),
+        ("position", 0i64.into()),
+    ];
+    s.link("message_recipient", key);
+    let (session, human) = (s.id("session"), s.id("chosen message"));
+    s.add(
+        "asking burst",
+        "burst",
+        vec![
+            ("session_id", session),
+            ("message_id", human),
+            ("state", "running".into()),
+            CREATED,
+        ],
+    );
+    let burst = s.id("asking burst");
+    s.update(
+        "chosen message",
+        "message",
+        vec![("state", "complete".into()), ("burst_id", burst), PLACED],
+    );
+    let agent = s.id("sage");
+    s.update(
+        "asking burst",
+        "burst",
+        vec![
+            ("state", "waiting".into()),
+            ("question_seq", Value::SEQ),
+            ("question_code", "ask_to_continue".into()),
+            ("question_reason", "limit".into()),
+            ("question_agent_id", agent),
+            ("question_reserve", 3i64.into()),
+            ("question_spent", 2i64.into()),
+            ("question_limit", 4i64.into()),
+        ],
+    );
+    let (session, agent, burst) = (s.id("session"), s.id("sage"), s.id("asking burst"));
+    s.add(
+        "broken reply",
+        "message",
+        vec![
+            ("session_id", session),
+            ("burst_id", burst),
+            ("kind", "chat".into()),
+            ("author", "agent".into()),
+            ("agent_id", agent),
+            ("state", "streaming".into()),
+            ("context_tokens", 10i64.into()),
+            ("context_window", 1_000i64.into()),
+            CREATED,
+            PLACED,
+        ],
+    );
+    let body = s.text("broken reply", ContentKind::MESSAGE);
+    s.update(
+        "broken reply",
+        "message",
+        vec![
+            ("body_content_id", body),
+            ("state", "interrupted".into()),
+            ("end_code", "rate_limited".into()),
+            ("end_status", 429i64.into()),
+            ("retry_at", Value::NOW),
+        ],
+    );
+    let (session, body) = (s.id("session"), s.text("notice", ContentKind::MESSAGE));
+    s.add(
+        "notice",
+        "message",
+        vec![
+            ("session_id", session),
+            ("kind", "system".into()),
+            ("author", "system".into()),
+            ("body_content_id", body),
+            ("state", "complete".into()),
+            ("note", "halted".into()),
+            CREATED,
+            PLACED,
         ],
     );
 }
