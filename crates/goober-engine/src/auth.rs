@@ -30,13 +30,24 @@ struct Claims {
     client_kind: Value,
     #[serde(default)]
     channel: Value,
+    #[serde(default)]
+    binding: Value,
+}
+
+/// What the app wants a connection for.
+#[derive(Debug, Clone)]
+pub(crate) struct Purpose {
+    pub(crate) channel: Channel,
+    /// Not checked here: only [`Streams`](crate::services::terminal::Streams)
+    /// knows which are good.
+    pub(crate) binding: Option<Token>,
 }
 
 /// Judge the first frame of a connection, and say what the app wants it for.
 ///
 /// The token comes first. Until it is right the answer is the same whatever
 /// else is wrong, so a stranger learns nothing about the engine.
-pub(crate) fn authenticate(hello: &[u8], token: &Token) -> Result<Channel, ErrorBody> {
+pub(crate) fn authenticate(hello: &[u8], token: &Token) -> Result<Purpose, ErrorBody> {
     let claims = serde_json::from_slice::<Claims>(hello)
         .ok()
         .filter(|claims| same(&claims.token, token))
@@ -54,11 +65,15 @@ pub(crate) fn authenticate(hello: &[u8], token: &Token) -> Result<Channel, Error
             "this socket serves the app and nothing else",
         ));
     }
-    serde_json::from_value(claims.channel).map_err(|_| {
+    let channel = serde_json::from_value(claims.channel).map_err(|_| {
         ErrorBody::new(
             ErrorCode::BadHello,
             "channel must be \"control\" or \"stream\"",
         )
+    })?;
+    Ok(Purpose {
+        channel,
+        binding: serde_json::from_value(claims.binding).ok(),
     })
 }
 
@@ -99,8 +114,18 @@ mod tests {
     #[test]
     fn auth_right_token() {
         let token = new_token().expect("token");
-        let wire = hello(&token).to_string();
-        assert_eq!(authenticate(wire.as_bytes(), &token), Ok(Channel::Control));
+        let mut hello = hello(&token);
+        let purpose = authenticate(hello.to_string().as_bytes(), &token).expect("let in");
+        assert_eq!(purpose.channel, Channel::Control);
+        assert!(purpose.binding.is_none());
+
+        hello["channel"] = json!("stream");
+        for (said, binding) in [(json!("word"), Some("word")), (json!(1), None)] {
+            hello["binding"] = said;
+            let purpose = authenticate(hello.to_string().as_bytes(), &token).expect("let in");
+            assert_eq!(purpose.channel, Channel::Stream);
+            assert_eq!(purpose.binding.as_ref().map(Token::expose), binding);
+        }
     }
 
     #[test]

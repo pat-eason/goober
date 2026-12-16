@@ -1,15 +1,16 @@
 //! One running terminal.
 
+use std::future::poll_fn;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll, Waker};
 use std::thread;
 use std::time::Duration;
 
 use alacritty_terminal::grid::Dimensions;
-use portable_pty::Child;
-use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
+use rustix::process::Pid;
 
 use crate::error::PtyError;
-use crate::pty::{self, CommandSpec, Master, Slave, Started};
+use crate::pty::{self, End, Master, Process, Pty, Slave};
 use crate::ring::OutputRing;
 use crate::screen::{Grid, Screen, TermSize};
 use crate::snapshot::{Capture, LiveScreen, Snapshot};
@@ -86,69 +87,66 @@ pub struct Terminal {
 }
 
 struct Shared {
-    pid: Pid,
+    process: Box<dyn Process>,
     master: Master,
     session: Mutex<Session>,
-    exit: Mutex<Option<ExitStatus>>,
+    exit: Mutex<Exit>,
     exited: Condvar,
 }
 
-impl Terminal {
-    /// Start a program.
-    ///
-    /// Fails with [`PtyError::Unavailable`] when the system is out of
-    /// descriptors, pseudo-terminals, processes or threads; see
-    /// [`raise_nofile`](crate::raise_nofile).
-    pub fn spawn(command: &CommandSpec, size: TermSize, grid: GridMode) -> Result<Self, PtyError> {
-        if !size.is_valid() {
-            return Err(PtyError::InvalidSize);
-        }
-        Self::host(pty::start(pty::builder(command)?, size)?, size, grid)
-    }
+#[derive(Default)]
+struct Exit {
+    status: Option<ExitStatus>,
+    /// Tasks that wait for it.
+    waiting: Vec<Waker>,
+}
 
-    /// Look after a program that is already running.
-    pub(crate) fn host(started: Started, size: TermSize, grid: GridMode) -> Result<Self, PtyError> {
-        let Started {
+impl Terminal {
+    /// Look after `process`, a program that was just started on `pty`.
+    ///
+    /// Fails with [`PtyError::Unavailable`] when the system has no thread
+    /// left. The program is killed and collected then.
+    pub fn host(pty: Pty, process: Box<dyn Process>, grid: GridMode) -> Result<Self, PtyError> {
+        let Pty {
             master,
             slave,
-            child,
-        } = started;
-        let Some(pid) = child.process_id().and_then(|pid| Pid::from_raw(pid as i32)) else {
-            pty::abandon(master, slave, child);
-            return Err(PtyError::Spawn("the program has no process id".to_owned()));
-        };
-        let shared = Arc::new(Shared {
-            pid,
-            master,
-            session: Mutex::new(Session::new(size, grid)),
-            exit: Mutex::new(None),
-            exited: Condvar::new(),
-        });
-
-        let (hand_over, take) = std::sync::mpsc::sync_channel(1);
-        let reader = Arc::clone(&shared);
+            size,
+            ..
+        } = pty;
+        let pid = process.id();
+        // What the terminal's thread works on reaches it only once there is
+        // one. Without, it is still here to be cleaned up.
+        let (hand_over, take) = std::sync::mpsc::sync_channel::<(Arc<Shared>, _)>(1);
         let started = thread::Builder::new()
-            .name(format!("pty-{}", pid.as_raw_nonzero()))
+            .name(format!("pty-{pid}"))
             .stack_size(READER_STACK)
             .spawn(move || {
-                if let Ok((slave, child)) = take.recv() {
-                    reader.run(slave, child);
+                if let Ok((shared, slave)) = take.recv() {
+                    shared.run(slave);
                 }
             });
         if let Err(err) = started {
-            pty::abandon(shared, slave, child);
+            pty::abandon(master, slave, &*process);
             return Err(PtyError::Unavailable(err.to_string()));
         }
         // Holding on to a terminal that nothing will revoke would keep it open
         // for ever.
-        let slave = shared.master.controls(pid).then_some(slave);
-        let _ = hand_over.send((slave, child));
+        let controlled = Pid::from_raw(pid).is_some_and(|pid| master.controls(pid));
+        let slave = controlled.then_some(slave);
+        let shared = Arc::new(Shared {
+            process,
+            master,
+            session: Mutex::new(Session::new(size, grid)),
+            exit: Mutex::default(),
+            exited: Condvar::new(),
+        });
+        let _ = hand_over.send((Arc::clone(&shared), slave));
         Ok(Self { shared })
     }
 
     /// Process id of the program, which leads the terminal's session.
     pub fn pid(&self) -> u32 {
-        self.shared.pid.as_raw_nonzero().get() as u32
+        self.shared.process.id().unsigned_abs()
     }
 
     /// Send input exactly as given.
@@ -168,6 +166,10 @@ impl Terminal {
         self.shared.master.resize(size)?;
         session.resize(size);
         Ok(())
+    }
+
+    pub fn size(&self) -> TermSize {
+        self.shared.session().size
     }
 
     /// Attach a view: a snapshot of the terminal as it is now, then its live
@@ -208,7 +210,7 @@ impl Terminal {
 
     /// The exit status, once the program has ended and its output was read.
     pub fn exit_status(&self) -> Option<ExitStatus> {
-        self.shared.exit().clone()
+        self.shared.exit().status.clone()
     }
 
     /// Wait up to `timeout` for the program to end.
@@ -216,30 +218,51 @@ impl Terminal {
         let (exit, _) = self
             .shared
             .exited
-            .wait_timeout_while(self.shared.exit(), timeout, |exit| exit.is_none())
+            .wait_timeout_while(self.shared.exit(), timeout, |exit| exit.status.is_none())
             .unwrap_or_else(PoisonError::into_inner);
-        exit.clone()
+        exit.status.clone()
+    }
+
+    /// [`wait`](Self::wait) for async code, without a limit.
+    pub async fn ended(&self) -> ExitStatus {
+        poll_fn(|cx| self.poll_ended(cx)).await
+    }
+
+    fn poll_ended(&self, cx: &mut Context<'_>) -> Poll<ExitStatus> {
+        let mut exit = self.shared.exit();
+        if let Some(status) = &exit.status {
+            return Poll::Ready(status.clone());
+        }
+        if !exit.waiting.iter().any(|it| it.will_wake(cx.waker())) {
+            exit.waiting.push(cx.waker().clone());
+        }
+        Poll::Pending
+    }
+
+    /// Ask the program to end, or make it. Returns at once, and from here on
+    /// neither a slow view nor Ctrl-S holds back what it still prints.
+    ///
+    /// What the system does besides: when the program ends it hangs up the
+    /// group in the foreground. A job in the background that ignores that
+    /// lives on, as it would in any other terminal.
+    pub fn end(&self, how: End) {
+        self.shared.end(how);
     }
 
     /// End the program: hang up, wait up to `grace`, then kill.
-    ///
-    /// Signals the program itself. The system hangs up its foreground
-    /// children when it dies; background ones may live on.
     pub fn terminate(&self, grace: Duration) -> ExitStatus {
-        self.shared.close();
-        self.shared.signal(Signal::HUP);
+        self.end(End::HangUp);
         if let Some(status) = self.wait(grace) {
             return status;
         }
-        self.shared.signal(Signal::KILL);
+        self.end(End::Kill);
         self.wait(KILL_WAIT).unwrap_or(ExitStatus::Unknown)
     }
 }
 
 impl Drop for Terminal {
     fn drop(&mut self) {
-        self.shared.close();
-        self.shared.signal(Signal::KILL);
+        self.end(End::Kill);
     }
 }
 
@@ -257,14 +280,14 @@ impl Shared {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn exit(&self) -> MutexGuard<'_, Option<ExitStatus>> {
+    fn exit(&self) -> MutexGuard<'_, Exit> {
         self.exit.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The terminal's thread: read until the terminal closes, then collect the
     /// exit status. However long that takes, `slave` keeps what the program
     /// printed from being thrown away.
-    fn run(&self, slave: Option<Slave>, child: Box<dyn Child + Send + Sync>) {
+    fn run(&self, slave: Option<Slave>) {
         let mut buf = vec![0; READ_BUFFER];
         while let Ok(n @ 1..) = self.master.read(&mut buf) {
             let (answer, views) = self.session().output(&buf[..n]);
@@ -277,45 +300,27 @@ impl Shared {
         }
         drop(slave);
         self.session().end();
-        self.reap(child);
-    }
-
-    fn reap(&self, mut child: Box<dyn Child + Send + Sync>) {
-        // Wait without collecting first, so that the process id stays taken
-        // until `exit` is set and `signal` can never hit a stranger.
-        let _ = waitid(
-            WaitId::Pid(self.pid),
-            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
-        );
-        let mut exit = self.exit();
-        *exit = Some(match child.wait() {
-            Ok(status) => match status.signal() {
-                Some(name) => ExitStatus::Signal(name.to_owned()),
-                None => ExitStatus::Code(status.exit_code()),
-            },
-            Err(_) => ExitStatus::Unknown,
-        });
+        let status = self.process.wait();
+        let waiting = {
+            let mut exit = self.exit();
+            exit.status = Some(status);
+            std::mem::take(&mut exit.waiting)
+        };
         self.exited.notify_all();
+        waiting.into_iter().for_each(Waker::wake);
     }
 
-    /// Signal the program to end. It cannot finish exiting until everything it
-    /// printed has been read, so nothing may hold that up: see also
-    /// [`close`](Self::close).
-    fn signal(&self, signal: Signal) {
-        let exit = self.exit();
-        if exit.is_none() {
-            let _ = kill_process(self.pid, signal);
-            self.master.resume_output();
-        }
-    }
-
-    /// Stop letting slow views hold back output.
-    fn close(&self) {
+    /// End the program. It cannot finish exiting until everything it printed
+    /// has been read, so nothing may hold that up any longer.
+    fn end(&self, how: End) {
         let mut session = self.session();
         session.closing = true;
         for view in &session.views {
             view.stop_throttling();
         }
+        drop(session);
+        self.process.end(how);
+        self.master.resume_output();
     }
 }
 
@@ -330,11 +335,6 @@ impl Terminal {
     /// The output still in the ring.
     pub(crate) fn printed(&self) -> Vec<u8> {
         self.shared.session().ring.to_vec()
-    }
-
-    /// Run `check` while the exit status cannot change.
-    pub(crate) fn with_exit<R>(&self, check: impl FnOnce(Option<&ExitStatus>) -> R) -> R {
-        check(self.shared.exit().as_ref())
     }
 }
 

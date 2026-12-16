@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use goober_store::{Store, StoreError, StoreOptions};
+use goober_store::{Recovered, Store, StoreError, StoreOptions};
 use tokio::sync::watch;
 
 /// The engine's database, and the number of the last event in it that is
@@ -74,6 +74,14 @@ impl Database {
         let seq = self.run(newest).await?;
         advance(&self.committed, seq);
         Ok(self.committed())
+    }
+
+    /// See [`Store::recover_orphans`].
+    pub(crate) fn recover_orphans(&self) -> Result<Recovered, StoreError> {
+        self.store
+            .as_ref()
+            .ok_or(StoreError::Closed)?
+            .recover_orphans()
     }
 
     /// Finish the writes already asked for and close the files.

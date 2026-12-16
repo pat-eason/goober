@@ -1,0 +1,16 @@
+{
+  "sessions": 300,
+  "active": 10,
+  "descriptors": 256,
+  "before_mb": 4.54,
+  "spawn_total_s": 2.867,
+  "tool": "smoke-300",
+  "seconds": 60,
+  "engine_footprint_mb": 276.76,
+  "limit_mb": 1000,
+  "stream_mb_per_s": 10.03,
+  "engine_cpu_pct": 25.5,
+  "passes": true,
+  "sessions_lost": 0,
+  "limited": true
+}

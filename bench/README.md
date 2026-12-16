@@ -2,7 +2,9 @@
 
 Tools that measure whether the planned stack is fast and small enough. They are
 not part of the product, and nothing under `crates/` may depend on them. The
-terminal code they measure is the real one, `crates/goober-pty`.
+terminal code they measure is the real one, `crates/goober-pty`, and programs are
+started the way the engine starts them. `scripts/smoke-300.sh` measures the
+engine itself, through its socket.
 
 ```sh
 cargo build --release

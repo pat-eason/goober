@@ -7,7 +7,12 @@ use std::fmt::Write;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::Duration;
 
-use goober_pty::{CommandSpec, GridMode, TermSize, Terminal};
+use goober_pty::{GridMode, TermSize};
+
+#[path = "../src/testing.rs"]
+mod testing;
+
+use testing::{SIZE, spawn_as};
 
 struct Counting;
 
@@ -28,11 +33,6 @@ unsafe impl GlobalAlloc for Counting {
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
-
-const SIZE: TermSize = TermSize {
-    cols: 120,
-    rows: 40,
-};
 
 /// One cell is 24 bytes, and there are a primary and an alternate screen.
 const SCREENS: isize = 2 * 120 * 40 * 24;
@@ -58,12 +58,7 @@ fn settled() -> isize {
 /// making the window taller and wider, and back again.
 fn measure(mode: GridMode, file: &str) -> (isize, isize) {
     let before = settled();
-    let command = CommandSpec {
-        argv: vec!["/bin/cat".into(), file.into(), "-".into()],
-        env: vec![],
-        cwd: "/".into(),
-    };
-    let terminal = Terminal::spawn(&command, SIZE, mode).expect("spawn");
+    let terminal = spawn_as(&["/bin/cat", file, "-"], SIZE, mode).expect("spawn");
     while terminal.stats().output_bytes < 5_000 * 100 {
         std::thread::sleep(Duration::from_millis(10));
     }

@@ -354,10 +354,11 @@ fn workspace_nothing_logged() {
         ask(method, json!({"provider": "openai"}));
     }
 
-    // None was forgotten.
+    // None was forgotten. `terminal_privacy.rs` does the same for terminals.
+    let others = ["engine.", "events.", "terminal."];
     let all = methods().into_iter();
     let all: BTreeSet<_> = all
-        .filter(|it| !it.starts_with("engine.") && !it.starts_with("events."))
+        .filter(|it| !others.iter().any(|other| it.starts_with(other)))
         .filter(|it| !is_of_the_chat(it))
         .collect();
     assert_eq!(called, all);
