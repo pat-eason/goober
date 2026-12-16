@@ -266,6 +266,48 @@ fn damage_that_is_found_while_cleaning() {
     assert!(desk.finds(&next));
 }
 
+/// Breaks the rule that work on the index appends no events.
+struct Loud;
+
+impl Sink for Loud {
+    fn changed(&mut self, tx: &mut WriteTx<'_>, changes: &[Change]) -> Result<(), StoreError> {
+        let id = Id::new();
+        tx.append(NewEvent::new(Actor::System, "test.said", "test", &id))?;
+        Indexer.changed(tx, changes)
+    }
+}
+
+/// Undoing the work on the index would undo its event as well, and the number of
+/// that event would be told to everybody. So the whole command fails.
+#[test]
+fn an_event_is_never_undone_behind_anybodys_back() {
+    let desk = Desk::new();
+    desk.write(&Canary::with_words(20));
+    let Desk {
+        dir, store, told, ..
+    } = desk;
+    store.close().expect("closes");
+    let (_, damage) = DAMAGE[0];
+    raw(dir.path()).execute_batch(damage).expect("breaks it");
+    let mut options = options(&told);
+    options.sinks = vec![Box::new(Loud)];
+    let store = Store::open_with(dir.path(), options).expect("opens");
+    let count = || store.read(|r| r.query("SELECT max(seq) FROM events", [], |row| row.get(0)));
+    let before: Vec<i64> = count().expect("reads");
+    let refused = store.write(|tx| {
+        let about = tx.text(ContentKind::PROFILE, "some words");
+        let id = Id::new();
+        let set = [
+            ("about_content_id", (&about).into()),
+            ("updated_seq", Value::SEQ),
+        ];
+        let row = RowChange::insert("profile", [("id", (&id).into())], set);
+        tx.append(NewEvent::new(Actor::User, "profile.created", "profile", &id).row(row))
+    });
+    assert!(matches!(refused, Err(StoreError::Corrupt)), "{refused:?}");
+    assert_eq!(count().expect("reads"), before);
+}
+
 /// Other errors are not taken for a damaged index, and then nothing is kept.
 #[test]
 fn other_errors_still_stop_a_command() {
