@@ -7,12 +7,14 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use goober_engine::{Context, Registry, run_with};
 use goober_protocol::frame::{FrameDecoder, FrameKind, encode};
 use goober_protocol::handshake::PROTOCOL_VERSION;
+use goober_secrets::MemoryStore;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -45,9 +47,55 @@ pub fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
 pub struct Engine {
     dir: TempDir,
     child: Child,
+    /// Whether it keeps API keys in memory. The real program uses the Keychain.
+    keys_in_memory: bool,
+}
+
+/// Set in the environment of a test binary that plays the engine.
+pub const PLAY_THE_ENGINE: &str = "GOOBER_TEST_ENGINE";
+
+/// Not a test. [`Engine::with_keys_in_memory`] runs this binary again with only
+/// this in it.
+#[test]
+#[ignore = "started by other tests"]
+fn engine_process() {
+    play_the_engine(|_, _| {});
+}
+
+/// Be an engine with these methods beside its own, if that is what this
+/// process was started for. Does not return then.
+pub fn play_the_engine(extend: impl FnOnce(&Context, &mut Registry)) {
+    if std::env::var_os(PLAY_THE_ENGINE).is_none() {
+        return;
+    }
+    let ended = run_with(false, |_| Ok(Arc::new(MemoryStore::new())), extend);
+    if let Err(err) = &ended {
+        eprintln!("{err}");
+    }
+    // Nobody reads what the test runner would print now.
+    std::process::exit(i32::from(ended.is_err()));
 }
 
 impl Engine {
+    /// The engine as it is, except that it keeps API keys in memory.
+    pub fn with_keys_in_memory() -> Self {
+        let this = std::env::current_exe().expect("this binary");
+        Self::played_by("common::engine_process", temp_dir(), Command::new(this))
+    }
+
+    /// Let this test binary be the engine, in a process of its own: the whole
+    /// engine, with methods of the tests' beside its own and with API keys in
+    /// memory. `test` is an ignored test that calls [`play_the_engine`], and
+    /// `command` has to run this binary.
+    pub fn played_by(test: &str, dir: TempDir, mut command: Command) -> Self {
+        command
+            .args(["--exact", test, "--ignored"])
+            .env(PLAY_THE_ENGINE, "1");
+        let mut engine = Self::start_in(dir, &mut command);
+        engine.keys_in_memory = true;
+        engine
+    }
+
     pub fn start() -> Self {
         Self::start_in(temp_dir(), &mut Command::new(ENGINE))
     }
@@ -67,7 +115,11 @@ impl Engine {
             .spawn()
             .expect("start the engine");
         // From here on it is killed even if this fails.
-        let mut engine = Self { dir, child };
+        let mut engine = Self {
+            dir,
+            child,
+            keys_in_memory: false,
+        };
         let Some(line) = first_line(engine.child.stdout.take().expect("stdout")) else {
             panic!("the engine did not start:\n{}", engine.log());
         };
@@ -97,7 +149,9 @@ impl Engine {
     }
 
     pub fn connect(&self) -> Client {
-        Client::connect(&self.run_dir()).expect("connect")
+        let mut client = Client::connect(&self.run_dir()).expect("connect");
+        client.may_send_keys = self.keys_in_memory;
+        client
     }
 
     /// Connect as the app does.
@@ -165,6 +219,7 @@ pub struct Client {
     socket: UnixStream,
     decoder: FrameDecoder,
     next_id: u64,
+    may_send_keys: bool,
 }
 
 impl Client {
@@ -175,11 +230,23 @@ impl Client {
             socket,
             decoder: FrameDecoder::default(),
             next_id: 0,
+            may_send_keys: false,
         })
     }
 
     /// Write whatever the engine still takes. It may have hung up already.
+    ///
+    /// # Panics
+    ///
+    /// When this would make the real program use the Keychain of whoever runs
+    /// the tests. Only an engine from [`Engine::played_by`] gets such requests.
     pub fn send_bytes(&mut self, bytes: &[u8]) {
+        let method = b"\"secrets.";
+        let about_keys = bytes.windows(method.len()).any(|part| part == method);
+        assert!(
+            self.may_send_keys || !about_keys,
+            "this engine uses the Keychain"
+        );
         let _ = self.socket.write_all(bytes);
     }
 

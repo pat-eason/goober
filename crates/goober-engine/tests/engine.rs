@@ -69,7 +69,9 @@ fn auth_right_token() {
         "welcome": {
             "protocol": PROTOCOL_VERSION,
             "engine_version": env!("CARGO_PKG_VERSION"),
-            "capabilities": ["engine", "events"],
+            "capabilities": [
+                "agent", "channel", "engine", "events", "profile", "project", "secrets", "session",
+            ],
             "scopes": ["all"],
         }
     });
@@ -233,7 +235,9 @@ fn registry() -> Vec<Value> {
 /// registry.rs. This is the same promise from the outside, for every method.
 #[test]
 fn origin_enforced_over_the_whole_registry() {
-    let engine = Engine::start();
+    // Should one of these requests ever get through, it must not be to the
+    // Keychain.
+    let engine = Engine::with_keys_in_memory();
     let token = engine.token();
     let methods = registry();
     assert!(!methods.is_empty());

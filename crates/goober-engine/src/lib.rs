@@ -6,10 +6,12 @@
 
 use std::io::{self, Write};
 use std::os::unix::net;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use goober_protocol::handshake::PROTOCOL_VERSION;
+use goober_secrets::{MemoryStore, SecretError, SecretStore};
 use nix::sys::resource::{Resource, getrlimit};
 use nix::sys::stat::{Mode, umask};
 use serde_json::{Value, json};
@@ -36,7 +38,7 @@ pub use connection::AppOrigin;
 pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
-pub use services::Context;
+pub use services::{Context, workspace};
 pub use subscriptions::Subscriptions;
 
 use peer::Gatekeeper;
@@ -49,16 +51,28 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// (the default), `debug` or `trace`.
 pub const ENV_LOG: &str = "GOOBER_LOG";
 
+/// Where the engine keeps API keys.
+pub type Secrets = Arc<dyn SecretStore>;
+
 /// Run the engine until SIGTERM or SIGINT. With `detached` it first leaves the
 /// session it was started in, and logs to a file.
-pub fn run(detached: bool) -> Result<(), StartError> {
-    run_with(detached, |_, _| {})
+///
+/// `open_secrets` is called once with the data directory. There is no default
+/// for it, and nothing in this library can open the Keychain: only the program
+/// does that, in `main.rs`. So a test that forgets to say where secrets go does
+/// not compile.
+pub fn run(
+    detached: bool,
+    open_secrets: impl FnOnce(&Path) -> Result<Secrets, SecretError>,
+) -> Result<(), StartError> {
+    run_with(detached, open_secrets, |_, _| {})
 }
 
-/// Like [`run`], with methods of the caller's beside the engine's own. The
-/// engine's tests need some: nothing in the engine can write an event yet.
+/// Like [`run`], with methods of the caller's beside the engine's own, for the
+/// engine's tests.
 pub fn run_with(
     detached: bool,
+    open_secrets: impl FnOnce(&Path) -> Result<Secrets, SecretError>,
     extend: impl FnOnce(&Context, &mut Registry),
 ) -> Result<(), StartError> {
     let private = PrivateMask::set();
@@ -77,7 +91,11 @@ pub fn run_with(
     drop(private);
     tracing::info!(version = VERSION, pid = std::process::id(), "starting");
     raise_nofile();
-    let context = Context::new(Database::open(&data_dir)?);
+    let database = Database::open(&data_dir)?;
+    // After the database. Which secrets belong to a data directory can only be
+    // said of one that exists, and opening the database makes sure of that.
+    let secrets = open_secrets(&data_dir)?;
+    let context = Context::new(database, secrets, &data_dir);
     let mut registry = services::all(&context);
     extend(&context, &mut registry);
 
@@ -106,9 +124,12 @@ pub fn start_detached() -> Result<(), StartError> {
 
 /// What `--print-protocol` prints.
 pub fn describe_protocol() -> Value {
+    // Nothing is called, so nothing is ever looked up in these.
+    let secrets = Arc::new(MemoryStore::new());
+    let context = Context::new(Database::closed(), secrets, Path::new("/"));
     json!({
         "protocol": PROTOCOL_VERSION,
-        "methods": services::all(&Context::new(Database::closed())).methods(),
+        "methods": services::all(&context).methods(),
     })
 }
 

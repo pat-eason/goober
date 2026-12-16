@@ -1,0 +1,319 @@
+//! What a client may call things, and how much it may say about them.
+//!
+//! Longer texts are kept exactly as they were given. Names are trimmed, and a
+//! name that does not look like what it is gets refused: somebody has to be
+//! able to tell two of them apart, and to read what a question on screen is
+//! about.
+
+use goober_chat::{Handle, HandleError};
+use goober_protocol::workspace::{Color, Icon, Limits};
+use goober_store::{StoreError, Value};
+
+use super::{Rows, WorkspaceError};
+
+/// A name that has to be there. `field` is what the client calls it.
+pub(super) fn name(field: &'static str, text: &str) -> Result<String, WorkspaceError> {
+    short(field, text, Limits::NAME)?.ok_or_else(|| {
+        WorkspaceError::refused("name_empty", format!("{field}: there has to be one"))
+    })
+}
+
+/// One line of text without anything hidden in it. None when it is empty.
+pub(super) fn short(
+    field: &'static str,
+    text: &str,
+    most: usize,
+) -> Result<Option<String>, WorkspaceError> {
+    let text = text.trim();
+    within(field, text, most)?;
+    if has_hidden(text) {
+        return Err(WorkspaceError::refused(
+            "name_characters",
+            format!(
+                "{field}: line breaks, control characters and characters that hide or \
+                 reorder text are not allowed"
+            ),
+        ));
+    }
+    Ok((!text.is_empty()).then(|| text.to_owned()))
+}
+
+/// Text that is kept as it is. None when it is empty.
+pub(super) fn long(
+    field: &'static str,
+    text: String,
+    most: usize,
+) -> Result<Option<String>, WorkspaceError> {
+    within(field, &text, most)?;
+    Ok((!text.is_empty()).then_some(text))
+}
+
+fn within(field: &'static str, text: &str, most: usize) -> Result<(), WorkspaceError> {
+    // Counting stops early on a text that is far too long.
+    if text.chars().nth(most).is_some() {
+        return Err(WorkspaceError::refused(
+            "text_too_long",
+            format!("{field}: at most {most} characters"),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether a line of text shows less than it holds, or in another order.
+fn has_hidden(text: &str) -> bool {
+    let mut before = None;
+    let mut rest = text.chars().peekable();
+    while let Some(this) = rest.next() {
+        let hidden = match this {
+            // They join or separate the letters of some scripts and the parts
+            // of some emoji. Between other characters they only hide.
+            '\u{200C}' | '\u{200D}' => {
+                let wide = |it: Option<char>| it.is_some_and(|it| !it.is_ascii());
+                !wide(before) || !wide(rest.peek().copied())
+            }
+            // They choose how the character before them is drawn. Digits, `#`
+            // and `*` are there because of the emoji for keys.
+            '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}' => !before
+                .is_some_and(|it| !it.is_ascii() || it.is_ascii_digit() || it == '#' || it == '*'),
+            _ => {
+                this.is_control()
+                    || matches!(this,
+                        // Nothing to see.
+                        '\u{AD}' | '\u{34F}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+                        | '\u{180B}'..='\u{180F}' | '\u{200B}' | '\u{3164}' | '\u{FEFF}'
+                        | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}' | '\u{1D173}'..='\u{1D17A}'
+                        // Copies of ASCII that nothing draws.
+                        | '\u{E0000}'..='\u{E0FFF}'
+                        // Direction.
+                        | '\u{61C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
+                        | '\u{2060}'..='\u{206F}'
+                        // Line breaks that are no control characters.
+                        | '\u{2028}' | '\u{2029}')
+            }
+        };
+        if hidden {
+            return true;
+        }
+        before = Some(this);
+    }
+    false
+}
+
+/// The name an agent is mentioned by. Stricter than what the chat can handle,
+/// and the chat is asked as well: it knows which names are its own.
+pub(super) fn handle(text: &str) -> Result<String, WorkspaceError> {
+    let shape = (2..=32).contains(&text.len())
+        && text.starts_with(|first: char| first.is_ascii_lowercase())
+        && text
+            .bytes()
+            .all(|it| it.is_ascii_lowercase() || it.is_ascii_digit() || b"-_".contains(&it));
+    match Handle::new(text) {
+        Ok(_) if shape => Ok(text.to_owned()),
+        Err(HandleError::Reserved) if shape => Err(WorkspaceError::refused(
+            "handle_reserved",
+            "handle: the app itself speaks under this name",
+        )),
+        _ => Err(WorkspaceError::refused(
+            "handle_invalid",
+            "handle: 2 to 32 of a-z, 0-9, - and _, the first a letter",
+        )),
+    }
+}
+
+/// A provider's id of a model. It goes into the event log, where it stays, so
+/// it has to look like one. A key pasted into the wrong field does not.
+pub(super) fn model(text: &str) -> Result<Value, WorkspaceError> {
+    let allowed = |it: u8| it.is_ascii_alphanumeric() || b"._:/@-".contains(&it);
+    let start = text.get(..3).unwrap_or_default().to_ascii_lowercase();
+    let is_key = ["sk-", "fw_", "fw-"].contains(&start.as_str());
+    let refused = || {
+        WorkspaceError::refused(
+            "model_invalid",
+            format!(
+                "model: at most {} of a-z, A-Z, 0-9 and . _ : / @ -, and not an API key",
+                Limits::MODEL
+            ),
+        )
+    };
+    if is_key || text.len() > Limits::MODEL || !text.bytes().all(allowed) {
+        return Err(refused());
+    }
+    Value::token(text).map_err(|_| refused())
+}
+
+/// The colour and icon of something, where the client chose them.
+pub(super) struct Look {
+    color: Option<Color>,
+    icon: Option<Icon>,
+}
+
+impl Look {
+    pub(super) fn parse(color: Option<&str>, icon: Option<&str>) -> Result<Self, WorkspaceError> {
+        let unknown = |field: &str| {
+            WorkspaceError::refused(
+                "identifier_unknown",
+                format!("{field}: not one of the names there are"),
+            )
+        };
+        let color = color.map(|it| Color::from_name(it).ok_or_else(|| unknown("color")));
+        let icon = icon.map(|it| Icon::from_name(it).ok_or_else(|| unknown("icon")));
+        Ok(Self {
+            color: color.transpose()?,
+            icon: icon.transpose()?,
+        })
+    }
+
+    /// Fill in what is left open: the n-th channel gets the n-th colour and the
+    /// n-th icon, and both start again at the end of their list. `table` is
+    /// `channel` or `project`.
+    pub(super) fn or_next(
+        &self,
+        db: &impl Rows,
+        table: &'static str,
+    ) -> Result<(&'static str, &'static str), StoreError> {
+        let sql = format!("SELECT count(*) FROM {table}");
+        let count = db.one(&sql, [], |row| row.get::<_, i64>(0))?.unwrap_or(0);
+        let count = usize::try_from(count).unwrap_or(0);
+        let color = self.color.unwrap_or(Color::ALL[count % Color::ALL.len()]);
+        let icon = self.icon.unwrap_or(Icon::ALL[count % Icon::ALL.len()]);
+        Ok((color.as_str(), icon.as_str()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_trimmed_and_otherwise_kept() {
+        for (given, kept) in [
+            ("  Garden \t", "Garden"),
+            ("a  b", "a  b"),
+            ("\u{a0}Caf\u{e9}\u{2003}", "Caf\u{e9}"),
+            // A decomposed letter stays decomposed.
+            ("Cafe\u{301}", "Cafe\u{301}"),
+            ("\u{1F469}\u{200D}\u{1F4BB}", "\u{1F469}\u{200D}\u{1F4BB}"),
+            (
+                "\u{2764}\u{FE0F} 1\u{FE0F}\u{20E3}",
+                "\u{2764}\u{FE0F} 1\u{FE0F}\u{20E3}",
+            ),
+            // Persian, which needs the non-joiner.
+            (
+                "\u{645}\u{6CC}\u{200C}\u{62E}",
+                "\u{645}\u{6CC}\u{200C}\u{62E}",
+            ),
+            (
+                "\u{5E9}\u{5DC}\u{5D5}\u{5DD}",
+                "\u{5E9}\u{5DC}\u{5D5}\u{5DD}",
+            ),
+        ] {
+            assert_eq!(name("name", given).expect("a name"), kept, "{given:?}");
+        }
+    }
+
+    #[test]
+    fn names_show_what_they_are() {
+        for bad in [
+            "two\nlines",
+            "tab\there",
+            "nul\0",
+            "esc\u{1b}[31m",
+            "rtl\u{202E}fdp.exe",
+            "isolate\u{2066}x",
+            "mark\u{200F}x",
+            "zero\u{200B}width",
+            "bom\u{FEFF}x",
+            "soft\u{AD}hyphen",
+            "tag\u{E0041}x",
+            "filler\u{3164}x",
+            "line\u{2028}x",
+            "a\u{200D}b",
+            "\u{1F469}\u{200D}",
+            "a\u{FE0F}",
+        ] {
+            let refused = name("name", bad).expect_err("refused");
+            assert_eq!(refused.code(), "name_characters", "{bad:?}");
+        }
+        for empty in ["", "  ", "\n\t"] {
+            let refused = name("name", empty).expect_err("refused");
+            assert_eq!(refused.code(), "name_empty", "{empty:?}");
+        }
+    }
+
+    #[test]
+    fn lengths_are_counted_in_characters() {
+        let most = "\u{1F469}".repeat(Limits::NAME);
+        assert_eq!(name("name", &most).expect("fits"), most);
+        let refused = name("name", &format!("{most}x")).expect_err("refused");
+        assert_eq!(refused.code(), "text_too_long");
+        assert_eq!(
+            refused.to_string(),
+            "text_too_long: name: at most 100 characters"
+        );
+        // Spaces around a name do not count.
+        assert!(name("name", &format!(" {most} ")).is_ok());
+    }
+
+    #[test]
+    fn long_text_is_kept_as_it_is() {
+        let text = "  # Rules\r\n\t- be kind\u{200B}\0 \n".to_owned();
+        let kept = long("persona", text.clone(), 100).expect("fits");
+        assert_eq!(kept, Some(text));
+        assert_eq!(long("persona", String::new(), 100).expect("fits"), None);
+        assert!(long("persona", "x".repeat(101), 100).is_err());
+    }
+
+    /// Everything this accepts can also be spoken under in a chat.
+    #[test]
+    fn a_handle_is_one_for_the_chat_too() {
+        // Every byte in every place that matters, and the lengths around the
+        // limits.
+        let mut tried: Vec<String> = (0..=255u8)
+            .flat_map(|byte| {
+                let it = char::from(byte);
+                [
+                    format!("{it}"),
+                    format!("{it}a"),
+                    format!("a{it}"),
+                    format!("a{it}b"),
+                ]
+            })
+            .collect();
+        tried.extend((0..40).map(|length| "a".repeat(length)));
+        tried.extend(["goober", "Goober", "GOOBER", "goobers", "sage"].map(str::to_owned));
+        let mut accepted = 0;
+        for text in tried {
+            if handle(&text).is_ok() {
+                accepted += 1;
+                assert!(Handle::new(&text).is_ok(), "{text:?}");
+            }
+        }
+        // 26 + 2 * (26 + 10 + 2) from the bytes, 31 lengths, and two words.
+        assert_eq!(accepted, 26 + 2 * 38 + 31 + 2);
+    }
+
+    #[test]
+    fn a_model_is_not_a_key() {
+        for good in [
+            "claude-opus-5",
+            "gpt-5.1",
+            "ft:gpt-4o:acme::abc123",
+            "accounts/fireworks/models/kimi-k2",
+        ] {
+            assert!(model(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "",
+            "two words",
+            "caf\u{e9}",
+            "sk-ant-not-a-real-key",
+            "SK-x",
+            "fw_not-a-real-key",
+            &"x".repeat(129),
+            &"0a".repeat(20),
+        ] {
+            let refused = model(bad).expect_err("refused");
+            assert_eq!(refused.code(), "model_invalid", "{bad}");
+        }
+    }
+}

@@ -1,0 +1,392 @@
+//! Projects, and the one workspace that each of them has.
+
+use std::path::Path;
+
+use goober_protocol::workspace::{
+    self as wire, CreateProject, Limits, ListProjects, NewWorkspace, NewWorktree, Page, Project,
+    RenameProject, Versioned,
+};
+use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
+
+use super::error::not_found;
+use super::folders::{Folder, clear_of, overlap};
+use super::provision::{NewProject, Worktree};
+use super::rows::{Window, content_id, id, same, some_text, text, versioned};
+use super::words::{self, Look};
+use super::{Rows, Workspace, WorkspaceError, channels, purge};
+
+/// The event that made it comes last.
+const PROJECT: &str = "
+    SELECT p.id, p.channel_id, p.name_content_id, n.body, p.purpose_content_id, u.body, p.color,
+      p.icon, p.state, w.id, w.kind, w.state, w.path_content_id, l.body, w.branch_content_id,
+      b.body, w.repository_id, p.created_seq
+    FROM project AS p
+      JOIN workspace AS w ON w.project_id = p.id
+      LEFT JOIN content AS n ON n.id = p.name_content_id
+      LEFT JOIN content AS u ON u.id = p.purpose_content_id
+      LEFT JOIN content AS l ON l.id = w.path_content_id
+      LEFT JOIN content AS b ON b.id = w.branch_content_id";
+
+fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
+    Ok(Project {
+        id: row.get(0)?,
+        channel_id: row.get(1)?,
+        name: some_text(row, 2, 3)?,
+        purpose: text(row, 4, 5)?,
+        color: row.get(6)?,
+        icon: row.get(7)?,
+        state: row.get(8)?,
+        workspace: wire::Workspace {
+            id: row.get(9)?,
+            kind: row.get(10)?,
+            state: row.get(11)?,
+            path: some_text(row, 12, 13)?,
+            branch: text(row, 14, 15)?,
+            repository_id: row.get(16)?,
+        },
+    })
+}
+
+/// What a client said about a new project, checked as far as that goes without
+/// the database.
+struct Draft {
+    channel: String,
+    name: String,
+    purpose: Option<String>,
+    look: Look,
+}
+
+impl Draft {
+    fn check(params: &CreateProject) -> Result<Self, WorkspaceError> {
+        let purpose = params.purpose.clone().unwrap_or_default();
+        Ok(Self {
+            channel: params.channel_id.clone(),
+            name: words::name("name", &params.name)?,
+            purpose: words::long("purpose", purpose, Limits::PURPOSE)?,
+            look: Look::parse(params.color.as_deref(), params.icon.as_deref())?,
+        })
+    }
+}
+
+/// Where the files of a new project are.
+enum Site {
+    Folder { name: String, path: String },
+    Worktree(Worktree),
+}
+
+impl Site {
+    fn path(&self) -> &str {
+        match self {
+            Self::Folder { path, .. } => path,
+            Self::Worktree(worktree) => &worktree.path,
+        }
+    }
+}
+
+impl Workspace {
+    pub async fn project(&self, id: String) -> Result<Versioned<Project>, WorkspaceError> {
+        self.read(move |r| versioned(r, find(r, &id)?.1)).await
+    }
+
+    /// Closed ones too, oldest first.
+    pub async fn projects(&self, params: ListProjects) -> Result<Page<Project>, WorkspaceError> {
+        let window = Window::new(params.after, params.limit);
+        self.read(move |r| {
+            let sql = format!(
+                "{PROJECT} WHERE p.created_seq > ?1 AND (?3 IS NULL OR p.channel_id = ?3)
+                 ORDER BY p.created_seq LIMIT ?2"
+            );
+            let channel = params.channel_id;
+            let found = r.rows(&sql, (window.after(), window.rows(), channel), |row| {
+                Ok((row.get(17)?, project(row)?))
+            })?;
+            window.page(r, found)
+        })
+        .await
+    }
+
+    pub async fn create_project(
+        &self,
+        actor: Actor,
+        params: CreateProject,
+    ) -> Result<Versioned<Project>, WorkspaceError> {
+        let draft = Draft::check(&params)?;
+        match params.workspace {
+            NewWorkspace::Folder { path } => self.create_in_folder(actor, draft, path).await,
+            NewWorkspace::Worktree(worktree) => {
+                self.create_in_worktree(actor, draft, worktree).await
+            }
+        }
+    }
+
+    async fn create_in_folder(
+        &self,
+        actor: Actor,
+        draft: Draft,
+        path: String,
+    ) -> Result<Versioned<Project>, WorkspaceError> {
+        let root = self.inner.worktrees.get().map(|it| it.root()).transpose()?;
+        let service = self.clone();
+        // All of it on one thread that may block: a drive can take its time.
+        let job = move |store: &goober_store::Store| {
+            let folder = Folder::open(&path)?;
+            let taken = store.read(|r| taken(r))?;
+            // Outside of the transaction, or a drive that does not answer would
+            // stop every other command.
+            let ground = &service.inner.ground;
+            ground.check(&folder, root.as_deref(), &taken)?;
+            folder.confirm()?;
+            let site = Site::Folder {
+                name: folder.name().to_owned(),
+                path: folder.path().to_owned(),
+            };
+            let (project, workspace) = (Id::new(), Id::new());
+            store.write(move |tx| {
+                record(tx, actor, &project, &workspace, draft, &site)?;
+                answer(tx, &project)
+            })
+        };
+        Ok(self.inner.database.run(job).await?.value)
+    }
+
+    async fn create_in_worktree(
+        &self,
+        actor: Actor,
+        draft: Draft,
+        worktree: NewWorktree,
+    ) -> Result<Versioned<Project>, WorkspaceError> {
+        let Some(provisioner) = self.inner.worktrees.get() else {
+            return Err(WorkspaceError::refused(
+                "workspace_kind_unavailable",
+                "workspace: this engine cannot make worktrees yet",
+            ));
+        };
+        let (project, workspace) = (Id::new(), Id::new());
+        let planned = provisioner
+            .plan(NewProject {
+                actor,
+                project: project.clone(),
+                workspace: workspace.clone(),
+                name: draft.name.clone(),
+                worktree,
+            })
+            .await?;
+        let site = Site::Worktree(planned.worktree().clone());
+        let id = project.clone();
+        self.write(move |tx| record(tx, actor, &id, &workspace, draft, &site))
+            .await?;
+        if let Err(failed) = planned.create().await {
+            let taken_back = self.write(move |tx| take_back(tx, actor, &project)).await;
+            match taken_back.map(|done| done.purge) {
+                Ok(purged) => purge::report(purged),
+                // The project stays in the state `creating`, and can be closed
+                // and purged like any other.
+                Err(err) => tracing::error!(%err, "could not take a project back"),
+            }
+            return Err(failed);
+        }
+        self.project(project.to_string()).await
+    }
+
+    /// The old name stays in the content table until `project.purge`. The
+    /// event says under which id, which is what undoing a rename goes by.
+    pub async fn rename_project(
+        &self,
+        actor: Actor,
+        params: RenameProject,
+    ) -> Result<Versioned<Project>, WorkspaceError> {
+        let done = self.write(move |tx| rename(tx, actor, &params)).await?;
+        Ok(done.value)
+    }
+
+    /// Its sessions stay as they are, and so do its files. Nobody else can use
+    /// its folder until it is purged or forgotten.
+    pub async fn close_project(
+        &self,
+        actor: Actor,
+        id: String,
+    ) -> Result<Versioned<Project>, WorkspaceError> {
+        let done = self
+            .write(move |tx| {
+                let (id, now) = find(tx, &id)?;
+                if now.state == wire::ProjectState::Open.as_str() {
+                    let closed = [
+                        ("state", wire::ProjectState::Closed.as_str().into()),
+                        ("updated_seq", Value::SEQ),
+                    ];
+                    let row = RowChange::update("project", [("id", (&id).into())], closed);
+                    tx.append(NewEvent::new(actor, "project.closed", "project", &id).row(row))?;
+                }
+                answer(tx, &id)
+            })
+            .await?;
+        Ok(done.value)
+    }
+}
+
+pub(super) fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Project), WorkspaceError> {
+    let id = id(text_id).ok_or_else(|| not_found("project"))?;
+    let sql = format!("{PROJECT} WHERE p.id = ?1");
+    let found = db.one(&sql, [id.as_str()], project)?;
+    let found = found.ok_or_else(|| not_found("project"))?;
+    Ok((id, found))
+}
+
+/// Refuse a project that is closed.
+pub(super) fn check_open(project: &Project) -> Result<(), WorkspaceError> {
+    if project.state != wire::ProjectState::Open.as_str() {
+        return Err(WorkspaceError::refused(
+            "project_closed",
+            "this project is closed",
+        ));
+    }
+    Ok(())
+}
+
+fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<Project>, WorkspaceError> {
+    versioned(tx, find(tx, id.as_str())?.1)
+}
+
+/// The path of every workspace and build worktree that is not forgotten.
+fn taken(db: &impl Rows) -> Result<Vec<String>, WorkspaceError> {
+    Ok(db.rows("SELECT path FROM path_claim", [], |row| row.get(0))?)
+}
+
+/// Store a project and its workspace.
+fn record(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    project: &Id,
+    workspace: &Id,
+    draft: Draft,
+    site: &Site,
+) -> Result<(), WorkspaceError> {
+    let (channel, now) = channels::find(tx, &draft.channel)?;
+    if now.archived {
+        return Err(WorkspaceError::refused(
+            "channel_archived",
+            "channel_id: this channel is archived",
+        ));
+    }
+    // Another client may have taken the folder since it was looked at. Both
+    // paths are the drive's own spelling, so comparing letters is enough here.
+    let taken = taken(tx)?;
+    let path = Path::new(site.path());
+    clear_of(taken.iter().map(|other| overlap(path, Path::new(other))))?;
+    let (color, icon) = draft.look.or_next(tx, "project")?;
+
+    let name = tx.text(ContentKind::NAME, draft.name);
+    let purpose = draft
+        .purpose
+        .map(|purpose| tx.text(ContentKind::PURPOSE, purpose));
+    tx.append(
+        NewEvent::new(actor, "project.created", "project", project)
+            .data("channel_id", &channel)
+            .data("workspace_id", workspace)
+            .row(RowChange::insert(
+                "project",
+                [("id", project.into())],
+                [
+                    ("channel_id", (&channel).into()),
+                    ("name_content_id", (&name).into()),
+                    ("purpose_content_id", purpose.as_ref().into()),
+                    ("color", color.into()),
+                    ("icon", icon.into()),
+                    ("state", wire::ProjectState::Open.as_str().into()),
+                    ("created_seq", Value::SEQ),
+                    ("updated_seq", Value::SEQ),
+                ],
+            )),
+    )?;
+
+    let path = tx.text(ContentKind::PATH, site.path());
+    let mut set = vec![
+        ("project_id", project.into()),
+        ("path_content_id", (&path).into()),
+        ("created_seq", Value::SEQ),
+        ("updated_seq", Value::SEQ),
+    ];
+    let event = NewEvent::new(actor, "workspace.created", "workspace", workspace)
+        .data("project_id", project);
+    let event = match site {
+        Site::Folder { name, .. } => {
+            let name = tx.text(ContentKind::NAME, name);
+            set.extend([
+                ("kind", wire::WorkspaceKind::Folder.as_str().into()),
+                ("state", wire::WorkspaceState::Ready.as_str().into()),
+                ("created_by_goober", false.into()),
+                ("name_content_id", (&name).into()),
+            ]);
+            event.data("created_by_goober", false)
+        }
+        Site::Worktree(worktree) => {
+            let name = tx.text(ContentKind::NAME, &worktree.name);
+            let branch = tx.text(ContentKind::BRANCH, &worktree.branch);
+            let base_ref = tx.text(ContentKind::BRANCH, &worktree.base_ref);
+            let commit = Value::commit(&worktree.base_commit)?;
+            set.extend([
+                ("kind", wire::WorkspaceKind::Worktree.as_str().into()),
+                ("state", wire::WorkspaceState::Creating.as_str().into()),
+                ("created_by_goober", true.into()),
+                ("repository_id", (&worktree.repository).into()),
+                ("base_ref_content_id", (&base_ref).into()),
+                ("base_commit", commit.clone()),
+                ("name_content_id", (&name).into()),
+                ("branch_content_id", (&branch).into()),
+            ]);
+            event
+                .data("created_by_goober", true)
+                .data("base_commit", commit)
+        }
+    };
+    let row = RowChange::insert("workspace", [("id", workspace.into())], set);
+    tx.append(event.row(row))?;
+    Ok(())
+}
+
+/// Undo [`record`] for a worktree that could not be made.
+fn take_back(tx: &mut WriteTx<'_>, actor: Actor, project: &Id) -> Result<(), WorkspaceError> {
+    let texts = purge::own_texts(tx, project)?;
+    tx.append(
+        NewEvent::new(actor, "project.taken_back", "project", project)
+            .row(RowChange::delete(
+                "workspace",
+                [("project_id", project.into())],
+            ))
+            .row(RowChange::delete("project", [("id", project.into())])),
+    )?;
+    tx.purge(actor, &texts)?;
+    Ok(())
+}
+
+fn rename(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    params: &RenameProject,
+) -> Result<Versioned<Project>, WorkspaceError> {
+    let new = words::name("name", &params.name)?;
+    let (id, now) = find(tx, &params.id)?;
+    check_open(&now)?;
+    if !same(Some(&now.name), Some(&new)) {
+        let old = content_id(
+            tx,
+            "SELECT name_content_id FROM project WHERE id = ?1",
+            [id.as_str()],
+        )?;
+        let new = tx.text(ContentKind::NAME, new);
+        tx.append(
+            NewEvent::new(actor, "project.renamed", "project", &id)
+                .data("name_content_id", &new)
+                .data("previous_name_content_id", old.as_ref())
+                .row(RowChange::update(
+                    "project",
+                    [("id", (&id).into())],
+                    [
+                        ("name_content_id", (&new).into()),
+                        ("updated_seq", Value::SEQ),
+                    ],
+                )),
+        )?;
+    }
+    answer(tx, &id)
+}

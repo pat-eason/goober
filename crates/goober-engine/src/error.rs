@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::{error, fmt, io};
 
 use goober_paths::PathsError;
+use goober_secrets::SecretError;
 use goober_store::StoreError;
 
 #[derive(Debug)]
@@ -13,6 +14,8 @@ pub enum StartError {
     DataDir(PathsError),
     /// The database could not be opened.
     Store(StoreError),
+    /// The place where API keys are kept could not be opened.
+    Secrets(SecretError),
     /// The directory belongs to another user, or other users can write to it.
     UnsafeDir(PathBuf),
     /// The socket would not fit where macOS keeps socket paths.
@@ -35,6 +38,7 @@ impl StartError {
             Self::AlreadyRunning => "already_running",
             Self::DataDir(err) => err.code(),
             Self::Store(err) => err.code(),
+            Self::Secrets(err) => err.code(),
             Self::UnsafeDir(_) => "unsafe_dir",
             Self::SocketPathTooLong { .. } => "socket_path_too_long",
             Self::Io(..) | Self::System(_) => "io",
@@ -55,15 +59,16 @@ impl StartError {
 
 impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // These two print their own code.
+        // These print their own code.
         match self {
             Self::DataDir(err) => return err.fmt(f),
             Self::Store(err) => return err.fmt(f),
+            Self::Secrets(err) => return err.fmt(f),
             _ => write!(f, "{}: ", self.code())?,
         }
         match self {
             Self::AlreadyRunning => f.write_str("another engine is using this data directory"),
-            Self::DataDir(_) | Self::Store(_) => Ok(()),
+            Self::DataDir(_) | Self::Store(_) | Self::Secrets(_) => Ok(()),
             Self::UnsafeDir(dir) => write!(
                 f,
                 "{} must belong to you and be writable by nobody else",
@@ -91,6 +96,7 @@ impl error::Error for StartError {
         match self {
             Self::DataDir(err) => Some(err),
             Self::Store(err) => Some(err),
+            Self::Secrets(err) => Some(err),
             Self::Io(_, err) | Self::System(err) => Some(err),
             _ => None,
         }
@@ -106,6 +112,12 @@ impl From<PathsError> for StartError {
 impl From<StoreError> for StartError {
     fn from(err: StoreError) -> Self {
         Self::Store(err)
+    }
+}
+
+impl From<SecretError> for StartError {
+    fn from(err: SecretError) -> Self {
+        Self::Secrets(err)
     }
 }
 
