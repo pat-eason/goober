@@ -497,6 +497,36 @@ r=$(new_repo); rm -rf "$r/.github"; expect_fail "workflow directory missing" "$r
 seed_pass "pinned action with comment" $G $wf "$pre
       - uses: actions/checkout@$SHA40 # pull_request_target is only a comment here"
 
+# --- check-m2-standalone, chat and threads ----------------------------------
+G=check-m2-standalone
+SERVICES=crates/goober-engine/src/services
+r=$(new_repo); cp "$src/$SERVICES/threads.rs" "$r/threads.rs"
+mkdir -p "$r/$SERVICES"; mv "$r/threads.rs" "$r/$SERVICES/threads.rs"
+expect_pass "the threads as they are" "$r" $G
+printf '%s\n' 'use crate::services::terminal;' >>"$r/$SERVICES/threads.rs"
+expect_fail "m2_standalone_violation" "$r" $G
+for file in threads thread_merge chat/mod chat/runner workspace/mod workspace/sessions; do
+  seed_fail "terminals in $file.rs" $G $SERVICES/$file.rs 'use crate::services::terminal::Terminals;'
+done
+seed_fail "in a list over several lines" $G $SERVICES/threads.rs 'use crate::services::{
+    chat::Place,
+    terminal,
+};'
+seed_fail "the agents service" $G $SERVICES/chat/runner.rs 'crate::services::agents::start();'
+seed_fail "the handoff service" $G $SERVICES/threads.rs 'use super::handoff::Handoff;'
+seed_fail "from a file beside it" $G $SERVICES/chat/mod.rs 'use super::{terminal, workspace};'
+seed_fail "from a folder below" $G $SERVICES/chat/runner.rs 'use super::super::terminal;'
+seed_fail "through the context" $G $SERVICES/workspace/mod.rs 'let it = context.terminals.clone();'
+seed_fail "the crate of terminals" $G $SERVICES/chat/runner.rs 'use goober_pty::Terminal;'
+seed_fail "in goober-chat" $G crates/goober-chat/src/x.rs 'use goober_agents::Adapter;'
+seed_pass "the agents of a session" $G $SERVICES/workspace/sessions.rs 'use super::agents::choose_lead;'
+seed_pass "rows, comments and other words" $G $SERVICES/chat/purge.rs '// Not services::terminal.
+const SQL: &str = "SELECT id FROM terminal";
+let handoff = all.agents.len();'
+seed_pass "other services may" $G $SERVICES/x.rs 'use super::terminal::Terminals;'
+r=$(new_repo); put "$r" Cargo.toml '[workspace]'; put "$r" $SERVICES/mod.rs 'mod chat;'
+expect_fail "the files have other names now" "$r" $G
+
 # --- check-install-scripts --------------------------------------------------
 G=check-install-scripts
 seed_fail "allowlist has an entry" $G pnpm-workspace.yaml 'onlyBuiltDependencies:

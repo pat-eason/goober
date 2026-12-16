@@ -11,6 +11,7 @@ use chat::Chat;
 use project_workspace::ProjectWorkspaces;
 use settings::Settings;
 use terminal::Terminals;
+use threads::Threads;
 use workspace::Workspace;
 
 pub mod chat;
@@ -20,6 +21,7 @@ pub mod project_workspace;
 pub mod project_workspace_runner;
 pub mod settings;
 pub mod terminal;
+pub mod threads;
 pub mod workspace;
 
 /// What services are made of.
@@ -33,6 +35,7 @@ pub struct Context {
     pub chat: Chat,
     pub project_workspaces: ProjectWorkspaces,
     pub settings: Settings,
+    pub threads: Threads,
 }
 
 impl Context {
@@ -44,6 +47,7 @@ impl Context {
             chat: Chat::new(database.clone(), subscriptions.clone(), secrets.clone()),
             project_workspaces: ProjectWorkspaces::new(database.clone(), data_dir),
             settings: Settings::new(database.clone()),
+            threads: Threads::new(database.clone()),
             subscriptions,
             database,
             secrets,
@@ -58,6 +62,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     events::register(&mut registry, &context.subscriptions);
     workspace::register(&mut registry, context);
     chat::register(&mut registry, &context.chat);
+    threads::register(&mut registry, &context.threads);
     terminal::register(&mut registry, context);
     settings::register(&mut registry, &context.settings);
     project_workspace::register(&mut registry, &context.project_workspaces);

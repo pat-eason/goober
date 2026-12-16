@@ -32,6 +32,10 @@ impl ChatLimits {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct SendMessage {
     pub session_id: String,
+    /// A thread of this session. Left out for the main line.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub thread_id: Option<String>,
     /// `@handle` asks that agent. Without one the lead agent replies.
     pub text: String,
 }
@@ -120,7 +124,14 @@ pub struct Cost {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct ListMessages {
     pub session_id: String,
-    /// The `earlier` of the page after this one.
+    /// A thread of this session. The answer has its own messages. For what it
+    /// begins with ask for the line it branched from, `before` the place after
+    /// its `fork_place`. Left out for the main line.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub thread_id: Option<String>,
+    /// Only what has a smaller `place`, such as the `earlier` of the page after
+    /// this one.
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub before: Option<u64>,
@@ -130,8 +141,8 @@ pub struct ListMessages {
     pub limit: Option<u32>,
 }
 
-/// The end of a conversation, or with `before` an earlier part of it, as it is
-/// after the event `seq`.
+/// The end of the main line or of a thread, or with `before` an earlier part of
+/// it, as it is after the event `seq`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct MessagePage {
@@ -152,6 +163,8 @@ pub struct MessagePage {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct MessageDelta {
     pub session_id: String,
+    /// Null in the main line of the session.
+    pub thread_id: Option<String>,
     pub message_id: String,
     /// Where the piece belongs: how much text comes before it, counted as
     /// JavaScript counts the `length` of a string.

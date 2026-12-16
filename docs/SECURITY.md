@@ -203,6 +203,13 @@ said in them.
 - The text of a conversation is in the database and, while a reply is being
   written, in the engine's memory. Pieces of a reply go only to subscribed
   connections of the app. Events, logs and errors have ids, codes and numbers.
+- A message is purged in one place and gone from every thread that began with it,
+  because threads have no copies. A purge is refused while somebody is writing who
+  is shown the text.
+- The main line of a session and its threads can be answered at the same time. The
+  limit of the day is for all of them together, and the other limit is for each
+  burst.
+- A parked thread takes nothing new, and opening it again sends nothing.
 - A provider's own words about an error are dropped, because they can quote the
   request. Its status and the time to wait are kept.
 - The scripted providers for tests are behind a build feature, and

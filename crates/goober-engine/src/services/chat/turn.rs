@@ -153,6 +153,7 @@ impl Errand for Turn<'_> {
         if !piece.is_empty() {
             let delta = MessageDelta {
                 session_id: self.place.session.to_string(),
+                thread_id: self.place.thread.as_ref().map(Id::to_string),
                 message_id: self.message.to_string(),
                 at: open.units,
                 text: piece.to_owned(),

@@ -18,12 +18,14 @@ import type {
   CreateProject,
   CreateSession,
   Empty,
+  ForkThread,
   GetSetupLog,
   ListAll,
   ListMessages,
   ListProjects,
   ListSessions,
   ListTerminals,
+  ListThreads,
   Message,
   MessagePage,
   Method,
@@ -59,6 +61,7 @@ import type {
   Terminal,
   TerminalInput,
   TextPurge,
+  Thread,
   UpdateAgent,
   UpdateProfile,
   UpdateRepository,
@@ -117,6 +120,12 @@ export interface Calls {
   "burst.get": Call<ById, Versioned<Burst>>;
   "burst.stop": Call<ById, Versioned<Burst>>;
   "burst.continue": Call<ContinueBurst, Versioned<Burst>>;
+  "thread.fork": Call<ForkThread, Versioned<Thread>>;
+  "thread.get": Call<ById, Versioned<Thread>>;
+  "thread.list": Call<ListThreads, Page<Thread>>;
+  "thread.list_open": Call<ListThreads, Page<Thread>>;
+  "thread.park": Call<ById, Versioned<Thread>>;
+  "thread.reopen": Call<ById, Versioned<Thread>>;
   "limits.get": Call<Empty, SpendLimits>;
   "limits.set": Call<SetLimits, SpendLimits>;
   "price.get": Call<ModelName, ModelPrice>;

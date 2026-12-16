@@ -153,6 +153,11 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   everyone else's as tagged user text. Rendering at sequence n+1 keeps the
   rendering at n as a prefix, which keeps provider prompt caches warm. Speaker
   tags inside message bodies are escaped so an agent cannot forge another.
+- **Threads** branch from any message, also from one in a thread. A thread has
+  only its own messages. What it begins with is read from the line it branched
+  from, up to the branch, in one query at any depth. So the view of a thread
+  starts with the same blocks as that of its parent, and a provider's cache of
+  them serves both. Each line has its own queue and its own burst.
 - **Turn taking.** An agent replies when mentioned; with no mention the
   session's lead agent replies. Agent-to-agent replies are capped per message.
 - **Spend limits** are user settings: an amount to ask before continuing, and a

@@ -779,9 +779,10 @@ mentions reply one after the other, or the lead agent if it mentions nobody. An
 agent can ask another one by mentioning it, up to four times in a burst, and no
 agent replies more than twice.
 
-A session has one burst at a time. What is sent meanwhile waits, also when
-somebody else sends it, and its turn comes in the order in which it was stored.
-Sessions do not wait for each other.
+The main line of a session has one burst at a time, and so has each of its
+[threads](#threads). What is sent there meanwhile waits, also when somebody else
+sends it, and its turn comes in the order in which it was stored. Sessions do not
+wait for each other, and neither do threads.
 
 | Event | About | When |
 |---|---|---|
@@ -797,16 +798,72 @@ Sessions do not wait for each other.
 | `message.purged`, `session.purged` | message, session | Text was deleted |
 | `setting.changed`, `price.set` | setting, model | A limit or a price is another one |
 
-Those about a message or a burst have its session in `data.session_id`. Events of
-the kinds `call.*` and `spend.*` are the engine's books.
+Those about a message or a burst have its session in `data.session_id` and its
+thread in `data.thread_id`, which is null for the main line. Events of the kinds
+`call.*` and `spend.*` are the engine's books.
 
 `burst.stop` ends the reply that is being written and asks nobody else. It
 answers when what there is of the reply is stored. The next waiting message has
 its turn then. Stopping a burst that is over is not an error.
 
-`message.list` gives the end of the conversation, what is waiting, and the burst
-that is going on. `earlier`, if it is not null, leads to the part before. A
-message that was purged while it waited is in neither list and is never sent.
+`message.list` gives the end of the main line, or with a `thread_id` that of a
+thread, what is waiting there, and the burst that is going on. `earlier`, if it is
+not null, leads to the part before. A message that was purged while it waited is
+in neither list and is never sent.
+
+### Threads
+
+A thread is a side conversation that branches from a message. The agents in it are
+shown everything up to that message, and then what is said in the thread. The
+types are in `threads.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `thread.fork` | `ForkThread` | `Versioned<Thread>` |
+| `thread.get`, `thread.park`, `thread.reopen` | `ById` | `Versioned<Thread>` |
+| `thread.list`, `thread.list_open` | `ListThreads` | `Page<Thread>` |
+
+| Event | When |
+|---|---|
+| `thread.forked` | `data` has the `session_id`, the `parent_thread_id` and the `fork_message_id` |
+| `thread.parked`, `thread.reopened` | `data` has the `session_id` |
+
+`session.send_message` and `message.list` take a `thread_id`. All else about
+messages, bursts, questions, limits and costs is the same in a thread as in the
+main line. `usage.session` has the threads in it.
+
+**Branching.** A thread can branch from every message that agents are shown: what
+the user or an agent said, a notice of the app, a message that was purged, and a
+reply that broke off after its first word. Its burst need not be over. A thread
+can branch from a thread, up to `CHAT_LIMITS.threadDepth` deep. Then
+`parent_thread_id` names the thread that the message was written in. A message
+that a thread only inherited is branched from where it was written. Where a thread
+branched never changes. Branching sends nothing.
+
+**What a thread begins with** stays as it was at the branch, whatever is said in
+the parent since. Two things reach it all the same. A purge of a message is a
+purge everywhere, so the thread shows the same placeholder in the same place. And
+when the user changed the text about themselves, the agents in a thread are told
+after the first message there that comes after the change, once, like everywhere
+else. What the parent was told after the branch does not count in the thread.
+
+**Reading one.** `message.list` gives what was said in the thread itself, and each
+message names the line it is in with its `thread_id`. What the thread begins with
+is not in the answer. For that, ask for the messages of the parent with `before`
+set to `fork_place` + 1. `fork_message_id` is null for a thread that was opened
+when nothing had been said.
+
+**The list** is in the order in which the threads branched off. `thread.list_open`
+leaves out those that are over, which are `merged`, `discarded` or `handed_off`.
+So the parent of a thread may not be in it. `thread.list` has them all.
+
+**Parking** puts a thread aside. Nothing can be sent in it until it is open again,
+and what waits there goes on waiting. What had its turn already goes on to its
+end: replies are written, and a question can be answered. Stop it with
+`burst.stop` if it should not. Opening the thread again sends nothing by itself.
+What waited has its turn when the user says something new in the thread, or with
+`session.send_waiting`, which leaves parked threads alone. Threads that branched
+from a parked one are not parked, and new ones can branch from it.
 
 ### A reply as it is written
 
@@ -816,7 +873,8 @@ subscribed:
 
 ```json
 { "push": "live", "kind": "message.delta", "payload": {
-  "session_id": "...", "message_id": "...", "at": 12, "text": "and so on" } }
+  "session_id": "...", "thread_id": null, "message_id": "...", "at": 12,
+  "text": "and so on" } }
 ```
 
 `at` is how much text of this reply comes before the piece, counted as JavaScript
@@ -868,7 +926,8 @@ it first.
 
 Messages that were waiting go on waiting, because Goober does not spend money by
 itself when it starts. They have their turn when the user says something new in
-that session, or with `session.send_waiting`.
+that main line or thread, or with `session.send_waiting`, which is for all of the
+session.
 
 ### Limits
 
@@ -881,7 +940,9 @@ answers `limits_not_set`, and `session.send_message` does not store the message.
 A change counts from the next request on.
 
 Before each request the most it can cost is set aside, which is a full reply and
-every byte of new text as a token. When it has ended, the real cost takes that
+every byte of new text as a token. Text is not new when the provider has said how
+long it is, to the same agent in the same session, so most of what a thread begins
+with is not. When the request has ended, the real cost takes that
 place. While a limit is on, a model without a known price cannot be used; enter
 one with `price.set`.
 
@@ -931,8 +992,12 @@ Messages stay in their places, with a placeholder that agents see too. What the
 user says about themselves belongs to the profile and stays: for a message with
 the `note` `profile` the answer is `profile_text`.
 
-Both are refused with `session_busy` while the session has a burst that is running
-or waiting, or while a draft is being made from it.
+A message cannot be deleted while somebody is writing who is shown it. That is
+while there is a burst, running or waiting, or a draft in the line that it is in,
+or in a thread that begins with it, at any depth. What goes on elsewhere in the
+session is no obstacle, and a message that waits for its turn can always be
+deleted. `session.purge` has to wait for everything in the session. The answer is
+`session_busy` then.
 
 `copies` lists texts that were made from what is gone and can repeat it: recaps,
 merges and notes from the threads that had it, and instructions of coding runs.
@@ -946,7 +1011,13 @@ to a provider.
 |---|---|
 | `message_not_found`, `burst_not_found`, `session_not_found` | There is none with this id, or it is not an id |
 | `message_empty`, `text_too_long` | |
-| `session_closed` | Nothing can be sent in it |
+| `session_closed` | Nothing can be sent in it, and no thread can branch |
+| `thread_not_found` | This session has none with this id |
+| `thread_parked`, `thread_closed` | Nothing can be sent in it. Only a parked one can be opened again |
+| `thread_depth_limit` | The parent is as deep as a thread can be |
+| `branch_point_not_in_thread` | The message was not written in the parent named, or in the main line if none was |
+| `branch_point_not_ready` | The message waits for its turn, or it or a reply before it is still being written |
+| `branch_point_empty` | The reply ended before its first word. Branch from the message before it |
 | `nobody_to_answer` | Every agent that could is archived |
 | `limits_not_set` | The user has to choose both limits first |
 | `question_answered` | The question is not open any more |
