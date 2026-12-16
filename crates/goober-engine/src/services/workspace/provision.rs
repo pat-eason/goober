@@ -43,7 +43,7 @@ pub struct NewProject {
 pub trait Provisioner: Send + Sync {
     /// The directory that worktrees are made in, which need not exist yet.
     /// Folder projects stay out of it.
-    fn root(&self) -> Result<PathBuf, WorkspaceError>;
+    fn root(&self) -> Pending<'_, PathBuf>;
 
     /// Check the request and settle what the worktree will be.
     ///

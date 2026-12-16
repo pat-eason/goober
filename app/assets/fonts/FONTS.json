@@ -1,0 +1,40 @@
+[
+  {
+    "family": "Figtree",
+    "version": "2.0.3",
+    "source": "https://github.com/erikdkennedy/figtree/tree/v2.0.3",
+    "licence": "OFL-1.1",
+    "licence_file": "figtree/OFL.txt",
+    "copyright": "Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)",
+    "files": [
+      {
+        "file": "figtree/Figtree-Variable.woff2",
+        "original": "fonts/variable/Figtree[wght].woff2",
+        "weight": "300 900",
+        "sha256": "f80864f632039e7c94f4ec471de1f029b2c8bef05e894c559044c6dee6580d8a"
+      }
+    ]
+  },
+  {
+    "family": "JetBrains Mono",
+    "version": "2.304",
+    "source": "https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304",
+    "licence": "OFL-1.1",
+    "licence_file": "jetbrains-mono/OFL.txt",
+    "copyright": "Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)",
+    "files": [
+      {
+        "file": "jetbrains-mono/JetBrainsMono-Regular.woff2",
+        "original": "fonts/webfonts/JetBrainsMono-Regular.woff2",
+        "weight": "400",
+        "sha256": "a9cb1cd82332b23a47e3a1239d25d13c86d16c4220695e34b243effa999f45f2"
+      },
+      {
+        "file": "jetbrains-mono/JetBrainsMono-Medium.woff2",
+        "original": "fonts/webfonts/JetBrainsMono-Medium.woff2",
+        "weight": "500",
+        "sha256": "086c48dfbea9ddaff1320f7e09399b8e2924e88ce67453721255db3bdbb5a353"
+      }
+    ]
+  }
+]

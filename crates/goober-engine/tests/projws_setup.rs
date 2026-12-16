@@ -136,18 +136,21 @@ fn setup_that_takes_too_long() {
     let mut scene = Scene::new();
     let (_, repository) = scene.repository("shop");
     scene.set_setup(&repository, Some("sleep 600"), &[]);
-    scene.app.call("test.limits", json!({"setup_ms": 500}));
+    // Thirty of these, unless the user says otherwise.
+    scene
+        .app
+        .call("test.limits", json!({"setup_minute_ms": 20}));
     let made = scene.project(&repository, "one", json!({}));
     assert_eq!(scene.failure(&made)["code"], "setup_timed_out");
 
-    // The setting goes before the limit. A number that makes no sense does not.
-    let setting = |number: i64| json!({"key": "workspaces.setup_minutes", "number": number});
-    scene.app.call("test.setting", setting(0));
-    let made = scene.project(&repository, "two", json!({}));
-    assert_eq!(scene.failure(&made)["code"], "setup_timed_out");
-    scene.app.call("test.setting", setting(5));
+    let set = |minutes: i64| json!({"key": "workspaces.setup_minutes", "value": minutes});
+    for wrong in [0, 1441] {
+        let code = scene.app.code("settings.set", set(wrong));
+        assert_eq!(code, "setting_out_of_range");
+    }
+    scene.app.value("settings.set", set(1440));
     scene.set_setup(&repository, Some("sleep 1; echo done"), &[]);
-    let made = scene.project(&repository, "three", json!({}));
+    let made = scene.project(&repository, "two", json!({}));
     assert_eq!(state(&made), "ready");
 }
 
@@ -327,6 +330,67 @@ fn the_engine_stops_its_setups() {
     let now = scene.settled(&id(&running));
     assert_eq!(state(&now), "setup_failed");
     assert_eq!(scene.failure(&now)["code"], "engine_stopped");
+}
+
+/// The engine is asked to end while git fills a worktree. Git is stopped and
+/// takes away what it has made.
+#[test]
+fn the_engine_stops_git() {
+    let mut scene = Scene::new();
+    let (main, repository) = scene.repository("shop");
+    let started = scene.real.join("started");
+    let filter = format!("echo >{}; sleep 600", started.display());
+    git(&main, &["config", "filter.odd.smudge", &filter]);
+    write(&main.join(".gitattributes"), "main.txt filter=odd\n");
+    projws::commit(&main, "a filter");
+    scene.set_setup(&repository, Some("echo no >no"), &[]);
+    let params = scene.params(&repository, "one", json!({}));
+    scene.app.send("project.create", params);
+    wait_for("the filter to run", || started.exists().then_some(()));
+    let mut scene = scene.after_a_stop();
+    let log = scene.engine.log();
+    assert!(!scene.root().join("shop/one").exists(), "{log}");
+    assert_eq!(git(&main, &["branch", "--list", "goober/*"]), "", "{log}");
+    assert!(!git(&main, &["worktree", "list"]).contains("shop/one"));
+    // The project is gone too, unless the engine had no time left to say so.
+    let listed = scene.app.call("project.list", json!({}));
+    for project in listed["items"].as_array().expect("a list") {
+        assert_eq!(state(&scene.settled(&id(project))), "missing");
+    }
+}
+
+/// Nobody works in a workspace that is not done yet.
+#[test]
+fn no_terminal_before_the_workspace_is_ready() {
+    let mut scene = Scene::new();
+    let (_, repository) = scene.repository("shop");
+    scene.set_setup(&repository, Some("echo $$ >pid; sleep 600"), &[]);
+    let running = scene.start(&repository, "one");
+    line(&running, "pid");
+    let spawn = |more: Value| {
+        let mut params = json!({"argv": ["true"], "cols": 80, "rows": 24});
+        for (field, value) in more.as_object().expect("an object") {
+            params[field] = value.clone();
+        }
+        params
+    };
+    let in_project = spawn(json!({"project_id": running["id"]}));
+    let in_folder = spawn(json!({"cwd": path(&running).join("src")}));
+    for params in [&in_project, &in_folder] {
+        let code = scene.app.code("terminal.spawn", params.clone());
+        assert_eq!(code, "workspace_not_ready", "while the setup runs");
+    }
+    scene.ask("workspace.setup_cancel", &running, json!({}));
+    for params in [&in_project, &in_folder] {
+        let code = scene.app.code("terminal.spawn", params.clone());
+        assert_eq!(code, "workspace_not_ready", "after it failed");
+    }
+    // The way on without the setup.
+    scene.ask("workspace.setup_retry", &running, json!({"setup": "skip"}));
+    assert_eq!(state(&scene.settled(&id(&running))), "ready");
+    for params in [in_project, in_folder] {
+        scene.app.value("terminal.spawn", params);
+    }
 }
 
 /// A purge of the project reaches the log, and ends what still writes to it.

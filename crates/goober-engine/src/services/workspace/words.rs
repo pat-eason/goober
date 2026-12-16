@@ -19,7 +19,7 @@ pub(in crate::services) fn name(field: &'static str, text: &str) -> Result<Strin
 }
 
 /// One line of text without anything hidden in it. None when it is empty.
-pub(in crate::services) fn short(
+pub(crate) fn short(
     field: &'static str,
     text: &str,
     most: usize,
@@ -39,7 +39,7 @@ pub(in crate::services) fn short(
 }
 
 /// Text that is kept as it is. None when it is empty.
-pub(super) fn long(
+pub(crate) fn long(
     field: &'static str,
     text: String,
     most: usize,
@@ -158,7 +158,7 @@ pub(super) fn handle(text: &str) -> Result<String, WorkspaceError> {
 
 /// A provider's id of a model. It goes into the event log, where it stays, so
 /// it has to look like one. A key pasted into the wrong field does not.
-pub(super) fn model(text: &str) -> Result<Value, WorkspaceError> {
+pub(crate) fn model(text: &str) -> Result<Value, WorkspaceError> {
     let allowed = |it: u8| it.is_ascii_alphanumeric() || b"._:/@-".contains(&it);
     let start = text.get(..3).unwrap_or_default().to_ascii_lowercase();
     let is_key = ["sk-", "fw_", "fw-"].contains(&start.as_str());
@@ -197,6 +197,11 @@ impl Look {
             color: color.transpose()?,
             icon: icon.transpose()?,
         })
+    }
+
+    /// What the client chose.
+    pub(super) fn names(&self) -> (Option<&'static str>, Option<&'static str>) {
+        (self.color.map(Color::as_str), self.icon.map(Icon::as_str))
     }
 
     /// Fill in what is left open: the n-th channel gets the n-th colour and the

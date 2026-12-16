@@ -56,6 +56,7 @@ mod turn;
 pub use drafts::{Draft, DraftPurpose, Drafted};
 pub use history::Place;
 pub use send::NewMessage;
+pub(crate) use settings::{BURST_ASK, DAILY_STOP};
 
 use runner::Traffic;
 use till::Till;

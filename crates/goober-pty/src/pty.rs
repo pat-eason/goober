@@ -1,73 +1,127 @@
-//! The operating-system side of a terminal: starting the program, and reading
-//! and writing the master descriptor.
+//! The operating-system side of a terminal: opening one, and reading and
+//! writing the master descriptor.
 
-use std::ffi::OsString;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::path::PathBuf;
+use std::ffi::{CString, OsString};
+use std::io;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
-use std::{fmt, io};
 
-use portable_pty::{Child, CommandBuilder, PtySize, SlavePty, native_pty_system};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use rustix::fs::{Mode, OFlags, open};
 use rustix::io::Errno;
 use rustix::process::Pid;
-use rustix::termios::{Action, Winsize, tcflow, tcgetsid, tcsetwinsize};
+use rustix::pty::{grantpt, ptsname, unlockpt};
+use rustix::termios::{
+    Action, InputModes, OptionalActions, Winsize, tcflow, tcgetattr, tcgetsid, tcsetattr,
+    tcsetwinsize,
+};
 
 use crate::error::PtyError;
 use crate::screen::TermSize;
+use crate::terminal::ExitStatus;
 
-/// The program to run in a terminal.
-#[derive(Clone)]
-pub struct CommandSpec {
-    /// Program and arguments. Passed on exactly as given; no shell is involved.
-    /// A bare program name is looked up in the `PATH` given in `env`.
-    pub argv: Vec<OsString>,
-    /// The program's entire environment. Nothing is inherited from this
-    /// process, so nothing can leak from it. `SHELL` is filled in from the
-    /// user database when missing.
-    pub env: Vec<(OsString, OsString)>,
-    /// Working directory. Must exist.
-    pub cwd: PathBuf,
+/// A pseudo-terminal that no program runs on yet.
+///
+/// Start a program as the leader of a session that [`device`](Self::device)
+/// controls, then pass both to [`Terminal::host`](crate::Terminal::host).
+pub struct Pty {
+    pub(crate) master: Master,
+    pub(crate) slave: Slave,
+    pub(crate) size: TermSize,
+    device: PathBuf,
 }
 
-/// Environment values can be tokens, so only their names are shown.
-impl fmt::Debug for CommandSpec {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let names: Vec<_> = self.env.iter().map(|(name, _)| name).collect();
-        f.debug_struct("CommandSpec")
-            .field("argv", &self.argv)
-            .field("env_names", &names)
-            .field("cwd", &self.cwd)
-            .finish()
+impl Pty {
+    /// Open one. Neither of its descriptors passes to programs that this
+    /// process starts: they are marked in the same step that opens them.
+    ///
+    /// Fails with [`PtyError::Unavailable`] when the system is out of
+    /// pseudo-terminals or of descriptors; see
+    /// [`raise_nofile`](crate::raise_nofile).
+    pub fn open(size: TermSize) -> Result<Self, PtyError> {
+        if !size.is_valid() {
+            return Err(PtyError::InvalidSize);
+        }
+        // Apart from lost races, this fails only when the system has run out
+        // of something.
+        let unavailable = |err: Errno| PtyError::Unavailable(err.to_string());
+        let master = retry_lost_race(open_master).map_err(unavailable)?;
+        let device = device_of(&master).map_err(unavailable)?;
+        // Not for this process: without NOCTTY an engine that leads a session
+        // of its own would be controlled by the first terminal it opens.
+        let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
+        let slave = open(&device, flags, Mode::empty()).map_err(unavailable)?;
+        // Goober types UTF-8. Without this, Backspace at a plain prompt takes
+        // one byte of a character away.
+        let mut settings = tcgetattr(&slave).map_err(unavailable)?;
+        settings.input_modes |= InputModes::IUTF8;
+        tcsetattr(&slave, OptionalActions::Now, &settings).map_err(unavailable)?;
+        let master = Master::new(master);
+        master.resize(size)?;
+        Ok(Self {
+            master,
+            slave: Slave(slave),
+            size,
+            device: PathBuf::from(OsString::from_vec(device.into_bytes())),
+        })
+    }
+
+    /// The path that the program's side of it has, such as `/dev/ttys012`.
+    pub fn device(&self) -> &Path {
+        &self.device
+    }
+
+    /// The larger of its two descriptors. The system always gives out the
+    /// lowest number that is free, so this says how close the process is to its
+    /// limit.
+    pub fn highest_descriptor(&self) -> u32 {
+        let [master, slave] = [&self.master.fd, &self.slave.0].map(|fd| fd.as_raw_fd());
+        master.max(slave).unsigned_abs()
     }
 }
 
-/// Turn `command` into what portable-pty runs.
-pub(crate) fn builder(command: &CommandSpec) -> Result<CommandBuilder, PtyError> {
-    if command.argv.is_empty() {
-        return Err(PtyError::EmptyArgv);
-    }
-    // portable-pty would fall back to the home directory without a word.
-    if !command.cwd.is_dir() {
-        return Err(PtyError::WorkingDirectory(command.cwd.clone()));
-    }
-    let mut builder = CommandBuilder::from_argv(command.argv.clone());
-    builder.env_clear();
-    for (key, value) in &command.env {
-        builder.env(key, value);
-    }
-    builder.cwd(&command.cwd);
-    Ok(builder)
+fn open_master() -> Result<OwnedFd, Errno> {
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    open("/dev/ptmx", flags, Mode::empty())
 }
 
-/// A program on its pseudo-terminal.
-pub(crate) struct Started {
-    pub master: Master,
-    pub slave: Slave,
-    pub child: Box<dyn Child + Send + Sync>,
+fn device_of(master: &OwnedFd) -> Result<CString, Errno> {
+    grantpt(master)?;
+    unlockpt(master)?;
+    ptsname(master, Vec::new())
+}
+
+/// A program on a [`Pty`] that somebody else started.
+///
+/// Whoever implements this owns the process: it alone signals it and collects
+/// its exit status. So it alone has to make sure that a process id is never
+/// signalled after it was given back to the system. A
+/// [`Terminal`](crate::Terminal) only says when.
+pub trait Process: Send + Sync {
+    /// The id of the process, which leads the terminal's session.
+    fn id(&self) -> i32;
+
+    /// Ask the process and those in its group to end. Does nothing once
+    /// [`wait`](Self::wait) has collected the exit status. Must not block.
+    fn end(&self, how: End);
+
+    /// Block until the process has ended and collect its exit status. Called
+    /// once, from the terminal's own thread, after everything the process
+    /// printed was read. `end` can be called meanwhile.
+    fn wait(&self) -> ExitStatus;
+}
+
+/// How to end a program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// SIGHUP: the terminal is going away.
+    HangUp,
+    /// SIGKILL.
+    Kill,
 }
 
 /// The program's side of the terminal, held open by this process until
@@ -84,45 +138,15 @@ pub(crate) struct Started {
 ///
 /// Only a program that the terminal controls ends it that way; see
 /// [`Master::controls`].
-pub(crate) struct Slave(#[allow(dead_code)] Box<dyn SlavePty + Send>);
+pub(crate) struct Slave(OwnedFd);
 
-/// Start a program on a new pseudo-terminal.
-pub(crate) fn start(builder: CommandBuilder, size: TermSize) -> Result<Started, PtyError> {
-    // Apart from lost races, allocating a pseudo-terminal fails only when the
-    // system has run out of them or of descriptors, and portable-pty reports
-    // that as plain text.
-    let pair = retry_lost_race(|| {
-        native_pty_system().openpty(PtySize {
-            rows: size.rows,
-            cols: size.cols,
-            ..PtySize::default()
-        })
-    })
-    .map_err(|err| PtyError::Unavailable(format!("{err:#}")))?;
-    let raw = pair
-        .master
-        .as_raw_fd()
-        .ok_or_else(|| PtyError::Unavailable("no descriptor".to_owned()))?;
-    let master = Master::new(duplicate(raw)?)?;
-    let child = pair
-        .slave
-        .spawn_command(builder)
-        .map_err(PtyError::from_spawn)?;
-    Ok(Started {
-        master,
-        slave: Slave(pair.slave),
-        child,
-    })
-}
-
-/// Kill a program whose output nobody is going to read. `master` is whatever
-/// owns the [`Master`].
-pub(crate) fn abandon<M>(master: M, slave: Slave, mut child: Box<dyn Child + Send + Sync>) {
-    let _ = child.kill();
+/// Kill a program whose output nobody is going to read.
+pub(crate) fn abandon(master: Master, slave: Slave, process: &dyn Process) {
+    process.end(End::Kill);
     // The program cannot finish leaving while there is output to read. Closing
     // the master throws the output away.
     drop(master);
-    let _ = child.wait();
+    process.wait();
     drop(slave);
 }
 
@@ -136,28 +160,14 @@ const LOST_RACE: i32 = -6;
 const OPEN_ATTEMPTS: usize = 10;
 
 /// Call `open` again when it lost the race for a terminal, and only then.
-fn retry_lost_race<T>(mut open: impl FnMut() -> anyhow::Result<T>) -> anyhow::Result<T> {
-    // portable-pty passes the system's error on as text.
-    let lost = format!("{:?}", io::Error::from_raw_os_error(LOST_RACE));
+fn retry_lost_race<T>(mut open: impl FnMut() -> Result<T, Errno>) -> Result<T, Errno> {
     for _ in 1..OPEN_ATTEMPTS {
         match open() {
-            Err(err) if format!("{err:#}").contains(&lost) => std::thread::yield_now(),
+            Err(err) if err.raw_os_error() == LOST_RACE => std::thread::yield_now(),
             result => return result,
         }
     }
     open()
-}
-
-/// Duplicate the master so this crate owns a descriptor it can read, write and
-/// resize, and portable-pty's own handles can be dropped.
-///
-/// Its writer is deliberately not used: when dropped it types a newline and an
-/// end-of-file into the terminal, and a newline can accept a prompt.
-#[allow(unsafe_code)]
-fn duplicate(raw: i32) -> io::Result<OwnedFd> {
-    // SAFETY: `raw` belongs to the `MasterPty` the caller still holds, so it is
-    // open for the whole of this function, and the borrow ends here.
-    unsafe { BorrowedFd::borrow_raw(raw) }.try_clone_to_owned()
 }
 
 /// How long input may make no progress before it is abandoned.
@@ -177,15 +187,14 @@ pub(crate) struct Master {
 }
 
 impl Master {
-    fn new(fd: OwnedFd) -> Result<Self, PtyError> {
-        let flags = fcntl_getfl(&fd)?;
-        fcntl_setfl(&fd, flags | OFlags::NONBLOCK)?;
-        Ok(Self {
+    /// `fd` must not block.
+    fn new(fd: OwnedFd) -> Self {
+        Self {
             fd,
             writing: Mutex::new(()),
             replies: Mutex::new(Vec::new()),
             written: AtomicU64::new(0),
-        })
+        }
     }
 
     pub fn resize(&self, size: TermSize) -> io::Result<()> {
@@ -204,9 +213,9 @@ impl Master {
     /// True when the program `pid` leads the session of this terminal, which
     /// makes macOS revoke the terminal when the program ends.
     ///
-    /// Every program started by [`start`] does, from before it runs until its
-    /// output has been read. The exception is one that was killed before it
-    /// got as far as taking the terminal, which then also printed nothing.
+    /// Every program that was started as [`Pty`] says does, from before it runs
+    /// until its output has been read. One that has printed nothing can be gone
+    /// already.
     pub fn controls(&self, pid: Pid) -> bool {
         tcgetsid(&self.fd).is_ok_and(|leader| leader == pid)
     }
@@ -339,16 +348,12 @@ mod tests {
 
     /// Fail with `errors` in turn, then succeed. Returns the outcome and the
     /// number of calls.
-    fn open_after(errors: &[i32]) -> (anyhow::Result<()>, usize) {
+    fn open_after(errors: &[i32]) -> (Result<(), Errno>, usize) {
         let mut calls = 0;
         let result = retry_lost_race(|| {
             calls += 1;
             match errors.get(calls - 1) {
-                // How portable-pty reports it.
-                Some(code) => anyhow::bail!(
-                    "failed to openpty: {:?}",
-                    io::Error::from_raw_os_error(*code)
-                ),
+                Some(code) => Err(Errno::from_raw_os_error(*code)),
                 None => Ok(()),
             }
         });
@@ -365,9 +370,8 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(calls, OPEN_ATTEMPTS);
 
-        // ENXIO, out of terminals, and EMFILE, out of descriptors. -60 is not
-        // a real code, but it starts like the one that counts.
-        for code in [6, 24, -60] {
+        // ENXIO, out of terminals, and EMFILE, out of descriptors.
+        for code in [6, 24] {
             let (result, calls) = open_after(&[code]);
             assert!(result.is_err());
             assert_eq!(calls, 1, "{code}");

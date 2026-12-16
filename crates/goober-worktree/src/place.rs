@@ -44,6 +44,12 @@ pub fn real_path(path: &Path) -> Option<PathBuf> {
     path_of(&open(path, flags, Mode::empty()).ok()?)
 }
 
+/// Open a directory by the path that is stored for it. None when it is gone, and
+/// when there is a link anywhere on the way: a stored path has none.
+pub fn open_stored(path: &Path) -> Option<OwnedFd> {
+    open(path, NO_LINKS, Mode::empty()).ok()
+}
+
 fn path_of(directory: &OwnedFd) -> Option<PathBuf> {
     let path = getpath(directory).ok()?;
     path.into_string().ok().map(PathBuf::from)

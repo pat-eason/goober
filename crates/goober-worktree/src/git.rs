@@ -34,7 +34,7 @@ use std::time::Duration;
 use tokio::sync::OnceCell;
 
 use crate::error::{DISK_FULL, Refused};
-use crate::runner::{End, Job, Output, Runner, StopWith};
+use crate::runner::{End, Job, Runner};
 
 /// Where git is looked for, the likeliest one first: the one that people
 /// install is the one that they work with. `/usr/bin/git` is not among them. It
@@ -162,10 +162,6 @@ impl Git {
         }
     }
 
-    pub fn runner(&self) -> &Arc<dyn Runner> {
-        &self.runner
-    }
-
     /// Ask `git` with `args`. An error says that there is no answer. An answer
     /// can still be that it did not work.
     pub(crate) async fn ask(
@@ -227,15 +223,12 @@ impl Git {
             set,
             dir: dir.to_owned(),
             input,
-            output: Output::Keep {
-                most: self.limits.output,
-            },
+            most: self.limits.output,
             time: match takes {
                 Takes::Look => self.limits.look,
                 Takes::Work => self.limits.work,
             },
-            stop_with: StopWith::Terminate,
-            cancel: None,
+            long: takes == Takes::Work,
         };
         let done = self.runner.run(job).await.map_err(|_| {
             Refused::new(
@@ -253,9 +246,13 @@ impl Git {
                 "repository_too_large",
                 "this repository has more in it than Goober can read",
             )),
-            End::TimedOut | End::Cancelled => Err(Refused::new(
+            End::TimedOut => Err(Refused::new(
                 "git_timed_out",
                 "git took too long and was stopped",
+            )),
+            End::Stopped => Err(Refused::new(
+                "engine_stopping",
+                "the engine is ending; try again when it runs",
             )),
         }
     }

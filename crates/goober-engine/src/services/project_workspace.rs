@@ -57,8 +57,9 @@ pub struct Limits {
     pub git: GitLimits,
     /// How long to wait while something else changes the repository.
     pub repository: Duration,
-    /// For a setup command, unless the setting says otherwise.
-    pub setup: Duration,
+    /// What the setting for the time of a setup command counts in. A minute,
+    /// except in tests.
+    pub setup_minute: Duration,
     /// For looking at one folder.
     pub folder: Duration,
 }
@@ -68,7 +69,7 @@ impl Default for Limits {
         Self {
             git: GitLimits::default(),
             repository: Duration::from_secs(2 * 60),
-            setup: Duration::from_secs(30 * 60),
+            setup_minute: Duration::from_secs(60),
             folder: Duration::from_secs(5),
         }
     }
@@ -86,8 +87,6 @@ struct Inner {
     /// What may be changed for a test, together.
     tools: Mutex<(Git, Limits)>,
     locks: Locks,
-    /// The folder for worktrees that the user chose. A copy of the setting.
-    chosen_root: Mutex<Option<PathBuf>>,
     /// The workspaces that something is being done in.
     busy: Busy,
     /// Those that the last engine was making when it ended.
@@ -97,15 +96,15 @@ struct Inner {
 impl ProjectWorkspaces {
     pub(crate) fn new(database: Database, data_dir: &Path) -> Self {
         let limits = Limits::default();
-        let git = Git::new(Arc::new(ChildRunner), limits.git);
+        let busy = Busy::new();
+        let git = Git::new(Arc::new(ChildRunner::new(busy.stopping())), limits.git);
         Self {
             inner: Arc::new(Inner {
                 database,
                 data_dir: data_dir.to_owned(),
                 tools: Mutex::new((git, limits)),
                 locks: Locks::default(),
-                chosen_root: Mutex::default(),
-                busy: Busy::default(),
+                busy,
                 unfinished: Mutex::default(),
             }),
         }
@@ -120,7 +119,8 @@ impl ProjectWorkspaces {
 
     /// For tests, which cannot wait as long as a user.
     pub fn set_limits(&self, limits: Limits) {
-        let git = Git::new(Arc::new(ChildRunner), limits.git);
+        let runner = ChildRunner::new(self.inner.busy.stopping());
+        let git = Git::new(Arc::new(runner), limits.git);
         *lock(&self.inner.tools) = (git, limits);
     }
 
@@ -207,7 +207,7 @@ pub(super) fn register(registry: &mut Registry, service: &ProjectWorkspaces) {
         Ok(Empty {})
     });
     on.add("workspace.check", |it, _, p: CheckWorkspaces| async move { it.check(p).await });
-    on.add("workspace.root", |it, _, _: Empty| async move { it.workspaces_root() });
+    on.add("workspace.root", |it, _, _: Empty| async move { it.workspaces_root().await });
     on.add("workspace.set_root", |it, origin, p: SetWorkspacesRoot| async move { it.set_workspaces_root(&origin, p).await });
 }
 

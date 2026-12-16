@@ -77,6 +77,8 @@ pub enum ErrorCode {
     ClientKindRefused,
     /// Handshake: the token was right and the rest was not a `Hello`.
     BadHello,
+    /// Handshake: a stream connection without a good binding.
+    StreamNotBound,
     UnknownMethod,
     BadParams,
     /// The result does not fit in one frame.
@@ -92,6 +94,7 @@ impl From<ErrorCode> for String {
             ErrorCode::ProtocolMismatch => "protocol_mismatch",
             ErrorCode::ClientKindRefused => "client_kind_refused",
             ErrorCode::BadHello => "bad_hello",
+            ErrorCode::StreamNotBound => "stream_not_bound",
             ErrorCode::UnknownMethod => "unknown_method",
             ErrorCode::BadParams => "bad_params",
             ErrorCode::ResponseTooLarge => "response_too_large",
@@ -152,6 +155,7 @@ mod tests {
             ErrorCode::ProtocolMismatch,
             ErrorCode::ClientKindRefused,
             ErrorCode::BadHello,
+            ErrorCode::StreamNotBound,
             ErrorCode::UnknownMethod,
             ErrorCode::BadParams,
             ErrorCode::ResponseTooLarge,

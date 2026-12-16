@@ -25,12 +25,14 @@ mod connection;
 mod daemon;
 mod database;
 mod error;
+pub mod login;
 mod peer;
 mod process;
 mod registry;
 mod run_dir;
 mod server;
 mod services;
+mod settings_registry;
 pub mod spawn;
 mod subscriptions;
 
@@ -38,7 +40,10 @@ pub use connection::AppOrigin;
 pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
-pub use services::{Context, chat, project_workspace, project_workspace_runner, workspace};
+pub use services::{
+    Context, chat, project_workspace, project_workspace_runner, settings, terminal, workspace,
+};
+pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
 
 use peer::Gatekeeper;
@@ -92,6 +97,13 @@ pub fn run_with(
     tracing::info!(version = VERSION, pid = std::process::id(), "starting");
     raise_nofile();
     let database = Database::open(&data_dir)?;
+    // Before anything can start. What the last engine left running was its
+    // child and ended with it.
+    let lost = database.recover_orphans()?;
+    if lost.terminals > 0 || lost.coding_runs > 0 {
+        let (terminals, coding_runs) = (lost.terminals, lost.coding_runs);
+        tracing::warn!(terminals, coding_runs, "lost with the last engine");
+    }
     // After the database. Which secrets belong to a data directory can only be
     // said of one that exists, and opening the database makes sure of that.
     let secrets = open_secrets(&data_dir)?;
@@ -103,17 +115,11 @@ pub fn run_with(
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let subscriptions = context.subscriptions;
-    let chat = context.chat;
-    let project_workspaces = context.project_workspaces;
     let served = runtime.block_on(async {
         // Before anybody can look at what the last engine left.
-        chat.recover().await?;
-        project_workspaces.recover().await?;
-        let served = serve(&run_dir, listener, registry, subscriptions, detached).await;
-        project_workspaces.shut_down().await;
-        chat.shut_down().await;
-        served
+        context.chat.recover().await?;
+        context.project_workspaces.recover().await?;
+        serve(&run_dir, listener, registry, &context, detached).await
     });
     run_dir.clear();
     runtime.shutdown_timeout(Duration::from_secs(1));
@@ -147,7 +153,7 @@ async fn serve(
     run_dir: &RunDir,
     listener: net::UnixListener,
     registry: Registry,
-    subscriptions: Subscriptions,
+    context: &Context,
     detached: bool,
 ) -> Result<(), StartError> {
     // Before anyone can find the engine, so that stopping it always cleans up.
@@ -160,7 +166,8 @@ async fn serve(
     let gatekeeper = Gatekeeper::this_process();
     let server = Server::new(
         registry,
-        subscriptions,
+        context.subscriptions.clone(),
+        context.terminals.streams(),
         token,
         gatekeeper,
         Limits::default(),
@@ -186,7 +193,15 @@ async fn serve(
     };
     tracing::info!(signal = name, "stopping");
     stop.send_replace(true);
-    serving.await.map_err(io::Error::from)?;
+    // Side by side: a request can be waiting for a terminal or a reply to end,
+    // and a reply that costs money must not go on while a program takes its time.
+    let (served, (), (), ()) = tokio::join!(
+        serving,
+        context.terminals.shut_down(),
+        context.chat.shut_down(),
+        context.project_workspaces.shut_down()
+    );
+    served.map_err(io::Error::from)?;
     Ok(())
 }
 

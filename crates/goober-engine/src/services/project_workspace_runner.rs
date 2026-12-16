@@ -1,4 +1,4 @@
-//! Runs git and setup commands for `goober-worktree`, through the one place
+//! Runs git for `goober-worktree`, and setup commands, through the one place
 //! where the engine starts processes.
 
 use std::collections::VecDeque;
@@ -7,11 +7,11 @@ use std::io::{self, Write};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use goober_worktree::{End, Finished, Job, NotStarted, Output, Pending, Runner, StopWith};
+use goober_worktree::{End, Finished, Job, NotStarted, Pending, Runner};
 use nix::sys::signal::Signal;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::pipe::{Receiver, Sender};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
@@ -29,22 +29,105 @@ const GRACE: Duration = Duration::from_secs(10);
 const LINGER: Duration = Duration::from_secs(1);
 
 /// The one [`Runner`] of the engine.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ChildRunner;
+#[derive(Debug, Clone)]
+pub struct ChildRunner {
+    stopping: watch::Receiver<bool>,
+}
+
+impl ChildRunner {
+    /// `stopping` turns true when the engine ends.
+    pub fn new(stopping: watch::Receiver<bool>) -> Self {
+        Self { stopping }
+    }
+}
 
 impl Runner for ChildRunner {
     fn run(&self, job: Job) -> Pending<'_, Result<Finished, NotStarted>> {
+        let mut stopping = self.stopping.clone();
         Box::pin(async move {
-            let (label, started) = (job.label, Instant::now());
-            let done = run(job).await;
-            let ms = started.elapsed().as_millis();
-            // Not what was run: names, paths and commands are the user's.
-            match &done {
-                Ok(done) => tracing::debug!(label, ms, end = ?done.end, "a program has ended"),
-                Err(err) => tracing::warn!(label, why = err.code(), "a program did not start"),
-            }
-            done.map_err(|_| NotStarted)
+            let program = || {
+                let mut env = Environment::new().inherit(job.inherit.iter().copied())?;
+                for (name, value) in job.set {
+                    env = env.set(name, value)?;
+                }
+                Ok(Program::new(job.program, env).args(job.args).dir(job.dir))
+            };
+            let program = program().map_err(|err: SpawnError| {
+                tracing::warn!(
+                    label = job.label,
+                    why = err.code(),
+                    "a program did not start"
+                );
+                NotStarted
+            })?;
+            let run = Run {
+                label: job.label,
+                program,
+                input: job.input,
+                output: Output::Keep { most: job.most },
+                time: job.time,
+                stop_with: StopWith::Terminate,
+                stop: Box::pin(async move {
+                    if !job.long || stopping.wait_for(|stopping| *stopping).await.is_err() {
+                        std::future::pending::<()>().await;
+                    }
+                }),
+            };
+            run.to_its_end().await
         })
+    }
+}
+
+/// A program to run to its end.
+pub struct Run {
+    /// What this is, for the log. Not a name, a path or anything else of the
+    /// user's.
+    pub label: &'static str,
+    pub program: Program,
+    /// What it reads. Nothing at all when empty.
+    pub input: Vec<u8>,
+    pub output: Output,
+    pub time: Duration,
+    pub stop_with: StopWith,
+    /// Ends it early once this is done. If it is done already, the program is
+    /// not started.
+    pub stop: Pending<'static, ()>,
+}
+
+/// How a program is told to end early. What is left after a while is killed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopWith {
+    /// SIGTERM, and once the program itself has ended, the rest of its group is
+    /// killed. For git, which takes away what it has half made and then ends.
+    /// Nobody waits for a filter that does not notice: one that was starting
+    /// just then may never have got the signal.
+    Terminate,
+    /// SIGHUP, as when a terminal is closed, and everything in the group gets
+    /// its time. For a shell: one that is interactive ignores SIGTERM, and goes
+    /// on with its next command after the running one was ended by it.
+    HangUp,
+}
+
+pub enum Output {
+    /// Keep what it prints. One that prints more than this is stopped.
+    Keep { most: usize },
+    /// Write it to a file, with its errors in between, and keep nothing. One
+    /// that prints more is not stopped. The file then has the beginning and the
+    /// end.
+    Log { file: File, most: usize },
+}
+
+impl Run {
+    pub async fn to_its_end(self) -> Result<Finished, NotStarted> {
+        let (label, started) = (self.label, Instant::now());
+        let done = run(self).await;
+        let ms = started.elapsed().as_millis();
+        // Not what was run: names, paths and commands are the user's.
+        match &done {
+            Ok(done) => tracing::debug!(label, ms, end = ?done.end, "a program has ended"),
+            Err(err) => tracing::warn!(label, why = err.code(), "a program did not start"),
+        }
+        done.map_err(|_| NotStarted)
     }
 }
 
@@ -95,13 +178,32 @@ impl Shared {
     }
 }
 
-async fn run(mut job: Job) -> Result<Finished, SpawnError> {
-    let cancel = job.cancel.take();
-    let (time, stop_with) = (job.time, job.stop_with);
-    let input = std::mem::take(&mut job.input);
-    // Starting looks at the directory, and a drive can take its time.
-    let has_input = !input.is_empty();
-    let starting = tokio::task::spawn_blocking(move || start(job, has_input));
+async fn run(run: Run) -> Result<Finished, SpawnError> {
+    let Run {
+        mut program,
+        input,
+        output,
+        time,
+        stop_with,
+        mut stop,
+        ..
+    } = run;
+    tokio::select! {
+        biased;
+        () = &mut stop => {
+            return Ok(Finished {
+                end: End::Stopped,
+                output: Vec::new(),
+                errors: Vec::new(),
+            });
+        }
+        () = std::future::ready(()) => {}
+    }
+    if !input.is_empty() {
+        program = program.stdin(Stream::Pipe);
+    }
+    // Starting can look at the directory, and a drive can take its time.
+    let starting = tokio::task::spawn_blocking(move || start(program, output));
     let Ok(Ok(started)) = timeout(time, starting).await else {
         return Err(SpawnError::Directory);
     };
@@ -124,26 +226,25 @@ async fn run(mut job: Job) -> Result<Finished, SpawnError> {
         }
     });
 
-    let cancelled = async {
-        match cancel {
-            Some(cancel) => cancel.await,
-            None => std::future::pending().await,
-        }
-    };
     let end = tokio::select! {
         biased;
         () = shared.full.notified() => End::TooMuchOutput,
-        () = cancelled => End::Cancelled,
+        () = stop => End::Stopped,
         status = child.wait() => End::Exited(status.ok().and_then(|it| it.code())),
         () = sleep(time) => End::TimedOut,
     };
     if !matches!(end, End::Exited(_)) {
-        let signal = match stop_with {
-            StopWith::Terminate => Signal::SIGTERM,
-            StopWith::HangUp => Signal::SIGHUP,
-        };
         // What it prints meanwhile is still read, or it could not end.
-        if let Err(err) = child.stop(signal, GRACE).await {
+        let (signal, grace) = match stop_with {
+            StopWith::HangUp => (Signal::SIGHUP, GRACE),
+            StopWith::Terminate => {
+                child.signal(Signal::SIGTERM);
+                // Kills the others as soon as git has ended.
+                let _ = timeout(GRACE, child.wait()).await;
+                (Signal::SIGKILL, Duration::ZERO)
+            }
+        };
+        if let Err(err) = child.stop(signal, grace).await {
             tracing::warn!(%err, "could not wait for a program that was stopped");
         }
     }
@@ -178,16 +279,8 @@ async fn run(mut job: Job) -> Result<Finished, SpawnError> {
 /// The pipes to read from, and whether errors come out of each.
 type Pipes = Vec<(bool, Receiver)>;
 
-fn start(job: Job, has_input: bool) -> Result<(Child, Pipes, Sink), SpawnError> {
-    let mut env = Environment::new().inherit(job.inherit.iter().copied())?;
-    for (name, value) in job.set {
-        env = env.set(name, value)?;
-    }
-    let mut program = Program::new(job.program, env).args(job.args).dir(job.dir);
-    if has_input {
-        program = program.stdin(Stream::Pipe);
-    }
-    match job.output {
+fn start(program: Program, output: Output) -> Result<(Child, Pipes, Sink), SpawnError> {
+    match output {
         Output::Keep { most } => {
             let mut child = program.stdout(Stream::Pipe).stderr(Stream::Pipe).spawn()?;
             let output = child.stdout.take().map(|pipe| (false, pipe));

@@ -1,41 +1,53 @@
 //! The folder that worktrees are made in.
 //!
-//! It is a setting with a path in it, so the path is content and what it was
-//! before is deleted when the user chooses another.
+//! It is the setting `workspaces_root`, and the service of the settings is the
+//! only one that stores it. `settings.set` refuses it, because it needs a look
+//! at the folder first, which is what [`ProjectWorkspaces::set_workspaces_root`]
+//! does.
 
 use std::path::{Path, PathBuf};
 
 use goober_protocol::project_workspace::{SetWorkspacesRoot, WorkspacesRoot};
-use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Value};
+use goober_store::Actor;
 use goober_worktree::real_path;
+use serde_json::json;
 
 use crate::connection::AppOrigin;
+use crate::services::settings;
 use crate::services::workspace::folders::{Folder, Relation};
-use crate::services::workspace::{Rows, WorkspaceError, purge, rows};
+use crate::services::workspace::{Rows, WorkspaceError};
 
-use super::{ProjectWorkspaces, blocking, lock, refused};
+use super::{ProjectWorkspaces, blocking, refused};
 
 const SETTING: &str = "workspaces_root";
 
 impl ProjectWorkspaces {
+    /// What the user chose, if anything.
+    async fn chosen_root(&self) -> Result<Option<PathBuf>, WorkspaceError> {
+        let chosen = self.read(|r| Ok(settings::current(r, SETTING)?));
+        Ok(chosen.await?.as_str().map(PathBuf::from))
+    }
+
     /// Where worktrees go, if they can go there.
-    pub(super) fn root_to_use(&self) -> Result<PathBuf, WorkspaceError> {
-        let chosen = lock(&self.inner.chosen_root).clone();
+    pub(super) async fn root_to_use(&self) -> Result<PathBuf, WorkspaceError> {
+        let chosen = self.chosen_root().await?;
         check(chosen.as_deref(), &self.inner.data_dir)
     }
 
     /// The same for somebody who wants to stay out of it. A folder that cannot
     /// be used is nobody's obstacle.
-    pub(super) fn root_to_avoid(&self) -> PathBuf {
-        let root = self.root_to_use();
-        root.unwrap_or_else(|_| self.inner.data_dir.join("workspaces"))
+    pub(super) async fn root_to_avoid(&self) -> Result<PathBuf, WorkspaceError> {
+        let chosen = self.chosen_root().await?;
+        let data_dir = &self.inner.data_dir;
+        Ok(check(chosen.as_deref(), data_dir).unwrap_or_else(|_| data_dir.join("workspaces")))
     }
 
-    pub fn workspaces_root(&self) -> Result<WorkspacesRoot, WorkspaceError> {
-        let root = self.root_to_use()?;
+    pub async fn workspaces_root(&self) -> Result<WorkspacesRoot, WorkspaceError> {
+        let chosen = self.chosen_root().await?;
+        let root = check(chosen.as_deref(), &self.inner.data_dir)?;
         Ok(WorkspacesRoot {
             path: root.to_string_lossy().into_owned(),
-            chosen: lock(&self.inner.chosen_root).is_some(),
+            chosen: chosen.is_some(),
         })
     }
 
@@ -46,8 +58,8 @@ impl ProjectWorkspaces {
         _origin: &AppOrigin,
         params: SetWorkspacesRoot,
     ) -> Result<WorkspacesRoot, WorkspaceError> {
-        let chosen = params.path.map(PathBuf::from);
-        let root = check(chosen.as_deref(), &self.inner.data_dir)?;
+        let chosen = params.path;
+        let root = check(chosen.as_deref().map(Path::new), &self.inner.data_dir)?;
         let taken = self.read(|r| {
             let sql = "SELECT c.path FROM path_claim AS c
                        WHERE c.owner_id IN (SELECT id FROM workspace WHERE kind = 'folder')";
@@ -55,64 +67,9 @@ impl ProjectWorkspaces {
         });
         let taken = taken.await?;
         blocking(move || check_folders(&root, &taken)).await?;
-
-        let stored = chosen.clone();
-        let done = self.write(move |tx| {
-            let old = rows::content_id(
-                tx,
-                "SELECT value_content_id FROM setting WHERE key = ?1",
-                [SETTING],
-            )?;
-            let path = stored.as_deref().and_then(Path::to_str);
-            let new = path.map(|path| tx.text(ContentKind::SETTING, path));
-            let change = RowChange::insert(
-                "setting_change",
-                [("id", (&Id::new()).into())],
-                [
-                    ("key", SETTING.into()),
-                    ("old_content_id", old.as_ref().into()),
-                    ("new_content_id", new.as_ref().into()),
-                    ("actor", Actor::User.as_str().into()),
-                    ("seq", Value::SEQ),
-                ],
-            );
-            let setting = RowChange::upsert(
-                "setting",
-                [("key", SETTING.into())],
-                [
-                    ("value_content_id", new.as_ref().into()),
-                    ("updated_seq", Value::SEQ),
-                ],
-            );
-            tx.append(
-                NewEvent::new(Actor::User, "setting.changed", "setting", SETTING)
-                    .row(setting)
-                    .row(change),
-            )?;
-            if let Some(old) = old {
-                tx.purge(Actor::User, [&old])?;
-            }
-            Ok(())
-        });
-        purge::report(done.await?.purge);
-        *lock(&self.inner.chosen_root) = chosen;
-        self.workspaces_root()
-    }
-
-    /// Read the setting. Once, when the engine starts.
-    pub(super) async fn load_root(&self) -> Result<(), StoreError> {
-        let chosen = self.inner.database.run(|store| {
-            store.read(|r| {
-                r.one(
-                    "SELECT c.body FROM setting AS s JOIN content AS c ON c.id = s.value_content_id
-                     WHERE s.key = ?1",
-                    [SETTING],
-                    |row| row.get::<_, String>(0),
-                )
-            })
-        });
-        *lock(&self.inner.chosen_root) = chosen.await?.map(PathBuf::from);
-        Ok(())
+        self.write(move |tx| settings::set_own(tx, Actor::User, SETTING, &json!(chosen)))
+            .await?;
+        self.workspaces_root().await
     }
 }
 

@@ -80,3 +80,16 @@ export const WORKSPACE_LIMITS = {
   copyFileBytes: 10485760,
   copyAllBytes: 52428800,
 } as const;
+
+/** The most that terminals take. Sizes of text are in bytes, as UTF-8. */
+export const TERMINAL_LIMITS = {
+  terminals: 400,
+  views: 400,
+  cols: 1000,
+  rows: 500,
+  args: 1000,
+  argsBytes: 262144,
+  variables: 100,
+  variablesBytes: 131072,
+  inputBytes: 1048576,
+} as const;

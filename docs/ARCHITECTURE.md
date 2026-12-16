@@ -109,6 +109,13 @@ workspace is isolated from, and what not, is in
 
 ## Terminals
 
+`goober-pty` opens pseudo-terminals, reads them and keeps their screens. The
+engine's `spawn.rs` starts the programs, as it starts everything else, and
+`services/terminal` connects the two with the protocol: which folder a terminal
+may start in, what a program gets to know, and which connection sees the output.
+A stream connection belongs to one control connection, and only that one can
+attach its views.
+
 Each terminal has a headless grid (`alacritty_terminal`) that keeps the visible
 screen but no history, plus a 512 KiB ring of raw output. On attach the engine
 feeds the ring through a temporary grid with 2,000 lines of history, serializes
@@ -126,6 +133,12 @@ resumes or the terminal is closed.
 The engine's grid is the only component that answers terminal queries, and it
 drops clipboard requests. Attach and replay write nothing to the terminal. In
 the renderer, xterm.js is a view that swallows replies to device queries.
+
+Each terminal has one thread, which reads it. Each view has a task, which waits
+for output and credit, then for its turn on the socket, and takes the output only
+then. So output that a client is slow to read stays in the terminal's queue,
+which is limited to 1 MiB for each view. `scripts/smoke-300.sh` measures an
+engine with 300 terminals, and with `--soak` whether it grows over hours.
 
 ## Chat
 

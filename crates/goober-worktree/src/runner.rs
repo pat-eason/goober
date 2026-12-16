@@ -3,7 +3,6 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::fs::File;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::time::Duration;
@@ -27,12 +26,14 @@ pub struct Job {
     pub dir: PathBuf,
     /// What it reads. Nothing at all when empty.
     pub input: Vec<u8>,
-    pub output: Output,
-    /// How long it may take.
+    /// What it may print. One that prints more is stopped.
+    pub most: usize,
+    /// How long it may take. It is stopped then with SIGTERM, on which git
+    /// removes what it has half made, and killed a while later.
     pub time: Duration,
-    pub stop_with: StopWith,
-    /// Ends it early once this is done.
-    pub cancel: Option<Pending<'static, ()>>,
+    /// It can take minutes. So it is stopped in the same way when the engine
+    /// ends, and not started any more after that.
+    pub long: bool,
 }
 
 /// Leaves out everything that can be the user's.
@@ -46,26 +47,6 @@ impl fmt::Debug for Job {
     }
 }
 
-pub enum Output {
-    /// Keep what it prints. One that prints more than this is stopped.
-    Keep { most: usize },
-    /// Write it to a file, with its errors in between. One that prints more is
-    /// not stopped. The file then has the beginning and the end.
-    Log { file: File, most: usize },
-}
-
-/// The first signal for its process group. What is left after a while is
-/// killed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StopWith {
-    /// SIGTERM. Git removes what it has half made.
-    Terminate,
-    /// SIGHUP, as when a terminal is closed. A shell that was started as an
-    /// interactive one ignores SIGTERM, and goes on with its next command after
-    /// the running one was ended by it.
-    HangUp,
-}
-
 /// How it ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
@@ -73,12 +54,12 @@ pub enum End {
     Exited(Option<i32>),
     TimedOut,
     TooMuchOutput,
-    Cancelled,
+    /// Somebody wanted it to end.
+    Stopped,
 }
 
 pub struct Finished {
     pub end: End,
-    /// Both are empty for a job with a log.
     pub output: Vec<u8>,
     pub errors: Vec<u8>,
 }

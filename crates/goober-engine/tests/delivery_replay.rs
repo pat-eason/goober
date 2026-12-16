@@ -139,12 +139,9 @@ fn delivery_origin() {
     assert_eq!(client.receive(), None);
 
     // The app, on the connection that is not for requests.
-    let mut stream = hello(&engine.token());
-    stream["channel"] = json!("stream");
-    let mut client = engine.connect();
-    client.send(&stream);
+    let mut control = engine.enter();
+    let mut client = engine.enter_stream(&mut control);
     client.send(&subscribe);
-    assert!(client.receive().expect("a reply")["welcome"].is_object());
     assert_eq!(client.receive(), None);
 
     // Being let in is not enough: each connection has to ask for itself.

@@ -365,7 +365,21 @@ fn workspaces_root() {
     assert!(path(&third).starts_with(real.join(&canary.0)));
     let root = scene.app.call("workspace.set_root", json!({}));
     assert_eq!(root["chosen"], false);
+    let third = scene.project(&repository, "four", json!({}));
+    assert!(path(&third).starts_with(scene.root()));
+
+    // It is a setting like the others, with its history, and only this method
+    // changes it.
+    let key = "workspaces_root";
+    let got = scene.app.value("settings.get", json!({"keys": [key]}));
+    assert_eq!(got, json!({key: null}));
+    let set = json!({"key": key, "value": chosen});
+    assert_eq!(scene.app.code("settings.set", set), "setting_user_only");
+    let changes = "SELECT count(*) FROM setting_change WHERE key = 'workspaces_root'";
+    assert_eq!(scene.app.query(changes), [["2"]]);
     let old = "SELECT count(*) FROM content WHERE kind = 'setting'";
+    assert_eq!(scene.app.query(old), [["1"]]);
+    scene.app.value("settings.purge", json!({"key": key}));
     assert_eq!(scene.app.query(old), [["0"]]);
     assert_eq!(scene.app.call("test.rebuild", json!({})), true);
 }

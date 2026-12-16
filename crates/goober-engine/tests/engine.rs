@@ -71,9 +71,9 @@ fn auth_right_token() {
             "engine_version": env!("CARGO_PKG_VERSION"),
             // `fake` says that this engine was built for tests.
             "capabilities": [
-                "agent", "burst", "channel", "engine", "events", "fake", "limits", "message",
-                "price", "profile", "project", "provider", "repository", "secrets", "session",
-                "usage", "workspace",
+                "agent", "burst", "channel", "engine", "events", "fake", "limits", "links",
+                "message", "price", "profile", "project", "provider", "repository", "secrets",
+                "session", "settings", "terminal", "usage", "workspace",
             ],
             "scopes": ["all"],
         }
@@ -271,12 +271,9 @@ fn origin_enforced_over_the_whole_registry() {
         }
 
         // As the app, on the connection that is not for requests.
-        let mut client = engine.connect();
-        let mut hello = hello(&token);
-        hello["channel"] = json!("stream");
-        client.send(&hello);
+        let mut control = engine.enter();
+        let mut client = engine.enter_stream(&mut control);
         client.send(&request);
-        assert!(client.receive().expect("a reply")["welcome"].is_object());
         assert_eq!(client.receive(), None);
     }
 }

@@ -20,6 +20,12 @@ export type Hello = {
   client_kind: ClientKind;
   channel: Channel;
   token: string;
+  /**
+   * Only for the stream channel, and needed there: what
+   * `terminal.bind_stream` answered on the control connection that this one
+   * belongs to.
+   */
+  binding?: string;
 };
 
 export type ProtocolVersion = { major: number; minor: number };

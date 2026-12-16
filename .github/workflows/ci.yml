@@ -61,3 +61,7 @@ jobs:
 
       - name: pnpm check
         run: pnpm check
+
+      # The windows stay hidden, so this needs no screen that anybody sees.
+      - name: End-to-end tests
+        run: pnpm -C app e2e

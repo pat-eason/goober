@@ -37,8 +37,8 @@ use super::{ProjectWorkspaces, blocking, refused};
 const PREFIX: &str = "goober/";
 
 impl Provisioner for ProjectWorkspaces {
-    fn root(&self) -> Result<PathBuf, WorkspaceError> {
-        Ok(self.root_to_avoid())
+    fn root(&self) -> Pending<'_, PathBuf> {
+        Box::pin(self.root_to_avoid())
     }
 
     fn plan(&self, new: NewProject) -> Pending<'_, Box<dyn PlannedWorktree>> {
@@ -97,7 +97,7 @@ impl ProjectWorkspaces {
         let base = git.base(&found, base).await?;
         git.check_branch(&found, &branch).await?;
 
-        let root = self.root_to_use()?;
+        let root = self.root_to_use().await?;
         let group = folder(known.name(), "repository", &known.id)?;
         let (claimed, checkouts) = self
             .read(|r| {
@@ -123,7 +123,7 @@ impl ProjectWorkspaces {
                 "the folder for workspaces has a path that is not text",
             )
         })?;
-        let slot = self.inner.busy.take(&new.workspace);
+        let slot = self.inner.busy.take(&new.workspace)?;
         Ok(Planned {
             service: self.clone(),
             actor: new.actor,
@@ -188,7 +188,16 @@ impl PlannedWorktree for Planned {
     }
 
     fn create(self: Box<Self>) -> Pending<'static, ()> {
-        Box::pin(self.make())
+        Box::pin(async move {
+            // In a task of its own: when the engine ends, it gives up waiting
+            // for requests sooner than git may need to clean up.
+            let made = tokio::spawn(self.make()).await;
+            made.unwrap_or_else(|_| {
+                // The rows stay, and the next engine looks at what there is.
+                tracing::error!("making a workspace failed in the middle");
+                Ok(())
+            })
+        })
     }
 }
 

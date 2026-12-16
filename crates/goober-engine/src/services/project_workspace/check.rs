@@ -38,7 +38,6 @@ impl ProjectWorkspaces {
     /// For the engine to call once, before it serves anybody. Looks at the
     /// database only: a drive could keep everybody waiting.
     pub(crate) async fn recover(&self) -> Result<(), StoreError> {
-        self.load_root().await?;
         let job = |store: &goober_store::Store| {
             store.write(|tx| {
                 // Their setup was a child of that engine.

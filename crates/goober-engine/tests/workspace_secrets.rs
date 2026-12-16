@@ -345,6 +345,62 @@ fn workspace_nothing_logged() {
         ask(&format!("project.{method}"), json!({"id": word}));
         ask(&format!("project.{method}"), json!({"id": project}));
     }
+    for params in [
+        json!({"id": channel, "name": format!("{word} c"), "purpose": format!("{word} d")}),
+        json!({"id": channel, "name": hidden}),
+        json!({"id": word, "purpose": word}),
+        json!({"id": channel, "purpose": long}),
+    ] {
+        ask("channel.update", params.clone());
+        ask("project.update", params);
+    }
+    ask(
+        "project.update",
+        json!({"id": project, "coding_tool": word}),
+    );
+    for look in [json!({"color": word}), json!({"icon": word}), json!({})] {
+        for (what, id) in [("channel", &channel), ("project", &project)] {
+            let look = json!({"id": id, "color": look["color"], "icon": look["icon"]});
+            ask(&format!("{what}.set_look"), look);
+        }
+    }
+    for id in [word, &channel] {
+        ask("project.move", json!({"id": project, "channel_id": id}));
+        ask("channel.archive", json!({ "id": id }));
+        ask("channel.restore", json!({ "id": id }));
+    }
+
+    let host = format!("{word}.example");
+    for params in [
+        json!({"key": "assistant.manner", "value": word}),
+        json!({"key": "assistant.name", "value": hidden}),
+        json!({"key": "assistant.name", "value": long}),
+        json!({"key": "assistant.model", "value": word}),
+        json!({"key": "look.palette", "value": word}),
+        json!({"key": "look.own_base", "value": word}),
+        json!({"key": "look.size", "value": word}),
+        json!({"key": "workspaces_root", "value": word}),
+        json!({"key": word, "value": word}),
+    ] {
+        ask("settings.set", params);
+    }
+    ask("settings.get", json!({"keys": [word]}));
+    ask("settings.get", json!({}));
+    ask("settings.undo", json!({"change_id": word}));
+    ask("settings.undo_all", json!({"message_id": word}));
+    ask("settings.reset", json!({"group": word}));
+    ask("settings.reset", json!({"group": "assistant"}));
+    ask("settings.purge", json!({"key": word}));
+    ask("settings.purge", json!({"key": "assistant.manner"}));
+    ask(
+        "settings.check_palette",
+        json!({"base": word, "track": word}),
+    );
+    for host in [host.as_str(), &format!("{host}:80"), &hidden] {
+        ask("links.allow_site", json!({ "host": host }));
+        ask("links.remove_site", json!({ "host": host }));
+    }
+
     ask("profile.purge_about", json!({}));
     ask("profile.purge_about", json!({ word: word }));
     ask("secrets.set", json!({"provider": word, "key": word}));
@@ -354,10 +410,11 @@ fn workspace_nothing_logged() {
         ask(method, json!({"provider": "openai"}));
     }
 
-    // None was forgotten.
+    // None was forgotten. `terminal_privacy.rs` does the same for terminals.
+    let others = ["engine.", "events.", "terminal."];
     let all = methods().into_iter();
     let all: BTreeSet<_> = all
-        .filter(|it| !it.starts_with("engine.") && !it.starts_with("events."))
+        .filter(|it| !others.iter().any(|other| it.starts_with(other)))
         .filter(|it| !is_of_the_chat(it) && !is_of_the_worktrees(it))
         .collect();
     assert_eq!(called, all);

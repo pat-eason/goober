@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use goober_engine::{Context, Registry, run_with};
-use goober_protocol::frame::{FrameDecoder, FrameKind, encode};
+use goober_protocol::frame::{Frame, FrameDecoder, FrameKind, encode};
 use goober_protocol::handshake::PROTOCOL_VERSION;
 use goober_secrets::MemoryStore;
 use serde_json::{Value, json};
@@ -179,6 +179,16 @@ impl Engine {
         client
     }
 
+    /// Open the stream connection that belongs to `control`.
+    pub fn enter_stream(&self, control: &mut Client) -> Client {
+        let bound = control.call("terminal.bind_stream", json!({}));
+        let mut client = self.connect();
+        client.send(&stream_hello(&self.token(), &bound["binding"]));
+        let reply = client.receive().expect("a reply");
+        assert!(reply["welcome"].is_object(), "{reply}");
+        client
+    }
+
     pub fn assert_alive(&self) {
         assert_eq!(self.enter().call("engine.ping", json!({})), json!({}));
     }
@@ -231,6 +241,13 @@ pub fn hello(token: &str) -> Value {
     })
 }
 
+pub fn stream_hello(token: &str, binding: &Value) -> Value {
+    let mut hello = hello(token);
+    hello["channel"] = json!("stream");
+    hello["binding"] = binding.clone();
+    hello
+}
+
 pub struct Client {
     socket: UnixStream,
     decoder: FrameDecoder,
@@ -278,10 +295,16 @@ impl Client {
 
     /// The next message, or `None` once the engine has closed the connection.
     pub fn receive(&mut self) -> Option<Value> {
+        let frame = self.frame()?;
+        Some(serde_json::from_slice(&frame.payload).expect("JSON"))
+    }
+
+    /// The same for a frame of any kind.
+    pub fn frame(&mut self) -> Option<Frame> {
         let mut chunk = [0; 16 * 1024];
         loop {
             if let Some(frame) = self.decoder.next_frame().expect("a good frame") {
-                return Some(serde_json::from_slice(&frame.payload).expect("JSON"));
+                return Some(frame);
             }
             match self.socket.read(&mut chunk) {
                 Ok(0) => return None,
@@ -290,6 +313,29 @@ impl Client {
                 Err(_) => return None,
             }
         }
+    }
+
+    /// The next frame, if one comes within `wait`.
+    pub fn frame_within(&mut self, wait: Duration) -> Option<Frame> {
+        let deadline = Instant::now() + wait;
+        let mut chunk = [0; 16 * 1024];
+        let frame = loop {
+            let frame = self.decoder.next_frame().expect("a good frame");
+            let left = deadline.saturating_duration_since(Instant::now());
+            if frame.is_some() || left.is_zero() {
+                break frame;
+            }
+            self.socket.set_read_timeout(Some(left)).expect("a timeout");
+            match self.socket.read(&mut chunk) {
+                Ok(0) => panic!("the engine has closed the connection"),
+                Ok(length) => self.decoder.feed(&chunk[..length]),
+                Err(err) if err.kind() == ErrorKind::WouldBlock => {}
+                Err(err) => panic!("{err}"),
+            }
+        };
+        let patience = self.socket.set_read_timeout(Some(PATIENCE));
+        patience.expect("a timeout");
+        frame
     }
 
     pub fn call(&mut self, method: &str, params: Value) -> Value {

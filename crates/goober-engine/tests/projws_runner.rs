@@ -12,11 +12,35 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{PATIENCE, temp_dir};
-use goober_engine::project_workspace_runner::ChildRunner;
-use goober_worktree::{End, Job, NotStarted, Output, Runner, StopWith};
+use goober_engine::project_workspace_runner::{ChildRunner, Output, Run, StopWith};
+use goober_engine::spawn::{Environment, Program};
+use goober_worktree::{End, Finished, Job, NotStarted, Runner};
 use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 use nix::sys::stat::fstat;
 use tokio::net::UnixListener;
+use tokio::sync::watch;
+
+/// Run it as git is run, in an engine that is not ending.
+async fn run(job: Job) -> Result<Finished, NotStarted> {
+    let (_engine, stopping) = watch::channel(false);
+    ChildRunner::new(stopping).run(job).await
+}
+
+/// How a setup command is run.
+fn logged(program: Program, log: File) -> Run {
+    Run {
+        label: "test",
+        program,
+        input: Vec::new(),
+        output: Output::Log {
+            file: log,
+            most: 1_000_000,
+        },
+        time: PATIENCE,
+        stop_with: StopWith::HangUp,
+        stop: Box::pin(std::future::pending()),
+    }
+}
 
 fn shell(script: &str) -> Job {
     Job {
@@ -27,10 +51,9 @@ fn shell(script: &str) -> Job {
         set: Vec::new(),
         dir: "/".into(),
         input: Vec::new(),
-        output: Output::Keep { most: 1_000_000 },
+        most: 1_000_000,
         time: PATIENCE,
-        stop_with: StopWith::Terminate,
-        cancel: None,
+        long: false,
     }
 }
 
@@ -128,18 +151,17 @@ async fn accept_spawn_no_leak_workspace() {
                 job.program.clone_from(&lister);
                 job.args = arguments.map(Into::into).to_vec();
                 job.input = b"something".to_vec();
-                let done = ChildRunner.run(job).await.expect("starts");
+                let done = run(job).await.expect("starts");
                 let output = String::from_utf8(done.output).expect("text");
                 assert_eq!(listed(&output), " 0 1 2");
 
-                let mut job = shell("");
-                job.program.clone_from(&lister);
-                job.args = arguments.map(Into::into).to_vec();
-                job.output = Output::Log {
-                    file: File::create(&log).expect("creates"),
-                    most: 1_000_000,
-                };
-                ChildRunner.run(job).await.expect("starts");
+                // In a folder that is open, as a setup is.
+                let folder = File::open("/").expect("opens");
+                let program = Program::new(&lister, Environment::new());
+                let program = program.args(arguments).open_dir(folder.into());
+                let log_file = File::create(&log).expect("creates");
+                let done = logged(program, log_file).to_its_end().await;
+                assert_eq!(done.expect("starts").end, End::Exited(Some(0)));
                 let output = fs::read_to_string(&log).expect("reads");
                 assert_eq!(listed(&output), " 0 1 2");
             }
@@ -158,16 +180,16 @@ async fn output_and_end() {
     let mut job = shell("cat; echo error >&2; exit 3");
     // More than a pipe holds, both ways.
     job.input = b"0123456789".repeat(50_000);
-    let done = ChildRunner.run(job).await.expect("starts");
+    let done = run(job).await.expect("starts");
     assert_eq!(done.end, End::Exited(Some(3)));
     assert_eq!(done.output.len(), 500_000);
     assert_eq!(done.errors, b"error\n");
     // One that does not read what it is given.
     let mut job = shell("exit 0");
     job.input = vec![b'x'; 5_000_000];
-    let done = ChildRunner.run(job).await.expect("starts");
+    let done = run(job).await.expect("starts");
     assert_eq!(done.end, End::Exited(Some(0)));
-    let done = ChildRunner.run(shell("kill -KILL $$")).await;
+    let done = run(shell("kill -KILL $$")).await;
     assert_eq!(done.expect("starts").end, End::Exited(None));
 
     for change in [
@@ -179,7 +201,7 @@ async fn output_and_end() {
     ] {
         let mut job = shell("true");
         change(&mut job);
-        assert_eq!(ChildRunner.run(job).await.expect_err("fails"), NotStarted);
+        assert_eq!(run(job).await.expect_err("fails"), NotStarted);
     }
 }
 
@@ -187,18 +209,18 @@ async fn output_and_end() {
 async fn limits() {
     let endless = "while :; do echo 0123456789; done";
     let mut job = shell(endless);
-    job.output = Output::Keep { most: 10_000 };
-    let done = ChildRunner.run(job).await.expect("starts");
+    job.most = 10_000;
+    let done = run(job).await.expect("starts");
     assert_eq!(done.end, End::TooMuchOutput);
     assert!(done.output.len() <= 10_000);
     // Just as much as it may, and one more.
     for (most, end) in [(11, End::Exited(Some(0))), (10, End::TooMuchOutput)] {
         let mut job = shell("echo 0123456789");
-        job.output = Output::Keep { most };
-        assert_eq!(ChildRunner.run(job).await.expect("starts").end, end);
+        job.most = most;
+        assert_eq!(run(job).await.expect("starts").end, end);
     }
     // Errors are cut, and nothing is stopped because of them.
-    let done = ChildRunner.run(shell("yes | head -c 1000000 >&2")).await;
+    let done = run(shell("yes | head -c 1000000 >&2")).await;
     let done = done.expect("starts");
     assert_eq!(
         (done.end, done.errors.len()),
@@ -206,18 +228,50 @@ async fn limits() {
     );
 
     let mut job = shell(endless);
-    job.output = Output::Keep { most: usize::MAX };
+    job.most = usize::MAX;
     job.time = Duration::from_millis(300);
-    assert_eq!(
-        ChildRunner.run(job).await.expect("starts").end,
-        End::TimedOut
+    assert_eq!(run(job).await.expect("starts").end, End::TimedOut);
+}
+
+/// When the engine ends, a job that can take minutes is stopped, and after that
+/// none is started. A short one gets done: it is what cleaning up needs.
+#[tokio::test]
+async fn the_engine_is_ending() {
+    let dir = temp_dir();
+    let long = |script: &str| {
+        let mut job = shell(script);
+        job.long = true;
+        job
+    };
+    let (engine, stopping) = watch::channel(false);
+    let runner = ChildRunner::new(stopping);
+    let started = dir.path().join("started");
+    let script = format!(
+        "trap 'echo cleaned; exit' TERM; echo >{}; while :; do sleep 0.05; done",
+        started.display()
     );
-    let mut job = shell("sleep 600");
-    job.cancel = Some(Box::pin(tokio::time::sleep(Duration::from_millis(50))));
+    let running = runner.run(long(&script));
+    let ending = async {
+        while !started.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        engine.send_replace(true);
+    };
+    let (done, ()) = tokio::join!(running, ending);
+    let done = done.expect("starts");
     assert_eq!(
-        ChildRunner.run(job).await.expect("starts").end,
-        End::Cancelled
+        (done.end, done.output),
+        (End::Stopped, b"cleaned\n".to_vec())
     );
+
+    let marker = dir.path().join("marker");
+    let touch = format!("echo >{}", marker.display());
+    let done = runner.run(long(&touch)).await.expect("is no error");
+    assert_eq!(done.end, End::Stopped);
+    assert!(!marker.exists());
+    let done = runner.run(shell(&touch)).await.expect("starts");
+    assert_eq!(done.end, End::Exited(Some(0)));
+    assert!(marker.exists());
 }
 
 /// A daemon that a program leaves behind holds the pipe, and nobody waits for
@@ -229,7 +283,7 @@ async fn a_daemon_keeps_nobody_waiting() {
     // `set -m` gives it a group of its own, which nobody ends but this test.
     let script = format!("set -m; sleep 600 & echo $! >{}; echo done", pid.display());
     let started = Instant::now();
-    let done = ChildRunner.run(shell(&script)).await.expect("starts");
+    let done = run(shell(&script)).await.expect("starts");
     assert_eq!(
         (done.end, done.output),
         (End::Exited(Some(0)), b"done\n".to_vec())

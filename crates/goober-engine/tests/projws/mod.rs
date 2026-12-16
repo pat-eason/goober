@@ -47,7 +47,8 @@ struct Times {
     look_ms: u64,
     work_ms: u64,
     repository_ms: u64,
-    setup_ms: u64,
+    /// What the engine takes for a minute when it counts the time of a setup.
+    setup_minute_ms: u64,
     output: usize,
 }
 
@@ -59,7 +60,7 @@ impl Default for Times {
             look_ms: ms(limits.git.look),
             work_ms: ms(limits.git.work),
             repository_ms: ms(limits.repository),
-            setup_ms: ms(limits.setup),
+            setup_minute_ms: ms(limits.setup_minute),
             output: limits.git.output,
         }
     }
@@ -72,12 +73,6 @@ struct Become {
     trash: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Setting {
-    key: String,
-    number: i64,
-}
-
 fn add_methods(context: &Context, registry: &mut Registry) {
     let service = context.project_workspaces.clone();
     registry.method("test.limits", move |_: AppOrigin, times: Times| {
@@ -86,12 +81,11 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         limits.git.work = Duration::from_millis(times.work_ms);
         limits.git.output = times.output;
         limits.repository = Duration::from_millis(times.repository_ms);
-        limits.setup = Duration::from_millis(times.setup_ms);
+        limits.setup_minute = Duration::from_millis(times.setup_minute_ms);
         service.set_limits(limits);
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     workspace::on_store(context, registry, "test.become", become_state);
-    workspace::on_store(context, registry, "test.setting", set_setting);
 }
 
 /// Put a workspace into a state that another service will bring about.
@@ -107,22 +101,6 @@ fn become_state(store: &Store, params: Become) -> Result<Value, StoreError> {
         }
         let row = RowChange::update("workspace", [("id", (&id).into())], set);
         tx.append(NewEvent::new(Actor::System, "test.changed", "workspace", &id).row(row))?;
-        Ok::<_, StoreError>(())
-    })?;
-    Ok(json!({}))
-}
-
-fn set_setting(store: &Store, params: Setting) -> Result<Value, StoreError> {
-    store.write(move |tx| {
-        let row = RowChange::upsert(
-            "setting",
-            [("key", Stored::token(&params.key)?)],
-            [
-                ("value", params.number.into()),
-                ("updated_seq", Stored::SEQ),
-            ],
-        );
-        tx.append(NewEvent::new(Actor::User, "setting.changed", "setting", "test").row(row))?;
         Ok::<_, StoreError>(())
     })?;
     Ok(json!({}))

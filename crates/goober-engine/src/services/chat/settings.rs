@@ -15,8 +15,9 @@ use rusqlite::types::ValueRef;
 use super::{Chat, ChatError};
 use crate::services::workspace::Rows;
 
-const BURST_ASK: &str = "limits.burst_ask";
-const DAILY_STOP: &str = "limits.daily_stop";
+// Also in the list of all settings, which says that only this file uses them.
+pub(crate) const BURST_ASK: &str = "limits.burst_ask";
+pub(crate) const DAILY_STOP: &str = "limits.daily_stop";
 const OFF: &str = "off";
 
 impl Chat {

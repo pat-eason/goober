@@ -2,15 +2,17 @@
 //! then running the command that the user typed.
 //!
 //! The command goes to the user's own shell as it is, `$SHELL -l -i -c
-//! <command>`, in the worktree. It is the one text that the engine runs through
-//! a shell. It can come from `repository.set_setup` only, which needs an
-//! `AppOrigin`.
+//! <command>`, in the worktree. Which shell that is and what it starts with is
+//! what [`Login`] says, as for terminals. But it is not started with
+//! [`Login::run`], which takes a program and lets the shell read nothing that
+//! anybody typed: here the shell is meant to read it. It is the one text that
+//! the engine runs through a shell. It can come from `repository.set_setup`
+//! only, which needs an `AppOrigin`.
 //!
 //! Whatever goes wrong, the worktree and its branch stay. The workspace is then
 //! `setup_failed`, the event says why with a code, and the user can try again.
 
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -19,12 +21,14 @@ use std::time::Duration;
 use goober_protocol::project_workspace::{GetSetupLog, RetrySetup, SetupLog};
 use goober_protocol::workspace::{Setup, WorkspaceState};
 use goober_store::{Actor, Id, NewEvent};
-use goober_worktree::{End, Job, Output, StopWith, copy_files, find_record};
-use nix::unistd::{Uid, User};
+use goober_worktree::{End, copy_files, find_record, open_stored};
 use tokio::sync::watch;
+use tokio::time::timeout;
 
-use crate::services::workspace::folders::Folder;
-use crate::services::workspace::{Rows, WorkspaceError};
+use crate::login::Login;
+use crate::services::project_workspace_runner::{Output, Run, StopWith};
+use crate::services::settings;
+use crate::services::workspace::WorkspaceError;
 
 use super::repositories::{self, Known};
 use super::state::{self, SETUP_FAILED, Why};
@@ -33,22 +37,9 @@ use super::{COPY, ProjectWorkspaces, blocking, lock, log, refused};
 /// The setting for how long a setup command may run, in minutes.
 const SETUP_MINUTES: &str = "workspaces.setup_minutes";
 
-/// What a shell needs to be the one that the user knows. The user's own start-up
-/// files set the rest.
-const INHERITED: [&str; 11] = [
-    "HOME",
-    "LANG",
-    "LC_ALL",
-    "LC_CTYPE",
-    "LOGNAME",
-    "PATH",
-    "SHELL",
-    // For installing from a private repository.
-    "SSH_AUTH_SOCK",
-    "TMPDIR",
-    "USER",
-    "XDG_CONFIG_HOME",
-];
+/// How long the engine waits for all of it when it ends. Longer than a program
+/// is given to end by itself.
+const GOODBYE: Duration = Duration::from_secs(15);
 
 // What is going on ------------------------------------------------------------
 
@@ -70,9 +61,18 @@ impl Stop {
 }
 
 /// The workspaces that something is being done in. There is one thing at a time
-/// in each.
+/// in each, and nothing new once the engine is ending.
+pub(super) struct Busy {
+    all: Arc<Mutex<All>>,
+    stopping: watch::Sender<bool>,
+}
+
 #[derive(Default)]
-pub(super) struct Busy(Arc<Mutex<HashMap<Id, Entry>>>);
+struct All {
+    /// Changes together with the sender in [`Busy`].
+    stopping: bool,
+    entries: HashMap<Id, Entry>,
+}
 
 struct Entry {
     /// None while the worktree is being made, which is not stopped half way.
@@ -83,14 +83,14 @@ struct Entry {
 
 /// The right to do something in a workspace. It ends when this is dropped.
 pub(super) struct Slot {
-    all: Arc<Mutex<HashMap<Id, Entry>>>,
+    all: Arc<Mutex<All>>,
     workspace: Id,
     _over: watch::Sender<()>,
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        lock(&self.all).remove(&self.workspace);
+        lock(&self.all).entries.remove(&self.workspace);
     }
 }
 
@@ -99,10 +99,12 @@ impl Slot {
         &self.workspace
     }
 
-    /// From here on it can be stopped. Returns where to look for that.
+    /// From here on it can be stopped. Returns where to look for that, which can
+    /// already say so.
     fn can_stop(&self) -> watch::Receiver<Option<Stop>> {
-        let (send, receive) = watch::channel(None);
-        if let Some(entry) = lock(&self.all).get_mut(&self.workspace) {
+        let mut all = lock(&self.all);
+        let (send, receive) = watch::channel(all.stopping.then_some(Stop::Engine));
+        if let Some(entry) = all.entries.get_mut(&self.workspace) {
             entry.stop = Some(send);
         }
         receive
@@ -110,50 +112,94 @@ impl Slot {
 }
 
 impl Busy {
+    pub(super) fn new() -> Self {
+        Self {
+            all: Arc::default(),
+            stopping: watch::Sender::new(false),
+        }
+    }
+
+    /// Turns true when the engine ends.
+    pub(super) fn stopping(&self) -> watch::Receiver<bool> {
+        self.stopping.subscribe()
+    }
+
     /// None when something is being done there already.
-    pub(super) fn take(&self, workspace: &Id) -> Option<Slot> {
-        let mut all = lock(&self.0);
-        if all.contains_key(workspace) {
-            return None;
+    pub(super) fn take(&self, workspace: &Id) -> Result<Option<Slot>, WorkspaceError> {
+        let mut all = lock(&self.all);
+        if all.stopping {
+            return Err(refused(
+                "engine_stopping",
+                "the engine is ending; try again when it runs",
+            ));
+        }
+        if all.entries.contains_key(workspace) {
+            return Ok(None);
         }
         let (over, wait) = watch::channel(());
-        all.insert(
+        all.entries.insert(
             workspace.clone(),
             Entry {
                 stop: None,
                 over: wait,
             },
         );
-        Some(Slot {
-            all: Arc::clone(&self.0),
+        Ok(Some(Slot {
+            all: Arc::clone(&self.all),
             workspace: workspace.clone(),
             _over: over,
-        })
+        }))
     }
 
     /// Stop what is being done there and wait for its end. False when it is
     /// something that is not stopped.
     async fn stop(&self, workspace: &Id, why: Stop) -> bool {
         let mut over = {
-            let all = lock(&self.0);
-            let Some(entry) = all.get(workspace) else {
+            let all = lock(&self.all);
+            let Some(entry) = all.entries.get(workspace) else {
                 return true;
             };
             let Some(stop) = &entry.stop else {
                 return false;
             };
-            // The first reason counts.
-            stop.send_if_modified(|now| now.is_none() && now.replace(why).is_none());
+            tell(stop, why);
             entry.over.clone()
         };
-        // An error says that it is over. Nothing is ever sent.
-        while over.changed().await.is_ok() {}
+        wait(&mut over).await;
         true
     }
 
-    fn all(&self) -> Vec<Id> {
-        lock(&self.0).keys().cloned().collect()
+    /// Stop everything, let nothing new begin, and wait for the end of all of
+    /// it. A worktree that is being made is given up by git, or done.
+    async fn close(&self) {
+        let over: Vec<_> = {
+            let mut all = lock(&self.all);
+            all.stopping = true;
+            self.stopping.send_replace(true);
+            let entries = all.entries.values();
+            entries
+                .map(|entry| {
+                    if let Some(stop) = &entry.stop {
+                        tell(stop, Stop::Engine);
+                    }
+                    entry.over.clone()
+                })
+                .collect()
+        };
+        for mut over in over {
+            wait(&mut over).await;
+        }
     }
+}
+
+/// The first reason counts.
+fn tell(stop: &watch::Sender<Option<Stop>>, why: Stop) {
+    stop.send_if_modified(|now| now.is_none() && now.replace(why).is_none());
+}
+
+/// An error says that it is over. Nothing is ever sent.
+async fn wait(over: &mut watch::Receiver<()>) {
+    while over.changed().await.is_ok() {}
 }
 
 /// Wait until somebody wants it to stop.
@@ -203,19 +249,26 @@ impl ProjectWorkspaces {
         }
         // Before anybody can read that it runs, and want to stop it.
         let stop = slot.can_stop();
+        // The worktree was made while the engine was ending. Its setup is for
+        // the next one, when the user says so.
+        let too_late = *stop.borrow();
         let id = workspace.clone();
         let begun = self.write(move |tx| {
-            let (to, kind) = if nothing {
-                (WorkspaceState::Ready, "workspace.ready")
-            } else {
-                (WorkspaceState::SetupRunning, "workspace.setup_started")
+            let event = |kind| state::event(actor, kind, &id);
+            let (to, event) = match too_late {
+                _ if nothing => (WorkspaceState::Ready, event("workspace.ready")),
+                None => {
+                    let event = event("workspace.setup_started");
+                    (WorkspaceState::SetupRunning, event)
+                }
+                Some(why) => (WorkspaceState::SetupFailed, failed(&id, why.code().into())),
             };
-            state::step(tx, &id, from, to, state::event(actor, kind, &id))
+            state::step(tx, &id, from, to, event)
         });
         if !begun.await?.value {
             return Ok(false);
         }
-        if !nothing {
+        if !nothing && too_late.is_none() {
             let task = Task {
                 workspace,
                 path,
@@ -307,25 +360,20 @@ impl ProjectWorkspaces {
     ) -> Result<(), Why> {
         let time = self.setup_time().await;
         let place = path.to_owned();
-        let shell = blocking(move || {
-            // The last look before something runs there.
-            Folder::open_stored(&place.to_string_lossy())?;
-            Ok((login_shell(), has_terminal()))
-        });
-        let (shell, has_terminal) = shell.await.map_err(|_| "workspace_missing")?;
-        let mut args: Vec<OsString> = vec!["-l".into()];
+        // It runs in the folder that is opened here, whatever the path leads to
+        // afterwards.
+        let opened = blocking(move || Ok((open_stored(&place), Login::current(), has_terminal())));
+        let (folder, login, has_terminal) = opened.await.map_err(|_| "setup_not_started")?;
+        let folder = folder.ok_or("workspace_missing")?;
+        let env = login.environment().and_then(|env| env.set("TERM", "dumb"));
+        let mut program = login.shell(env.map_err(|_| "setup_not_started")?);
         if !has_terminal {
-            args.push("-i".into());
+            program = program.args(["-i"]);
         }
-        args.extend(["-c".into(), command.into()]);
         let why = stop.clone();
-        let job = Job {
+        let run = Run {
             label: "setup",
-            program: shell,
-            args,
-            inherit: &INHERITED,
-            set: vec![("TERM", "dumb".into())],
-            dir: path.to_owned(),
+            program: program.args(["-c", &command]).open_dir(folder),
             input: Vec::new(),
             output: Output::Log {
                 file: log,
@@ -333,33 +381,29 @@ impl ProjectWorkspaces {
             },
             time,
             stop_with: StopWith::HangUp,
-            cancel: Some(Box::pin(async move {
+            stop: Box::pin(async move {
                 stopped(stop).await;
-            })),
+            }),
         };
-        let done = self.git().runner().run(job).await;
-        match done.map_err(|_| "setup_not_started")?.end {
+        match run.to_its_end().await.map_err(|_| "setup_not_started")?.end {
             End::Exited(Some(0)) => Ok(()),
             End::Exited(code) => Err(Why {
                 code: "setup_command_failed",
                 exit_code: code,
                 file: None,
             }),
-            End::Cancelled => Err(why.borrow().unwrap_or(Stop::User).code().into()),
+            End::Stopped => Err(why.borrow().unwrap_or(Stop::User).code().into()),
             End::TimedOut | End::TooMuchOutput => Err("setup_timed_out".into()),
         }
     }
 
     async fn setup_time(&self) -> Duration {
-        let minutes = self.read(|r| {
-            let sql = "SELECT value FROM setting WHERE key = ?1 AND typeof(value) = 'integer'";
-            Ok(r.one(sql, [SETUP_MINUTES], |row| row.get::<_, i64>(0))?)
-        });
-        let minutes = minutes.await.ok().flatten();
-        match minutes.and_then(|it| u64::try_from(it).ok()) {
-            Some(minutes @ 1..=1440) => Duration::from_secs(minutes * 60),
-            _ => self.limits().setup,
-        }
+        let minutes = self.read(|r| Ok(settings::current(r, SETUP_MINUTES)?));
+        let minutes = minutes.await.ok().and_then(|it| it.as_u64());
+        let minutes = minutes.and_then(|it| u32::try_from(it).ok());
+        // The list of settings has the default. This is for a database that
+        // could not be read.
+        self.limits().setup_minute * minutes.unwrap_or(30)
     }
 
     /// Stop the setup of a workspace and wait for its end. Nothing happens when
@@ -397,7 +441,7 @@ impl ProjectWorkspaces {
             ));
         };
         let running = || refused("setup_running", "the setup of this workspace is running");
-        let slot = self.inner.busy.take(&found.id).ok_or_else(running)?;
+        let slot = self.inner.busy.take(&found.id)?.ok_or_else(running)?;
         if !found.is_open {
             return Err(refused("project_closed", "this project is closed"));
         }
@@ -437,8 +481,10 @@ impl ProjectWorkspaces {
         };
         let path = found.path.clone().ok_or_else(gone)?;
         let there = path.clone();
-        let there = blocking(move || Folder::open_stored(&there).map(drop)).await;
-        there.map_err(|_| gone())?;
+        let there = blocking(move || Ok(open_stored(Path::new(&there)).is_some())).await;
+        if !there? {
+            return Err(gone());
+        }
         if !found.is(WorkspaceState::SetupFailed) {
             return Err(not_failed());
         }
@@ -501,10 +547,11 @@ impl ProjectWorkspaces {
         .await
     }
 
-    /// Stop every setup. For the engine to call when it ends.
+    /// Stop every setup and whatever git is busy with. Nothing can be started
+    /// after this.
     pub(crate) async fn shut_down(&self) {
-        for workspace in self.inner.busy.all() {
-            self.inner.busy.stop(&workspace, Stop::Engine).await;
+        if timeout(GOODBYE, self.inner.busy.close()).await.is_err() {
+            tracing::warn!("stopped before every workspace was done");
         }
     }
 }
@@ -545,16 +592,6 @@ fn known_code(code: &str) -> &'static str {
     known.unwrap_or("copy_failed")
 }
 
-/// The shell that the user has chosen.
-fn login_shell() -> PathBuf {
-    let chosen = std::env::var_os("SHELL").map(PathBuf::from);
-    let account = || User::from_uid(Uid::current()).ok().flatten();
-    chosen
-        .filter(|shell| shell.is_absolute() && shell.is_file())
-        .or_else(|| account().map(|user| user.shell))
-        .unwrap_or_else(|| "/bin/zsh".into())
-}
-
 /// Whether the engine was started in a terminal and is still attached to it,
 /// which happens only during development. An interactive shell would want that
 /// terminal for itself, and wait for it for ever.
@@ -565,4 +602,38 @@ fn has_terminal() -> bool {
         .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
         .open("/dev/tty")
         .is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn nothing_begins_while_the_engine_ends() {
+        let busy = Busy::new();
+        let (setup, tree, later) = (Id::new(), Id::new(), Id::new());
+        let take = |id: &Id| busy.take(id).map(|slot| slot.is_some());
+        let setup_slot = busy.take(&setup).expect("is open").expect("is free");
+        assert!(!take(&setup).expect("is open"), "one thing at a time");
+        let setup_stop = setup_slot.can_stop();
+        let tree_slot = busy.take(&tree).expect("is open").expect("is free");
+        assert!(!busy.stop(&tree, Stop::User).await, "not while git is busy");
+
+        let ending = busy.stopping();
+        let work = async {
+            let mut watching = ending.clone();
+            let _ = watching.wait_for(|stopping| *stopping).await;
+            assert_eq!(stopped(setup_stop).await, Stop::Engine);
+            let refused = busy.take(&later).map(drop).expect_err("is closed");
+            assert_eq!(refused.code(), "engine_stopping");
+            drop(setup_slot);
+            // Git was done just then. What comes next is told at once.
+            assert_eq!(stopped(tree_slot.can_stop()).await, Stop::Engine);
+            drop(tree_slot);
+        };
+        // Waits for both of them.
+        tokio::join!(busy.close(), work);
+        assert!(*ending.borrow());
+        assert!(busy.stop(&setup, Stop::User).await, "it is over");
+    }
 }

@@ -30,7 +30,9 @@ macOS limits a socket path to 103 bytes. An engine whose data directory is too
 long for that refuses to start and says so.
 
 SIGTERM and SIGINT stop the engine: it stops accepting, gives running requests
-three seconds, removes the socket and the token, and exits 0.
+three seconds, hangs up every terminal and kills after three seconds what is left
+of them, removes the socket and the token, and exits 0. A setup command is hung up
+as well, and git is stopped while it makes a worktree. Those have ten seconds.
 
 ## Frames
 
@@ -43,12 +45,18 @@ three seconds, removes the socket and the token, and exits 0.
 | Type | Payload | Largest payload | Direction |
 |---|---|---|---|
 | `0x01` control | JSON | 4 MiB | both |
-| `0x02` output | 4-byte big-endian terminal id, then terminal output | 256 KiB | engine to client |
-| `0x03` credit | 4-byte big-endian terminal id, 4-byte big-endian byte count | 8 bytes | client to engine |
+| `0x02` output | 4-byte big-endian number of a view, then terminal output | 256 KiB | engine to client |
+| `0x03` credit | 4-byte big-endian number of a view, 4-byte big-endian byte count | 8 bytes | client to engine |
+
+What a view is, is described in [Looking at a terminal](#looking-at-a-terminal).
 
 A larger frame, an unknown type, or a type in the wrong place closes the
 connection, without an answer. The length is checked before any memory is set
 aside for the payload.
+
+A frame from a client can hold an API key or a password that somebody types. The
+engine overwrites every buffer that held one as soon as the frame was taken
+apart.
 
 ## Connecting
 
@@ -84,6 +92,7 @@ The engine checks in this order and stops at the first failure:
 8. **The client kind**: `client_kind_refused`. This socket serves `app` and
    nothing else. Anything that is not the app gets a socket of its own, with its
    own rules.
+9. **The binding**, for `stream` only: `stream_not_bound`. See below.
 
 Nothing is read from a peer that fails 1 to 3. A connection that fails 1 to 5 is
 closed without a word; the engine's log has the reason. Until the token is right,
@@ -96,6 +105,35 @@ A client should try again, with a growing pause, when it cannot connect or is
 closed without a word. macOS also answers "connection refused" when many
 connections are waiting to be accepted, so that error does not prove that the
 engine is gone. Starting an engine settles it: code 75 means one is running.
+
+### The stream connection
+
+A `stream` connection belongs to one `control` connection. A client opens
+`control` first, calls `terminal.bind_stream` there, and puts the `binding` it
+gets into the `Hello` of the other one:
+
+```json
+{
+  "protocol": { "major": 0, "minor": 1 },
+  "client_kind": "app",
+  "channel": "stream",
+  "token": "...",
+  "binding": "..."
+}
+```
+
+A binding is 32 random bytes and is compared in constant time. It is good for one
+attempt, for 30 seconds, for the process that asked for it, and for as long as
+its control connection is open. Asking again makes the one before it worthless.
+
+- When the control connection ends, the engine closes the stream connection.
+- When the stream connection ends, its views end. The control connection goes on
+  and can open another.
+- A control connection has one stream connection. Opening another closes the one
+  before it.
+
+So knowing the token is not enough to see what a terminal shows: output goes to
+the stream connection of the control connection that asked for it.
 
 ### What the process check does and does not catch
 
@@ -162,9 +200,10 @@ repeats what the client sent, because that can be a secret.
 
 `goober-engine --print-protocol` lists every method and who may call it. Today
 they are `engine.ping`, which does nothing, the two that follow the event log,
-those of [the workspace](#the-workspace), those of
-[repositories and worktrees](#repositories-and-worktrees) and those of
-[the chat](#the-chat).
+those of [the workspace](#the-workspace), of
+[repositories and worktrees](#repositories-and-worktrees), of
+[the settings](#the-settings), of [the chat](#the-chat) and of
+[terminals](#terminals).
 
 Two requests that are on their way at once can be carried out in either order.
 So wait for the answer before you send something that depends on it.
@@ -260,9 +299,11 @@ and answers are the types in `workspace.ts`.
 | `agent.purge_persona` | `ById` | `Versioned<TextPurge>` |
 | `agent.list` | `ListAll` | `Page<Agent>` |
 | `channel.create`, `channel.set_agents` | `CreateChannel`, `SetChannelAgents` | `Versioned<ChatChannel>` |
-| `channel.get` | `ById` | `Versioned<ChatChannel>` |
-| `channel.list` | `ListAll` | `Page<ChatChannel>` |
+| `channel.update`, `channel.set_look` | `UpdateChannel`, `SetLook` | `Versioned<ChatChannel>` |
+| `channel.get`, `channel.archive`, `channel.restore` | `ById` | `Versioned<ChatChannel>` |
+| `channel.list` | `ListChannels` | `Page<ChatChannel>` |
 | `project.create`, `project.rename` | `CreateProject`, `RenameProject` | `Versioned<Project>` |
+| `project.update`, `project.set_look`, `project.move` | `UpdateProject`, `SetLook`, `MoveProject` | `Versioned<Project>` |
 | `project.get`, `project.close`, `project.reopen` | `ById` | `Versioned<Project>` |
 | `project.list` | `ListProjects` | `Page<Project>` |
 | `project.purge` | `ById` | `Versioned<ProjectPurge>` |
@@ -280,7 +321,8 @@ that subscribes from there is told of every later change and of none that it has
 already seen. An event names what changed in `entity_type` and `entity_id`. The
 client asks for that one thing again with its `get` method.
 
-Lists include what is archived or closed. They come in pages of at most 500
+Lists include what is archived or closed, except for archived channels: see
+[Channels](#channels-and-where-projects-are). They come in pages of at most 500
 items, and `next` leads to the following page. Each page has a `seq` of its own.
 Subscribe from the first one's. Then something can be both in a later page and
 in an event, and asking for it again does no harm.
@@ -317,10 +359,32 @@ their names. Refused are:
 The folder of a project can be moved later, and a drive can go away. The stored
 path does not change then. Whoever starts something there has to look again.
 
+### Channels, and where projects are
+
+`channel.archive` takes a channel and its projects out of `channel.list` and
+`project.list`, and does nothing else. Sessions, workspaces and files stay, what
+runs goes on, and each of them can still be asked for by its id. Both lists have
+them with `with_archived`, and `project.list` with the channel's own
+`channel_id`. `session.list` leaves nothing out.
+
+A project can be moved out of an archived channel but not into one, and none can
+be created there. If its channel is archived later, it is hidden with it.
+
+`project.move` changes nothing but the channel. Sessions keep their agents. One
+that is created later without `agents` gets those of the new channel, after them
+the project's own, and the new channel's lead agent.
+
+`project.move` and `project.set_look` work on a closed project too, because one
+whose folder is gone can never be opened again. `project.rename` and
+`project.update` answer `project_closed`.
+
+An event about a change says what was there before: `previous_channel_id`,
+`previous_color`, `previous_icon`, and the ids of replaced texts.
+
 ### Ways back
 
-`agent.restore`, `session.reopen` and `project.reopen` undo `archive` and
-`close`.
+`agent.restore`, `channel.restore`, `session.reopen` and `project.reopen` undo
+`archive` and `close`.
 
 - A session can be reopened whether it was closed or archived, as long as its
   project is open. It keeps its agents.
@@ -372,6 +436,7 @@ back. `secrets.exists` only says whether there is one.
 | `handle_invalid`, `handle_reserved`, `handle_taken` | `handle_taken` says so when the other agent is archived |
 | `provider_unknown`, `model_invalid` | |
 | `identifier_unknown` | Not one of `COLORS` or `ICONS` |
+| `coding_tool_unknown` | Not one of `CodingTool` |
 | `too_many_agents`, `agent_twice`, `agent_archived`, `agents_required`, `lead_not_in_agents` | About a list of agents |
 | `channel_archived`, `project_closed`, `project_open` | It has to be in another state for this |
 | `project_purged`, `workspace_forgotten` | It cannot be reopened, because nobody knows its folder any more |
@@ -457,7 +522,7 @@ everything has ended.
 | Code | Meaning |
 |---|---|
 | `setup_command_failed` | It ended with `exit_code`, or by a signal when that is null |
-| `setup_cancelled`, `setup_timed_out` | The time is 30 minutes, or the setting `workspaces.setup_minutes` |
+| `setup_cancelled`, `setup_timed_out` | The setting `workspaces.setup_minutes` has the time |
 | `engine_stopped` | The engine ended first |
 | `workspace_missing`, `workspace_incomplete` | The folder is gone, or git did not finish it |
 | `copy_not_ignored_in_workspace` | The branch has no rule that ignores the file, so a commit could include it |
@@ -473,6 +538,19 @@ at most 1 MiB, the beginning and the end. Show it as text.
 `workspace.check` looks whether the folders of workspaces are there, of both
 kinds. The engine does the same when it starts. One that is gone makes the
 workspace `missing`. When the same folder is back, the workspace is what it was.
+Nobody looks in between, so ask before you tell the user that a folder is gone,
+and after a drive was attached.
+
+A terminal starts only in a workspace that is `ready`, and in no folder inside
+one that is not. To go on without a setup that keeps failing, use
+`workspace.setup_retry` with `setup: "skip"`.
+
+### The folder for worktrees
+
+`workspace.set_root` changes the setting `workspaces_root`, which `settings.set`
+refuses, after a look at the folder. Null or nothing is the usual place again.
+Worktrees that exist stay where they are. Earlier places are kept until
+`settings.purge`.
 
 ### Errors of repositories and worktrees
 
@@ -496,6 +574,142 @@ workspace `missing`. When the same folder is back, the workspace is what it was.
 | `setup_running`, `setup_not_failed`, `setup_not_defined`, `workspace_is_folder`, `workspace_busy`, `project_closed` | Nothing can be tried again or cancelled now |
 | `repository_removed` | The files of the workspace are gone, and so is its repository |
 | `setup_log_not_read`, `setup_log_not_deleted` | `project.purge` gives the second one, and has purged nothing |
+| `engine_stopping` | The engine is ending, and starts nothing any more |
+
+## The settings
+
+The list of settings is in the engine. `registry.ts` is made from it, with
+`SETTINGS`, which describes every key, and `SettingValues`, which has the type of
+every value. The parameters and answers are the types in `settings.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `settings.get` | `GetSettings` | `Versioned<Partial<SettingValues>>` |
+| `settings.set` | `SetSetting` | `Versioned<SettingsChanged>` |
+| `settings.reset` | `ResetSettings` | `Versioned<SettingsChanged>` |
+| `settings.undo` | `UndoSetting` | `Versioned<SettingsChanged>` |
+| `settings.undo_all` | `UndoAllSettings` | `Versioned<SettingsUndone>` |
+| `settings.purge` | `PurgeSetting` | `Versioned<TextPurge>` |
+| `settings.check_palette` | `CheckPalette` | `PaletteCheck` |
+| `links.allow_site`, `links.remove_site` | `AllowedSite` | `Versioned<SettingsChanged>` |
+
+`settings.get` without `keys` gives every setting except the spending limits. A
+setting that nobody has chosen has its default, or null if there is none. Setting
+null goes back to that. `settings.reset` does it for a whole group, and for
+`look` that is the standard look.
+
+Setting what is so already writes no event. A change is the event
+`setting.changed`, an undo `setting.undone` and a purge `setting.purged`. Each is
+about one setting, whose key is the `entity_id`.
+
+### Every setting
+
+| Key | Value | Default | Tools | `user_only` | Undo |
+|---|---|---|---|---|---|
+| `look.palette` | charcoal, midnight, spruce, plum, paper, high_contrast, own | `"charcoal"` | at once | no | yes |
+| `look.own_base` | `#rrggbb` | `"#1c1a22"` | at once | no | yes |
+| `look.own_track` | `#rrggbb` | `"#9ad0c2"` | at once | no | yes |
+| `look.font` | figtree, inter, ibm_plex_sans, atkinson_hyperlegible, system | `"figtree"` | at once | no | yes |
+| `look.mono` | jetbrains_mono, fira_code, ibm_plex_mono, menlo | `"jetbrains_mono"` | at once | no | yes |
+| `look.size` | 12 to 18 | `14` | at once | no | yes |
+| `look.mono_size` | 11 to 20 | `13` | at once | no | yes |
+| `look.space` | compact, roomy | `"compact"` | at once | no | yes |
+| `look.strip` | left, right, top, bottom | `"left"` | at once | no | yes |
+| `look.names` | icons, icons_and_names | `"icons"` | at once | no | yes |
+| `look.session_side` | left, right | `"left"` | at once | no | yes |
+| `look.home_scene` | rotate, valley, coast, lake | `"rotate"` | at once | no | yes |
+| `look.home_animate` | on or off | `true` | at once | no | yes |
+| `notify.need` | on or off | `true` | card | no | yes |
+| `notify.done` | on or off | `true` | card | no | yes |
+| `notify.limit` | on or off | `true` | card | no | yes |
+| `notify.sound` | on or off | `false` | at once | no | yes |
+| `tools.build_with` | claude, codex, opencode, pi | `"claude"` | card | no | yes |
+| `tools.warn_above` | 1 to 99 | `6` | card | no | yes |
+| `assistant.name` | one line, up to 100 characters | `"Goober"` | no | no | yes |
+| `assistant.character` | peanut, station_cat, night_owl, engine, robot | `"peanut"` | no | no | yes |
+| `assistant.color` | rose, lilac, periwinkle, sky, mint, sage, sand, grey | `"sand"` | no | no | yes |
+| `assistant.model` | `provider/model` | none | no | no | yes |
+| `assistant.manner` | text, up to 2000 characters | `"Short and friendly. Tell me what you did, not how."` | no | no | yes |
+| `assistant.tier.look` | right_away, ask, off | `"right_away"` | no | yes | no |
+| `assistant.tier.chat` | ask, off | `"ask"` | no | yes | no |
+| `assistant.tier.make` | ask, off | `"ask"` | no | yes | no |
+| `assistant.tier.tidy` | ask, off | `"ask"` | no | yes | no |
+| `assistant.shortcut.app` | one line, up to 64 characters | `"Cmd+J"` | no | yes | no |
+| `assistant.shortcut.global` | one line, up to 64 characters | `""` | no | yes | no |
+| `mcp.enabled` | on or off | `false` | no | yes | no |
+| `workspaces_root` | one line, up to 1023 characters | none | no | yes | no |
+| `workspaces.setup_minutes` | 1 to 1440 | `30` | no | no | yes |
+| `links.allowed_sites` | up to 200 host names | `[]` | no | yes | no |
+| `limits.burst_ask` | see `limits.get` | none | no | yes | no |
+| `limits.daily_stop` | see `limits.get` | none | no | yes | no |
+| `onboarding.done` | on or off | `false` | no | no | no |
+| `onboarding.tour_seen` | on or off | `false` | no | no | no |
+
+**Tools** says what the assistant may do with it: nothing, ask with a card, or
+change it at once. `settings.set` refuses what is `user_only`, because the service
+it belongs to has a method of its own for it. So far those are `limits.set`,
+`links.allow_site`, `links.remove_site` and `workspace.set_root`. The others come
+with the services that use them.
+
+A value of another version of Goober that does not fit this list counts as if
+nobody had chosen one, and a key that is not in it is ignored. Neither is an
+error.
+
+### Undo
+
+`change_ids` in an answer is what `settings.undo` takes. An undo puts back what
+was there before, also if that was nothing.
+
+- The changes of one setting come off in the order opposite to the one they were
+  made in. An earlier one answers `setting_changed_since`. That holds even if the
+  value is what the earlier one had made it, because somebody has chosen it again.
+- Undoing a change a second time does nothing and is not an error. An undo is no
+  change itself. To go forward again, set the value.
+- `setting_text_purged` means that the text from before was deleted.
+
+`settings.undo_all` takes back what the assistant changed at once because of one
+message of the user, which are at most three changes. What was changed again since
+then stays as it is and is in `kept`.
+
+### Text in settings
+
+The name and manner of the assistant, shortcuts, the place of the workspaces and
+the allowed sites are text that somebody wrote. Events have their ids only. A text
+that was replaced is kept for an undo. `settings.purge` deletes every text that a
+setting has and had, and it goes back to its default. Of a setting that is
+`user_only` the text in use stays, because only its own method changes it.
+
+### A palette of the user's own
+
+`settings.check_palette` works out the whole palette from two colours and says
+which parts cannot be read: text has to have a contrast of 4.5 to 1 with the
+ground, the panels and the cards, and the tracks and the colour for what waits 3
+to 1 with the panels. Draw the palette from this answer, so that what was checked
+is what is shown. The user may keep one that falls short. The assistant gets
+`setting_contrast`.
+
+### Sites that open without a question
+
+`links.allowed_sites` has the hosts for which a link in an agent's message opens
+without asking. Compare them with the `hostname` of the link's `URL`, letter for
+letter: `example.com` does not stand for `docs.example.com`, and a port makes no
+difference. A name is in small letters and without a port, a path or a wildcard,
+and one in another script has the form that starts with `xn--`.
+
+### Errors of the settings
+
+| Code | When |
+|---|---|
+| `setting_unknown` | There is no such key |
+| `setting_wrong_type`, `setting_out_of_range` | The message says what it has to be |
+| `name_characters`, `text_too_long` | As for [other names](#names-and-other-text) |
+| `setting_user_only` | It has a method of its own |
+| `setting_elsewhere` | The spending limits are read with `limits.get` |
+| `setting_change_not_found`, `setting_changed_since`, `setting_not_undoable`, `setting_text_purged` | See [Undo](#undo) |
+| `message_not_found` | `settings.undo_all`: it is not an id |
+| `setting_not_text` | There is nothing to purge in it |
+| `host_invalid` | See [Sites](#sites-that-open-without-a-question) |
+| `setting_not_for_tools`, `setting_needs_card`, `setting_too_many_changes`, `setting_contrast` | Only for the assistant and tools outside of Goober |
 
 ## The chat
 
@@ -742,12 +956,168 @@ breaks off after it. An error's `code` is one from [the table](#how-a-reply-ends
 and `rejected` and `provider_failed` take a `status`. The user still has to choose limits and store a key, which
 can be anything.
 
-## Terminal output
+## Terminals
 
-No terminal service exists yet. The engine checks credit frames and ignores them.
+Shells and other programs of the user. The types are in `terminal.ts`.
 
-Output flows on credit. The client says how many more bytes of a terminal it will
-take, and the engine stops reading that terminal when the credit is used up.
+| Method | Parameters | Answers with |
+|---|---|---|
+| `terminal.bind_stream` | | `StreamBinding` |
+| `terminal.spawn` | `SpawnTerminal` | `Versioned<Terminal>` |
+| `terminal.get` | `ById` | `Versioned<Terminal>` |
+| `terminal.list` | `ListTerminals` | `Page<Terminal>`, newest first |
+| `terminal.attach` | `AttachTerminal` | `Attached` |
+| `terminal.detach` | `DetachTerminal` | `Empty` |
+| `terminal.input` | `TerminalInput` | `Empty`, once the program's terminal has taken it |
+| `terminal.resize` | `ResizeTerminal` | `Empty` |
+| `terminal.kill` | `ById` | `Versioned<Terminal>`, once the program has ended |
+| `terminal.close` | `ById` | `Empty`, once the program has ended |
+
+A terminal belongs to the engine. It goes on when the app quits, and the app
+finds it in `terminal.list` when it comes back. It dies with the engine: one that
+was running when the engine was killed is `lost` after the next start.
+
+The events are `terminal.started`, `terminal.exited` (with `exit_code`, or the
+name of the `signal`) and `terminal.lost`. `terminal.not_started` takes back a
+`terminal.started` whose program could not be started. None of them says what was
+started or where.
+
+While the connection that last used a terminal is open, every other connection
+gets `terminal_in_use` for everything but `get` and `list`.
+
+### Starting a program
+
+`argv` is the program and its arguments. It is started by the user's shell, as
+
+```
+$SHELL -l -i -c 'exec "$@"' goober <argv>
+```
+
+so the program is found where the user's own start-up files say, and nothing in
+`argv` is read by the shell. Without `argv` it is the shell itself, as a login
+shell. `SHELL` is the engine's, or else the one the system has on record. A shell
+that does not understand `"$@"`, such as `fish` or `tcsh`, starts itself, but
+other programs are started by `/bin/zsh` then.
+
+The start-up files run in the terminal, where the user sees them. They can print,
+ask and fail. When they leave, the terminal ends with their exit status. There is
+no limit on their time, because they can be waiting for an answer;
+`terminal.kill` ends them. A program that is not found is the shell's message and
+status 127.
+
+A program starts with these variables and no others. The shell's start-up files
+can add more.
+
+| Variable | |
+|---|---|
+| `HOME`, `USER`, `LOGNAME`, `SHELL` | The user's |
+| `PATH` | The system's folders. The start-up files add the rest |
+| `LANG`, `LC_ALL`, `LC_CTYPE` | The engine's. `LANG` is `en_US.UTF-8` when it has none of them |
+| `TMPDIR`, `SSH_AUTH_SOCK`, `__CF_USER_TEXT_ENCODING` | The engine's, where it has them |
+| `TERM`, `COLORTERM`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` | `xterm-256color`, `truecolor`, `goober` and the engine's version |
+| `GOOBER_TERMINAL_ID` | The terminal's id |
+| `GOOBER_HOOK_SOCKET`, `GOOBER_HOOK_TOKEN` | Where hooks report to, and with what. The token is the only secret, belongs to this terminal and is worth nothing once the program has ended |
+| Those in `env_allowlist` | The engine's. Names that sound like a secret are refused, and so are Goober's own and the loader's |
+
+It starts in `cwd`, or else in the folder of `project_id`, or else in the home
+folder. The folder is opened once and looked at. A terminal cannot start in a
+workspace that is not `ready`, nor anywhere inside one, also when `cwd` names the
+folder.
+
+### Looking at a terminal
+
+1. Choose a number for the view, larger than every one used before on this
+   connection, and call `terminal.attach`. The client chooses it so that it knows
+   the frames however early they come: they travel on the other connection and
+   can overtake the answer.
+2. The answer has the size, and `snapshot_bytes`. The first so many bytes of
+   output for that view are the snapshot. They need no credit. Write them to an
+   emulator of that size. They begin with a full reset.
+3. What follows is live output, from exactly where the snapshot ends. It uses up
+   credit. `credit` in the request is the first, and credit frames add to it.
+   Grant more as the emulator finishes with what it has.
+4. An output frame without output ends the view: the program has ended and the
+   client has everything it printed. `terminal.detach` ends it without one.
+
+Output is sent at once after a pause, and otherwise every 16 ms or 128 KiB.
+
+Without credit the engine keeps up to 1 MiB for the view. Then it stops reading
+the terminal, and the program waits in its next print. That is all a slow view
+does. The engine, other terminals and other clients go on. Other views of the
+same terminal wait with the program.
+
+Credit adds up and cannot run over. Credit for a view that has ended, or that
+does not exist yet, does nothing. So send the first in the request, and more only
+for output that has come.
+
+A client that does not read its stream connection at all gets `stream_stalled`
+for a new view while four snapshots are waiting to be read.
+
+### The last output
+
+A program cannot finish leaving before everything it printed has been read. So
+one that has ended stays `running` while a view without credit is far behind, or
+while Ctrl-S has stopped the output. `screen.finishing` in `terminal.get` is true
+then. Granting credit, detaching the view or Ctrl-Q lets it go, and its exit
+status comes after its last output. `terminal.kill` waits for none of that.
+
+A terminal whose program has ended can still be attached to, until
+`terminal.close`.
+
+### Ending a program
+
+`terminal.kill` and `terminal.close` send SIGHUP to the program's process group
+and SIGKILL after three seconds. When the program ends, what is left of its group
+is killed and the system hangs up the group in the foreground. A job that a shell
+put into a group of its own and that ignores the hangup lives on, as `nohup` is
+meant to.
+
+### Escape sequences
+
+Programs also write sequences that ask the terminal something or want it to do
+something. Exactly one side answers, and that is the engine's own screen, whether
+or not anybody is looking.
+
+| Sequence | The engine |
+|---|---|
+| Device attributes, status, cursor position, modes, colours, the size in cells | Answers. The answers hold nothing but numbers |
+| Reading the clipboard (OSC 52), the window's title, its place, state and size in pixels, answerback, settings (DECRQSS), capabilities (XTGETTCAP) | Does not answer |
+| Writing the clipboard, titles, window operations, notifications, the current folder, images, the bell | Does nothing |
+| Links (OSC 8) | Keeps them with their text, whatever they point to |
+
+The snapshot is drawn from that screen. It has the links in it and none of the
+rest: no question, no clipboard, no title.
+
+Live output is passed on as it is. So **a client must**:
+
+- drop whatever its emulator sends in reply to a question. Otherwise the program
+  gets two answers, or the answer to a question from long ago as if it was typed;
+- leave the clipboard and the window alone;
+- look at the scheme of a link before it opens it.
+
+### Limits
+
+`TERMINAL_LIMITS` in the generated constants. At most 400 terminals, those that
+have ended and were not closed included, and 400 views for a connection.
+
+### Errors
+
+| Code | When |
+|---|---|
+| `terminal_not_found` | There is none with this id, or it was closed |
+| `terminal_in_use` | Another connection uses it |
+| `terminal_ended` | Nobody reads what is typed any more |
+| `pty_unavailable` | The system has no terminal, descriptor, process or thread left |
+| `too_many_terminals`, `too_many_views` | See above |
+| `size_out_of_range` | |
+| `arguments_too_long`, `argument_characters`, `program_invalid` | `argument_characters` is a zero byte. A program's name cannot be empty or start with a dash |
+| `variable_refused`, `secret_in_environment`, `environment_too_large` | About `env_allowlist` |
+| `project_not_found`, `project_closed` | |
+| `workspace_not_ready` | The folder is in a workspace that cannot be used now |
+| `folder_...` | As for [folders](#folders) of projects. `folder_changed`: the project's folder was moved, or there is a link in its place |
+| `input_too_large`, `input_stalled` | `input_stalled`: the program has read nothing for five seconds. Part of the input may have arrived, and everything that was waiting behind it was dropped |
+| `no_stream`, `stream_stalled` | There is no stream connection, or it is not being read |
+| `view_number_used` | The number is not larger than every one before it |
 
 ## Connections and child processes
 
@@ -765,9 +1135,18 @@ are named. So it does not matter what any other thread is opening at that moment
 a connection, the listener, the database and its log, a pipe, a file. Accepting
 takes no lock and waits for no child.
 
-`goober-pty` starts programs in terminals with a library of its own, which closes
-every descriptor above 2 in the child before the program runs. No service uses it
-yet.
+A program in a terminal has to take the terminal by itself, or Ctrl-C, `/dev/tty`
+and job control do not work, and macOS throws its last output away. `posix_spawn`
+cannot ask for that. So for these the engine forks, the copy takes the terminal,
+and then it turns into the program with that same call and the same flag. Until
+then, for about a millisecond, the copy has what the engine has, and runs only
+the engine's code. `goober-pty` opens terminals and looks after the programs on
+them, and starts none.
+
+There is one owner of each process. `spawn.rs` signals it and collects its exit
+status, under one lock, so a signal never reaches a process id that was given
+back. `goober-pty` only says when: it reads the last output first and then asks
+for the status.
 
 ### File modes
 

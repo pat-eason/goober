@@ -1,0 +1,435 @@
+// This file was generated from the Rust crate goober-engine. Do not edit it.
+import type { SettingInfo } from "./settings.js";
+
+/** Every setting there is. */
+export const SETTINGS = {
+  "look.palette": {
+    group: "look",
+    type: "name",
+    names: [
+      "charcoal",
+      "midnight",
+      "spruce",
+      "plum",
+      "paper",
+      "high_contrast",
+      "own",
+    ],
+    default: "charcoal",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.own_base": {
+    group: "look",
+    type: "color",
+    default: "#1c1a22",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.own_track": {
+    group: "look",
+    type: "color",
+    default: "#9ad0c2",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.font": {
+    group: "look",
+    type: "name",
+    names: [
+      "figtree",
+      "inter",
+      "ibm_plex_sans",
+      "atkinson_hyperlegible",
+      "system",
+    ],
+    default: "figtree",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.mono": {
+    group: "look",
+    type: "name",
+    names: ["jetbrains_mono", "fira_code", "ibm_plex_mono", "menlo"],
+    default: "jetbrains_mono",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.size": {
+    group: "look",
+    type: "number",
+    min: 12,
+    max: 18,
+    default: 14,
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.mono_size": {
+    group: "look",
+    type: "number",
+    min: 11,
+    max: 20,
+    default: 13,
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.space": {
+    group: "look",
+    type: "name",
+    names: ["compact", "roomy"],
+    default: "compact",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.strip": {
+    group: "look",
+    type: "name",
+    names: ["left", "right", "top", "bottom"],
+    default: "left",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.names": {
+    group: "look",
+    type: "name",
+    names: ["icons", "icons_and_names"],
+    default: "icons",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.session_side": {
+    group: "look",
+    type: "name",
+    names: ["left", "right"],
+    default: "left",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.home_scene": {
+    group: "home",
+    type: "name",
+    names: ["rotate", "valley", "coast", "lake"],
+    default: "rotate",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.home_animate": {
+    group: "home",
+    type: "switch",
+    default: true,
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "notify.need": {
+    group: "notify",
+    type: "switch",
+    default: true,
+    tool_access: "card",
+    user_only: false,
+    undoable: true,
+  },
+  "notify.done": {
+    group: "notify",
+    type: "switch",
+    default: true,
+    tool_access: "card",
+    user_only: false,
+    undoable: true,
+  },
+  "notify.limit": {
+    group: "notify",
+    type: "switch",
+    default: true,
+    tool_access: "card",
+    user_only: false,
+    undoable: true,
+  },
+  "notify.sound": {
+    group: "notify",
+    type: "switch",
+    default: false,
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "tools.build_with": {
+    group: "tools",
+    type: "name",
+    names: ["claude", "codex", "opencode", "pi"],
+    default: "claude",
+    tool_access: "card",
+    user_only: false,
+    undoable: true,
+  },
+  "tools.warn_above": {
+    group: "tools",
+    type: "number",
+    min: 1,
+    max: 99,
+    default: 6,
+    tool_access: "card",
+    user_only: false,
+    undoable: true,
+  },
+  "assistant.name": {
+    group: "assistant",
+    type: "text",
+    most: 100,
+    lines: false,
+    empty: false,
+    default: "Goober",
+    tool_access: "none",
+    user_only: false,
+    undoable: true,
+  },
+  "assistant.character": {
+    group: "assistant",
+    type: "name",
+    names: ["peanut", "station_cat", "night_owl", "engine", "robot"],
+    default: "peanut",
+    tool_access: "none",
+    user_only: false,
+    undoable: true,
+  },
+  "assistant.color": {
+    group: "assistant",
+    type: "name",
+    names: [
+      "rose",
+      "lilac",
+      "periwinkle",
+      "sky",
+      "mint",
+      "sage",
+      "sand",
+      "grey",
+    ],
+    default: "sand",
+    tool_access: "none",
+    user_only: false,
+    undoable: true,
+  },
+  "assistant.model": {
+    group: "assistant",
+    type: "model",
+    tool_access: "none",
+    user_only: false,
+    undoable: true,
+  },
+  "assistant.manner": {
+    group: "assistant",
+    type: "text",
+    most: 2000,
+    lines: true,
+    empty: true,
+    default: "Short and friendly. Tell me what you did, not how.",
+    tool_access: "none",
+    user_only: false,
+    undoable: true,
+  },
+  "assistant.tier.look": {
+    group: "assistant",
+    type: "name",
+    names: ["right_away", "ask", "off"],
+    default: "right_away",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "assistant.tier.chat": {
+    group: "assistant",
+    type: "name",
+    names: ["ask", "off"],
+    default: "ask",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "assistant.tier.make": {
+    group: "assistant",
+    type: "name",
+    names: ["ask", "off"],
+    default: "ask",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "assistant.tier.tidy": {
+    group: "assistant",
+    type: "name",
+    names: ["ask", "off"],
+    default: "ask",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "assistant.shortcut.app": {
+    group: "assistant",
+    type: "text",
+    most: 64,
+    lines: false,
+    empty: true,
+    default: "Cmd+J",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "assistant.shortcut.global": {
+    group: "assistant",
+    type: "text",
+    most: 64,
+    lines: false,
+    empty: true,
+    default: "",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "mcp.enabled": {
+    group: "mcp",
+    type: "switch",
+    default: false,
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  workspaces_root: {
+    group: "workspaces",
+    type: "text",
+    most: 1023,
+    lines: false,
+    empty: false,
+    default: null,
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "workspaces.setup_minutes": {
+    group: "workspaces",
+    type: "number",
+    min: 1,
+    max: 1440,
+    default: 30,
+    tool_access: "none",
+    user_only: false,
+    undoable: true,
+  },
+  "links.allowed_sites": {
+    group: "links",
+    type: "hosts",
+    most: 200,
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "limits.burst_ask": {
+    group: "limits",
+    type: "limit",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "limits.daily_stop": {
+    group: "limits",
+    type: "limit",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "onboarding.done": {
+    group: "onboarding",
+    type: "switch",
+    default: false,
+    tool_access: "none",
+    user_only: false,
+    undoable: false,
+  },
+  "onboarding.tour_seen": {
+    group: "onboarding",
+    type: "switch",
+    default: false,
+    tool_access: "none",
+    user_only: false,
+    undoable: false,
+  },
+} as const satisfies Record<string, SettingInfo>;
+
+export type SettingKey = keyof typeof SETTINGS;
+
+/** What each of them can be, except the spending limits. Those have methods of their own. */
+export interface SettingValues {
+  "look.palette":
+    | "charcoal"
+    | "midnight"
+    | "spruce"
+    | "plum"
+    | "paper"
+    | "high_contrast"
+    | "own";
+  "look.own_base": string;
+  "look.own_track": string;
+  "look.font":
+    | "figtree"
+    | "inter"
+    | "ibm_plex_sans"
+    | "atkinson_hyperlegible"
+    | "system";
+  "look.mono": "jetbrains_mono" | "fira_code" | "ibm_plex_mono" | "menlo";
+  "look.size": number;
+  "look.mono_size": number;
+  "look.space": "compact" | "roomy";
+  "look.strip": "left" | "right" | "top" | "bottom";
+  "look.names": "icons" | "icons_and_names";
+  "look.session_side": "left" | "right";
+  "look.home_scene": "rotate" | "valley" | "coast" | "lake";
+  "look.home_animate": boolean;
+  "notify.need": boolean;
+  "notify.done": boolean;
+  "notify.limit": boolean;
+  "notify.sound": boolean;
+  "tools.build_with": "claude" | "codex" | "opencode" | "pi";
+  "tools.warn_above": number;
+  "assistant.name": string;
+  "assistant.character":
+    | "peanut"
+    | "station_cat"
+    | "night_owl"
+    | "engine"
+    | "robot";
+  "assistant.color":
+    | "rose"
+    | "lilac"
+    | "periwinkle"
+    | "sky"
+    | "mint"
+    | "sage"
+    | "sand"
+    | "grey";
+  "assistant.model": string | null;
+  "assistant.manner": string;
+  "assistant.tier.look": "right_away" | "ask" | "off";
+  "assistant.tier.chat": "ask" | "off";
+  "assistant.tier.make": "ask" | "off";
+  "assistant.tier.tidy": "ask" | "off";
+  "assistant.shortcut.app": string;
+  "assistant.shortcut.global": string;
+  "mcp.enabled": boolean;
+  workspaces_root: string | null;
+  "workspaces.setup_minutes": number;
+  "links.allowed_sites": string[];
+  "onboarding.done": boolean;
+  "onboarding.tour_seen": boolean;
+}

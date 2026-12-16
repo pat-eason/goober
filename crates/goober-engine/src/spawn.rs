@@ -11,6 +11,11 @@
 //! before the program runs. There is no moment to protect, so nobody takes a
 //! lock, and code that opens files need not know about this at all.
 //!
+//! **Terminals.** A program on a terminal has to take it by itself, which
+//! `posix_spawn` cannot do for it. For those a copy of the engine does it, and
+//! then becomes the program with that same call; see
+//! [`Setup::start_in_terminal`].
+//!
 //! **Environment.** A child inherits none of the engine's. See [`Environment`].
 //!
 //! **Processes.** A child leads a process group of its own, so that it can be
@@ -29,23 +34,26 @@
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_int, c_short};
+use std::io::Read;
 use std::mem::{MaybeUninit, zeroed};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::ExitStatus;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use std::{error, fmt, io, ptr};
 
-use nix::sys::signal::{SigSet, Signal, killpg};
+use goober_pty::{End, GridMode, Process, Pty, PtyError, Terminal};
+use nix::sys::signal::{SigSet, SigmaskHow, Signal, killpg};
 use nix::unistd::Pid;
 use tokio::net::unix::pipe;
 use tokio::signal::unix::{SignalKind, signal};
 
-/// Start the program as the leader of a new session. The `libc` crate does not
-/// have this one.
-const POSIX_SPAWN_SETSID: c_int = 0x0400;
+/// "Become the controlling tty": `_IO('t', 97)` in `sys/ttycom.h`. The `libc`
+/// crate does not have it for macOS.
+const TIOCSCTTY: libc::c_ulong = 0x2000_7461;
 
 /// How often [`Child::stop`] looks whether the group has ended.
 const STOP_POLL: Duration = Duration::from_millis(10);
@@ -157,6 +165,15 @@ impl Environment {
         }
         Ok(self)
     }
+
+    /// How many bytes it takes up in the child.
+    pub fn size(&self) -> usize {
+        let pairs = self.0.iter();
+        // With the "=" between them and the zero behind them.
+        pairs
+            .map(|(name, value)| name.len() + value.len() + 2)
+            .sum()
+    }
 }
 
 /// Shows names only.
@@ -202,8 +219,13 @@ pub struct Program {
     path: PathBuf,
     args: Vec<OsString>,
     env: Environment,
-    dir: PathBuf,
+    dir: Dir,
     stdio: Stdio,
+}
+
+enum Dir {
+    Path(PathBuf),
+    Open(OwnedFd),
 }
 
 enum Stdio {
@@ -229,7 +251,7 @@ impl Program {
             path: path.into(),
             args: Vec::new(),
             env,
-            dir: PathBuf::from("/"),
+            dir: Dir::Path(PathBuf::from("/")),
             stdio: Stdio::Streams(Default::default()),
         }
     }
@@ -240,7 +262,14 @@ impl Program {
     }
 
     pub fn dir(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.dir = dir.into();
+        self.dir = Dir::Path(dir.into());
+        self
+    }
+
+    /// Start in this directory, whatever its path leads to by then. For one
+    /// that was looked at before.
+    pub fn open_dir(mut self, dir: OwnedFd) -> Self {
+        self.dir = Dir::Open(dir);
         self
     }
 
@@ -273,17 +302,27 @@ impl Program {
         self
     }
 
-    /// Start it. Must be called inside the engine's async runtime.
+    /// Start it on `pty` and let a [`Terminal`] look after it.
+    ///
+    /// The terminal decides when the program is signalled and collected, and
+    /// this module does it, so there is one owner of the process as with any
+    /// other child.
+    pub fn host(self, pty: Pty, grid: GridMode) -> Result<Terminal, HostError> {
+        let child = self.terminal(pty.device()).spawn()?;
+        let hosted = Hosted {
+            pid: child.pid,
+            child: Mutex::new(child),
+        };
+        Ok(Terminal::host(pty, Box::new(hosted), grid)?)
+    }
+
+    /// Start it. With a [`Stream::Pipe`] this must be called inside the engine's
+    /// async runtime.
     pub fn spawn(self) -> Result<Child, SpawnError> {
         if !self.path.is_absolute() {
             return Err(SpawnError::NotAbsolute(self.path));
         }
-        // The system would report this like a program that does not exist.
-        if !self.dir.is_dir() {
-            return Err(SpawnError::Directory);
-        }
         let path = c_string(self.path.as_os_str(), "the program's path")?;
-        let dir = c_string(self.dir.as_os_str(), "the working directory")?;
         let mut argv = vec![path.clone()];
         for arg in &self.args {
             argv.push(c_string(arg, "an argument")?);
@@ -295,7 +334,19 @@ impl Program {
         }
         let failed = |err| SpawnError::System(self.path.clone(), err);
 
-        let mut setup = Setup::new(&dir).map_err(failed)?;
+        let mut setup = Setup::new().map_err(failed)?;
+        match &self.dir {
+            Dir::Path(dir) => {
+                // The system would report this like a program that does not
+                // exist.
+                if !dir.is_dir() {
+                    return Err(SpawnError::Directory);
+                }
+                let dir = c_string(dir.as_os_str(), "the working directory")?;
+                setup.change_dir(&dir).map_err(failed)?;
+            }
+            Dir::Open(dir) => setup.change_dir_to(dir.as_raw_fd()).map_err(failed)?,
+        }
         let mut child = Child {
             pid: Pid::from_raw(0),
             status: None,
@@ -305,15 +356,13 @@ impl Program {
         };
         // The child's ends of the pipes. Closed here once it has them.
         let mut theirs = Vec::new();
-        let leader = match self.stdio {
+        let terminal = match self.stdio {
             Stdio::Terminal(device) => {
                 let device = c_string(device.as_os_str(), "the terminal's path")?;
-                // The first terminal that a session's leader opens becomes the
-                // one that controls the session.
                 setup.open(0, &device).map_err(failed)?;
                 setup.duplicate(0, 1).map_err(failed)?;
                 setup.duplicate(0, 2).map_err(failed)?;
-                POSIX_SPAWN_SETSID
+                Some(device)
             }
             Stdio::Streams(streams) => {
                 for (number, stream) in (0..).zip(streams) {
@@ -335,10 +384,14 @@ impl Program {
                     setup.duplicate(end.as_raw_fd(), number).map_err(failed)?;
                     theirs.push(end);
                 }
-                libc::POSIX_SPAWN_SETPGROUP
+                None
             }
         };
-        child.pid = setup.start(&path, &argv, &envp, leader).map_err(failed)?;
+        let started = match &terminal {
+            None => setup.start(&path, &argv, &envp),
+            Some(device) => setup.start_in_terminal(&path, &argv, &envp, device),
+        };
+        child.pid = started.map_err(failed)?;
         drop(theirs);
         Ok(child)
     }
@@ -383,9 +436,14 @@ impl Child {
         // Before the first look, so that no news is missed. It does not say
         // who ended, so everybody who waits looks again.
         let mut news = signal(SignalKind::child())?;
-        while !has_ended(self.pid)? {
+        while !has_ended(self.pid, libc::WNOHANG)? {
             news.recv().await;
         }
+        self.collect()
+    }
+
+    /// The program has ended. End what is left of its group and reap it.
+    fn collect(&mut self) -> io::Result<ExitStatus> {
         self.signal(Signal::SIGKILL);
         let status = reap(self.pid, 0)?.ok_or_else(|| io::Error::other("no status"))?;
         self.status = Some(status);
@@ -410,6 +468,12 @@ impl Child {
     /// program has been waited for.
     pub fn signal(&self, signal: Signal) {
         if self.is_held() {
+            // Fails for a process that is not a child of this one, or no
+            // longer. Every test of the engine runs with this.
+            debug_assert!(
+                has_ended(self.pid, libc::WNOHANG).is_ok(),
+                "a signal for a process that was given back"
+            );
             // Fails when all of them have ended.
             let _ = killpg(self.pid, signal);
         }
@@ -463,20 +527,118 @@ impl Drop for Child {
     }
 }
 
-/// Whether the process has ended. Leaves it to be reaped.
-fn has_ended(pid: Pid) -> io::Result<bool> {
-    // SAFETY: a record of plain integers and pointers, for which zeros are
-    // valid. The call is given a valid place for it.
-    let (result, info) = unsafe {
-        let mut info: libc::siginfo_t = zeroed();
-        let flags = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
-        let id = pid.as_raw() as libc::id_t;
-        (libc::waitid(libc::P_PID, id, &mut info, flags), info)
-    };
-    if result != 0 {
-        return Err(io::Error::last_os_error());
+/// A child that a terminal looks after.
+///
+/// The terminal's thread waits in [`Process::wait`] while any other may call
+/// [`Process::end`]. Whoever signals and whoever reaps holds the lock, and the
+/// [`Child`] knows whether it was reaped. So a signal either comes first, when
+/// the number still belongs to the child even if it has ended, or not at all.
+struct Hosted {
+    pid: Pid,
+    child: Mutex<Child>,
+}
+
+impl Hosted {
+    fn child(&self) -> MutexGuard<'_, Child> {
+        self.child.lock().unwrap_or_else(PoisonError::into_inner)
     }
-    Ok(info.si_pid != 0)
+}
+
+impl Process for Hosted {
+    fn id(&self) -> i32 {
+        self.pid.as_raw()
+    }
+
+    fn end(&self, how: End) {
+        let child = self.child();
+        match how {
+            End::HangUp => {
+                child.signal(Signal::SIGHUP);
+                // One that is suspended would not notice.
+                child.signal(Signal::SIGCONT);
+            }
+            End::Kill => child.signal(Signal::SIGKILL),
+        }
+    }
+
+    fn wait(&self) -> goober_pty::ExitStatus {
+        // Not under the lock, because it can take a long time. It leaves the
+        // child to be reaped, so nobody else can get the number meanwhile.
+        let ended = has_ended(self.pid, 0);
+        let status = ended.and_then(|_| self.child().collect());
+        match status.map(|status| (status.code(), status.signal())) {
+            Ok((Some(code), _)) => goober_pty::ExitStatus::Code(code.unsigned_abs()),
+            Ok((_, Some(number))) => {
+                goober_pty::ExitStatus::Signal(match Signal::try_from(number) {
+                    Ok(signal) => signal.as_str().to_owned(),
+                    Err(_) => number.to_string(),
+                })
+            }
+            _ => goober_pty::ExitStatus::Unknown,
+        }
+    }
+}
+
+/// Why there is no terminal with the program.
+#[derive(Debug)]
+pub enum HostError {
+    Spawn(SpawnError),
+    Pty(PtyError),
+}
+
+impl HostError {
+    /// Stable machine-readable code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Spawn(err) => err.code(),
+            Self::Pty(err) => err.code(),
+        }
+    }
+}
+
+impl fmt::Display for HostError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Spawn(err) => err.fmt(f),
+            Self::Pty(err) => err.fmt(f),
+        }
+    }
+}
+
+impl error::Error for HostError {}
+
+impl From<SpawnError> for HostError {
+    fn from(err: SpawnError) -> Self {
+        Self::Spawn(err)
+    }
+}
+
+impl From<PtyError> for HostError {
+    fn from(err: PtyError) -> Self {
+        Self::Pty(err)
+    }
+}
+
+/// Whether the process has ended. Leaves it to be reaped. Waits for it unless
+/// `flags` is `WNOHANG`.
+fn has_ended(pid: Pid, flags: c_int) -> io::Result<bool> {
+    loop {
+        // SAFETY: a record of plain integers and pointers, for which zeros are
+        // valid. The call is given a valid place for it.
+        let (result, info) = unsafe {
+            let mut info: libc::siginfo_t = zeroed();
+            let flags = libc::WEXITED | libc::WNOWAIT | flags;
+            let id = pid.as_raw() as libc::id_t;
+            (libc::waitid(libc::P_PID, id, &mut info, flags), info)
+        };
+        if result == 0 {
+            return Ok(info.si_pid != 0);
+        }
+        let err = io::Error::last_os_error();
+        if err.kind() != io::ErrorKind::Interrupted {
+            return Err(err);
+        }
+    }
 }
 
 /// Take the exit status of a child. `None` when it is still running, which is
@@ -505,28 +667,36 @@ struct Setup {
 }
 
 impl Setup {
-    fn new(dir: &CString) -> io::Result<Self> {
+    fn new() -> io::Result<Self> {
         let mut attributes = MaybeUninit::uninit();
         let mut actions = MaybeUninit::uninit();
         // SAFETY: both calls fill the place they are given, and each value is
         // used only after its call succeeded. When the second one fails the
         // first value is destroyed once and never used again.
-        let mut setup = unsafe {
+        unsafe {
             check(libc::posix_spawnattr_init(attributes.as_mut_ptr()))?;
             if let Err(err) = check(libc::posix_spawn_file_actions_init(actions.as_mut_ptr())) {
                 libc::posix_spawnattr_destroy(attributes.as_mut_ptr());
                 return Err(err);
             }
-            Self {
+            Ok(Self {
                 attributes: attributes.assume_init(),
                 actions: actions.assume_init(),
-            }
-        };
+            })
+        }
+    }
+
+    fn change_dir(&mut self, dir: &CStr) -> io::Result<()> {
         // SAFETY: the actions are initialized, and the path is copied.
         check(unsafe {
-            libc::posix_spawn_file_actions_addchdir_np(&mut setup.actions, dir.as_ptr())
-        })?;
-        Ok(setup)
+            libc::posix_spawn_file_actions_addchdir_np(&mut self.actions, dir.as_ptr())
+        })
+    }
+
+    fn change_dir_to(&mut self, dir: RawFd) -> io::Result<()> {
+        // SAFETY: the actions are initialized. A number that is not an open
+        // directory makes the start fail and nothing worse.
+        check(unsafe { libc::posix_spawn_file_actions_addfchdir_np(&mut self.actions, dir) })
     }
 
     /// Open `path` for reading and writing as descriptor `number`.
@@ -550,26 +720,16 @@ impl Setup {
         check(unsafe { libc::posix_spawn_file_actions_adddup2(&mut self.actions, from, number) })
     }
 
-    /// Start the program. `leader` says what it leads: a process group or a
-    /// session.
-    fn start(
-        mut self,
-        path: &CString,
-        argv: &[CString],
-        envp: &[CString],
-        leader: c_int,
-    ) -> io::Result<Pid> {
+    /// What every program starts with, whoever its leader is: no descriptors but
+    /// the named ones, and signals as if nothing had ever touched them.
+    fn prepare(&mut self, more: c_int) -> io::Result<()> {
         let flags = libc::POSIX_SPAWN_CLOEXEC_DEFAULT
             | libc::POSIX_SPAWN_SETSIGDEF
             | libc::POSIX_SPAWN_SETSIGMASK
-            | leader;
-        let (argv, envp) = (pointers(argv), pointers(envp));
-        let mut pid = 0;
-        // SAFETY: the attributes and actions are initialized. Both lists end
-        // with a null pointer, and their strings outlive the call, which does
-        // not change them. `pid` is a valid place for the result.
+            | more;
+        let attributes = &mut self.attributes;
+        // SAFETY: the attributes are initialized, and the sets are copied.
         unsafe {
-            let attributes = &mut self.attributes;
             check(libc::posix_spawnattr_setflags(attributes, flags as c_short))?;
             // Rust programs ignore SIGPIPE, and a child would inherit that.
             let all = SigSet::all();
@@ -579,20 +739,126 @@ impl Setup {
             ))?;
             let none = SigSet::empty();
             check(libc::posix_spawnattr_setsigmask(attributes, none.as_ref()))?;
-            // 0 is a new group with the child's own number. Without effect for
-            // a session, which comes with a group.
-            check(libc::posix_spawnattr_setpgroup(attributes, 0))?;
-            check(libc::posix_spawn(
-                &mut pid,
-                path.as_ptr(),
-                &self.actions,
-                attributes,
-                argv.as_ptr(),
-                envp.as_ptr(),
-            ))?;
+            // 0 is a new group with the child's own number.
+            check(libc::posix_spawnattr_setpgroup(attributes, 0))
         }
+    }
+
+    /// Start the program as the leader of a process group.
+    fn start(mut self, path: &CStr, argv: &[CString], envp: &[CString]) -> io::Result<Pid> {
+        self.prepare(libc::POSIX_SPAWN_SETPGROUP)?;
+        let mut pid = 0;
+        check(self.spawn(&mut pid, path, &pointers(argv), &pointers(envp)))?;
         Ok(Pid::from_raw(pid))
     }
+
+    /// Only system calls, and nothing that could take a lock.
+    fn spawn(
+        &self,
+        pid: &mut libc::pid_t,
+        path: &CStr,
+        argv: &[*mut c_char],
+        envp: &[*mut c_char],
+    ) -> c_int {
+        // SAFETY: the attributes and actions are initialized. Both lists come
+        // from `pointers`: they end with a null pointer, and their strings
+        // outlive the call, which does not change them.
+        unsafe {
+            libc::posix_spawn(
+                pid,
+                path.as_ptr(),
+                &self.actions,
+                &self.attributes,
+                argv.as_ptr(),
+                envp.as_ptr(),
+            )
+        }
+    }
+
+    /// Start the program as the leader of a session that the terminal `device`
+    /// controls.
+    ///
+    /// macOS lets only a process itself take a terminal, and `posix_spawn` has
+    /// nothing to ask for that. So this makes a copy of the engine, which takes
+    /// the terminal and then turns into the program. It does so by
+    /// `posix_spawn` with the same rules as everything else here, so the
+    /// program gets no more of the engine than any other child.
+    fn start_in_terminal(
+        mut self,
+        path: &CStr,
+        argv: &[CString],
+        envp: &[CString],
+        device: &CStr,
+    ) -> io::Result<Pid> {
+        self.prepare(libc::POSIX_SPAWN_SETEXEC)?;
+        let (argv, envp) = (pointers(argv), pointers(envp));
+        let (mut failure, report) = io::pipe()?;
+        // The copy must not run the engine's signal handlers.
+        let before = SigSet::all().thread_swap_mask(SigmaskHow::SIG_SETMASK)?;
+        // SAFETY: the copy has one thread, and whatever lock another one held
+        // stays held in it. So until it is the program it only makes system
+        // calls, on memory that was made ready before, and never returns.
+        let pid = unsafe {
+            let pid = libc::fork();
+            if pid == 0 {
+                let code = self.become_program(path, &argv, &envp, device);
+                let code = code.to_ne_bytes();
+                libc::write(report.as_raw_fd(), code.as_ptr().cast(), code.len());
+                libc::_exit(127);
+            }
+            pid
+        };
+        let forked = match pid {
+            -1 => Err(io::Error::last_os_error()),
+            pid => Ok(Pid::from_raw(pid)),
+        };
+        // Cannot fail: it was the mask a moment ago.
+        let _ = before.thread_set_mask();
+        drop(report);
+        let pid = forked?;
+
+        // The pipe closes when the copy has become the program, or brings the
+        // reason why it could not.
+        let mut code = [0; size_of::<c_int>()];
+        match failure.read_exact(&mut code) {
+            Ok(()) => {
+                let _ = reap(pid, 0);
+                Err(io::Error::from_raw_os_error(c_int::from_ne_bytes(code)))
+            }
+            Err(_) => Ok(pid),
+        }
+    }
+
+    /// In the copy of the engine. Returns only when something fails, and then
+    /// the error.
+    fn become_program(
+        &self,
+        path: &CStr,
+        argv: &[*mut c_char],
+        envp: &[*mut c_char],
+        device: &CStr,
+    ) -> c_int {
+        // SAFETY: plain system calls. The path ends with a zero.
+        unsafe {
+            if libc::setsid() == -1 {
+                return errno();
+            }
+            let terminal = libc::open(device.as_ptr(), libc::O_RDWR);
+            if terminal == -1 || libc::ioctl(terminal, TIOCSCTTY, 0) == -1 {
+                return errno();
+            }
+        }
+        // The program opens the terminal once more as its standard input, and
+        // this descriptor is closed with all the others.
+        let mut unused = 0;
+        self.spawn(&mut unused, path, argv, envp)
+    }
+}
+
+/// The error of the last system call. Takes no lock and no memory.
+fn errno() -> c_int {
+    // SAFETY: the pointer is always valid for the calling thread.
+    unsafe { *libc::__error() }
 }
 
 impl Drop for Setup {
