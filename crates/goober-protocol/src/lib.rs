@@ -13,6 +13,7 @@ pub mod frame;
 pub mod handoff;
 pub mod handshake;
 pub mod message;
+pub mod settings;
 pub mod terminal;
 pub mod threads;
 pub mod workspace;
