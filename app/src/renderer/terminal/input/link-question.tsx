@@ -20,10 +20,22 @@ export function LinkQuestion({
   const id = useId();
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
+    // Return, pressed out of habit, should not open anything.
     cancel.current?.focus();
   }, []);
   const done = () => dialog.current?.close();
-  const [only] = links;
+  const only = links.length === 1 ? links[0] : undefined;
+  const open = ({ address, host, opens }: Link) =>
+    opens && (
+      <ButtonLink
+        weight={only ? "main" : "second"}
+        href={address}
+        aria-label={`Open in your browser: ${host}`}
+        onClick={done}
+      >
+        Open in your browser
+      </ButtonLink>
+    );
   return (
     <dialog
       ref={dialog}
@@ -34,23 +46,17 @@ export function LinkQuestion({
         keepFocus();
       }}
     >
-      <h2 id={id}>
-        {links.length === 0
-          ? "There are no links on this screen"
-          : links.length === 1
-            ? `Open ${only?.host}?`
-            : "Links on this screen"}
-      </h2>
+      <h2 id={id}>{titleOf(links)}</h2>
       {links.length > 0 && (
         <p>
-          A program printed {links.length === 1 ? "this address" : "these"}.
-          Open only what you expected.
+          A program printed {only ? "this address" : "these"}. Open only what
+          you expected.
         </p>
       )}
       {links.map((link) => (
         <div className="terminal-link" key={link.address}>
           <TextField
-            label={links.length === 1 ? "Address" : link.host}
+            label={only ? "Address" : link.host}
             value={link.address}
             lines={2}
             readOnly
@@ -61,23 +67,21 @@ export function LinkQuestion({
                 : "Goober opens only https addresses without a name in them. Copy this one if you trust it."
             }
           />
-          {link.opens && (
-            <ButtonLink
-              weight={links.length === 1 ? "main" : "second"}
-              href={link.address}
-              aria-label={`Open ${link.host} in your browser`}
-              onClick={done}
-            >
-              Open in your browser
-            </ButtonLink>
-          )}
+          {!only && open(link)}
         </div>
       ))}
       <div className="buttons">
+        {only && open(only)}
         <Button ref={cancel} weight="quiet" onClick={done}>
           {links.length === 0 ? "Close" : "Cancel"}
         </Button>
       </div>
     </dialog>
   );
+}
+
+function titleOf(links: readonly Link[]): string {
+  if (links.length === 0) return "There are no links on this screen";
+  const [first] = links;
+  return links.length === 1 ? `Open ${first?.host}?` : "Links on this screen";
 }

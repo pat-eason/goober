@@ -8,6 +8,9 @@ import { hasCode } from "../nav/data/problems.ts";
 import { call, follow } from "../shell/engine.ts";
 import { usualSize } from "./emulator/view.ts";
 
+/** Nothing newer will be said about it. */
+const GONE = { seq: Number.MAX_SAFE_INTEGER, value: undefined };
+
 const terminals: Kind<Terminal> = {
   async all() {
     const first = await call("terminal.list", {});
@@ -24,7 +27,7 @@ const terminals: Kind<Terminal> = {
       return await call("terminal.get", { id });
     } catch (error) {
       if (!hasCode(error, "terminal_not_found")) throw error;
-      return { seq: Number.MAX_SAFE_INTEGER, value: undefined };
+      return GONE;
     }
   },
   about: (event) =>
@@ -73,10 +76,11 @@ export async function closeTerminal(id: string): Promise<void> {
   try {
     await call("terminal.close", { id });
   } catch (error) {
-    // Somebody was faster.
+    // Somebody was faster, or it was lost with its engine.
     if (!hasCode(error, "terminal_not_found")) throw error;
   }
-  refreshTerminal(id);
+  if (all().get(id)?.state === "lost") mirror.put("terminals", id, GONE);
+  else refreshTerminal(id);
 }
 
 /** The program has ended, and some of its output has not been taken yet. */

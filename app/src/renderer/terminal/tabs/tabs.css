@@ -25,6 +25,7 @@
   min-width: 0;
   max-height: calc(3 * var(--size-control) + 6px);
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .tab {
@@ -128,8 +129,10 @@
   white-space: nowrap;
 }
 
-.workbench:has(.tab-panel textarea:focus) .tab-hint {
-  display: block;
+@media (width >= 860px) {
+  .workbench:has(.tab-panel textarea:focus) .tab-hint {
+    display: block;
+  }
 }
 
 .tab-panel {
@@ -153,12 +156,11 @@
   padding: var(--pad-screen);
 }
 
-.workbench > .problem {
-  padding: var(--space-2) var(--space-4);
+.tab-empty h2 {
+  font-size: var(--text-screen);
+  line-height: var(--line-tight);
 }
 
-@media (width < 700px) {
-  .workbench .tab-hint {
-    display: none;
-  }
+.workbench > .problem {
+  padding: var(--space-2) var(--space-4);
 }

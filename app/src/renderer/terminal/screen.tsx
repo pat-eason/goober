@@ -81,6 +81,7 @@ function Place({ project: id }: { project: string | undefined }) {
   if (!known) return <p className="empty">Looking for your terminals.</p>;
   return (
     <div className="terminals">
+      <h1 className="unseen">Terminals</h1>
       <Workbench
         place={place}
         label="Terminals"
@@ -89,7 +90,7 @@ function Place({ project: id }: { project: string | undefined }) {
         open={open}
         empty={
           <>
-            <h1>No terminal is open here</h1>
+            <h2>No terminal is open here</h2>
             <p className="soft">
               One starts in{" "}
               {project ? (

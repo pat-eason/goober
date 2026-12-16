@@ -111,5 +111,8 @@ export function showTab(place: string, tab: Tab, use = false): void {
   });
 }
 
+/** As it is right now. */
+export const layoutOf = (place: string): Layout => keptOf(place).layout;
+
 export const useTabs = (place: string): Kept =>
   useKept((all) => all[place]) ?? NOTHING;

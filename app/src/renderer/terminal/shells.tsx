@@ -119,11 +119,15 @@ export function useShells(
   const here = new Set(layout.tabs.map(keyOf));
   const tabs = [...terminals.values()]
     .filter(belongsTo(project))
-    // One that was lost with its engine has no screen. It stays only where the
-    // user has it open, to say what happened.
     .filter(
       ({ id, screen, state }) =>
-        screen !== null || (state === "lost" && here.has(keyOf(tabOf(id)))),
+        // One that has just started may not have a screen yet, and one that has
+        // ended keeps it until it is closed.
+        state === "running" ||
+        screen !== null ||
+        // One that was lost with its engine has none. It stays only where the
+        // user has it open, to say what happened.
+        (state === "lost" && here.has(keyOf(tabOf(id)))),
     )
     .sort((a, b) => a.created_at - b.created_at)
     .map(({ id }) => tabOf(id));
