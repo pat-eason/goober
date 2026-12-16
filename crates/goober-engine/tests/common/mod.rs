@@ -222,6 +222,9 @@ pub fn first_line(output: impl Read + Send + 'static) -> Option<String> {
         let lines = BufReader::new(output).lines().map_while(Result::ok);
         let mut ready = lines.filter_map(|line| Some(line[line.find('{')?..].to_owned()));
         let _ = send.send(ready.next().unwrap_or_default());
+        // Goes on reading. A test binary that plays the engine prints a line
+        // when it has run for a minute, and ends if nobody takes it.
+        ready.for_each(drop);
     });
     let line = receive.recv_timeout(PATIENCE).expect("a line or the end");
     (!line.is_empty()).then_some(line)
