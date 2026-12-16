@@ -214,6 +214,13 @@ function footprint(pid: number, dir: string): number {
   return report.processes[0].auxiliary.phys_footprint as number;
 }
 
+/** Seconds of CPU time the engine has used, without its children. */
+function cpuSeconds(pid: number): number {
+  const ps = execFileSync("/bin/ps", ["-o", "time=", "-p", String(pid)]);
+  const parts = ps.toString().trim().split(":").map(Number);
+  return parts.reduce((total, part) => total * 60 + part, 0);
+}
+
 /** B1, from the table of the decision gate. */
 function memoryLimit(): number {
   const results = readFileSync(join(ROOT, "bench/RESULTS.md"), "utf8");
@@ -344,7 +351,7 @@ async function running(app: App): Promise<Set<string>> {
 
 async function smoke(app: App, pid: number, dir: string): Promise<Report> {
   const seconds = Number(args.seconds);
-  const before = app.received;
+  const [before, cpu] = [app.received, cpuSeconds(pid)];
   await sleep(seconds * 1000);
   const size = mb(footprint(pid, dir));
   const limit = memoryLimit();
@@ -354,6 +361,7 @@ async function smoke(app: App, pid: number, dir: string): Promise<Report> {
     engine_footprint_mb: size,
     limit_mb: limit,
     stream_mb_per_s: mb((app.received - before) / seconds),
+    engine_cpu_pct: Math.round(((cpuSeconds(pid) - cpu) / seconds) * 1000) / 10,
     passes: size <= limit,
   };
 }
