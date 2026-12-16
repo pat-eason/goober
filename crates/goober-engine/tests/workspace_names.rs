@@ -30,6 +30,7 @@ fn workspace_handles() {
         &"x".repeat(33),
         "Sage2",
         "SAGE",
+        "sAge",
         "9lives",
         "-dash",
         "_under",

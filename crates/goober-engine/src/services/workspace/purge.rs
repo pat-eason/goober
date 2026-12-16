@@ -204,7 +204,8 @@ const COMMENTS: &str = "
     WHERE workspace_id IN (SELECT id FROM workspace WHERE project_id = ?1)
       OR build_worktree_id IN (SELECT id FROM build_worktree WHERE project_id = ?1)";
 
-/// The ids of every text that says what a project is called and where it is.
+/// The ids of every text that says what a project is called and where it is, as
+/// far as there still is any.
 pub(super) fn own_texts(
     db: &impl Rows,
     project: &Id,
@@ -219,7 +220,8 @@ pub(super) fn own_texts(
             let table = source.table;
             let sql = format!(
                 "SELECT {column} FROM {table}
-                 WHERE id IN (SELECT value FROM json_each(?1)) AND {column} IS NOT NULL"
+                 WHERE id IN (SELECT value FROM json_each(?1))
+                   AND {column} IN (SELECT id FROM content)"
             );
             for id in db.rows(&sql, [&list], |row| row.get::<_, String>(0))? {
                 texts.insert(ContentId::parse(&id)?);

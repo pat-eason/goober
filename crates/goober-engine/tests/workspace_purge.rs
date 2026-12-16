@@ -193,7 +193,10 @@ fn project_purge() {
     assert_eq!(app.value("project.get", params.clone()), left);
     let claims = "SELECT count(*) FROM path_claim";
     assert_eq!(app.query(claims), [["1"]], "only the neighbour's");
-    assert_eq!(app.value("project.purge", params), finished);
+    // Again: the same answer, and nothing new in the log.
+    let seq = app.call("project.get", params.clone())["seq"].clone();
+    let again = app.call("project.purge", params);
+    assert_eq!(again, json!({"seq": seq, "value": finished}));
     assert_eq!(files_with(&data, &goes), [""; 0]);
 }
 
