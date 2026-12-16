@@ -12,6 +12,7 @@ import type {
   CreateChannel,
   CreateProject,
   CreateSession,
+  Event,
   Page,
   Profile,
   Project,
@@ -89,15 +90,31 @@ const projects: Kind<Project> = {
   all: () =>
     pages((page) => call("project.list", { ...page, with_archived: true })),
   one: (id) => unlessGone("project_not_found", call("project.get", { id })),
-  about(event) {
-    if (event.entity_type === "project") return event.entity_id;
-    // A project says how its workspace is.
-    const { project_id } = event.data;
-    return event.entity_type === "workspace" && typeof project_id === "string"
-      ? project_id
-      : undefined;
-  },
+  about: (event) =>
+    event.entity_type === "project" ? event.entity_id : projectOf(event),
 };
+
+/** The project of each workspace that was made while the app looked on. */
+const made = new Map<string, string>();
+
+/**
+ * A project says how its workspace is, and events about a workspace don't say
+ * whose it is. Only the first one does. It can come together with the next ones
+ * before the app has asked for the project, so it is remembered.
+ */
+function projectOf({
+  entity_type,
+  entity_id,
+  data,
+}: Event): string | undefined {
+  if (entity_type !== "workspace") return undefined;
+  if (typeof data.project_id === "string") made.set(entity_id, data.project_id);
+  const known = made.get(entity_id);
+  if (known !== undefined) return known;
+  for (const { id, workspace } of mirror.state().things.projects.values())
+    if (workspace.id === entity_id) return id;
+  return undefined;
+}
 
 const sessions: Kind<Session> = {
   all: () => pages((page) => call("session.list", page)),

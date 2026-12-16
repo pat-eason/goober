@@ -73,6 +73,14 @@ export const CHAT_LIMITS = {
   page: 200,
 } as const;
 
+/** The same for repositories. `setup` is the length of the command. */
+export const WORKSPACE_LIMITS = {
+  setup: 10000,
+  copyFiles: 50,
+  copyFileBytes: 10485760,
+  copyAllBytes: 52428800,
+} as const;
+
 /** The most that terminals take. Sizes of text are in bytes, as UTF-8. */
 export const TERMINAL_LIMITS = {
   terminals: 400,

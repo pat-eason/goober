@@ -11,7 +11,7 @@ use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, Writ
 use super::error::not_found;
 use super::folders::{Folder, clear_of, overlap};
 use super::provision::{NewProject, Worktree};
-use super::rows::{Window, content_id, id, same, some_text, text, versioned};
+use super::rows::{Window, content_id, id, ids, same, some_text, text, versioned};
 use super::words::{self, Look};
 use super::{Rows, Workspace, WorkspaceError, channels, purge};
 
@@ -19,7 +19,9 @@ use super::{Rows, Workspace, WorkspaceError, channels, purge};
 const PROJECT: &str = "
     SELECT p.id, p.channel_id, p.name_content_id, n.body, p.purpose_content_id, u.body, p.color,
       p.icon, p.state, w.id, w.kind, w.state, w.path_content_id, l.body, w.branch_content_id,
-      b.body, w.repository_id, p.created_seq, p.coding_tool
+      b.body, w.repository_id, p.created_seq, p.coding_tool,
+      (SELECT json_group_array(m.agent_id ORDER BY m.rowid) FROM project_agent AS m
+       WHERE m.project_id = p.id)
     FROM project AS p
       JOIN workspace AS w ON w.project_id = p.id
       LEFT JOIN content AS n ON n.id = p.name_content_id
@@ -37,6 +39,7 @@ fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
         icon: row.get(7)?,
         state: row.get(8)?,
         coding_tool: row.get(18)?,
+        agents: ids(row, 19)?,
         workspace: wire::Workspace {
             id: row.get(9)?,
             kind: row.get(10)?,
@@ -129,7 +132,7 @@ impl Workspace {
         draft: Draft,
         path: String,
     ) -> Result<Versioned<Project>, WorkspaceError> {
-        let root = self.inner.worktrees.get().map(|it| it.root()).transpose()?;
+        let root = self.worktrees_root().await?;
         let service = self.clone();
         // All of it on one thread that may block: a drive can take its time.
         let job = move |store: &goober_store::Store| {
@@ -234,7 +237,7 @@ impl Workspace {
         actor: Actor,
         id: String,
     ) -> Result<Versioned<Project>, WorkspaceError> {
-        let root = self.inner.worktrees.get().map(|it| it.root()).transpose()?;
+        let root = self.worktrees_root().await?;
         let service = self.clone();
         let job = move |store: &goober_store::Store| {
             let (now, others) = store.read(|r| {
@@ -433,6 +436,11 @@ fn take_back(tx: &mut WriteTx<'_>, actor: Actor, project: &Id) -> Result<(), Wor
                 "workspace",
                 [("project_id", project.into())],
             ))
+            // Making a worktree takes a while, and a client can do this then.
+            .row(RowChange::delete(
+                "project_agent",
+                [("project_id", project.into())],
+            ))
             .row(RowChange::delete("project", [("id", project.into())])),
     )?;
     tx.purge(actor, &texts)?;
@@ -488,6 +496,7 @@ mod tests {
                 icon: "cart".to_owned(),
                 coding_tool: None,
                 state: "closed".to_owned(),
+                agents: Vec::new(),
                 workspace: wire::Workspace {
                     id: String::new(),
                     kind: "worktree".to_owned(),

@@ -15,14 +15,15 @@
 //!   and an error say which field is meant, never what is in it.
 //! - An answer and the `seq` that comes with it are read in one transaction.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::{
     ById, CreateAgent, CreateChannel, CreateProject, CreateSession, ListAll, ListChannels,
     ListProjects, ListSessions, MoveProject, RenameProject, RenameSession, SecretName,
-    SetChannelAgents, SetLook, SetSecret, UpdateAgent, UpdateChannel, UpdateProfile, UpdateProject,
+    SetChannelAgents, SetLook, SetProjectAgents, SetSecret, UpdateAgent, UpdateChannel,
+    UpdateProfile, UpdateProject,
 };
 use goober_store::{Actor, Committed, Reader, WriteTx};
 
@@ -36,13 +37,14 @@ mod agents;
 mod arrange;
 mod channels;
 mod error;
-mod folders;
+pub(super) mod folders;
 mod participants;
 mod profile;
 mod projects;
 mod provision;
-mod purge;
-mod rows;
+pub(super) mod purge;
+mod purge_channel;
+pub(super) mod rows;
 mod secrets;
 mod sessions;
 pub(crate) mod words;
@@ -91,6 +93,19 @@ impl Workspace {
         assert!(first, "worktrees are provided twice");
     }
 
+    /// Where worktrees are made, if somebody makes them.
+    async fn worktrees_root(&self) -> Result<Option<PathBuf>, WorkspaceError> {
+        match self.inner.worktrees.get() {
+            Some(provisioner) => provisioner.root().await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether somebody makes worktrees.
+    pub(crate) fn has_worktrees(&self) -> bool {
+        self.inner.worktrees.get().is_some()
+    }
+
     async fn read<T: Send + 'static>(
         &self,
         job: impl FnOnce(&Reader<'_>) -> Result<T, WorkspaceError> + Send + 'static,
@@ -132,6 +147,7 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("channel.set_look", |it, p: SetLook| async move { it.set_channel_look(USER, p).await });
     on.add("channel.archive", |it, p: ById| async move { it.archive_channel(USER, p.id).await });
     on.add("channel.restore", |it, p: ById| async move { it.restore_channel(USER, p.id).await });
+    on.add("channel.purge", |it, p: ById| async move { it.purge_channel(USER, p.id).await });
 
     on.add("project.create", |it, p: CreateProject| async move { it.create_project(USER, p).await });
     on.add("project.get", |it, p: ById| async move { it.project(p.id).await });
@@ -143,6 +159,7 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("project.update", |it, p: UpdateProject| async move { it.update_project(USER, p).await });
     on.add("project.set_look", |it, p: SetLook| async move { it.set_project_look(USER, p).await });
     on.add("project.move", |it, p: MoveProject| async move { it.move_project(USER, p).await });
+    on.add("project.set_agents", |it, p: SetProjectAgents| async move { it.set_project_agents(USER, p).await });
 
     on.add("session.create", |it, p: CreateSession| async move { it.create_session(USER, p).await });
     on.add("session.get", |it, p: ById| async move { it.session(p.id).await });

@@ -47,13 +47,14 @@ function codesUnder(heading: string, rows = /./): string[] {
 test("every error that the protocol lists has words of its own", () => {
   const found = [
     codesUnder("### Errors"),
+    codesUnder("### Errors of repositories and worktrees"),
     codesUnder("### Errors of the settings"),
     codesUnder("### Errors of the chat"),
     // What `provider.test` answers with. The others are ends of a reply.
     codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
   ];
   // So a change of the document cannot make this pass by finding nothing.
-  expect(found.map((codes) => codes.length > 4)).toEqual(Array(4).fill(true));
+  expect(found.map((codes) => codes.length > 4)).toEqual(Array(5).fill(true));
   const codes = found
     .flat()
     .concat([

@@ -72,8 +72,8 @@ fn auth_right_token() {
             // `fake` says that this engine was built for tests.
             "capabilities": [
                 "agent", "burst", "channel", "engine", "events", "fake", "limits", "links",
-                "message", "price", "profile", "project", "provider", "secrets", "session",
-                "settings", "terminal", "usage",
+                "message", "price", "profile", "project", "provider", "repository", "secrets",
+                "session", "settings", "terminal", "usage", "workspace",
             ],
             "scopes": ["all"],
         }
@@ -490,6 +490,55 @@ fn data_dir_guard() {
             assert!(stderr(&output).contains(code), "{output:?}");
         }
     }
+    assert_eq!(fs::read_dir(home.path()).expect("list").count(), 0);
+}
+
+/// How the app asks, with HOME as the only variable.
+fn print_data_dir(home: &Path, data_dir: Option<&Path>) -> Output {
+    let mut command = Command::new(ENGINE);
+    command
+        .arg("--print-data-dir")
+        .env_clear()
+        .env("HOME", home);
+    if let Some(dir) = data_dir {
+        command.env("GOOBER_DATA_DIR", dir);
+    }
+    command.current_dir("/").output().expect("run the engine")
+}
+
+/// A release build says where the user's data is. A development build has no
+/// such place and refuses as it does when it starts. Neither makes anything.
+#[test]
+fn print_data_dir_says_and_does_nothing() {
+    let home = temp_dir();
+    let live = goober_paths::live_data_dir(home.path());
+    let refused = |output: Output, code: &str| {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(stderr(&output).contains(code), "{output:?}");
+    };
+    let line = |dir: &Path| format!("{}\n", dir.display()).into_bytes();
+
+    let asked = print_data_dir(home.path(), None);
+    if cfg!(debug_assertions) {
+        refused(asked, "data_dir_required");
+        refused(print_data_dir(home.path(), Some(&live)), "data_dir_is_live");
+    } else {
+        assert!(asked.status.success(), "{asked:?}");
+        assert_eq!(asked.stdout, line(&live));
+        assert_eq!(stderr(&asked), "");
+        // What cannot be found from everywhere is no answer.
+        for home in ["", "home"] {
+            refused(print_data_dir(Path::new(home), None), "home_unset");
+        }
+    }
+    // One that was chosen is the one it would use, in either build.
+    let chosen = home.path().join("chosen");
+    let asked = print_data_dir(home.path(), Some(&chosen));
+    assert!(asked.status.success(), "{asked:?}");
+    assert_eq!(asked.stdout, line(&chosen));
+    let relative = print_data_dir(home.path(), Some(Path::new("chosen")));
+    refused(relative, "data_dir_not_absolute");
     assert_eq!(fs::read_dir(home.path()).expect("list").count(), 0);
 }
 

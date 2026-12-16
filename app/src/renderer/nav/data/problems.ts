@@ -47,11 +47,16 @@ const SENTENCES: Record<string, string> = {
   agent_twice: "One of the agents is in the list twice.",
   agent_archived: "One of the agents is archived. Bring it back first.",
   agents_required:
-    "Nobody would answer there. Add an agent to the channel first.",
+    "Nobody would answer there. Add an agent to the channel or the project first.",
   lead_not_in_agents: "Whoever answers by default has to be in the channel.",
 
   // States.
   channel_archived: "This channel is archived. Bring it back first.",
+  channel_not_archived: "Archive the channel first.",
+  channel_in_use:
+    "A project in this channel is open. Close it, or move it to another channel, and try again.",
+  channel_purged:
+    "The name of this channel was deleted for good, so it can't come back or get another one.",
   project_closed: "This project is closed. Open it again first.",
   project_open: "Close the project first.",
   project_purged:
@@ -82,6 +87,104 @@ const SENTENCES: Record<string, string> = {
     "A project can't use your whole home folder, the system's folders or Goober's own. Choose a folder inside your home folder.",
   folder_changed:
     "The folder was moved or replaced. Put it back where it was, or choose it again.",
+
+  // Repositories.
+  repository_not_found: "This repository isn't in Goober any more.",
+  repository_removed:
+    "The files are gone, and so is their repository. Add the repository again and make a new project.",
+  repository_exists: "Goober has this repository already.",
+  repository_in_use: "An open project uses this repository. Close it first.",
+  repository_has_trashed_workspaces:
+    "A workspace from this repository is in the Trash. Put it back or give it up first.",
+  not_a_work_tree:
+    "This isn't the top folder of a git repository. Choose the folder that has the repository's files in it.",
+  repository_unreadable:
+    "Git can't read this repository. Run git status in it to see why.",
+  repository_too_large:
+    "This repository has more branches, tags or files than Goober can read.",
+  repository_incomplete:
+    "This copy of the repository lacks some of its files. Fetch them with git first. Goober doesn't use the network for that.",
+  repository_has_config_hooks:
+    "The git settings of this repository, or your own, start programs by themselves, so Goober doesn't use it.",
+  submodules_unsupported:
+    "This repository has submodules in it, and Goober can't work with those yet.",
+  repository_missing: "The folder of the repository isn't where it was.",
+  repository_changed: "Another repository is in this one's folder now.",
+  repository_busy:
+    "Goober is making another workspace from this repository. Try again in a moment.",
+
+  // What a worktree starts from, and what it is called.
+  base_ref_invalid: "That can't be the name of a branch, a tag or a commit.",
+  base_ref_not_found:
+    "The repository has no branch, tag or commit with this name.",
+  base_ref_detached:
+    "The repository isn't on a branch right now, so say which one to start from.",
+  branch_invalid: "Git doesn't allow this name for a branch.",
+  branch_exists: "The repository has a branch with this name already.",
+  branch_blocked:
+    "A branch with a similar name is in the way, so git can't make this one.",
+  branch_not_made: "Git couldn't make the branch.",
+  workspace_name_invalid:
+    "A folder gets this name, so it needs a letter or a number in it, and can't start with a dash.",
+  path_exists:
+    "There is a workspace with this name already. Pick another name.",
+
+  // Making a worktree and setting it up.
+  workspace_not_found: "This workspace isn't there any more.",
+  workspace_missing: "The folder of this workspace isn't where it was.",
+  workspace_incomplete: "Git didn't finish making this workspace.",
+  workspace_busy:
+    "Goober is still busy with the files of this project. Try again in a moment.",
+  workspace_is_folder:
+    "This project works in a folder of yours, so there is nothing to set up.",
+  worktree_not_made: "Git couldn't make the workspace.",
+  checkout_filter_failed:
+    "A filter that the repository uses for its files failed, for example Git LFS.",
+  disk_full: "There isn't enough room on the disk.",
+  git_missing:
+    "There is no git on this Mac. Running xcode-select --install in a terminal gets one.",
+  git_too_old: "The git on this Mac is too old for this.",
+  git_not_started: "Goober couldn't start git.",
+  git_timed_out: "Git took too long, so Goober stopped it.",
+  command_characters:
+    "The command has characters in it that hide or reorder text. Type it again.",
+  setup_running: "The setup is still running.",
+  setup_not_failed: "The setup didn't fail, so there is nothing to try again.",
+  setup_not_defined:
+    "The repository isn't in Goober any more, and its setup went with it.",
+  setup_log_not_read: "Goober couldn't read the log of the setup.",
+  setup_log_not_deleted:
+    "The log of the setup couldn't be deleted, so nothing was. Try again.",
+  engine_stopping:
+    "Goober's engine is ending and starts nothing new. Try again in a moment.",
+
+  // Files that are copied into a worktree.
+  copy_path_outside: "This isn't a file inside the repository.",
+  copy_symlink:
+    "This file is a link, or lies behind one, and Goober doesn't copy those.",
+  copy_not_regular: "Name one file. Folders and patterns aren't copied.",
+  copy_not_found: "There is no such file in your checkout.",
+  copy_not_ignored:
+    "Git doesn't ignore this file, so it is in the workspace already or should be committed.",
+  copy_too_large: "This file is too large to copy.",
+  copy_too_many: "Those are more files than Goober copies.",
+  copy_twice: "One of the files is in the list twice.",
+  copy_failed: "The file couldn't be copied.",
+
+  // Where worktrees are made.
+  workspace_root_invalid:
+    "Choose a folder whose path has no spaces in it. Some developer tools break on them.",
+  workspace_root_outside: "Workspaces can't be in this folder. Choose another.",
+  workspace_root_unsafe:
+    "This folder has to belong to you, and nobody else may be able to change it.",
+  workspace_root_changed:
+    "The folder for workspaces was moved or replaced. Choose it again.",
+  workspace_root_not_writable: "Goober can't write to this folder.",
+  workspace_root_in_repository:
+    "This folder is inside a git repository. Choose one outside.",
+  workspace_root_in_project:
+    "The folder of a project is inside this one, or around it. Choose another.",
+  workspace_folder_failed: "Goober couldn't make the folder for the workspace.",
 
   // Keys.
   key_invalid:

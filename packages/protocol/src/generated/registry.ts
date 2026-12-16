@@ -317,6 +317,16 @@ export const SETTINGS = {
     user_only: true,
     undoable: false,
   },
+  "workspaces.setup_minutes": {
+    group: "workspaces",
+    type: "number",
+    min: 1,
+    max: 1440,
+    default: 30,
+    tool_access: "none",
+    user_only: false,
+    undoable: true,
+  },
   "links.allowed_sites": {
     group: "links",
     type: "hosts",
@@ -418,6 +428,7 @@ export interface SettingValues {
   "assistant.shortcut.global": string;
   "mcp.enabled": boolean;
   workspaces_root: string | null;
+  "workspaces.setup_minutes": number;
   "links.allowed_sites": string[];
   "onboarding.done": boolean;
   "onboarding.tour_seen": boolean;

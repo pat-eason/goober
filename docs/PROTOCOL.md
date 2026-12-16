@@ -22,6 +22,11 @@ on stdout: `{"pid": ..., "socket": ...}`. `goober-engine --daemonize` starts an
 engine in the background, waits for that line, prints it and exits 0. The
 background engine logs to `logs/engine.log` in the data directory.
 
+`goober-engine --print-data-dir` prints the data directory that an engine would
+use and exits 0. It creates and opens nothing. A release build without
+`GOOBER_DATA_DIR` prints the user's own. A development build refuses that, as it
+does when it starts.
+
 A second engine for the same data directory exits with code 75 and touches
 nothing. Only the holder of the lock replaces files that a crashed engine left,
 so the socket of a live engine is never removed.
@@ -31,7 +36,8 @@ long for that refuses to start and says so.
 
 SIGTERM and SIGINT stop the engine: it stops accepting, gives running requests
 three seconds, hangs up every terminal and kills after three seconds what is left
-of them, removes the socket and the token, and exits 0.
+of them, removes the socket and the token, and exits 0. A setup command is hung up
+as well, and git is stopped while it makes a worktree. Those have ten seconds.
 
 ## Frames
 
@@ -199,8 +205,10 @@ repeats what the client sent, because that can be a secret.
 
 `goober-engine --print-protocol` lists every method and who may call it. Today
 they are `engine.ping`, which does nothing, the two that follow the event log,
-those of [the workspace](#the-workspace), of [the settings](#the-settings), of
-[the chat](#the-chat) and of [terminals](#terminals).
+those of [the workspace](#the-workspace), of
+[repositories and worktrees](#repositories-and-worktrees), of
+[the settings](#the-settings), of [the chat](#the-chat) and of
+[terminals](#terminals).
 
 Two requests that are on their way at once can be carried out in either order.
 So wait for the answer before you send something that depends on it.
@@ -298,9 +306,11 @@ and answers are the types in `workspace.ts`.
 | `channel.create`, `channel.set_agents` | `CreateChannel`, `SetChannelAgents` | `Versioned<ChatChannel>` |
 | `channel.update`, `channel.set_look` | `UpdateChannel`, `SetLook` | `Versioned<ChatChannel>` |
 | `channel.get`, `channel.archive`, `channel.restore` | `ById` | `Versioned<ChatChannel>` |
+| `channel.purge` | `ById` | `Versioned<ChannelPurge>` |
 | `channel.list` | `ListChannels` | `Page<ChatChannel>` |
 | `project.create`, `project.rename` | `CreateProject`, `RenameProject` | `Versioned<Project>` |
 | `project.update`, `project.set_look`, `project.move` | `UpdateProject`, `SetLook`, `MoveProject` | `Versioned<Project>` |
+| `project.set_agents` | `SetProjectAgents` | `Versioned<Project>` |
 | `project.get`, `project.close`, `project.reopen` | `ById` | `Versioned<Project>` |
 | `project.list` | `ListProjects` | `Page<Project>` |
 | `project.purge` | `ById` | `Versioned<ProjectPurge>` |
@@ -372,11 +382,24 @@ that is created later without `agents` gets those of the new channel, after them
 the project's own, and the new channel's lead agent.
 
 `project.move` and `project.set_look` work on a closed project too, because one
-whose folder is gone can never be opened again. `project.rename` and
-`project.update` answer `project_closed`.
+whose folder is gone can never be opened again. `project.rename`,
+`project.update` and `project.set_agents` answer `project_closed`.
 
 An event about a change says what was there before: `previous_channel_id`,
 `previous_color`, `previous_icon`, and the ids of replaced texts.
+
+### Agents of one project
+
+`project.set_agents` replaces the agents that are in one project beside those of
+its channel, and `agents` of a `Project` has them in the order given. A session
+that is created without `agents` gets the channel's and then the project's own,
+each once and at most 16 in all. The lead agent is the channel's.
+
+They belong to the project. They go with it into another channel, and closing,
+reopening and purging it leave them as they are. An agent that is archived keeps
+its place in the list, is in no new session, and is back once it is restored. An
+agent can be in the channel and in this list as well. Sessions that exist keep
+the agents they have.
 
 ### Ways back
 
@@ -408,7 +431,8 @@ What was sent to a provider before is out of reach.
 is called and where it is: its names and purpose, the names, paths and branches
 of its workspace and build worktrees, the folders its terminals and coding runs
 worked in, the review comments on its files, and the titles of threads that a
-review opened. That includes texts that have been replaced since.
+review opened. That includes texts that have been replaced since. A setup that
+still runs in its worktree is ended first, and the log of it deleted.
 
 What was written in its sessions stays, with their titles, and so do the
 instructions that coding runs were given. Any of it can repeat the project's
@@ -417,6 +441,22 @@ name. `kept` says how much there is.
 While `finished` is false the purge is not done: nothing shows the text any more,
 but a file still holds some of it, and `blocked_by` says why. The engine keeps
 trying. Ask again to learn whether it is done.
+
+### Purging a channel
+
+`channel.purge` deletes the name and the purpose of a channel for good, with
+every earlier version of both. The channel has to be archived, and no open
+project may be in it: close it or move it first. Closed projects may stay.
+
+This is the end of the channel. It remains in `channel.list` with
+`with_archived`, with `"purged"` for its name, because projects can be in it.
+`channel.restore` and `channel.update` answer `channel_purged`. A project can
+still be moved out of it.
+
+Everything in its projects stays, and any of it can repeat the channel's name.
+`kept` counts, for the projects that are in it now, those that still have a name
+and what was written in their sessions. `finished` means the same as it does for
+a project.
 
 ### API keys
 
@@ -434,7 +474,9 @@ back. `secrets.exists` only says whether there is one.
 | `identifier_unknown` | Not one of `COLORS` or `ICONS` |
 | `coding_tool_unknown` | Not one of `CodingTool` |
 | `too_many_agents`, `agent_twice`, `agent_archived`, `agents_required`, `lead_not_in_agents` | About a list of agents |
-| `channel_archived`, `project_closed`, `project_open` | It has to be in another state for this |
+| `channel_archived`, `channel_not_archived`, `project_closed`, `project_open` | It has to be in another state for this |
+| `channel_in_use` | It cannot be purged while an open project is in it |
+| `channel_purged` | It cannot be restored or get a name any more |
 | `project_purged`, `workspace_forgotten` | It cannot be reopened, because nobody knows its folder any more |
 | `workspace_kind_unavailable` | This engine cannot make worktrees |
 | `folder_not_absolute`, `folder_not_found`, `folder_not_a_folder`, `folder_link_loop`, `folder_not_readable`, `folder_characters`, `folder_path_too_long` | The path does not lead to a folder that can be used |
@@ -442,6 +484,135 @@ back. `secrets.exists` only says whether there is one.
 | `folder_changed` | The folder was replaced while the engine looked at it, or a link is where the folder of a closed project was |
 | `key_invalid` | A key is 1 to 4,096 printable ASCII characters without spaces |
 | `keychain_denied`, `keychain`, `secret_store_failed` | The Keychain is locked, the user said no, or it failed |
+
+## Repositories and worktrees
+
+Where the worktree of a project comes from. `project.create` makes it, with
+`workspace.kind` `worktree`. The types are in `project_workspace.ts`. The `id` in
+`workspace.*` is that of the workspace, not of its project.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `repository.add`, `repository.update` | `AddRepository`, `UpdateRepository` | `Versioned<RepositoryDetails>` |
+| `repository.get` | `ById` | `Versioned<RepositoryDetails>` |
+| `repository.list` | `ListAll` | `Page<Repository>` |
+| `repository.refs` | `ById` | `RepositoryRefs` |
+| `repository.set_setup` | `SetSetup` | `Versioned<SetupSaved>` |
+| `repository.check_copy_files` | `CheckCopyFiles` | `CopyFilesChecked` |
+| `repository.remove` | `ById` | `Versioned<TextPurge>` |
+| `workspace.setup_log` | `GetSetupLog` | `SetupLog` |
+| `workspace.setup_cancel` | `ById` | `Empty` |
+| `workspace.setup_retry` | `RetrySetup` | `Empty` |
+| `workspace.check` | `CheckWorkspaces` | `WorkspacesChecked` |
+| `workspace.root`, `workspace.set_root` | `SetWorkspacesRoot` | `WorkspacesRoot` |
+
+### Repositories
+
+`repository.add` takes the top folder of a checkout. A linked worktree stands for
+its repository, so adding one by two of its checkouts gives `repository_exists`.
+Nothing in the checkout is changed, then or later.
+
+`repository.remove` takes it out of the list and deletes its name, its paths, its
+setup command and its copy list for good. `finished` means the same as when
+[a project is purged](#purging-a-project). It is refused while an open project
+uses the repository, and while one of its workspaces is in the Trash. Workspaces
+that are left keep their files, and name a repository with `removed` set.
+
+### What a worktree starts from
+
+`base_ref` is the name of a branch or tag, short or in full, or the id of a
+commit. A branch goes before a branch of a remote, and that before a tag. Left
+out, it is the repository's `default_base_ref`, and without one the branch that
+is checked out. Expressions such as `main~1` are refused.
+
+The worktree goes to `<root>/<repository>/<project>` on the new branch
+`goober/<project>`, or the one that `branch` names. Folders get the letters,
+digits, `-` and `_` of a name, in lower case.
+
+### From `creating` to `ready`
+
+`project.create` answers when git is done. The state is then `ready`, or
+`setup_running` while the files of the copy list are copied and the setup command
+runs. `setup: "skip"` leaves out the command and not the files. These events say
+how it goes on; each has the workspace as its entity:
+
+| Event | State | `data` |
+|---|---|---|
+| `workspace.setup_started` | `setup_running` | |
+| `workspace.ready` | `ready` | `copied`, the number of files |
+| `workspace.setup_failed` | `setup_failed` | `code`, `exit_code`, `file` |
+| `workspace.create_failed` | `setup_failed` or `missing` | `code`, `directory_left`, `branch_left` |
+| `workspace.missing` | `missing` | `was`, the state before |
+| `workspace.returned` | the state before | |
+
+When `project.create` fails, nothing is left of the project, its folder or its
+branch. The one exception is `workspace.create_failed`: git could not finish, and
+what it made cannot be removed safely. Then there is an answer without an error,
+and the project stays so that the user can find the folder.
+
+After `setup_failed` the folder and the branch are there.
+`workspace.setup_retry` tries again with what the repository says now. Files that
+are there already stay as they are. `workspace.setup_cancel` answers when
+everything has ended.
+
+`failure.code` in a `SetupLog`, which is the `code` of the event:
+
+| Code | Meaning |
+|---|---|
+| `setup_command_failed` | It ended with `exit_code`, or by a signal when that is null |
+| `setup_cancelled`, `setup_timed_out` | The setting `workspaces.setup_minutes` has the time |
+| `engine_stopped` | The engine ended first |
+| `workspace_missing`, `workspace_incomplete` | The folder is gone, or git did not finish it |
+| `copy_not_ignored_in_workspace` | The branch has no rule that ignores the file, so a commit could include it |
+| other `copy_` codes | As below. `file` is the number of the file in the list, from 1 |
+| `setup_not_started`, `setup_log_not_written`, `setup_interrupted` | Trouble in the engine |
+
+Read the log in parts: ask for `setup_log` from `next` until that is the same as
+`size` and the setup has ended. When a new attempt begins, so does the log. It has
+at most 1 MiB, the beginning and the end. Show it as text.
+
+### Folders that go away
+
+`workspace.check` looks whether the folders of workspaces are there, of both
+kinds. The engine does the same when it starts. One that is gone makes the
+workspace `missing`. When the same folder is back, the workspace is what it was.
+Nobody looks in between, so ask before you tell the user that a folder is gone,
+and after a drive was attached.
+
+A terminal starts only in a workspace that is `ready`, and in no folder inside
+one that is not. To go on without a setup that keeps failing, use
+`workspace.setup_retry` with `setup: "skip"`.
+
+### The folder for worktrees
+
+`workspace.set_root` changes the setting `workspaces_root`, which `settings.set`
+refuses, after a look at the folder. Null or nothing is the usual place again.
+Worktrees that exist stay where they are. Earlier places are kept until
+`settings.purge`.
+
+### Errors of repositories and worktrees
+
+| Code | When |
+|---|---|
+| `repository_not_found`, `workspace_not_found` | There is none with this id, or it was removed |
+| `repository_exists`, `repository_in_use`, `repository_has_trashed_workspaces` | See [Repositories](#repositories) |
+| `not_a_work_tree` | The folder is not the top of a checkout |
+| `repository_unreadable`, `repository_too_large`, `repository_incomplete` | Git cannot read it, it has more refs or files than Goober reads, or a partial clone lacks files |
+| `repository_has_config_hooks`, `submodules_unsupported` | Goober does not make worktrees of these |
+| `repository_missing`, `repository_changed` | The main checkout is gone, or another repository is in its place |
+| `repository_busy` | Another worktree is being made from it |
+| `base_ref_invalid`, `base_ref_not_found`, `base_ref_detached` | `base_ref_detached`: there is no `base_ref`, and no branch is checked out |
+| `branch_invalid`, `branch_exists`, `branch_blocked`, `branch_not_made` | `branch_blocked`: a branch with a similar name is in the way, such as `goober` for `goober/x` |
+| `workspace_name_invalid`, `path_exists` | No folder can be named after it, or there is one |
+| `workspace_root_invalid`, `workspace_root_outside`, `workspace_root_unsafe`, `workspace_root_changed`, `workspace_root_not_writable`, `workspace_root_in_repository`, `workspace_root_in_project`, `workspace_folder_failed` | About the folder that worktrees are made in |
+| `worktree_not_made`, `checkout_filter_failed`, `folder_changed`, `disk_full` | Git could not make the worktree |
+| `git_missing`, `git_too_old`, `git_not_started`, `git_timed_out` | |
+| `command_characters` | A setup command with characters that hide or reorder text |
+| `copy_path_outside`, `copy_symlink`, `copy_not_regular`, `copy_not_found`, `copy_not_ignored`, `copy_too_large`, `copy_too_many`, `copy_twice`, `copy_failed` | The message says which entry by its number |
+| `setup_running`, `setup_not_failed`, `setup_not_defined`, `workspace_is_folder`, `workspace_busy`, `project_closed` | Nothing can be tried again or cancelled now |
+| `repository_removed` | The files of the workspace are gone, and so is its repository |
+| `setup_log_not_read`, `setup_log_not_deleted` | `project.purge` gives the second one, and has purged nothing |
+| `engine_stopping` | The engine is ending, and starts nothing any more |
 
 ## The settings
 
@@ -505,6 +676,7 @@ about one setting, whose key is the `entity_id`.
 | `assistant.shortcut.global` | one line, up to 64 characters | `""` | no | yes | no |
 | `mcp.enabled` | on or off | `false` | no | yes | no |
 | `workspaces_root` | one line, up to 1023 characters | none | no | yes | no |
+| `workspaces.setup_minutes` | 1 to 1440 | `30` | no | no | yes |
 | `links.allowed_sites` | up to 200 host names | `[]` | no | yes | no |
 | `limits.burst_ask` | see `limits.get` | none | no | yes | no |
 | `limits.daily_stop` | see `limits.get` | none | no | yes | no |
@@ -514,8 +686,8 @@ about one setting, whose key is the `entity_id`.
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
 it belongs to has a method of its own for it. So far those are `limits.set`,
-`links.allow_site` and `links.remove_site`. The others come with the services that
-use them.
+`links.allow_site`, `links.remove_site` and `workspace.set_root`. The others come
+with the services that use them.
 
 A value of another version of Goober that does not fit this list counts as if
 nobody had chosen one, and a key that is not in it is ignored. Neither is an

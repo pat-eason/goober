@@ -152,6 +152,100 @@ G=check-data-dir
 seed_fail "hard-coded in engine" $G crates/goober-engine/src/dirs.rs "const D: &str = \"~/$PATHS_NEEDLE\";"
 seed_fail "hard-coded in a script" $G scripts/x.sh "rm -rf \"\$HOME/$PATHS_NEEDLE\""
 seed_pass "docs may name it" $G docs/a.md "Release builds use $PATHS_NEEDLE."
+# The real directory for workspaces, in two pieces for the same reason.
+LIVE='~/'"Goober"
+seed_fail "workspace_root_literal" $G crates/goober-engine/src/dirs.rs "const ROOT: &str = \"$LIVE\";"
+seed_fail "its folder in a test" $G crates/goober-engine/tests/a.rs "home.join(\"${LIVE#??}/workspaces\")"
+seed_fail "through HOME in a script" $G scripts/x.sh "ls \"\$HOME/${LIVE#??}\""
+seed_pass "goober-paths names it" $G crates/goober-paths/src/lib.rs "home.join(\"${LIVE#??}/workspaces\")"
+seed_pass "a longer name" $G scripts/x.sh "ls $LIVE-backup"
+
+# --- check-git-commands -----------------------------------------------------
+G=check-git-commands
+TREE=crates/goober-worktree/src/x.rs
+for word in push commit checkout switch clean reset prune fetch stash; do
+  seed_fail "git $word" $G $TREE "let args = [\"$word\", path];"
+done
+seed_fail "git worktree prune" $G $TREE 'let args = ["worktree", "prune"];'
+seed_fail "hard" $G $TREE 'let args = ["--hard"];'
+seed_fail "a short force flag" $G $TREE 'let args = ["worktree", "remove", "-f", path];'
+seed_fail "a long force flag" $G $TREE 'let args = ["worktree", "remove", "--force", path];'
+seed_fail "force-deleting a branch" $G $TREE 'let args = ["branch", "-D", name];'
+seed_fail "in the service" $G crates/goober-engine/src/services/project_workspace.rs 'let args = ["push"];'
+seed_fail "in a part of it" $G crates/goober-engine/src/services/project_workspace/x.rs 'let args = ["push"];'
+seed_fail "no_delete_seeded" $G $TREE 'std::fs::remove_dir_all(path)?;'
+seed_fail "deleting a file" $G $TREE 'fs::remove_file(path)?;'
+seed_fail "deleting by another name" $G $TREE 'use std::fs::remove_file as drop_file;'
+seed_fail "unlinkat" $G $TREE 'unlinkat(&directory, name, AtFlags::empty())?;'
+seed_fail "rm -rf" $G $TREE 'let script = "rm -rf build";'
+seed_fail "an exception without its line" $G crates/goober-worktree/src/copy.rs 'fn nothing() {}'
+seed_fail "after a block of tests" $G $TREE '#[cfg(test)]
+mod tests {
+    fn clean() { fs::remove_dir_all(path); }
+}
+
+fn real() { fs::remove_dir_all(path); }'
+seed_pass "in tests" $G $TREE '#[cfg(test)]
+mod tests {
+    fn clean() { fs::remove_dir_all(path); }
+}'
+seed_pass "in a comment" $G $TREE '// Never remove_dir_all(path), and never "push".'
+seed_pass "other commands" $G $TREE 'let args = ["worktree", "add", "--quiet", path, "update-ref", "-d"];'
+seed_pass "elsewhere" $G crates/goober-store/src/x.rs 'fs::remove_file(path)?;'
+
+# --- check-m2-standalone ----------------------------------------------------
+G=check-m2-standalone
+PROJWS=crates/goober-engine/src/services/project_workspace.rs
+seed_fail "m2_standalone_workspace_violation" $G $PROJWS 'use crate::services::terminal;'
+seed_fail "in a list" $G $PROJWS 'use crate::services::{
+    terminal,
+    workspace,
+};'
+seed_fail "the chat" $G $PROJWS 'use super::chat::Chat;'
+seed_fail "the crate of terminals" $G crates/goober-worktree/src/x.rs 'use goober_pty::Terminal;'
+seed_fail "the crate of agents" $G $PROJWS 'use goober_agents::Adapter;'
+seed_fail "the Trash" $G $PROJWS 'use goober_trash::Trash;'
+seed_pass "the Trash where it belongs" $G crates/goober-engine/src/services/project_workspace_removal.rs 'use goober_trash::Trash;'
+seed_pass "the rows of terminals" $G $PROJWS 'let sql = "SELECT id FROM terminal WHERE cwd = ?1";'
+tree_repo() { # tree_repo DEPENDENCIES: goober-worktree among other crates
+  local r; r=$(new_repo)
+  rm -r "$r/crates"
+  put "$r" Cargo.toml '[workspace]
+resolver = "3"
+members = ["crates/*"]'
+  manifest "$r" goober-pty ''
+  manifest "$r" goober-trash ''
+  manifest "$r" between '[dependencies]
+goober-pty = { path = "../goober-pty" }'
+  manifest "$r" goober-worktree "$1"
+  (cd "$r" && cargo generate-lockfile --offline --quiet)
+  echo "$r"
+}
+expect_tree() { # expect_tree pass|fail NAME DEPENDENCIES
+  "expect_$1" "$2" "$(tree_repo "$3")" $G
+}
+
+# --- check-file-modes -------------------------------------------------------
+G=check-file-modes
+MAKER=crates/goober-engine/src/x.rs
+seed_fail "File::create" $G $MAKER 'let file = File::create(path)?;'
+seed_fail "fs::write" $G $MAKER 'std::fs::write(path, text)?;'
+seed_fail "fs::create_dir_all" $G $MAKER 'fs::create_dir_all(path)?;'
+seed_fail "options without a mode" $G $MAKER 'let file = OpenOptions::new()
+    .write(true)
+    .create(true)
+    .open(path)?;'
+seed_fail "a directory builder without a mode" $G $MAKER 'DirBuilder::new().recursive(true).create(path)?;'
+seed_pass "options with a mode" $G $MAKER 'let file = OpenOptions::new()
+    .write(true)
+    .create_new(true)
+    .mode(0o600)
+    .open(path)?;'
+seed_pass "a directory builder with a mode" $G $MAKER 'DirBuilder::new().mode(0o700).create(path)?;'
+seed_pass "in tests" $G $MAKER '#[cfg(test)]
+mod tests {
+    fn file() { fs::write(path, text); }
+}'
 
 # --- check-keychain-service -------------------------------------------------
 G=check-keychain-service
@@ -213,6 +307,16 @@ r=$(chat_repo ''); rm -r "$r/crates/goober-chat"
 expect_fail "the crate is missing" "$r" $G
 r=$(chat_repo ''); put "$r" crates/goober-chat/Cargo.toml 'not a manifest'
 expect_fail "the tree cannot be read" "$r" $G
+
+# --- check-m2-standalone, the crates it depends on ---------------------------
+G=check-m2-standalone
+expect_tree pass "no such dependency" ''
+expect_tree fail "depends on goober-pty" "[dependencies]
+$PTY"
+expect_tree fail "depends on goober-trash" '[dependencies]
+goober-trash = { path = "../goober-trash" }'
+expect_tree fail "through another crate" '[dependencies]
+between = { path = "../between" }'
 
 # --- check-tokens: token_hardcoded ------------------------------------------
 G=check-tokens

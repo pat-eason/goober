@@ -519,6 +519,7 @@ dependencies = [
  "goober-pty",
  "goober-secrets",
  "goober-store",
+ "goober-worktree",
  "libc",
  "nix",
  "rusqlite",
@@ -539,6 +540,9 @@ version = "0.0.0"
 [[package]]
 name = "goober-paths"
 version = "0.0.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "goober-protocol"
@@ -582,6 +586,16 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "goober-worktree"
+version = "0.0.0"
+dependencies = [
+ "nix",
+ "rustix",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

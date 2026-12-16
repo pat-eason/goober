@@ -41,14 +41,16 @@ export const SETTINGS_REGISTRY: readonly Setting[] = SECTIONS.flatMap(
 );
 
 /**
- * Settings of the engine that have no control yet, because the part of the app
- * that they are for is not there either. Take a key out when its control comes.
+ * Settings of the engine that have no control yet, and the part of the app that
+ * brings it. A name with a dot at the end stands for all that begin with it.
+ * Take a key out when its control comes.
  */
-export const WITHOUT_CONTROL: readonly string[] = [
-  "look.",
-  "assistant.",
-  "mcp.enabled",
-  "workspaces_root",
-  "links.allowed_sites",
-  "onboarding.",
-];
+export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
+  "look.": "choosing how Goober looks",
+  "assistant.": "the assistant",
+  "mcp.enabled": "connecting other tools",
+  workspaces_root: "repositories and their worktrees",
+  "workspaces.setup_minutes": "repositories and their worktrees",
+  "links.allowed_sites": "links in a conversation",
+  "onboarding.": "the first run",
+};

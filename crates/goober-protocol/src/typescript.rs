@@ -9,6 +9,7 @@ use ts_rs::Config;
 use crate::chat::ChatLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
+use crate::project_workspace::WorkspaceLimits;
 use crate::terminal::TerminalLimits;
 use crate::workspace::{Color, Icon, Limits};
 
@@ -37,6 +38,14 @@ fn export_bindings_constants() {
         ("microUsd", ChatLimits::MICRO_USD),
         ("rate", ChatLimits::RATE),
         ("page", u64::from(ChatLimits::PAGE)),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
+    let workspace_limits = [
+        ("setup", WorkspaceLimits::SETUP as u64),
+        ("copyFiles", WorkspaceLimits::COPY_FILES as u64),
+        ("copyFileBytes", WorkspaceLimits::COPY_FILE_BYTES),
+        ("copyAllBytes", WorkspaceLimits::COPY_ALL_BYTES),
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
@@ -72,6 +81,8 @@ fn export_bindings_constants() {
          export const LIMITS = {{ {limits} }} as const;\n\n\
          /** The same for the chat. `microUsd` is the largest limit, `rate` the highest price. */\n\
          export const CHAT_LIMITS = {{ {chat_limits} }} as const;\n\n\
+         /** The same for repositories. `setup` is the length of the command. */\n\
+         export const WORKSPACE_LIMITS = {{ {workspace_limits} }} as const;\n\n\
          /** The most that terminals take. Sizes of text are in bytes, as UTF-8. */\n\
          export const TERMINAL_LIMITS = {{ {terminals} }} as const;\n",
         version.major,

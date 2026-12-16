@@ -71,7 +71,7 @@ test("settings_registry_complete: each control has an entry and each entry a con
 test("settings_registry_complete: the list of the engine has nothing that this one lacks", () => {
   const ids = new Set(SETTINGS_REGISTRY.map(({ id }) => id));
   const later = (key: string) =>
-    WITHOUT_CONTROL.filter((name) =>
+    Object.keys(WITHOUT_CONTROL).filter((name) =>
       name.endsWith(".") ? key.startsWith(name) : key === name,
     );
   for (const key of Object.keys(SETTINGS)) {
@@ -79,11 +79,13 @@ test("settings_registry_complete: the list of the engine has nothing that this o
     const places = (ids.has(key) ? 1 : 0) + later(key).length;
     expect(places, key).toBe(1);
   }
-  for (const name of WITHOUT_CONTROL)
-    expect(
-      Object.keys(SETTINGS).filter((key) => later(key).includes(name)).length,
-      name,
-    ).toBeGreaterThan(0);
+  for (const [name, reason] of Object.entries(WITHOUT_CONTROL)) {
+    const keys = Object.keys(SETTINGS).filter((key) =>
+      later(key).includes(name),
+    );
+    expect(keys.length, name).toBeGreaterThan(0);
+    expect(reason, name).not.toBe("");
+  }
   // And none that the engine would not know, apart from those that have a
   // method of their own.
   const own = [...ids].filter((id) => !Object.hasOwn(SETTINGS, id));

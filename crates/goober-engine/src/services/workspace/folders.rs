@@ -42,7 +42,7 @@ fn changed() -> WorkspaceError {
 
 /// A folder as it was when it was opened.
 #[derive(Debug)]
-pub(super) struct Folder {
+pub(in crate::services) struct Folder {
     path: String,
     id: FileId,
     /// Every directory from the root of the drive down to and including it.
@@ -51,13 +51,13 @@ pub(super) struct Folder {
 
 impl Folder {
     /// Find the folder that `path` leads to.
-    pub(super) fn open(path: &str) -> Result<Self, WorkspaceError> {
+    pub(in crate::services) fn open(path: &str) -> Result<Self, WorkspaceError> {
         Self::open_with(path, 0)
     }
 
     /// Find the folder that a stored path stands for. A stored path had no link
     /// in it, so one that has now leads somewhere else.
-    pub(super) fn open_stored(path: &str) -> Result<Self, WorkspaceError> {
+    pub(in crate::services) fn open_stored(path: &str) -> Result<Self, WorkspaceError> {
         Self::open_with(path, libc::O_NOFOLLOW_ANY).map_err(|err| match err.code() {
             "folder_link_loop" => changed(),
             _ => err,
@@ -95,12 +95,12 @@ impl Folder {
         })
     }
 
-    pub(super) fn path(&self) -> &str {
+    pub(in crate::services) fn path(&self) -> &str {
         &self.path
     }
 
     /// The name of the folder itself.
-    pub(super) fn name(&self) -> &str {
+    pub(in crate::services) fn name(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or_default()
     }
 
@@ -116,7 +116,7 @@ impl Folder {
     }
 
     /// How this folder lies to `other`, which may be gone.
-    pub(super) fn relation(&self, other: &Path) -> Option<Relation> {
+    pub(in crate::services) fn relation(&self, other: &Path) -> Option<Relation> {
         if let Some(relation) = overlap(Path::new(&self.path), other) {
             return Some(relation);
         }
@@ -137,7 +137,7 @@ impl Folder {
 
 /// How one directory lies to another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Relation {
+pub(in crate::services) enum Relation {
     Same,
     Inside,
     Around,

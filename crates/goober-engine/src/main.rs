@@ -1,8 +1,12 @@
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use goober_engine::{Secrets, StartError, VERSION, describe_protocol, run, start_detached};
+use goober_engine::{
+    Secrets, StartError, VERSION, data_dir, describe_protocol, run, start_detached,
+};
 use goober_secrets::SecretError;
 
 const USAGE: &str = "\
@@ -13,6 +17,7 @@ Runs the engine in the foreground until SIGTERM or SIGINT.
   --daemonize       start the engine in the background and exit once it is ready
   --version         print the version
   --print-protocol  print the protocol version and every method, as JSON
+  --print-data-dir  print the data directory the engine would use
   --help            print this
 
 GOOBER_DATA_DIR selects the data directory. GOOBER_LOG is one of error, warn,
@@ -34,6 +39,12 @@ fn main() -> ExitCode {
             println!("{:#}", describe_protocol());
             ExitCode::SUCCESS
         }
+        [Some("--print-data-dir")] => report(data_dir().and_then(|dir| {
+            // The bytes as they are: a path need not be text.
+            let mut out = std::io::stdout();
+            out.write_all(dir.as_os_str().as_bytes())?;
+            Ok(out.write_all(b"\n")?)
+        })),
         [Some("--help")] => {
             println!("{USAGE}");
             ExitCode::SUCCESS
