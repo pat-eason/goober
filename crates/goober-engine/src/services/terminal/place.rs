@@ -89,26 +89,36 @@ impl Place {
         }
         // Also when somebody named the folder, and however deep in it.
         let unready = db.one(
-            "SELECT 1 FROM (
+            "SELECT state FROM (
                SELECT path, state FROM workspace
                UNION ALL SELECT path, state FROM build_worktree
              ) WHERE path IS NOT NULL AND state NOT IN ('ready', 'forgotten')
                AND (?1 = path OR substr(?1, 1, length(path) + 1) = path || '/')",
             [folder],
-            |_| Ok(()),
+            |row| row.get::<_, String>(0),
         )?;
         match unready {
             None => Ok(project),
-            Some(()) => Err(not_ready()),
+            Some(state) => Err(not_ready(&state)),
         }
     }
 }
 
-fn not_ready() -> WorkspaceError {
-    WorkspaceError::refused(
-        "workspace_not_ready",
-        "the workspace is being made, removed or repaired, or it is gone",
-    )
+/// Says what the user can do about it.
+fn not_ready(state: &str) -> WorkspaceError {
+    let message = match state {
+        "setup_running" => "the setup of this workspace is still running; wait for it or cancel it",
+        "setup_failed" => {
+            "the setup of this workspace failed, so it has no terminal yet; try the setup again, \
+             or go on without it"
+        }
+        "missing" | "trashed" => {
+            "the folder of this workspace is gone or in the Trash; recover the workspace first"
+        }
+        "forgotten" => "this workspace was given up",
+        _ => "this workspace is being made or removed; try again in a moment",
+    };
+    WorkspaceError::refused("workspace_not_ready", message)
 }
 
 fn find_project(db: &impl Rows, id: &str) -> Result<(Id, String), WorkspaceError> {
@@ -134,7 +144,9 @@ fn stored_path(db: &impl Rows, project: &str) -> Result<String, WorkspaceError> 
     )?;
     match workspace {
         Some((state, Some(path))) if state == "ready" => Ok(path),
-        _ => Err(not_ready()),
+        Some((state, Some(_))) => Err(not_ready(&state)),
+        // It was purged.
+        _ => Err(not_ready("forgotten")),
     }
 }
 

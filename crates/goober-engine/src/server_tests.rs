@@ -492,7 +492,8 @@ async fn shutdown_does_not_wait_for_ever() {
 async fn terminals_are_bounded() {
     let secrets = Arc::new(goober_secrets::MemoryStore::new());
     let nowhere = std::path::Path::new("/nonexistent");
-    let context = crate::Context::new(Database::closed(), secrets, nowhere);
+    let trash = Arc::new(goober_trash::FolderTrash::new(nowhere));
+    let context = crate::Context::new(Database::closed(), secrets, trash, nowhere);
     let engine = Harness::start(crate::services::all(&context), Limits::default());
     let mut client = engine.enter("control").await;
     let mut refusal = async |id| {

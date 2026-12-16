@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use goober_engine::{
-    Secrets, StartError, VERSION, data_dir, describe_protocol, run, start_detached,
+    Secrets, StartError, TrashCan, VERSION, data_dir, describe_protocol, run, start_detached,
 };
 use goober_secrets::SecretError;
 
@@ -27,9 +27,9 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let args: Vec<_> = args.iter().map(|arg| arg.to_str()).collect();
     match args[..] {
-        [] => report(run(false, keychain)),
+        [] => report(run(false, keychain, trash)),
         // What `--daemonize` starts. Not for use by hand.
-        [Some("--detached")] => report(run(true, keychain)),
+        [Some("--detached")] => report(run(true, keychain, trash)),
         [Some("--daemonize")] => report(start_detached()),
         [Some("--version")] => {
             println!("goober-engine {VERSION}");
@@ -68,6 +68,19 @@ fn keychain(data_dir: &Path) -> Result<Secrets, SecretError> {
 #[cfg(feature = "test-providers")]
 fn keychain(_: &Path) -> Result<Secrets, SecretError> {
     Ok(Arc::new(goober_secrets::MemoryStore::new()))
+}
+
+/// The only place in the engine that names the user's own Trash.
+#[cfg(not(any(debug_assertions, feature = "test-providers")))]
+fn trash(_: &Path) -> TrashCan {
+    Arc::new(goober_trash::SystemTrash)
+}
+
+/// Tests start development builds, and they never put anything into the Trash of
+/// whoever runs them. Such a build has a folder for it in its data directory.
+#[cfg(any(debug_assertions, feature = "test-providers"))]
+fn trash(data_dir: &Path) -> TrashCan {
+    Arc::new(goober_trash::FolderTrash::new(data_dir.join("trash")))
 }
 
 fn report(result: Result<(), StartError>) -> ExitCode {
