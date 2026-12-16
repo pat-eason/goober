@@ -309,20 +309,22 @@ fn a_merge_that_is_half_done_keeps_beginnings_of_words() {
 /// any marks.
 #[test]
 fn a_large_purge_from_an_index_that_grew_after_some_merges() {
-    let merge = |shelf: &Shelf, _| {
-        let outcome = shelf.store.purge(Actor::User, &[]).expect("purges");
-        assert_eq!(outcome, PurgeOutcome::Finished);
+    const PARTS: [usize; 6] = [200, 50, 50, 50, 50, 260];
+    let purge = |shelf: &Shelf, gone: &[usize]| {
+        let outcome = shelf.store.purge(Actor::User, &shelf.ids(gone));
+        assert_eq!(outcome.expect("purges"), PurgeOutcome::Finished);
     };
-    let parts = [10, 60, 2, 2, 2, 600];
-    let shelf = Shelf::of_parts(StoreOptions::default(), &parts, |shelf, part| {
-        if part < 5 {
-            merge(shelf, part);
+    // The first part stays, and each of the others goes as a whole. Those after
+    // it are smaller, and the last one is larger.
+    let shelf = Shelf::of_parts(StoreOptions::default(), &PARTS, |shelf, part| {
+        if part > 0 {
+            let from = PARTS[..part].iter().sum::<usize>();
+            let gone: Vec<usize> = (from..from + PARTS[part]).collect();
+            purge(shelf, &gone);
         }
     });
-    let gone: Vec<usize> = (76..676).collect();
-    let outcome = shelf.store.purge(Actor::User, &shelf.ids(&gone));
-    assert_eq!(outcome.expect("purges"), PurgeOutcome::Finished);
-    shelf.assert_gone(shelf.dir.path(), &gone, "after the purge");
+    let gone: Vec<usize> = (PARTS[0]..PARTS.iter().sum()).collect();
+    shelf.assert_gone(shelf.dir.path(), &gone, "after the purges");
     assert_sound(&shelf.raw(), "after the purge");
 }
 
