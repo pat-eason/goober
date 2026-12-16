@@ -235,7 +235,8 @@ test("csp: the policy is on the page and nothing is asked of the network", async
   expect(response?.headers()["content-security-policy"]).toBe(CSP);
   await goober.connected();
   // It does see them: the page, a script, a style sheet and a font at least.
-  expect(asked.length).toBeGreaterThanOrEqual(4);
+  await expect.poll(() => asked.length).toBeGreaterThanOrEqual(4);
+  await page.evaluate(() => document.fonts.ready);
   for (const url of asked) expect(url.startsWith(`${ORIGIN}/`), url).toBe(true);
 });
 
