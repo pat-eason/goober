@@ -259,17 +259,67 @@ test("attach_after_reconnect: an engine that ended takes its shells with it", as
   await expect(tabs(page)).toHaveText(["Shell 2"]);
 });
 
+test("after a connection that broke off the same shell goes on", async ({
+  goober,
+}) => {
+  const page = await start(goober);
+  await openShell(page);
+  await page.keyboard.type("echo befo''re\n");
+  await shows(page, /^before$/m);
+  const engine = await goober.enginePid();
+  const broken = await goober.app.evaluate(() => {
+    const { Socket } = process.getBuiltinModule("node:net");
+    const { _getActiveHandles } = process as unknown as {
+      _getActiveHandles: () => unknown[];
+    };
+    const own: unknown[] = [process.stdin, process.stdout, process.stderr];
+    const sockets = _getActiveHandles
+      .call(process)
+      .filter((each) => each instanceof Socket && !own.includes(each));
+    for (const each of sockets) (each as { destroy(): void }).destroy();
+    return sockets.length;
+  });
+  expect(broken).toBeGreaterThanOrEqual(2);
+  await expect
+    .poll(() => page.evaluate(() => window.statuses.map(({ state }) => state)))
+    .toContain("reconnecting");
+  await goober.connected();
+  expect(await goober.enginePid()).toBe(engine);
+  await expect(note(page)).toBeHidden();
+  await page.keyboard.type("echo aft''er\n");
+  await shows(page, /^before$.*^after$/ms);
+});
+
 test("a terminal that another window uses says so, and can be tried again", async ({
   goober,
 }) => {
   const page = await start(goober);
+  // Each time that the app looks at a terminal it gets a port.
+  await page.evaluate(() => {
+    const ports = { count: 0 };
+    Object.assign(window, { ports });
+    window.addEventListener(
+      "message",
+      (event) => {
+        ports.count += event.ports.length;
+      },
+      true,
+    );
+  });
+  const looks = () =>
+    page.evaluate(
+      () => (window as unknown as { ports: { count: number } }).ports.count,
+    );
   // Somebody else has started it, and is still there.
   const other = await EngineClient.connect(goober.dir);
   const params = { argv: ["/bin/cat"], cols: 80, rows: 24 };
   await other.call("terminal.spawn", params);
   await tabs(page).click();
   await expect(note(page)).toContainText("in use by another window");
+  // After a reconnect that can be the app itself, so it has tried twice.
+  expect(await looks()).toBe(2);
   await note(page).getByRole("button", { name: "Try again" }).click();
+  await expect.poll(looks).toBe(4);
   await expect(note(page)).toContainText("in use by another window");
   other.close();
   await note(page).getByRole("button", { name: "Try again" }).click();

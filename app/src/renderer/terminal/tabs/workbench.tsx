@@ -2,9 +2,10 @@
 // each kind of them looks like; this knows nothing of terminals.
 //
 //   const HANDOFF: TabKind = { kind: "handoff", Label, Panel };
-//   const shells = useShells(project);
+//   const place = `session/${id}`;
+//   const shells = useShells(place, project);
 //   <Workbench
-//     place={`session/${id}`}
+//     place={place}
 //     label="Build"
 //     kinds={[HANDOFF, SHELL]}
 //     tabs={[{ kind: "handoff", id }, ...shells.tabs]}

@@ -23,10 +23,6 @@
   overflow: hidden;
 }
 
-.terminal-pane:has(textarea:focus) .terminal-well {
-  outline: none;
-}
-
 .terminal-note {
   display: flex;
   flex: none;

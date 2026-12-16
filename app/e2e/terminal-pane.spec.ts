@@ -233,6 +233,31 @@ test("reattach: after a reload the same screen is back, cell by cell", async ({
   expect(await errors(page)).toEqual([]);
 });
 
+test("a character takes as many cells here as in the engine", async ({
+  goober,
+}) => {
+  const page = await start(goober);
+  // After each of them the program asks where the cursor is.
+  const all = ["é", "e\u{301}", "漢", "✅", "😀", "🪄", "🫠", "⏺", "✓", "─"];
+  await show(page, all.map((each) => `\r\n${each}${ESC}[6n`).join(""));
+  const said = /\[(\d+);(\d+)R/g;
+  await expect
+    .poll(async () => [...(await got(goober)).matchAll(said)].length)
+    .toBe(all.length);
+  const engine = [...(await got(goober)).matchAll(said)].map(([, , column]) =>
+    Number(column),
+  );
+  expect(engine).toEqual([2, 2, 3, 3, 3, 3, 3, 2, 2, 2]);
+  // Here the characters are followed by a mark, which is in the same column.
+  const marked = await show(page, all.map((each) => `\r\n${each}|`).join(""));
+  const cells = await page.evaluate((pane) => window.stage.cells(pane), marked);
+  const columns = all.map(
+    (_, row) => (cells[row + 1] ?? []).findIndex(([text]) => text === "|") + 1,
+  );
+  expect(columns).toEqual(engine);
+  expect(await errors(page)).toEqual([]);
+});
+
 const QUESTIONS = [
   `${ESC}[c${ESC}[>c${ESC}[5n${ESC}[6n${ESC}[?6n`,
   `${ESC}[4$p${ESC}[?2026$p${ESC}P$qm${ESC}\\`,
