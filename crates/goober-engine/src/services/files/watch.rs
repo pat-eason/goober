@@ -10,11 +10,11 @@
 //! see. So it does not matter when several changes become one message.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 use std::time::Duration;
+use std::{fs, mem};
 
 use goober_files::{Changes, Refused, Watch, sift};
 use goober_protocol::files::{FileLimits, FilesChanged, WatchEnded, WatchFiles};
@@ -249,34 +249,39 @@ impl Files {
             return;
         }
         let id = &begun.found.id;
+        let watchers = {
+            let watches = self.watches();
+            let open = watches.open.get(id).filter(|it| it.number == watch);
+            open.map(|open| open.watchers.clone()).unwrap_or_default()
+        };
         let message = FilesChanged {
             workspace_id: id.to_string(),
             count: number(count),
             git_changed,
             missed,
         };
-        self.push(watch, id, "files.changed", &message);
+        self.push(&watchers, "files.changed", &message);
     }
 
     fn end(&self, watch: u64, id: &Id) {
+        // Whoever asks from here on gets a watch of their own, or hears why not.
+        let watchers = {
+            let mut watches = self.watches();
+            if watches.open.get(id).is_none_or(|it| it.number != watch) {
+                return;
+            }
+            let open = watches.open.remove(id);
+            open.map(|mut open| mem::take(&mut open.watchers))
+        };
         let message = WatchEnded {
             workspace_id: id.to_string(),
         };
-        self.push(watch, id, "files.watch_ended", &message);
-        let mut watches = self.watches();
-        if watches.open.get(id).is_some_and(|it| it.number == watch) {
-            watches.open.remove(id);
-        }
+        let watchers = watchers.unwrap_or_default();
+        self.push(&watchers, "files.watch_ended", &message);
     }
 
-    /// Send something to those who look at a workspace.
-    fn push(&self, watch: u64, id: &Id, kind: &str, message: &impl Serialize) {
-        let watches = self.watches();
-        let open = watches.open.get(id).filter(|it| it.number == watch);
-        let Some(watchers) = open.map(|open| open.watchers.clone()) else {
-            return;
-        };
-        drop(watches);
+    /// Send something to these connections.
+    fn push(&self, watchers: &BTreeSet<u64>, kind: &str, message: &impl Serialize) {
         // Writing these into memory cannot fail, and they fit into any frame.
         let message = serde_json::to_value(message).unwrap_or_default();
         let subscriptions = &self.inner.subscriptions;

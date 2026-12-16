@@ -15,14 +15,18 @@ use projws::{Scene, commit, git, path, write};
 use serde_json::{Value, json};
 use workspace::{App, id};
 
-/// The next live message of this kind. What comes before it is dropped.
-fn next(app: &mut Follower, kind: &str) -> Value {
+/// The next live message of one of these kinds. What comes before it is dropped.
+fn next_of(app: &mut Follower, kinds: &[&str]) -> Value {
     loop {
         let pushed = app.next();
-        if pushed["kind"] == kind {
-            return pushed["payload"].clone();
+        if kinds.iter().any(|kind| pushed["kind"] == *kind) {
+            return pushed;
         }
     }
+}
+
+fn next(app: &mut Follower, kind: &str) -> Value {
+    next_of(app, &[kind])["payload"].clone()
 }
 
 /// Wait for a change that is like this. One can come in several parts, and the
@@ -186,6 +190,40 @@ fn files_watch_ends_with_the_folder() {
     assert_eq!(scene.app.watching(), 0);
     let gone = scene.app.watch(&a)["error"]["code"].clone();
     assert_eq!(gone, "folder_changed");
+}
+
+/// A folder that was away for a moment is either still watched or said not to
+/// be, which depends on when the engine looks. Nobody is left waiting.
+#[test]
+fn files_watch_of_a_folder_that_is_back() {
+    let mut scene = Scene::new();
+    scene.app.call("events.subscribe", json!({"since_seq": 0}));
+    let ws = scene.in_folder("around/pond");
+    let (around, away) = (scene.real.join("around"), scene.real.join("away"));
+    let mut watched = 0;
+    for round in 0..6 {
+        assert_eq!(scene.app.watch(&ws)["result"], json!({}));
+        fs::rename(&around, &away).expect("rename");
+        if round % 2 == 1 {
+            next(&mut scene.app, "files.watch_ended");
+            fs::rename(&away, &around).expect("rename");
+            continue;
+        }
+        fs::rename(&away, &around).expect("rename");
+        // The first message is about the move. Only then is it told whether a
+        // file that is written later is seen.
+        let told = next_of(&mut scene.app, &["files.changed", "files.watch_ended"]);
+        if told["kind"] == "files.changed" {
+            assert_eq!(told["payload"]["missed"], true);
+            write(&around.join("pond/file"), &format!("{round}"));
+            until(&mut scene.app, |it| it["missed"] == false);
+            watched += 1;
+            scene.app.unwatch(&ws);
+        }
+        assert_eq!(scene.app.watching(), 0);
+        let _ = scene.app.pushed_so_far();
+    }
+    println!("{watched} of 3 were still watched");
 }
 
 /// What git ignores is not worth a message.

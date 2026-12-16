@@ -182,6 +182,15 @@ mod tests {
         let watch = start(&[&real.join("around/a")]);
         fs::rename(real.join("around"), real.join("gone")).expect("rename");
         while !watch.next().await.moved {}
+        // It is back, and what happens in it is told as before.
+        fs::rename(real.join("gone"), real.join("around")).expect("rename");
+        write(&real.join("around/a/file"), "x");
+        loop {
+            let folders = watch.next().await.folders;
+            if folders.iter().any(|it| it.ends_with("/around/a")) {
+                break;
+            }
+        }
     }
 
     /// Ending one while events come in, again and again.
