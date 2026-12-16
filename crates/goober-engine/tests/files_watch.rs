@@ -78,6 +78,12 @@ fn files_watch_bounded() {
     other.subscribe(0);
     assert_eq!(other.watch(&c)["error"]["code"], "watch_limit");
     assert_eq!(scene.app.watch(&c)["error"]["code"], "watch_limit");
+    // Who looks at the second one hears nothing of the first.
+    assert_eq!(other.watch(&b)["result"], json!({}));
+    write(&one.join("second"), "x");
+    until(&mut scene.app, |it| it["workspace_id"] == *a);
+    write(&two.join("second"), "x");
+    assert_eq!(next(&mut other, "files.changed")["workspace_id"], b);
     // Another one who looks at the same is told the same.
     assert_eq!(other.watch(&a)["result"], json!({}));
     assert_eq!(scene.app.watching(), 2);
