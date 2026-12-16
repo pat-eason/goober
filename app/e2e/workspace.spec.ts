@@ -813,6 +813,7 @@ class SmallEngine {
   seq = 7;
   name = "Before";
   closed = false;
+  archived = false;
   workspace: WorkspaceState = "ready";
   /** Methods whose requests get no answer until `release`. */
   readonly held = new Set<string>();
@@ -856,7 +857,7 @@ class SmallEngine {
       name: { text: this.name },
       agents: [],
       lead: null,
-      archived: false,
+      archived: this.archived,
     };
     const project = {
       ...look,
@@ -900,6 +901,14 @@ class SmallEngine {
         const kept = { titles: 0, messages: 0, briefs: 0 };
         return { seq, value: { finished: true, blocked_by: null, kept } };
       }
+      case "channel.archive":
+        this.archived = true;
+        return { seq, value: { ...channel, archived: true } };
+      case "channel.purge": {
+        const said = { titles: 0, messages: 0, briefs: 0 };
+        const kept = { projects: 1, said };
+        return { seq, value: { finished: true, blocked_by: null, kept } };
+      }
       case "events.subscribe":
         return { seq };
       default:
@@ -932,6 +941,22 @@ test("deleting waits until what was changed before is done", async ({
   expect(engine.asked("project.purge")).toBe(1);
   // What was said about closing it is gone too.
   await expect(page.getByText("is closed.")).toHaveCount(0);
+
+  // The same for the channel, which looks archived at once.
+  await page.evaluate(() => {
+    location.hash = "#/projects/channel/c";
+  });
+  engine.held.add("channel.archive");
+  await page.getByRole("button", { name: "Archive" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete it for good" }).click();
+  await expect.poll(() => engine.asked("channel.archive")).toBe(1);
+  await page.evaluate(() => window.goober.invoke("limits.get"));
+  expect(engine.asked("channel.purge")).toBe(0);
+  engine.release();
+  await expect(page.getByText("Goober kept what is in")).toBeVisible();
+  expect(engine.asked("channel.purge")).toBe(1);
+  await expect(page.getByText("is archived.")).toHaveCount(0);
   await goober.close();
   await engine.stub.stop();
 });
@@ -974,7 +999,7 @@ test("worktree: each state is one line, and follows the engine", async ({
       });
       await expect(line).toHaveAttribute("data-workspace", state);
       await expect(line).toContainText(words);
-      await expect(line).toContainText("go on with its sessions");
+      await expect(line).toContainText("Sessions still work.");
     }
   }
   await goober.close();

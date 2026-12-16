@@ -277,9 +277,11 @@ export function NewSession({ project: wanted }: { project: string }) {
                   <>
                     <Problem>{problem("agents")}</Problem>
                     <div className="buttons">
-                      <ButtonLink href={placeOf.channel(project.channel_id)}>
-                        Channel settings
-                      </ButtonLink>
+                      {channel?.name !== "purged" && (
+                        <ButtonLink href={placeOf.channel(project.channel_id)}>
+                          Channel settings
+                        </ButtonLink>
+                      )}
                       <ButtonLink href={placeOf.projectSettings(project.id)}>
                         Project settings
                       </ButtonLink>

@@ -50,7 +50,9 @@ export function ProjectAgents({ project }: { project: Project }) {
   const names = shared
     .filter(there)
     .map((id) => plainName(agents.get(id)?.name));
-  const from = plainName(channel?.name);
+  // Who is in a channel without a name can't be changed any more.
+  const ended = channel?.name === "purged";
+  const from = ended ? "the channel" : plainName(channel?.name);
   const open = state === "open";
   // Each of them once, and those of the channel first, as the engine does it.
   const joining = new Set([...shared, ...own].filter(there)).size;
@@ -67,7 +69,7 @@ export function ProjectAgents({ project }: { project: Project }) {
         names.length === 0
           ? `There is nobody in ${from} right now.`
           : `${list.format(names)} ${names.length === 1 ? "comes" : "come"} from ${from}.`
-      }${open ? " Add someone just for this project, or change who's in the channel." : ""}`}
+      }${open ? ` Add someone just for this project${ended ? "" : ", or change who's in the channel"}.` : ""}`}
     >
       {own.length > 0 && (
         <div className="rows" data-own-agents>
@@ -112,9 +114,11 @@ export function ProjectAgents({ project }: { project: Project }) {
                 Add agent
               </Button>
             )}
-            <ButtonLink weight="quiet" href={placeOf.channel(channel_id)}>
-              Channel settings
-            </ButtonLink>
+            {!ended && (
+              <ButtonLink weight="quiet" href={placeOf.channel(channel_id)}>
+                Channel settings
+              </ButtonLink>
+            )}
           </div>
         )}
       </div>

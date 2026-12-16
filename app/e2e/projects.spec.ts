@@ -104,6 +104,20 @@ test("channel_purge: an archived channel loses its name, and its projects stay",
   await expect(page.getByText("The name of this channel was")).toBeVisible();
   await page.getByRole("button", { name: "Open again" }).click();
   await expect(tree(page)).not.toContainText("checkout");
+  // Nobody can change who is in that channel any more, so nothing says so.
+  await expect(page.getByText("comes from the channel.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add agent" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Channel settings" }),
+  ).toHaveCount(0);
+  // A session can start in it all the same, and not in another project.
+  await ws.open("projects", "new-session", project);
+  await expect(page.getByLabel("Project", { exact: true })).toHaveValue(
+    project,
+  );
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.locator(".who")).toContainText("Margo");
+  await ws.open("projects", "project", project, "settings");
   await page.getByLabel("Channel", { exact: true }).selectOption(other);
   await expect(tree(page)).toContainText("checkout");
   await expect(
@@ -285,10 +299,10 @@ test("worktree: a project in one can be used, whatever became of its folder", as
   await expect(line).toContainText("isn't where it was");
   expect(await violations(page)).toEqual([]);
   await page.getByRole("button", { name: "Look again" }).click();
-  await expect(alert(page)).toHaveText("It still isn't there.");
+  await expect(alert(page)).toContainText("It still isn't there.");
   // Sessions need no folder.
   await ws.open("projects", "project", fine.id);
-  await expect(line).toContainText("start new ones");
+  await expect(line).toContainText("Sessions still work.");
   await page
     .getByRole("main")
     .getByRole("link", { name: "New session" })
