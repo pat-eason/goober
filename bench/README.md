@@ -55,7 +55,7 @@ history.
 | `spawn_p95_ms`, `spawn_total_s` | Until the program is running, and for all of them |
 | `snapshot_p95_ms` | From the attach call to a complete snapshot, streams running |
 | `cpu_idle_pct`, `cpu_active_pct` | Engine only, as a percentage of one core |
-| `stream_mb_per_s` | What the active terminals really delivered |
+| `stream_mb_per_s` | What the active terminals really delivered: `stream_bytes` in `stream_s`, from when all of them stream |
 | `samples` | The smaller of the spawn and snapshot sample counts |
 
 Good to know when reading them:
@@ -78,8 +78,9 @@ Good to know when reading them:
 Offers `--events-per-sec` events for `--seconds` to one writer thread. Each is
 its own transaction unless `--batch` is raised: an append to a log guarded by
 triggers, a text row, and a projection update, in WAL mode with
-`synchronous=NORMAL`. `sustained_events_per_sec` runs to the last commit, so
-falling behind lowers it. `--events-per-sec 0` finds the ceiling.
+`synchronous=NORMAL`. `sustained_events_per_sec` is `events` in `elapsed_s`,
+which runs to the last commit, so falling behind lowers it.
+`--events-per-sec 0` finds the ceiling.
 
 ## `engine-bench serve`
 

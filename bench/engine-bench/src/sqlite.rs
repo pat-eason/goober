@@ -122,6 +122,7 @@ pub fn run(args: Args) -> Result<()> {
         "batch_max": args.batch,
         "events": stored,
         "commits": written.commits.count(),
+        "elapsed_s": round(elapsed, 3),
         "sustained_events_per_sec": round(stored as f64 / elapsed, 1),
         "p50_commit_ms": written.commits.percentile(50.0),
         "p95_commit_ms": written.commits.percentile(95.0),
