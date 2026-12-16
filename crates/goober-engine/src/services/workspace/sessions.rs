@@ -118,6 +118,34 @@ impl Workspace {
             .await?;
         Ok(done.value)
     }
+
+    /// Go on with a closed or archived session. It keeps its agents and the
+    /// text about the user that it started with.
+    pub async fn reopen_session(
+        &self,
+        actor: Actor,
+        id: String,
+    ) -> Result<Versioned<Session>, WorkspaceError> {
+        let done = self
+            .write(move |tx| {
+                let (id, now) = find(tx, &id)?;
+                if now.state != SessionState::Open.as_str() {
+                    let (project, its) = projects::find(tx, &now.project_id)?;
+                    projects::check_open(&its)?;
+                    let open = [
+                        ("state", SessionState::Open.as_str().into()),
+                        ("closed_seq", Value::NULL),
+                        ("updated_seq", Value::SEQ),
+                    ];
+                    let row = RowChange::update("session", [("id", (&id).into())], open);
+                    let event = NewEvent::new(actor, "session.reopened", "session", &id);
+                    tx.append(event.data("project_id", &project).row(row))?;
+                }
+                answer(tx, &id)
+            })
+            .await?;
+        Ok(done.value)
+    }
 }
 
 fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Session), WorkspaceError> {

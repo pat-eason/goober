@@ -274,14 +274,11 @@ export type Project = {
  */
 export type ProjectPurge = {
   /**
-   * Whether the text is gone from Goober's files too. Nothing shows it any
-   * more either way. While this is false the purge is **not done**: the
-   * engine keeps trying, and asking again says how far it is.
+   * Like [`TextPurge::finished`].
    */
   finished: boolean;
   /**
-   * Why not: `database_in_use`, `backup_not_deleted` or
-   * `database_write_failed`.
+   * Like [`TextPurge::blocked_by`].
    */
   blocked_by: string | null;
   kept: Kept;
@@ -300,12 +297,22 @@ export type RenameProject = { id: string; name: string };
 export type RenameSession = { id: string; title: string };
 
 /**
+ * The answer of `secrets.delete`.
+ */
+export type SecretDeleted = {
+  /**
+   * Whether there was one.
+   */
+  deleted: boolean;
+};
+
+/**
  * The answer of `secrets.exists`.
  */
 export type SecretExists = { exists: boolean };
 
 /**
- * Parameters of `secrets.exists`.
+ * Parameters of `secrets.exists` and `secrets.delete`.
  */
 export type SecretName = { provider: string };
 
@@ -358,6 +365,23 @@ export type Setup = "run" | "skip";
  * the field is null.
  */
 export type StoredText = { text: string } | "purged";
+
+/**
+ * The answer of `profile.purge_about` and `agent.purge_persona`.
+ */
+export type TextPurge = {
+  /**
+   * Whether the text is gone from Goober's files too. Nothing shows it any
+   * more either way. While this is false the purge is **not done**: the
+   * engine keeps trying, and asking again says how far it is.
+   */
+  finished: boolean;
+  /**
+   * Why not: `database_in_use`, `backup_not_deleted` or
+   * `database_write_failed`.
+   */
+  blocked_by: string | null;
+};
 
 /**
  * Parameters of `agent.update`.

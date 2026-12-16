@@ -1,6 +1,11 @@
-//! Deleting what Goober knows about a project for good.
+//! Deleting text for good.
 //!
-//! That is every text that says what the project is called and where it is:
+//! The persona of an agent and the text about the user go with every version
+//! there was of them. A session that started with such a text has the id of
+//! that text and not a copy, so it goes there too, and the conversation goes on
+//! without it.
+//!
+//! Of a project it is every text that says what the project is called and where it is:
 //! its names, its purpose, and the names, paths and branches of its workspace
 //! and build worktrees, the folders its runs and terminals worked in, the
 //! comments on its files, and the titles of the threads that reviews opened,
@@ -14,7 +19,9 @@
 
 use std::collections::BTreeSet;
 
-use goober_protocol::workspace::{Kept, ProjectPurge, ProjectState, Versioned, WorkspaceState};
+use goober_protocol::workspace::{
+    Kept, ProjectPurge, ProjectState, TextPurge, Versioned, WorkspaceState,
+};
 use goober_store::{
     Actor, ContentId, ContentKind, Id, NewEvent, PurgeOutcome, RowChange, SearchDoc, StoreError,
     Value, WriteTx,
@@ -33,22 +40,50 @@ impl Workspace {
         id: String,
     ) -> Result<Versioned<ProjectPurge>, WorkspaceError> {
         let done = self.write(move |tx| purge(tx, actor, &id)).await?;
-        report(done.purge);
-        // A purge that the store says nothing about is not a finished one.
-        let blocked_by = match done.purge {
-            Some(PurgeOutcome::Finished) => None,
-            Some(PurgeOutcome::NotFinished(why)) => Some(why.code().to_owned()),
-            None => Some("unknown".to_owned()),
-        };
+        let TextPurge {
+            finished,
+            blocked_by,
+        } = outcome(done.purge);
         let Versioned { seq, value: kept } = done.value;
         Ok(Versioned {
             seq,
             value: ProjectPurge {
-                finished: blocked_by.is_none(),
+                finished,
                 blocked_by,
                 kept,
             },
         })
+    }
+
+    /// Run a command that purges, and say whether the purge is done.
+    pub(super) async fn purge_texts(
+        &self,
+        job: impl FnOnce(&mut WriteTx<'_>) -> Result<(), WorkspaceError> + Send + 'static,
+    ) -> Result<Versioned<TextPurge>, WorkspaceError> {
+        let done = self.write(move |tx| {
+            job(tx)?;
+            versioned(tx, ())
+        });
+        let done = done.await?;
+        Ok(Versioned {
+            seq: done.value.seq,
+            value: outcome(done.purge),
+        })
+    }
+}
+
+/// What the client is told about a purge.
+fn outcome(purge: Option<PurgeOutcome>) -> TextPurge {
+    report(purge);
+    // A purge that the store says nothing about is not a finished one.
+    let blocked_by = match purge {
+        Some(PurgeOutcome::Finished) => None,
+        Some(PurgeOutcome::NotFinished(why)) => Some(why.code().to_owned()),
+        None => Some("unknown".to_owned()),
+    };
+    TextPurge {
+        finished: blocked_by.is_none(),
+        blocked_by,
     }
 }
 
@@ -210,23 +245,54 @@ pub(super) fn own_texts(
     db: &impl Rows,
     project: &Id,
 ) -> Result<BTreeSet<ContentId>, WorkspaceError> {
-    let mut texts = BTreeSet::new();
     let mut owners = BTreeSet::new();
     for source in &SOURCES {
         let ids = ids(db, source.of_project, project.as_str())?;
-        let list = json!(ids.iter().map(Id::as_str).collect::<Vec<_>>()).to_string();
         for column in source.columns {
-            // What a row says now.
-            let table = source.table;
-            let sql = format!(
-                "SELECT {column} FROM {table}
-                 WHERE id IN (SELECT value FROM json_each(?1))
-                   AND {column} IN (SELECT id FROM content)"
-            );
-            for id in db.rows(&sql, [&list], |row| row.get::<_, String>(0))? {
-                texts.insert(ContentId::parse(&id)?);
-            }
-            owners.extend(ids.iter().map(|id| (table, *column, id.to_string())));
+            owners.extend(ids.iter().map(|id| (source.table, *column, id.to_string())));
+        }
+    }
+    let since = "SELECT created_seq FROM project WHERE id = ?1";
+    let since = db.one(since, [project.as_str()], |row| row.get(0))?;
+    texts_of(db, &owners, since.unwrap_or(0))
+}
+
+/// The ids of what one column of one row says and ever said, as far as there
+/// still is any.
+pub(super) fn every_text(
+    db: &impl Rows,
+    table: &'static str,
+    id: &str,
+    column: &'static str,
+) -> Result<BTreeSet<ContentId>, WorkspaceError> {
+    texts_of(db, &BTreeSet::from([(table, column, id.to_owned())]), 0)
+}
+
+/// A column with the id of a text, in the row with this id.
+type Owner = (&'static str, &'static str, String);
+
+/// The same for many columns. None of their rows was there before the event
+/// `since`, or it says now what it said then.
+fn texts_of(
+    db: &impl Rows,
+    owners: &BTreeSet<Owner>,
+    since: i64,
+) -> Result<BTreeSet<ContentId>, WorkspaceError> {
+    let mut texts = BTreeSet::new();
+    let columns = owners.iter().map(|(table, column, _)| (*table, *column));
+    for (table, column) in columns.collect::<BTreeSet<_>>() {
+        // What a row says now.
+        let rows = owners.iter().filter(|it| (it.0, it.1) == (table, column));
+        let rows: Vec<_> = rows.map(|(_, _, id)| id).collect();
+        let sql = format!(
+            "SELECT {column} FROM {table}
+             WHERE id IN (SELECT value FROM json_each(?1))
+               AND {column} IN (SELECT id FROM content)"
+        );
+        for id in db.rows(&sql, [json!(rows).to_string()], |row| {
+            row.get::<_, String>(0)
+        })? {
+            texts.insert(ContentId::parse(&id)?);
         }
     }
 
@@ -240,15 +306,11 @@ pub(super) fn own_texts(
            JOIN events AS e ON e.seq = c.created_seq
            JOIN json_each(e.payload, '$.rows') AS r
            JOIN json_each(r.value, '$.set') AS s
-         WHERE c.created_seq >= (SELECT created_seq FROM project WHERE id = ?1)
+         WHERE c.created_seq >= ?1
            AND c.kind <> ?2
            AND s.value = c.id
            AND json_extract(r.value, '$.key.id') IN (SELECT value FROM json_each(?3))",
-        (
-            project.as_str(),
-            ContentKind::MESSAGE.0,
-            json!(list).to_string(),
-        ),
+        (since, ContentKind::MESSAGE.0, json!(list).to_string()),
         |row| {
             let owner: (String, String, String) = (row.get(1)?, row.get(2)?, row.get(3)?);
             Ok((row.get::<_, String>(0)?, owner))

@@ -41,14 +41,16 @@ fn everything(engine: &Engine, canaries: &[&Canary]) -> Vec<String> {
 fn no_secret_get() {
     let methods = methods();
     let about_keys: Vec<_> = methods.iter().filter(|it| it.contains("secret")).collect();
-    assert_eq!(about_keys, ["secrets.exists", "secrets.set"]);
+    assert_eq!(
+        about_keys,
+        ["secrets.delete", "secrets.exists", "secrets.set"]
+    );
 
     // Whatever a method is asked, no answer holds the key.
     let engine = tracing_engine();
     let mut app = Follower::enter(&engine);
     let key = Canary::new();
     let set = json!({"provider": "anthropic", "key": key.0});
-    assert_eq!(app.call("secrets.set", set), json!({}));
     let sage = app.agent("sage");
     for method in &methods {
         for params in [
@@ -58,10 +60,13 @@ fn no_secret_get() {
             json!({"id": sage}),
             json!({"name": "anthropic"}),
         ] {
+            // Each time, because one of them deletes it.
+            assert_eq!(app.call("secrets.set", set.clone()), json!({}));
             let answer = app.ask(method, params).to_string();
             assert!(!key.is_in(answer.as_bytes()), "{method}");
         }
     }
+    app.call("secrets.set", set);
     let exists = app.call("secrets.exists", json!({"provider": "anthropic"}));
     assert_eq!(exists, json!({"exists": true}));
     let exists = app.call("secrets.exists", json!({"provider": "openai"}));
@@ -130,6 +135,52 @@ fn secrets_set_not_logged() {
     assert_eq!(everything(&engine, &[&key]), [""; 0]);
 }
 
+#[test]
+fn secrets_delete() {
+    let engine = tracing_engine();
+    let mut app = Follower::enter(&engine);
+    let key = Canary::new();
+    let of = |provider: &str| json!({"provider": provider});
+    for provider in ["anthropic", "openai"] {
+        let set = json!({"provider": provider, "key": key.0});
+        app.call("secrets.set", set);
+    }
+    let seq = app.call("profile.get", json!({}))["seq"].clone();
+
+    let mut deleted = |provider: &str| app.call("secrets.delete", of(provider));
+    assert_eq!(deleted("anthropic"), json!({"deleted": true}));
+    assert_eq!(deleted("anthropic"), json!({"deleted": false}));
+    assert_eq!(deleted("fireworks"), json!({"deleted": false}));
+    // That one is gone and the other is not.
+    for (provider, exists) in [("anthropic", false), ("openai", true)] {
+        let answer = app.call("secrets.exists", of(provider));
+        assert_eq!(answer, json!({"exists": exists}), "{provider}");
+    }
+    for (params, why) in [
+        (of(&key.0), "provider_unknown"),
+        (of(""), "provider_unknown"),
+        (json!({}), "bad_params"),
+        (json!({"provider": "openai", "key": key.0}), "bad_params"),
+    ] {
+        let (code, message) = app.refusal("secrets.delete", params);
+        assert_eq!(code, why);
+        assert!(!key.is_in(message.as_bytes()), "{message}");
+    }
+    let answer = app.call("secrets.exists", of("openai"));
+    assert_eq!(answer, json!({"exists": true}));
+
+    // A key can come back, and none of this is in the log of events.
+    app.call(
+        "secrets.set",
+        json!({"provider": "anthropic", "key": key.0}),
+    );
+    let answer = app.call("secrets.exists", of("anthropic"));
+    assert_eq!(answer, json!({"exists": true}));
+    assert_eq!(app.call("profile.get", json!({}))["seq"], seq);
+    assert!(engine.log().contains("secrets.delete"));
+    assert_eq!(everything(&engine, &[&key]), [""; 0]);
+}
+
 /// Every method of this service, when it works and when it does not.
 #[test]
 fn workspace_nothing_logged() {
@@ -187,7 +238,7 @@ fn workspace_nothing_logged() {
     }
     agent["handle"] = json!("fern");
     ask("agent.create", agent);
-    for method in ["get", "archive"] {
+    for method in ["get", "purge_persona", "restore", "archive"] {
         ask(&format!("agent.{method}"), json!({"id": word}));
         ask(&format!("agent.{method}"), json!({"id": sage}));
     }
@@ -275,18 +326,33 @@ fn workspace_nothing_logged() {
         ask("session.rename", json!({"id": session, "title": title}));
     }
     ask("session.list", json!({"project_id": word}));
-    for method in ["session.get", "session.close", "session.archive"] {
-        ask(method, json!({"id": word}));
-        ask(method, json!({"id": session}));
+    for method in ["get", "close", "archive", "reopen", "close"] {
+        ask(&format!("session.{method}"), json!({"id": word}));
+        ask(&format!("session.{method}"), json!({"id": session}));
     }
     ask("project.purge", json!({"id": project}));
-    for method in ["project.get", "project.close", "project.purge"] {
-        ask(method, json!({"id": word}));
-        ask(method, json!({"id": project}));
+    ask("project.close", json!({"id": project}));
+    ask("session.reopen", json!({"id": session}));
+    // Its folder is gone, and then it is a link.
+    let away = real.join(format!("{word}-away"));
+    fs::rename(&folder, &away).expect("rename");
+    ask("project.reopen", json!({"id": project}));
+    std::os::unix::fs::symlink(&away, &folder).expect("link");
+    ask("project.reopen", json!({"id": project}));
+    fs::remove_file(&folder).expect("remove the link");
+    fs::rename(&away, &folder).expect("rename");
+    for method in ["get", "reopen", "close", "purge", "reopen"] {
+        ask(&format!("project.{method}"), json!({"id": word}));
+        ask(&format!("project.{method}"), json!({"id": project}));
     }
+    ask("profile.purge_about", json!({}));
+    ask("profile.purge_about", json!({ word: word }));
     ask("secrets.set", json!({"provider": word, "key": word}));
     ask("secrets.set", json!({"provider": "openai", "key": word}));
-    ask("secrets.exists", json!({"provider": word}));
+    for method in ["secrets.exists", "secrets.delete"] {
+        ask(method, json!({"provider": word}));
+        ask(method, json!({"provider": "openai"}));
+    }
 
     // None was forgotten.
     let all = methods().into_iter();

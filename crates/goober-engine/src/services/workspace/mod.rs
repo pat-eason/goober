@@ -110,12 +110,15 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
 
     on.add("profile.get", |it, _: Empty| async move { it.profile().await });
     on.add("profile.update", |it, p: UpdateProfile| async move { it.update_profile(USER, p).await });
+    on.add("profile.purge_about", |it, _: Empty| async move { it.purge_about(USER).await });
 
     on.add("agent.create", |it, p: CreateAgent| async move { it.create_agent(USER, p).await });
     on.add("agent.get", |it, p: ById| async move { it.agent(p.id).await });
     on.add("agent.list", |it, p: ListAll| async move { it.agents(p).await });
     on.add("agent.update", |it, p: UpdateAgent| async move { it.update_agent(USER, p).await });
     on.add("agent.archive", |it, p: ById| async move { it.archive_agent(USER, p.id).await });
+    on.add("agent.restore", |it, p: ById| async move { it.restore_agent(USER, p.id).await });
+    on.add("agent.purge_persona", |it, p: ById| async move { it.purge_persona(USER, p.id).await });
 
     on.add("channel.create", |it, p: CreateChannel| async move { it.create_channel(USER, p).await });
     on.add("channel.get", |it, p: ById| async move { it.channel(p.id).await });
@@ -127,6 +130,7 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("project.list", |it, p: ListProjects| async move { it.projects(p).await });
     on.add("project.rename", |it, p: RenameProject| async move { it.rename_project(USER, p).await });
     on.add("project.close", |it, p: ById| async move { it.close_project(USER, p.id).await });
+    on.add("project.reopen", |it, p: ById| async move { it.reopen_project(USER, p.id).await });
     on.add("project.purge", |it, p: ById| async move { it.purge_project(USER, p.id).await });
 
     on.add("session.create", |it, p: CreateSession| async move { it.create_session(USER, p).await });
@@ -135,12 +139,15 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("session.rename", |it, p: RenameSession| async move { it.rename_session(USER, p).await });
     on.add("session.close", |it, p: ById| async move { it.close_session(USER, p.id).await });
     on.add("session.archive", |it, p: ById| async move { it.archive_session(USER, p.id).await });
+    on.add("session.reopen", |it, p: ById| async move { it.reopen_session(USER, p.id).await });
 
     // Not about the database, so they are no commands of `Workspace`.
     let keys = context.secrets.clone();
     on.add("secrets.set", move |_, p: SetSecret| secrets::set(keys.clone(), p));
     let keys = context.secrets.clone();
     on.add("secrets.exists", move |_, p: SecretName| secrets::exists(keys.clone(), p));
+    let keys = context.secrets.clone();
+    on.add("secrets.delete", move |_, p: SecretName| secrets::delete(keys.clone(), p));
 }
 
 struct Methods<'a> {

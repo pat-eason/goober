@@ -1,12 +1,12 @@
 //! What the user says about themselves.
 
-use goober_protocol::workspace::{Limits, Profile, UpdateProfile, Versioned};
+use goober_protocol::workspace::{Limits, Profile, TextPurge, UpdateProfile, Versioned};
 use goober_store::{
     Actor, ContentId, ContentKind, NewEvent, RowChange, StoreError, Value, WriteTx,
 };
 
 use super::rows::{content_id, same, text, versioned};
-use super::{Rows, Workspace, WorkspaceError, words};
+use super::{Rows, Workspace, WorkspaceError, purge, words};
 
 /// There is one user, so this names a row rather than a person.
 pub(super) const THE_USER: &str = "user";
@@ -23,6 +23,26 @@ impl Workspace {
     ) -> Result<Versioned<Profile>, WorkspaceError> {
         let done = self.write(move |tx| update(tx, actor, params)).await?;
         Ok(done.value)
+    }
+
+    /// Delete the text about the user for good, with every earlier one. A
+    /// session that started with one of them loses it as well.
+    pub async fn purge_about(&self, actor: Actor) -> Result<Versioned<TextPurge>, WorkspaceError> {
+        self.purge_texts(move |tx| {
+            let texts = purge::every_text(tx, "profile", THE_USER, "about_content_id")?;
+            if !texts.is_empty() {
+                let row = RowChange::update(
+                    "profile",
+                    [("id", THE_USER.into())],
+                    [("updated_seq", Value::SEQ)],
+                );
+                let event = NewEvent::new(actor, "profile.about_purged", "profile", THE_USER);
+                tx.append(event.row(row))?;
+            }
+            tx.purge(actor, &texts)?;
+            Ok(())
+        })
+        .await
     }
 }
 
