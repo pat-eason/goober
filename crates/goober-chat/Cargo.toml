@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # A scripted provider for end-to-end tests. Never on in a release build.
-fake-provider = []
+fake-provider = ["tokio/sync"]
 
 [dependencies]
 goober-secrets = { path = "../goober-secrets" }
