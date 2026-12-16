@@ -106,7 +106,7 @@ fn messages(desk: &Desk, session: &Id, texts: Vec<String>) -> Vec<ContentId> {
 
 #[test]
 fn nothing_is_left_after_random_histories() {
-    let (mut merging, mut rebuilding, mut marked, mut checked) = (0, 0, 0, 0);
+    let (mut merging, mut rebuilding, mut many_at_once, mut checked) = (0, 0, 0, 0);
     for seed in 1..=2u64 {
         let desk = Desk::new();
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
@@ -186,10 +186,7 @@ fn nothing_is_left_after_random_histories() {
                         .map(|_| texts.swap_remove(dice.below(texts.len())))
                         .collect();
                     let ids: Vec<_> = purged.iter().map(|(id, _)| id.clone()).collect();
-                    let cleaning = "SELECT leftovers FROM search_state";
-                    marked += raw(desk.path())
-                        .query_row(cleaning, [], |row| row.get::<_, i64>(0))
-                        .expect("reads");
+                    many_at_once += usize::from(many > 20);
                     rebuilding += usize::from(rebuild.is_some());
                     let outcome = desk.store.purge(Actor::User, &ids).expect("purges");
                     assert_eq!(outcome, PurgeOutcome::Finished, "{when}");
@@ -224,8 +221,8 @@ fn nothing_is_left_after_random_histories() {
     }
     // So that a change of the dice cannot make this pass by doing nothing.
     assert!(
-        merging > 10 && rebuilding > 3 && marked > 1,
-        "{merging} {rebuilding} {marked}"
+        merging > 10 && rebuilding > 3 && many_at_once > 1,
+        "{merging} {rebuilding} {many_at_once}"
     );
     assert!(checked > 100_000, "{checked}");
 }

@@ -143,14 +143,9 @@ fn search_rebuild() {
         raw(desk.path()).execute_batch(&damage).expect("damages");
         assert_eq!(needed(&desk.store).expect("looks"), Some(reason), "{what}");
         let good = numbers();
-        let mut rebuild = Rebuild::begin(&desk.store, Actor::System, reason).expect("begins");
-        if what == "a document of nothing" {
-            // It belongs to nothing, so it has to go, and cannot.
-            let finished = rebuild.finish(&desk.store);
-            assert!(matches!(finished, Err(StoreError::Corrupt)));
-            rebuild = Rebuild::begin(&desk.store, Actor::System, Reason::Damaged).expect("begins");
-        }
-        rebuild.finish(&desk.store).expect("makes the index again");
+        Rebuild::begin(&desk.store, Actor::System, reason)
+            .and_then(|rebuild| rebuild.finish(&desk.store))
+            .expect("makes the index again");
         assert!(
             what != "documents" || numbers().is_superset(&good),
             "what was good was left alone"
@@ -199,8 +194,6 @@ fn a_rebuild_goes_on_beside_other_commands() {
         );
         written += documents;
         steps += 1;
-        // Everything is found at every moment.
-        assert_eq!(desk.find("growth").groups.len(), 1);
         let session = dice.pick(&sessions).clone();
         let title = text(&mut dice, 4);
         let title = To::Text(ContentKind::TITLE, &title);
@@ -296,6 +289,11 @@ fn a_damaged_index_is_made_again() {
     let (desk, sessions, workspace) = used();
     let canary = Canary::with_words(40);
     let message = desk.message(&sessions[0], &canary.text);
+    let files_before: Vec<_> = postings(desk.path())
+        .into_iter()
+        .filter(|it| it.0 == "file")
+        .collect();
+    assert!(!files_before.is_empty());
     raw(desk.path()).execute_batch(damage).expect("breaks it");
     let query = Query {
         text: "payment".to_owned(),
@@ -345,7 +343,10 @@ fn a_damaged_index_is_made_again() {
     assert_eq!(canary.files(desk.path()), []);
 
     again().finish(&desk.store).expect("makes the index again");
-    assert!(postings(desk.path()) == expected(desk.path()));
+    let is = postings(desk.path());
+    let (files, rest): (Vec<_>, Vec<_>) = is.into_iter().partition(|it| it.0 == "file");
+    assert!(rest == expected(desk.path()).into_iter().collect::<Vec<_>>());
+    assert_eq!(files, files_before, "files are in no other place");
     assert_eq!(needed(&desk.store).expect("looks"), None);
     assert!(search(&desk.store, &query).is_ok_and(|found| !found.groups.is_empty()));
     assert_eq!(canary.files(desk.path()), []);
@@ -378,8 +379,9 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "DROP TRIGGER content_goes_after_its_document;
-             DROP TRIGGER search_doc_goes_after_its_text;
+             DROP TRIGGER search_doc_leaves_its_text;
              DROP TRIGGER search_doc_keeps_its_number;
+             DROP TABLE search_gone;
              DROP TABLE search_text;
              DROP TABLE search_state;
              DELETE FROM schema_version WHERE version = (SELECT max(version) FROM schema_version);",
@@ -420,7 +422,8 @@ fn a_step_can_be_tried_again() {
     let before = postings(desk.path());
     let mut rebuild = begin(&desk.store);
     rebuild.step(&desk.store).expect("does a part");
-    let fault = "CREATE TRIGGER fault BEFORE INSERT ON search_doc WHEN NEW.kind = 'message'
+    let fault = "CREATE TRIGGER fault BEFORE INSERT ON search_text
+                 WHEN (SELECT kind FROM search_doc WHERE id = NEW.id) = 'message'
                  BEGIN SELECT RAISE(ABORT, 'injected'); END";
     raw(desk.path()).execute_batch(fault).expect("creates");
     let failed = loop {
@@ -430,8 +433,15 @@ fn a_step_can_be_tried_again() {
         assert!(!rebuild.is_done());
     };
     assert!(matches!(failed, StoreError::Constraint(_)));
+    let so_far = || -> (i64, i64) {
+        let sql = "SELECT (SELECT count(*) FROM search_doc),
+                     (SELECT count(*) FROM search_fts_docsize)";
+        let counts = raw(desk.path()).query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)));
+        counts.expect("counts")
+    };
+    let after_one = so_far();
     assert!(rebuild.step(&desk.store).is_err());
-    assert!(postings(desk.path()) == before);
+    assert_eq!(so_far(), after_one);
     raw(desk.path())
         .execute_batch("DROP TRIGGER fault")
         .expect("drops");

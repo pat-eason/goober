@@ -5,12 +5,14 @@
 //! moment is there a document in the index that the projections do not have. A
 //! purge in the middle finds every document it has to find, and a text that it
 //! deleted cannot come back, because nothing is carried from one transaction to
-//! the next but the id of the last row. What is searched meanwhile finds the old
-//! document of a row or the new one.
+//! the next but the id of the last row.
 //!
 //! When the index may have lost something, only what is missing or wrong is
-//! written. When somebody asks for it, or when this build makes other words out
-//! of a text, every document is.
+//! written, and everything else is found all the time. When somebody asks for a
+//! new one, when this build makes other words out of a text, or when the index is
+//! damaged, it is emptied first. What is searched meanwhile finds what has been
+//! written so far, the newest first. Taking each document out and putting it in
+//! again would find all of them, but takes many times as long.
 //!
 //! The log says when a rebuild began and when it was done. If the last thing it
 //! says is that one began, the engine died, and the next start begins again.
@@ -20,7 +22,7 @@ use std::time::{Duration, Instant};
 use goober_store::{Actor, NewEvent, SearchDoc, Store, StoreError, WriteTx};
 
 use crate::Rows;
-use crate::docs::{Again, SOURCES, Source, refresh};
+use crate::docs::{SOURCES, Source, refresh};
 use crate::files;
 
 /// How much text one transaction may take, in bytes. Others wait until its words
@@ -82,11 +84,11 @@ impl Reason {
         }
     }
 
-    /// Whether the documents that look good are written again too.
-    fn again(self) -> Again {
+    /// Whether what is in the index is of no use any more.
+    fn from_nothing(self) -> bool {
         match self {
-            Self::Requested | Self::OtherVersion => Again::Always,
-            Self::Migrated | Self::Differs | Self::Damaged => Again::IfOther,
+            Self::Requested | Self::OtherVersion | Self::Damaged => true,
+            Self::Migrated | Self::Differs => false,
         }
     }
 }
@@ -163,12 +165,12 @@ pub(crate) fn is_damaged(db: &impl Rows) -> Result<bool, StoreError> {
     Ok(damaged.unwrap_or(false))
 }
 
-/// How many documents there are, how many texts of documents, and how many
-/// documents have words.
+/// How many documents there are, with those whose words are still to be taken
+/// out, how many have a text, and how many have words.
 fn counts(db: &impl Rows) -> Result<[i64; 3], StoreError> {
     let counts = db.one(
-        "SELECT (SELECT count(*) FROM search_doc), (SELECT count(*) FROM search_text),
-           (SELECT count(*) FROM search_fts_docsize)",
+        "SELECT (SELECT count(*) FROM search_doc) + (SELECT count(*) FROM search_gone),
+           (SELECT count(*) FROM search_text), (SELECT count(*) FROM search_fts_docsize)",
         [],
         |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?]),
     )?;
@@ -212,19 +214,13 @@ fn rows_before(table: &str) -> String {
 /// A rebuild that is under way. Only one at a time.
 pub struct Rebuild {
     stage: Stage,
-    again: Again,
     /// The event that says so. Documents written since are of a later one.
     begun: i64,
 }
 
 impl Rebuild {
-    /// Write down that it begins. Nothing else is done yet, but a damaged index
-    /// is emptied. With it go the files, which are in no projection. Whoever
-    /// lists them has to hand them over again.
+    /// Write down that it begins, and empty the index if that has to be.
     pub fn begin(store: &Store, actor: Actor, reason: Reason) -> Result<Self, StoreError> {
-        if reason == Reason::Damaged {
-            store.empty_index()?;
-        }
         let begun = store.write(move |tx| {
             tx.append(
                 NewEvent::new(actor, STARTED, ENTITY, ENTITY)
@@ -232,9 +228,12 @@ impl Rebuild {
                     .data("reason", reason.as_str()),
             )
         })?;
+        // After the event, so that after a crash in between it begins again.
+        if reason.from_nothing() {
+            store.empty_index()?;
+        }
         Ok(Self {
             stage: Stage::of_table(0),
-            again: reason.again(),
             begun: begun.value,
         })
     }
@@ -253,12 +252,12 @@ impl Rebuild {
     /// time.
     pub fn step(&mut self, store: &Store) -> Result<Duration, StoreError> {
         let started = Instant::now();
-        let (stage, again, begun) = (self.stage.clone(), self.again, self.begun);
+        let (stage, begun) = (self.stage.clone(), self.begun);
         let next = store.write(move |tx| {
             if stage == Stage::Last {
                 return last(tx).map(Some);
             }
-            tx.indexing(|tx| step(tx, stage, again, begun))
+            tx.indexing(|tx| step(tx, stage, begun))
         })?;
         // Only here, so that the store remembers that the index is damaged.
         self.stage = next.value.ok_or(StoreError::Corrupt)?;
@@ -274,7 +273,7 @@ impl Rebuild {
     }
 }
 
-fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, begun: i64) -> Result<Stage, StoreError> {
+fn step(tx: &mut WriteTx<'_>, stage: Stage, begun: i64) -> Result<Stage, StoreError> {
     let started = Instant::now();
     match stage {
         Stage::Rows { at, before } => {
@@ -285,7 +284,7 @@ fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, begun: i64) -> Result<
                 row.get::<_, String>(0)
             })?;
             for id in &ids {
-                refresh(tx, source, id, again)?;
+                refresh(tx, source, id)?;
                 if is_full(tx, started) {
                     let before = id.clone();
                     return Ok(Stage::Rows { at, before });
@@ -317,7 +316,7 @@ fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, begun: i64) -> Result<
             )?;
             let mut after = after;
             for doc in &docs {
-                look_at(tx, doc, again)?;
+                look_at(tx, doc)?;
                 after = doc.number;
                 if is_full(tx, started) {
                     return Ok(Stage::Old { after });
@@ -333,7 +332,10 @@ fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, begun: i64) -> Result<
 }
 
 fn last(tx: &mut WriteTx<'_>) -> Result<Stage, StoreError> {
-    let [documents, ..] = counts(tx)?;
+    let documents = tx.one("SELECT count(*) FROM search_doc", [], |row| {
+        row.get::<_, i64>(0)
+    })?;
+    let documents = documents.unwrap_or(0);
     tx.append(
         NewEvent::new(Actor::System, DONE, ENTITY, ENTITY)
             .data("version", VERSION)
@@ -352,15 +354,14 @@ struct Old {
 }
 
 /// Keep it, write it again, or take it out.
-fn look_at(tx: &mut WriteTx<'_>, doc: &Old, again: Again) -> Result<(), StoreError> {
+fn look_at(tx: &mut WriteTx<'_>, doc: &Old) -> Result<(), StoreError> {
     if let Some(source) = Source::of_kind(&doc.kind) {
-        // All that there should be have been written by now, if they had to be.
-        return refresh(tx, source, &doc.ref_id, Again::IfOther);
+        return refresh(tx, source, &doc.ref_id);
     }
     let tree = doc.scope.as_deref().unwrap_or_default();
     match files::path_in(&doc.ref_id, tree) {
         Some(path) if doc.kind == SearchDoc::FILE && files::is_kept(tx, tree)? => {
-            if again == Again::Always || !doc.has_words {
+            if !doc.has_words {
                 files::index(tx, tree, path)?;
             }
             Ok(())

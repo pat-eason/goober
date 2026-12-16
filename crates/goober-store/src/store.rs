@@ -142,6 +142,7 @@ impl Store {
         }
         let from_version = migrate(&mut db, &files, migrations)?;
         let catalog = Catalog::load(&db)?;
+        let cleaning = migrations.len() as i64 >= words::SINCE && words::has_gone(&db)?;
         let readers = Arc::new(Readers::open(&files.database(), options.readers)?);
 
         let (jobs, inbox) = mpsc::channel();
@@ -153,9 +154,10 @@ impl Store {
             readers: Arc::clone(&readers),
             options,
             retry_at: None,
-            cleaning: false,
+            cleaning,
             step: words::STEP,
             waiting: Vec::new(),
+            wait: words::WAIT,
         };
         writer.schedule(purge);
         let thread = std::thread::Builder::new()
@@ -183,8 +185,9 @@ impl Store {
     /// When `f` fails or panics, nothing it did is kept.
     ///
     /// When it purged text, this also waits until the words of that text are out
-    /// of the search index, which can take seconds if the index is large. Other
-    /// commands go on meanwhile.
+    /// of the search index, which can take seconds for a lot of text. Other
+    /// commands go on meanwhile. After ten seconds the answer is that it is not
+    /// finished, and it goes on by itself.
     pub fn write<T, E, F>(&self, f: F) -> Result<Committed<T>, E>
     where
         F: FnOnce(&mut WriteTx<'_>) -> Result<T, E> + Send + 'static,
@@ -230,7 +233,9 @@ impl Store {
     }
 
     /// Throw everything out of the search index, so that it can be filled again.
-    /// It works on a damaged index too, and is the only thing that does.
+    /// It works on a damaged index too, and is the only thing that does. Files
+    /// keep their documents, without any words: a path is in `ref_id`, and
+    /// nothing else in the database has it.
     ///
     /// Everybody waits while it is done.
     pub fn empty_index(&self) -> Result<()> {
@@ -368,12 +373,13 @@ struct Writer {
     options: StoreOptions,
     /// Set while a purge still has to clean the files.
     retry_at: Option<Instant>,
-    /// A purge has words to take out of the search index, and is at it.
+    /// There are words to take out of the search index, and it is at it.
     cleaning: bool,
     /// For how long at a time.
     step: Duration,
-    /// Who wants to know when that is done.
-    waiting: Vec<SyncSender<PurgeOutcome>>,
+    /// Who wants to know when that is done, and how long each waits.
+    waiting: Vec<(Instant, SyncSender<PurgeOutcome>)>,
+    wait: Duration,
 }
 
 impl Writer {
@@ -419,7 +425,11 @@ impl Writer {
         if self.retry_at.is_some() {
             self.cleaning |= !words::is_clean(&self.db).unwrap_or(true);
         }
-        // Whoever quits does not wait for long. The next start does the rest.
+        // Whoever quits does not wait for long, and only for a purge. The next
+        // start does the rest.
+        if self.waiting.is_empty() && self.retry_at.is_none() {
+            self.cleaning = false;
+        }
         let deadline = Instant::now() + self.options.purge_patience;
         while self.cleaning && Instant::now() < deadline {
             self.clean_a_little();
@@ -443,7 +453,17 @@ impl Writer {
             self.tell_of_damage();
         }
         match done {
-            Ok(false) => {}
+            Ok(false) => {
+                let now = Instant::now();
+                let patient = |(until, answer): &(Instant, SyncSender<PurgeOutcome>)| {
+                    let waits = now < *until;
+                    if !waits {
+                        let _ = answer.send(PurgeOutcome::NotFinished(PurgeBlock::Index));
+                    }
+                    waits
+                };
+                self.waiting.retain(patient);
+            }
             // Nobody else is asked to wait when nobody waits for this.
             Ok(true) if self.waiting.is_empty() => {
                 let outcome = purge::finish(&self.db, &self.files, None, Duration::ZERO);
@@ -466,8 +486,8 @@ impl Writer {
     /// The cleaning is over, for now or for good.
     fn answer(&mut self, outcome: PurgeOutcome) {
         self.cleaning = false;
-        for waiting in self.waiting.drain(..) {
-            let _ = waiting.send(outcome);
+        for (_, answer) in self.waiting.drain(..) {
+            let _ = answer.send(outcome);
         }
     }
 
@@ -492,7 +512,8 @@ impl Writer {
             tx.finish(sinks)?;
             Ok(value)
         }));
-        let (last_seq, purged, found_damage) = (tx.last_seq, tx.purged, tx.found_damage);
+        let (last_seq, purged) = (tx.last_seq, tx.purged);
+        let (found_damage, left_words) = (tx.found_damage, tx.left_words);
         let value = match outcome {
             Ok(Ok(value)) => value,
             Ok(Err(err)) => {
@@ -515,6 +536,7 @@ impl Writer {
         if found_damage {
             self.tell_of_damage();
         }
+        self.cleaning |= left_words;
         let purging = purged.then(|| {
             // The answer may be "not finished", and then this row has to
             // survive a power cut. Committing alone does not promise that.
@@ -539,7 +561,7 @@ impl Writer {
             return Purging::Over(self.finish_files());
         }
         let (answer, later) = mpsc::sync_channel(1);
-        self.waiting.push(answer);
+        self.waiting.push((Instant::now() + self.wait, answer));
         self.cleaning = true;
         Purging::Later(later)
     }

@@ -2,62 +2,81 @@
 //!
 //! What [`put_in`] puts into the index it also keeps in `search_text`, and
 //! [`take_out`] goes by that. So the words that are taken out are always those
-//! that were put in, and the schema refuses to delete any of it in another order.
+//! that were put in. The schema refuses to lose a text whose words are still
+//! there.
 //!
-//! **Taking out much at once.** SQLite can take the words of a document out of
-//! every page they are in. That is quick for one message and would keep
-//! everybody waiting for thousands of files. So when a command removes more than
-//! [`AT_ONCE`], its documents are only marked as removed, and `leftovers` says
-//! that their words are still there. They are gone once all of the index has
-//! been written again, which the next purge does.
+//! **Taking out much.** SQLite takes the words of a document out of every page
+//! they are in. That is quick for one message and would keep everybody waiting
+//! for thousands of files. So when a command removes more than [`AT_ONCE`], only
+//! the documents go. Nothing finds them any more, and `search_gone` lists them.
+//! [`clean`] takes their words out later, a few documents at a time, with
+//! everybody else's commands in between.
 //!
-//! **Writing it again a little at a time.** [`clean`] does that in short
-//! transactions, with everybody else's commands between them. It is also needed
-//! after a small removal. SQLite merges parts of the index by itself, a few
-//! pages with each write. While such a merge is half done, the parts it reads
-//! from keep a few beginnings of words that have moved on to the new part, and
-//! taking the words out does not reach those. They go when the merge is done.
+//! **Merges.** SQLite merges parts of the index by itself, a few pages with each
+//! write. While such a merge is half done, the parts it reads from keep a few
+//! beginnings of words that have moved on to the new part, and taking the words
+//! out does not reach those. They go when the merge is done, so a purge sees to
+//! that as well.
 //!
-//! How far that is is in `search_state`, so a crash only interrupts it.
+//! Marking many documents as removed and then merging everything would be
+//! quicker, and is wrong. The marks have the words in them, and SQLite removes
+//! marks only when it knows that it writes the oldest part. After some merges it
+//! does not know that any more.
+//!
+//! What is left to do is in the database, so a crash only interrupts it.
 
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 
 use crate::error::{Result, StoreError};
 
 /// The version of the database since which all of this is there.
 pub(crate) const SINCE: i64 = 3;
 
-/// How much text, in bytes, one command takes out of the index word by word.
-/// Two long messages fit.
-pub(crate) const AT_ONCE: i64 = 10_000;
+/// How much text, in bytes, a command takes out of the index itself. One long
+/// message fits.
+pub(crate) const AT_ONCE: i64 = 5_000;
 
 /// How long one step of [`clean`] may go on starting more work. Everybody else
 /// waits for a step.
 pub(crate) const STEP: Duration = Duration::from_millis(5);
 
-/// How many pages SQLite writes before the clock is looked at again.
+/// How long whoever purged something waits for the last step. Then the answer is
+/// that it is not finished, and the steps go on.
+pub(crate) const WAIT: Duration = Duration::from_secs(10);
+
+/// How much text is taken out before the clock is looked at again. More at a time
+/// writes fewer pages in all and keeps everybody waiting much longer.
+const BYTES: i64 = 500;
+
+/// How many pages SQLite merges before the clock is looked at again.
 const PAGES: i64 = 32;
 
 /// Whether the index is damaged and waits to be emptied.
 pub(crate) fn is_damaged(db: &Connection) -> Result<bool> {
-    state(db, "damaged = 1")
+    ask(db, "SELECT damaged FROM search_state")
 }
 
-/// Whether documents were removed whose words are still there.
-pub(crate) fn has_leftovers(db: &Connection) -> Result<bool> {
-    state(db, "leftovers = 1")
+/// Whether documents are gone whose words are still there.
+pub(crate) fn has_gone(db: &Connection) -> Result<bool> {
+    ask(db, "SELECT EXISTS (SELECT 1 FROM search_gone)")
 }
 
 /// Whether nothing that was removed before the last purge is left in the index.
 pub(crate) fn is_clean(db: &Connection) -> Result<bool> {
-    state(db, "cleaning = 'no'")
+    Ok(!ask(db, "SELECT merging FROM search_state")? && !has_gone(db)?)
 }
 
-fn state(db: &Connection, what: &str) -> Result<bool> {
-    let sql = format!("SELECT {what} FROM search_state");
-    Ok(db.prepare_cached(&sql)?.query_row([], |row| row.get(0))?)
+fn ask(db: &Connection, sql: &str) -> Result<bool> {
+    Ok(db.prepare_cached(sql)?.query_row([], |row| row.get(0))?)
+}
+
+/// A number for a new document. Not one whose words are still in the index.
+pub(crate) fn next_number(db: &Connection) -> Result<i64> {
+    let sql = "SELECT max(coalesce((SELECT max(id) FROM search_doc), 0),
+                          coalesce((SELECT max(id) FROM search_text), 0)) + 1";
+    Ok(db.prepare_cached(sql)?.query_row([], |row| row.get(0))?)
 }
 
 /// Index the document with this number.
@@ -71,35 +90,32 @@ pub(crate) fn put_in(db: &Connection, id: i64, title: &str, body: &str) -> Resul
     Ok(())
 }
 
-/// How much text it has in the index, in bytes.
-pub(crate) fn size(db: &Connection, id: i64) -> Result<i64> {
-    let size = db
-        .prepare_cached(
-            "SELECT octet_length(title) + octet_length(body) FROM search_text WHERE id = ?1",
-        )?
-        .query_row([id], |row| row.get(0))
-        .optional()?;
-    Ok(size.unwrap_or(0))
-}
-
-/// Take it out again, with the words it was put in with.
+/// How much text it has in the index, in bytes. None when it is not in it.
 ///
 /// The index knows the length of each document it has. If it has one without a
 /// text or the other way round, nobody knows which words are in it, and it is as
 /// good as damaged.
+pub(crate) fn size(db: &Connection, id: i64) -> Result<Option<i64>> {
+    let (size, is_indexed): (Option<i64>, bool) = db
+        .prepare_cached(
+            "SELECT (SELECT octet_length(title) + octet_length(body) FROM search_text WHERE id = ?1),
+               EXISTS (SELECT 1 FROM search_fts_docsize WHERE id = ?1)",
+        )?
+        .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    match size.is_some() == is_indexed {
+        true => Ok(size),
+        false => Err(StoreError::Corrupt),
+    }
+}
+
+/// Take it out again, with the words it was put in with.
 pub(crate) fn take_out(db: &Connection, id: i64) -> Result<()> {
-    let kept = db
+    if size(db, id)?.is_none() {
+        return Ok(());
+    }
+    let (title, body): (String, String) = db
         .prepare_cached("SELECT title, body FROM search_text WHERE id = ?1")?
-        .query_row([id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .optional()?;
-    let is_indexed: bool = db
-        .prepare_cached("SELECT EXISTS (SELECT 1 FROM search_fts_docsize WHERE id = ?1)")?
-        .query_row([id], |row| row.get(0))?;
-    let Some((title, body)) = kept.filter(|_| is_indexed) else {
-        return Err(StoreError::Corrupt);
-    };
+        .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))?;
     // Not one statement that selects the text itself: SQLite would write all
     // that the index has in memory before it, for every single document.
     db.prepare_cached(
@@ -111,37 +127,15 @@ pub(crate) fn take_out(db: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// From here on, and until [`take_out_words`], removed documents are only
-/// marked.
-pub(crate) fn only_mark(db: &Connection) -> Result<()> {
-    set(db, "secure-delete", 0)?;
-    db.execute("UPDATE search_state SET leftovers = 1", [])?;
-    Ok(())
-}
-
-pub(crate) fn take_out_words(db: &Connection) -> Result<()> {
-    set(db, "secure-delete", 1)
-}
-
-fn set(db: &Connection, name: &str, value: i64) -> Result<()> {
-    db.prepare_cached("INSERT INTO search_fts (search_fts, rank) VALUES (?1, ?2)")?
-        .execute((name, value))?;
-    Ok(())
-}
-
 /// Write what the index still has in memory. Damage is often noticed only then,
 /// and without this that would be during the commit, which would fail.
 pub(crate) fn settle(db: &Connection) -> Result<()> {
     Ok(db.execute_batch("SAVEPOINT settled; RELEASE settled")?)
 }
 
-/// Note, in the transaction of a purge, that the index has to be cleaned.
-pub(crate) fn needs_cleaning(db: &Connection) -> Result<()> {
-    db.execute(
-        "UPDATE search_state SET leftovers = 0, cleaning =
-           CASE WHEN leftovers = 1 OR cleaning = 'begin' THEN 'begin' ELSE 'merge' END",
-        [],
-    )?;
+/// Note, in the transaction of a purge, that merges have to come to an end.
+pub(crate) fn finish_merges(db: &Connection) -> Result<()> {
+    db.execute("UPDATE search_state SET merging = 1", [])?;
     Ok(())
 }
 
@@ -152,23 +146,47 @@ pub(crate) fn clean(db: &Connection, room: Duration) -> Result<bool> {
         empty(db)?;
         return Ok(true);
     }
-    if state(db, "cleaning = 'begin'")? {
-        // Less than nothing asks for all parts to become one.
-        set(db, "merge", -PAGES)?;
-        db.execute("UPDATE search_state SET cleaning = 'merge'", [])?;
-    }
     while !is_clean(db)? {
-        let before = changes(db)?;
-        set(db, "merge", PAGES)?;
-        // This is how SQLite's documentation tells that there was nothing left.
-        if changes(db)? - before < 2 {
-            db.execute("UPDATE search_state SET cleaning = 'no'", [])?;
+        if has_gone(db)? {
+            take_out_some(db)?;
+        } else {
+            let before = changes(db)?;
+            db.prepare_cached("INSERT INTO search_fts (search_fts, rank) VALUES ('merge', ?1)")?
+                .execute([PAGES])?;
+            // This is how SQLite's documentation tells that nothing was left.
+            if changes(db)? - before < 2 {
+                db.execute("UPDATE search_state SET merging = 0", [])?;
+            }
         }
         if started.elapsed() >= room {
             break;
         }
     }
     is_clean(db)
+}
+
+/// Take out the words of some documents that are gone, in the order of their
+/// numbers, so that the index is written once.
+fn take_out_some(db: &Connection) -> Result<()> {
+    let gone: Vec<i64> = db
+        .prepare_cached("SELECT id FROM search_gone ORDER BY id LIMIT 50")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let (mut done, mut bytes) = (Vec::new(), 0);
+    for id in gone {
+        bytes += size(db, id)?.unwrap_or(0);
+        take_out(db, id)?;
+        done.push(id);
+        if bytes >= BYTES {
+            break;
+        }
+    }
+    settle(db)?;
+    for id in done {
+        db.prepare_cached("DELETE FROM search_gone WHERE id = ?1")?
+            .execute([id])?;
+    }
+    Ok(())
 }
 
 fn changes(db: &Connection) -> Result<i64> {
@@ -182,19 +200,18 @@ pub(crate) fn give_up(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Throw everything out, words and documents. It works on a damaged index too.
+/// Throw all words out, and all documents but those of files, which nothing else
+/// in the database knows. It works on a damaged index too.
 pub(crate) fn empty(db: &Connection) -> Result<()> {
-    db.execute(
+    for sql in [
         "INSERT INTO search_fts (search_fts) VALUES ('delete-all')",
-        [],
-    )?;
-    db.execute("DELETE FROM search_text", [])?;
-    db.execute("DELETE FROM search_doc", [])?;
-    take_out_words(db)?;
-    db.execute(
-        "UPDATE search_state SET leftovers = 0, cleaning = 'no', damaged = 0",
-        [],
-    )?;
+        "DELETE FROM search_text",
+        "DELETE FROM search_gone",
+        "DELETE FROM search_doc WHERE kind <> 'file'",
+        "UPDATE search_state SET merging = 0, damaged = 0",
+    ] {
+        db.execute(sql, [])?;
+    }
     Ok(())
 }
 
@@ -207,9 +224,9 @@ pub(crate) fn alone<T>(db: &Connection, work: impl FnOnce(&Connection) -> Result
     Ok(done)
 }
 
-/// One step of the cleaning after a purge, for when no command is under way.
-/// True when none is left. An index that turns out to be damaged is emptied
-/// instead, and `damaged` is called.
+/// One step of the cleaning, for when no command is under way. True when none is
+/// left. An index that turns out to be damaged is emptied instead, and `damaged`
+/// is called.
 pub(crate) fn clean_alone(db: &Connection, room: Duration, damaged: impl FnOnce()) -> Result<bool> {
     match alone(db, |db| clean(db, room)) {
         // If it was known to be damaged, then emptying it failed.

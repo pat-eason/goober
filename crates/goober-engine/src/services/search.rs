@@ -270,9 +270,8 @@ impl Search {
     /// first ones are kept. They go by themselves when the workspace does. One
     /// that is gone or on its way to the Trash answers `workspace_gone`.
     ///
-    /// They also go when the index was damaged and is made again, because nothing
-    /// else in the database knows them. So say it again now and then, for
-    /// example whenever files were added or the project is opened.
+    /// While the index is damaged the answer is `search_index_damaged`, and nothing
+    /// is changed. It is made again by itself, so say it again a little later.
     pub async fn replace_files(
         &self,
         workspace: Id,

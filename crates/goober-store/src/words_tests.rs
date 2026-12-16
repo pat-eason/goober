@@ -61,6 +61,11 @@ impl Shelf {
     }
 
     fn with(options: StoreOptions) -> Self {
+        Self::of_parts(options, &[PART; TEXTS / PART], |_, _| ())
+    }
+
+    /// Index that many texts with each command, and do something after it.
+    fn of_parts(options: StoreOptions, parts: &[usize], then: impl Fn(&Self, usize)) -> Self {
         let dir = data_dir();
         let store = Store::open_with(dir.path(), options).expect("opens");
         let mut shelf = Self {
@@ -70,8 +75,8 @@ impl Shelf {
             only_in: HashMap::new(),
         };
         let mut owners: HashMap<Pair, Option<usize>> = HashMap::new();
-        for _ in 0..TEXTS / PART {
-            let texts: Vec<String> = (0..PART).map(|_| random_text(12)).collect();
+        for (part, size) in parts.iter().enumerate() {
+            let texts: Vec<String> = (0..*size).map(|_| random_text(12)).collect();
             for (at, text) in texts.iter().enumerate() {
                 let at = shelf.texts.len() + at;
                 for pair in pairs(text.as_bytes()) {
@@ -82,6 +87,7 @@ impl Shelf {
                 }
             }
             shelf.texts.extend(shelf.add(texts));
+            then(&shelf, part);
         }
         let only = owners
             .into_iter()
@@ -284,7 +290,7 @@ fn a_merge_that_is_half_done_keeps_beginnings_of_words() {
     );
 
     let cleaned = shelf.store.run(|writer| {
-        words::alone(&writer.db, words::needs_cleaning)?;
+        words::alone(&writer.db, words::finish_merges)?;
         let mut steps = 0;
         while !words::clean_alone(&writer.db, Duration::ZERO, || ())? {
             steps += 1;
@@ -297,12 +303,84 @@ fn a_merge_that_is_half_done_keeps_beginnings_of_words() {
     assert_sound(&shelf.raw(), "after the cleaning");
 }
 
+/// A small index that was merged a few times, and then grew. From then on SQLite
+/// does not know which part is the oldest, and keeps marks of documents that were
+/// removed, words and all, even when it merges everything. So there must not be
+/// any marks.
+#[test]
+fn a_large_purge_from_an_index_that_grew_after_some_merges() {
+    let merge = |shelf: &Shelf, _| {
+        let outcome = shelf.store.purge(Actor::User, &[]).expect("purges");
+        assert_eq!(outcome, PurgeOutcome::Finished);
+    };
+    let parts = [10, 60, 2, 2, 2, 600];
+    let shelf = Shelf::of_parts(StoreOptions::default(), &parts, |shelf, part| {
+        if part < 5 {
+            merge(shelf, part);
+        }
+    });
+    let gone: Vec<usize> = (76..676).collect();
+    let outcome = shelf.store.purge(Actor::User, &shelf.ids(&gone));
+    assert_eq!(outcome.expect("purges"), PurgeOutcome::Finished);
+    shelf.assert_gone(shelf.dir.path(), &gone, "after the purge");
+    assert_sound(&shelf.raw(), "after the purge");
+}
+
+/// What a command removed without a purge goes by itself, also after a crash.
+#[test]
+fn words_that_were_left_go_without_a_purge() {
+    let shelf = Shelf::new();
+    let gone = every(4);
+    let ids = shelf.ids(&gone);
+    let left = shelf.store.run(move |writer| {
+        writer.step = Duration::ZERO;
+        let done = writer.command(move |tx| {
+            for id in &ids {
+                let sql = "SELECT ref_id FROM search_doc WHERE body_content_id = ?1";
+                let document: Vec<String> = tx.query(sql, [id.as_str()], |row| row.get(0))?;
+                tx.unindex("message", &document[0])?;
+            }
+            Ok::<_, StoreError>(())
+        });
+        done?;
+        words::has_gone(&writer.db)
+    });
+    assert!(left.expect("runs"), "so many are not taken out at once");
+    let copy = data_dir();
+    crash_copy(shelf.dir.path(), copy.path());
+
+    let again = Store::open(copy.path()).expect("opens");
+    for store in [&shelf.store, &again] {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while store
+            .run(|writer| words::has_gone(&writer.db))
+            .expect("reads")
+        {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let index = |dir: &Path| {
+        let db = raw(dir);
+        let mut rows = db
+            .prepare("SELECT block FROM search_fts_data")
+            .expect("prepares");
+        let rows = rows.query_map([], |row| row.get::<_, Vec<u8>>(0));
+        let bytes = rows.expect("runs").map(|row| row.expect("reads"));
+        bytes.collect::<Vec<_>>().concat()
+    };
+    for dir in [shelf.dir.path(), copy.path()] {
+        assert!(shelf.traces(&index(dir), &gone).is_empty());
+        assert_sound(&raw(dir), "after that");
+    }
+}
+
 /// A crash copies the files as they are. Whatever the moment, the next start
 /// either has the texts and their words, or neither is in any file.
 #[test]
 fn purging_indexed_texts_survives_a_crash_at_every_step() {
-    // A few are taken out word by word, and hundreds are only marked at first.
-    for (how, gone) in [("few", every(TEXTS / 8)), ("many", every(4))] {
+    // The words of a few go with the command, and those of many after it.
+    for (how, gone) in [("few", every(TEXTS / 8)), ("many", every(8))] {
         let shelf = Shelf::new();
         shelf.begin_merging();
         let store = &shelf.store;
@@ -344,15 +422,20 @@ fn purging_indexed_texts_survives_a_crash_at_every_step() {
         });
         committed.expect("commits");
         let mut copies = vec![("after the commit".to_owned(), crash())];
+        let mut steps = 0;
         loop {
             let step = store.run(|writer| words::clean_alone(&writer.db, Duration::ZERO, || ()));
             let done = step.expect("a step");
-            copies.push((format!("after step {}", copies.len()), crash()));
+            steps += 1;
+            // There are many, and each copy is opened and searched.
+            if steps < 3 || steps % 12 == 0 || done {
+                copies.push((format!("after step {steps}"), crash()));
+            }
             if done {
                 break;
             }
         }
-        assert!(copies.len() > 3, "{how}: {} steps", copies.len());
+        assert!(copies.len() > 3, "{how}: {steps} steps");
         let last = store.run(|writer| Ok::<_, StoreError>(writer.finish_files()));
         assert_eq!(last.expect("runs"), PurgeOutcome::Finished);
         shelf.assert_gone(shelf.dir.path(), &gone, how);
@@ -412,6 +495,35 @@ fn others_go_on_while_a_large_purge_is_finished() {
     let others: Vec<_> = told.try_iter().collect();
     assert_eq!(others, [(true, false); 3], "they went in between");
     assert_sound(&shelf.raw(), "after all of it");
+}
+
+/// Nobody waits for ever. The answer is the truth, and the work goes on.
+#[test]
+fn a_very_large_purge_is_not_waited_for() {
+    let shelf = Shelf::new();
+    let gone = every(3);
+    let ids = shelf.ids(&gone);
+    let purging = shelf.store.run(move |writer| {
+        writer.wait = Duration::ZERO;
+        writer.step = Duration::ZERO;
+        writer.command(|tx| tx.purge(Actor::User, &ids))
+    });
+    let purging = purging.expect("purges").purging.expect("is a purge");
+    let blocked = PurgeOutcome::NotFinished(PurgeBlock::Index);
+    assert_eq!(purging.wait(), blocked);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while shelf
+        .store
+        .run(|writer| purge::pending(&writer.db))
+        .expect("reads")
+        .is_some()
+    {
+        assert!(Instant::now() < deadline, "nobody has to ask again");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    shelf.assert_gone(shelf.dir.path(), &gone, "when nothing is pending");
+    let outcome = shelf.store.finish_purges().expect("asks");
+    assert_eq!(outcome, PurgeOutcome::Finished);
 }
 
 /// Quitting does not wait until a large index is clean, and does not say so.

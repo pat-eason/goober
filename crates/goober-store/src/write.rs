@@ -1,6 +1,7 @@
 //! One command: its text, its events and the rows they change, in one
 //! transaction.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -45,23 +46,17 @@ pub struct WriteTx<'a> {
     pub(crate) found_damage: bool,
     /// How much text this command took out of the index.
     taken_out: i64,
-    /// It was too much, and the rest is only marked. See `words`.
-    marking: bool,
+    /// Words of documents that this command removed are still in the index. See
+    /// `words`.
+    pub(crate) left_words: bool,
 }
 
 /// What becomes of the words of one document.
 struct Words {
-    /// It has some in the index, which go.
-    are_there: bool,
+    /// How many bytes of text it has in the index. They go.
+    old: Option<i64>,
     /// The title and body it gets. None when the document goes too.
     new: Option<(String, String)>,
-}
-
-impl Words {
-    const THERE: Self = Self {
-        are_there: true,
-        new: None,
-    };
 }
 
 impl<'a> WriteTx<'a> {
@@ -78,7 +73,7 @@ impl<'a> WriteTx<'a> {
             words: BTreeMap::new(),
             found_damage: false,
             taken_out: 0,
-            marking: false,
+            left_words: false,
         }
     }
 
@@ -265,32 +260,48 @@ impl<'a> WriteTx<'a> {
             .prepare_cached("SELECT id FROM search_doc WHERE kind = ?1 AND ref_id = ?2")?
             .query_row([doc.kind, doc.ref_id], |row| row.get(0))
             .optional()?;
-        let row = (
+        let id = match there {
+            Some(id) => id,
+            None => words::next_number(self.db)?,
+        };
+        let sql = match there {
+            Some(_) => {
+                "UPDATE search_doc SET kind = ?2, ref_id = ?3, scope_id = ?4,
+                   title_content_id = ?5, body_content_id = ?6, updated_seq = ?7 WHERE id = ?1"
+            }
+            None => {
+                "INSERT INTO search_doc
+                   (id, kind, ref_id, scope_id, title_content_id, body_content_id, updated_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+            }
+        };
+        self.db.prepare_cached(sql)?.execute((
+            id,
             doc.kind,
             doc.ref_id,
             doc.scope_id,
             doc.title_content_id.map(ContentId::as_str),
             doc.body_content_id.map(ContentId::as_str),
             newest,
-        );
-        let id: i64 = self
-            .db
-            .prepare_cached(
-                "INSERT INTO search_doc
-                   (kind, ref_id, scope_id, title_content_id, body_content_id, updated_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT (kind, ref_id) DO UPDATE SET
-                   scope_id = excluded.scope_id, title_content_id = excluded.title_content_id,
-                   body_content_id = excluded.body_content_id, updated_seq = excluded.updated_seq
-                 RETURNING id",
-            )?
-            .query_row(row, |row| row.get(0))?;
-        let words = self.words.entry(id).or_insert(Words {
-            are_there: there.is_some(),
-            new: None,
-        });
-        words.new = Some((doc.title.to_owned(), doc.body.to_owned()));
+        ))?;
+        let new = Some((doc.title.to_owned(), doc.body.to_owned()));
+        self.words_of(id, there.is_some())?.new = new;
         Ok(())
+    }
+
+    /// What becomes of the words of this document. `are_there` is whether it was
+    /// there before, for the first time that this is asked.
+    fn words_of(&mut self, id: i64, are_there: bool) -> Result<&mut Words> {
+        Ok(match self.words.entry(id) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let old = match are_there {
+                    true => words::size(self.db, id)?,
+                    false => None,
+                };
+                entry.insert(Words { old, new: None })
+            }
+        })
     }
 
     /// Take a document out of the search index. Some of its words can stay in
@@ -319,7 +330,7 @@ impl<'a> WriteTx<'a> {
             .query_map(params, |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         for (id, kind, ref_id) in docs {
-            self.words.entry(id).or_insert(Words::THERE).new = None;
+            self.words_of(id, true)?.new = None;
             self.changes.push(Change {
                 table: "search_doc".to_owned(),
                 key: BTreeMap::from([
@@ -336,41 +347,44 @@ impl<'a> WriteTx<'a> {
     /// time that a number is smaller than the one before.
     fn write_words(&mut self) -> Result<()> {
         let words = std::mem::take(&mut self.words);
-        for (id, _) in words.iter().filter(|(_, words)| words.are_there) {
-            self.taken_out += words::size(self.db, *id)?;
-        }
-        // If the next purge has to write all of the index anyway, there is no
-        // use in being thorough now.
-        let goes = words.values().any(|words| words.are_there);
-        if goes
-            && !self.marking
-            && (self.taken_out > words::AT_ONCE || words::has_leftovers(self.db)?)
-        {
-            words::only_mark(self.db)?;
-            self.marking = true;
-        }
-        for (id, Words { are_there, new }) in words {
-            if are_there {
+        let goes = words.values().filter(|words| words.new.is_none());
+        self.taken_out += goes.filter_map(|words| words.old).sum::<i64>();
+        let at_once = self.taken_out <= words::AT_ONCE;
+        let mut gone = Vec::new();
+        for (id, Words { old, new }) in words {
+            if old.is_some() && (new.is_some() || at_once) {
                 words::take_out(self.db, id)?;
             }
-            if let Some((title, body)) = new {
-                words::put_in(self.db, id, &title, &body)?;
-            } else {
-                self.db
-                    .prepare_cached("DELETE FROM search_doc WHERE id = ?1")?
-                    .execute([id])?;
+            match new {
+                Some((title, body)) => words::put_in(self.db, id, &title, &body)?,
+                None => {
+                    self.left_words |= old.is_some() && !at_once;
+                    gone.push(id);
+                }
             }
+        }
+        // Last, because the index writes what it has in memory before each.
+        for id in gone {
+            self.db
+                .prepare_cached("DELETE FROM search_doc WHERE id = ?1")?
+                .execute([id])?;
         }
         Ok(())
     }
 
-    /// How much waits for the end of [`Self::indexing`]: roughly the bytes of the
-    /// new texts, and a little for each document. For whoever has thousands of
-    /// them and does not want to keep others waiting.
+    /// How much work waits for the end of [`Self::indexing`], for whoever has
+    /// thousands of documents and does not want to keep others waiting: the bytes
+    /// of the new texts, and more for those that replace another one, because
+    /// taking words out takes longer.
     pub fn to_be_indexed(&self) -> usize {
-        let new = self.words.values().map(|words| words.new.as_ref());
-        new.map(|new| 100 + new.map_or(0, |(title, body)| title.len() + body.len()))
-            .sum()
+        let cost = |Words { old, new }: &Words| {
+            let Some((title, body)) = new else {
+                return 100;
+            };
+            let old = usize::try_from(old.unwrap_or(0)).unwrap_or(0);
+            100 + title.len() + body.len() + 8 * old
+        };
+        self.words.values().map(cost).sum()
     }
 
     /// Change several documents of the search index. Doing it here and not one
@@ -425,9 +439,6 @@ impl<'a> WriteTx<'a> {
         if !self.staged.is_empty() {
             return Err(StoreError::invalid("text that no event refers to"));
         }
-        if self.marking {
-            self.indexing(|tx| words::take_out_words(tx.db))?;
-        }
         if self.purged {
             self.clean_indexes()?;
         }
@@ -437,7 +448,7 @@ impl<'a> WriteTx<'a> {
     /// Often there is little to do, and then it is done here and now. The store
     /// does the rest after the commit, with other commands in between.
     fn clean_indexes(&mut self) -> Result<()> {
-        words::needs_cleaning(self.db)?;
+        words::finish_merges(self.db)?;
         self.indexing(|tx| words::clean(tx.db, Duration::ZERO))?;
         // Goober never runs ANALYZE, but if someone did, this table holds
         // samples of indexed values, paths among them.

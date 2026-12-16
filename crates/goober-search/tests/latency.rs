@@ -253,8 +253,11 @@ fn purges(store: &Store, sessions: &[Id], groups: &[&[Id]]) -> Json {
             .iter()
             .map(|ids| {
                 let started = Instant::now();
-                let outcome = store.purge(Actor::User, ids).expect("purges");
-                assert_eq!(outcome, PurgeOutcome::Finished);
+                let mut outcome = store.purge(Actor::User, ids).expect("purges");
+                // It answers after a while in any case. Ask until it is done.
+                while outcome != PurgeOutcome::Finished {
+                    outcome = store.finish_purges().expect("goes on");
+                }
                 let time = started.elapsed();
                 std::thread::sleep(Duration::from_millis(50));
                 (started, time)

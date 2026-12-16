@@ -418,9 +418,9 @@ fn fts5_available() {
     assert!(find("wat*").is_empty());
 }
 
-/// The words go before the text they were made from, that before its document,
-/// and the document before the text in `content`. Whoever writes to these tables
-/// cannot get it wrong: no words are ever left without what says which they are.
+/// The document goes before the text in `content`, and the words before the text
+/// they were made from. Whoever writes to these tables cannot get it wrong: no
+/// words are ever left without what says which they are.
 #[test]
 fn a_text_goes_after_its_words() {
     let (_dir, _store, world, db) = seeded();
@@ -445,37 +445,22 @@ fn a_text_goes_after_its_words() {
     ))
     .expect("adds");
 
-    let words = "INSERT INTO search_fts (search_fts, rowid, title, body)
-                 VALUES ('delete', 7, '', 'watering the garden')";
-    let in_order = [
-        (
-            "the words go before the indexed text",
-            words.to_owned(),
-            "DELETE FROM search_text WHERE id = 7".to_owned(),
-        ),
-        (
-            "the indexed text goes before its document",
-            "DELETE FROM search_text WHERE id = 7".to_owned(),
-            "DELETE FROM search_doc WHERE id = 7".to_owned(),
-        ),
-        (
-            "a text leaves the search index before it is deleted",
-            "DELETE FROM search_doc WHERE id = 7".to_owned(),
-            format!("DELETE FROM content WHERE id = '{message}'"),
-        ),
-    ];
-    for (why, _, too_early) in &in_order {
-        refused(&db, why, too_early);
-    }
+    let gone = || -> i64 {
+        let sql = "SELECT count(*) FROM search_gone WHERE id = 7";
+        db.query_row(sql, [], |row| row.get(0)).expect("counts")
+    };
+    let no_content = format!("DELETE FROM content WHERE id = '{message}'");
+    let no_text = "DELETE FROM search_text WHERE id = 7";
+    let text_first = "the words go before the indexed text";
     for (why, sql) in [
         (
-            "the words go before the indexed text",
-            "INSERT OR REPLACE INTO search_text VALUES (7, '', 'other words')",
+            "a text leaves the search index before it is deleted",
+            &*no_content,
         ),
+        (text_first, no_text),
         (
-            "the indexed text goes before its document",
-            "INSERT OR REPLACE INTO search_doc (id, kind, ref_id, body_content_id, updated_seq)
-             VALUES (7, 'message', 'another', 'x', 1)",
+            text_first,
+            "INSERT OR REPLACE INTO search_text VALUES (7, '', 'other words')",
         ),
         (
             "indexed text is replaced, not changed",
@@ -488,11 +473,22 @@ fn a_text_goes_after_its_words() {
     ] {
         refused(&db, why, sql);
     }
-    for (why, first, then) in &in_order {
-        refused(&db, why, then);
-        accepted(&db, first);
-    }
-    accepted(&db, &in_order[2].2);
+    // A document can go before its words. Then its text stays, and is listed.
+    assert_eq!(gone(), 0);
+    accepted(&db, "DELETE FROM search_doc WHERE id = 7");
+    assert_eq!(gone(), 1);
+    accepted(&db, &no_content);
+    refused(&db, text_first, no_text);
+    let unlist = "DELETE FROM search_gone WHERE id = 7";
+    refused(&db, "the indexed text goes before its number", unlist);
+    accepted(
+        &db,
+        "INSERT INTO search_fts (search_fts, rowid, title, body)
+         VALUES ('delete', 7, '', 'watering the garden')",
+    );
+    refused(&db, "the indexed text goes before its number", unlist);
+    accepted(&db, no_text);
+    accepted(&db, unlist);
     let left: i64 = db
         .query_row(
             "SELECT count(*) FROM search_fts_data WHERE instr(block, 'ering') > 0",

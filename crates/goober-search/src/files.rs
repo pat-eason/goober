@@ -105,8 +105,8 @@ pub enum FileStep {
     Done,
     /// There is no such workspace any more. None of its files is in the index.
     Gone,
-    /// The index is damaged and about to be made again, without any files. Hand
-    /// them over again later.
+    /// The index is damaged and about to be made again, with the files it had.
+    /// Hand the new ones over again later.
     Damaged,
 }
 

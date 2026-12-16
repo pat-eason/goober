@@ -317,11 +317,15 @@ pub fn postings(dir: &Path) -> BTreeSet<Posting> {
     .expect("the index is sound");
     let alone: i64 = db
         .query_row(
-            "SELECT (SELECT count(*) FROM search_fts_docsize
-                     WHERE id NOT IN (SELECT id FROM search_doc))
-                  + (SELECT count(*) FROM search_doc
+            // Words of documents that are gone may still be waiting to be taken
+            // out, and those are listed.
+            "WITH known AS (SELECT id FROM search_doc UNION ALL SELECT id FROM search_gone)
+             SELECT (SELECT count(*) FROM search_fts_docsize
+                     WHERE id NOT IN (SELECT id FROM known))
+                  + (SELECT count(*) FROM known
                      WHERE id NOT IN (SELECT id FROM search_fts_docsize))
-                  + (SELECT count(*) FROM temp.word WHERE doc NOT IN (SELECT id FROM search_doc))",
+                  + (SELECT count(*) FROM known WHERE id NOT IN (SELECT id FROM search_text))
+                  + (SELECT count(*) FROM temp.word WHERE doc NOT IN (SELECT id FROM known))",
             [],
             |row| row.get(0),
         )

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use goober_store::{Change, SearchDoc, Sink, StoreError, WriteTx};
 
 use crate::Rows;
-use crate::docs::{Again, Source, refresh};
+use crate::docs::{Source, refresh};
 use crate::files;
 
 /// Give it to the store in `StoreOptions::sinks`.
@@ -55,7 +55,7 @@ impl Sink for IndexSink {
         }
         for (table, id) in &rows {
             if let Some(source) = Source::of_table(table) {
-                refresh(tx, source, id, Again::IfOther)?;
+                refresh(tx, source, id)?;
             }
         }
         for tree in &trees {

@@ -128,7 +128,10 @@ impl Desk {
     }
 
     fn damage(&self, sql: &str) {
-        raw(self.dir.path()).execute_batch(sql).expect("breaks it");
+        let db = raw(self.dir.path());
+        // What another program frees without this is out of anybody's reach.
+        db.execute_batch("PRAGMA secure_delete = 1").expect("sets");
+        db.execute_batch(sql).expect("breaks it");
     }
 
     fn finds(&self, canary: &Canary) -> bool {
@@ -250,7 +253,7 @@ fn damage_that_is_found_while_cleaning() {
     assert!(matches!(outcome, PurgeOutcome::NotFinished(_)));
     drop(other);
     desk.damage(
-        "UPDATE search_state SET cleaning = 'begin';
+        "UPDATE search_state SET merging = 1;
          UPDATE search_fts_data SET block = x'00000001ffffffffffffffff' WHERE id = 10",
     );
     let outcome = desk.store.finish_purges().expect("goes on");

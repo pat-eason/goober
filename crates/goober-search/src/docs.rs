@@ -127,38 +127,22 @@ impl Wanted {
     }
 }
 
-/// When a document that is there already is written again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Again {
-    /// Only if it is another one by now, or has lost its words. A row changes
-    /// far more often than its texts do.
-    IfOther,
-    /// Always, because the same text gives other words now.
-    Always,
-}
-
-/// Make the document of one row what it should be.
-pub(crate) fn refresh(
-    tx: &mut WriteTx<'_>,
-    source: &Source,
-    id: &str,
-    again: Again,
-) -> Result<(), StoreError> {
+/// Make the document of one row what it should be. Nothing is written if it is
+/// that already and has its words: a row changes far more often than its texts.
+pub(crate) fn refresh(tx: &mut WriteTx<'_>, source: &Source, id: &str) -> Result<(), StoreError> {
     let kind = source.kind.as_str();
     let Some(wanted) = source.wanted(tx, id)? else {
         return tx.unindex(kind, id);
     };
-    if again == Again::IfOther {
-        let now = tx.one(
-            "SELECT scope_id, title_content_id, body_content_id FROM search_doc AS d
-             WHERE kind = ?1 AND ref_id = ?2
-               AND EXISTS (SELECT 1 FROM search_fts_docsize WHERE id = d.id)",
-            [kind, id],
-            Wanted::read,
-        )?;
-        if now.as_ref() == Some(&wanted) {
-            return Ok(());
-        }
+    let now = tx.one(
+        "SELECT scope_id, title_content_id, body_content_id FROM search_doc AS d
+         WHERE kind = ?1 AND ref_id = ?2
+           AND EXISTS (SELECT 1 FROM search_fts_docsize WHERE id = d.id)",
+        [kind, id],
+        Wanted::read,
+    )?;
+    if now.as_ref() == Some(&wanted) {
+        return Ok(());
     }
     let (title_id, title) = text(tx, wanted.title.as_deref())?;
     let (body_id, body) = text(tx, wanted.body.as_deref())?;
