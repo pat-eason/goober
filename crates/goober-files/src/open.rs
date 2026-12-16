@@ -476,12 +476,11 @@ mod tests {
                     fs::rename(&away, &path).expect("rename");
                 }
             });
-            for _ in 0..20_000 {
-                if let Ok(text) = text(&root, "a/b/file") {
-                    assert_eq!(text, "in b");
-                }
-            }
+            let read = (0..20_000).filter_map(|_| text(&root, "a/b/file").ok());
+            let wrong = read.filter(|text| text != "in b").count();
+            // Before anything can fail, or the other thread goes on for ever.
             done.store(true, Ordering::Relaxed);
+            assert_eq!(wrong, 0);
         });
     }
 
