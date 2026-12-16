@@ -542,8 +542,8 @@ test("followup_controls: deleting for good asks first and says what it kept", as
   // What a project is called and where it is.
   await ws.open("projects", "project", project, "settings");
   await expect(page.getByText("Delete its name and folder")).toHaveCount(0);
-  // It looks closed at once. Whoever is faster than the engine has to wait for
-  // it, and the message about closing comes while the name is being deleted.
+  // It looks closed at once. If the user is faster than the engine, the message
+  // about closing comes while the name is being deleted.
   const engine = (await ws.goober.enginePid()) as number;
   process.kill(engine, "SIGSTOP");
   await page.getByRole("button", { name: "Close", exact: true }).click();
@@ -796,42 +796,133 @@ test("mirror: what another client does shows up, also after the engine was gone"
     .toMatchObject({ color: "sand" });
 });
 
+/** An engine with one channel and one project, that answers when it is told. */
+class SmallEngine {
+  seq = 7;
+  name = "Before";
+  closed = false;
+  /** Methods whose requests get no answer until `release`. */
+  readonly held = new Set<string>();
+  readonly #waiting: (() => void)[] = [];
+  stub!: StubEngine;
+
+  static async start(dir: string): Promise<SmallEngine> {
+    const engine = new SmallEngine();
+    engine.stub = await StubEngine.start(dir, {
+      request(client, { id, method }) {
+        const answer = () => {
+          const found = engine.#answer(method);
+          if (found === undefined) client.fail(id, "unknown_method");
+          else client.answer(id, found);
+        };
+        if (engine.held.has(method)) engine.#waiting.push(answer);
+        else answer();
+      },
+    });
+    return engine;
+  }
+
+  release(): void {
+    this.held.clear();
+    for (const answer of this.#waiting.splice(0)) answer();
+  }
+
+  /** How often the app has asked for this. */
+  asked(method: string): number {
+    const all = this.stub.clients.flatMap(({ requests }) => requests);
+    return all.filter((request) => request.method === method).length;
+  }
+
+  #answer(method: string): object | undefined {
+    const { seq } = this;
+    const page = (items: object[]) => ({ seq, items, next: null });
+    const look = { purpose: null, color: "rose", icon: "cart" };
+    const channel = {
+      ...look,
+      id: "c",
+      name: { text: this.name },
+      agents: [],
+      lead: null,
+      archived: false,
+    };
+    const project = {
+      ...look,
+      id: "p",
+      channel_id: "c",
+      name: { text: "checkout" },
+      coding_tool: null,
+      state: this.closed ? "closed" : "open",
+      workspace: {
+        id: "w",
+        kind: "folder",
+        state: "ready",
+        path: { text: "/shop" },
+        branch: null,
+        repository_id: null,
+      },
+    };
+    switch (method) {
+      case "profile.get":
+        return { seq, value: { name: null, call_me: null, about: null } };
+      case "settings.get":
+        return { seq, value: {} };
+      case "limits.get":
+        return { burst_ask: "off", daily_stop: "off" };
+      case "agent.list":
+      case "session.list":
+        return page([]);
+      case "channel.list":
+        return page([channel]);
+      case "project.list":
+        return page([project]);
+      case "project.close":
+        this.closed = true;
+        return { seq, value: { ...project, state: "closed" } };
+      case "project.purge": {
+        const kept = { titles: 0, messages: 0, briefs: 0 };
+        return { seq, value: { finished: true, blocked_by: null, kept } };
+      }
+      case "events.subscribe":
+        return { seq };
+      default:
+        return undefined;
+    }
+  }
+}
+
+test("deleting waits until what was changed before is done", async ({
+  goober,
+}) => {
+  const engine = await SmallEngine.start(goober.dir);
+  const page = await goober.launch();
+  await expect(tree(page)).toContainText("checkout");
+  await page.evaluate(() => {
+    location.hash = "#/projects/project/p/settings";
+  });
+  engine.held.add("project.close");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const button = page.getByRole("button", { name: "Delete them for good" });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await expect.poll(() => engine.asked("project.close")).toBe(1);
+  // Something that was asked for later has its answer, so this is no accident.
+  await page.evaluate(() => window.goober.invoke("limits.get"));
+  expect(engine.asked("project.purge")).toBe(0);
+  engine.release();
+  await expect(page.getByText("Goober kept what was said")).toBeVisible();
+  expect(engine.asked("project.purge")).toBe(1);
+  // What was said about closing it is gone too.
+  await expect(page.getByText("is closed.")).toHaveCount(0);
+  await goober.close();
+  await engine.stub.stop();
+});
+
 test("mirror: a page that fell behind gets everything again", async ({
   goober,
 }) => {
-  let name = "Before";
-  let seq = 7;
-  const page = (items: object[]) => ({ seq, items, next: null });
-  const channel = () => ({
-    id: "c",
-    name: { text: name },
-    purpose: null,
-    color: "rose",
-    icon: "cart",
-    agents: [],
-    lead: null,
-    archived: false,
-  });
-  const answers: Record<string, () => object> = {
-    "profile.get": () => ({
-      seq,
-      value: { name: null, call_me: null, about: null },
-    }),
-    "settings.get": () => ({ seq, value: {} }),
-    "limits.get": () => ({ burst_ask: "off", daily_stop: "off" }),
-    "agent.list": () => page([]),
-    "channel.list": () => page([channel()]),
-    "project.list": () => page([]),
-    "session.list": () => page([]),
-    "events.subscribe": () => ({ seq }),
-  };
-  const stub = await StubEngine.start(goober.dir, {
-    request(client, { id, method }) {
-      const answer = answers[method];
-      if (answer === undefined) client.fail(id, "unknown_method");
-      else client.answer(id, answer());
-    },
-  });
+  const engine = await SmallEngine.start(goober.dir);
+  const { stub } = engine;
   await goober.launch();
   await expect(tree(goober.page)).toContainText("Before");
   const since = () =>
@@ -841,8 +932,8 @@ test("mirror: a page that fell behind gets everything again", async ({
   await expect.poll(since).toEqual([{ since_seq: 7 }]);
 
   // The numbers go back, as they do when a power cut has undone something.
-  name = "After";
-  seq = 3;
+  engine.name = "After";
+  engine.seq = 3;
   stub.followers()[0]?.push({ push: "resync_required" });
   await expect(tree(goober.page)).toContainText("After");
   await expect.poll(since).toEqual([{ since_seq: 7 }, { since_seq: 3 }]);
