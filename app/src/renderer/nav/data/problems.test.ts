@@ -11,15 +11,6 @@ const { EngineError } = await import("../../shell/engine.ts");
 
 /** Codes of methods that no screen calls yet. Whoever does takes them off. */
 const LATER = [
-  // Reading and deleting messages.
-  "burst_not_found",
-  "message_empty",
-  "message_not_found",
-  "nobody_to_answer",
-  "profile_text",
-  "question_answered",
-  "session_busy",
-  "session_closed",
   // Threads.
   "branch_point_empty",
   "branch_point_not_in_thread",

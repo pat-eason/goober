@@ -1,0 +1,314 @@
+// Lines above the field: who is writing, what the engine wants to know before it
+// spends more, what waits, and what is good to know before sending.
+
+import type { Burst, Message, Question } from "@goober/protocol";
+import { type MouseEvent, useEffect, useState } from "react";
+import { plainName } from "../identifiers/names.tsx";
+import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
+import { placeOf } from "../nav/places.ts";
+import { showDollars } from "../settings/money.ts";
+import { announce } from "../settings/parts/messages.ts";
+import {
+  Button,
+  ButtonLink,
+  Problem,
+  useAction,
+} from "../settings/parts/parts.tsx";
+import { providerName } from "../settings/providers.ts";
+import { call } from "../shell/engine.ts";
+import { addressOf } from "../shell/routes.ts";
+import type { Participant } from "./composer.tsx";
+import type { Conversation } from "./data/conversation.ts";
+
+const names = new Intl.ListFormat("en");
+const nameOf = ({ agent }: Participant) => plainName(agent.name);
+
+/** Ends the burst. It shows at once, and the engine answers when it is so. */
+export async function stop(
+  conversation: Conversation,
+  burst: Burst,
+): Promise<void> {
+  conversation.putBurst(await call("burst.stop", { id: burst.id }));
+}
+
+/** Who is writing, who comes after, and the way to stop them. */
+export function Writing({
+  conversation,
+  burst,
+  now,
+  next,
+}: {
+  conversation: Conversation;
+  burst: Burst;
+  now: Participant | undefined;
+  next: readonly Participant[];
+}) {
+  const { busy, problem, run } = useAction("Not stopped.");
+  const [first, ...rest] = next;
+  const after = now ? next : rest;
+  const who = now
+    ? `${nameOf(now)} is writing.`
+    : first
+      ? `${nameOf(first)} is about to answer.`
+      : "Goober is finishing this.";
+  return (
+    <div className="bar" data-bar="writing">
+      <p>
+        <span className="bar-track" aria-hidden="true" />
+        <span>
+          {busy ? "Stopping." : who}{" "}
+          {!busy && after.length > 0 && (
+            <span className="soft">
+              {names.format(after.map(nameOf))}{" "}
+              {after.length === 1 ? "is" : "are"} next.
+            </span>
+          )}
+        </span>
+      </p>
+      <div className="buttons">
+        <Button
+          busy={busy}
+          title="Stop. Command and full stop does the same."
+          onClick={() => void run(() => stop(conversation, burst))}
+        >
+          Stop
+        </Button>
+      </div>
+      {problem !== undefined && <Problem>{problem}</Problem>}
+    </div>
+  );
+}
+
+interface Asked {
+  title: string;
+  text: string;
+  /** On the button that tries again. */
+  yes: string;
+  /** Where the reason can be dealt with. */
+  link?: { href: string; label: string };
+}
+
+const money = (micro: number | null) =>
+  micro === null ? "an unknown amount" : showDollars(micro);
+
+function wordsFor(question: Question, who: Participant | undefined): Asked {
+  const name = who ? nameOf(who) : "An agent";
+  const { code, reason } = question;
+  const [reserve, spent, limit] = [
+    money(question.reserve_micro_usd),
+    money(question.spent_micro_usd),
+    money(question.limit_micro_usd),
+  ];
+  const limits = {
+    href: addressOf("settings", "limits"),
+    label: "Spending limits",
+  };
+  switch (code) {
+    case "ask_to_continue": {
+      const why =
+        reason === "overrun"
+          ? `The reply before this cost more than expected, and this has come to ${spent} so far.`
+          : reason === "unpriced"
+            ? `Goober doesn't know what an earlier reply has cost. What it knows of is ${spent}.`
+            : `Your message has cost ${spent} so far, and you want to be asked before it passes ${limit}.`;
+      return {
+        title: `Continue? ${name} can cost up to ${reserve}.`,
+        text: why,
+        yes: "Continue",
+      };
+    }
+    case "daily_stop":
+      return {
+        title: `Your limit for today stops ${name} here.`,
+        text: `Today has cost ${spent} of ${limit}, and this reply can cost up to ${reserve}. Nothing is sent until you raise the limit or the next day begins.`,
+        yes: "Try again",
+        link: limits,
+      };
+    case "price_unknown":
+      return {
+        title: `Goober doesn't know what ${name} costs.`,
+        text: "So it can't keep to your limits. Enter the price from the provider's website, or turn both limits off.",
+        yes: "Try again",
+        link: who
+          ? { href: placeOf.agent(who.id), label: "Enter the price" }
+          : limits,
+      };
+    case "no_key":
+      return {
+        title: `${name} has no key to answer with.`,
+        text: `Add a key for ${who ? providerName(who.agent.provider) : "its provider"}, and try again.`,
+        yes: "Try again",
+        link: { href: placeOf.keys, label: "Add a key" },
+      };
+    default:
+      return {
+        title: `${name} can't be asked right now.`,
+        text: explainCode(code),
+        yes: "Try again",
+      };
+  }
+}
+
+/**
+ * The engine holds a request back until somebody answers. A yes names the
+ * question and is good for the amount in it, so the engine takes one answer.
+ * Here it has to be one click on this question: the second half of a double
+ * click does not say yes to the next one, which can be there by then.
+ *
+ * Give it the `id` of the question as its key.
+ */
+export function Asking({
+  conversation,
+  burst,
+  question,
+  who,
+}: {
+  conversation: Conversation;
+  burst: Burst;
+  question: Question;
+  who: Participant | undefined;
+}) {
+  const { title, text, yes, link } = wordsFor(question, who);
+  const { busy, problem, run } = useAction();
+  useEffect(() => announce(`${title} ${text}`), [title, text]);
+  const answer = async () => {
+    try {
+      conversation.putBurst(
+        await call("burst.continue", { id: burst.id, question: question.id }),
+      );
+    } catch (error) {
+      if (!hasCode(error, "question_answered")) throw error;
+      // It is on its way out of the screen. Nothing was sent because of this.
+      throw new Refusal("Somebody has answered this already.");
+    }
+  };
+  const once = (job: () => Promise<unknown>) => (event: MouseEvent) => {
+    if (event.detail <= 1) void run(job);
+  };
+  return (
+    <div className="bar" data-bar="question" data-code={question.code}>
+      <div className="bar-text">
+        <p className="bar-title">
+          <span className="bar-waiting" aria-hidden="true" />
+          <span>{title}</span>
+        </p>
+        <p className="soft">{text}</p>
+      </div>
+      <div className="buttons">
+        <Button weight="main" busy={busy} onClick={once(answer)}>
+          {yes}
+        </Button>
+        {link && <ButtonLink href={link.href}>{link.label}</ButtonLink>}
+        <Button busy={busy} onClick={once(() => stop(conversation, burst))}>
+          Stop
+        </Button>
+      </div>
+      {problem !== undefined && <Problem>{problem}</Problem>}
+    </div>
+  );
+}
+
+/** Between two bursts there is a moment in which nothing is going on. */
+const A_MOMENT = 1_500;
+
+/**
+ * Messages that nobody works on: the engine ended before their turn, and does
+ * not spend money by itself when it starts.
+ */
+export function LeftWaiting({
+  session,
+  waiting,
+}: {
+  session: string;
+  waiting: readonly Message[];
+}) {
+  const [sure, setSure] = useState(false);
+  const { busy, problem, run } = useAction("Not sent.");
+  useEffect(() => {
+    const timer = setTimeout(() => setSure(true), A_MOMENT);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!sure) return null;
+  const { length } = waiting;
+  return (
+    <div className="bar" data-bar="left-waiting">
+      <p>
+        <span className="bar-waiting" aria-hidden="true" />
+        <span>
+          {length === 1 ? "A message is" : `${length} messages are`} still
+          waiting, because Goober's engine ended before{" "}
+          {length === 1 ? "its" : "their"} turn.
+        </span>
+      </p>
+      <div className="buttons">
+        <Button
+          weight="main"
+          busy={busy}
+          onClick={() =>
+            void run(() => call("session.send_waiting", { id: session }))
+          }
+        >
+          Send now
+        </Button>
+      </div>
+      {problem !== undefined && <Problem>{problem}</Problem>}
+    </div>
+  );
+}
+
+/** Time for a new session, as the engine says with each reply. */
+export function NearlyFull({
+  message,
+  name,
+  project,
+}: {
+  message: Message;
+  name: string;
+  project: string;
+}) {
+  const { tokens, window } = message.context ?? { tokens: 0, window: null };
+  const share =
+    window === null
+      ? undefined
+      : Math.min(100, Math.round((tokens / window) * 100));
+  return (
+    <div className="bar" data-bar="nearly-full">
+      <p>
+        This conversation takes up {share === undefined ? "most" : `${share}%`}{" "}
+        of what {name} can read. A new session answers better and costs less.
+      </p>
+      <div className="buttons">
+        <ButtonLink href={placeOf.newSession(project)}>New session</ButtonLink>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Who is asked for the first time here, while others have answered, and has
+ * another provider than they. It gets everything that was said so far.
+ */
+export function newProviders(
+  due: readonly Participant[],
+  answered: readonly Participant[],
+): Participant[] {
+  if (answered.length === 0) return [];
+  const known = new Set(answered.map(({ agent }) => agent.provider));
+  return due.filter(
+    (each) => !answered.includes(each) && !known.has(each.agent.provider),
+  );
+}
+
+export function ProviderNotice({ who }: { who: readonly Participant[] }) {
+  const providers = [...new Set(who.map(({ agent }) => agent.provider))];
+  return (
+    <div className="bar" data-bar="provider">
+      <p>
+        {names.format(who.map(nameOf))}{" "}
+        {who.length === 1 ? "answers" : "answer"} through{" "}
+        {names.format(providers.map(providerName))}. Everything said here so far
+        goes there too.
+      </p>
+    </div>
+  );
+}

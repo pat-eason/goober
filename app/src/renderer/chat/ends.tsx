@@ -1,0 +1,173 @@
+// Why a reply ended before it was done, what is safe, and what the user can do.
+
+import type { Message } from "@goober/protocol";
+import { type ReactNode, useEffect, useState } from "react";
+import { explainCode } from "../nav/data/problems.ts";
+import { placeOf } from "../nav/places.ts";
+import { Button, ButtonLink } from "../settings/parts/parts.tsx";
+import { StoppedIcon } from "../shell/icons.tsx";
+
+/** What can be done about it, as far as the app can do something. */
+type Way = "go on" | "again" | "key" | "agent" | "new session";
+
+interface Words {
+  text: string;
+  ways: readonly Way[];
+}
+
+/** `name` is who was writing. `some` is whether there is any of it. */
+function wordsFor(
+  { end, short_reason }: Message,
+  name: string,
+  some: boolean,
+): Words | undefined {
+  const { code, status } = end ?? {};
+  switch (code) {
+    case undefined:
+      return undefined;
+    case "max_tokens":
+      return {
+        text:
+          short_reason === "length_limit"
+            ? `${name} used up the longest reply allowed before saying much, as a model does that thinks first. The reply stopped there.`
+            : `The reply stopped at the longest one allowed.`,
+        ways: ["go on"],
+      };
+    case "context_window":
+      return {
+        text: `The conversation fills up what ${name} can read at once, so the reply stopped here.`,
+        ways: ["new session"],
+      };
+    case "context_full":
+      return {
+        text: `This conversation is longer than ${name} can read. Nothing was sent.`,
+        ways: ["new session"],
+      };
+    case "refusal":
+      return { text: `${name} declined to go on.`, ways: [] };
+    case "other":
+      return {
+        text: `The model stopped for a reason of its own.`,
+        ways: ["go on"],
+      };
+    case "stopped":
+      return { text: "You stopped this.", ways: some ? ["go on"] : ["again"] };
+    case "engine_stopped":
+      return {
+        text: `Goober's engine ended while ${name} was writing.${some ? " What came before that is here." : ""}`,
+        ways: some ? ["go on"] : ["again"],
+      };
+    case "too_long":
+      return {
+        text: "The reply got longer than Goober keeps, so it was cut off here.",
+        ways: ["go on"],
+      };
+  }
+  const said = explainCode(code);
+  const what = some ? "The reply broke off." : `${name} could not answer.`;
+  const number = status === null || status === undefined ? "" : ` (${status})`;
+  const way: Way[] =
+    code === "auth" || code === "bad_key"
+      ? ["key"]
+      : code === "model_not_found"
+        ? ["agent"]
+        : [];
+  return { text: `${what} ${said}${number}`, ways: [...way, "again"] };
+}
+
+export function EndNote({
+  message,
+  name,
+  some,
+  project,
+  ask,
+}: {
+  message: Message;
+  name: string;
+  some: boolean;
+  project: string;
+  /** Say something to this agent. Undefined when nothing can be sent now. */
+  ask: ((text: string) => void) | undefined;
+}) {
+  const words = wordsFor(message, name, some);
+  if (words === undefined) return null;
+  const retryAt = message.end?.retry_at ?? null;
+  const shown: ReactNode[] = words.ways.map((way) => {
+    switch (way) {
+      case "go on":
+        return (
+          ask && (
+            <Button key={way} onClick={() => ask("Please go on.")}>
+              Ask {name} to go on
+            </Button>
+          )
+        );
+      case "again":
+        return (
+          ask && (
+            <Button key={way} onClick={() => ask("Please try again.")}>
+              Ask {name} again
+            </Button>
+          )
+        );
+      case "key":
+        return (
+          <ButtonLink key={way} href={placeOf.keys}>
+            API keys
+          </ButtonLink>
+        );
+      case "agent":
+        return (
+          message.agent_id !== null && (
+            <ButtonLink key={way} href={placeOf.agent(message.agent_id)}>
+              Change the model
+            </ButtonLink>
+          )
+        );
+      case "new session":
+        return (
+          <ButtonLink key={way} href={placeOf.newSession(project)}>
+            New session
+          </ButtonLink>
+        );
+      default:
+        return way satisfies never;
+    }
+  });
+  const failed = message.end?.code !== "stopped";
+  return (
+    <div className="end" data-end={message.end?.code}>
+      <p data-failed={(failed && message.state === "interrupted") || undefined}>
+        <StoppedIcon />
+        <span>
+          {words.text}
+          {retryAt !== null && <Countdown to={retryAt} />}
+        </span>
+      </p>
+      <div className="buttons">{shown}</div>
+    </div>
+  );
+}
+
+/** When the provider wants to be asked again. Not read out each second. */
+function Countdown({ to }: { to: number }) {
+  const [now, setNow] = useState(Date.now);
+  const left = Math.max(0, Math.ceil((to - now) / 1_000));
+  const over = left === 0;
+  useEffect(() => {
+    if (over) return;
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [over]);
+  if (over) return " It takes requests again now.";
+  const [minutes, seconds] = [Math.floor(left / 60), left % 60];
+  return (
+    <>
+      {" It takes requests again in "}
+      <span className="code countdown">
+        {minutes}:{String(seconds).padStart(2, "0")}
+      </span>
+      .
+    </>
+  );
+}

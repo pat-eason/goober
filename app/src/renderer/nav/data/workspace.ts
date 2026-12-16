@@ -528,6 +528,24 @@ export const setSetting = <K extends Key>(
     },
   );
 
+const SITES = "links.allowed_sites";
+
+/**
+ * Whether links to this site open without a question. `host` is the `hostname`
+ * of an address. Does not show before it is stored, as with the limits.
+ */
+export const setSiteAllowed = (host: string, allowed: boolean): Promise<void> =>
+  mirror.change(
+    "settings",
+    SITES,
+    (now) => now,
+    async () => {
+      const method = allowed ? "links.allow_site" : "links.remove_site";
+      const { seq, value } = await call(method, { host });
+      return { seq, value: value.values[SITES] as SettingValue };
+    },
+  );
+
 /** Does not show before it is stored. Nobody should rely on a limit that isn't. */
 export const setLimits = (change: SetLimits): Promise<void> =>
   mirror.change(

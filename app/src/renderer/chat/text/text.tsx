@@ -1,0 +1,226 @@
+// What somebody wrote, as elements. Text only ever becomes a child of one of the
+// elements below, so it cannot become markup, and nothing here has an address
+// that is loaded. All of it can come from somebody who wants to mislead.
+
+import { createContext, memo, type ReactNode, useContext } from "react";
+import { parts } from "./hidden.ts";
+import { type Inline, type Link, textOf } from "./inline.ts";
+import { Address } from "./link.tsx";
+import type { Block, Cell } from "./markdown.ts";
+
+/** Handles that are a mention here, in small letters. The others are text. */
+export const Members = createContext<ReadonlySet<string>>(new Set());
+
+/** A text with its hidden characters shown as what they are. */
+export const Plain = ({ children }: { children: string }): ReactNode => {
+  const all = parts(children);
+  if (all.length === 1 && typeof all[0] === "string") return all[0];
+  return all.map((part, at) =>
+    typeof part === "string" ? (
+      part
+    ) : (
+      <span
+        // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
+        key={at}
+        className="hidden-character"
+        title="A character that can't be seen, or that reorders text"
+      >
+        {part.hidden}
+      </span>
+    ),
+  );
+};
+
+/** A whole text. What has not changed since the last time is not drawn again. */
+export const Text = ({ blocks }: { blocks: readonly Block[] }) => (
+  <div className="text">
+    <Blocks of={blocks} />
+  </div>
+);
+
+const Blocks = ({ of }: { of: readonly Block[] }) =>
+  of.map((block, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a text only grows at its end.
+    <BlockView key={at} block={block} />
+  ));
+
+const BlockView = memo(function BlockView({ block }: { block: Block }) {
+  switch (block.kind) {
+    case "paragraph":
+      return (
+        <p dir="auto">
+          <Line of={block.inside} />
+        </p>
+      );
+    case "heading": {
+      // A message has a heading of its own, and these are below it.
+      const level = Math.min(6, block.level + 3);
+      const Heading = `h${level}` as "h4";
+      return (
+        <Heading data-level={block.level} dir="auto">
+          <Line of={block.inside} />
+        </Heading>
+      );
+    }
+    case "rule":
+      return <hr />;
+    case "code":
+      return (
+        <figure className="code-block">
+          {block.language !== "" && (
+            <figcaption>
+              <Plain>{block.language}</Plain>
+            </figcaption>
+          )}
+          <pre className="code">
+            <code>
+              {block.pieces.map((piece, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+                <Piece key={at} text={piece} />
+              ))}
+            </code>
+          </pre>
+        </figure>
+      );
+    case "quote":
+      return (
+        <blockquote>
+          <Blocks of={block.inside} />
+        </blockquote>
+      );
+    case "list": {
+      const items = block.items.map(({ ticked, inside }, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+        <li key={at} dir="auto" data-ticked={ticked}>
+          {ticked !== undefined && (
+            <span
+              className="tick"
+              role="img"
+              aria-label={ticked ? "Done" : "Not done"}
+            >
+              {ticked ? "\u{2713}" : ""}
+            </span>
+          )}
+          <Blocks of={inside} />
+        </li>
+      ));
+      return block.start === undefined ? (
+        <ul>{items}</ul>
+      ) : (
+        <ol start={block.start}>{items}</ol>
+      );
+    }
+    case "table":
+      return <Table block={block} />;
+  }
+});
+
+const Piece = memo(function Piece({ text }: { text: string }) {
+  return <Plain>{text}</Plain>;
+});
+
+function Table({ block }: { block: Extract<Block, { kind: "table" }> }) {
+  const { align, head, rows } = block;
+  const cells = (row: readonly Cell[], Kind: "th" | "td") =>
+    row.map((cell, at) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: a column.
+      <Kind key={at} data-align={align[at]} dir="auto">
+        <Line of={cell} />
+      </Kind>
+    ));
+  return (
+    // It can be wider than the message, and then it has to be moved by keys too.
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a part that scrolls.
+    <section className="table" aria-label="Table" tabIndex={0}>
+      <table>
+        <thead>
+          <tr>{cells(head, "th")}</tr>
+        </thead>
+        <tbody>
+          {rows.map((row, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+            <tr key={at}>{cells(row, "td")}</tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+const Line = ({ of }: { of: readonly Inline[] }) =>
+  of.map((each, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+    <Piecewise key={at} of={each} />
+  ));
+
+function Piecewise({ of }: { of: Inline }): ReactNode {
+  if (typeof of === "string") return <Plain>{of}</Plain>;
+  switch (of.kind) {
+    case "break":
+      return <br />;
+    case "code":
+      return (
+        <code className="code">
+          <Plain>{of.text}</Plain>
+        </code>
+      );
+    case "mention":
+      return <Mention name={of.name} />;
+    case "link":
+    case "picture":
+      return <LinkView link={of} />;
+    case "strong":
+    case "em":
+    case "del": {
+      const Kind = of.kind;
+      return (
+        <Kind>
+          <Line of={of.inside} />
+        </Kind>
+      );
+    }
+  }
+}
+
+function Mention({ name }: { name: string }) {
+  const members = useContext(Members);
+  // Dashes at the end belong to the sentence, unless the handle has them.
+  const handle = [name, name.replace(/[-_]+$/, "")].find((each) =>
+    members.has(each.toLowerCase()),
+  );
+  if (handle === undefined) return `@${name}`;
+  return (
+    <>
+      <span className="mention">@{handle}</span>
+      {name.slice(handle.length)}
+    </>
+  );
+}
+
+/**
+ * The words and where they lead, both. Words that look like an address say
+ * nothing about the real one.
+ */
+function LinkView({ link }: { link: Link }) {
+  const { kind, address, href, inside } = link;
+  const same = inside.length === 0 || textOf(inside) === href;
+  const words = same ? undefined : <Line of={inside} />;
+  const picture = kind === "picture" ? "Picture, not loaded: " : "";
+  if (href === undefined)
+    return (
+      <span className="no-link">
+        {picture}
+        {words} {words && "("}
+        <span className="address">
+          <Plain>{address}</Plain>
+        </span>
+        {words && ")"}
+      </span>
+    );
+  return (
+    <>
+      {picture}
+      <Address href={href}>{words}</Address>
+    </>
+  );
+}

@@ -1,0 +1,378 @@
+// A line of talk on the screen: what was said, what is going on, and the field to
+// say something. The main line of a session and a thread in it are the same here.
+//
+// The places for other parts of the app are the fields of `Extras`, `bar`,
+// `buttons` and `begins`. This knows nothing about who uses them.
+
+import type { Message, Project, Session } from "@goober/protocol";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { plainName, written } from "../identifiers/names.tsx";
+import { useAll, useLimits } from "../nav/data/workspace.ts";
+import { limitsChosen } from "../settings/limits-first.ts";
+import { announce } from "../settings/parts/messages.ts";
+import { Empty } from "../settings/parts/parts.tsx";
+import {
+  Asking,
+  LeftWaiting,
+  NearlyFull,
+  newProviders,
+  ProviderNotice,
+  stop,
+  Writing,
+} from "./bars.tsx";
+import "./chat.css";
+import {
+  Composer,
+  type ComposerHandle,
+  type Participant,
+} from "./composer.tsx";
+import { type Conversation, keyOf, type Line } from "./data/conversation.ts";
+import { stillToAnswer } from "./data/mentions.ts";
+import {
+  outbox,
+  useConversation,
+  useDraft,
+  useShown,
+  useUnsent,
+} from "./data/talk.ts";
+import { Log, type LogHandle } from "./log.tsx";
+import { type Extras, MessageItem, UnsentItem, Waiting } from "./message.tsx";
+import { LinkQuestion } from "./text/link.tsx";
+import { Members } from "./text/text.tsx";
+
+export interface TalkProps extends Extras {
+  session: Session;
+  project: Project;
+  /** A thread of the session. Without one it is the main line. */
+  thread?: string | undefined;
+  /** What it is called, as part of a sentence. */
+  name: string;
+  /**
+   * Nothing can be said here any more, or not now. Shown in place of the field.
+   */
+  closed?: ReactNode;
+  /** Before the first message, such as where a thread branched off. */
+  begins?: ReactNode;
+  /** The first of the lines above the field. */
+  bar?: ReactNode;
+  /** Beside the button that mentions somebody. */
+  buttons?: ReactNode;
+  /** Take the keyboard when it opens. */
+  focus?: boolean;
+}
+
+/** Each line has its own, so that nothing of one is left in another. */
+export function Talk(props: TalkProps) {
+  const line = { session: props.session.id, thread: props.thread };
+  return <Open key={keyOf(line)} {...props} />;
+}
+
+/** Those who can be asked, in the order of the session. */
+function useParticipants(session: Session) {
+  const agents = useAll("agents");
+  return useMemo(() => {
+    const places = [...agents.keys()];
+    const all = session.agents.flatMap((id): Participant[] => {
+      const agent = agents.get(id);
+      if (!agent || agent.archived) return [];
+      const handle = written(agent.handle);
+      // A handle that was deleted cannot be written.
+      return [{ id, handle, agent, place: places.indexOf(id) }];
+    });
+    // The first one stands in for a lead who was archived, as in the engine.
+    const lead = all.find(({ id }) => id === session.lead) ?? all[0];
+    const handles = all.map(({ handle }) => handle.toLowerCase());
+    return { all, lead, handles: new Set(handles) };
+  }, [agents, session]);
+}
+
+function Open({
+  session,
+  project,
+  thread,
+  name,
+  closed,
+  begins,
+  bar,
+  buttons,
+  focus = false,
+  actions,
+  below,
+}: TalkProps) {
+  const line: Line = useMemo(
+    () => ({ session: session.id, thread }),
+    [session.id, thread],
+  );
+  const conversation = useConversation(line);
+  const shown = useShown(conversation);
+  const unsent = useUnsent(line);
+  const limits = useLimits();
+  const { all, lead, handles } = useParticipants(session);
+  const log = useRef<LogHandle>(null);
+  const field = useRef<ComposerHandle>(null);
+  const { phase, burst, waiting } = shown;
+  useSpoken(conversation);
+
+  const isOpen = closed === undefined;
+  useEffect(() => {
+    // After the frame around it, which gives the keyboard to the screen.
+    if (focus && isOpen) queueMicrotask(() => field.current?.focus());
+  }, [focus, isOpen]);
+
+  const send = useCallback(
+    (text: string): boolean => {
+      // The text stays in the field and is there again on the way back.
+      if (!limitsChosen(limits)) return false;
+      void outbox.send(line, text, conversation.messages());
+      log.current?.toEnd();
+      announce("Sent.");
+      return true;
+    },
+    [limits, line, conversation],
+  );
+  const say = isOpen ? send : undefined;
+  const item = useCallback(
+    (id: string) => (
+      <MessageItem
+        key={id}
+        conversation={conversation}
+        id={id}
+        project={project.id}
+        send={say}
+        actions={actions}
+        below={below}
+      />
+    ),
+    [conversation, project.id, say, actions, below],
+  );
+
+  if (phase === "gone")
+    return (
+      <Empty>
+        <p>What was said here isn't there any more.</p>
+      </Empty>
+    );
+
+  const keyDown = (event: KeyboardEvent) => {
+    // What ends something that is going on, in most apps on a Mac.
+    if (event.key !== "." || !event.metaKey || !burst) return;
+    event.preventDefault();
+    void stop(conversation, burst).catch(() => {});
+  };
+  const isEmpty = shown.chunks.length === 0 && waiting.length === 0;
+  return (
+    <Members value={handles}>
+      <LinkQuestion>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: a key for all of it. */}
+        <div className="talk" data-phase={phase} onKeyDown={keyDown}>
+          <Log
+            ref={log}
+            conversation={conversation}
+            label={`What was said in ${name}`}
+            item={item}
+            begins={begins}
+          >
+            {phase === "ready" && isEmpty && unsent.length === 0 && !begins && (
+              <p className="soft log-empty">
+                Nothing has been said here yet.
+                {isOpen &&
+                  lead &&
+                  ` ${plainName(lead.agent.name)} answers when you don't mention anyone.`}
+              </p>
+            )}
+            {phase === "trying" && (
+              <p className="soft log-empty" role="status">
+                Goober can't read this conversation right now. It keeps trying.
+              </p>
+            )}
+            {waiting.map((message, at) => (
+              <Waiting
+                key={message.id}
+                line={line}
+                message={message}
+                number={at + 1}
+              />
+            ))}
+            {unsent.map((each) => (
+              <UnsentItem key={each.key} line={line} unsent={each} />
+            ))}
+          </Log>
+          <div className="talk-end">
+            <Going conversation={conversation} participants={all} lead={lead} />
+            {bar}
+            {isOpen && waiting.length > 0 && !burst && (
+              <LeftWaiting session={session.id} waiting={waiting} />
+            )}
+            {isOpen && (
+              <Notices
+                line={line}
+                conversation={conversation}
+                participants={all}
+                lead={lead}
+                project={project.id}
+              />
+            )}
+            {isOpen ? (
+              <Composer
+                ref={field}
+                line={line}
+                label={`Message ${name}`}
+                participants={all}
+                lead={lead}
+                send={send}
+                busy={burst !== undefined || waiting.length > 0}
+                buttons={buttons}
+              />
+            ) : (
+              <div className="talk-closed">{closed}</div>
+            )}
+          </div>
+        </div>
+      </LinkQuestion>
+    </Members>
+  );
+}
+
+/** What is going on in this line, or what the engine wants to know. */
+function Going({
+  conversation,
+  participants,
+  lead,
+}: {
+  conversation: Conversation;
+  participants: readonly Participant[];
+  lead: Participant | undefined;
+}) {
+  const { burst } = useShown(conversation);
+  if (!burst) return null;
+  const find = (id: string | null) =>
+    participants.find((each) => each.id === id);
+  if (burst.state === "waiting" && burst.question) {
+    const { question } = burst;
+    return (
+      <Asking
+        key={question.id}
+        conversation={conversation}
+        burst={burst}
+        question={question}
+        who={find(question.agent_id)}
+      />
+    );
+  }
+  const replies = conversation.replies();
+  const last = replies.at(-1);
+  const now = last?.state === "streaming" ? find(last.agent_id) : undefined;
+  const asked = conversation.message(burst.message_id ?? "")?.message;
+  const next = stillToAnswer(
+    written(asked?.body),
+    participants,
+    lead,
+    replies.map(({ agent_id, body, state }) => ({
+      agent: agent_id ?? "",
+      // A mention counts once the reply has ended, and as one that was good.
+      text: state === "complete" ? written(body) : null,
+    })),
+  );
+  return (
+    <Writing
+      key={burst.id}
+      conversation={conversation}
+      burst={burst}
+      now={now}
+      next={next}
+    />
+  );
+}
+
+/** What is good to know before the next message goes out. */
+function Notices({
+  line,
+  conversation,
+  participants,
+  lead,
+  project,
+}: {
+  line: Line;
+  conversation: Conversation;
+  participants: readonly Participant[];
+  lead: Participant | undefined;
+  project: string;
+}) {
+  useShown(conversation);
+  const text = useDraft(line);
+  const answered = new Set<string>();
+  let full: Message | undefined;
+  for (const message of conversation.messages()) {
+    if (message.agent_id === null || message.body === null) continue;
+    answered.add(message.agent_id);
+    full = message.context?.nearly_full ? message : undefined;
+  }
+  const fullFor = participants.find(({ id }) => id === full?.agent_id);
+  const strangers =
+    text.trim() === ""
+      ? []
+      : newProviders(
+          stillToAnswer(text, participants, lead),
+          participants.filter(({ id }) => answered.has(id)),
+        );
+  return (
+    <>
+      {full && fullFor && (
+        <NearlyFull
+          message={full}
+          name={plainName(fullFor.agent.name)}
+          project={project}
+        />
+      )}
+      {strangers.length > 0 && <ProviderNotice who={strangers} />}
+    </>
+  );
+}
+
+/** How much of a reply is read out by itself. The rest is in the page. */
+const READ_OUT = 400;
+
+/**
+ * Says who answers and what, to somebody who does not see it. A reply is read
+ * out once and when it is there, never in pieces.
+ */
+function useSpoken(conversation: Conversation): void {
+  const agents = useAll("agents");
+  const nameOf = useRef<(id: string | null) => string>(() => "");
+  nameOf.current = (id) => written(agents.get(id ?? "")?.name) || "An agent";
+  useEffect(() => {
+    const open = new Set<string>();
+    const look = () => {
+      for (const message of conversation.replies())
+        if (message.state === "streaming" && !open.has(message.id)) {
+          open.add(message.id);
+          announce(`${nameOf.current(message.agent_id)} is writing.`);
+        }
+      for (const id of open) {
+        const message = conversation.message(id)?.message;
+        if (message?.state === "streaming") continue;
+        open.delete(id);
+        if (message)
+          announce(spoken(message, nameOf.current(message.agent_id)));
+      }
+    };
+    look();
+    return conversation.watch(look);
+  }, [conversation]);
+}
+
+function spoken({ body, state }: Message, name: string): string {
+  const text = written(body).trim();
+  if (text === "") return `${name} did not answer.`;
+  const said = state === "complete" ? "says" : "broke off after";
+  if (text.length <= READ_OUT) return `${name} ${said}: ${text}`;
+  const part = text.slice(0, READ_OUT).replace(/\s+\S*$/, "");
+  return `${name} ${said}: ${part}. There is more in the conversation.`;
+}

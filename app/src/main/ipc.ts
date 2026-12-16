@@ -9,12 +9,12 @@ import type {
   MessagePortMain,
   WebContents,
 } from "electron";
+import { externalAddress } from "../preload/address.ts";
 import { appError, CHANNEL } from "../preload/api.ts";
 import { ORIGIN } from "./bundle.ts";
 import type { Link } from "./engine/link.ts";
 import type { Outlet } from "./engine/outlet.ts";
 import { endView, refusal } from "./engine/views.ts";
-import { externalAddress } from "./hardening.ts";
 
 /** Ports that one page can have open. */
 export const MAX_SUBSCRIPTIONS = 8;

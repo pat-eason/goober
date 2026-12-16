@@ -1,0 +1,406 @@
+import type {
+  Burst,
+  Event,
+  Message,
+  MessagePage,
+  Versioned,
+} from "@goober/protocol";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { CHUNK, Conversation, type Source } from "./conversation.ts";
+
+/** An engine with one line of talk. Its answers come when they are let go. */
+class FakeEngine implements Source {
+  seq = 0;
+  all: Message[] = [];
+  bursts = new Map<string, Burst>();
+  asked: string[] = [];
+  fails = false;
+  #held: (() => void)[] | undefined;
+
+  hold(): void {
+    this.#held = [];
+  }
+  async release(): Promise<void> {
+    const held = this.#held ?? [];
+    this.#held = undefined;
+    for (const answer of held) answer();
+    await settle();
+  }
+  async #answer<T>(what: string, value: () => T): Promise<T> {
+    this.asked.push(what);
+    if (this.fails) throw new Error("not now");
+    // As it is when it was asked, and not when the answer arrives.
+    const answer = structuredClone(value());
+    const held = this.#held;
+    if (held) await new Promise<void>((resolve) => held.push(resolve));
+    return answer;
+  }
+
+  say(id: string, change: Partial<Message> = {}): Message {
+    this.seq++;
+    const message: Message = {
+      id,
+      session_id: "s",
+      thread_id: null,
+      burst_id: null,
+      kind: "chat",
+      author: "user",
+      agent_id: null,
+      body: { text: id },
+      state: "complete",
+      note: null,
+      end: null,
+      short_reason: null,
+      context: null,
+      cost: null,
+      via_assistant: false,
+      created_at: this.seq,
+      place: this.seq,
+      ...change,
+    };
+    this.all.push(message);
+    return message;
+  }
+  change(id: string, change: Partial<Message>): void {
+    this.seq++;
+    this.all = this.all.map((each) =>
+      each.id === id ? { ...each, ...change } : each,
+    );
+  }
+
+  list = ({ before = Infinity, limit = 200 }) =>
+    this.#answer(`list ${before}`, (): MessagePage => {
+      const placed = this.all
+        .filter(({ place }) => place !== null && place < before)
+        .sort((a, b) => (a.place ?? 0) - (b.place ?? 0));
+      const messages = placed.slice(-limit);
+      return {
+        seq: this.seq,
+        messages,
+        earlier:
+          placed.length > messages.length ? (messages[0]?.place ?? null) : null,
+        waiting:
+          before === Infinity
+            ? this.all.filter(
+                ({ place, body }) => place === null && body !== "purged",
+              )
+            : [],
+        burst:
+          [...this.bursts.values()].find(({ state }) => state === "running") ??
+          null,
+      };
+    });
+  message = (id: string) =>
+    this.#answer(`message ${id}`, (): Versioned<Message> => {
+      const value = this.all.find((each) => each.id === id);
+      if (!value) throw new Error("gone");
+      return { seq: this.seq, value };
+    });
+  burst = (id: string) =>
+    this.#answer(`burst ${id}`, () => ({
+      seq: this.seq,
+      value: this.bursts.get(id) as Burst,
+    }));
+  isGone = (error: unknown) => (error as Error).message === "no such line";
+}
+
+const settle = () => vi.advanceTimersByTimeAsync(0);
+let engine: FakeEngine;
+let talk: Conversation;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  engine = new FakeEngine();
+  talk = new Conversation({ session: "s" }, engine);
+});
+afterEach(() => {
+  talk.close();
+  vi.useRealTimers();
+});
+
+const event = (
+  entity_type: string,
+  entity_id: string,
+  kind = `${entity_type}.changed`,
+  data = {},
+): Event => ({
+  seq: engine.seq,
+  ts: 0,
+  actor: "system",
+  kind,
+  entity_type,
+  entity_id,
+  data,
+});
+const ids = () => talk.shown().chunks.flatMap((chunk) => chunk.ids);
+const text = (id: string) => {
+  const body = talk.message(id)?.blocks;
+  return body
+    ?.map((block) => ("inside" in block ? block.inside.join("") : ""))
+    .join("\n");
+};
+const piece = (message_id: string, at: number, text: string) =>
+  talk.piece({ session_id: "s", thread_id: null, message_id, at, text });
+const streaming = (id: string, text: string | null = "") =>
+  engine.say(id, {
+    author: "agent",
+    agent_id: "a",
+    state: "streaming",
+    body: text === null ? null : { text },
+  });
+
+test("the end first, and what is before it when it is asked for", async () => {
+  for (let i = 1; i <= 130; i++) engine.say(`m${i}`);
+  await talk.load();
+  expect(ids()).toHaveLength(60);
+  expect(ids().at(-1)).toBe("m130");
+  expect(talk.shown()).toMatchObject({ phase: "ready", more: true });
+  const before = talk.shown().chunks;
+  await talk.loadEarlier();
+  await talk.loadEarlier();
+  expect(ids()).toEqual(engine.all.map(({ id }) => id));
+  expect(talk.shown().more).toBe(false);
+  // What was there is the same, so nothing of it is drawn again.
+  expect(talk.shown().chunks.slice(-before.length)).toEqual(before);
+  for (const chunk of before) expect(talk.shown().chunks).toContain(chunk);
+  for (const { ids } of talk.shown().chunks)
+    expect(ids.length).toBeLessThanOrEqual(CHUNK);
+});
+
+test("a part that could not be had can be asked for again", async () => {
+  for (let i = 1; i <= 70; i++) engine.say(`m${i}`);
+  await talk.load();
+  engine.fails = true;
+  await talk.loadEarlier();
+  expect(talk.shown()).toMatchObject({ earlier: "failed", more: true });
+  engine.fails = false;
+  await talk.loadEarlier();
+  expect(talk.shown()).toMatchObject({ earlier: "idle", more: false });
+});
+
+test("pieces go to the end of the reply, and only that message changes", async () => {
+  engine.say("question");
+  streaming("reply");
+  await talk.load();
+  const line = vi.fn();
+  const reply = vi.fn();
+  const question = vi.fn();
+  talk.watch(line);
+  talk.watchMessage("reply", reply);
+  talk.watchMessage("question", question);
+  const words = "one two three four five".split(/(?<= )/);
+  let at = 0;
+  for (const word of words) {
+    piece("reply", at, word);
+    at += word.length;
+  }
+  expect(reply).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(100);
+  expect(text("reply")).toBe("one two three four five");
+  // All of them at once, and nobody else was told.
+  expect(reply).toHaveBeenCalledTimes(1);
+  expect(question).not.toHaveBeenCalled();
+  expect(line).not.toHaveBeenCalled();
+});
+
+test("a piece that is there already is not added again, and one that is missing is asked for", async () => {
+  streaming("reply", "one two ");
+  await talk.load();
+  piece("reply", 0, "one ");
+  piece("reply", 4, "two ");
+  piece("reply", 8, "three ");
+  vi.advanceTimersByTime(100);
+  expect(text("reply")).toBe("one two three");
+  engine.change("reply", { body: { text: "one two three four five six" } });
+  piece("reply", 24, "six");
+  await settle();
+  expect(engine.asked.at(-1)).toBe("message reply");
+  expect(text("reply")).toBe("one two three four five six");
+});
+
+test("pieces that come before their message wait for it", async () => {
+  await talk.load();
+  engine.hold();
+  streaming("reply");
+  talk.receive(event("message", "reply", "turn.started"));
+  piece("reply", 0, "one ");
+  piece("reply", 4, "two");
+  await engine.release();
+  expect(text("reply")).toBe("one two");
+});
+
+test("an answer that is older than the pieces takes nothing away", async () => {
+  streaming("reply");
+  await talk.load();
+  engine.hold();
+  engine.seq++;
+  talk.receive(event("message", "reply"));
+  piece("reply", 0, "one two");
+  await engine.release();
+  expect(text("reply")).toBe("one two");
+});
+
+test("streaming: what was drawn stays when the reply ends", async () => {
+  streaming("reply");
+  await talk.load();
+  expect(talk.message("reply")?.blocks).toEqual([]);
+  piece("reply", 0, "First.\n\nSec");
+  piece("reply", 11, "ond.\n\n");
+  vi.advanceTimersByTime(100);
+  const before = talk.message("reply")?.blocks;
+  engine.change("reply", {
+    state: "complete",
+    body: { text: "First.\n\nSecond.\n\nAnd more that came at once." },
+  });
+  talk.receive(event("message", "reply", "message.completed"));
+  await settle();
+  const after = talk.message("reply")?.blocks;
+  expect(after).toHaveLength(3);
+  expect(after?.[0]).toBe(before?.[0]);
+  expect(talk.message("reply")?.message.state).toBe("complete");
+  // A piece that comes late is none any more.
+  piece("reply", 50, "late");
+  vi.advanceTimersByTime(100);
+  expect(talk.message("reply")?.blocks).toBe(after);
+});
+
+test("an old answer never replaces a newer one", async () => {
+  engine.say("a");
+  await talk.load();
+  engine.hold();
+  engine.seq++;
+  talk.receive(event("message", "a"));
+  const old = engine.release;
+  engine.seq += 5;
+  talk.put({
+    seq: engine.seq,
+    value: { ...(engine.all[0] as Message), body: "purged" },
+  });
+  await old.call(engine);
+  expect(talk.message("a")?.message.body).toBe("purged");
+});
+
+test("a message waits, has its turn, and is in the line", async () => {
+  await talk.load();
+  engine.say("first", { state: "queued", place: null });
+  talk.receive(event("message", "first", "message.queued"));
+  engine.say("second", { state: "queued", place: null });
+  talk.receive(event("message", "second", "message.queued"));
+  await settle();
+  const waiting = () => talk.shown().waiting.map(({ id }) => id);
+  expect(waiting()).toEqual(["first", "second"]);
+  expect(ids()).toEqual([]);
+
+  const burst: Burst = {
+    id: "b",
+    session_id: "s",
+    thread_id: null,
+    message_id: "first",
+    state: "running",
+    hops: 0,
+    question: null,
+  };
+  engine.bursts.set("b", burst);
+  engine.change("first", { state: "complete", place: 100, burst_id: "b" });
+  talk.receive(event("burst", "b", "burst.started", { message_id: "first" }));
+  await settle();
+  expect(waiting()).toEqual(["second"]);
+  expect(ids()).toEqual(["first"]);
+  expect(talk.shown().burst).toMatchObject({ id: "b", state: "running" });
+
+  // One that is taken back while it waits is in neither list.
+  engine.change("second", { body: "purged" });
+  talk.receive(event("message", "second", "message.purged"));
+  await settle();
+  expect(waiting()).toEqual([]);
+  expect(ids()).toEqual(["first"]);
+
+  engine.bursts.set("b", { ...burst, state: "finished" });
+  engine.seq++;
+  talk.receive(event("burst", "b", "burst.finished"));
+  await settle();
+  expect(talk.shown().burst).toBeUndefined();
+});
+
+test("the end of one burst does not take the next one away", async () => {
+  await talk.load();
+  const burst = (id: string, state: string): Burst => ({
+    id,
+    session_id: "s",
+    thread_id: null,
+    message_id: null,
+    state,
+    hops: 0,
+    question: null,
+  });
+  talk.putBurst({ seq: 1, value: burst("one", "running") });
+  talk.putBurst({ seq: 3, value: burst("two", "running") });
+  talk.putBurst({ seq: 4, value: burst("one", "finished") });
+  expect(talk.shown().burst?.id).toBe("two");
+  // An answer from before it was over.
+  talk.putBurst({ seq: 5, value: burst("two", "finished") });
+  expect(talk.shown().burst).toBeUndefined();
+});
+
+test("after a lost connection the parts meet, or the old one goes", async () => {
+  for (let i = 1; i <= 80; i++) engine.say(`m${i}`);
+  await talk.load();
+  await talk.loadEarlier();
+  expect(ids()).toHaveLength(80);
+  engine.say("new");
+  await talk.load();
+  expect(ids()).toHaveLength(81);
+  expect(talk.shown().more).toBe(false);
+  for (let i = 0; i < 90; i++) engine.say(`late${i}`);
+  await talk.load();
+  expect(ids()).toHaveLength(60);
+  expect(ids().at(-1)).toBe("late89");
+  expect(talk.shown().more).toBe(true);
+});
+
+test("a purge reaches what was loaded before", async () => {
+  for (let i = 1; i <= 80; i++) engine.say(`m${i}`);
+  await talk.load();
+  await talk.loadEarlier();
+  expect(text("m1")).toBe("m1");
+  for (const { id } of engine.all) engine.change(id, { body: "purged" });
+  talk.receive(event("session", "s", "session.purged"));
+  await settle();
+  expect(talk.message("m1")).toBeUndefined();
+  await talk.loadEarlier();
+  for (const id of ids()) {
+    expect(talk.message(id)?.message.body).toBe("purged");
+    expect(talk.message(id)?.blocks).toBeUndefined();
+  }
+});
+
+test("one that is before what is here does not jump in", async () => {
+  for (let i = 1; i <= 80; i++) engine.say(`m${i}`);
+  await talk.load();
+  engine.change("m1", { body: "purged" });
+  talk.receive(event("message", "m1", "message.purged"));
+  await settle();
+  expect(ids()).not.toContain("m1");
+  expect(ids()).toHaveLength(60);
+});
+
+test("it tries again until it has something, and says when there is no such line", async () => {
+  engine.fails = true;
+  await talk.load();
+  expect(talk.shown().phase).toBe("trying");
+  engine.say("a");
+  engine.fails = false;
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(talk.shown().phase).toBe("ready");
+  expect(ids()).toEqual(["a"]);
+  const other = new Conversation(
+    { session: "none" },
+    {
+      ...engine,
+      isGone: () => true,
+      list: () => Promise.reject(new Error("no")),
+    },
+  );
+  await other.load();
+  expect(other.shown().phase).toBe("gone");
+});
