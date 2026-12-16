@@ -131,8 +131,7 @@ fn input_arrives_in_the_order_it_was_sent() {
     assert_eq!(fs::read_to_string(&out).expect("reads"), text);
 }
 
-/// A program that reads nothing holds up whoever types into it, and nobody
-/// else. What was typed after the piece that got stuck is dropped with it.
+/// A program that reads nothing holds up whoever types into it, and nobody else.
 #[test]
 fn input_that_nobody_reads_is_given_up() {
     let engine = start();
@@ -170,6 +169,38 @@ fn input_that_nobody_reads_is_given_up() {
     let too_much = "x".repeat(TerminalLimits::INPUT_BYTES + 1);
     let params = json!({"id": cat, "data": too_much});
     assert_eq!(app.code("terminal.input", params), "input_too_large");
+}
+
+/// The beginning of a paste and then Return would be a command that nobody
+/// wrote.
+#[test]
+fn nothing_is_typed_after_a_piece_that_was_cut_short() {
+    let engine = start();
+    let mut app = App::enter(&engine);
+    let dir = temp_dir();
+    let [cue, out] = ["cue", "out"].map(|name| dir.path().join(name).display().to_string());
+    // Reads nothing at first, and then all there is.
+    let script = "stty raw -echo; echo ready; until [ -e $0 ]; do sleep 0.05; done; \
+                  exec perl -e 'open F, \">\", shift; $| = 1; \
+                  while (sysread STDIN, my $got, 9999) { syswrite F, $got }' $1";
+    let id = app.spawn(&["sh", "-c", script, &cue, &out]);
+    let view = app.attach(&id, MUCH);
+    app.read_to(view, "ready");
+    for data in ["x".repeat(500_000), "RETURN".to_owned()] {
+        app.send("terminal.input", json!({"id": id, "data": data}));
+    }
+    for _ in 0..2 {
+        let answer = app.control.receive().expect("an answer");
+        assert_eq!(answer["error"]["code"], "input_stalled", "{answer}");
+    }
+    fs::write(&cue, "").expect("a cue");
+    // Once the rest of it has been read there is room again.
+    app.input(&id, "after");
+    let got = wait_for("what was typed later", || {
+        let got = fs::read_to_string(&out).ok()?;
+        got.ends_with("after").then_some(got)
+    });
+    assert!(!got.contains("RETURN"), "typed behind half a paste");
 }
 
 #[test]
@@ -297,7 +328,7 @@ fn terminals_are_listed_and_remembered() {
     assert_eq!(found["value"]["state"], "exited");
 }
 
-/// There is room for so many terminals and no more. One that could not start
+/// There is room for so many terminals. One that could not start needs none.
 #[test]
 fn a_failed_start_takes_no_place() {
     let engine = start();

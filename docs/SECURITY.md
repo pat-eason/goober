@@ -73,9 +73,40 @@ and cannot approve or deny anything. Hook output can reach an agent's context,
 and a decision object is how a permission hook decides, so the reporter never
 emits either.
 
+## Terminals
+
+How the invariants hold for programs in terminals. The details are in
+[PROTOCOL.md](PROTOCOL.md#terminals).
+
+- **Starting (I3, I5).** It takes an `AppOrigin`. The program and its arguments
+  are arguments of the user's login shell and never text that it reads.
+- **Typing (I3).** Only the method `terminal.input` types. The code behind it is
+  private to the terminal service, so no other part of the engine can call it:
+  it does not compile, with or without an `AppOrigin`. The engine itself sends a
+  program nothing but answers to questions about the terminal, which consist of
+  numbers.
+- **Looking.** Output goes to the stream connection that belongs to the control
+  connection which asked for it. The token alone is not enough to get any.
+- **The environment (I2).** A program starts with a fixed list of variables. The
+  only secret in it is `GOOBER_HOOK_TOKEN`, which names one terminal and is worth
+  nothing once its program has ended.
+- **What is kept.** What a terminal shows, what is typed and what was started are
+  in no log, no event and no database. The folder is in the database as text that
+  a purge removes. Buffers that held a frame from the app are overwritten.
+- **Escape sequences (I7).** The engine's own screen drops requests for the
+  clipboard and the window, and what it draws for a new view holds none. Live
+  output is passed on unchanged, so a view has to ignore them too.
+
 ## Known limits
 
 These are gaps, stated plainly.
+
+- **Start-up files.** A terminal runs the start-up files of the user's shell, as
+  every terminal does. They can do anything the user can, and can add secrets to
+  the environment of what runs there.
+- **What is typed passes through memory.** Frames are overwritten, but the parser
+  can leave a copy of a text that has escape sequences in it, and so can the
+  system.
 
 - **Same-user malware.** The local checks keep other users and the engine's own
   descendants out. They do not stop other malware running as you that does not

@@ -30,7 +30,8 @@ macOS limits a socket path to 103 bytes. An engine whose data directory is too
 long for that refuses to start and says so.
 
 SIGTERM and SIGINT stop the engine: it stops accepting, gives running requests
-three seconds, removes the socket and the token, and exits 0.
+three seconds, hangs up every terminal and kills after three seconds what is left
+of them, removes the socket and the token, and exits 0.
 
 ## Frames
 
@@ -43,12 +44,18 @@ three seconds, removes the socket and the token, and exits 0.
 | Type | Payload | Largest payload | Direction |
 |---|---|---|---|
 | `0x01` control | JSON | 4 MiB | both |
-| `0x02` output | 4-byte big-endian terminal id, then terminal output | 256 KiB | engine to client |
-| `0x03` credit | 4-byte big-endian terminal id, 4-byte big-endian byte count | 8 bytes | client to engine |
+| `0x02` output | 4-byte big-endian number of a view, then terminal output | 256 KiB | engine to client |
+| `0x03` credit | 4-byte big-endian number of a view, 4-byte big-endian byte count | 8 bytes | client to engine |
+
+What a view is, is described in [Looking at a terminal](#looking-at-a-terminal).
 
 A larger frame, an unknown type, or a type in the wrong place closes the
 connection, without an answer. The length is checked before any memory is set
 aside for the payload.
+
+A frame from a client can hold an API key or a password that somebody types. The
+engine overwrites every buffer that held one as soon as the frame was taken
+apart.
 
 ## Connecting
 
@@ -84,6 +91,7 @@ The engine checks in this order and stops at the first failure:
 8. **The client kind**: `client_kind_refused`. This socket serves `app` and
    nothing else. Anything that is not the app gets a socket of its own, with its
    own rules.
+9. **The binding**, for `stream` only: `stream_not_bound`. See below.
 
 Nothing is read from a peer that fails 1 to 3. A connection that fails 1 to 5 is
 closed without a word; the engine's log has the reason. Until the token is right,
@@ -96,6 +104,35 @@ A client should try again, with a growing pause, when it cannot connect or is
 closed without a word. macOS also answers "connection refused" when many
 connections are waiting to be accepted, so that error does not prove that the
 engine is gone. Starting an engine settles it: code 75 means one is running.
+
+### The stream connection
+
+A `stream` connection belongs to one `control` connection. A client opens
+`control` first, calls `terminal.bind_stream` there, and puts the `binding` it
+gets into the `Hello` of the other one:
+
+```json
+{
+  "protocol": { "major": 0, "minor": 1 },
+  "client_kind": "app",
+  "channel": "stream",
+  "token": "...",
+  "binding": "..."
+}
+```
+
+A binding is 32 random bytes and is compared in constant time. It is good for one
+attempt, for 30 seconds, for the process that asked for it, and for as long as
+its control connection is open. Asking again makes the one before it worthless.
+
+- When the control connection ends, the engine closes the stream connection.
+- When the stream connection ends, its views end. The control connection goes on
+  and can open another.
+- A control connection has one stream connection. Opening another closes the one
+  before it.
+
+So knowing the token is not enough to see what a terminal shows: output goes to
+the stream connection of the control connection that asked for it.
 
 ### What the process check does and does not catch
 
@@ -162,7 +199,7 @@ repeats what the client sent, because that can be a secret.
 
 `goober-engine --print-protocol` lists every method and who may call it. Today
 they are `engine.ping`, which does nothing, the two that follow the event log,
-and those of [the workspace](#the-workspace).
+those of [the workspace](#the-workspace) and those of [terminals](#terminals).
 
 Two requests that are on their way at once can be carried out in either order.
 So wait for the answer before you send something that depends on it.
@@ -351,12 +388,167 @@ back. `secrets.exists` only says whether there is one.
 | `key_invalid` | A key is 1 to 4,096 printable ASCII characters without spaces |
 | `keychain_denied`, `keychain`, `secret_store_failed` | The Keychain is locked, the user said no, or it failed |
 
-## Terminal output
+## Terminals
 
-No terminal service exists yet. The engine checks credit frames and ignores them.
+Shells and other programs of the user. The types are in `terminal.ts`.
 
-Output flows on credit. The client says how many more bytes of a terminal it will
-take, and the engine stops reading that terminal when the credit is used up.
+| Method | Parameters | Answers with |
+|---|---|---|
+| `terminal.bind_stream` | | `StreamBinding` |
+| `terminal.spawn` | `SpawnTerminal` | `Versioned<Terminal>` |
+| `terminal.get` | `ById` | `Versioned<Terminal>` |
+| `terminal.list` | `ListTerminals` | `Page<Terminal>`, newest first |
+| `terminal.attach` | `AttachTerminal` | `Attached` |
+| `terminal.detach` | `DetachTerminal` | `Empty` |
+| `terminal.input` | `TerminalInput` | `Empty`, once the program's terminal has taken it |
+| `terminal.resize` | `ResizeTerminal` | `Empty` |
+| `terminal.kill` | `ById` | `Versioned<Terminal>`, once the program has ended |
+| `terminal.close` | `ById` | `Empty`, once the program has ended |
+
+A terminal belongs to the engine. It goes on when the app quits, and the app
+finds it in `terminal.list` when it comes back. It dies with the engine: one that
+was running when the engine was killed is `lost` after the next start.
+
+The events are `terminal.started`, `terminal.exited` (with `exit_code`, or the
+name of the `signal`) and `terminal.lost`. `terminal.not_started` takes back a
+`terminal.started` whose program could not be started. None of them says what was
+started or where.
+
+While the connection that last used a terminal is open, every other connection
+gets `terminal_in_use` for everything but `get` and `list`.
+
+### Starting a program
+
+`argv` is the program and its arguments. It is started by the user's shell, as
+
+```
+$SHELL -l -i -c 'exec "$@"' goober <argv>
+```
+
+so the program is found where the user's own start-up files say, and nothing in
+`argv` is read by the shell. Without `argv` it is the shell itself, as a login
+shell. `SHELL` is the engine's, or else the one the system has on record. A shell
+that does not understand `"$@"`, such as `fish` or `tcsh`, starts itself, but
+other programs are started by `/bin/zsh` then.
+
+The start-up files run in the terminal, where the user sees them. They can print,
+ask and fail. When they leave, the terminal ends with their exit status. There is
+no limit on their time, because they can be waiting for an answer;
+`terminal.kill` ends them. A program that is not found is the shell's message and
+status 127.
+
+A program starts with these variables and no others. The shell's start-up files
+can add more.
+
+| Variable | |
+|---|---|
+| `HOME`, `USER`, `LOGNAME`, `SHELL` | The user's |
+| `PATH` | The system's folders. The start-up files add the rest |
+| `LANG`, `LC_ALL`, `LC_CTYPE` | The engine's. `LANG` is `en_US.UTF-8` when it has none of them |
+| `TMPDIR`, `SSH_AUTH_SOCK`, `__CF_USER_TEXT_ENCODING` | The engine's, where it has them |
+| `TERM`, `COLORTERM`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` | `xterm-256color`, `truecolor`, `goober` and the engine's version |
+| `GOOBER_TERMINAL_ID` | The terminal's id |
+| `GOOBER_HOOK_SOCKET`, `GOOBER_HOOK_TOKEN` | Where hooks report to, and with what. The token is the only secret, belongs to this terminal and is worth nothing once the program has ended |
+| Those in `env_allowlist` | The engine's. Names that sound like a secret are refused, and so are Goober's own and the loader's |
+
+It starts in `cwd`, or else in the folder of `project_id`, or else in the home
+folder. The folder is opened once and looked at. A terminal cannot start in a
+workspace that is not `ready`, nor anywhere inside one, also when `cwd` names the
+folder.
+
+### Looking at a terminal
+
+1. Choose a number for the view, larger than every one used before on this
+   connection, and call `terminal.attach`. The client chooses it so that it knows
+   the frames however early they come: they travel on the other connection and
+   can overtake the answer.
+2. The answer has the size, and `snapshot_bytes`. The first so many bytes of
+   output for that view are the snapshot. They need no credit. Write them to an
+   emulator of that size. They begin with a full reset.
+3. What follows is live output, from exactly where the snapshot ends. It uses up
+   credit. `credit` in the request is the first, and credit frames add to it.
+   Grant more as the emulator finishes with what it has.
+4. An output frame without output ends the view: the program has ended and the
+   client has everything it printed. `terminal.detach` ends it without one.
+
+Output is sent at once after a pause, and otherwise every 16 ms or 128 KiB.
+
+Without credit the engine keeps up to 1 MiB for the view. Then it stops reading
+the terminal, and the program waits in its next print. That is all a slow view
+does. The engine, other terminals and other clients go on. Other views of the
+same terminal wait with the program.
+
+Credit adds up and cannot run over. Credit for a view that has ended, or that
+never was, does nothing.
+
+A client that does not read its stream connection at all gets `stream_stalled`
+for a new view while four snapshots are waiting to be read.
+
+### The last output
+
+A program cannot finish leaving before everything it printed has been read. So
+one that has ended stays `running` while a view without credit is far behind, or
+while Ctrl-S has stopped the output. `screen.finishing` in `terminal.get` is true
+then. Granting credit, detaching the view or Ctrl-Q lets it go, and its exit
+status comes after its last output. `terminal.kill` waits for none of that.
+
+A terminal whose program has ended can still be attached to, until
+`terminal.close`.
+
+### Ending a program
+
+`terminal.kill` and `terminal.close` send SIGHUP to the program's process group
+and SIGKILL after three seconds. When the program ends, what is left of its group
+is killed and the system hangs up the group in the foreground. A job that a shell
+put into a group of its own and that ignores the hangup lives on, as `nohup` is
+meant to.
+
+### Escape sequences
+
+Programs also write sequences that ask the terminal something or want it to do
+something. Exactly one side answers, and that is the engine's own screen, whether
+or not anybody is looking.
+
+| Sequence | The engine |
+|---|---|
+| Device attributes, status, cursor position, modes, colours, the size in cells | Answers. The answers hold nothing but numbers |
+| Reading the clipboard (OSC 52), the window's title, its place, state and size in pixels, answerback, settings (DECRQSS), capabilities (XTGETTCAP) | Does not answer |
+| Writing the clipboard, titles, window operations, notifications, the current folder, images, the bell | Does nothing |
+| Links (OSC 8) | Keeps them with their text, whatever they point to |
+
+The snapshot is drawn from that screen. It has the links in it and none of the
+rest: no question, no clipboard, no title.
+
+Live output is passed on as it is. So **a client must**:
+
+- drop whatever its emulator sends in reply to a question. Otherwise the program
+  gets two answers, or the answer to a question from long ago as if it was typed;
+- leave the clipboard and the window alone;
+- look at the scheme of a link before it opens it.
+
+### Limits
+
+`TERMINAL_LIMITS` in the generated constants. At most 400 terminals, those that
+have ended and were not closed included, and 400 views for a connection.
+
+### Errors
+
+| Code | When |
+|---|---|
+| `terminal_not_found` | There is none with this id, or it was closed |
+| `terminal_in_use` | Another connection uses it |
+| `terminal_ended` | Nobody reads what is typed any more |
+| `pty_unavailable` | The system has no terminal, descriptor, process or thread left |
+| `too_many_terminals`, `too_many_views` | See above |
+| `size_out_of_range` | |
+| `arguments_too_long`, `argument_characters`, `program_invalid` | `argument_characters` is a zero byte. A program's name cannot be empty or start with a dash |
+| `variable_refused`, `secret_in_environment`, `environment_too_large` | About `env_allowlist` |
+| `project_not_found`, `project_closed` | |
+| `workspace_not_ready` | The folder is in a workspace that cannot be used now |
+| `folder_...` | As for [folders](#folders) of projects. `folder_changed`: the project's folder was moved, or there is a link in its place |
+| `input_too_large`, `input_stalled` | `input_stalled`: the program has read nothing for five seconds. Part of the input may have arrived, and everything that was waiting behind it was dropped |
+| `no_stream`, `stream_stalled` | There is no stream connection, or it is not being read |
+| `view_number_used` | The number is not larger than every one before it |
 
 ## Connections and child processes
 
@@ -374,9 +566,18 @@ are named. So it does not matter what any other thread is opening at that moment
 a connection, the listener, the database and its log, a pipe, a file. Accepting
 takes no lock and waits for no child.
 
-`goober-pty` starts programs in terminals with a library of its own, which closes
-every descriptor above 2 in the child before the program runs. No service uses it
-yet.
+A program in a terminal has to take the terminal by itself, or Ctrl-C, `/dev/tty`
+and job control do not work, and macOS throws its last output away. `posix_spawn`
+cannot ask for that. So for these the engine forks, the copy takes the terminal,
+and then it turns into the program with that same call and the same flag. Until
+then, for about a millisecond, the copy has what the engine has, and runs only
+the engine's code. `goober-pty` opens terminals and looks after the programs on
+them, and starts none.
+
+There is one owner of each process. `spawn.rs` signals it and collects its exit
+status, under one lock, so a signal never reaches a process id that was given
+back. `goober-pty` only says when: it reads the last output first and then asks
+for the status.
 
 ### File modes
 
