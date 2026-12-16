@@ -2,7 +2,7 @@
 //! them through both of its connections.
 #![allow(dead_code)] // Not every test binary uses all of it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -332,6 +332,8 @@ pub struct App {
     next_id: u64,
     last_view: u32,
     pub views: HashMap<u32, Seen>,
+    /// Every method that was asked for something.
+    pub called: BTreeSet<String>,
 }
 
 impl App {
@@ -345,12 +347,14 @@ impl App {
             next_id: 1_000,
             last_view: 0,
             views: HashMap::new(),
+            called: BTreeSet::new(),
         }
     }
 
     /// Send a request without waiting for the answer.
     pub fn send(&mut self, method: &str, params: Value) -> u64 {
         self.next_id += 1;
+        self.called.insert(method.to_owned());
         let request = json!({"id": self.next_id, "method": method, "params": params});
         self.control.send(&request);
         self.next_id

@@ -225,10 +225,12 @@ fn terminal_fd_limit() {
     let count = started.len().to_string();
     assert_eq!(app.query("SELECT count(*) FROM terminal"), [[count]]);
 
-    // Others can still connect, and what runs is unharmed.
-    for _ in 0..3 {
-        engine.assert_alive();
+    // There is still room for connections, and what runs is unharmed.
+    let mut connected: Vec<_> = (0..10).map(|_| engine.enter()).collect();
+    for client in &mut connected {
+        assert_eq!(client.call("engine.ping", json!({})), json!({}));
     }
+    drop(connected);
     let view = app.attach(&started[0], MUCH);
     app.input(&started[0], "still here\r");
     app.read_to(view, "still here");

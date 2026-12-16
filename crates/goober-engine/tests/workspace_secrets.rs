@@ -288,10 +288,11 @@ fn workspace_nothing_logged() {
     ask("secrets.set", json!({"provider": "openai", "key": word}));
     ask("secrets.exists", json!({"provider": word}));
 
-    // None was forgotten.
+    // None was forgotten. `terminal_privacy.rs` does the same for terminals.
+    let others = ["engine.", "events.", "terminal."];
     let all = methods().into_iter();
     let all: BTreeSet<_> = all
-        .filter(|it| !it.starts_with("engine.") && !it.starts_with("events."))
+        .filter(|it| !others.iter().any(|other| it.starts_with(other)))
         .collect();
     assert_eq!(called, all);
 

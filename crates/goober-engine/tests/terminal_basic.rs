@@ -192,8 +192,9 @@ fn nothing_is_typed_after_a_piece_that_was_cut_short() {
     for _ in 0..2 {
         let answer = app.control.receive().expect("an answer");
         assert_eq!(answer["error"]["code"], "input_stalled", "{answer}");
+        // From the first answer on there is somebody who reads.
+        fs::write(&cue, "").expect("a cue");
     }
-    fs::write(&cue, "").expect("a cue");
     // Once the rest of it has been read there is room again.
     app.input(&id, "after");
     let got = wait_for("what was typed later", || {

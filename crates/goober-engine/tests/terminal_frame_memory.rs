@@ -110,12 +110,20 @@ fn frames_are_overwritten() {
         let message = message.to_string();
         encode(FrameKind::Control, &[message.as_bytes()]).expect("encodes")
     };
-    let large = json!({"id": 3, "method": "engine.ping", "params": {}, "pad": "x".repeat(70_000)});
+    let pad = "x".repeat(70_000);
+    let large = json!({"id": 3, "method": "engine.ping", "params": {}, "pad": pad});
     let both = [frame(&set), frame(&typed)].concat();
     let many = [vec![frame(&large)], vec![both.clone(); 20]]
         .concat()
         .concat();
-    for (wire, piece, answers) in [(both, 7, 2), (many, 10_007, 41)] {
+    // The key comes first, and what follows makes the decoder grow with it.
+    let set = set.to_string();
+    let long = format!(
+        "{},\"pad\":\"{pad}\"}}",
+        set.strip_suffix('}').expect("JSON")
+    );
+    let long = encode(FrameKind::Control, &[long.as_bytes()]).expect("encodes");
+    for (wire, piece, answers) in [(both, 7, 2), (many, 10_007, 41), (long, 1_000, 1)] {
         for piece in wire.chunks(piece) {
             app.control.send_bytes(piece);
         }

@@ -10,6 +10,7 @@ use std::hash::BuildHasher;
 use std::path::Path;
 
 use common::{Engine, temp_dir};
+use goober_engine::describe_protocol;
 use serde_json::json;
 use terminal::{App, MUCH, start_with};
 
@@ -95,10 +96,33 @@ fn terminal_text_is_written_nowhere() {
         ("terminal.input", json!({"id": refused, "data": refused})),
         ("terminal.input", json!({"id": id, "data": [refused]})),
         ("terminal.get", json!({ "id": refused })),
+        ("terminal.kill", json!({ "id": refused })),
+        ("terminal.close", json!({ "id": refused })),
+        (
+            "terminal.resize",
+            json!({"id": refused, "cols": 80, "rows": 24}),
+        ),
+        (
+            "terminal.attach",
+            json!({"id": refused, "view": 99, "credit": 0}),
+        ),
+        ("terminal.detach", json!({ "view": refused })),
+        ("terminal.list", json!({ "after": refused })),
+        ("terminal.bind_stream", json!({ "more": refused, "x": [1] })),
     ] {
         let answer = app.ask(method, params).to_string();
-        assert!(answer.contains("error"), "{answer}");
+        // The last one takes no parameters and looks at none.
+        assert!(
+            answer.contains("error") || method == "terminal.bind_stream",
+            "{answer}"
+        );
         assert!(!answer.contains(refused.as_str()), "{answer}");
+    }
+    let described = describe_protocol();
+    let methods = described["methods"].as_array().expect("methods").iter();
+    let names = methods.map(|method| method["name"].as_str().expect("a name"));
+    for name in names.filter(|name| name.starts_with("terminal.")) {
+        assert!(app.called.contains(name), "{name} was forgotten");
     }
 
     // The folder is in the database, as text that can be purged, and in no
