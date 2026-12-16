@@ -36,10 +36,15 @@ pub fn temp_dir() -> TempDir {
 pub fn is_of_the_chat(method: &str) -> bool {
     let (service, verb) = method.split_once('.').expect("service.verb");
     match service {
-        "burst" | "fake" | "limits" | "message" | "price" | "provider" | "usage" => true,
+        "burst" | "fake" | "limits" | "message" | "price" | "provider" | "thread" | "usage" => true,
         "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
         _ => false,
     }
+}
+
+/// The methods about repositories and worktrees have a test like that as well.
+pub fn is_of_the_worktrees(method: &str) -> bool {
+    method.starts_with("repository.") || method.starts_with("workspace.")
 }
 
 /// Wait until `ready` gives a value.
@@ -222,6 +227,9 @@ pub fn first_line(output: impl Read + Send + 'static) -> Option<String> {
         let lines = BufReader::new(output).lines().map_while(Result::ok);
         let mut ready = lines.filter_map(|line| Some(line[line.find('{')?..].to_owned()));
         let _ = send.send(ready.next().unwrap_or_default());
+        // Goes on reading. A test binary that plays the engine prints a line
+        // when it has run for a minute, and ends if nobody takes it.
+        ready.for_each(drop);
     });
     let line = receive.recv_timeout(PATIENCE).expect("a line or the end");
     (!line.is_empty()).then_some(line)

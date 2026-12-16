@@ -20,6 +20,7 @@
 //! reply costs more than was reserved, and the spending limits treat that as a
 //! reason to ask before the next request.
 
+use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::provider::ProviderRequest;
@@ -42,10 +43,10 @@ pub struct Estimate {
 
 /// What a provider said about the length of an earlier prompt of the same agent.
 ///
-/// Keep the one of the agent's last reply and pass it with the next request. It
-/// is only used if that request begins with the very same blocks, so an outdated
-/// one does no harm. After a restart there is none, and the first request of
-/// each agent is estimated without.
+/// Keep them in [`KnownPrefixes`] and pass the one that fits with the next
+/// request. It is only used if that request begins with the very same blocks, so
+/// an outdated one does no harm. After a restart there is none, and the first
+/// request of each agent is estimated without.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownPrefix {
     blocks: usize,
@@ -68,15 +69,63 @@ impl KnownPrefix {
     }
 }
 
-/// Not secure, and only compared within this process.
+/// What providers said about the prompts of one agent in one session.
+///
+/// Its threads share their beginning with the main line and with each other. How
+/// long a prompt is depends on what is in it and not on where it was sent from,
+/// so the number from one line is as good in another that begins with the same
+/// blocks. That is why there is more than the last one here: the main line has
+/// gone on since most threads branched from it.
+#[derive(Debug, Clone, Default)]
+pub struct KnownPrefixes(VecDeque<KnownPrefix>);
+
+impl KnownPrefixes {
+    /// The oldest go first. Without one that fits, a request is only estimated
+    /// higher than need be.
+    const MOST: usize = 1_000;
+
+    pub fn add(&mut self, known: KnownPrefix) {
+        self.0.retain(|it| it != &known);
+        if self.0.len() == Self::MOST {
+            self.0.pop_front();
+        }
+        self.0.push_back(known);
+    }
+
+    /// The longest one that the request begins with. Reads the request once,
+    /// however many there are.
+    pub fn longest(&self, request: &ProviderRequest) -> Option<&KnownPrefix> {
+        let mut by_length: Vec<_> = self.0.iter().collect();
+        by_length.sort_by_key(|known| known.blocks);
+        let mut by_length = by_length.into_iter().peekable();
+        let mut found = None;
+        for (blocks, fingerprint) in fingerprints(request).enumerate() {
+            while let Some(known) = by_length.next_if(|known| known.blocks == blocks) {
+                if known.fingerprint == fingerprint {
+                    found = Some(known);
+                }
+            }
+        }
+        found
+    }
+}
+
 fn fingerprint(request: &ProviderRequest, blocks: usize) -> u64 {
+    fingerprints(request).nth(blocks).unwrap_or_default()
+}
+
+/// One for each number of blocks at the start of the request, from 0 on. Not
+/// secure, and only compared within this process.
+fn fingerprints(request: &ProviderRequest) -> impl Iterator<Item = u64> {
     let mut hasher = DefaultHasher::new();
     request.model.hash(&mut hasher);
     request.system.hash(&mut hasher);
-    for block in &request.blocks[..blocks] {
+    let none = hasher.finish();
+    let blocks = request.blocks.iter().map(move |block| {
         (block.role, &block.text).hash(&mut hasher);
-    }
-    hasher.finish()
+        hasher.finish()
+    });
+    std::iter::once(none).chain(blocks)
 }
 
 pub(crate) fn estimate(request: &ProviderRequest, known: Option<&KnownPrefix>) -> Estimate {
@@ -171,5 +220,41 @@ mod tests {
         for other in [shorter, changed, other_model, other_system, other_role] {
             assert_eq!(estimate(&other, Some(&known)), estimate(&other, None));
         }
+    }
+
+    /// A thread that branched from the middle of a conversation is measured by
+    /// the last reply before the branch, whatever was said there since.
+    #[test]
+    fn the_longest_known_prefix_is_used() {
+        let mut known = KnownPrefixes::default();
+        assert_eq!(known.longest(&request(&["a"])), None);
+        let line = ["a", "b", "c", "d", "e"];
+        for (blocks, tokens) in [(5, 50), (1, 10), (3, 30)] {
+            known.add(KnownPrefix::new(&request(&line[..blocks]), tokens));
+        }
+        let tokens = |texts: &[&str]| known.longest(&request(texts)).map(|it| it.tokens);
+        assert_eq!(tokens(&line), Some(50));
+        assert_eq!(tokens(&["a", "b", "c", "d", "in a thread"]), Some(30));
+        assert_eq!(tokens(&["a", "b", "in another"]), Some(10));
+        assert_eq!(tokens(&["b", "c"]), None);
+        assert_eq!(tokens(&[]), None);
+        // Only what comes after it is guessed.
+        let thread = request(&["a", "b", "c", "d", "in a thread"]);
+        let estimated = estimate(&thread, known.longest(&thread)).at_most;
+        assert_eq!(estimated, 30 + 12 + 2 * PER_BLOCK + PER_REQUEST);
+    }
+
+    #[test]
+    fn known_prefixes_do_not_pile_up() {
+        let mut known = KnownPrefixes::default();
+        let text = |number: usize| number.to_string();
+        for number in 0..KnownPrefixes::MOST + 5 {
+            for _ in 0..2 {
+                known.add(KnownPrefix::new(&request(&[&text(number)]), 1));
+            }
+        }
+        assert_eq!(known.0.len(), KnownPrefixes::MOST);
+        assert!(known.longest(&request(&[&text(4)])).is_none());
+        assert!(known.longest(&request(&[&text(5)])).is_some());
     }
 }

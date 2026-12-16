@@ -1,9 +1,9 @@
 //! A conversation as an agent is shown it.
 
-use goober_chat::AgentId;
-use goober_chat::context::{Body, Entry, Render, Speaker, Viewer, render};
+use goober_chat::context::{Body, Entry, Render, Speaker, Viewer};
 use goober_chat::mentions::Member;
 use goober_chat::provider::ProviderId;
+use goober_chat::{AgentId, threads};
 use goober_protocol::workspace::StoredText;
 use goober_store::{ContentId, Id, StoreError};
 
@@ -25,24 +25,74 @@ impl Place {
             thread: None,
         }
     }
+
+    /// From the two columns that many tables have.
+    pub(super) fn stored(session: &str, thread: Option<&str>) -> Result<Self, StoreError> {
+        Ok(Self {
+            session: Id::parse(session)?,
+            thread: thread.map(Id::parse).transpose()?,
+        })
+    }
 }
 
-/// A stretch of one line of a conversation, up to and with a place in it.
-struct Stretch {
-    thread: Option<Id>,
-    up_to: i64,
-}
-
-/// What a conversation is made of, in reading order.
+/// The messages, as `m`, that the conversation in thread `?2` of session `?1` is
+/// made of, to be followed by more conditions. It is the only place that says
+/// what a thread begins with: the line it branched from, up to the branch, and
+/// the same for that line. However deep it is, this is one query.
 ///
-/// Nothing makes threads yet, so a thread has only its own messages here. What
-/// it has to begin with is the line it branched from, up to the branch. That
-/// belongs into this function, and everything else follows from it.
-fn stretches(place: &Place) -> Vec<Stretch> {
-    vec![Stretch {
-        thread: place.thread.clone(),
-        up_to: i64::MAX,
-    }]
+/// A place is the number of an event. A thread was made after the message that
+/// it branched from had its place, and before any of its own had one. So all of
+/// it together is in reading order when it is in the order of places, with what
+/// the thread inherited first.
+const CONVERSATION: &str = "
+    WITH RECURSIVE line (thread_id, up_to) AS (
+      SELECT ?2, 9223372036854775807
+      UNION ALL
+      SELECT t.parent_thread_id, coalesce(fork.placed_seq, 0)
+        FROM line JOIN thread AS t ON t.id = line.thread_id
+          LEFT JOIN message AS fork ON fork.id = t.fork_message_id
+    ),
+    m AS (
+      SELECT message.* FROM line CROSS JOIN message
+        ON message.session_id = ?1 AND message.thread_id IS line.thread_id
+          AND message.placed_seq <= line.up_to
+    )";
+
+/// The conversations that message `?1` is shown in, as `shown_in`, a list of
+/// threads in which NULL is the main line: the line it is in, and every thread
+/// that branched off after it, at any depth. It is [`CONVERSATION`] read the
+/// other way round. None for a message that waits for its turn, which nobody is
+/// shown.
+pub(super) const SHOWN_IN: &str = "
+    WITH RECURSIVE
+      gone AS (SELECT * FROM message WHERE id = ?1),
+      shown_in (id) AS (
+        SELECT thread_id FROM gone WHERE placed_seq IS NOT NULL
+        UNION
+        SELECT t.id FROM gone
+          JOIN thread AS t ON t.session_id = gone.session_id
+            AND t.parent_thread_id IS gone.thread_id
+          JOIN message AS fork ON fork.id = t.fork_message_id
+            AND fork.placed_seq >= gone.placed_seq
+        UNION
+        SELECT t.id FROM shown_in JOIN thread AS t ON t.parent_thread_id = shown_in.id
+          WHERE shown_in.id IS NOT (SELECT thread_id FROM gone)
+      )";
+
+/// The conversations that a message of this session is shown in.
+pub(super) fn shown_in(
+    db: &impl Rows,
+    session: &Id,
+    message: &Id,
+) -> Result<Vec<Place>, StoreError> {
+    let sql = format!("{SHOWN_IN} SELECT id FROM shown_in");
+    let threads = db.rows(&sql, [message.as_str()], |row| {
+        row.get::<_, Option<String>>(0)
+    })?;
+    let places = threads
+        .iter()
+        .map(|thread| Place::stored(session.as_str(), thread.as_deref()));
+    places.collect()
 }
 
 /// Everything that a request to one agent needs.
@@ -80,11 +130,11 @@ pub(super) fn view(db: &impl Rows, place: &Place, agent: &Id) -> Result<Option<V
         user: names.user(started.unwrap_or(0)),
         about_user: text(all.profile.as_ref().map(|(_, text)| text)),
     };
-    let entries = entries(db, place, &names)?;
+    let said = said(db, place, &names)?;
     Ok(Some(View {
         provider,
         model: me.model.clone(),
-        render: render(&viewer, &entries),
+        render: threads::render(&viewer, &said.inherited, &said.own),
     }))
 }
 
@@ -130,110 +180,105 @@ pub(super) fn lead(all: &Participants) -> Option<Id> {
 /// What has been said. Left out is what nobody has seen: messages that wait for
 /// their turn, the reply that is being written, and replies that broke off
 /// before their first word.
-fn entries(db: &impl Rows, place: &Place, names: &Names) -> Result<Vec<Entry>, StoreError> {
-    let mut entries = Vec::new();
-    for stretch in stretches(place) {
-        let rows = db.rows(
-            "SELECT m.author, m.agent_id, m.note, c.body, m.created_seq
-             FROM message AS m LEFT JOIN content AS c ON c.id = m.body_content_id
-             WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND m.placed_seq <= ?3
-               AND m.state <> 'streaming' AND m.body_content_id IS NOT NULL
-             ORDER BY m.placed_seq, m.created_seq",
-            (
-                place.session.as_str(),
-                stretch.thread.as_ref().map(Id::as_str),
-                stretch.up_to,
-            ),
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, i64>(4)?,
-                ))
-            },
-        )?;
-        for (author, agent, note, body, seq) in rows {
-            let body = body.map_or(Body::Purged, Body::Text);
-            let agent = agent.map(|agent| Id::parse(&agent)).transpose()?;
-            entries.push(match (author.as_str(), agent, note.as_deref()) {
-                (_, _, Some("profile")) => Entry::ProfileEdit {
-                    user: names.user(seq),
-                    about: match body {
-                        // Deleting the text about oneself means having none.
-                        Body::Purged => Body::Text(String::new()),
-                        body => body,
-                    },
+fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError> {
+    let sql = format!(
+        "{CONVERSATION}
+         SELECT m.author, m.agent_id, m.note, c.body, m.created_seq, m.thread_id IS ?2
+         FROM m LEFT JOIN content AS c ON c.id = m.body_content_id
+         WHERE m.state <> 'streaming' AND m.body_content_id IS NOT NULL
+         ORDER BY m.placed_seq, m.created_seq"
+    );
+    let rows = db.rows(&sql, of(place), |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            row.get::<_, i64>(4)?,
+            row.get::<_, bool>(5)?,
+        ))
+    })?;
+    let mut said = Said::default();
+    for (author, agent, note, body, seq, own) in rows {
+        let body = body.map_or(Body::Purged, Body::Text);
+        let agent = agent.map(|agent| Id::parse(&agent)).transpose()?;
+        let message = |speaker, body| Entry::Message { speaker, body };
+        let entry = match (author.as_str(), agent, note.as_deref()) {
+            (_, _, Some("profile")) => Entry::ProfileEdit {
+                user: names.user(seq),
+                about: match body {
+                    // Deleting the text about oneself means having none.
+                    Body::Purged => Body::Text(String::new()),
+                    body => body,
                 },
-                ("user", ..) => said(Speaker::User(names.user(seq)), body),
-                (_, Some(agent), _) => {
-                    let speaker = Speaker::Agent {
-                        id: AgentId::new(agent.as_str()),
-                        handle: names.agent(&agent, seq),
-                    };
-                    said(speaker, body)
-                }
-                _ => said(Speaker::App, body),
-            });
+            },
+            ("user", ..) => message(Speaker::User(names.user(seq)), body),
+            (_, Some(agent), _) => {
+                let speaker = Speaker::Agent {
+                    id: AgentId::new(agent.as_str()),
+                    handle: names.agent(&agent, seq),
+                };
+                message(speaker, body)
+            }
+            _ => message(Speaker::App, body),
+        };
+        match own {
+            true => said.own.push(entry),
+            false => said.inherited.push(entry),
         }
     }
-    Ok(entries)
+    Ok(said)
 }
 
-fn said(speaker: Speaker, body: Body) -> Entry {
-    Entry::Message { speaker, body }
+/// A conversation in reading order: what a thread began with, and what is its
+/// own. The main line inherited nothing.
+#[derive(Default)]
+struct Said {
+    inherited: Vec<Entry>,
+    own: Vec<Entry>,
+}
+
+/// The parameters of [`CONVERSATION`].
+fn of(place: &Place) -> (&str, Option<&str>) {
+    (
+        place.session.as_str(),
+        place.thread.as_ref().map(Id::as_str),
+    )
 }
 
 /// The agent that spoke last, whose cache of the conversation is the warmest.
 pub(super) fn last_speaker(db: &impl Rows, place: &Place) -> Result<Option<Id>, StoreError> {
-    for stretch in stretches(place).iter().rev() {
-        let last = db.one(
-            "SELECT m.agent_id FROM message AS m JOIN agent AS a ON a.id = m.agent_id
-             WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND m.placed_seq <= ?3
-               AND m.state <> 'streaming' AND m.body_content_id IS NOT NULL AND a.archived = 0
-             ORDER BY m.placed_seq DESC LIMIT 1",
-            (
-                place.session.as_str(),
-                stretch.thread.as_ref().map(Id::as_str),
-                stretch.up_to,
-            ),
-            |row| row.get::<_, String>(0),
-        )?;
-        if let Some(last) = last {
-            return Id::parse(&last).map(Some);
-        }
-    }
-    Ok(None)
+    let sql = format!(
+        "{CONVERSATION}
+         SELECT m.agent_id FROM m JOIN agent AS a ON a.id = m.agent_id
+         WHERE m.state <> 'streaming' AND m.body_content_id IS NOT NULL AND a.archived = 0
+         ORDER BY m.placed_seq DESC LIMIT 1"
+    );
+    let last = db.one(&sql, of(place), |row| row.get::<_, String>(0))?;
+    last.map(|last| Id::parse(&last)).transpose()
 }
 
 /// The text about the user that the agents here go by: the last change they
 /// were told of, or the one from the start. An empty text is none, and so is
 /// one that was purged.
+///
+/// A thread goes by what was said before it branched off. What the agents were
+/// told of later, they were told elsewhere.
 fn profile_in_use(
     db: &impl Rows,
     place: &Place,
     all: &Participants,
 ) -> Result<Option<ContentId>, StoreError> {
-    let mut noted = None;
-    for stretch in stretches(place).iter().rev() {
-        noted = db.one(
-            "SELECT m.body_content_id, c.body FROM message AS m
-               LEFT JOIN content AS c ON c.id = m.body_content_id
-             WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND m.placed_seq <= ?3
-               AND m.note = 'profile'
-             ORDER BY m.placed_seq DESC LIMIT 1",
-            (
-                place.session.as_str(),
-                stretch.thread.as_ref().map(Id::as_str),
-                stretch.up_to,
-            ),
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
-        )?;
-        if noted.is_some() {
-            break;
-        }
-    }
+    let sql = format!(
+        "{CONVERSATION}
+         SELECT m.body_content_id, c.body FROM m
+           LEFT JOIN content AS c ON c.id = m.body_content_id
+         WHERE m.note = 'profile'
+         ORDER BY m.placed_seq DESC LIMIT 1"
+    );
+    let noted = db.one(&sql, of(place), |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+    })?;
     match noted {
         Some((id, Some(text))) if !text.is_empty() => ContentId::parse(&id).map(Some),
         Some(_) => Ok(None),

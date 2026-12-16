@@ -12,14 +12,14 @@ use goober_store::{StoreError, Value};
 use super::{Rows, WorkspaceError};
 
 /// A name that has to be there. `field` is what the client calls it.
-pub(super) fn name(field: &'static str, text: &str) -> Result<String, WorkspaceError> {
+pub(in crate::services) fn name(field: &'static str, text: &str) -> Result<String, WorkspaceError> {
     short(field, text, Limits::NAME)?.ok_or_else(|| {
         WorkspaceError::refused("name_empty", format!("{field}: there has to be one"))
     })
 }
 
 /// One line of text without anything hidden in it. None when it is empty.
-pub(super) fn short(
+pub(crate) fn short(
     field: &'static str,
     text: &str,
     most: usize,
@@ -39,13 +39,37 @@ pub(super) fn short(
 }
 
 /// Text that is kept as it is. None when it is empty.
-pub(super) fn long(
+pub(crate) fn long(
     field: &'static str,
     text: String,
     most: usize,
 ) -> Result<Option<String>, WorkspaceError> {
     within(field, &text, most)?;
     Ok((!text.is_empty()).then_some(text))
+}
+
+/// Text that a shell will run, which is kept as it is. It can have several
+/// lines, but none may hide anything: the user is asked to trust what they see.
+/// None when there is nothing in it.
+pub(in crate::services) fn command(
+    field: &'static str,
+    text: String,
+    most: usize,
+) -> Result<Option<String>, WorkspaceError> {
+    within(field, &text, most)?;
+    if text
+        .split('\n')
+        .any(|line| has_hidden(&line.replace('\t', " ")))
+    {
+        return Err(WorkspaceError::refused(
+            "command_characters",
+            format!(
+                "{field}: control characters and characters that hide or reorder text are not \
+                 allowed"
+            ),
+        ));
+    }
+    Ok((!text.trim().is_empty()).then_some(text))
 }
 
 fn within(field: &'static str, text: &str, most: usize) -> Result<(), WorkspaceError> {
@@ -134,7 +158,7 @@ pub(super) fn handle(text: &str) -> Result<String, WorkspaceError> {
 
 /// A provider's id of a model. It goes into the event log, where it stays, so
 /// it has to look like one. A key pasted into the wrong field does not.
-pub(super) fn model(text: &str) -> Result<Value, WorkspaceError> {
+pub(crate) fn model(text: &str) -> Result<Value, WorkspaceError> {
     let allowed = |it: u8| it.is_ascii_alphanumeric() || b"._:/@-".contains(&it);
     let start = text.get(..3).unwrap_or_default().to_ascii_lowercase();
     let is_key = ["sk-", "fw_", "fw-"].contains(&start.as_str());
@@ -173,6 +197,11 @@ impl Look {
             color: color.transpose()?,
             icon: icon.transpose()?,
         })
+    }
+
+    /// What the client chose.
+    pub(super) fn names(&self) -> (Option<&'static str>, Option<&'static str>) {
+        (self.color.map(Color::as_str), self.icon.map(Icon::as_str))
     }
 
     /// Fill in what is left open: the n-th channel gets the n-th colour and the

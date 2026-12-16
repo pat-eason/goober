@@ -28,6 +28,36 @@ export type AgentDetails = { agent: Agent; persona: StoredText | null };
  */
 export type ById = { id: string };
 
+/**
+ * What `channel.purge` leaves alone, of the projects that are in the channel
+ * now. Any of it can repeat the channel's name.
+ */
+export type ChannelKept = {
+  /**
+   * Projects that still have their own name.
+   */
+  projects: number;
+  /**
+   * What was written in the sessions of all of them.
+   */
+  said: Kept;
+};
+
+/**
+ * The answer of `channel.purge`.
+ */
+export type ChannelPurge = {
+  /**
+   * Like [`TextPurge::finished`].
+   */
+  finished: boolean;
+  /**
+   * Like [`TextPurge::blocked_by`].
+   */
+  blocked_by: string | null;
+  kept: ChannelKept;
+};
+
 export type ChatChannel = {
   id: string;
   name: StoredText;
@@ -47,6 +77,11 @@ export type ChatChannel = {
   lead: string | null;
   archived: boolean;
 };
+
+/**
+ * A coding CLI that Goober can start.
+ */
+export type CodingTool = "claude" | "codex" | "opencode" | "pi";
 
 /**
  * The colour of a channel or project. A name, because the value depends
@@ -172,7 +207,7 @@ export type Kept = {
 };
 
 /**
- * Parameters of `agent.list` and `channel.list`.
+ * Parameters of `agent.list`.
  */
 export type ListAll = {
   /**
@@ -186,13 +221,29 @@ export type ListAll = {
 };
 
 /**
+ * Parameters of `channel.list`, oldest first.
+ */
+export type ListChannels = {
+  /**
+   * Archived ones too.
+   */
+  with_archived?: boolean;
+  after?: number;
+  limit?: number;
+};
+
+/**
  * Parameters of `project.list`, oldest first.
  */
 export type ListProjects = {
   /**
-   * Only those of one channel.
+   * Only those of one channel, which may be archived.
    */
   channel_id?: string;
+  /**
+   * Without `channel_id`: those of archived channels too.
+   */
+  with_archived?: boolean;
   after?: number;
   limit?: number;
 };
@@ -208,6 +259,11 @@ export type ListSessions = {
   after?: number;
   limit?: number;
 };
+
+/**
+ * Parameters of `project.move`.
+ */
+export type MoveProject = { id: string; channel_id: string };
 
 export type NewWorkspace =
   { kind: "folder"; path: string } | ({ kind: "worktree" } & NewWorktree);
@@ -265,7 +321,16 @@ export type Project = {
   purpose: StoredText | null;
   color: Color;
   icon: Icon;
+  /**
+   * What new coding sessions in it run. Null for the one in the settings.
+   */
+  coding_tool: CodingTool | null;
   state: ProjectState;
+  /**
+   * The ids of the agents that are in this project beside those of its
+   * channel, in order. Some may be archived.
+   */
+  agents: Array<string>;
   workspace: Workspace;
 };
 
@@ -350,6 +415,18 @@ export type SetChannelAgents = {
 };
 
 /**
+ * Parameters of `channel.set_look` and `project.set_look`. What is left out
+ * stays as it is.
+ */
+export type SetLook = { id: string; color?: Color; icon?: Icon };
+
+/**
+ * Parameters of `project.set_agents`. Replaces the whole list. There is no
+ * lead: that is the channel's.
+ */
+export type SetProjectAgents = { id: string; agents: Array<string> };
+
+/**
  * Parameters of `secrets.set`. There is no method that gives a key back.
  */
 export type SetSecret = { provider: string; key: string };
@@ -396,9 +473,27 @@ export type UpdateAgent = {
 };
 
 /**
+ * Parameters of `channel.update`.
+ */
+export type UpdateChannel = { id: string; name?: string; purpose?: string };
+
+/**
  * Parameters of `profile.update`.
  */
 export type UpdateProfile = { name?: string; call_me?: string; about?: string };
+
+/**
+ * Parameters of `project.update`.
+ */
+export type UpdateProject = {
+  id: string;
+  name?: string;
+  purpose?: string;
+  /**
+   * Empty for the one in the settings.
+   */
+  coding_tool?: CodingTool | "";
+};
 
 /**
  * Something as it is after the event `seq`. Whoever follows the event log from

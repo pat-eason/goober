@@ -20,7 +20,7 @@
 use std::collections::BTreeSet;
 
 use goober_protocol::workspace::{
-    Kept, ProjectPurge, ProjectState, TextPurge, Versioned, WorkspaceState,
+    Kept, Project, ProjectPurge, ProjectState, TextPurge, Versioned, WorkspaceState,
 };
 use goober_store::{
     Actor, ContentId, ContentKind, Id, NewEvent, PurgeOutcome, RowChange, SearchDoc, StoreError,
@@ -39,6 +39,15 @@ impl Workspace {
         actor: Actor,
         id: String,
     ) -> Result<Versioned<ProjectPurge>, WorkspaceError> {
+        if let Some(provisioner) = self.inner.worktrees.get() {
+            let text = id.clone();
+            let workspace = self.read(move |r| {
+                let (_, now) = projects::find(r, &text)?;
+                check_closed(&now)?;
+                Ok(Id::parse(&now.workspace.id)?)
+            });
+            provisioner.let_go(workspace.await?).await?;
+        }
         let done = self.write(move |tx| purge(tx, actor, &id)).await?;
         let TextPurge {
             finished,
@@ -73,7 +82,7 @@ impl Workspace {
 }
 
 /// What the client is told about a purge.
-fn outcome(purge: Option<PurgeOutcome>) -> TextPurge {
+pub(in crate::services) fn outcome(purge: Option<PurgeOutcome>) -> TextPurge {
     report(purge);
     // A purge that the store says nothing about is not a finished one.
     let blocked_by = match purge {
@@ -88,10 +97,20 @@ fn outcome(purge: Option<PurgeOutcome>) -> TextPurge {
 }
 
 /// Leave a trace of a purge that has not reached every file yet.
-pub(super) fn report(outcome: Option<PurgeOutcome>) {
+pub(in crate::services) fn report(outcome: Option<PurgeOutcome>) {
     if let Some(PurgeOutcome::NotFinished(why)) = outcome {
         tracing::warn!(why = why.code(), "a purge is not finished; trying again");
     }
+}
+
+fn check_closed(project: &Project) -> Result<(), WorkspaceError> {
+    if project.state != ProjectState::Closed.as_str() {
+        return Err(WorkspaceError::refused(
+            "project_open",
+            "only a closed project can be purged",
+        ));
+    }
+    Ok(())
 }
 
 fn purge(
@@ -100,12 +119,7 @@ fn purge(
     text_id: &str,
 ) -> Result<Versioned<Kept>, WorkspaceError> {
     let (project, now) = projects::find(tx, text_id)?;
-    if now.state != ProjectState::Closed.as_str() {
-        return Err(WorkspaceError::refused(
-            "project_open",
-            "only a closed project can be purged",
-        ));
-    }
+    check_closed(&now)?;
     let texts = own_texts(tx, &project)?;
     let trees = ids(
         tx,
@@ -146,7 +160,7 @@ fn purge(
     versioned(tx, kept)
 }
 
-fn ids(db: &impl Rows, sql: &str, of: &str) -> Result<Vec<Id>, StoreError> {
+pub(super) fn ids(db: &impl Rows, sql: &str, of: &str) -> Result<Vec<Id>, StoreError> {
     let ids = db.rows(sql, [of], |row| row.get::<_, String>(0))?;
     ids.iter().map(|id| Id::parse(id)).collect()
 }
@@ -259,7 +273,7 @@ pub(super) fn own_texts(
 
 /// The ids of what one column of one row says and ever said, as far as there
 /// still is any.
-pub(super) fn every_text(
+pub(in crate::services) fn every_text(
     db: &impl Rows,
     table: &'static str,
     id: &str,
@@ -325,7 +339,7 @@ fn texts_of(
 }
 
 /// What is left of the project's sessions.
-fn kept(db: &impl Rows, project: &Id) -> Result<Kept, StoreError> {
+pub(super) fn kept(db: &impl Rows, project: &Id) -> Result<Kept, StoreError> {
     let count = |sql| {
         let count = db.one(sql, [project.as_str()], |row| row.get::<_, i64>(0))?;
         Ok::<_, StoreError>(count.unwrap_or(0).unsigned_abs())

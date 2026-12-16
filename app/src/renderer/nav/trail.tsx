@@ -1,0 +1,33 @@
+import { Fragment, type ReactNode } from "react";
+import { Slot } from "../shell/slots.tsx";
+
+/** Where the user is, in the top bar. The last part is this screen. */
+export function Trail({
+  parts,
+}: {
+  parts: readonly { name: ReactNode; href?: string }[];
+}) {
+  return (
+    <Slot name="crumbs">
+      <nav className="trail" aria-label="Where you are">
+        {parts.map(({ name, href }, at) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a place in the trail.
+          <Fragment key={at}>
+            {at > 0 && (
+              <span className="between" aria-hidden="true">
+                /
+              </span>
+            )}
+            {href === undefined ? (
+              <span aria-current={at === parts.length - 1 ? "page" : undefined}>
+                {name}
+              </span>
+            ) : (
+              <a href={href}>{name}</a>
+            )}
+          </Fragment>
+        ))}
+      </nav>
+    </Slot>
+  );
+}

@@ -1,0 +1,210 @@
+// Everything about one project.
+
+import type { CodingTool, Project } from "@goober/protocol";
+import { ProjectMark } from "../identifiers/marks.tsx";
+import { Name, plainName, written } from "../identifiers/names.tsx";
+import { IdentityPicker } from "../identifiers/picker.tsx";
+import {
+  moveProject,
+  purgeProject,
+  setLook,
+  setProjectOpen,
+  updateProject,
+  useAll,
+  useSetting,
+} from "../nav/data/workspace.ts";
+import { placeOf } from "../nav/places.ts";
+import { WorkspaceLine } from "../nav/workspace-line.tsx";
+import { PutAwayRow } from "./parts/archive-row.tsx";
+import {
+  ButtonLink,
+  Page,
+  Problem,
+  Section,
+  useSaving,
+} from "./parts/parts.tsx";
+import { PurgeRow } from "./parts/purge-row.tsx";
+import { SavedChoice, SavedText, UNCHANGED } from "./parts/saved.tsx";
+import { ProjectAgents } from "./project-agents.tsx";
+import { TOOL_NAMES } from "./tools.tsx";
+
+export function ProjectSettings({ project }: { project: Project }) {
+  const { id, name, purpose, color, icon, channel_id, workspace } = project;
+  const closed = project.state === "closed";
+  const purged = name === "purged";
+  const look = useSaving(UNCHANGED);
+  const session = [...useAll("sessions").values()].find(
+    ({ project_id }) => project_id === id,
+  );
+  // It can be in an archived one, and can only be moved to the others.
+  const channels = [...useAll("channels").values()].filter(
+    ({ id, archived }) => !archived || id === channel_id,
+  );
+  const hidden = channels.find(({ archived }) => archived);
+  return (
+    <Page
+      mark={<ProjectMark color={color} icon={icon} size="page" />}
+      title={<Name of={name} />}
+      lead={
+        purged
+          ? "Project settings. Its name and folder were deleted for good."
+          : closed
+            ? "Project settings. It is closed, so its name, texts and agents can't change."
+            : "Project settings"
+      }
+      end={<ButtonLink href={placeOf.project(id)}>Open project</ButtonLink>}
+    >
+      <WorkspaceLine project={project} />
+      <div className="stack">
+        <div className="two">
+          {!purged && (
+            <SavedText
+              label="Name"
+              note={
+                workspace.kind === "folder"
+                  ? "The folder keeps its name."
+                  : "The branch and folder keep their names."
+              }
+              disabled={closed}
+              value={written(name)}
+              save={(name) => updateProject({ id, name })}
+            />
+          )}
+          <SavedChoice
+            label="Channel"
+            note={
+              hidden &&
+              (hidden.name === "purged"
+                ? "The name of this channel was deleted, so this project isn't in the sidebar. Move it to another channel to see it there."
+                : "This channel is archived, so this project isn't in the sidebar.")
+            }
+            value={channel_id}
+            options={channels.map(({ id, name, archived }) => [
+              id,
+              archived && name !== "purged"
+                ? `${plainName(name)}, archived`
+                : plainName(name),
+            ])}
+            save={(channel) => moveProject(id, channel)}
+          />
+        </div>
+        {!purged && (
+          <SavedText
+            label="What it's for. Agents here read this."
+            lines={3}
+            disabled={closed}
+            value={written(purpose)}
+            save={(purpose) => updateProject({ id, purpose })}
+          />
+        )}
+      </div>
+      <div className="stack">
+        <IdentityPicker
+          color={color}
+          icon={icon}
+          choose={(change) =>
+            void look.run(() => setLook("projects", { id, ...change }))
+          }
+        >
+          <div className="marked">
+            <ProjectMark color={color} icon={icon} />
+            <Name of={name} />
+          </div>
+          {session && (
+            <div className="preview-session">
+              <p className="preview-title">
+                <Name of={session.title} none="Untitled session" />
+              </p>
+              <p className="marked note">
+                <ProjectMark color={color} icon={icon} />
+                <Name of={name} />
+              </p>
+            </div>
+          )}
+        </IdentityPicker>
+        {look.problem !== undefined && <Problem>{look.problem}</Problem>}
+      </div>
+      {!purged && (
+        <>
+          <Section title="Building">
+            <Tool project={project} disabled={closed} />
+          </Section>
+          <ProjectAgents project={project} />
+        </>
+      )}
+      <div>
+        {!purged && (
+          <PutAwayRow
+            away={closed}
+            labels={[
+              { name: "Close this project", button: "Close" },
+              { name: "Open this project again", button: "Open again" },
+            ]}
+            notes={[
+              "Nothing new can start in it. Its sessions and files stay as they are.",
+              "Its folder has to be where it was.",
+            ]}
+            said={[
+              `${plainName(name)} is closed.`,
+              `${plainName(name)} is open again.`,
+            ]}
+            set={(away) => setProjectOpen(id, !away)}
+          />
+        )}
+        {closed && <Purge project={project} />}
+      </div>
+    </Page>
+  );
+}
+
+function Tool({ project, disabled }: { project: Project; disabled: boolean }) {
+  const usual = useSetting("tools.build_with") ?? "claude";
+  const tools = Object.entries(TOOL_NAMES) as [CodingTool, string][];
+  return (
+    <SavedChoice<CodingTool | "">
+      label="Coding tool for new builds"
+      disabled={disabled}
+      value={project.coding_tool ?? ""}
+      options={[["", `${TOOL_NAMES[usual]}, from Settings`], ...tools]}
+      save={(coding_tool) => updateProject({ id: project.id, coding_tool })}
+    />
+  );
+}
+
+/** Deletes what the project is called and where it is. The rest stays. */
+function Purge({ project: { id, name, workspace } }: { project: Project }) {
+  const worktree = workspace.kind === "worktree";
+  return (
+    <PurgeRow
+      purged={name === "purged"}
+      row={{
+        name: "Delete its name and folder from Goober",
+        note: "For good. The files in the folder and what was said in sessions stay.",
+      }}
+      done={{
+        name: "The name and folder of this project were deleted",
+        note: "It can't be opened again. What was said in it stays.",
+        said: "The name, purpose and folder are deleted for good.",
+        kept: "Goober kept what was said in this project:",
+        repeats: "Any of it can repeat the project's name.",
+      }}
+      title={`Delete the name and folder of ${plainName(name)}?`}
+      action="Delete them for good"
+      purge={async () => {
+        const { kept, ...result } = await purgeProject(id);
+        return { ...result, remains: { said: kept } };
+      }}
+    >
+      <p>
+        What goes: the project's name, what it's for, the path of its folder
+        {worktree && ", the name of its branch, the log of its setup"}, and
+        every earlier version of these. The project can't be opened again.
+      </p>
+      <p>
+        What stays: the folder on your Mac with everything in it
+        {worktree && ", its branch"}, and in Goober the project's sessions with
+        their messages and titles. Those can repeat the project's name.
+      </p>
+    </PurgeRow>
+  );
+}

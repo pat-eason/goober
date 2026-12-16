@@ -81,6 +81,32 @@ rebuildable from the log.
   subscription-equivalent or unknown.
 - Terminal output is not stored in the database.
 
+## Workspaces
+
+A project has exactly one workspace: a folder the user chose, or a git worktree
+that Goober makes on a new branch, at `<workspaces root>/<repository>/<project>`.
+The root is `Goober/workspaces` in the home folder for the live data directory,
+`workspaces` inside any other data directory, or what the user chose.
+`goober-paths` is the only crate that names it.
+
+- `goober-worktree` looks at repositories, makes worktrees and copies ignored
+  files. It runs the system's `git` by argument vector, through a `Runner` that
+  the engine provides, so every process still starts in one place. Its module
+  `git.rs` is the only one that builds git commands.
+- `services/project_workspace` has the list of repositories, runs the user's
+  setup command, and notices folders that went away. It implements the
+  `Provisioner` that `project.create` asks for a worktree.
+- One change to a repository happens at a time, with a lock for each repository.
+  No transaction of the database is open while git runs.
+- Neither knows about terminals, agents or the chat. Whether something runs in a
+  workspace is read from the rows of those services.
+
+A worktree is made in steps that can each be taken back: its folder, its branch,
+its files. The rows are stored first, in the state `creating`. If it fails, they
+go again, unless something is left that cannot be removed safely. What a
+workspace is isolated from, and what not, is in
+[SECURITY.md](SECURITY.md#workspace-isolation).
+
 ## Terminals
 
 `goober-pty` opens pseudo-terminals, reads them and keeps their screens. The
@@ -127,6 +153,11 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   everyone else's as tagged user text. Rendering at sequence n+1 keeps the
   rendering at n as a prefix, which keeps provider prompt caches warm. Speaker
   tags inside message bodies are escaped so an agent cannot forge another.
+- **Threads** branch from any message, also from one in a thread. A thread has
+  only its own messages. What it begins with is read from the line it branched
+  from, up to the branch, in one query at any depth. So the view of a thread
+  starts with the same blocks as that of its parent, and a provider's cache of
+  them serves both. Each line has its own queue and its own burst.
 - **Turn taking.** An agent replies when mentioned; with no mention the
   session's lead agent replies. Agent-to-agent replies are capped per message.
 - **Spend limits** are user settings: an amount to ask before continuing, and a
@@ -178,6 +209,7 @@ numbers.
 | `crates/goober-pty` | Pseudo-terminal hosting and grids |
 | `crates/goober-chat` | Chat providers and context assembly |
 | `crates/goober-agents` | Coding-agent adapters |
+| `crates/goober-worktree` | Git repositories, worktrees and copied files |
 | `crates/goober-engine` | The engine binary |
 | `crates/goober-hook` | The hook binary |
 | `app/` | Electron app |

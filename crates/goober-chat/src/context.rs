@@ -12,7 +12,7 @@
 //! is the one thing that changes an earlier block.
 //!
 //! A thread is the conversation it branched from, up to the branch, followed by
-//! its own entries. Both go into one list.
+//! its own entries. See [`crate::threads::render`].
 
 use crate::names::{APP, AgentId, Handle};
 use crate::provider::ProviderRequest;
@@ -113,6 +113,10 @@ pub struct Render {
     pub system: Vec<String>,
     /// One per entry, after one more at the start if the agent spoke first.
     pub blocks: Vec<Block>,
+    /// How many blocks at the start are shared with the conversation that this
+    /// one branched from. They are the same there to the byte, so a provider
+    /// that has them in its cache has them for both. 0 for the main line.
+    pub shared: usize,
 }
 
 /// A reply can be this long unless the caller says otherwise.
@@ -120,6 +124,17 @@ pub const DEFAULT_MAX_TOKENS: u32 = 4096;
 
 pub fn render(viewer: &Viewer, entries: &[Entry]) -> Render {
     let mut blocks = Vec::with_capacity(entries.len() + 1);
+    add(&mut blocks, viewer, entries);
+    Render {
+        system: instructions(viewer),
+        blocks,
+        shared: 0,
+    }
+}
+
+/// Puts more of a conversation after what there is of it. What is there stays
+/// as it is.
+pub(crate) fn add(blocks: &mut Vec<Block>, viewer: &Viewer, entries: &[Entry]) {
     for entry in entries {
         let block = match entry {
             Entry::Message { speaker, body } => match speaker {
@@ -148,10 +163,6 @@ pub fn render(viewer: &Viewer, entries: &[Entry]) -> Render {
             blocks.push(from_others(&app_tag(), OPENING));
         }
         blocks.push(block);
-    }
-    Render {
-        system: instructions(viewer),
-        blocks,
     }
 }
 
@@ -213,10 +224,20 @@ impl Render {
     /// A provider that caches by block looks back only some 20 blocks for an
     /// earlier entry. The agent's last request ended right before its own last
     /// message, so the second one finds it however much was said since.
+    ///
+    /// In a thread also the two of the shared part, as if it ended there. Then
+    /// the shared part is in the cache by itself, and every other thread from
+    /// the same message finds it. That makes four, the most that Anthropic
+    /// takes. They cost nothing, only what is written to the cache does.
     fn breakpoints(&self) -> Vec<usize> {
-        let own = self.blocks.iter().rposition(|b| b.role == Role::Assistant);
-        let last = self.blocks.len().checked_sub(1);
-        let mut at: Vec<_> = own.into_iter().chain(last).collect();
+        let ends = |blocks: &[Block]| {
+            let own = blocks.iter().rposition(|b| b.role == Role::Assistant);
+            own.into_iter().chain(blocks.len().checked_sub(1))
+        };
+        let shared = self.shared.min(self.blocks.len());
+        let shared = ends(&self.blocks[..shared]);
+        let mut at: Vec<_> = shared.chain(ends(&self.blocks)).collect();
+        at.sort_unstable();
         at.dedup();
         at
     }

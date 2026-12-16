@@ -1,0 +1,330 @@
+/*
+ * The frame of the window. Rows, columns and their reverse put each part at its
+ * place, so nothing here names a side. Tab follows what is seen and not the
+ * order in the document (`reading-flow`).
+ */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-interface);
+  font-size: var(--text-body);
+  line-height: var(--line-body);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+h1 {
+  font-size: var(--text-screen);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-tight);
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--edge-focus) solid var(--color-track);
+  outline-offset: var(--edge-focus);
+}
+
+.soft {
+  color: var(--color-ink-soft);
+}
+
+.code {
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+  font-variant-numeric: tabular-nums;
+}
+
+.panel {
+  background: var(--color-panel);
+  border: var(--edge) solid var(--color-panel-edge);
+  border-radius: var(--radius-panel);
+}
+
+.icon {
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* The top bar is also the handle that moves the window. */
+.top-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-top-bar);
+  padding-inline: var(--size-window-buttons) var(--pad-edge);
+  -webkit-app-region: drag;
+}
+
+.top-bar :is(a, button, input) {
+  -webkit-app-region: no-drag;
+}
+
+.logo {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  stroke-linecap: round;
+  stroke-width: 2.6;
+}
+
+.logo-track {
+  stroke: var(--color-action);
+}
+
+.logo-branch {
+  stroke: var(--color-track);
+}
+
+.crumbs {
+  font-size: var(--text-interface);
+  font-weight: var(--weight-strong);
+}
+
+.actions,
+.meters {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 var(--gap-panels) var(--gap-panels);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+  font-size: var(--text-interface);
+}
+
+.banner[data-state="connecting"] .icon {
+  color: var(--color-track);
+}
+
+.banner[data-state="reconnecting"] .icon {
+  color: var(--color-error);
+}
+
+.body,
+.work {
+  display: flex;
+  flex: 1;
+  gap: var(--gap-panels);
+  min-width: 0;
+  min-height: 0;
+  reading-flow: flex-visual;
+}
+
+.body {
+  padding-inline: var(--gap-panels);
+}
+
+[data-strip="right"] .body {
+  flex-direction: row-reverse;
+}
+
+[data-strip="top"] .body {
+  flex-direction: column;
+}
+
+[data-strip="bottom"] .body {
+  flex-direction: column-reverse;
+}
+
+[data-session-side="right"] .work {
+  flex-direction: row-reverse;
+}
+
+.strip,
+.strip-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.strip {
+  flex: none;
+  justify-content: space-between;
+  padding: var(--pad-strip);
+}
+
+:is([data-strip="top"], [data-strip="bottom"]) :is(.strip, .strip-group) {
+  flex-direction: row;
+}
+
+.strip-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-width: var(--size-strip-item);
+  height: var(--size-strip-item);
+  border-radius: var(--radius-card);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  text-decoration: none;
+  transition: background-color var(--time-hover);
+}
+
+.strip-item:hover,
+.strip-item[aria-current] {
+  background: var(--color-raised);
+}
+
+.strip-item[aria-current] {
+  color: var(--color-ink);
+}
+
+/* Still read out when it is not seen. */
+[data-names="icons"] .strip-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-names="names"] .strip-item {
+  justify-content: start;
+  padding-inline: var(--space-3);
+}
+
+.sidebar {
+  flex: none;
+  width: var(--size-sidebar);
+  padding: var(--pad-panel);
+  overflow-y: auto;
+}
+
+.empty {
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.screen {
+  flex: 1;
+  min-width: 0;
+  padding: var(--pad-screen);
+  overflow-y: auto;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 100%;
+}
+
+/* It is focused when it opens, and it is not something to press. */
+main:focus-visible {
+  outline: none;
+}
+
+main > p {
+  max-width: var(--size-text-column);
+  font-size: var(--text-reading);
+}
+
+/* The main action of a screen. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  align-self: start;
+  min-height: var(--size-control);
+  padding-inline: var(--space-4);
+  background: var(--color-action);
+  border-radius: var(--radius-control);
+  color: var(--color-action-ink);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-strong);
+  text-decoration: none;
+}
+
+/* A page of its own, so there is no frame around it. */
+.crashed {
+  gap: var(--space-4);
+  justify-content: center;
+  padding: var(--pad-screen) var(--size-window-buttons);
+}
+
+.status-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-status-bar);
+  padding-inline: var(--pad-edge);
+  font-size: var(--text-small);
+}
+
+.connection {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink-soft);
+}
+
+/* Full while connected and empty otherwise, so it does not need its colour. */
+.dot {
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border: 1.5px solid var(--color-track);
+  border-radius: 50%;
+}
+
+[data-engine="connected"] .dot {
+  background: var(--color-track);
+}
+
+[data-engine="reconnecting"] .dot {
+  border-color: var(--color-error);
+}
+
+/* No room for both. The strip is the way around, so it is what stays. */
+@media (width < 860px) {
+  :root .body {
+    flex-direction: column;
+  }
+
+  .strip,
+  .strip-group {
+    flex-direction: row;
+  }
+
+  .sidebar {
+    display: none;
+  }
+}

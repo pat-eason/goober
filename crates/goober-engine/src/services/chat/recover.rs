@@ -5,7 +5,7 @@
 //! most it can have cost stays in the books. Messages that were waiting go on
 //! waiting: nothing is sent because the engine starts.
 
-use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, WriteTx};
+use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, StoreError, WriteTx};
 
 use super::Chat;
 use super::history::Place;
@@ -43,14 +43,15 @@ fn mend(tx: &mut WriteTx<'_>, place: Option<&Place>) -> Result<usize, StoreError
     };
     let replies = tx.query(
         &format!(
-            "SELECT id, session_id FROM message WHERE {here} AND state = 'streaming'
+            "SELECT id, session_id, thread_id FROM message WHERE {here} AND state = 'streaming'
              ORDER BY created_seq"
         ),
         (session, thread),
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        found,
     )?;
-    for (reply, session) in replies {
-        let (reply, session) = (Id::parse(&reply)?, Id::parse(&session)?);
+    for (reply, session, thread) in replies {
+        let reply = Id::parse(&reply)?;
+        let place = Place::stored(&session, thread.as_deref())?;
         let parts = tx.query(
             "SELECT c.body FROM events AS e JOIN content AS c ON c.created_seq = e.seq
              WHERE e.entity_type = 'message' AND e.entity_id = ?1 AND e.kind = ?2
@@ -69,7 +70,8 @@ fn mend(tx: &mut WriteTx<'_>, place: Option<&Place>) -> Result<usize, StoreError
         }
         tx.append(
             NewEvent::new(Actor::System, "message.interrupted", "message", &reply)
-                .data("session_id", &session)
+                .data("session_id", &place.session)
+                .data("thread_id", place.thread.as_ref())
                 .data("code", ENGINE_STOPPED)
                 .row(RowChange::update("message", [("id", (&reply).into())], set)),
         )?;
@@ -77,17 +79,16 @@ fn mend(tx: &mut WriteTx<'_>, place: Option<&Place>) -> Result<usize, StoreError
 
     let bursts = tx.query(
         &format!(
-            "SELECT id, session_id FROM burst WHERE {here} AND state IN ('running', 'waiting')
-             ORDER BY created_seq"
+            "SELECT id, session_id, thread_id FROM burst
+             WHERE {here} AND state IN ('running', 'waiting') ORDER BY created_seq"
         ),
         (session, thread),
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        found,
     )?;
-    for (burst, session) in &bursts {
-        let (burst, session) = (Id::parse(burst)?, Id::parse(session)?);
+    for (burst, session, thread) in &bursts {
         tx.append(ended(
-            &burst,
-            &session,
+            &Id::parse(burst)?,
+            &Place::stored(session, thread.as_deref())?,
             "burst.interrupted",
             "interrupted",
             Actor::System,
@@ -95,4 +96,9 @@ fn mend(tx: &mut WriteTx<'_>, place: Option<&Place>) -> Result<usize, StoreError
         ))?;
     }
     Ok(bursts.len())
+}
+
+/// What was not finished, its session and its thread.
+fn found(row: &Row<'_>) -> rusqlite::Result<(String, String, Option<String>)> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
 }

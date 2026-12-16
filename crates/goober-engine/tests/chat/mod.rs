@@ -9,9 +9,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place};
+use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place, store_message};
+use goober_engine::threads::{BranchPoint, NewThread, fork_thread};
+use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
+use goober_protocol::threads::ThreadStatus;
 use goober_store::{
     Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as Stored,
 };
@@ -62,7 +65,16 @@ struct Query {
 #[derive(Deserialize)]
 struct DraftOf {
     session: String,
+    thread: Option<String>,
     purpose: String,
+}
+
+#[derive(Deserialize)]
+struct Review {
+    session: String,
+    title: String,
+    text: String,
+    to: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +98,21 @@ struct Branch {
     brief: Option<String>,
 }
 
+/// What came out of a thread, in the main line or in another thread.
+#[derive(Deserialize)]
+struct BringBack {
+    session: String,
+    source: String,
+    kind: String,
+    into: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Close {
+    id: String,
+    status: String,
+}
+
 pub fn add_methods(context: &Context, registry: &mut Registry) {
     on_store(context, registry, "test.query", |store, params: Query| {
         store.read(|r| {
@@ -105,6 +132,25 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
     on_store(context, registry, "test.branch", |store, it: Branch| {
         Ok(json!(store.write(move |tx| branch(tx, it))?.value))
     });
+    on_store(
+        context,
+        registry,
+        "test.bring_back",
+        |store, it: BringBack| Ok(json!(store.write(move |tx| bring_back(tx, it))?.value)),
+    );
+    // The state of a thread that a merge will set one day.
+    on_store(context, registry, "test.close", |store, it: Close| {
+        let status = ThreadStatus::from_name(&it.status).expect("a status");
+        let thread = parse(&it.id);
+        let set = [
+            ("status", status.as_str().into()),
+            ("updated_seq", Stored::SEQ),
+        ];
+        let row = RowChange::update("thread", [("id", (&thread).into())], set);
+        let event = NewEvent::new(Actor::System, "test.closed", "thread", &thread).row(row);
+        store.write(move |tx| tx.append(event))?;
+        Ok(Value::Null)
+    });
 
     let chat = context.chat.clone();
     registry.method("test.draft", move |_: AppOrigin, params: DraftOf| {
@@ -115,7 +161,10 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 _ => DraftPurpose::Handoff,
             };
             let draft = Draft {
-                place: Place::main(parse(&params.session)),
+                place: Place {
+                    session: parse(&params.session),
+                    thread: params.thread.as_deref().map(parse),
+                },
                 purpose,
                 agent: None,
                 instruction: "Sum up this conversation.".to_owned(),
@@ -142,6 +191,42 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
             };
             let sent = chat.send_message(Actor::Assistant, message).await;
             sent.map_err(ErrorBody::from)
+        }
+    });
+    // A thread at the end of a session and the first message in it, both or
+    // neither, the way a review will open one.
+    let (chat, database) = (context.chat.clone(), context.database.clone());
+    registry.method("test.review", move |_: AppOrigin, it: Review| {
+        let (chat, database) = (chat.clone(), database.clone());
+        async move {
+            let session = parse(&it.session);
+            let from = Place::main(session.clone());
+            let done = database.run(move |store| {
+                store.write(move |tx| {
+                    let new = NewThread {
+                        from,
+                        at: BranchPoint::End,
+                        title: Some(it.title),
+                        origin: Some("review"),
+                    };
+                    let thread = fork_thread(tx, Actor::User, new)?;
+                    let message = NewMessage {
+                        place: Place {
+                            session,
+                            thread: Some(thread),
+                        },
+                        kind: "review",
+                        text: it.text,
+                        to: Some(it.to.iter().map(|id| parse(id)).collect()),
+                    };
+                    let place = message.place.clone();
+                    store_message(tx, Actor::User, message)?;
+                    Ok::<_, WorkspaceError>(place)
+                })
+            });
+            let place = done.await.map_err(ErrorBody::from)?.value;
+            chat.start(place.clone());
+            Ok::<_, ErrorBody>(place.thread.map(|thread| thread.to_string()))
         }
     });
 }
@@ -197,8 +282,37 @@ fn dump(store: &Store) -> Result<BTreeMap<String, Vec<Vec<String>>>, StoreError>
     })
 }
 
-/// A thread with one message, and what was made from it, as the service for
-/// threads will write them one day. Answers with the ids.
+/// The message that a merge will write one day.
+fn bring_back(tx: &mut goober_store::WriteTx<'_>, it: BringBack) -> Result<String, StoreError> {
+    let kind = match it.kind.as_str() {
+        "recap" => "recap",
+        "merge" => "merge",
+        _ => "handoff",
+    };
+    let id = Id::new();
+    let body = tx.text(ContentKind::RECAP, "What came out of it");
+    let into = it.into.as_deref().map(parse);
+    let row = RowChange::insert(
+        "message",
+        [("id", (&id).into())],
+        [
+            ("session_id", (&parse(&it.session)).into()),
+            ("thread_id", into.as_ref().into()),
+            ("kind", kind.into()),
+            ("author", "user".into()),
+            ("source_thread_id", (&parse(&it.source)).into()),
+            ("body_content_id", (&body).into()),
+            ("state", "complete".into()),
+            ("created_seq", Stored::SEQ),
+            ("placed_seq", Stored::SEQ),
+        ],
+    );
+    tx.append(NewEvent::new(Actor::System, "test.added", "message", &id).row(row))?;
+    Ok(id.to_string())
+}
+
+/// A thread with one message, and what was made from it, as a merge will write
+/// it one day. Answers with the ids.
 fn branch(tx: &mut goober_store::WriteTx<'_>, it: Branch) -> Result<Value, StoreError> {
     let (session, from) = (parse(&it.session), parse(&it.from));
     let parent = it.parent.as_deref().map(parse);
@@ -429,10 +543,31 @@ pub trait Talk: App {
     /// The conversation as lines of `author: text (state)`, the state left out
     /// when it is complete.
     fn lines(&mut self, session: &str) -> Vec<String> {
-        let page = self.page(session);
-        let messages = page["messages"].as_array().expect("a list").iter();
-        let waiting = page["waiting"].as_array().expect("a list").iter();
-        messages.chain(waiting).map(line).collect()
+        lines_of(&self.page(session))
+    }
+
+    /// A thread from this message, which is in `parent` or in the main line.
+    /// Returns its id.
+    fn fork(&mut self, session: &str, parent: Option<&str>, from: &str) -> String {
+        let params = json!({
+            "session_id": session, "parent_thread_id": parent, "at_message_id": from,
+        });
+        id(&self.value("thread.fork", params))
+    }
+
+    /// The same three in a thread.
+    fn say_in(&mut self, session: &str, thread: &str, text: &str) -> String {
+        let params = json!({"session_id": session, "thread_id": thread, "text": text});
+        id(&self.value("session.send_message", params))
+    }
+
+    fn page_in(&mut self, session: &str, thread: &str) -> Value {
+        let params = json!({"session_id": session, "thread_id": thread});
+        self.run("message.list", params)
+    }
+
+    fn lines_in(&mut self, session: &str, thread: &str) -> Vec<String> {
+        lines_of(&self.page_in(session, thread))
     }
 
     /// One number from the database.
@@ -457,6 +592,12 @@ fn limit(limit: Value) -> Value {
         true => json!({ "micro_usd": limit }),
         false => limit,
     }
+}
+
+fn lines_of(page: &Value) -> Vec<String> {
+    let messages = page["messages"].as_array().expect("a list").iter();
+    let waiting = page["waiting"].as_array().expect("a list").iter();
+    messages.chain(waiting).map(line).collect()
 }
 
 pub fn line(message: &Value) -> String {

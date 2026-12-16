@@ -53,7 +53,7 @@ pub struct ById {
     pub id: String,
 }
 
-/// Parameters of `agent.list` and `channel.list`.
+/// Parameters of `agent.list`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 #[cfg_attr(
@@ -188,6 +188,8 @@ macro_rules! names {
         impl $type {
             /// All of them, in the order in which they are given out.
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+            /// What [`Self::as_str`] gives for each of them.
+            pub const NAMES: &'static [&'static str] = &[$($name),+];
 
             pub fn as_str(self) -> &'static str {
                 match self {
@@ -289,6 +291,57 @@ pub struct CreateChannel {
     pub lead: Option<String>,
 }
 
+/// Parameters of `channel.list`, oldest first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "workspace.ts", optional_fields)
+)]
+pub struct ListChannels {
+    /// Archived ones too.
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub with_archived: bool,
+    pub after: Option<u64>,
+    pub limit: Option<u32>,
+}
+
+/// Parameters of `channel.update`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "workspace.ts", optional_fields)
+)]
+pub struct UpdateChannel {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub purpose: Option<String>,
+}
+
+/// Parameters of `channel.set_look` and `project.set_look`. What is left out
+/// stays as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "workspace.ts", optional_fields)
+)]
+pub struct SetLook {
+    pub id: String,
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<Color>", optional))]
+    pub color: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<Icon>", optional))]
+    pub icon: Option<String>,
+}
+
 /// Parameters of `channel.set_agents`. Replaces the whole list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -300,6 +353,28 @@ pub struct SetChannelAgents {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub lead: Option<String>,
+}
+
+/// The answer of `channel.purge`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct ChannelPurge {
+    /// Like [`TextPurge::finished`].
+    pub finished: bool,
+    /// Like [`TextPurge::blocked_by`].
+    pub blocked_by: Option<String>,
+    pub kept: ChannelKept,
+}
+
+/// What `channel.purge` leaves alone, of the projects that are in the channel
+/// now. Any of it can repeat the channel's name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct ChannelKept {
+    /// Projects that still have their own name.
+    pub projects: u64,
+    /// What was written in the sessions of all of them.
+    pub said: Kept,
 }
 
 // Projects --------------------------------------------------------------------
@@ -316,9 +391,25 @@ pub struct Project {
     pub color: String,
     #[cfg_attr(test, ts(as = "Icon"))]
     pub icon: String,
+    /// What new coding sessions in it run. Null for the one in the settings.
+    #[cfg_attr(test, ts(as = "Option<CodingTool>"))]
+    pub coding_tool: Option<String>,
     #[cfg_attr(test, ts(as = "ProjectState"))]
     pub state: String,
+    /// The ids of the agents that are in this project beside those of its
+    /// channel, in order. Some may be archived.
+    pub agents: Vec<String>,
     pub workspace: Workspace,
+}
+
+names! {
+    /// A coding CLI that Goober can start.
+    CodingTool {
+        Claude = "claude",
+        Codex = "codex",
+        Opencode = "opencode",
+        Pi = "pi",
+    }
 }
 
 names! {
@@ -434,6 +525,45 @@ pub struct RenameProject {
     pub name: String,
 }
 
+/// Parameters of `project.update`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "workspace.ts", optional_fields)
+)]
+pub struct UpdateProject {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub purpose: Option<String>,
+    /// Empty for the one in the settings.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "CodingTool | \"\"", optional))]
+    pub coding_tool: Option<String>,
+}
+
+/// Parameters of `project.set_agents`. Replaces the whole list. There is no
+/// lead: that is the channel's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct SetProjectAgents {
+    pub id: String,
+    pub agents: Vec<String>,
+}
+
+/// Parameters of `project.move`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct MoveProject {
+    pub id: String,
+    pub channel_id: String,
+}
+
 /// Parameters of `project.list`, oldest first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -443,8 +573,11 @@ pub struct RenameProject {
     ts(export, export_to = "workspace.ts", optional_fields)
 )]
 pub struct ListProjects {
-    /// Only those of one channel.
+    /// Only those of one channel, which may be archived.
     pub channel_id: Option<String>,
+    /// Without `channel_id`: those of archived channels too.
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub with_archived: bool,
     pub after: Option<u64>,
     pub limit: Option<u32>,
 }
@@ -672,6 +805,8 @@ mod tests {
             assert_eq!(wire(icon), icon.as_str());
         }
         assert_eq!((Color::ALL.len(), Icon::ALL.len()), (8, 18));
+        let colors: Vec<_> = Color::ALL.iter().map(|it| it.as_str()).collect();
+        assert_eq!(Color::NAMES, colors);
         assert_eq!(Color::from_name("Rose"), None);
         for state in WorkspaceState::ALL {
             assert_eq!(wire(state), state.as_str());
@@ -736,7 +871,9 @@ mod tests {
             purpose: Some(longest(Limits::PURPOSE)),
             color: "periwinkle".to_owned(),
             icon: "compass".to_owned(),
+            coding_tool: Some("opencode".to_owned()),
             state: "closed".to_owned(),
+            agents: ids(),
             workspace: Workspace {
                 id: id(),
                 kind: "worktree".to_owned(),

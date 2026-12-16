@@ -22,6 +22,7 @@ use crate::common::{Engine, play_the_engine, temp_dir};
 use crate::delivery::Follower;
 
 mod seed;
+mod settings;
 pub mod worktrees;
 
 /// Not a test. [`start`] runs this binary again with only this in it.
@@ -60,7 +61,7 @@ struct One {
     id: String,
 }
 
-fn add_methods(context: &Context, registry: &mut Registry) {
+pub fn add_methods(context: &Context, registry: &mut Registry) {
     on_store(context, registry, "test.query", |store, params: Query| {
         store.read(|r| Ok(json!(table(r, &params.sql)?)))
     });
@@ -75,6 +76,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         Ok(json!(format!("{outcome:?}")))
     });
     on_store(context, registry, "test.seed", seed::seed);
+    settings::add_methods(context, registry);
 
     // The way the assistant will call it: as somebody who is not the user.
     let workspace = context.workspace.clone();
@@ -114,7 +116,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
     });
 }
 
-fn on_store<P: DeserializeOwned + Send + 'static>(
+pub fn on_store<P: DeserializeOwned + Send + 'static>(
     context: &Context,
     registry: &mut Registry,
     name: &'static str,

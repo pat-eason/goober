@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::chat::{Burst, Message, UsageSession};
+use crate::threads::Thread;
 use crate::workspace::{Agent, AgentDetails, ChatChannel, Project, Session, StoredText};
 
 /// How much a search takes and gives.
@@ -185,21 +186,25 @@ pub struct PreviewOf {
 pub enum SearchPreview {
     Session {
         session: Session,
-        /// What is going on there. Its `question` is what it waits for.
+        /// What is going on in its main line. The `question` is what it waits
+        /// for.
         burst: Option<Burst>,
         last_message: Option<Message>,
         usage: UsageSession,
     },
     Thread {
-        thread: ThreadPreview,
+        thread: Thread,
         session: Session,
+        /// What is going on in the thread.
+        burst: Option<Burst>,
+        last_message: Option<Message>,
     },
     Message {
         message: Message,
         /// The agent that wrote it, if one did.
         author: Option<Agent>,
         session: Session,
-        thread: Option<ThreadPreview>,
+        thread: Option<Thread>,
     },
     Project {
         project: Project,
@@ -227,15 +232,6 @@ pub enum SearchPreview {
         state: String,
         project: Project,
     },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(TS), ts(export, export_to = "search.ts"))]
-pub struct ThreadPreview {
-    pub id: String,
-    pub title: Option<StoredText>,
-    /// `open`, `parked`, `merged`, `discarded` or `handed_off`.
-    pub status: String,
 }
 
 /// What an agent did on this calendar day.

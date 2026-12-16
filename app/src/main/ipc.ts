@@ -1,0 +1,319 @@
+// What a page can ask of the main process. Every message is from a stranger
+// until its sender and its content have been checked.
+
+import { METHODS, type Method, type Outcome } from "@goober/protocol";
+import type {
+  IpcMain,
+  IpcMainEvent,
+  IpcMainInvokeEvent,
+  MessagePortMain,
+  WebContents,
+} from "electron";
+import { appError, CHANNEL } from "../preload/api.ts";
+import { ORIGIN } from "./bundle.ts";
+import type { Link } from "./engine/link.ts";
+import type { Outlet } from "./engine/outlet.ts";
+import { endView, refusal } from "./engine/views.ts";
+import { externalAddress } from "./hardening.ts";
+
+/** Ports that one page can have open. */
+export const MAX_SUBSCRIPTIONS = 8;
+export const MAX_TERMINALS = 64;
+
+/** Values in the parameters of one request, and how deep they can be nested. */
+const MAX_VALUES = 100_000;
+const MAX_DEPTH = 32;
+
+/** Longer than any id of the engine. */
+const MAX_ID = 64;
+
+/** How long a click or a key counts. As long as it does for Chromium. */
+const INPUT_LASTS = 5_000;
+
+/** What a person does on purpose, unlike moving the pointer or scrolling. */
+const DELIBERATE = new Set<string>(["mouseUp", "rawKeyDown", "keyDown"]);
+
+/**
+ * Subscriptions and views of terminals are tied to a connection, which the page
+ * knows nothing of. They have channels of their own, and a page that could call
+ * these could name the view of another one.
+ */
+const RESERVED: readonly Method[] = [
+  "events.subscribe",
+  "events.unsubscribe",
+  "terminal.attach",
+  "terminal.bind_stream",
+  "terminal.detach",
+];
+const CALLABLE = new Set<string>(
+  METHODS.filter((name) => !RESERVED.includes(name)),
+);
+
+type Kind = "subscription" | "terminal";
+
+/** A page of ours, and what it has open. */
+class Page {
+  readonly contents: WebContents;
+  readonly outlets: Record<Kind, Set<PortOutlet>> = {
+    subscription: new Set(),
+    terminal: new Set(),
+  };
+  watchesStatus = false;
+  /** A dialog is open on top of it. */
+  choosing = false;
+  /** When the user last clicked or pressed a key, if nothing has used it. */
+  #input: number | undefined;
+
+  constructor(contents: WebContents) {
+    this.contents = contents;
+  }
+
+  noteInput(): void {
+    this.#input = performance.now();
+  }
+
+  /** Whether the user did something a moment ago. It counts once. */
+  takeInput(): boolean {
+    const input = this.#input;
+    this.#input = undefined;
+    return input !== undefined && performance.now() - input < INPUT_LASTS;
+  }
+
+  /**
+   * Its process is gone. A page that is only loaded again needs no help: the
+   * ports of the old document close by themselves.
+   */
+  leave(): void {
+    this.watchesStatus = false;
+    for (const outlets of Object.values(this.outlets))
+      for (const outlet of [...outlets]) outlet.leave();
+  }
+}
+
+export class Pages {
+  readonly #pages = new Map<WebContents, Page>();
+  readonly #link: Link;
+  readonly #openExternal: (address: string) => void;
+  readonly #chooseFolder: (contents: WebContents) => Promise<string | null>;
+
+  constructor(
+    link: Link,
+    ipc: IpcMain,
+    openExternal: (address: string) => void,
+    chooseFolder: (contents: WebContents) => Promise<string | null>,
+  ) {
+    this.#link = link;
+    this.#openExternal = openExternal;
+    this.#chooseFolder = chooseFolder;
+    ipc.handle(CHANNEL.invoke, (event, method, params) =>
+      this.#invoke(event, method, params),
+    );
+    ipc.handle(CHANNEL.chooseFolder, (event) => this.#choose(event));
+    ipc.on(CHANNEL.subscribe, (event, sinceSeq) => {
+      const outlet = this.#accept(event, "subscription", MAX_SUBSCRIPTIONS);
+      if (outlet === undefined) return;
+      if (Number.isSafeInteger(sinceSeq) && sinceSeq >= 0)
+        link.subscribe(sinceSeq, outlet);
+      else outlet.close();
+    });
+    ipc.on(CHANNEL.terminal, (event, wish) => {
+      const { terminal, credit } = isRecord(wish) ? wish : {};
+      const tooMany = refusal(
+        appError("too_many_requests", `a page has ${MAX_TERMINALS} at most`),
+      );
+      const outlet = this.#accept(event, "terminal", MAX_TERMINALS, tooMany);
+      if (outlet === undefined) return;
+      // Whether there is such a terminal is for the engine to say.
+      if (typeof terminal === "string" && terminal.length <= MAX_ID)
+        link.openTerminal(terminal, credit as number, outlet);
+      else
+        endView(outlet, refusal(appError("bad_request", "that is not an id")));
+    });
+    ipc.on(CHANNEL.openLink, (event, address) =>
+      this.#openLink(event, address),
+    );
+    ipc.on(CHANNEL.watchStatus, (event) => {
+      const page = this.#sender(event);
+      if (page === undefined) return;
+      page.watchesStatus = true;
+      page.contents.send(CHANNEL.status, link.status);
+    });
+    link.onStatus((status) => {
+      for (const page of this.#pages.values())
+        if (page.watchesStatus) page.contents.send(CHANNEL.status, status);
+    });
+  }
+
+  /** From now on `contents` can ask for things. Nobody else can. */
+  admit(contents: WebContents): void {
+    const page = new Page(contents);
+    this.#pages.set(contents, page);
+    contents.on("render-process-gone", () => page.leave());
+    contents.on("input-event", (_event, { type }) => {
+      if (DELIBERATE.has(type)) page.noteInput();
+    });
+    contents.once("destroyed", () => {
+      this.#pages.delete(contents);
+      page.leave();
+    });
+  }
+
+  /**
+   * The page a message came from, or undefined if it is not one of ours: some
+   * other contents, a frame within the page, or a document from elsewhere.
+   */
+  #sender(event: IpcMainEvent | IpcMainInvokeEvent): Page | undefined {
+    const frame = event.senderFrame;
+    if (frame === null || frame.parent !== null || frame.origin !== ORIGIN)
+      return undefined;
+    return this.#pages.get(event.sender);
+  }
+
+  async #invoke(
+    event: IpcMainInvokeEvent,
+    method: unknown,
+    params: unknown,
+  ): Promise<Outcome> {
+    // Says no more than this. Whoever it is should not learn what there is.
+    if (this.#sender(event) === undefined) throw new Error("refused");
+    if (typeof method !== "string" || !CALLABLE.has(method))
+      return { error: appError("bad_request", "there is no such method") };
+    if (!isRecord(params) || !isJson(params))
+      return { error: appError("bad_request", "the parameters are not JSON") };
+    return this.#link.invoke(method as Method, params);
+  }
+
+  /**
+   * Ask the user for a folder. As for a link, there has to be a click or a key
+   * that nothing else has used, so a page cannot open a dialog by itself, and a
+   * second one does not open on top of the first.
+   */
+  async #choose(event: IpcMainInvokeEvent): Promise<string | null> {
+    const page = this.#sender(event);
+    if (page === undefined) throw new Error("refused");
+    if (page.choosing || !page.takeInput()) return null;
+    page.choosing = true;
+    try {
+      return await this.#chooseFolder(page.contents);
+    } finally {
+      page.choosing = false;
+    }
+  }
+
+  /** `refusal` is the last thing a page hears that has too many of a kind. */
+  #accept(
+    event: IpcMainEvent,
+    kind: Kind,
+    most: number,
+    refusal?: object,
+  ): Outlet | undefined {
+    const page = this.#sender(event);
+    const [port] = event.ports;
+    if (page === undefined || port === undefined || event.ports.length !== 1) {
+      for (const each of event.ports) each.close();
+      return undefined;
+    }
+    const open = page.outlets[kind];
+    if (open.size >= most) {
+      if (refusal !== undefined) port.postMessage(refusal);
+      port.close();
+      return undefined;
+    }
+    const outlet = new PortOutlet(port, () => open.delete(outlet));
+    open.add(outlet);
+    return outlet;
+  }
+
+  /**
+   * Hand an address to the user's browser. The preload asks for this when the
+   * user has clicked a link, and checks that it was the user. Here it counts
+   * whether there was a click or a key at all, which no page can pretend, and
+   * each is good for one link.
+   */
+  #openLink(event: IpcMainEvent, address: unknown): void {
+    const page = this.#sender(event);
+    if (page === undefined || typeof address !== "string") return;
+    const external = externalAddress(address);
+    if (external !== undefined && page.takeInput())
+      this.#openExternal(external);
+  }
+}
+
+class PortOutlet implements Outlet {
+  readonly #port: MessagePortMain;
+  readonly #closed: () => void;
+  readonly #leaving: (() => void)[] = [];
+  #open = true;
+
+  /** `closed` is called once, whichever side it was. */
+  constructor(port: MessagePortMain, closed: () => void) {
+    this.#port = port;
+    this.#closed = closed;
+    port.once("close", () => this.leave());
+  }
+
+  post(message: unknown): void {
+    if (this.#open) this.#port.postMessage(message);
+  }
+
+  onMessage(handler: (message: unknown) => void): void {
+    this.#port.on("message", ({ data }) => {
+      if (this.#open) handler(data);
+    });
+    this.#port.start();
+  }
+
+  onClose(handler: () => void): void {
+    this.#leaving.push(handler);
+  }
+
+  close(): void {
+    if (!this.#open) return;
+    this.#open = false;
+    this.#port.close();
+    this.#closed();
+  }
+
+  /** The page is gone, or has closed its end. */
+  leave(): void {
+    if (!this.#open) return;
+    this.close();
+    for (const handler of this.#leaving) handler();
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+
+/**
+ * Whether `value` means the same in JSON. What comes over IPC can also be a
+ * map, a date, bytes, a loop, or a number that is none.
+ */
+export function isJson(value: unknown): boolean {
+  let left = MAX_VALUES;
+  const check = (value: unknown, depth: number): boolean => {
+    if (--left < 0 || depth > MAX_DEPTH) return false;
+    if (value === null || typeof value === "boolean") return true;
+    if (typeof value === "string") return value.isWellFormed();
+    if (typeof value === "number") return Number.isFinite(value);
+    // `every` would skip the holes of an array.
+    if (Array.isArray(value))
+      return (
+        value.length <= left &&
+        Array.from(value).every((each) => check(each, depth + 1))
+      );
+    return (
+      isRecord(value) &&
+      Object.entries(value).every(
+        ([name, each]) =>
+          name.isWellFormed() &&
+          // JSON leaves these out, which is what whoever wrote one means.
+          (each === undefined || check(each, depth + 1)),
+      )
+    );
+  };
+  return check(value, 0);
+}

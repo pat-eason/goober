@@ -177,7 +177,7 @@ fn create(
     if agents.is_empty() {
         return Err(WorkspaceError::refused(
             "agents_required",
-            "agents: a session needs at least one, and the channel has none",
+            "agents: a session needs at least one, and the channel and the project have none",
         ));
     }
     let lead = match &params.lead {
@@ -232,10 +232,10 @@ fn usual_agents(tx: &WriteTx<'_>, project: &Id) -> Result<Vec<Id>, WorkspaceErro
         "SELECT a.id FROM agent AS a JOIN (
            SELECT m.agent_id, 0 AS part, m.position FROM project AS p
              JOIN channel_member AS m ON m.channel_id = p.channel_id WHERE p.id = ?1
-           UNION ALL SELECT agent_id, 1, 0 FROM project_agent WHERE project_id = ?1
+           UNION ALL SELECT agent_id, 1, rowid FROM project_agent WHERE project_id = ?1
          ) AS u ON u.agent_id = a.id
          WHERE a.archived = 0
-         GROUP BY a.id ORDER BY min(u.part), min(u.position), a.created_seq LIMIT ?2",
+         GROUP BY a.id ORDER BY min(u.part), min(u.position) LIMIT ?2",
         (project.as_str(), Limits::AGENTS as i64),
         |row| row.get::<_, String>(0),
     )?;

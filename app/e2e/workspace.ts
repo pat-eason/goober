@@ -1,0 +1,249 @@
+// For tests of screens: an app with the engine whose providers are scripted, a
+// way to put things into that engine, and what is the same for every screen.
+
+import { mkdir, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import { EngineClient } from "../../scripts/lib/engine-client.ts";
+import { tempDir } from "../src/main/engine/testing/stub-engine.ts";
+import type { Calls, KnownMethod } from "../src/preload/calls.ts";
+import { test as base, expect, type Goober, TEST_ENGINE } from "./goober.ts";
+
+type Values<M extends KnownMethod> = Calls[M]["result"] extends {
+  value: infer T;
+}
+  ? T
+  : Calls[M]["result"];
+
+export class Workspace {
+  readonly goober: Goober;
+  /** Folders for projects. Not in the data directory, which takes none. */
+  readonly folders: string;
+
+  constructor(goober: Goober, folders: string) {
+    this.goober = goober;
+    this.folders = folders;
+  }
+
+  get page(): Page {
+    return this.goober.page;
+  }
+
+  async launch(): Promise<void> {
+    await this.goober.launch({ engine: TEST_ENGINE });
+    await this.goober.connected();
+  }
+
+  /** Quit the app, end the engine, and start both again. */
+  async restart(): Promise<void> {
+    await this.goober.close();
+    await this.goober.stopEngine();
+    await this.launch();
+  }
+
+  /** Call the engine as another client, and fail when it refuses. */
+  async call<M extends KnownMethod>(
+    method: M,
+    params: Calls[M]["params"],
+  ): Promise<Values<M>> {
+    const outcome = await this.goober.call(method, params);
+    if ("error" in outcome)
+      throw new Error(`${method}: ${JSON.stringify(outcome.error)}`);
+    const result = outcome.result as object;
+    return ("value" in result ? result.value : result) as Values<M>;
+  }
+
+  /** What the app sent to any provider so far. */
+  async requests(): Promise<unknown[]> {
+    return this.scripted(async (engine) => {
+      const all: unknown[] = [];
+      for (const provider of ["anthropic", "openai", "fireworks"]) {
+        const sent = await engine.call("fake.requests", { provider });
+        all.push(...(sent as unknown as unknown[]));
+      }
+      return all;
+    });
+  }
+
+  /** Say what the next requests to the provider get. */
+  async script(replies: object[], provider = "anthropic"): Promise<void> {
+    await this.scripted((engine) =>
+      engine.call("fake.script", { provider, replies }),
+    );
+  }
+
+  async scripted<T>(job: (engine: EngineClient) => Promise<T>): Promise<T> {
+    const engine = await EngineClient.connect(this.goober.dir);
+    try {
+      return await job(engine);
+    } finally {
+      engine.close();
+    }
+  }
+
+  /** As after the first run: both limits are chosen, and there is an agent. */
+  async onboard(): Promise<{ margo: string }> {
+    await this.call("limits.set", {
+      burst_ask: { micro_usd: 2_000_000 },
+      daily_stop: { micro_usd: 10_000_000 },
+    });
+    await this.call("profile.update", { name: "Robin", about: "About Robin." });
+    const { agent } = await this.call("agent.create", {
+      handle: "margo",
+      name: "Margo",
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      persona: "Asks what breaks.",
+    });
+    return { margo: agent.id };
+  }
+
+  async folder(name: string): Promise<string> {
+    const path = join(this.folders, name);
+    await mkdir(path, { recursive: true });
+    return path;
+  }
+
+  /** A channel with one project in it. */
+  async project(
+    agents: string[] = [],
+    names: { channel?: string; project?: string; folder?: string } = {},
+  ): Promise<{ channel: string; project: string }> {
+    const { id: channel } = await this.call("channel.create", {
+      name: names.channel ?? "Growth",
+      agents,
+    });
+    const path = await this.folder(names.folder ?? "shop");
+    const { id: project } = await this.call("project.create", {
+      channel_id: channel,
+      name: names.project ?? "checkout",
+      workspace: { kind: "folder", path },
+    });
+    return { channel, project };
+  }
+
+  /** Go to an address, and wait until it is there. */
+  async open(...parts: string[]): Promise<void> {
+    const hash = `#/${parts.map(encodeURIComponent).join("/")}`;
+    await this.page.evaluate(async (hash) => {
+      if (location.hash === hash) return;
+      const changed = new Promise((resolve) =>
+        window.addEventListener("hashchange", () => setTimeout(resolve), {
+          once: true,
+        }),
+      );
+      location.hash = hash;
+      // The app has drawn the screen by then, so the old one is gone.
+      await changed;
+    }, hash);
+    await expect(this.page.locator(".page h1")).toBeVisible();
+  }
+
+  /** What the dialog of the system answers from now on, and what it was asked. */
+  async folderDialog(answer: string | null): Promise<() => Promise<object[]>> {
+    await this.goober.app.evaluate(({ dialog, BrowserWindow }, answer) => {
+      const asked: object[] = [];
+      Object.assign(globalThis, { asked });
+      dialog.showOpenDialog = (async (window: unknown, options: object) => {
+        const ours = BrowserWindow.getAllWindows()[0] === window;
+        asked.push({ ours, ...options });
+        return {
+          canceled: answer === null,
+          filePaths: answer === null ? [] : [answer],
+        };
+      }) as typeof dialog.showOpenDialog;
+    }, answer);
+    return () =>
+      this.goober.app.evaluate(
+        () => (globalThis as unknown as { asked: object[] }).asked,
+      );
+  }
+}
+
+const axe = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
+
+/** What axe finds on the screen as it is now. */
+export async function violations(page: Page): Promise<unknown[]> {
+  const there = await page.evaluate(() => "axe" in window);
+  if (!there) await page.evaluate(await readFile(axe, "utf8"));
+  return page.evaluate(async () => {
+    const { axe } = window as unknown as {
+      axe: {
+        run(): Promise<{
+          violations: {
+            id: string;
+            impact: string;
+            nodes: { html: string }[];
+          }[];
+        }>;
+      };
+    };
+    const { violations } = await axe.run();
+    return violations.map(({ id, impact, nodes }) => [
+      id,
+      impact,
+      nodes.map(({ html }) => html),
+    ]);
+  });
+}
+
+/**
+ * Press Tab from the top until it starts over, and compare with everything on
+ * the screen that can be used. Radio buttons of one set share a stop.
+ */
+export async function expectReachable(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const top = document.createElement("button");
+    top.id = "top";
+    document.body.prepend(top);
+    top.focus();
+  });
+  const name = () =>
+    page.evaluate(() => {
+      const at = document.activeElement as HTMLElement;
+      if (at.id === "top" || at === document.body) return undefined;
+      const { outlineStyle } = getComputedStyle(at);
+      const around = at.closest(".swatch, .icon-choice");
+      const seen =
+        outlineStyle !== "none" ||
+        (around !== null && getComputedStyle(around).outlineStyle !== "none");
+      at.dataset.reached = String(seen);
+      return true;
+    });
+  for (let presses = 0; presses < 300; presses++) {
+    await page.keyboard.press("Tab");
+    if ((await name()) === undefined) break;
+  }
+  const left = await page.evaluate(() => {
+    document.querySelector("#top")?.remove();
+    const all = document.querySelectorAll<HTMLElement>(
+      "a[href], button, input, select, textarea",
+    );
+    const missed: string[] = [];
+    for (const each of all) {
+      const { reached } = each.dataset;
+      delete each.dataset.reached;
+      if (each.matches(":disabled") || !each.checkVisibility()) continue;
+      if (reached === "true") continue;
+      if (each instanceof HTMLInputElement && each.type === "radio") {
+        // One of its set is enough. It is the one that is chosen.
+        if (!each.checked) continue;
+      }
+      missed.push(`${reached ?? "not reached"}: ${each.outerHTML}`);
+    }
+    return missed;
+  });
+  expect(left).toEqual([]);
+}
+
+export const test = base.extend<{ ws: Workspace }>({
+  ws: async ({ goober }, use) => {
+    const folders = await tempDir();
+    const ws = new Workspace(goober, folders);
+    await ws.launch();
+    await use(ws);
+    await rm(folders, { recursive: true, force: true, maxRetries: 5 });
+  },
+});
+export { expect };

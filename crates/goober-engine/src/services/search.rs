@@ -19,15 +19,16 @@ use goober_protocol::chat::ListMessages;
 use goober_protocol::message::ErrorBody;
 use goober_protocol::search::{
     PreviewOf, SearchKind, SearchLimits, SearchPreview, SearchQuery, SearchRebuild, SearchResults,
-    SearchScope, ThreadPreview,
+    SearchScope,
 };
-use goober_protocol::workspace::{ListProjects, ListSessions, StoredText, Versioned};
+use goober_protocol::workspace::{ListProjects, ListSessions, Versioned};
 use goober_search::{FilePlan, FileStep, MESSAGE_KINDS, Reason, Rebuild, SearchError};
 use goober_store::{Actor, Id, StoreError};
 use tokio::sync::{Mutex, Semaphore};
 
 use super::Context;
 use super::chat::Chat;
+use super::threads::Threads;
 use super::workspace::{Rows, Workspace, WorkspaceError};
 use crate::connection::AppOrigin;
 use crate::database::Database;
@@ -52,6 +53,7 @@ struct Inner {
     database: Database,
     workspace: Workspace,
     chat: Chat,
+    threads: Threads,
     /// The index is being made again.
     rebuilding: AtomicBool,
     places: Semaphore,
@@ -70,12 +72,18 @@ pub struct IndexedFiles {
 }
 
 impl Search {
-    pub(crate) fn new(database: Database, workspace: Workspace, chat: Chat) -> Self {
+    pub(crate) fn new(
+        database: Database,
+        workspace: Workspace,
+        chat: Chat,
+        threads: Threads,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 database,
                 workspace,
                 chat,
+                threads,
                 rebuilding: AtomicBool::new(false),
                 places: Semaphore::new(AT_ONCE),
                 files: Mutex::new(()),
@@ -230,7 +238,10 @@ impl Search {
     /// What to show beside a result.
     pub async fn preview(&self, of: PreviewOf) -> Result<Versioned<SearchPreview>, WorkspaceError> {
         let Inner {
-            workspace, chat, ..
+            workspace,
+            chat,
+            threads,
+            ..
         } = &*self.inner;
         let PreviewOf { kind, id } = of;
         // Each part is read by itself, the thing first. Its number is the one
@@ -240,6 +251,7 @@ impl Search {
                 let found = workspace.session(id.clone()).await?;
                 let last = chat.messages(ListMessages {
                     session_id: id.clone(),
+                    thread_id: None,
                     before: None,
                     limit: Some(1),
                 });
@@ -254,13 +266,22 @@ impl Search {
                 (found.seq, preview)
             }
             SearchKind::Thread => {
-                let (thread, session) = self.thread(id).await?;
-                let session = workspace.session(session).await?;
+                let found = threads.thread(id.clone()).await?;
+                let session = found.value.session_id.clone();
+                let last = chat.messages(ListMessages {
+                    session_id: session.clone(),
+                    thread_id: Some(id),
+                    before: None,
+                    limit: Some(1),
+                });
+                let last = last.await?;
                 let preview = SearchPreview::Thread {
-                    thread,
-                    session: session.value,
+                    thread: found.value,
+                    session: workspace.session(session).await?.value,
+                    burst: last.burst,
+                    last_message: last.messages.into_iter().next_back(),
                 };
-                (session.seq, preview)
+                (found.seq, preview)
             }
             SearchKind::Message => {
                 let found = chat.message(id).await?;
@@ -275,7 +296,7 @@ impl Search {
                     None => None,
                 };
                 let thread = match message.thread_id.clone() {
-                    Some(thread) => Some(self.thread(thread).await?.0),
+                    Some(thread) => Some(threads.thread(thread).await?.value),
                     None => None,
                 };
                 let preview = SearchPreview::Message {
@@ -305,6 +326,7 @@ impl Search {
                 let found = workspace.channel(id.clone()).await?;
                 let projects = workspace.projects(ListProjects {
                     channel_id: Some(id),
+                    with_archived: true,
                     after: None,
                     limit: Some(LISTED),
                 });
@@ -339,35 +361,6 @@ impl Search {
             }
         };
         Ok(Versioned { seq, value })
-    }
-
-    /// A thread and the id of its session. There is no service for threads that
-    /// could be asked.
-    async fn thread(&self, id: String) -> Result<(ThreadPreview, String), WorkspaceError> {
-        let found = self.inner.database.run(move |store| {
-            store.read(|r| {
-                r.one(
-                    "SELECT h.id, h.title_content_id, t.body, h.status, h.session_id
-                     FROM thread AS h
-                       JOIN session AS s ON s.id = h.session_id AND s.kind = 'chat'
-                       LEFT JOIN content AS t ON t.id = h.title_content_id
-                     WHERE h.id = ?1",
-                    [id],
-                    |row| {
-                        let title: Option<String> = row.get(1)?;
-                        let text: Option<String> = row.get(2)?;
-                        let thread = ThreadPreview {
-                            id: row.get(0)?,
-                            title: title.map(|_| text.map_or(StoredText::Purged, StoredText::Text)),
-                            status: row.get(3)?,
-                        };
-                        Ok((thread, row.get(4)?))
-                    },
-                )
-            })
-        });
-        let found: Result<_, StoreError> = found.await;
-        found?.ok_or_else(|| no_such("thread_not_found", "thread"))
     }
 
     /// The path of a file and the folder it is in. A file is there as long as

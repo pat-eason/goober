@@ -9,17 +9,22 @@
 //! coding run. Those are texts of their own, which the user has read and
 //! confirmed. They can repeat what is gone, so the answer lists them.
 //!
-//! While a reply is being written in a session, its text is in memory and on
-//! its way to a provider. So a purge is refused then, and while a draft is
-//! being made. Nothing else of this service holds any text.
+//! While a reply is being written, the conversation it belongs to is on its way
+//! to a provider, and will be again for the next reply of the same burst. So
+//! the purge of a message is refused while there is a burst or a draft in a
+//! conversation that shows it: the line it is in, and every thread that begins
+//! with it. What goes on elsewhere in the session does not matter, because the
+//! text is no part of that. For the same reason a message that waits for its
+//! turn can always be taken back. Nothing else of this service holds any text.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use goober_protocol::chat::{ChatPurge, TextCopy};
 use goober_protocol::workspace::Versioned;
 use goober_store::{Actor, ContentId, Id, NewEvent, PurgeOutcome, RowChange, Value, WriteTx};
 
 use super::drafts::{Counted, busy};
+use super::history::{self, Place, SHOWN_IN};
 use super::messages::{check_session, newest, no_message};
 use super::{Chat, ChatError, lock, send};
 use crate::services::workspace::Rows;
@@ -48,23 +53,9 @@ const TITLES: &str = "
       JOIN events AS e ON e.entity_type = gone.kind AND e.entity_id = gone.id
       JOIN content AS c ON c.created_seq = e.seq AND c.kind = 'title'";
 
-/// What was made after message `?1` from a conversation that has it: the thread
-/// it is in, and every thread that branched off after it, at any depth.
+/// What was made after a message from a conversation that shows it. Goes after
+/// [`SHOWN_IN`].
 const COPIES_OF_MESSAGE: &str = "
-    WITH RECURSIVE
-      gone AS (SELECT * FROM message WHERE id = ?1),
-      shown_in (id) AS (
-        SELECT thread_id FROM gone WHERE thread_id IS NOT NULL
-        UNION
-        SELECT t.id FROM gone
-          JOIN thread AS t ON t.session_id = gone.session_id
-            AND t.parent_thread_id IS gone.thread_id
-          JOIN message AS fork ON fork.id = t.fork_message_id
-            AND fork.placed_seq >= gone.placed_seq
-        UNION
-        SELECT t.id FROM shown_in JOIN thread AS t ON t.parent_thread_id = shown_in.id
-          WHERE shown_in.id IS NOT (SELECT thread_id FROM gone)
-      )
     SELECT m.kind, m.id, m.session_id FROM gone, message AS m
       JOIN content AS c ON c.id = m.body_content_id
     WHERE m.source_thread_id IN shown_in AND m.created_seq > gone.placed_seq
@@ -95,35 +86,46 @@ impl Chat {
     ) -> Result<Versioned<ChatPurge>, ChatError> {
         let id = Id::parse(&id).map_err(|_| no_message())?;
         let of = id.clone();
-        let session = self
+        let line = self
             .read(move |r| {
                 let found = r.one(
-                    "SELECT m.session_id, m.note FROM message AS m
+                    "SELECT m.session_id, m.thread_id, m.note FROM message AS m
                        JOIN session AS s ON s.id = m.session_id AND s.kind = 'chat'
                      WHERE m.id = ?1",
                     [of.as_str()],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, Option<String>>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                        ))
+                    },
                 )?;
-                let (session, note) = found.ok_or_else(no_message)?;
+                let (session, thread, note) = found.ok_or_else(no_message)?;
                 if note.as_deref() == Some("profile") {
                     return Err(ChatError::refused(
                         "profile_text",
                         "this is the text about the user; delete it in the profile",
                     ));
                 }
-                Ok(Id::parse(&session)?)
+                Ok(Place::stored(&session, thread.as_deref())?)
             })
             .await?;
-        self.purge(session.clone(), move |tx| {
+        self.purge(line.session.clone(), move |tx, writing| {
+            let shown_in = history::shown_in(tx, &line.session, &id)?;
+            if shown_in.iter().any(|place| writing.contains(place)) {
+                return Err(busy());
+            }
             let texts = ids(tx, TEXTS, (id.as_str(), ""))?;
             if !texts.is_empty() {
                 tx.append(
                     NewEvent::new(actor, "message.purged", "message", &id)
-                        .data("session_id", &session),
+                        .data("session_id", &line.session)
+                        .data("thread_id", line.thread.as_ref()),
                 )?;
             }
             tx.purge(actor, &texts)?;
-            copies(tx, COPIES_OF_MESSAGE, &id)
+            copies(tx, &format!("{SHOWN_IN} {COPIES_OF_MESSAGE}"), &id)
         })
         .await
     }
@@ -136,8 +138,11 @@ impl Chat {
         id: String,
     ) -> Result<Versioned<ChatPurge>, ChatError> {
         let session = Id::parse(&id).map_err(|_| send::no_session())?;
-        self.purge(session.clone(), move |tx| {
+        self.purge(session.clone(), move |tx, writing| {
             check_session(tx, &session)?;
+            if !writing.is_empty() {
+                return Err(busy());
+            }
             let mut texts = ids(tx, TEXTS, ("", session.as_str()))?;
             texts.extend(ids(tx, TITLES, [session.as_str()])?);
             if !texts.is_empty() {
@@ -154,30 +159,42 @@ impl Chat {
         .await
     }
 
+    /// `job` is told in which conversations of the session something is being
+    /// written. Nothing that could see the text begins before it is done: a
+    /// burst begins in a transaction of its own, and a draft waits for this to
+    /// be over.
     async fn purge(
         &self,
         session: Id,
-        job: impl FnOnce(&mut WriteTx<'_>) -> Result<Vec<TextCopy>, ChatError> + Send + 'static,
+        job: impl FnOnce(&mut WriteTx<'_>, &HashSet<Place>) -> Result<Vec<TextCopy>, ChatError>
+        + Send
+        + 'static,
     ) -> Result<Versioned<ChatPurge>, ChatError> {
-        let _purging = Counted::begin(self, &session, false).ok_or_else(busy)?;
-        let of = session.clone();
+        let _purging = Counted::purge(self, &session);
+        let (chat, of) = (self.clone(), session.clone());
         let done = self
             .write(move |tx| {
-                let active = tx.one(
-                    "SELECT 1 FROM burst WHERE session_id = ?1 AND state IN ('running', 'waiting')",
+                let bursts = tx.rows(
+                    "SELECT thread_id FROM burst
+                     WHERE session_id = ?1 AND state IN ('running', 'waiting')",
                     [of.as_str()],
-                    |_| Ok(()),
+                    |row| row.get::<_, Option<String>>(0),
                 )?;
-                if active.is_some() {
-                    return Err(busy());
-                }
-                let copies = job(tx)?;
+                let mut writing = bursts
+                    .iter()
+                    .map(|thread| Place::stored(of.as_str(), thread.as_deref()))
+                    .collect::<Result<HashSet<_>, _>>()?;
+                let traffic = lock(&chat.inner.traffic);
+                let drafts = traffic.drafting.keys().filter(|it| it.session == of);
+                writing.extend(drafts.cloned());
+                drop(traffic);
+                let copies = job(tx, &writing)?;
                 Ok((newest(tx)?, copies))
             })
             .await?;
         let (seq, copies) = done.value;
         // Fingerprints of prompts that will not come again.
-        lock(&self.inner.known).retain(|(place, _), _| place.session != session);
+        lock(&self.inner.known).retain(|(of, _), _| *of != session);
         let blocked_by = match done.purge {
             Some(PurgeOutcome::Finished) => None,
             Some(PurgeOutcome::NotFinished(why)) => {

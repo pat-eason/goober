@@ -6,10 +6,11 @@
 
 use std::io::{self, Write};
 use std::os::unix::net;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use goober_paths::PathsError;
 use goober_protocol::handshake::PROTOCOL_VERSION;
 use goober_secrets::{MemoryStore, SecretError, SecretStore};
 use nix::sys::resource::{Resource, getrlimit};
@@ -32,6 +33,7 @@ mod registry;
 mod run_dir;
 mod server;
 mod services;
+mod settings_registry;
 pub mod spawn;
 mod subscriptions;
 
@@ -39,7 +41,11 @@ pub use connection::AppOrigin;
 pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
-pub use services::{Context, chat, search, terminal, workspace};
+pub use services::{
+    Context, chat, project_workspace, project_workspace_runner, search, settings, terminal,
+    threads, workspace,
+};
+pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
 
 use peer::Gatekeeper;
@@ -51,6 +57,19 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Environment variable for how much the engine logs: `error`, `warn`, `info`
 /// (the default), `debug` or `trace`.
 pub const ENV_LOG: &str = "GOOBER_LOG";
+
+/// The directory that [`run`] would work in, for `--print-data-dir`. Nothing is
+/// created and nothing is opened. A development build has none of its own, and
+/// refuses as it does when it starts.
+pub fn data_dir() -> Result<PathBuf, StartError> {
+    let dir = goober_paths::data_dir()?;
+    // Whoever asks is going to use it from another directory. This happens only
+    // when HOME is empty or relative.
+    if !dir.is_absolute() {
+        return Err(PathsError::HomeUnset.into());
+    }
+    Ok(dir)
+}
 
 /// Where the engine keeps API keys.
 pub type Secrets = Arc<dyn SecretStore>;
@@ -106,6 +125,7 @@ pub fn run_with(
     let context = Context::new(database, secrets, &data_dir);
     let mut registry = services::all(&context);
     extend(&context, &mut registry);
+    context.project_workspaces.serve(&context.workspace);
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -113,6 +133,7 @@ pub fn run_with(
     let served = runtime.block_on(async {
         // Before anybody can look at what the last engine left.
         context.chat.recover().await?;
+        context.project_workspaces.recover().await?;
         context.search.check();
         serve(&run_dir, listener, registry, &context, detached).await
     });
@@ -190,10 +211,11 @@ async fn serve(
     stop.send_replace(true);
     // Side by side: a request can be waiting for a terminal or a reply to end,
     // and a reply that costs money must not go on while a program takes its time.
-    let (served, (), ()) = tokio::join!(
+    let (served, (), (), ()) = tokio::join!(
         serving,
         context.terminals.shut_down(),
-        context.chat.shut_down()
+        context.chat.shut_down(),
+        context.project_workspaces.shut_down()
     );
     served.map_err(io::Error::from)?;
     Ok(())

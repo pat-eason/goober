@@ -22,6 +22,11 @@ on stdout: `{"pid": ..., "socket": ...}`. `goober-engine --daemonize` starts an
 engine in the background, waits for that line, prints it and exits 0. The
 background engine logs to `logs/engine.log` in the data directory.
 
+`goober-engine --print-data-dir` prints the data directory that an engine would
+use and exits 0. It creates and opens nothing. A release build without
+`GOOBER_DATA_DIR` prints the user's own. A development build refuses that, as it
+does when it starts.
+
 A second engine for the same data directory exits with code 75 and touches
 nothing. Only the holder of the lock replaces files that a crashed engine left,
 so the socket of a live engine is never removed.
@@ -31,7 +36,8 @@ long for that refuses to start and says so.
 
 SIGTERM and SIGINT stop the engine: it stops accepting, gives running requests
 three seconds, hangs up every terminal and kills after three seconds what is left
-of them, removes the socket and the token, and exits 0.
+of them, removes the socket and the token, and exits 0. A setup command is hung up
+as well, and git is stopped while it makes a worktree. Those have ten seconds.
 
 ## Frames
 
@@ -199,8 +205,10 @@ repeats what the client sent, because that can be a secret.
 
 `goober-engine --print-protocol` lists every method and who may call it. Today
 they are `engine.ping`, which does nothing, the two that follow the event log,
-those of [the workspace](#the-workspace), those of [the chat](#the-chat), those of
-[terminals](#terminals) and those for [searching](#searching).
+those of [the workspace](#the-workspace), of
+[repositories and worktrees](#repositories-and-worktrees), of
+[the settings](#the-settings), of [the chat](#the-chat), of
+[terminals](#terminals) and for [searching](#searching).
 
 Two requests that are on their way at once can be carried out in either order.
 So wait for the answer before you send something that depends on it.
@@ -296,9 +304,13 @@ and answers are the types in `workspace.ts`.
 | `agent.purge_persona` | `ById` | `Versioned<TextPurge>` |
 | `agent.list` | `ListAll` | `Page<Agent>` |
 | `channel.create`, `channel.set_agents` | `CreateChannel`, `SetChannelAgents` | `Versioned<ChatChannel>` |
-| `channel.get` | `ById` | `Versioned<ChatChannel>` |
-| `channel.list` | `ListAll` | `Page<ChatChannel>` |
+| `channel.update`, `channel.set_look` | `UpdateChannel`, `SetLook` | `Versioned<ChatChannel>` |
+| `channel.get`, `channel.archive`, `channel.restore` | `ById` | `Versioned<ChatChannel>` |
+| `channel.purge` | `ById` | `Versioned<ChannelPurge>` |
+| `channel.list` | `ListChannels` | `Page<ChatChannel>` |
 | `project.create`, `project.rename` | `CreateProject`, `RenameProject` | `Versioned<Project>` |
+| `project.update`, `project.set_look`, `project.move` | `UpdateProject`, `SetLook`, `MoveProject` | `Versioned<Project>` |
+| `project.set_agents` | `SetProjectAgents` | `Versioned<Project>` |
 | `project.get`, `project.close`, `project.reopen` | `ById` | `Versioned<Project>` |
 | `project.list` | `ListProjects` | `Page<Project>` |
 | `project.purge` | `ById` | `Versioned<ProjectPurge>` |
@@ -316,7 +328,8 @@ that subscribes from there is told of every later change and of none that it has
 already seen. An event names what changed in `entity_type` and `entity_id`. The
 client asks for that one thing again with its `get` method.
 
-Lists include what is archived or closed. They come in pages of at most 500
+Lists include what is archived or closed, except for archived channels: see
+[Channels](#channels-and-where-projects-are). They come in pages of at most 500
 items, and `next` leads to the following page. Each page has a `seq` of its own.
 Subscribe from the first one's. Then something can be both in a later page and
 in an event, and asking for it again does no harm.
@@ -353,10 +366,45 @@ their names. Refused are:
 The folder of a project can be moved later, and a drive can go away. The stored
 path does not change then. Whoever starts something there has to look again.
 
+### Channels, and where projects are
+
+`channel.archive` takes a channel and its projects out of `channel.list` and
+`project.list`, and does nothing else. Sessions, workspaces and files stay, what
+runs goes on, and each of them can still be asked for by its id. Both lists have
+them with `with_archived`, and `project.list` with the channel's own
+`channel_id`. `session.list` leaves nothing out.
+
+A project can be moved out of an archived channel but not into one, and none can
+be created there. If its channel is archived later, it is hidden with it.
+
+`project.move` changes nothing but the channel. Sessions keep their agents. One
+that is created later without `agents` gets those of the new channel, after them
+the project's own, and the new channel's lead agent.
+
+`project.move` and `project.set_look` work on a closed project too, because one
+whose folder is gone can never be opened again. `project.rename`,
+`project.update` and `project.set_agents` answer `project_closed`.
+
+An event about a change says what was there before: `previous_channel_id`,
+`previous_color`, `previous_icon`, and the ids of replaced texts.
+
+### Agents of one project
+
+`project.set_agents` replaces the agents that are in one project beside those of
+its channel, and `agents` of a `Project` has them in the order given. A session
+that is created without `agents` gets the channel's and then the project's own,
+each once and at most 16 in all. The lead agent is the channel's.
+
+They belong to the project. They go with it into another channel, and closing,
+reopening and purging it leave them as they are. An agent that is archived keeps
+its place in the list, is in no new session, and is back once it is restored. An
+agent can be in the channel and in this list as well. Sessions that exist keep
+the agents they have.
+
 ### Ways back
 
-`agent.restore`, `session.reopen` and `project.reopen` undo `archive` and
-`close`.
+`agent.restore`, `channel.restore`, `session.reopen` and `project.reopen` undo
+`archive` and `close`.
 
 - A session can be reopened whether it was closed or archived, as long as its
   project is open. It keeps its agents.
@@ -383,7 +431,8 @@ What was sent to a provider before is out of reach.
 is called and where it is: its names and purpose, the names, paths and branches
 of its workspace and build worktrees, the folders its terminals and coding runs
 worked in, the review comments on its files, and the titles of threads that a
-review opened. That includes texts that have been replaced since.
+review opened. That includes texts that have been replaced since. A setup that
+still runs in its worktree is ended first, and the log of it deleted.
 
 What was written in its sessions stays, with their titles, and so do the
 instructions that coding runs were given. Any of it can repeat the project's
@@ -392,6 +441,22 @@ name. `kept` says how much there is.
 While `finished` is false the purge is not done: nothing shows the text any more,
 but a file still holds some of it, and `blocked_by` says why. The engine keeps
 trying. Ask again to learn whether it is done.
+
+### Purging a channel
+
+`channel.purge` deletes the name and the purpose of a channel for good, with
+every earlier version of both. The channel has to be archived, and no open
+project may be in it: close it or move it first. Closed projects may stay.
+
+This is the end of the channel. It remains in `channel.list` with
+`with_archived`, with `"purged"` for its name, because projects can be in it.
+`channel.restore` and `channel.update` answer `channel_purged`. A project can
+still be moved out of it.
+
+Everything in its projects stays, and any of it can repeat the channel's name.
+`kept` counts, for the projects that are in it now, those that still have a name
+and what was written in their sessions. `finished` means the same as it does for
+a project.
 
 ### API keys
 
@@ -407,8 +472,11 @@ back. `secrets.exists` only says whether there is one.
 | `handle_invalid`, `handle_reserved`, `handle_taken` | `handle_taken` says so when the other agent is archived |
 | `provider_unknown`, `model_invalid` | |
 | `identifier_unknown` | Not one of `COLORS` or `ICONS` |
+| `coding_tool_unknown` | Not one of `CodingTool` |
 | `too_many_agents`, `agent_twice`, `agent_archived`, `agents_required`, `lead_not_in_agents` | About a list of agents |
-| `channel_archived`, `project_closed`, `project_open` | It has to be in another state for this |
+| `channel_archived`, `channel_not_archived`, `project_closed`, `project_open` | It has to be in another state for this |
+| `channel_in_use` | It cannot be purged while an open project is in it |
+| `channel_purged` | It cannot be restored or get a name any more |
 | `project_purged`, `workspace_forgotten` | It cannot be reopened, because nobody knows its folder any more |
 | `workspace_kind_unavailable` | This engine cannot make worktrees |
 | `folder_not_absolute`, `folder_not_found`, `folder_not_a_folder`, `folder_link_loop`, `folder_not_readable`, `folder_characters`, `folder_path_too_long` | The path does not lead to a folder that can be used |
@@ -416,6 +484,270 @@ back. `secrets.exists` only says whether there is one.
 | `folder_changed` | The folder was replaced while the engine looked at it, or a link is where the folder of a closed project was |
 | `key_invalid` | A key is 1 to 4,096 printable ASCII characters without spaces |
 | `keychain_denied`, `keychain`, `secret_store_failed` | The Keychain is locked, the user said no, or it failed |
+
+## Repositories and worktrees
+
+Where the worktree of a project comes from. `project.create` makes it, with
+`workspace.kind` `worktree`. The types are in `project_workspace.ts`. The `id` in
+`workspace.*` is that of the workspace, not of its project.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `repository.add`, `repository.update` | `AddRepository`, `UpdateRepository` | `Versioned<RepositoryDetails>` |
+| `repository.get` | `ById` | `Versioned<RepositoryDetails>` |
+| `repository.list` | `ListAll` | `Page<Repository>` |
+| `repository.refs` | `ById` | `RepositoryRefs` |
+| `repository.set_setup` | `SetSetup` | `Versioned<SetupSaved>` |
+| `repository.check_copy_files` | `CheckCopyFiles` | `CopyFilesChecked` |
+| `repository.remove` | `ById` | `Versioned<TextPurge>` |
+| `workspace.setup_log` | `GetSetupLog` | `SetupLog` |
+| `workspace.setup_cancel` | `ById` | `Empty` |
+| `workspace.setup_retry` | `RetrySetup` | `Empty` |
+| `workspace.check` | `CheckWorkspaces` | `WorkspacesChecked` |
+| `workspace.root`, `workspace.set_root` | `SetWorkspacesRoot` | `WorkspacesRoot` |
+
+### Repositories
+
+`repository.add` takes the top folder of a checkout. A linked worktree stands for
+its repository, so adding one by two of its checkouts gives `repository_exists`.
+Nothing in the checkout is changed, then or later.
+
+`repository.remove` takes it out of the list and deletes its name, its paths, its
+setup command and its copy list for good. `finished` means the same as when
+[a project is purged](#purging-a-project). It is refused while an open project
+uses the repository, and while one of its workspaces is in the Trash. Workspaces
+that are left keep their files, and name a repository with `removed` set.
+
+### What a worktree starts from
+
+`base_ref` is the name of a branch or tag, short or in full, or the id of a
+commit. A branch goes before a branch of a remote, and that before a tag. Left
+out, it is the repository's `default_base_ref`, and without one the branch that
+is checked out. Expressions such as `main~1` are refused.
+
+The worktree goes to `<root>/<repository>/<project>` on the new branch
+`goober/<project>`, or the one that `branch` names. Folders get the letters,
+digits, `-` and `_` of a name, in lower case.
+
+### From `creating` to `ready`
+
+`project.create` answers when git is done. The state is then `ready`, or
+`setup_running` while the files of the copy list are copied and the setup command
+runs. `setup: "skip"` leaves out the command and not the files. These events say
+how it goes on; each has the workspace as its entity:
+
+| Event | State | `data` |
+|---|---|---|
+| `workspace.setup_started` | `setup_running` | |
+| `workspace.ready` | `ready` | `copied`, the number of files |
+| `workspace.setup_failed` | `setup_failed` | `code`, `exit_code`, `file` |
+| `workspace.create_failed` | `setup_failed` or `missing` | `code`, `directory_left`, `branch_left` |
+| `workspace.missing` | `missing` | `was`, the state before |
+| `workspace.returned` | the state before | |
+
+When `project.create` fails, nothing is left of the project, its folder or its
+branch. The one exception is `workspace.create_failed`: git could not finish, and
+what it made cannot be removed safely. Then there is an answer without an error,
+and the project stays so that the user can find the folder.
+
+After `setup_failed` the folder and the branch are there.
+`workspace.setup_retry` tries again with what the repository says now. Files that
+are there already stay as they are. `workspace.setup_cancel` answers when
+everything has ended.
+
+`failure.code` in a `SetupLog`, which is the `code` of the event:
+
+| Code | Meaning |
+|---|---|
+| `setup_command_failed` | It ended with `exit_code`, or by a signal when that is null |
+| `setup_cancelled`, `setup_timed_out` | The setting `workspaces.setup_minutes` has the time |
+| `engine_stopped` | The engine ended first |
+| `workspace_missing`, `workspace_incomplete` | The folder is gone, or git did not finish it |
+| `copy_not_ignored_in_workspace` | The branch has no rule that ignores the file, so a commit could include it |
+| other `copy_` codes | As below. `file` is the number of the file in the list, from 1 |
+| `setup_not_started`, `setup_log_not_written`, `setup_interrupted` | Trouble in the engine |
+
+Read the log in parts: ask for `setup_log` from `next` until that is the same as
+`size` and the setup has ended. When a new attempt begins, so does the log. It has
+at most 1 MiB, the beginning and the end. Show it as text.
+
+### Folders that go away
+
+`workspace.check` looks whether the folders of workspaces are there, of both
+kinds. The engine does the same when it starts. One that is gone makes the
+workspace `missing`. When the same folder is back, the workspace is what it was.
+Nobody looks in between, so ask before you tell the user that a folder is gone,
+and after a drive was attached.
+
+A terminal starts only in a workspace that is `ready`, and in no folder inside
+one that is not. To go on without a setup that keeps failing, use
+`workspace.setup_retry` with `setup: "skip"`.
+
+### The folder for worktrees
+
+`workspace.set_root` changes the setting `workspaces_root`, which `settings.set`
+refuses, after a look at the folder. Null or nothing is the usual place again.
+Worktrees that exist stay where they are. Earlier places are kept until
+`settings.purge`.
+
+### Errors of repositories and worktrees
+
+| Code | When |
+|---|---|
+| `repository_not_found`, `workspace_not_found` | There is none with this id, or it was removed |
+| `repository_exists`, `repository_in_use`, `repository_has_trashed_workspaces` | See [Repositories](#repositories) |
+| `not_a_work_tree` | The folder is not the top of a checkout |
+| `repository_unreadable`, `repository_too_large`, `repository_incomplete` | Git cannot read it, it has more refs or files than Goober reads, or a partial clone lacks files |
+| `repository_has_config_hooks`, `submodules_unsupported` | Goober does not make worktrees of these |
+| `repository_missing`, `repository_changed` | The main checkout is gone, or another repository is in its place |
+| `repository_busy` | Another worktree is being made from it |
+| `base_ref_invalid`, `base_ref_not_found`, `base_ref_detached` | `base_ref_detached`: there is no `base_ref`, and no branch is checked out |
+| `branch_invalid`, `branch_exists`, `branch_blocked`, `branch_not_made` | `branch_blocked`: a branch with a similar name is in the way, such as `goober` for `goober/x` |
+| `workspace_name_invalid`, `path_exists` | No folder can be named after it, or there is one |
+| `workspace_root_invalid`, `workspace_root_outside`, `workspace_root_unsafe`, `workspace_root_changed`, `workspace_root_not_writable`, `workspace_root_in_repository`, `workspace_root_in_project`, `workspace_folder_failed` | About the folder that worktrees are made in |
+| `worktree_not_made`, `checkout_filter_failed`, `folder_changed`, `disk_full` | Git could not make the worktree |
+| `git_missing`, `git_too_old`, `git_not_started`, `git_timed_out` | |
+| `command_characters` | A setup command with characters that hide or reorder text |
+| `copy_path_outside`, `copy_symlink`, `copy_not_regular`, `copy_not_found`, `copy_not_ignored`, `copy_too_large`, `copy_too_many`, `copy_twice`, `copy_failed` | The message says which entry by its number |
+| `setup_running`, `setup_not_failed`, `setup_not_defined`, `workspace_is_folder`, `workspace_busy`, `project_closed` | Nothing can be tried again or cancelled now |
+| `repository_removed` | The files of the workspace are gone, and so is its repository |
+| `setup_log_not_read`, `setup_log_not_deleted` | `project.purge` gives the second one, and has purged nothing |
+| `engine_stopping` | The engine is ending, and starts nothing any more |
+
+## The settings
+
+The list of settings is in the engine. `registry.ts` is made from it, with
+`SETTINGS`, which describes every key, and `SettingValues`, which has the type of
+every value. The parameters and answers are the types in `settings.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `settings.get` | `GetSettings` | `Versioned<Partial<SettingValues>>` |
+| `settings.set` | `SetSetting` | `Versioned<SettingsChanged>` |
+| `settings.reset` | `ResetSettings` | `Versioned<SettingsChanged>` |
+| `settings.undo` | `UndoSetting` | `Versioned<SettingsChanged>` |
+| `settings.undo_all` | `UndoAllSettings` | `Versioned<SettingsUndone>` |
+| `settings.purge` | `PurgeSetting` | `Versioned<TextPurge>` |
+| `settings.check_palette` | `CheckPalette` | `PaletteCheck` |
+| `links.allow_site`, `links.remove_site` | `AllowedSite` | `Versioned<SettingsChanged>` |
+
+`settings.get` without `keys` gives every setting except the spending limits. A
+setting that nobody has chosen has its default, or null if there is none. Setting
+null goes back to that. `settings.reset` does it for a whole group, and for
+`look` that is the standard look.
+
+Setting what is so already writes no event. A change is the event
+`setting.changed`, an undo `setting.undone` and a purge `setting.purged`. Each is
+about one setting, whose key is the `entity_id`.
+
+### Every setting
+
+| Key | Value | Default | Tools | `user_only` | Undo |
+|---|---|---|---|---|---|
+| `look.palette` | charcoal, midnight, spruce, plum, paper, high_contrast, own | `"charcoal"` | at once | no | yes |
+| `look.own_base` | `#rrggbb` | `"#1c1a22"` | at once | no | yes |
+| `look.own_track` | `#rrggbb` | `"#9ad0c2"` | at once | no | yes |
+| `look.font` | figtree, inter, ibm_plex_sans, atkinson_hyperlegible, system | `"figtree"` | at once | no | yes |
+| `look.mono` | jetbrains_mono, fira_code, ibm_plex_mono, menlo | `"jetbrains_mono"` | at once | no | yes |
+| `look.size` | 12 to 18 | `14` | at once | no | yes |
+| `look.mono_size` | 11 to 20 | `13` | at once | no | yes |
+| `look.space` | compact, roomy | `"compact"` | at once | no | yes |
+| `look.strip` | left, right, top, bottom | `"left"` | at once | no | yes |
+| `look.names` | icons, icons_and_names | `"icons"` | at once | no | yes |
+| `look.session_side` | left, right | `"left"` | at once | no | yes |
+| `look.home_scene` | rotate, valley, coast, lake | `"rotate"` | at once | no | yes |
+| `look.home_animate` | on or off | `true` | at once | no | yes |
+| `notify.need` | on or off | `true` | card | no | yes |
+| `notify.done` | on or off | `true` | card | no | yes |
+| `notify.limit` | on or off | `true` | card | no | yes |
+| `notify.sound` | on or off | `false` | at once | no | yes |
+| `tools.build_with` | claude, codex, opencode, pi | `"claude"` | card | no | yes |
+| `tools.warn_above` | 1 to 99 | `6` | card | no | yes |
+| `assistant.name` | one line, up to 100 characters | `"Goober"` | no | no | yes |
+| `assistant.character` | peanut, station_cat, night_owl, engine, robot | `"peanut"` | no | no | yes |
+| `assistant.color` | rose, lilac, periwinkle, sky, mint, sage, sand, grey | `"sand"` | no | no | yes |
+| `assistant.model` | `provider/model` | none | no | no | yes |
+| `assistant.manner` | text, up to 2000 characters | `"Short and friendly. Tell me what you did, not how."` | no | no | yes |
+| `assistant.tier.look` | right_away, ask, off | `"right_away"` | no | yes | no |
+| `assistant.tier.chat` | ask, off | `"ask"` | no | yes | no |
+| `assistant.tier.make` | ask, off | `"ask"` | no | yes | no |
+| `assistant.tier.tidy` | ask, off | `"ask"` | no | yes | no |
+| `assistant.shortcut.app` | one line, up to 64 characters | `"Cmd+J"` | no | yes | no |
+| `assistant.shortcut.global` | one line, up to 64 characters | `""` | no | yes | no |
+| `mcp.enabled` | on or off | `false` | no | yes | no |
+| `workspaces_root` | one line, up to 1023 characters | none | no | yes | no |
+| `workspaces.setup_minutes` | 1 to 1440 | `30` | no | no | yes |
+| `links.allowed_sites` | up to 200 host names | `[]` | no | yes | no |
+| `limits.burst_ask` | see `limits.get` | none | no | yes | no |
+| `limits.daily_stop` | see `limits.get` | none | no | yes | no |
+| `onboarding.done` | on or off | `false` | no | no | no |
+| `onboarding.tour_seen` | on or off | `false` | no | no | no |
+
+**Tools** says what the assistant may do with it: nothing, ask with a card, or
+change it at once. `settings.set` refuses what is `user_only`, because the service
+it belongs to has a method of its own for it. So far those are `limits.set`,
+`links.allow_site`, `links.remove_site` and `workspace.set_root`. The others come
+with the services that use them.
+
+A value of another version of Goober that does not fit this list counts as if
+nobody had chosen one, and a key that is not in it is ignored. Neither is an
+error.
+
+### Undo
+
+`change_ids` in an answer is what `settings.undo` takes. An undo puts back what
+was there before, also if that was nothing.
+
+- The changes of one setting come off in the order opposite to the one they were
+  made in. An earlier one answers `setting_changed_since`. That holds even if the
+  value is what the earlier one had made it, because somebody has chosen it again.
+- Undoing a change a second time does nothing and is not an error. An undo is no
+  change itself. To go forward again, set the value.
+- `setting_text_purged` means that the text from before was deleted.
+
+`settings.undo_all` takes back what the assistant changed at once because of one
+message of the user, which are at most three changes. What was changed again since
+then stays as it is and is in `kept`.
+
+### Text in settings
+
+The name and manner of the assistant, shortcuts, the place of the workspaces and
+the allowed sites are text that somebody wrote. Events have their ids only. A text
+that was replaced is kept for an undo. `settings.purge` deletes every text that a
+setting has and had, and it goes back to its default. Of a setting that is
+`user_only` the text in use stays, because only its own method changes it.
+
+### A palette of the user's own
+
+`settings.check_palette` works out the whole palette from two colours and says
+which parts cannot be read: text has to have a contrast of 4.5 to 1 with the
+ground, the panels and the cards, and the tracks and the colour for what waits 3
+to 1 with the panels. Draw the palette from this answer, so that what was checked
+is what is shown. The user may keep one that falls short. The assistant gets
+`setting_contrast`.
+
+### Sites that open without a question
+
+`links.allowed_sites` has the hosts for which a link in an agent's message opens
+without asking. Compare them with the `hostname` of the link's `URL`, letter for
+letter: `example.com` does not stand for `docs.example.com`, and a port makes no
+difference. A name is in small letters and without a port, a path or a wildcard,
+and one in another script has the form that starts with `xn--`.
+
+### Errors of the settings
+
+| Code | When |
+|---|---|
+| `setting_unknown` | There is no such key |
+| `setting_wrong_type`, `setting_out_of_range` | The message says what it has to be |
+| `name_characters`, `text_too_long` | As for [other names](#names-and-other-text) |
+| `setting_user_only` | It has a method of its own |
+| `setting_elsewhere` | The spending limits are read with `limits.get` |
+| `setting_change_not_found`, `setting_changed_since`, `setting_not_undoable`, `setting_text_purged` | See [Undo](#undo) |
+| `message_not_found` | `settings.undo_all`: it is not an id |
+| `setting_not_text` | There is nothing to purge in it |
+| `host_invalid` | See [Sites](#sites-that-open-without-a-question) |
+| `setting_not_for_tools`, `setting_needs_card`, `setting_too_many_changes`, `setting_contrast` | Only for the assistant and tools outside of Goober |
 
 ## The chat
 
@@ -447,9 +779,10 @@ mentions reply one after the other, or the lead agent if it mentions nobody. An
 agent can ask another one by mentioning it, up to four times in a burst, and no
 agent replies more than twice.
 
-A session has one burst at a time. What is sent meanwhile waits, also when
-somebody else sends it, and its turn comes in the order in which it was stored.
-Sessions do not wait for each other.
+The main line of a session has one burst at a time, and so has each of its
+[threads](#threads). What is sent there meanwhile waits, also when somebody else
+sends it, and its turn comes in the order in which it was stored. Sessions do not
+wait for each other, and neither do threads.
 
 | Event | About | When |
 |---|---|---|
@@ -465,16 +798,72 @@ Sessions do not wait for each other.
 | `message.purged`, `session.purged` | message, session | Text was deleted |
 | `setting.changed`, `price.set` | setting, model | A limit or a price is another one |
 
-Those about a message or a burst have its session in `data.session_id`. Events of
-the kinds `call.*` and `spend.*` are the engine's books.
+Those about a message or a burst have its session in `data.session_id` and its
+thread in `data.thread_id`, which is null for the main line. Events of the kinds
+`call.*` and `spend.*` are the engine's books.
 
 `burst.stop` ends the reply that is being written and asks nobody else. It
 answers when what there is of the reply is stored. The next waiting message has
 its turn then. Stopping a burst that is over is not an error.
 
-`message.list` gives the end of the conversation, what is waiting, and the burst
-that is going on. `earlier`, if it is not null, leads to the part before. A
-message that was purged while it waited is in neither list and is never sent.
+`message.list` gives the end of the main line, or with a `thread_id` that of a
+thread, what is waiting there, and the burst that is going on. `earlier`, if it is
+not null, leads to the part before. A message that was purged while it waited is
+in neither list and is never sent.
+
+### Threads
+
+A thread is a side conversation that branches from a message. The agents in it are
+shown everything up to that message, and then what is said in the thread. The
+types are in `threads.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `thread.fork` | `ForkThread` | `Versioned<Thread>` |
+| `thread.get`, `thread.park`, `thread.reopen` | `ById` | `Versioned<Thread>` |
+| `thread.list`, `thread.list_open` | `ListThreads` | `Page<Thread>` |
+
+| Event | When |
+|---|---|
+| `thread.forked` | `data` has the `session_id`, the `parent_thread_id` and the `fork_message_id` |
+| `thread.parked`, `thread.reopened` | `data` has the `session_id` |
+
+`session.send_message` and `message.list` take a `thread_id`. All else about
+messages, bursts, questions, limits and costs is the same in a thread as in the
+main line. `usage.session` has the threads in it.
+
+**Branching.** A thread can branch from every message that agents are shown: what
+the user or an agent said, a notice of the app, a message that was purged, and a
+reply that broke off after its first word. Its burst need not be over. A thread
+can branch from a thread, up to `CHAT_LIMITS.threadDepth` deep. Then
+`parent_thread_id` names the thread that the message was written in. A message
+that a thread only inherited is branched from where it was written. Where a thread
+branched never changes. Branching sends nothing.
+
+**What a thread begins with** stays as it was at the branch, whatever is said in
+the parent since. Two things reach it all the same. A purge of a message is a
+purge everywhere, so the thread shows the same placeholder in the same place. And
+when the user changed the text about themselves, the agents in a thread are told
+after the first message there that comes after the change, once, like everywhere
+else. What the parent was told after the branch does not count in the thread.
+
+**Reading one.** `message.list` gives what was said in the thread itself, and each
+message names the line it is in with its `thread_id`. What the thread begins with
+is not in the answer. For that, ask for the messages of the parent with `before`
+set to `fork_place` + 1. `fork_message_id` is null for a thread that was opened
+when nothing had been said.
+
+**The list** is in the order in which the threads branched off. `thread.list_open`
+leaves out those that are over, which are `merged`, `discarded` or `handed_off`.
+So the parent of a thread may not be in it. `thread.list` has them all.
+
+**Parking** puts a thread aside. Nothing can be sent in it until it is open again,
+and what waits there goes on waiting. What had its turn already goes on to its
+end: replies are written, and a question can be answered. Stop it with
+`burst.stop` if it should not. Opening the thread again sends nothing by itself.
+What waited has its turn when the user says something new in the thread, or with
+`session.send_waiting`, which leaves parked threads alone. Threads that branched
+from a parked one are not parked, and new ones can branch from it.
 
 ### A reply as it is written
 
@@ -484,7 +873,8 @@ subscribed:
 
 ```json
 { "push": "live", "kind": "message.delta", "payload": {
-  "session_id": "...", "message_id": "...", "at": 12, "text": "and so on" } }
+  "session_id": "...", "thread_id": null, "message_id": "...", "at": 12,
+  "text": "and so on" } }
 ```
 
 `at` is how much text of this reply comes before the piece, counted as JavaScript
@@ -536,7 +926,8 @@ it first.
 
 Messages that were waiting go on waiting, because Goober does not spend money by
 itself when it starts. They have their turn when the user says something new in
-that session, or with `session.send_waiting`.
+that main line or thread, or with `session.send_waiting`, which is for all of the
+session.
 
 ### Limits
 
@@ -549,7 +940,9 @@ answers `limits_not_set`, and `session.send_message` does not store the message.
 A change counts from the next request on.
 
 Before each request the most it can cost is set aside, which is a full reply and
-every byte of new text as a token. When it has ended, the real cost takes that
+every byte of new text as a token. Text is not new when the provider has said how
+long it is, to the same agent in the same session, so most of what a thread begins
+with is not. When the request has ended, the real cost takes that
 place. While a limit is on, a model without a known price cannot be used; enter
 one with `price.set`.
 
@@ -599,8 +992,12 @@ Messages stay in their places, with a placeholder that agents see too. What the
 user says about themselves belongs to the profile and stays: for a message with
 the `note` `profile` the answer is `profile_text`.
 
-Both are refused with `session_busy` while the session has a burst that is running
-or waiting, or while a draft is being made from it.
+A message cannot be deleted while somebody is writing who is shown it. That is
+while there is a burst, running or waiting, or a draft in the line that it is in,
+or in a thread that begins with it, at any depth. What goes on elsewhere in the
+session is no obstacle, and a message that waits for its turn can always be
+deleted. `session.purge` has to wait for everything in the session. The answer is
+`session_busy` then.
 
 `copies` lists texts that were made from what is gone and can repeat it: recaps,
 merges and notes from the threads that had it, and instructions of coding runs.
@@ -614,7 +1011,13 @@ to a provider.
 |---|---|
 | `message_not_found`, `burst_not_found`, `session_not_found` | There is none with this id, or it is not an id |
 | `message_empty`, `text_too_long` | |
-| `session_closed` | Nothing can be sent in it |
+| `session_closed` | Nothing can be sent in it, and no thread can branch |
+| `thread_not_found` | This session has none with this id |
+| `thread_parked`, `thread_closed` | Nothing can be sent in it. Only a parked one can be opened again |
+| `thread_depth_limit` | The parent is as deep as a thread can be |
+| `branch_point_not_in_thread` | The message was not written in the parent named, or in the main line if none was |
+| `branch_point_not_ready` | The message waits for its turn, or it or a reply before it is still being written |
+| `branch_point_empty` | The reply ended before its first word. Branch from the message before it |
 | `nobody_to_answer` | Every agent that could is archived |
 | `limits_not_set` | The user has to choose both limits first |
 | `question_answered` | The question is not open any more |
