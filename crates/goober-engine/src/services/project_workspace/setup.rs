@@ -196,6 +196,13 @@ impl ProjectWorkspaces {
         let workspace = slot.workspace.clone();
         let command = repository.setup.clone().filter(|_| setup == Setup::Run);
         let nothing = command.is_none() && repository.copy_files.is_empty();
+        if nothing {
+            // What an earlier attempt printed says nothing about this one.
+            let (data_dir, id) = (self.inner.data_dir.clone(), workspace.clone());
+            let _ = blocking(move || Ok(log::delete(&data_dir, &id))).await;
+        }
+        // Before anybody can read that it runs, and want to stop it.
+        let stop = slot.can_stop();
         let id = workspace.clone();
         let begun = self.write(move |tx| {
             let (to, kind) = if nothing {
@@ -215,7 +222,6 @@ impl ProjectWorkspaces {
                 repository,
                 command,
             };
-            let stop = slot.can_stop();
             let service = self.clone();
             tokio::spawn(async move {
                 // In a task of its own, so that a panic in it is an end too.
@@ -258,10 +264,13 @@ impl ProjectWorkspaces {
         });
         let log = begun.await.map_err(|_| "setup_log_not_written")?;
 
-        let copied = tokio::select! {
-            why = stopped(stop.clone()) => return Err(why.code().into()),
-            copied = self.copy(&task) => copied?,
-        };
+        // Not broken off in the middle: whoever stops this is told that it is
+        // over, and then no file may turn up any more.
+        let copied = self.copy(&task).await?;
+        let wanted = *stop.borrow();
+        if let Some(why) = wanted {
+            return Err(why.code().into());
+        }
         if let Some(command) = task.command {
             self.run_command(command, &task.path, log, stop).await?;
         }
