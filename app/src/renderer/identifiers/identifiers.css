@@ -1,0 +1,195 @@
+/* Marks, names and the picker of a colour and an icon. */
+.glyph {
+  width: 100%;
+  height: 100%;
+}
+
+.mark,
+.avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.channel-mark {
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  background: var(--identity);
+  border-radius: 5px;
+  color: var(--color-identity-ink);
+}
+
+.channel-mark[data-size="page"] {
+  width: 38px;
+  height: 38px;
+  padding: 8px;
+  border-radius: 9px;
+}
+
+.project-mark {
+  width: 16px;
+  height: 16px;
+  color: var(--identity);
+}
+
+.project-mark[data-size="page"] {
+  width: 38px;
+  height: 38px;
+  padding: 7px;
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: 9px;
+}
+
+.avatar {
+  width: 28px;
+  height: 28px;
+  background: var(--identity);
+  border-radius: 50%;
+  color: var(--color-identity-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+  line-height: 1;
+}
+
+/* A name of many words wraps. One endless word breaks anywhere. */
+.name,
+.path {
+  overflow-wrap: anywhere;
+}
+
+/* Nobody wrote this, so it does not look like something somebody wrote. */
+.purged,
+.untitled {
+  color: var(--color-ink-soft);
+  font-style: italic;
+}
+
+.purged {
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+}
+
+.identity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.identity-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.identity fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.identity legend {
+  padding: 0 0 var(--space-2);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.chosen {
+  color: var(--color-ink);
+}
+
+.set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.icons .set {
+  max-width: 342px;
+}
+
+.swatch,
+.icon-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  cursor: pointer;
+}
+
+/* The radio button is there and takes the click. What is seen is drawn. */
+:is(.swatch, .icon-choice) input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.swatch {
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+
+.swatch:has(:checked) {
+  border-color: var(--color-action);
+}
+
+.swatch-dot {
+  width: 22px;
+  height: 22px;
+  background: var(--identity);
+  border-radius: 50%;
+}
+
+.icon-choice {
+  padding: 7px;
+  border: var(--edge) solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--color-ink-soft);
+  transition: background-color var(--time-hover);
+}
+
+.icon-choice:hover {
+  background: var(--color-raised);
+}
+
+.icon-choice:has(:checked) {
+  background: var(--color-raised);
+  border-color: var(--color-branch);
+  color: var(--identity);
+}
+
+:is(.swatch, .icon-choice):has(:focus-visible) {
+  outline: var(--edge-focus) solid var(--color-track);
+  outline-offset: var(--edge-focus);
+}
+
+.identity-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 14px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.marked {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.marked-channel {
+  font-weight: var(--weight-strong);
+}
