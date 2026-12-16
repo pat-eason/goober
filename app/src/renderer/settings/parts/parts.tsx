@@ -11,7 +11,7 @@ import {
 } from "react";
 import { explain } from "../../nav/data/problems.ts";
 import { Icon, StoppedIcon } from "../../shell/icons.tsx";
-import { toast } from "./messages.ts";
+import { focusAfterOpening, toast } from "./messages.ts";
 import "./parts.css";
 
 export const PlusIcon = () => (
@@ -350,9 +350,11 @@ export function Page({
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     // Not when the app opens, and not when something in the page has it.
-    const { activeElement } = document;
-    if (location.hash !== "" && !activeElement?.closest(".page"))
-      heading.current?.focus();
+    if (location.hash !== "")
+      focusAfterOpening(
+        heading.current,
+        () => document.activeElement?.closest(".page") != null,
+      );
   }, []);
   return (
     <div className="page">

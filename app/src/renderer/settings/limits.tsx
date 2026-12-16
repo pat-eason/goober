@@ -5,7 +5,7 @@ import { setLimits, useLimits } from "../nav/data/workspace.ts";
 import { addressOf } from "../shell/routes.ts";
 import { bothChosen, FIRST } from "./limits-first.ts";
 import { formatDollars, parseDollars, showDollars } from "./money.ts";
-import { announce } from "./parts/messages.ts";
+import { announce, focusAfterOpening } from "./parts/messages.ts";
 import {
   About,
   Button,
@@ -32,10 +32,10 @@ function Limits({ rest }: { rest: readonly string[] }) {
   const first = rest[0] === FIRST;
   const known = limits !== undefined;
   useEffect(() => {
-    if (first && known)
-      cards.current
-        ?.querySelector<HTMLElement>("[data-unchosen] input")
-        ?.focus();
+    if (!first || !known) return;
+    focusAfterOpening(
+      cards.current?.querySelector<HTMLElement>("[data-unchosen] input"),
+    );
   }, [first, known]);
   if (limits === undefined) return null;
   const chosen = bothChosen(limits);

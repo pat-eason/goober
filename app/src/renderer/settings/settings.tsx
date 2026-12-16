@@ -6,6 +6,7 @@ import { Icon } from "../shell/icons.tsx";
 import { addressOf, useRoute } from "../shell/routes.ts";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
+import { focusAfterOpening } from "./parts/messages.ts";
 import { Page } from "./parts/parts.tsx";
 import { SECTIONS } from "./registry.ts";
 import "./settings.css";
@@ -68,8 +69,11 @@ function Opened({ setting }: { setting: string | undefined }) {
       `[data-setting-id="${CSS.escape(setting)}"]`,
     );
     const inside = "input, select, textarea, button";
-    if (control?.matches(inside)) control.focus();
-    else control?.querySelector<HTMLElement>(inside)?.focus();
+    focusAfterOpening(
+      control?.matches(inside)
+        ? control
+        : control?.querySelector<HTMLElement>(inside),
+    );
   }, [setting]);
   return null;
 }

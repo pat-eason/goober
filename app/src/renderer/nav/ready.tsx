@@ -10,7 +10,7 @@ export function Ready({ children }: { children: ReactNode }) {
   const phase = usePhase();
   if (phase === "ready") return children;
   return (
-    <p className="soft" role="status">
+    <p className="empty">
       {phase === "loading"
         ? "Getting everything from Goober's engine."
         : "Goober can't read what its engine has yet. It keeps trying."}

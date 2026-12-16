@@ -47,6 +47,21 @@ function watch(changed: () => void): () => void {
 }
 
 /**
+ * Take the keyboard to something in a screen that has just opened. The frame
+ * around it gives the focus to the screen, and this comes after that. The inner
+ * parts of a screen ask first, so an outer one can look whether the focus is
+ * `taken`.
+ */
+export function focusAfterOpening(
+  element: HTMLElement | null | undefined,
+  taken: () => boolean = () => false,
+): void {
+  queueMicrotask(() => {
+    if (!taken()) element?.focus();
+  });
+}
+
+/**
  * When what had the focus is gone, go on at the top of the screen. Call it once
  * the page has been drawn again.
  */

@@ -141,7 +141,7 @@ function KeyRow({ provider }: { provider: Provider }) {
           {answer.state !== "asking" && (
             <Button
               weight={has ? "quiet" : "second"}
-              aria-label={`${has ? "Replace" : "Add"} ${name} key`}
+              aria-label={`${has ? "Replace" : "Add key"} for ${name}`}
               onClick={() => setEditing(true)}
             >
               {has ? "Replace" : "Add key"}
@@ -150,7 +150,7 @@ function KeyRow({ provider }: { provider: Provider }) {
           {has && (
             <Button
               weight="quiet"
-              aria-label={`Remove ${name} key`}
+              aria-label={`Remove key for ${name}`}
               onClick={() => setRemoving(true)}
             >
               Remove

@@ -170,7 +170,7 @@
   flex: 1;
 }
 
-.agent-item :is(.name, .note) {
+.agent-item :is(.about-name, .note) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

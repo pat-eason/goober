@@ -205,7 +205,7 @@ function Member({
             checked={lead}
             disabled={!member}
             onChange={makeLead}
-            aria-label={`${plainName(name)} answers by default`}
+            aria-label={`${written(name)} answers by default`}
           />
           Answers by default
         </label>

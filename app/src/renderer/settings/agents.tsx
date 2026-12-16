@@ -59,8 +59,13 @@ function AgentsScreen({ rest }: { rest: readonly string[] }) {
 function Agents({ chosen }: { chosen: string | undefined }) {
   const agents = useAll("agents");
   const all = [...agents.values()];
-  // Someone has to be open, and the first one is as good as any.
+  // Someone has to be open, and the first one is as good as any. The address
+  // says who, so it is still the same one when the list changes.
   const open = chosen ?? (all.find(({ archived }) => !archived) ?? all[0])?.id;
+  useEffect(() => {
+    if (chosen === undefined && open !== undefined)
+      location.replace(placeOf.agent(open));
+  }, [chosen, open]);
   if (open === undefined)
     return (
       <Page title="Agents" lead="They answer in your sessions.">
