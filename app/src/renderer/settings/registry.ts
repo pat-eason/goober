@@ -1,0 +1,54 @@
+// Everything that can be set, for the settings themselves and for search. The
+// engine has a list of its own, which says what a value can be and who may
+// change it. registry.test.tsx compares the two.
+//
+// To add a section, describe it in a file of its own and name it here.
+
+import { go } from "../shell/routes.ts";
+import { keys } from "./keys.tsx";
+import { limits } from "./limits.tsx";
+import { notifications } from "./notifications.tsx";
+import { profile } from "./profile.tsx";
+import type { Control, Section } from "./section.ts";
+import { tools } from "./tools.tsx";
+
+/** In the order of the list. The first one is where the settings open. */
+export const SECTIONS: readonly [Section, ...Section[]] = [
+  profile,
+  notifications,
+  keys,
+  limits,
+  tools,
+];
+
+/** A setting as search needs it. One that is no switch is opened by `apply`. */
+export type Setting = { section: string } & (
+  | Extract<Control, { kind: "switch" }>
+  | (Exclude<Control, { kind: "switch" }> & { apply: () => void })
+);
+
+export const SETTINGS_REGISTRY: readonly Setting[] = SECTIONS.flatMap(
+  ({ id: section, controls }) =>
+    controls.map((control) =>
+      control.kind === "switch"
+        ? { ...control, section }
+        : {
+            ...control,
+            section,
+            apply: () => go("settings", section, control.id),
+          },
+    ),
+);
+
+/**
+ * Settings of the engine that have no control yet, because the part of the app
+ * that they are for is not there either. Take a key out when its control comes.
+ */
+export const WITHOUT_CONTROL: readonly string[] = [
+  "look.",
+  "assistant.",
+  "mcp.enabled",
+  "workspaces_root",
+  "links.allowed_sites",
+  "onboarding.",
+];

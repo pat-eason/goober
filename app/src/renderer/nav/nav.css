@@ -1,0 +1,189 @@
+/* The way around: the tree beside the screen, and where the user is. */
+
+/* The shell's own place for it. A long name is cut there and not the button. */
+.top-bar > .crumbs {
+  min-width: 0;
+}
+
+.top-bar > .actions {
+  flex: none;
+}
+
+.trail {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.trail > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What it is all in can be cut first. */
+.trail > a {
+  color: var(--color-ink-soft);
+  font-weight: var(--weight-normal);
+  text-decoration: none;
+}
+
+.trail > a:hover {
+  color: var(--color-ink);
+}
+
+.trail > .between {
+  flex: none;
+  color: var(--color-ink-soft);
+}
+
+.trail > a:focus-visible {
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.tree {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 2px 10px;
+  border-radius: var(--radius-inner);
+  font-size: var(--text-interface);
+  text-decoration: none;
+  transition: background-color var(--time-hover);
+}
+
+.tree-item:is(:hover, [aria-current]) {
+  background: var(--color-raised);
+}
+
+/* Cut, with all of it in the tooltip and on its own page. */
+.tree-item .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-channel {
+  gap: 9px;
+  padding-inline: 8px;
+  font-weight: var(--weight-strong);
+}
+
+.tree li + li > .tree-channel {
+  margin-block-start: 9px;
+}
+
+.tree-project:not([aria-current]) .name {
+  color: var(--color-ink-soft);
+}
+
+.tree-session {
+  padding-inline-start: 33px;
+}
+
+.tree-item[aria-current] {
+  font-weight: var(--weight-medium);
+}
+
+.tree-channel[aria-current] {
+  font-weight: var(--weight-strong);
+}
+
+.tree-new {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  margin-block-start: auto;
+  padding-block-start: var(--space-3);
+}
+
+/* The page of a project. */
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 9px 12px;
+  margin: 0;
+  font-size: var(--text-interface);
+}
+
+.facts dt {
+  color: var(--color-ink-soft);
+}
+
+.facts dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.path {
+  font-family: var(--font-code);
+}
+
+.purpose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A track while the session is open, and what is left of one after that. It is
+   not in the colour of one on which something is running. */
+.session-track {
+  flex: none;
+  width: 22px;
+  border-block-start: 3px solid var(--color-branch);
+}
+
+.session-track:not([data-state="open"]) {
+  border-block-start: 3px dotted var(--color-branch);
+}
+
+.everything .channel-row {
+  font-weight: var(--weight-strong);
+}
+
+.within {
+  padding-inline-start: 29px;
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.who li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.folder-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-end: 6px;
+}
+
+.folder-choice .path {
+  flex: 1 1 200px;
+  min-width: 0;
+}
