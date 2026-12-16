@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use ts_rs::TS;
 
+use crate::thread_merge::MergeMode;
 use crate::workspace::StoredText;
 
 /// The most there can be of something here.
@@ -35,6 +36,9 @@ pub struct Thread {
     pub depth: u32,
     pub title: Option<StoredText>,
     pub status: ThreadStatus,
+    /// How it came back or went on. Null while it is not over, and when it was
+    /// let go.
+    pub merge_mode: Option<MergeMode>,
     /// `review` when comments on files opened it. Null when the user did.
     pub origin: Option<String>,
     /// Milliseconds since 1970, UTC.
@@ -97,6 +101,16 @@ pub struct ForkThread {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub title: Option<String>,
+}
+
+/// Parameters of `thread.rename`. An empty title removes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "threads.ts"))]
+pub struct RenameThread {
+    pub id: String,
+    /// At most `LIMITS.title` code points.
+    pub title: String,
 }
 
 /// Parameters of `thread.list` and `thread.list_open`, in the order in which the
