@@ -22,6 +22,14 @@ import type { EngineStatus, GooberApi } from "../src/preload/api.ts";
 
 const APP = join(import.meta.dirname, "..");
 export const ENGINE = join(APP, "../target/debug/goober-engine");
+/**
+ * Its providers are scripted and its API keys are in memory. Every test that
+ * opens a screen with keys on it uses this one: docs/PROTOCOL.md.
+ */
+export const TEST_ENGINE = join(
+  APP,
+  "../target/test-providers/debug/goober-engine",
+);
 export const ELECTRON = createRequire(import.meta.url)("electron") as string;
 
 declare global {
