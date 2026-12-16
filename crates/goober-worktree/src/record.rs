@@ -63,8 +63,12 @@ pub(crate) fn first_line(path: &Path) -> Option<String> {
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(flags.bits().cast_signed())
-        .open(path)
-        .ok()?;
+        .open(path);
+    line_of(file.ok()?)
+}
+
+/// The first line of a file that was opened without waiting.
+pub(crate) fn line_of(file: fs::File) -> Option<String> {
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -74,7 +78,7 @@ pub(crate) fn first_line(path: &Path) -> Option<String> {
 }
 
 /// Take `..` out of a path by its names.
-fn clean(path: &Path) -> PathBuf {
+pub(crate) fn clean(path: &Path) -> PathBuf {
     use std::path::Component;
     let mut clean = PathBuf::new();
     for part in path.components() {

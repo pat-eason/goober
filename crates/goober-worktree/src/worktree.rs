@@ -16,6 +16,7 @@ use std::path::PathBuf;
 
 use crate::error::Refused;
 use crate::git::{Git, Takes};
+use crate::leave::Branch;
 use crate::place::{Directory, Place};
 use crate::repository::{Base, Repository};
 
@@ -110,10 +111,57 @@ impl Git {
             });
         }
 
+        let filled = self.fill(&new.repository, directory, &new.branch).await;
+        let Err(mut failure) = filled else {
+            return filled;
+        };
+        // The branch belongs to what is in the directory, if that stays.
+        if !failure.left.directory {
+            failure.left.branch = !self.take_back_branch(new, &branch).await;
+        }
+        Err(failure)
+    }
+
+    /// Make a worktree on a branch that is there already. Whatever goes wrong,
+    /// the branch stays.
+    pub async fn remake_worktree(
+        &self,
+        repository: &Repository,
+        place: Place,
+        branch: &str,
+    ) -> Result<Made, Failure> {
+        let clean = |why| Failure {
+            why,
+            left: Left::default(),
+        };
+        let there = self.branch(repository, branch).await.map_err(clean)?;
+        check_free(there).map_err(clean)?;
+        let made = tokio::task::spawn_blocking(move || place.make()).await;
+        let directory = made.unwrap_or(Err(INTERRUPTED)).map_err(clean)?;
+        let filled = self.fill(repository, directory, branch).await;
+        filled.map_err(|mut failure| {
+            failure.left.branch = false;
+            failure
+        })
+    }
+
+    /// Check `branch` out into `directory`, which is empty. If that fails, the
+    /// directory is taken back when it is empty again.
+    async fn fill(
+        &self,
+        repository: &Repository,
+        directory: Directory,
+        branch: &str,
+    ) -> Result<Made, Failure> {
         let path = directory.path().to_owned();
         let path = path.to_str().unwrap_or_default();
-        let add = ["worktree", "add", "--quiet", path, &new.branch];
-        let why = match self.ask(about, Takes::Work, &add, Vec::new()).await {
+        let add = ["worktree", "add", "--quiet", path, branch];
+        let asked = self.ask(repository.about(), Takes::Work, &add, Vec::new());
+        let left = |stays| Left {
+            directory: stays,
+            branch: stays,
+        };
+        let why = match asked.await {
             Ok(answer) if answer.worked() && directory.is_in_place() => {
                 return Ok(Made { directory });
             }
@@ -124,10 +172,7 @@ impl Git {
                         "folder_changed",
                         "the folder of the workspace was moved or replaced while it was made",
                     ),
-                    left: Left {
-                        directory: true,
-                        branch: true,
-                    },
+                    left: left(true),
                 });
             }
             Ok(answer) => answer.failure(Refused::new(
@@ -136,15 +181,9 @@ impl Git {
             )),
             Err(why) => why,
         };
-        // The branch belongs to what is in the directory, if that stays.
-        let gone = directory.take_back();
-        let branch_gone = gone && self.take_back_branch(new, &branch).await;
         Err(Failure {
             why,
-            left: Left {
-                directory: !gone,
-                branch: !branch_gone,
-            },
+            left: left(!directory.take_back()),
         })
     }
 
@@ -159,6 +198,22 @@ impl Git {
                 .check_branch(&new.repository, &new.branch)
                 .await
                 .is_ok()
+    }
+}
+
+/// Whether a worktree can be on this branch.
+pub(crate) fn check_free(branch: Option<Branch>) -> Result<(), Refused> {
+    match branch {
+        None => Err(Refused::new(
+            "branch_not_found",
+            "the branch of this workspace is not there any more",
+        )),
+        Some(branch) if branch.checked_out => Err(Refused::new(
+            "branch_checked_out",
+            "the branch of this workspace is checked out in another worktree; switch that one to \
+             another branch first",
+        )),
+        Some(_) => Ok(()),
     }
 }
 

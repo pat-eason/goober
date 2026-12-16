@@ -14,13 +14,18 @@
 //! - Names, paths and what git prints are somebody's content. An error is a
 //!   code and a sentence from this source, and never has any of them in it.
 
+mod ancestor;
 mod copy;
 mod error;
 pub mod git;
+mod leave;
+mod linked;
 mod locks;
 mod names;
 mod place;
 mod record;
+mod recover;
+pub mod report;
 mod repository;
 mod runner;
 #[cfg(test)]
@@ -30,10 +35,14 @@ mod worktree;
 pub use copy::{BadFile, CopyLimits, check_path as check_copy_path, check_sources, copy_files};
 pub use error::Refused;
 pub use git::{Git, GitLimits};
+pub use leave::{Cleared, Rescued, has_record};
+pub use linked::{Linked, Loose, Seen, look_at};
 pub use locks::Locks;
 pub use names::{BRANCH_BYTES, check_branch_name, check_ref_name, folder_name};
 pub use place::{Place, open_stored, real_path};
 pub use record::{Record, find_record};
+pub use recover::put_back;
+pub use report::{Head, Report};
 pub use repository::{Base, Refs, Repository};
 pub use runner::{End, Finished, Job, NotStarted, Pending, Runner};
 pub use worktree::{Failure, Left, Made, NewWorktree};
