@@ -1,25 +1,28 @@
 //! Pseudo-terminal hosting.
 //!
-//! A [`Terminal`] runs one program on a pseudo-terminal and keeps running
+//! A [`Terminal`] looks after one program on a pseudo-terminal and keeps running
 //! whether or not anyone is looking. A view attaches at any time and gets a
 //! [`Snapshot`] that redraws the terminal, followed by its live output.
 //!
-//! ```no_run
-//! use goober_pty::{CommandSpec, GridMode, TermSize, Terminal};
+//! This crate starts no programs. The engine has one place for that, with rules
+//! about what a program inherits, and passes the running program in as a
+//! [`Process`]:
 //!
-//! # fn main() -> Result<(), goober_pty::PtyError> {
-//! goober_pty::raise_nofile()?;
-//! let command = CommandSpec {
-//!     argv: vec!["/bin/zsh".into(), "-l".into()],
-//!     env: vec![("TERM".into(), "xterm-256color".into())],
-//!     cwd: "/".into(),
-//! };
-//! let terminal = Terminal::spawn(&command, TermSize::new(120, 40), GridMode::default())?;
-//! terminal.write_input(b"ls\r")?;
-//! let view = terminal.attach();
-//! // Write view.snapshot.vt to the view, then whatever view.output yields.
-//! # Ok(())
-//! # }
+//! ```no_run
+//! use std::path::Path;
+//!
+//! use goober_pty::{GridMode, Process, Pty, PtyError, TermSize, Terminal};
+//!
+//! fn shell(start: fn(&Path) -> Box<dyn Process>) -> Result<(), PtyError> {
+//!     let pty = Pty::open(TermSize::new(120, 40))?;
+//!     let program = start(pty.device());
+//!     let terminal = Terminal::host(pty, program, GridMode::default())?;
+//!     terminal.write_input(b"ls\r")?;
+//!     let view = terminal.attach();
+//!     // Write view.snapshot.vt to the view, then whatever view.output yields.
+//!     # drop(view);
+//!     Ok(())
+//! }
 //! ```
 //!
 //! # Memory
@@ -59,6 +62,11 @@
 //! or on the number of combining marks in one cell, so a hostile program can
 //! still make its terminal use memory without limit.
 
+// The tests share a module with those in `tests/`, which name this crate as an
+// outside user would.
+#[cfg(test)]
+extern crate self as goober_pty;
+
 mod error;
 #[cfg(test)]
 mod last_output_tests;
@@ -74,10 +82,12 @@ mod stream;
 mod terminal;
 #[cfg(test)]
 mod terminal_tests;
+#[cfg(test)]
+mod testing;
 
 pub use error::PtyError;
 pub use limits::{NofileLimit, raise_nofile};
-pub use pty::CommandSpec;
+pub use pty::{End, Process, Pty};
 pub use screen::{Screen, ScreenCell, ScreenColor, TermSize};
 pub use snapshot::Snapshot;
 pub use stream::{HIGH_WATERMARK, OutputStream, Received};

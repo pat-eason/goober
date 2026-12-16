@@ -3,8 +3,11 @@
 
 use std::time::Duration;
 
-use goober_pty::{CommandSpec, GridMode, TermSize, Terminal, raise_nofile};
+use goober_pty::raise_nofile;
 use nix::sys::resource::{UsageWho, getrusage};
+
+#[path = "../src/testing.rs"]
+mod testing;
 
 /// Few enough to leave pseudo-terminals for others: macOS has 511 for everyone.
 const TERMINALS: usize = 40;
@@ -20,15 +23,8 @@ fn switches() -> i64 {
 #[test]
 fn no_thread_of_an_idle_terminal_wakes_up() {
     raise_nofile().expect("raise the limit");
-    let command = CommandSpec {
-        argv: vec!["/bin/cat".into()],
-        env: vec![],
-        cwd: "/".into(),
-    };
     let terminals: Vec<_> = (0..TERMINALS)
-        .map(|_| {
-            Terminal::spawn(&command, TermSize::new(80, 24), GridMode::ScreenOnly).expect("spawn")
-        })
+        .map(|_| testing::spawn(&["cat"]).expect("spawn"))
         .collect();
 
     // The first rounds may still see threads start. A thread that wakes up

@@ -4,19 +4,17 @@
 use std::fs::File;
 use std::time::Duration;
 
-use goober_pty::{CommandSpec, GridMode, PtyError, TermSize, Terminal, raise_nofile};
+use goober_pty::{PtyError, Terminal, raise_nofile};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+
+#[path = "../src/testing.rs"]
+mod testing;
 
 /// Room for more than 20 terminals with two descriptors each.
 const LIMIT: u64 = 64;
 
 fn spawn() -> Result<Terminal, PtyError> {
-    let command = CommandSpec {
-        argv: vec!["/bin/cat".into()],
-        env: vec![],
-        cwd: "/".into(),
-    };
-    Terminal::spawn(&command, TermSize::new(80, 24), GridMode::ScreenOnly)
+    testing::spawn(&["cat"])
 }
 
 #[test]
