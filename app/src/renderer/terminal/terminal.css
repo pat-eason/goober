@@ -1,0 +1,132 @@
+/* A terminal fills what it is put into, and what it has to say is below it. */
+.terminal-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-well);
+}
+
+.terminal-well {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 10px 4px 6px 14px;
+}
+
+/* Out of the flow, so that a terminal never makes its place larger. */
+.terminal-place {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.terminal-pane:has(textarea:focus) .terminal-well {
+  outline: none;
+}
+
+.terminal-note {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) 14px;
+  background: var(--color-card);
+  border-block-start: var(--edge) solid var(--color-card-edge);
+  font-size: var(--text-interface);
+}
+
+.terminal-note:empty {
+  display: none;
+}
+
+.terminal-note p {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* With the mouse a link is clicked where it is. These are for the keyboard, and
+   seen when it is on them. */
+.terminal-tools {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-4);
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-card);
+}
+
+.terminal-tools:not(:focus-within) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.terminal-tools [aria-pressed="true"] {
+  color: var(--color-track);
+}
+
+.terminal-paste {
+  max-height: 40vh;
+  overflow: auto;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-control);
+}
+
+.terminal-paste pre {
+  width: fit-content;
+  margin: 0;
+  padding: 9px 11px;
+}
+
+.terminal-link {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.terminal-link > .field {
+  align-self: stretch;
+}
+
+.terminal-link textarea {
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+  overflow-wrap: anywhere;
+}
+
+/* The screen of terminals has no space around it. */
+.terminals {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 220px;
+  margin: calc(-1 * var(--pad-screen));
+}
+
+.terminal-where {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.terminal-where .input {
+  min-width: 0;
+  max-width: 260px;
+  font-weight: var(--weight-normal);
+}

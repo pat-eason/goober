@@ -6,7 +6,7 @@
 
 import { TERMINAL_LIMITS } from "@goober/protocol";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { type ITheme, Terminal } from "@xterm/xterm";
+import { type ITerminalOptions, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { call, EngineError, openTerminal } from "../../shell/engine.ts";
 import { type Link, linksAt, linksOnScreen, readLink } from "../input/links.ts";
@@ -19,10 +19,10 @@ import { cleanTitle } from "./title.ts";
 import { setWidths } from "./widths.ts";
 
 /** How it looks. Nothing of this changes what is in it. */
-export interface Look {
-  fontFamily: string;
-  fontSize: number;
-  theme: ITheme;
+export interface Look
+  extends Required<
+    Pick<ITerminalOptions, "fontFamily" | "fontSize" | "theme">
+  > {
   /** Say what is printed to a screen reader. It slows output down. */
   readAloud: boolean;
 }
@@ -38,8 +38,19 @@ const SETTLE_MS = 80;
 const TITLE_MS = 250;
 /** The old connection of this app may not be gone yet. */
 const IN_USE_MS = 500;
+/** The app says these, and not the engine. */
+const NO_CONNECTION: ReadonlySet<string> = new Set([
+  "not_connected",
+  "connection_lost",
+]);
 /** Addresses behind a text, newest last. */
 const MOST_HIDDEN_LINKS = 50;
+
+/**
+ * What the last pane had room for. A new program that starts with it does not
+ * have to draw its screen twice.
+ */
+export let usualSize = { cols: 80, rows: 24 };
 
 export type ViewState =
   | { is: "opening" }
@@ -83,6 +94,7 @@ export class TerminalView implements Drawer {
   #place: HTMLElement | undefined;
   #webgl: WebglAddon | undefined;
   #shown = false;
+  #wantsFocus = false;
   /** The size can change only once the screen as it was has been drawn. */
   #restored = false;
   #attempt = 0;
@@ -104,7 +116,6 @@ export class TerminalView implements Drawer {
     this.term = new Terminal({
       // For the widths of characters. It is the same in every version.
       allowProposedApi: true,
-      fontFamily: this.#fontFamily(),
       fontSize: look.fontSize,
       fontWeight: 400,
       fontWeightBold: 500,
@@ -122,6 +133,7 @@ export class TerminalView implements Drawer {
       },
     });
     const { term } = this;
+    this.renewGlyphs();
     silence(term.parser);
     setWidths(term);
     // Only written down, and then xterm.js draws it.
@@ -174,6 +186,10 @@ export class TerminalView implements Drawer {
         kind,
         (event) => {
           this.#mouseIsOurs = event.metaKey;
+          // For this event alone, or what is typed next would be lost.
+          setTimeout(() => {
+            this.#mouseIsOurs = false;
+          });
         },
         listen,
       );
@@ -185,6 +201,7 @@ export class TerminalView implements Drawer {
     );
     this.#resizes.observe(place);
     if (this.#shown) graphics.use(this);
+    if (this.#wantsFocus) this.focus();
     void this.connect();
   }
 
@@ -199,9 +216,12 @@ export class TerminalView implements Drawer {
     } else graphics.hide(this);
   }
 
+  /** Take the keyboard there, now or as soon as it is open. */
   focus(): void {
+    this.#wantsFocus = this.term.element === undefined;
+    if (this.#wantsFocus) return;
     this.term.focus();
-    if (this.#shown && this.term.element) graphics.use(this);
+    if (this.#shown) graphics.use(this);
   }
 
   async setLook(look: Look): Promise<void> {
@@ -209,7 +229,7 @@ export class TerminalView implements Drawer {
     await fontsReady(look);
     if (this.#disposed || this.#look !== look) return;
     const { options } = this.term;
-    options.fontFamily = this.#fontFamily();
+    this.renewGlyphs();
     options.fontSize = look.fontSize;
     options.theme = look.theme;
     options.screenReaderMode = look.readAloud;
@@ -253,6 +273,7 @@ export class TerminalView implements Drawer {
       SMALLEST.rows,
       TERMINAL_LIMITS.rows,
     );
+    usualSize = { cols, rows };
     if (cols === term.cols && rows === term.rows) return;
     term.resize(cols, rows);
     if (this.state.is !== "live") return;
@@ -304,12 +325,11 @@ export class TerminalView implements Drawer {
           moved: () => {
             this.movedAt = performance.now();
           },
-          ended: (end) =>
-            resolve(
-              end.ended === "refused"
-                ? { is: "refused", code: end.error.code }
-                : { is: end.ended },
-            ),
+          ended: (end) => {
+            if (end.ended !== "refused") resolve({ is: end.ended });
+            else if (NO_CONNECTION.has(end.error.code)) resolve({ is: "lost" });
+            else resolve({ is: "refused", code: end.error.code });
+          },
         },
         this.#guarded,
       );
@@ -445,16 +465,13 @@ export class TerminalView implements Drawer {
       context?.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
-  renewGlyphs(): void {
-    this.term.options.fontFamily = this.#fontFamily();
-  }
-
   /**
    * Terminals that look the same share their pictures of characters. A family
    * that does not exist, at the end of the list, changes nothing but that.
    */
-  #fontFamily(): string {
-    return `${this.#look.fontFamily}, "goober-${graphics.generation}"`;
+  renewGlyphs(): void {
+    const value = `${this.#look.fontFamily}, "goober-${graphics.generation}"`;
+    this.term.options.fontFamily = value;
   }
 }
 

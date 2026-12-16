@@ -1,0 +1,86 @@
+// The terminals that the engine has, kept as everything else of the engine is:
+// see nav/data/mirror.ts. What is on their screens is not here.
+
+import type { Terminal } from "@goober/protocol";
+import { useSyncExternalStore } from "react";
+import { type Kind, Mirror } from "../nav/data/mirror.ts";
+import { hasCode } from "../nav/data/problems.ts";
+import { call, follow } from "../shell/engine.ts";
+import { usualSize } from "./emulator/view.ts";
+
+const terminals: Kind<Terminal> = {
+  async all() {
+    const first = await call("terminal.list", {});
+    const items = [...first.items];
+    for (let { next } = first; next !== null; ) {
+      const page = await call("terminal.list", { after: next });
+      items.push(...page.items);
+      next = page.next;
+    }
+    return { seq: first.seq, items: items.map((each) => [each.id, each]) };
+  },
+  async one(id) {
+    try {
+      return await call("terminal.get", { id });
+    } catch (error) {
+      if (!hasCode(error, "terminal_not_found")) throw error;
+      return { seq: Number.MAX_SAFE_INTEGER, value: undefined };
+    }
+  },
+  about: (event) =>
+    event.entity_type === "terminal" ? event.entity_id : undefined,
+};
+
+const mirror = new Mirror({ terminals }, follow);
+window.goober.onStatus(({ state }) => {
+  if (state === "connected") mirror.connected();
+});
+
+export type Terminals = ReadonlyMap<string, Terminal>;
+
+const all = (): Terminals => mirror.state().things.terminals;
+
+export const useTerminals = (): Terminals =>
+  useSyncExternalStore(mirror.watch, all, all);
+
+export const useTerminal = (id: string): Terminal | undefined => {
+  const read = () => all().get(id);
+  return useSyncExternalStore(mirror.watch, read, read);
+};
+
+/** Whether the app knows yet which terminals there are. */
+export function useTerminalsKnown(): boolean {
+  const read = () => mirror.state().phase === "ready";
+  return useSyncExternalStore(mirror.watch, read, read);
+}
+
+/** Ask for one again. Not everything about a terminal makes an event. */
+export const refreshTerminal = (id: string): void =>
+  mirror.refresh("terminals", id);
+
+/** Start the user's shell, in the folder of a project or the home folder. */
+export async function openShell(project?: string): Promise<string> {
+  const answer = await call("terminal.spawn", {
+    ...usualSize,
+    ...(project === undefined ? {} : { project_id: project }),
+  });
+  mirror.put("terminals", answer.value.id, answer);
+  return answer.value.id;
+}
+
+/** End what runs in it, if anything does, and forget its screen. */
+export async function closeTerminal(id: string): Promise<void> {
+  try {
+    await call("terminal.close", { id });
+  } catch (error) {
+    // Somebody was faster.
+    if (!hasCode(error, "terminal_not_found")) throw error;
+  }
+  refreshTerminal(id);
+}
+
+/** The program has ended, and some of its output has not been taken yet. */
+export async function isFinishing(id: string): Promise<boolean> {
+  const { value } = await call("terminal.get", { id });
+  return value.state === "running" && value.screen?.finishing === true;
+}
