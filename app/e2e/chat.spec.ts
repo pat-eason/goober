@@ -7,6 +7,12 @@ import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import type {
+  ConfirmHow,
+  MergePreview,
+  Message,
+  Versioned,
+} from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import {
   expect,
@@ -246,10 +252,11 @@ test("stop: the reply ends at once, keeps what it has, and says so", async ({
 }) => {
   const { session } = await ws.talk();
   const page = await open(ws, session);
-  for (const how of ["button", "key"]) {
+  for (const [round, how] of ["button", "key"].entries()) {
     await ws.script([{ text: ["So far"], open: true }]);
     await send(page, "@margo @finch go");
-    const reply = messages(page).last();
+    // The one of this round. Until it is there, the last one is the one before.
+    const reply = page.locator('[data-author="agent"]').nth(round);
     await expect(reply).toContainText("So far");
     if (how === "button")
       await page.getByRole("button", { name: "Stop" }).click();
@@ -440,6 +447,7 @@ test("agent_links_ask: a link shows where it leads, and asks", async ({
   await links.first().click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 
   // A script can neither open it nor answer.
   await links.first().evaluate((link: HTMLElement) => link.click());
@@ -707,9 +715,8 @@ test("purge_message: it asks, the text is gone everywhere, and its place stays",
   await reply.getByRole("button", { name: "Delete this message" }).click();
   await dialog.getByRole("button", { name: "Delete it for good" }).click();
   await expect(reply).toContainText("What was said here was deleted for good.");
-  await expect(reply.locator("[data-purged]")).toContainText(
-    "no other text that was made from it",
-  );
+  // Nothing was made from it, so there is nothing more to ask.
+  await expect(dialog).toHaveCount(0);
   // Who said it and what it cost is still there.
   await expect(reply.locator("header")).toContainText("Margo");
   await expect(reply.locator(".message-cost")).toBeVisible();
@@ -739,13 +746,177 @@ test("purge_message: it asks, the text is gone everywhere, and its place stays",
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(dialog).toContainText("What goes: the text of every message");
   await dialog.getByRole("button", { name: "Delete it all for good" }).click();
-  await expect(page.locator("[data-purged]")).toContainText(
-    "Everything said in this session is deleted for good",
-  );
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("main h1")).toHaveText("Deleted name");
   await ws.open("projects", "session", session);
   await expect(page.getByText("was deleted for good")).toHaveCount(4);
   await expect(field(page)).toHaveValue("");
   expect(project).not.toBe("");
+});
+
+/** End a thread, as another client. Gives the message that came out of it. */
+async function endThread(
+  ws: Workspace,
+  id: string,
+  how: (into: string | null) => ConfirmHow,
+): Promise<Message> {
+  const outcome = await ws.goober.call("thread.merge.preview", { id });
+  if ("error" in outcome) throw new Error(JSON.stringify(outcome.error));
+  const { seq, value } = outcome.result as Versioned<MergePreview>;
+  const { message } = await ws.call("thread.merge.confirm", {
+    id,
+    seq,
+    how: how(value.into?.id ?? null),
+  });
+  return message;
+}
+
+test("merge: what came out of a thread is there as plain text, and shows up", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  await ws.script([{ text: ["An answer"] }]);
+  await send(page, "A question");
+  const { messages: said } = await ws.quiet(session);
+  const at_message_id = said.at(-1)?.id as string;
+  const threads: string[] = [];
+  for (const title of ["Refunds", "Apple Pay", "Moving on"]) {
+    const { id } = await ws.call("thread.fork", {
+      session_id: session,
+      at_message_id,
+      title,
+    });
+    threads.push(id);
+    await ws.script([{ text: [`Aside about ${title}`] }]);
+    await ws.call("session.send_message", {
+      session_id: session,
+      thread_id: id,
+      text: "And this?",
+    });
+    await expect
+      .poll(async () => {
+        const params = { session_id: session, thread_id: id };
+        return (await ws.call("message.list", params)).messages.at(-1)?.state;
+      })
+      .toBe("complete");
+  }
+  const [recap = "", full = "", moved = ""] = threads;
+  // Nobody loads anything again: the line hears of it.
+  const text = "**Refunds** go to the card. <b>Always</b>\u{202e}";
+  await endThread(ws, recap, (into_thread_id) => ({
+    mode: "recap",
+    into_thread_id,
+    text,
+    draft_id: null,
+  }));
+  const merged = page.locator(".merge");
+  await expect(merged).toHaveCount(1);
+  const stored = (await ws.quiet(session)).messages.at(-1);
+  expect(stored?.merge?.notice).toBeTruthy();
+  await expect(merged).toContainText(stored?.merge?.notice as string);
+  await expect(merged).toContainText(
+    "**Refunds** go to the card. <b>Always</b>",
+  );
+  await expect(merged.locator(".hidden-character")).toHaveText(["U+202E"]);
+  await endThread(ws, full, (into_thread_id) => ({
+    mode: "full",
+    into_thread_id,
+  }));
+  await expect(merged).toHaveCount(2);
+  await expect(merged.last()).toContainText("all 2 messages of the thread");
+  expect(await violations(page)).toEqual([]);
+
+  const note = await endThread(ws, moved, () => ({
+    mode: "handoff",
+    text: "Start from here",
+    draft_id: null,
+    title: "The next one",
+  }));
+  await open(ws, note.session_id);
+  await expect(merged).toHaveCount(1);
+  await expect(merged).toContainText("Start from here");
+  // It goes on like any other.
+  await ws.script([{ text: ["Right"] }]);
+  await send(page, "Go on");
+  await expect(messages(page).last()).toContainText("Right");
+});
+
+test("purge_copies_dialog: what was made from a message can go with it", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  const canary = "canary-77b0e2";
+  await ws.script([{ text: [`It is ${canary}`] }]);
+  await send(page, "What is it?");
+  const { messages: said } = await ws.quiet(session);
+  const reply = messages(page).nth(1);
+  const recap = async (at_message_id: string, how: "recap" | "handoff") => {
+    const { id } = await ws.call("thread.fork", {
+      session_id: session,
+      at_message_id,
+    });
+    await ws.script([{ text: ["Yes"] }]);
+    const params = { session_id: session, thread_id: id };
+    await ws.call("session.send_message", { ...params, text: "Really?" });
+    await expect
+      .poll(
+        async () =>
+          (await ws.call("message.list", params)).messages.at(-1)?.state,
+      )
+      .toBe("complete");
+    const text = `They said ${canary}.`;
+    return endThread(ws, id, (into_thread_id) =>
+      how === "recap"
+        ? { mode: how, into_thread_id, text, draft_id: null }
+        : { mode: how, text, draft_id: null, title: "Elsewhere" },
+    );
+  };
+  const at = said.at(-1)?.id as string;
+  await recap(at, "recap");
+  const note = await recap(at, "handoff");
+  await expect(messages(page)).toHaveCount(3);
+
+  const dialog = page.locator("dialog");
+  const ask = async () => {
+    await reply.hover();
+    await reply.getByRole("button", { name: "Delete this message" }).click();
+  };
+  await ask();
+  await dialog.getByRole("button", { name: "Delete it for good" }).dblclick();
+  await expect(dialog.locator("h2")).toHaveText(
+    "Delete what was made from it too?",
+  );
+  await expect(dialog.locator("li")).toHaveText([
+    "1 recap that a thread came back with",
+    "1 note that a session starts with, in ⁨Elsewhere⁩",
+  ]);
+  // Nothing has been said yes to, and Enter would keep them.
+  await expect(dialog.getByRole("button", { name: "Keep them" })).toBeFocused();
+  expect(await violations(page)).toEqual([]);
+  await expect(reply).toContainText("was deleted for good");
+  await expect(page.locator(".merge")).toContainText(canary);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  expect((await ws.call("message.get", { id: note.id })).body).toEqual({
+    text: `They said ${canary}.`,
+  });
+  // Keeping them is not for ever.
+  const made = reply.getByRole("button", { name: "What was made from it" });
+  await reply.hover();
+  await made.click();
+  await expect(dialog.locator("li")).toHaveCount(2);
+  await dialog.getByRole("button", { name: "Delete these too" }).click();
+  await expect(dialog).toHaveCount(0);
+  await reply.hover();
+  await made.click();
+  await expect(dialog).toContainText("Goober knows of no other text");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  expect((await ws.call("message.get", { id: note.id })).body).toBe("purged");
+  await expect(messages(page).last()).toContainText("was deleted for good");
+  expect(await page.content()).not.toContain(canary);
+  await expect.poll(() => filesWith(ws.goober.dir, canary)).toEqual([]);
 });
 
 test("provider_notice: what was said goes to another provider, and that is said before", async ({

@@ -111,15 +111,24 @@ function about(event: Event): void {
   if (kind === "session.purged") outbox.forget(entity_id);
   // What was read out last can be what is gone now.
   if (kind === "session.purged" || kind === "message.purged") forgetMessages();
-  const session = entity_type === "session" ? entity_id : data.session_id;
   if (entity_type === "session") {
     for (const each of conversations.values())
-      if (each.line.session === session) each.receive(event);
-  } else if (typeof session === "string") {
-    const { thread_id } = data;
-    const thread = typeof thread_id === "string" ? thread_id : undefined;
-    conversations.get(keyOf({ session, thread }))?.receive(event);
-  }
+      if (each.line.session === entity_id) each.receive(event);
+  } else if (typeof data.into_session_id === "string") {
+    // What came out of a thread has no event of its own. This one, about the
+    // thread, says where it went.
+    tell(data.into_session_id, data.into_thread_id, event);
+  } else tell(data.session_id, data.thread_id, event);
+}
+
+/** Pass it on to the line that it is about, if that is here. */
+function tell(session: unknown, thread: unknown, event: Event): void {
+  if (typeof session !== "string") return;
+  const line = {
+    session,
+    thread: typeof thread === "string" ? thread : undefined,
+  };
+  conversations.get(keyOf(line))?.receive(event);
 }
 
 function refresh(conversation: Conversation): void {

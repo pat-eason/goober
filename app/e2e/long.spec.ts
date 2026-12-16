@@ -14,8 +14,12 @@ const MOST = 180;
 /** An engine with one long session. It answers what the chat asks. */
 class LongTalk {
   seq = COUNT + 10;
+  /** Earlier parts that were asked for, while a test holds them back. */
+  held: (() => void)[] | undefined;
   /** Whether a purge has reached all files. */
   finished = false;
+  /** What each purge was asked to do with the copies. */
+  readonly purges: unknown[] = [];
   readonly all: Message[];
   stub!: StubEngine;
 
@@ -26,10 +30,14 @@ class LongTalk {
   static async start(dir: string): Promise<LongTalk> {
     const talk = new LongTalk();
     talk.stub = await StubEngine.start(dir, {
-      request(client, { id, method, params }) {
-        const found = talk.#answer(method, (params ?? {}) as Params);
-        if (found === undefined) client.fail(id, "unknown_method");
-        else client.answer(id, found);
+      request(client, { id, method, params = {} }) {
+        const answer = () => {
+          const found = talk.#answer(method, params as Params);
+          if (found === undefined) client.fail(id, "unknown_method");
+          else client.answer(id, found);
+        };
+        if (talk.held && (params as Params).before) talk.held.push(answer);
+        else answer();
       },
     });
     return talk;
@@ -57,6 +65,7 @@ class LongTalk {
       via_assistant: false,
       created_at: 1_700_000_000_000 + place * 1_000,
       place,
+      merge: null,
     };
   }
 
@@ -187,12 +196,14 @@ class LongTalk {
       case "message.purge": {
         for (const message of this.all)
           if (message.id === params.id) message.body = "purged";
+        this.purges.push(params.copies);
         const copy = (kind: string) => ({ kind, id: kind, session_id: "s" });
-        const copies = ["recap", "recap", "brief", "of the future"].map(copy);
+        const made = ["merge", "merge", "of the future"];
+        const kinds = [...(params.copies ? [] : made), "brief", "thread"];
         const value = {
           finished: this.finished,
           blocked_by: this.finished ? null : "database_in_use",
-          copies,
+          copies: kinds.map(copy),
         };
         return { seq, value };
       }
@@ -206,12 +217,13 @@ class LongTalk {
 
 interface Params {
   id?: string;
+  copies?: boolean;
   before?: number;
   limit?: number;
 }
 
-async function openTalk(goober: Goober): Promise<Page> {
-  const page = await goober.launch();
+async function openTalk(goober: Goober, old?: Page): Promise<Page> {
+  const page = old ?? (await goober.launch());
   await page.evaluate(() => {
     location.hash = "#/projects/session/s";
   });
@@ -236,7 +248,9 @@ const toTop = (page: Page): Promise<number | undefined> =>
     const edge = log.getBoundingClientRect().top;
     for (;;) {
       log.scrollTop = 0;
-      const first = log.querySelector(".chunk > [data-message]:first-child");
+      const first = log.querySelector<HTMLElement>(
+        ".chunk > [data-message]:first-child",
+      );
       // It was far away until now, and comes into the page with the next frame.
       if (first === null || first.parentElement !== log.querySelector(".chunk"))
         await frame();
@@ -244,7 +258,14 @@ const toTop = (page: Page): Promise<number | undefined> =>
       else {
         const before = first.getBoundingClientRect().top - edge;
         while (log.scrollTop === 0) await frame();
-        return first.getBoundingClientRect().top - edge - before;
+        // Its part can have left the page and come back, with a new element.
+        // The old one is nowhere, and would be measured as having moved.
+        const same = `[data-message="${first.dataset.message}"]`;
+        for (;;) {
+          const now = log.querySelector(same);
+          if (now) return now.getBoundingClientRect().top - edge - before;
+          await frame();
+        }
       }
     }
   });
@@ -285,6 +306,85 @@ test("long_session: only what is near the view is in the page, and nothing jumps
   await talk.stub.stop();
 });
 
+/** What the next test does to the page, to have two things in one step. */
+interface Slow extends Window {
+  /** Say of the first part that it is far away, and draw nothing yet. */
+  farAway(): void;
+  goOn(): void;
+}
+
+test("nothing jumps when what is read leaves the page in that moment", async ({
+  goober,
+}) => {
+  const talk = await LongTalk.start(goober.dir);
+  talk.held = [];
+  let page = await goober.launch();
+  // On a busy machine the browser tells late that a part is far away. Here it
+  // always does: with the part before it, in one drawing.
+  await page.context().addInitScript(() => {
+    const tell: ((entries: unknown[]) => void)[] = [];
+    window.IntersectionObserver = class extends IntersectionObserver {
+      constructor(
+        done: IntersectionObserverCallback,
+        options?: IntersectionObserverInit,
+      ) {
+        super(done, options);
+        tell.push((entries) =>
+          done(entries as IntersectionObserverEntry[], this),
+        );
+      }
+    };
+    // With this React puts off what is not urgent.
+    const { postMessage } = MessagePort.prototype;
+    let waiting: (() => void)[] | undefined;
+    MessagePort.prototype.postMessage = function (
+      this: MessagePort,
+      ...rest: unknown[]
+    ) {
+      const send = () => Reflect.apply(postMessage, this, rest);
+      if (waiting) waiting.push(send);
+      else send();
+    };
+    Object.assign(window, {
+      farAway() {
+        waiting = [];
+        const target = document.querySelector(".chunk");
+        for (const each of tell) each([{ target, isIntersecting: false }]);
+      },
+      goOn() {
+        const all = waiting ?? [];
+        waiting = undefined;
+        for (const send of all) send();
+      },
+    });
+  });
+  await page.reload();
+  page = await openTalk(goober, page);
+  const log = page.locator(".log");
+  const first = page.locator(".chunk").first();
+  const ask = async () => {
+    await log.evaluate((log) => {
+      log.scrollTop = 0;
+    });
+    return talk.held?.length;
+  };
+  await expect.poll(ask).toBe(1);
+  await expect(first.locator("[data-message]").first()).toBeVisible();
+  const before = (await first.boundingBox())?.y as number;
+  const mine = await first.elementHandle();
+
+  await page.evaluate(() => (window as unknown as Slow).farAway());
+  const { held } = talk;
+  talk.held = [];
+  for (const answer of held) answer();
+  await expect(page.locator(".chunk")).toHaveCount(6);
+  await page.evaluate(() => (window as unknown as Slow).goOn());
+  const after = (await mine?.boundingBox())?.y as number;
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  await goober.close();
+  await talk.stub.stop();
+});
+
 test("nearly_full: a new session is suggested when little room is left", async ({
   goober,
 }) => {
@@ -308,7 +408,7 @@ test("nearly_full: a new session is suggested when little room is left", async (
   await talk.stub.stop();
 });
 
-test("what a deleted message left behind is counted by the engine", async ({
+test("purge_copies_dialog: what can go is offered, and what stays is named", async ({
   goober,
 }) => {
   const talk = await LongTalk.start(goober.dir);
@@ -317,18 +417,40 @@ test("what a deleted message left behind is counted by the engine", async ({
   await last.hover();
   await last.getByRole("button", { name: "Delete this message" }).click();
   await page.getByRole("button", { name: "Delete it for good" }).click();
-  const result = last.locator("[data-purged]");
-  await expect(result).toContainText(
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(
     "Not finished yet, because something is still reading Goober's files",
   );
-  await expect(result.locator("li")).toHaveText([
-    "2 recaps of threads",
-    "1 instruction to a coding run",
+  const [going, staying] = [
+    dialog.locator("ul").first(),
+    dialog.locator("ul").last(),
+  ];
+  await expect(going.locator("li")).toHaveText([
+    "2 recaps that threads came back with",
     "1 other text",
   ]);
+  await expect(dialog).toContainText("These can repeat it as well, and stay:");
+  await expect(staying.locator("li")).toHaveText([
+    "1 instruction to a coding run",
+    "1 thread, with everything said in it",
+  ]);
+  await expect(dialog).toContainText("so Goober keeps them");
   talk.finished = true;
-  await result.getByRole("button", { name: "Look again" }).click();
-  await expect(result).toContainText("is deleted for good");
+  await dialog.getByRole("button", { name: "Look again" }).click();
+  await expect(dialog).toContainText("is deleted for good");
+  expect(talk.purges).toEqual([false, false]);
+  await dialog.getByRole("button", { name: "Delete these too" }).click();
+  // Only what the engine keeps is left, and there is nothing more to offer.
+  await expect(dialog.locator("li")).toHaveText([
+    "1 instruction to a coding run",
+    "1 thread, with everything said in it",
+  ]);
+  await expect(
+    dialog.getByRole("button", { name: "Delete these too" }),
+  ).toHaveCount(0);
+  expect(talk.purges).toEqual([false, false, true]);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
   await goober.close();
   await talk.stub.stop();
 });

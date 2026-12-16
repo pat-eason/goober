@@ -56,6 +56,7 @@ class FakeEngine implements Source {
       via_assistant: false,
       created_at: this.seq,
       place: this.seq,
+      merge: null,
       ...change,
     };
     this.all.push(message);
@@ -165,6 +166,36 @@ test("the end first, and what is before it when it is asked for", async () => {
   for (const chunk of before) expect(talk.shown().chunks).toContain(chunk);
   for (const { ids } of talk.shown().chunks)
     expect(ids.length).toBeLessThanOrEqual(CHUNK);
+});
+
+test("what is said in a thread stays out of the main line", async () => {
+  engine.say("m");
+  await talk.load();
+  // The events do not say that it is in a thread.
+  engine.say("t", { thread_id: "t" });
+  engine.bursts.set("b", {
+    id: "b",
+    session_id: "s",
+    thread_id: "t",
+    message_id: "t",
+    state: "running",
+    hops: 0,
+    question: null,
+  });
+  talk.receive(event("burst", "b", "burst.started", { message_id: "t" }));
+  await settle();
+  expect(ids()).toEqual(["m"]);
+  expect(talk.shown().burst).toBeUndefined();
+  // What a call costs is no reason to ask for the message.
+  engine.asked.length = 0;
+  talk.receive(event("usage_event", "c", "call.started", { message_id: "t" }));
+  await settle();
+  expect(engine.asked).toEqual([]);
+  // What came out of a thread is part of it, with the event of the thread.
+  engine.say("out", { kind: "merge" });
+  talk.receive(event("thread", "t", "thread.merged", { message_id: "out" }));
+  await settle();
+  expect(ids()).toEqual(["m", "out"]);
 });
 
 test("a thread asks for its own messages", async () => {

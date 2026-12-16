@@ -279,12 +279,18 @@ function Earlier({
 const messagesIn = (box: Element) =>
   box.querySelectorAll<HTMLElement>("[data-message]");
 
-/** The first message that can be seen, and where it is in the box. */
+interface Seen {
+  element: HTMLElement;
+  top: number;
+}
+
+/** The first of these that can be seen, and where it is in the box. */
 function firstSeen(
   box: HTMLElement,
-): { element: HTMLElement; top: number } | undefined {
+  all: Iterable<HTMLElement>,
+): Seen | undefined {
   const edge = box.getBoundingClientRect().top;
-  for (const element of messagesIn(box)) {
+  for (const element of all) {
     const { top, bottom } = element.getBoundingClientRect();
     if (bottom > edge) return { element, top: top - edge };
   }
@@ -292,7 +298,7 @@ function firstSeen(
 }
 
 function positionIn(box: HTMLElement): Position | undefined {
-  const { element, top } = firstSeen(box) ?? {};
+  const { element, top } = firstSeen(box, messagesIn(box)) ?? {};
   const id = element?.dataset.message;
   return id === undefined || top === undefined
     ? undefined
@@ -320,18 +326,22 @@ class Steady extends Component<{
 }> {
   override getSnapshotBeforeUpdate(before: Steady["props"]) {
     const { scroller, first, follows } = this.props;
-    if (before.first === first || follows.current || !scroller.current)
-      return null;
-    return firstSeen(scroller.current) ?? null;
+    const box = scroller.current;
+    if (before.first === first || follows.current || !box) return null;
+    // The message can go in the same step, when its part was far away a moment
+    // ago. The frame of that part never does.
+    const parts = box.querySelectorAll<HTMLElement>(".chunk");
+    return [firstSeen(box, messagesIn(box)), firstSeen(box, parts)];
   }
 
   override componentDidUpdate(
     _before: unknown,
     _state: unknown,
-    seen: ReturnType<typeof firstSeen> | null,
+    both: readonly (Seen | undefined)[] | null,
   ) {
     const box = this.props.scroller.current;
-    if (!seen?.element.isConnected || !box) return;
+    const seen = both?.find((each) => each?.element.isConnected);
+    if (!seen || !box) return;
     const edge = box.getBoundingClientRect().top;
     const { top } = seen.element.getBoundingClientRect();
     box.scrollTop += top - edge - seen.top;

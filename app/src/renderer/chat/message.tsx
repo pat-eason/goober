@@ -1,6 +1,6 @@
 // One message in a conversation, and those that are not in it yet.
 
-import type { ChatPurge, Message } from "@goober/protocol";
+import type { Message } from "@goober/protocol";
 import { memo, type ReactNode, useId, useState } from "react";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
@@ -14,7 +14,8 @@ import type { Conversation, Line, View } from "./data/conversation.ts";
 import type { Unsent } from "./data/outbox.ts";
 import { outbox, useIsRecent, useMessage } from "./data/talk.ts";
 import { EndNote } from "./ends.tsx";
-import { Purged, PurgeMessage } from "./purge.tsx";
+import { MergeText } from "./merge.tsx";
+import { PurgeMessage } from "./purge.tsx";
 import { Plain, Text } from "./text/text.tsx";
 
 const time = new Intl.DateTimeFormat("en", { timeStyle: "short" });
@@ -51,8 +52,8 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const { actions, below } = props;
   const heading = useId();
   const agent = useAll("agents").get(agent_id ?? "");
-  const [asking, setAsking] = useState(false);
-  const [purged, setPurged] = useState<ChatPurge>();
+  // With what it was when the dialog opened, which can change that.
+  const [asking, setAsking] = useState<"there" | "gone">();
   if (note !== null) return <Note message={message} view={view} />;
   const isStreaming = state === "streaming";
   const some = body !== null && body !== "purged" && body.text.trim() !== "";
@@ -87,9 +88,14 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
               weight="quiet"
               aria-label="Delete this message"
               title="Delete this message"
-              onClick={() => setAsking(true)}
+              onClick={() => setAsking("there")}
             >
               <BinIcon />
+            </Button>
+          )}
+          {body === "purged" && (
+            <Button weight="quiet" onClick={() => setAsking("gone")}>
+              What was made from it
             </Button>
           )}
         </div>
@@ -100,6 +106,8 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
             What was said here was deleted for good.
           </span>
         </p>
+      ) : message.merge ? (
+        <MergeText merge={message.merge} body={body} />
       ) : (
         blocks && blocks.length > 0 && <Text blocks={blocks} />
       )}
@@ -121,18 +129,13 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
         </p>
       )}
       {below?.(message)}
-      {purged && (
-        <Purged
-          result={purged}
-          what="What this message said is deleted for good."
-          again={async () =>
-            setPurged((await call("message.purge", { id })).value)
-          }
-          close={() => setPurged(undefined)}
-        />
-      )}
       {asking && (
-        <PurgeMessage id={id} close={() => setAsking(false)} done={setPurged} />
+        <PurgeMessage
+          id={id}
+          session={message.session_id}
+          gone={asking === "gone"}
+          close={() => setAsking(undefined)}
+        />
       )}
     </article>
   );

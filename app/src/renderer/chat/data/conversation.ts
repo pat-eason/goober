@@ -349,11 +349,13 @@ export class Conversation {
     }
     if (seq <= this.#seq || kind === "message.part_saved") return;
     if (entity_type === "message") this.#refresh(entity_id);
-    if (entity_type === "burst") {
-      this.#refreshBurst(entity_id);
-      // The message that it answers has its place now.
-      if (typeof data.message_id === "string") this.#refresh(data.message_id);
-    }
+    if (entity_type === "burst") this.#refreshBurst(entity_id);
+    // The message that a burst answers has its place now, and so has the one
+    // that came out of a thread. What a call cost names a message as well, but
+    // says nothing new about it.
+    const { message_id } = data;
+    if (entity_type !== "burst" && entity_type !== "thread") return;
+    if (typeof message_id === "string") this.#refresh(message_id);
   }
 
   /** An answer that did not come from here, such as that to sending. */
@@ -424,6 +426,7 @@ export class Conversation {
 
   /** Also for the answer to a question, and to stopping it. */
   putBurst({ seq, value }: Versioned<Burst>): void {
+    if (!this.#isHere(value)) return;
     const isOn = value.state === "running" || value.state === "waiting";
     const known = this.#burst;
     if (known.seq > seq) return;
@@ -436,7 +439,20 @@ export class Conversation {
 
   // Keeping ---------------------------------------------------------------------
 
+  /** Not every event says which thread it is about. The answer does. */
+  #isHere({
+    session_id,
+    thread_id,
+  }: {
+    session_id: string;
+    thread_id: string | null;
+  }): boolean {
+    const { session, thread } = this.line;
+    return session_id === session && thread_id === (thread ?? null);
+  }
+
   #put(message: Message, seq: number): void {
+    if (!this.#isHere(message)) return;
     const { id, place, state, body } = message;
     if (place === null) {
       if (this.#entries.has(id)) return;

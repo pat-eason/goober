@@ -1,94 +1,234 @@
-// Deleting what was said, for good: the question before it, and what is still
-// there afterwards, as the engine has counted it.
+// Deleting what was said, for good. One dialog for a message, a session and
+// whatever else can be deleted like this. It has up to two steps:
+//
+// 1. What goes and what stays, and a yes.
+// 2. If other texts were made from it, such as the recap of a thread: which
+//    they are, as the engine has found them, and a yes to delete those too.
+//    Without any it is over after the first step, unless a file still has some
+//    of the text.
 
 import type { ChatPurge, TextCopy } from "@goober/protocol";
-import { useState } from "react";
-import { Confirm } from "../settings/parts/confirm.tsx";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { plainName } from "../identifiers/names.tsx";
+import { useAll } from "../nav/data/workspace.ts";
 import { Deleted, OUT_OF_REACH } from "../settings/parts/delete-text.tsx";
-import { forgetMessages } from "../settings/parts/messages.ts";
-import { About, Button, Row } from "../settings/parts/parts.tsx";
+import {
+  announce,
+  forgetMessages,
+  keepFocus,
+} from "../settings/parts/messages.ts";
+import {
+  About,
+  Button,
+  Problem,
+  Row,
+  useAction,
+} from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
 
 /** What can be made from a conversation and repeat it. One, and several. */
 const COPIES: Record<string, readonly [string, string]> = {
-  recap: ["recap of a thread", "recaps of threads"],
-  merge: ["thread that came back in full", "threads that came back in full"],
-  handoff: ["note for another session", "notes for other sessions"],
+  merge: [
+    "recap that a thread came back with",
+    "recaps that threads came back with",
+  ],
+  handoff: [
+    "note that a session starts with",
+    "notes that sessions start with",
+  ],
   brief: ["instruction to a coding run", "instructions to coding runs"],
+  thread: [
+    "thread, with everything said in it",
+    "threads, with everything said in them",
+  ],
 };
 const OTHER = ["other text", "other texts"] as const;
 
-function counted(copies: readonly TextCopy[]): string[] {
-  const kinds = Map.groupBy(copies, ({ kind }) =>
-    Object.hasOwn(COPIES, kind) ? kind : "",
-  );
-  return [...kinds].map(([kind, { length }]) => {
-    const [one, several] = COPIES[kind] ?? OTHER;
-    return `${length} ${length === 1 ? one : several}`;
-  });
-}
+/** The engine keeps these, whatever it is asked. */
+const STAYS = ["brief", "thread"];
+const canGo = ({ kind }: TextCopy) => !STAYS.includes(kind);
 
-/** What came of it. `what` is what the engine has deleted. */
-export function Purged({
-  result,
-  what,
-  again,
-  close,
-}: {
-  result: ChatPurge;
-  what: string;
-  again: () => Promise<unknown>;
-  close?: () => void;
-}) {
-  const { copies } = result;
+/** How many there are of each kind, and in which session if it is another. */
+function Copies({ of, session }: { of: readonly TextCopy[]; session: string }) {
+  const sessions = useAll("sessions");
+  const groups = Map.groupBy(of, ({ kind, session_id }) =>
+    [Object.hasOwn(COPIES, kind) ? kind : "", session_id ?? ""].join("/"),
+  );
   return (
-    <div className="card" data-purged>
-      <div className="stack">
-        <Deleted result={result} again={again}>
-          {what}
-        </Deleted>
-        {copies.length === 0 ? (
-          <p className="note">
-            Goober knows of no other text that was made from it.
-          </p>
-        ) : (
-          <div>
-            <p>These were made from it, can repeat it, and are still here:</p>
-            <ul className="kept">
-              {counted(copies).map((each) => (
-                <li key={each}>{each}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-      {close && (
-        <Button weight="quiet" onClick={close}>
-          Close
-        </Button>
-      )}
-    </div>
+    <ul className="kept">
+      {[...groups].map(([key, { length }]) => {
+        const [kind = "", where = ""] = key.split("/");
+        const [one, several] = COPIES[kind] ?? OTHER;
+        const other = where !== "" && where !== session;
+        const title = sessions.get(where)?.title;
+        return (
+          <li key={key}>
+            {length} {length === 1 ? one : several}
+            {other && `, in ${plainName(title, "an untitled session")}`}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-/** Of one message. `close` is told what came of it, if it was done. */
+export function PurgeDialog({
+  title,
+  action,
+  gone = false,
+  session,
+  done,
+  purge,
+  close,
+  children,
+}: {
+  /** The first question, and the button that says yes to it. */
+  title: string;
+  action: string;
+  /** It is deleted already, so begin with what was made from it. */
+  gone?: boolean;
+  /** The session that it is in. */
+  session: string;
+  /** What is deleted then, in a sentence. */
+  done: string;
+  /** With `copies`, the messages that were made from it go as well. */
+  purge: (copies: boolean) => Promise<ChatPurge>;
+  close: () => void;
+  /** What goes and what stays. */
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const calm = useRef<HTMLButtonElement>(null);
+  const [result, setResult] = useState<ChatPurge>();
+  const { busy, problem, run } = useAction();
+  const id = useId();
+  useEffect(() => {
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }, []);
+  // Enter should not delete anything by itself, in either step.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: with each step.
+  useEffect(() => calm.current?.focus(), [result]);
+
+  const job = async (copies: boolean) => {
+    const result = await purge(copies);
+    // A message can still name what is gone now.
+    forgetMessages();
+    const isOver = result.finished && result.copies.length === 0;
+    if (isOver && (copies || !gone)) {
+      dialog.current?.close();
+      announce(done);
+    } else setResult(result);
+  };
+  // Deleting it again changes nothing, and tells what is left.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once.
+  useEffect(() => {
+    if (gone) void run(() => job(false));
+  }, []);
+  const isFirst = result === undefined && !gone;
+  const copies = result?.copies ?? [];
+  const going = copies.filter(canGo);
+  const staying = copies.filter((copy) => !canGo(copy));
+  return (
+    <dialog
+      ref={dialog}
+      className="dialog"
+      aria-labelledby={id}
+      onClose={() => {
+        close();
+        keepFocus();
+      }}
+    >
+      {isFirst && (
+        <>
+          <h2 id={id}>{title}</h2>
+          {children}
+          <p className="soft">This can't be undone. {OUT_OF_REACH}</p>
+        </>
+      )}
+      {gone && result === undefined && <h2 id={id}>What was made from it</h2>}
+      {result && (
+        <>
+          <h2 id={id}>
+            {going.length > 0 ? "Delete what was made from it too?" : "Deleted"}
+          </h2>
+          <Deleted result={result} again={() => job(false)}>
+            {done}
+          </Deleted>
+          {copies.length === 0 && (
+            <p>Goober knows of no other text that was made from it.</p>
+          )}
+          {going.length > 0 && (
+            <div>
+              <p>
+                These were made from it and can repeat it. They are still here:
+              </p>
+              <Copies of={going} session={session} />
+            </div>
+          )}
+          {staying.length > 0 && (
+            <div>
+              <p>These can repeat it as well, and stay:</p>
+              <Copies of={staying} session={session} />
+              {staying.some(({ kind }) => kind === "brief") && (
+                <p className="note">
+                  Instructions are the record of what a coding run was asked to
+                  do, so Goober keeps them.
+                </p>
+              )}
+            </div>
+          )}
+          {going.length > 0 && <p className="soft">This can't be undone.</p>}
+        </>
+      )}
+      {problem !== undefined && <Problem>{problem}</Problem>}
+      <div className="buttons">
+        {(isFirst || going.length > 0) && (
+          <Button
+            // Another button, so that a second click does not say yes to it.
+            key={isFirst ? "first" : "copies"}
+            weight="main"
+            busy={busy}
+            onClick={({ detail }) => {
+              if (detail <= 1) void run(() => job(!isFirst));
+            }}
+          >
+            {isFirst ? action : "Delete these too"}
+          </Button>
+        )}
+        <Button
+          ref={calm}
+          weight="quiet"
+          onClick={() => dialog.current?.close()}
+        >
+          {isFirst ? "Cancel" : going.length > 0 ? "Keep them" : "Close"}
+        </Button>
+      </div>
+    </dialog>
+  );
+}
+
+/** Of one message. */
 export function PurgeMessage({
   id,
+  session,
+  gone = false,
   close,
-  done,
 }: {
   id: string;
+  session: string;
+  gone?: boolean;
   close: () => void;
-  done: (result: ChatPurge) => void;
 }) {
   return (
-    <Confirm
+    <PurgeDialog
+      gone={gone}
       title="Delete what this message says?"
       action="Delete it for good"
-      run={async () => {
-        done((await call("message.purge", { id })).value);
-        forgetMessages();
-      }}
+      session={session}
+      done="What this message said is deleted for good."
+      purge={async (copies) =>
+        (await call("message.purge", { id, copies })).value
+      }
       close={close}
     >
       <p>
@@ -97,24 +237,16 @@ export function PurgeMessage({
       </p>
       <p>
         What stays: that there was a message, who wrote it, when, and what it
-        cost. So does everything that was made from it, such as a recap, and
-        what others said about it. Goober counts what it knows of once this is
-        done.
+        cost, and what others said about it. If something was made from it, such
+        as a recap, Goober shows you what, and asks about that next.
       </p>
-      <p className="soft">This can't be undone. {OUT_OF_REACH}</p>
-    </Confirm>
+    </PurgeDialog>
   );
 }
 
 /** Of everything in a session, with its threads and their titles. */
 export function PurgeSession({ id, name }: { id: string; name: string }) {
   const [asking, setAsking] = useState(false);
-  const [result, setResult] = useState<ChatPurge>();
-  const job = async () => {
-    const { value } = await call("session.purge", { id });
-    setResult(value);
-    forgetMessages();
-  };
   return (
     <>
       <Row end={<Button onClick={() => setAsking(true)}>Delete</Button>}>
@@ -123,18 +255,15 @@ export function PurgeSession({ id, name }: { id: string; name: string }) {
           note="For good, with its threads and all titles. The session itself stays."
         />
       </Row>
-      {result && (
-        <Purged
-          result={result}
-          what="Everything said in this session is deleted for good, with its title and those of its threads."
-          again={job}
-        />
-      )}
       {asking && (
-        <Confirm
+        <PurgeDialog
           title={`Delete everything said in ${name}?`}
           action="Delete it all for good"
-          run={job}
+          session={id}
+          done="Everything said in this session is deleted for good, with its title and those of its threads."
+          purge={async (copies) =>
+            (await call("session.purge", { id, copies })).value
+          }
           close={() => setAsking(false)}
         >
           <p>
@@ -144,12 +273,11 @@ export function PurgeSession({ id, name }: { id: string; name: string }) {
           </p>
           <p>
             What stays: the session itself, with who wrote when and what it
-            cost. What you say about yourself in Settings, and texts that were
-            made from this session and are elsewhere. Goober counts those once
-            this is done.
+            cost, and what you say about yourself in Settings. If something was
+            made from this session, such as a note that another one starts with,
+            Goober shows you what, and asks about that next.
           </p>
-          <p className="soft">This can't be undone. {OUT_OF_REACH}</p>
-        </Confirm>
+        </PurgeDialog>
       )}
     </>
   );
