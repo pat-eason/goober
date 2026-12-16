@@ -22,6 +22,11 @@ on stdout: `{"pid": ..., "socket": ...}`. `goober-engine --daemonize` starts an
 engine in the background, waits for that line, prints it and exits 0. The
 background engine logs to `logs/engine.log` in the data directory.
 
+`goober-engine --print-data-dir` prints the data directory that an engine would
+use and exits 0. It creates and opens nothing. A release build without
+`GOOBER_DATA_DIR` prints the user's own. A development build refuses that, as it
+does when it starts.
+
 A second engine for the same data directory exits with code 75 and touches
 nothing. Only the holder of the lock replaces files that a crashed engine left,
 so the socket of a live engine is never removed.
@@ -301,9 +306,11 @@ and answers are the types in `workspace.ts`.
 | `channel.create`, `channel.set_agents` | `CreateChannel`, `SetChannelAgents` | `Versioned<ChatChannel>` |
 | `channel.update`, `channel.set_look` | `UpdateChannel`, `SetLook` | `Versioned<ChatChannel>` |
 | `channel.get`, `channel.archive`, `channel.restore` | `ById` | `Versioned<ChatChannel>` |
+| `channel.purge` | `ById` | `Versioned<ChannelPurge>` |
 | `channel.list` | `ListChannels` | `Page<ChatChannel>` |
 | `project.create`, `project.rename` | `CreateProject`, `RenameProject` | `Versioned<Project>` |
 | `project.update`, `project.set_look`, `project.move` | `UpdateProject`, `SetLook`, `MoveProject` | `Versioned<Project>` |
+| `project.set_agents` | `SetProjectAgents` | `Versioned<Project>` |
 | `project.get`, `project.close`, `project.reopen` | `ById` | `Versioned<Project>` |
 | `project.list` | `ListProjects` | `Page<Project>` |
 | `project.purge` | `ById` | `Versioned<ProjectPurge>` |
@@ -375,11 +382,24 @@ that is created later without `agents` gets those of the new channel, after them
 the project's own, and the new channel's lead agent.
 
 `project.move` and `project.set_look` work on a closed project too, because one
-whose folder is gone can never be opened again. `project.rename` and
-`project.update` answer `project_closed`.
+whose folder is gone can never be opened again. `project.rename`,
+`project.update` and `project.set_agents` answer `project_closed`.
 
 An event about a change says what was there before: `previous_channel_id`,
 `previous_color`, `previous_icon`, and the ids of replaced texts.
+
+### Agents of one project
+
+`project.set_agents` replaces the agents that are in one project beside those of
+its channel, and `agents` of a `Project` has them in the order given. A session
+that is created without `agents` gets the channel's and then the project's own,
+each once and at most 16 in all. The lead agent is the channel's.
+
+They belong to the project. They go with it into another channel, and closing,
+reopening and purging it leave them as they are. An agent that is archived keeps
+its place in the list, is in no new session, and is back once it is restored. An
+agent can be in the channel and in this list as well. Sessions that exist keep
+the agents they have.
 
 ### Ways back
 
@@ -422,6 +442,22 @@ While `finished` is false the purge is not done: nothing shows the text any more
 but a file still holds some of it, and `blocked_by` says why. The engine keeps
 trying. Ask again to learn whether it is done.
 
+### Purging a channel
+
+`channel.purge` deletes the name and the purpose of a channel for good, with
+every earlier version of both. The channel has to be archived, and no open
+project may be in it: close it or move it first. Closed projects may stay.
+
+This is the end of the channel. It remains in `channel.list` with
+`with_archived`, with `"purged"` for its name, because projects can be in it.
+`channel.restore` and `channel.update` answer `channel_purged`. A project can
+still be moved out of it.
+
+Everything in its projects stays, and any of it can repeat the channel's name.
+`kept` counts, for the projects that are in it now, those that still have a name
+and what was written in their sessions. `finished` means the same as it does for
+a project.
+
 ### API keys
 
 A key is stored under the name of its provider. There is no method that gives one
@@ -438,7 +474,9 @@ back. `secrets.exists` only says whether there is one.
 | `identifier_unknown` | Not one of `COLORS` or `ICONS` |
 | `coding_tool_unknown` | Not one of `CodingTool` |
 | `too_many_agents`, `agent_twice`, `agent_archived`, `agents_required`, `lead_not_in_agents` | About a list of agents |
-| `channel_archived`, `project_closed`, `project_open` | It has to be in another state for this |
+| `channel_archived`, `channel_not_archived`, `project_closed`, `project_open` | It has to be in another state for this |
+| `channel_in_use` | It cannot be purged while an open project is in it |
+| `channel_purged` | It cannot be restored or get a name any more |
 | `project_purged`, `workspace_forgotten` | It cannot be reopened, because nobody knows its folder any more |
 | `workspace_kind_unavailable` | This engine cannot make worktrees |
 | `folder_not_absolute`, `folder_not_found`, `folder_not_a_folder`, `folder_link_loop`, `folder_not_readable`, `folder_characters`, `folder_path_too_long` | The path does not lead to a folder that can be used |

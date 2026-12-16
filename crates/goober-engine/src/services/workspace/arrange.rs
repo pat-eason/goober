@@ -12,11 +12,13 @@
 //! after a purge.
 
 use goober_protocol::workspace::{
-    ChatChannel, CodingTool, Limits, MoveProject, Project, RenameProject, SetLook, StoredText,
-    UpdateChannel, UpdateProject, Versioned,
+    ChatChannel, CodingTool, Limits, MoveProject, Project, RenameProject, SetLook,
+    SetProjectAgents, StoredText, UpdateChannel, UpdateProject, Versioned,
 };
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 
+use super::agents::check_list;
+use super::purge_channel::check_not_purged;
 use super::rows::{content_id, same};
 use super::words::{self, Look};
 use super::{Workspace, WorkspaceError, channels, projects};
@@ -30,6 +32,7 @@ impl Workspace {
     ) -> Result<Versioned<ChatChannel>, WorkspaceError> {
         let done = self.write(move |tx| {
             let (id, now) = channels::find(tx, &params.id)?;
+            check_not_purged(&now)?;
             let name = params.name.map(|it| words::name("name", &it)).transpose()?;
             let purpose = purpose(params.purpose)?;
             let texts = [
@@ -149,6 +152,47 @@ impl Workspace {
         });
         Ok(done.await?.value)
     }
+
+    /// Replace the agents that are in this project beside those of its channel.
+    /// They belong to the project: they go with it into another channel, and
+    /// stay through closing and reopening. Sessions that exist keep theirs.
+    pub async fn set_project_agents(
+        &self,
+        actor: Actor,
+        params: SetProjectAgents,
+    ) -> Result<Versioned<Project>, WorkspaceError> {
+        let done = self.write(move |tx| {
+            let (id, now) = projects::find(tx, &params.id)?;
+            projects::check_open(&now)?;
+            let agents = check_list(tx, &params.agents, &now.agents)?;
+            if params.agents != now.agents {
+                let was: Vec<Id> = now
+                    .agents
+                    .iter()
+                    .map(|it| Id::parse(it))
+                    .collect::<Result<_, _>>()?;
+                let of = || [("project_id", Value::from(&id))];
+                let mut event = NewEvent::new(actor, "project.agents_set", "project", &id)
+                    .data("agent_ids", Value::ids(&agents))
+                    .data("previous_agent_ids", Value::ids(&was))
+                    .row(RowChange::update(
+                        "project",
+                        [("id", (&id).into())],
+                        [("updated_seq", Value::SEQ)],
+                    ))
+                    .row(RowChange::delete("project_agent", of()));
+                // The table has no column for the order. Rows are read in the
+                // order in which they were added, which a rebuild repeats.
+                for agent in &agents {
+                    let key = of().into_iter().chain([("agent_id", agent.into())]);
+                    event = event.row(RowChange::insert("project_agent", key, []));
+                }
+                tx.append(event)?;
+            }
+            projects::answer(tx, &id)
+        });
+        Ok(done.await?.value)
+    }
 }
 
 fn purpose(text: Option<String>) -> Result<Option<Option<String>>, WorkspaceError> {
@@ -261,6 +305,7 @@ fn set_archived(
 ) -> Result<Versioned<ChatChannel>, WorkspaceError> {
     let (id, now) = channels::find(tx, id)?;
     if now.archived != archived {
+        check_not_purged(&now)?;
         let kind = if archived {
             "channel.archived"
         } else {

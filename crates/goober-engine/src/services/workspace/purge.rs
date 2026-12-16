@@ -160,7 +160,7 @@ fn purge(
     versioned(tx, kept)
 }
 
-fn ids(db: &impl Rows, sql: &str, of: &str) -> Result<Vec<Id>, StoreError> {
+pub(super) fn ids(db: &impl Rows, sql: &str, of: &str) -> Result<Vec<Id>, StoreError> {
     let ids = db.rows(sql, [of], |row| row.get::<_, String>(0))?;
     ids.iter().map(|id| Id::parse(id)).collect()
 }
@@ -339,7 +339,7 @@ fn texts_of(
 }
 
 /// What is left of the project's sessions.
-fn kept(db: &impl Rows, project: &Id) -> Result<Kept, StoreError> {
+pub(super) fn kept(db: &impl Rows, project: &Id) -> Result<Kept, StoreError> {
     let count = |sql| {
         let count = db.one(sql, [project.as_str()], |row| row.get::<_, i64>(0))?;
         Ok::<_, StoreError>(count.unwrap_or(0).unsigned_abs())

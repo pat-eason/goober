@@ -28,6 +28,36 @@ export type AgentDetails = { agent: Agent; persona: StoredText | null };
  */
 export type ById = { id: string };
 
+/**
+ * What `channel.purge` leaves alone, of the projects that are in the channel
+ * now. Any of it can repeat the channel's name.
+ */
+export type ChannelKept = {
+  /**
+   * Projects that still have their own name.
+   */
+  projects: number;
+  /**
+   * What was written in the sessions of all of them.
+   */
+  said: Kept;
+};
+
+/**
+ * The answer of `channel.purge`.
+ */
+export type ChannelPurge = {
+  /**
+   * Like [`TextPurge::finished`].
+   */
+  finished: boolean;
+  /**
+   * Like [`TextPurge::blocked_by`].
+   */
+  blocked_by: string | null;
+  kept: ChannelKept;
+};
+
 export type ChatChannel = {
   id: string;
   name: StoredText;
@@ -296,6 +326,11 @@ export type Project = {
    */
   coding_tool: CodingTool | null;
   state: ProjectState;
+  /**
+   * The ids of the agents that are in this project beside those of its
+   * channel, in order. Some may be archived.
+   */
+  agents: Array<string>;
   workspace: Workspace;
 };
 
@@ -384,6 +419,12 @@ export type SetChannelAgents = {
  * stays as it is.
  */
 export type SetLook = { id: string; color?: Color; icon?: Icon };
+
+/**
+ * Parameters of `project.set_agents`. Replaces the whole list. There is no
+ * lead: that is the channel's.
+ */
+export type SetProjectAgents = { id: string; agents: Array<string> };
 
 /**
  * Parameters of `secrets.set`. There is no method that gives a key back.

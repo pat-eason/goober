@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use goober_engine::workspace::{
     NewProject, Pending, PlannedWorktree, Provisioner, WorkspaceError, Worktree,
@@ -76,7 +77,13 @@ impl PlannedWorktree for Planned {
 
     fn create(self: Box<Self>) -> Pending<'static, ()> {
         Box::pin(async move {
-            if self.new.worktree.branch.as_deref() == Some("taken") {
+            let branch = self.new.worktree.branch.as_deref();
+            // This one takes until the test says so.
+            let go = PathBuf::from(&self.worktree.path).with_file_name("go");
+            while branch == Some("slow") && !go.exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            if branch == Some("taken") || branch == Some("slow") {
                 return Err(WorkspaceError::refused("branch_exists", "it exists"));
             }
             std::fs::create_dir_all(&self.worktree.path).expect("create");
