@@ -73,6 +73,24 @@ and cannot approve or deny anything. Hook output can reach an agent's context,
 and a decision object is how a permission hook decides, so the reporter never
 emits either.
 
+## Chat and spending
+
+- There is one function that sends a request to a provider. It holds every
+  request against the user's limits, whatever it is for, and stores the most the
+  request can cost before it leaves. `scripts/check-provider-calls.sh` fails when
+  other code gets hold of a provider.
+- Nothing is sent until the user has chosen both limits. Goober has no amount of
+  its own, and sends nothing because it was started.
+- Saying yes to a request above a limit, and changing a limit or a price, are for
+  the user's own click. Nothing that acts for the user may be given them.
+- The text of a conversation is in the database and, while a reply is being
+  written, in the engine's memory. Pieces of a reply go only to subscribed
+  connections of the app. Events, logs and errors have ids, codes and numbers.
+- A provider's own words about an error are dropped, because they can quote the
+  request. Its status and the time to wait are kept.
+- The scripted providers for tests are behind a build feature, and
+  `scripts/check-release-features.sh` fails when a release build has them.
+
 ## Known limits
 
 These are gaps, stated plainly.
@@ -84,7 +102,12 @@ These are gaps, stated plainly.
   caught by the descendant check.
 - **Purge.** Purging text removes it from Goober's database. It cannot reach
   Time Machine or disk snapshots, or text already sent to a provider, and
-  deleting a backup also removes the migration rollback it held.
+  deleting a backup also removes the migration rollback it held. A recap or a
+  note that was made from a message is a text of its own: purging the message
+  lists it and does not delete it.
+- **Spending and power cuts.** A crash of the engine never makes the day's total
+  too low. A power cut can undo the last commits, and with them the record of a
+  request that had just left.
 - **Checkout filters.** Engine git commands disable hooks, but filters
   configured in a repository still run during checkout.
 - **Ad-hoc signing.** Local builds are not notarized.
