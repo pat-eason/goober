@@ -6,7 +6,7 @@ import type {
   Versioned,
 } from "@goober/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CHUNK, Conversation, type Source } from "./conversation.ts";
+import { CHUNK, Conversation, lineOf, type Source } from "./conversation.ts";
 
 /** An engine with one line of talk. Its answers come when they are let go. */
 class FakeEngine implements Source {
@@ -196,6 +196,22 @@ test("what is said in a thread stays out of the main line", async () => {
   talk.receive(event("thread", "t", "thread.merged", { message_id: "out" }));
   await settle();
   expect(ids()).toEqual(["m", "out"]);
+});
+
+test("an event is about its line, and a thread that ends about where it went", () => {
+  expect(lineOf({ session_id: "s", thread_id: null })).toEqual({
+    session: "s",
+  });
+  expect(lineOf({ session_id: "s", thread_id: "t" })).toEqual({
+    session: "s",
+    thread: "t",
+  });
+  const ended = { session_id: "s", into_session_id: "s", into_thread_id: "up" };
+  expect(lineOf(ended)).toEqual({ session: "s", thread: "up" });
+  expect(
+    lineOf({ ...ended, into_session_id: "new", into_thread_id: null }),
+  ).toEqual({ session: "new" });
+  expect(lineOf({ outcome: "discarded" })).toBeUndefined();
 });
 
 test("a thread asks for its own messages", async () => {

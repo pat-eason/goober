@@ -890,8 +890,14 @@ test("purge_copies_dialog: what was made from a message can go with it", async (
   );
   await expect(dialog.locator("li")).toHaveText([
     "1 recap that a thread came back with",
-    "1 note that a session starts with, in ⁨Elsewhere⁩",
+    /^1 note that a session starts with, in .Elsewhere.$/,
   ]);
+  // The second half of a late double click.
+  await dialog
+    .getByRole("button", { name: "Delete these too" })
+    .dispatchEvent("click", { detail: 2 });
+  await page.evaluate(() => window.goober.invoke("limits.get"));
+  await expect(dialog.locator("li")).toHaveCount(2);
   // Nothing has been said yes to, and Enter would keep them.
   await expect(dialog.getByRole("button", { name: "Keep them" })).toBeFocused();
   expect(await violations(page)).toEqual([]);

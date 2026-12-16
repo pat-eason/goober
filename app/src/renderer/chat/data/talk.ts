@@ -12,6 +12,7 @@ import {
   Conversation,
   keyOf,
   type Line,
+  lineOf,
   type Shown,
   type Source,
   type View,
@@ -114,21 +115,10 @@ function about(event: Event): void {
   if (entity_type === "session") {
     for (const each of conversations.values())
       if (each.line.session === entity_id) each.receive(event);
-  } else if (typeof data.into_session_id === "string") {
-    // What came out of a thread has no event of its own. This one, about the
-    // thread, says where it went.
-    tell(data.into_session_id, data.into_thread_id, event);
-  } else tell(data.session_id, data.thread_id, event);
-}
-
-/** Pass it on to the line that it is about, if that is here. */
-function tell(session: unknown, thread: unknown, event: Event): void {
-  if (typeof session !== "string") return;
-  const line = {
-    session,
-    thread: typeof thread === "string" ? thread : undefined,
-  };
-  conversations.get(keyOf(line))?.receive(event);
+  } else {
+    const line = lineOf(data);
+    if (line) conversations.get(keyOf(line))?.receive(event);
+  }
 }
 
 function refresh(conversation: Conversation): void {

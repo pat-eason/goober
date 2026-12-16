@@ -126,6 +126,10 @@
   display: none;
 }
 
+.merge > * + * {
+  margin-block-start: var(--space-2);
+}
+
 .log-earlier,
 .log-empty {
   padding-block-end: var(--space-5);

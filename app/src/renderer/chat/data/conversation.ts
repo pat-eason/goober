@@ -35,6 +35,19 @@ export interface Line {
 export const keyOf = ({ session, thread }: Line): string =>
   thread === undefined ? session : `${session}/${thread}`;
 
+/**
+ * The line that the `data` of an event is about. What came out of a thread has
+ * no event of its own: the one about the thread says where it went.
+ */
+export function lineOf(data: Event["data"]): Line | undefined {
+  const [session, thread] =
+    "into_session_id" in data
+      ? [data.into_session_id, data.into_thread_id]
+      : [data.session_id, data.thread_id];
+  if (typeof session !== "string") return undefined;
+  return { session, thread: typeof thread === "string" ? thread : undefined };
+}
+
 /** What a conversation asks of the engine. */
 export interface Source {
   list(params: ListMessages): Promise<MessagePage>;
