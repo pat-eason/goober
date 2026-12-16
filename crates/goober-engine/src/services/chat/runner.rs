@@ -65,7 +65,7 @@ struct Active {
 }
 
 /// A burst that has begun.
-struct Begun {
+pub(super) struct Begun {
     id: Id,
     burst: Burst,
 }
@@ -571,7 +571,11 @@ pub(super) fn ended(
 /// In one transaction: the message takes its place, the burst begins, and if
 /// the user changed the text about themselves since the last message here, the
 /// agents are told.
-fn begin(tx: &mut WriteTx<'_>, place: &Place, id: Id) -> Result<Option<Begun>, StoreError> {
+pub(super) fn begin(
+    tx: &mut WriteTx<'_>,
+    place: &Place,
+    id: Id,
+) -> Result<Option<Begun>, StoreError> {
     let Some(all) = participants(tx, &place.session)? else {
         return Ok(None);
     };

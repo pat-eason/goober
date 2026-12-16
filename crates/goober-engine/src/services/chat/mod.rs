@@ -58,6 +58,8 @@ mod recover;
 mod runner;
 mod send;
 mod settings;
+#[cfg(test)]
+mod threads_tests;
 mod till;
 mod turn;
 
