@@ -443,6 +443,10 @@ async function followPlan(): Promise<void> {
   };
   const about = profile.value.about?.text ?? "";
   if (!about.startsWith("{")) return;
+  // A window that is covered draws nothing, and its times mean nothing.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) errors.push("the window was hidden");
+  });
   const plan = JSON.parse(about) as Plan;
   const planned_at = epoch();
   const { fontSize } = plan;

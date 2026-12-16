@@ -629,7 +629,8 @@ async function waitForReport(
     if (app.exitCode !== null) throw new Error("the app ended by itself");
     await sleep(10);
   }
-  throw new Error("the app did not report");
+  // It draws nothing then, and waits.
+  throw new Error("the app did not report. Is the screen locked?");
 }
 
 async function kill(app: ChildProcess): Promise<void> {
