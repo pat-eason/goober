@@ -468,6 +468,12 @@ impl Child {
     /// program has been waited for.
     pub fn signal(&self, signal: Signal) {
         if self.is_held() {
+            // Fails for a process that is not a child of this one, or no
+            // longer. Every test of the engine runs with this.
+            debug_assert!(
+                has_ended(self.pid, libc::WNOHANG).is_ok(),
+                "a signal for a process that was given back"
+            );
             // Fails when all of them have ended.
             let _ = killpg(self.pid, signal);
         }

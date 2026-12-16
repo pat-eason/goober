@@ -41,6 +41,11 @@ pub fn start() -> Engine {
 
 /// The same with its data in `dir`, after `change` has had a look at how.
 pub fn start_with(dir: TempDir, change: impl FnOnce(&mut Command)) -> Engine {
+    start_as("terminal::engine_process", dir, change)
+}
+
+/// The same, played by another ignored test.
+pub fn start_as(test: &str, dir: TempDir, change: impl FnOnce(&mut Command)) -> Engine {
     let home = home(&dir);
     std::fs::create_dir_all(&home).expect("makes a home");
     let mut command = Command::new(std::env::current_exe().expect("this binary"));
@@ -49,7 +54,7 @@ pub fn start_with(dir: TempDir, change: impl FnOnce(&mut Command)) -> Engine {
         .env("HOME", &home)
         .env("SHELL", "/bin/sh");
     change(&mut command);
-    Engine::played_by("terminal::engine_process", dir, command)
+    Engine::played_by(test, dir, command)
 }
 
 /// The home folder of whoever uses an engine with its data in `dir`.
