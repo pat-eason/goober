@@ -416,7 +416,7 @@ fn chat_provider_errors() {
     );
     app.script(
         "anthropic",
-        json!([{"text": ["Half a "], "error": {"code": "provider_failed", "status": 502}}]),
+        json!([{"text": ["Half, @ana"], "error": {"code": "provider_failed", "status": 502}}]),
     );
     app.script("fireworks", json!([{"error": {"code": "auth"}}]));
     app.subscribe(0);
@@ -429,7 +429,7 @@ fn chat_provider_errors() {
         app.lines(&room.session)[1..],
         [
             "agent: - (interrupted: rate_limited)",
-            "agent: Half a  (interrupted: provider_failed)",
+            "agent: Half, @ana (interrupted: provider_failed)",
             "agent: - (interrupted: auth)",
         ]
     );
@@ -442,12 +442,13 @@ fn chat_provider_errors() {
     assert_eq!(messages[1]["cost"], Value::Null);
     assert_eq!(messages[2]["cost"]["basis"], "estimated");
     assert_eq!(app.number("SELECT count(*) FROM usage_event"), 1);
+    // Half a reply asks nobody.
+    assert_eq!(app.requests("openai").len(), 1);
+}
 
-    // No key is not the same as a refused one: the request never left.
-    let params = json!({
-        "handle": "lee", "name": "Lee", "provider": "openai", "model": "x",
-    });
-    app.value("agent.create", params);
+/// No key is not the same as a refused one: the request never left.
+#[test]
+fn chat_without_a_key() {
     let engine = start();
     let mut app = Follower::enter(&engine);
     let params = json!({

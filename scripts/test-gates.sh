@@ -243,19 +243,19 @@ engine_with() { # engine_with NAMES...: the path of something with these symbols
   printf '%s\n' "$code" | cc -x c -c - -o "$d/engine.o"
   echo "$d/engine.o"
 }
-look_into() { # look_into NAME pass|fail ENGINE
-  local said=pass
-  "$clean/scripts/$G.sh" "$clean" "$3" >"$work/last.out" 2>&1 || said=fail
-  if [ "$said" = "$2" ]; then
-    passed=$((passed + 1)); echo "ok   $G: $1 ${2}es" | sed 's/failes/fails/'
+look_into() { # look_into NAME passes|fails ENGINE
+  local does=passes
+  "$clean/scripts/$G.sh" "$clean" "$3" >"$work/last.out" 2>&1 || does=fails
+  if [ "$does" = "$2" ]; then
+    passed=$((passed + 1)); echo "ok   $G: $1 $does"
   else
-    failed=$((failed + 1)); echo "FAIL $G: $1 should $2"; sed 's/^/       /' "$work/last.out"
+    failed=$((failed + 1)); echo "FAIL $G: $1 $does"; sed 's/^/       /' "$work/last.out"
   fi
 }
-look_into "an engine with real providers" pass "$(engine_with Anthropic)"
-look_into "an engine with the scripted one" fail "$(engine_with Anthropic FakeProvider)"
-look_into "an engine without any symbol" fail "$(engine_with main)"
-look_into "no engine" fail "$work/none"
+look_into "an engine with real providers" passes "$(engine_with Anthropic)"
+look_into "an engine with the scripted one" fails "$(engine_with Anthropic FakeProvider)"
+look_into "an engine without a provider" fails "$(engine_with something_else)"
+look_into "no engine" fails "$work/none"
 
 # --- check-process-kills ----------------------------------------------------
 G=check-process-kills
