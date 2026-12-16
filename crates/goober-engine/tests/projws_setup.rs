@@ -382,8 +382,10 @@ fn no_terminal_before_the_workspace_is_ready() {
     }
     scene.ask("workspace.setup_cancel", &running, json!({}));
     for params in [&in_project, &in_folder] {
-        let code = scene.app.code("terminal.spawn", params.clone());
+        let (code, message) = scene.app.refusal("terminal.spawn", params.clone());
         assert_eq!(code, "workspace_not_ready", "after it failed");
+        // What the user can do about it.
+        assert!(message.contains("go on without it"), "{message}");
     }
     // The way on without the setup.
     scene.ask("workspace.setup_retry", &running, json!({"setup": "skip"}));

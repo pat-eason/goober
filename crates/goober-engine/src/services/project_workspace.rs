@@ -9,6 +9,9 @@
 //!   what an engine left that did not get to finish.
 //! - `root` is the folder that worktrees are made in.
 //!
+//! Removing workspaces and getting them back is another service,
+//! `project_workspace_removal`.
+//!
 //! Git, paths and copying are in `goober-worktree`. This service knows nothing
 //! about terminals, agents or the chat. Whether something runs in a workspace
 //! can be read from the rows of those services.
@@ -33,6 +36,7 @@ use goober_protocol::project_workspace::{
 use goober_protocol::workspace::{ById, ListAll};
 use goober_store::{Actor, Committed, Id, Reader, WriteTx};
 use goober_worktree::{CopyLimits, Git, GitLimits, Locks, Refused};
+use tokio::sync::OwnedMutexGuard;
 
 use crate::connection::AppOrigin;
 use crate::database::Database;
@@ -50,6 +54,10 @@ mod setup;
 mod state;
 
 use setup::Busy;
+
+// For the service that removes workspaces.
+pub(super) use repositories::Known;
+pub(super) use setup::Slot;
 
 /// How long things may take.
 #[derive(Debug, Clone, Copy)]
@@ -124,22 +132,37 @@ impl ProjectWorkspaces {
         *lock(&self.inner.tools) = (git, limits);
     }
 
-    fn git(&self) -> Git {
+    pub(super) fn git(&self) -> Git {
         lock(&self.inner.tools).0.clone()
     }
 
-    fn limits(&self) -> Limits {
+    pub(super) fn limits(&self) -> Limits {
         lock(&self.inner.tools).1
     }
 
-    async fn read<T: Send + 'static>(
+    /// The right to do something in a workspace, or in a separate build
+    /// worktree. None when somebody has it.
+    pub(super) fn slot(&self, workspace: &Id) -> Result<Option<Slot>, WorkspaceError> {
+        self.inner.busy.take(workspace)
+    }
+
+    /// Keep others from changing a repository through Goober.
+    pub(super) async fn hold(
+        &self,
+        common_dir: &Path,
+    ) -> Result<OwnedMutexGuard<()>, WorkspaceError> {
+        let patience = self.limits().repository;
+        Ok(self.inner.locks.hold(common_dir, patience).await?)
+    }
+
+    pub(super) async fn read<T: Send + 'static>(
         &self,
         job: impl FnOnce(&Reader<'_>) -> Result<T, WorkspaceError> + Send + 'static,
     ) -> Result<T, WorkspaceError> {
         self.inner.database.run(move |store| store.read(job)).await
     }
 
-    async fn write<T: Send + 'static>(
+    pub(super) async fn write<T: Send + 'static>(
         &self,
         job: impl FnOnce(&mut WriteTx<'_>) -> Result<T, WorkspaceError> + Send + 'static,
     ) -> Result<Committed<T>, WorkspaceError> {
@@ -154,7 +177,7 @@ const COPY: CopyLimits = CopyLimits {
 };
 
 /// Run something that can wait for a drive.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     job: impl FnOnce() -> Result<T, WorkspaceError> + Send + 'static,
 ) -> Result<T, WorkspaceError> {
     let done = tokio::task::spawn_blocking(job).await;
@@ -172,7 +195,7 @@ impl From<Refused> for WorkspaceError {
     }
 }
 
-fn refused(code: &'static str, message: &'static str) -> WorkspaceError {
+pub(super) fn refused(code: &'static str, message: &'static str) -> WorkspaceError {
     WorkspaceError::refused(code, message)
 }
 

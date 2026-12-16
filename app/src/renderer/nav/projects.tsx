@@ -2,10 +2,12 @@
 // without an address of one it shows all of them, also those that are archived
 // or closed.
 
+import { SessionScreen } from "../chat/session.tsx";
 import { Name } from "../identifiers/names.tsx";
 import { ChannelSettings } from "../settings/channel.tsx";
 import { ButtonLink, Empty, Page } from "../settings/parts/parts.tsx";
 import { ProjectSettings } from "../settings/project.tsx";
+import { SessionSettings } from "../settings/session.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { useOne } from "./data/workspace.ts";
 import { Everything } from "./everything.tsx";
@@ -14,7 +16,6 @@ import { NewChannel, NewProject, NewSession } from "./new.tsx";
 import { PROJECTS, placeOf } from "./places.ts";
 import { ProjectPage } from "./project.tsx";
 import { Ready } from "./ready.tsx";
-import { SessionPage } from "./session.tsx";
 import { Trail } from "./trail.tsx";
 
 function Projects({ rest }: { rest: readonly string[] }) {
@@ -34,7 +35,7 @@ function Place({ rest: [kind, id = "", part] }: { rest: readonly string[] }) {
     case "project":
       return <OfProject id={id} settings={part === "settings"} />;
     case "session":
-      return <OfSession id={id} />;
+      return <OfSession id={id} settings={part === "settings"} />;
     case "new-channel":
       return <NewChannel />;
     case "new-project":
@@ -83,23 +84,26 @@ function OfProject({ id, settings }: { id: string; settings: boolean }) {
   );
 }
 
-function OfSession({ id }: { id: string }) {
+function OfSession({ id, settings }: { id: string; settings: boolean }) {
   const session = useOne("sessions", id);
   const project = useOne("projects", session?.project_id ?? "");
   if (session === undefined || project === undefined)
     return <Nothing what="session" />;
-  return (
+  const title = <Name of={session.title} none="Untitled session" />;
+  const trail = [
+    { name: <Name of={project.name} />, href: placeOf.project(project.id) },
+  ];
+  return settings ? (
     <>
       <Trail
-        parts={[
-          {
-            name: <Name of={project.name} />,
-            href: placeOf.project(project.id),
-          },
-          { name: <Name of={session.title} none="Untitled session" /> },
-        ]}
+        parts={[...trail, { name: title, href: placeOf.session(id) }, SETTINGS]}
       />
-      <SessionPage session={session} project={project} />
+      <SessionSettings session={session} project={project} />
+    </>
+  ) : (
+    <>
+      <Trail parts={[...trail, { name: title }]} />
+      <SessionScreen session={session} project={project} />
     </>
   );
 }

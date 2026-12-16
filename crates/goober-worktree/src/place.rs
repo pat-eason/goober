@@ -10,7 +10,10 @@
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{AtFlags, Mode, OFlags, Stat, fstat, getpath, mkdirat, open, openat, unlinkat};
+use rustix::fs::{
+    AtFlags, CWD, Mode, OFlags, RenameFlags, Stat, fstat, getpath, mkdirat, open, openat,
+    renameat_with, statat, unlinkat,
+};
 use rustix::io::Errno;
 
 use crate::error::{Refused, cannot_write};
@@ -50,7 +53,8 @@ pub fn open_stored(path: &Path) -> Option<OwnedFd> {
     open(path, NO_LINKS, Mode::empty()).ok()
 }
 
-fn path_of(directory: &OwnedFd) -> Option<PathBuf> {
+/// Where an open directory is now.
+pub(crate) fn path_of(directory: &OwnedFd) -> Option<PathBuf> {
     let path = getpath(directory).ok()?;
     path.into_string().ok().map(PathBuf::from)
 }
@@ -110,20 +114,26 @@ impl Place {
         self.root.join(&self.folder).join(&self.name)
     }
 
-    /// Make the directory, and those above it that are missing.
-    pub(crate) fn make(&self) -> Result<Directory, Refused> {
-        let (there, missing) = existing(&self.root)?;
-        let mut root = open(&there, NO_LINKS, Mode::empty()).map_err(|_| CHANGED)?;
-        for name in missing.iter().rev() {
-            root = step(&root, name)?.0;
-        }
-        check_private(&root)?;
-        let (parent, made_parent) = step(&root, &self.folder)?;
-        check_private(&parent)?;
-        // Whatever happened to the names above it, this is where it should be.
-        if path_of(&parent) != Some(self.root.join(&self.folder)) {
+    /// The place that a worktree was made in, now that its folder is gone.
+    /// `path` is what [`Place::path`] said then.
+    pub fn again(path: &Path) -> Result<Self, Refused> {
+        let name = |path: &Path| path.file_name()?.to_str().map(str::to_owned);
+        let parts = || {
+            let parent = path.parent()?;
+            Some((parent.parent()?, name(parent)?, name(path)?))
+        };
+        let (root, folder, name) = parts().ok_or(CHANGED)?;
+        let place = Self::find(root, &folder, &name)?;
+        // A link, or capital letters, anywhere above it.
+        if place.path() != path {
             return Err(CHANGED);
         }
+        Ok(place)
+    }
+
+    /// Make the directory, and those above it that are missing.
+    pub(crate) fn make(&self) -> Result<Directory, Refused> {
+        let (root, parent, made_parent) = self.parent()?;
         mkdirat(&parent, &self.name, PRIVATE).map_err(|err| match err {
             Errno::EXIST => EXISTS,
             _ => cannot_write(err),
@@ -138,6 +148,61 @@ impl Place {
             parent,
             id: id(&stat),
         })
+    }
+
+    /// Move `item` to here, if it is the one that the drive knows by the number
+    /// `wanted`. Nothing is ever replaced.
+    pub(crate) fn take_in(&self, item: &Path, wanted: u64) -> Result<(), Refused> {
+        let gone = Refused::new(
+            "not_in_trash",
+            "the folder is not in the Trash any more, or it is another one",
+        );
+        let failed = |err: Errno| match err {
+            Errno::NOENT | Errno::NOTDIR | Errno::LOOP => gone,
+            Errno::EXIST | Errno::NOTEMPTY => EXISTS,
+            Errno::ACCESS | Errno::PERM => Refused::new(
+                "trash_not_allowed",
+                "macOS does not let Goober into the Trash; drag the folder back to where it \
+                 was, and recover it then",
+            ),
+            _ => Refused::new(
+                "not_restored",
+                "the folder could not be moved back; it is still in the Trash",
+            ),
+        };
+        let (_, parent, _) = self.parent()?;
+        // Of a link, and not of what it leads to.
+        let itself = AtFlags::SYMLINK_NOFOLLOW;
+        if statat(CWD, item, itself).map_err(failed)?.st_ino != wanted {
+            return Err(gone);
+        }
+        let only = RenameFlags::NOREPLACE;
+        renameat_with(CWD, item, &parent, &self.name, only).map_err(failed)?;
+        // Between the two, somebody can have put another one there.
+        let moved = statat(&parent, &self.name, itself);
+        if !moved.is_ok_and(|it| it.st_ino == wanted) {
+            let _ = renameat_with(&parent, &self.name, CWD, item, only);
+            return Err(gone);
+        }
+        Ok(())
+    }
+
+    /// Open the directory that it goes into and the one around that, make what
+    /// is missing of them, and say whether the first had to be made.
+    fn parent(&self) -> Result<(OwnedFd, OwnedFd, bool), Refused> {
+        let (there, missing) = existing(&self.root)?;
+        let mut root = open(&there, NO_LINKS, Mode::empty()).map_err(|_| CHANGED)?;
+        for name in missing.iter().rev() {
+            root = step(&root, name)?.0;
+        }
+        check_private(&root)?;
+        let (parent, made_parent) = step(&root, &self.folder)?;
+        check_private(&parent)?;
+        // Whatever happened to the names above it, this is where it should be.
+        if path_of(&parent) != Some(self.root.join(&self.folder)) {
+            return Err(CHANGED);
+        }
+        Ok((root, parent, made_parent))
     }
 }
 
@@ -280,6 +345,36 @@ mod tests {
         assert!(!made.is_in_place());
         assert!(made.take_back());
         assert!(real.join("three/one").exists() && !real.join("away/one").exists());
+    }
+
+    #[test]
+    fn taking_in_replaces_nothing() {
+        let (_dir, real) = temp_dir();
+        let item = real.join("trash/one");
+        fs::create_dir_all(&item).expect("create");
+        fs::write(item.join("mine"), "x").expect("write");
+        let inode = fs::metadata(&item).expect("is there").ino();
+        let path = real.join("repo/one");
+        let place = Place::again(&path).expect("free");
+        assert_eq!(place.path(), path);
+        // Somebody is faster. A plain move replaces an empty directory.
+        fs::create_dir_all(&path).expect("create");
+        let refused = place.take_in(&item, inode).expect_err("is there");
+        assert_eq!(refused.code, "path_exists");
+        assert!(item.join("mine").exists() && !path.join("mine").exists());
+        assert_eq!(
+            Place::again(&path).expect_err("is there").code,
+            "path_exists"
+        );
+
+        fs::remove_dir(&path).expect("remove");
+        let other = place.take_in(&item, inode + 1).expect_err("another one");
+        assert_eq!(other.code, "not_in_trash");
+        place.take_in(&item, inode).expect("moves it");
+        assert!(path.join("mine").exists() && !item.exists());
+        let gone = Place::again(&real.join("repo/two")).expect("free");
+        let gone = gone.take_in(&item, inode).expect_err("gone");
+        assert_eq!(gone.code, "not_in_trash");
     }
 
     #[test]

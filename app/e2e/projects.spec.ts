@@ -116,7 +116,7 @@ test("channel_purge: an archived channel loses its name, and its projects stay",
     project,
   );
   await page.getByRole("button", { name: "Start" }).click();
-  await expect(page.locator(".who")).toContainText("Margo");
+  await expect(page.locator(".session-who")).toContainText("Margo");
   await ws.open("projects", "project", project, "settings");
   await page.getByLabel("Channel", { exact: true }).selectOption(other);
   await expect(tree(page)).toContainText("checkout");
@@ -191,7 +191,11 @@ test("project_agents: some are only in this project, after those of the channel"
     "The agents of Growth take part, and ⁨Ivy⁩ from this project.",
   );
   await page.getByRole("button", { name: "Start" }).click();
-  await expect(page.locator(".who li")).toHaveText([/Margo/, /Finch/, /Ivy/]);
+  await expect(page.locator(".session-who li")).toHaveText([
+    /Margo/,
+    /Finch/,
+    /Ivy/,
+  ]);
 
   // A closed project shows them and changes nothing.
   await ws.call("project.close", { id: project });
@@ -308,7 +312,7 @@ test("worktree: a project in one can be used, whatever became of its folder", as
     .getByRole("link", { name: "New session" })
     .click();
   await page.getByRole("button", { name: "Start" }).click();
-  await expect(page.locator(".who")).toContainText("Margo");
+  await expect(page.locator(".session-who")).toContainText("Margo");
   // It is back, and nobody has to load anything again.
   await ws.open("projects", "project", fine.id);
   await expect(line).toBeVisible();

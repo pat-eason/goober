@@ -11,15 +11,6 @@ const { EngineError } = await import("../../shell/engine.ts");
 
 /** Codes of methods that no screen calls yet. Whoever does takes them off. */
 const LATER = [
-  // Reading and deleting messages.
-  "burst_not_found",
-  "message_empty",
-  "message_not_found",
-  "nobody_to_answer",
-  "profile_text",
-  "question_answered",
-  "session_busy",
-  "session_closed",
   // Threads.
   "branch_point_empty",
   "branch_point_not_in_thread",
@@ -34,6 +25,28 @@ const LATER = [
   "thread_empty",
   "thread_not_found",
   "thread_parked",
+  // Removing a workspace and getting it back.
+  "branch_checked_out",
+  "branch_moved",
+  "branch_not_found",
+  "branch_not_merged",
+  "commits_not_kept",
+  "not_in_trash",
+  "not_restored",
+  "reattach_unavailable",
+  "trash_failed",
+  "trash_not_allowed",
+  "trash_place_unknown",
+  "workspace_has_nested_worktree",
+  "workspace_has_other_project",
+  "workspace_in_use",
+  "workspace_locked",
+  "workspace_not_ours",
+  "workspace_not_recognized",
+  "workspace_not_trashed",
+  "workspace_trashed",
+  "workspace_unfinished_work",
+  "workspace_unreadable",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",

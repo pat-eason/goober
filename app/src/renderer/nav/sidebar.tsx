@@ -4,6 +4,7 @@
 
 import type { Session } from "@goober/protocol";
 import { useMemo } from "react";
+import { TodayMeter } from "../chat/cost.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name } from "../identifiers/names.tsx";
 import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
@@ -25,6 +26,9 @@ export function Sidebar() {
     <>
       <Slot name="actions">
         <NewSessionButton />
+      </Slot>
+      <Slot name="meters">
+        <TodayMeter />
       </Slot>
       {screen === "settings" ? <SettingsNav /> : <Tree />}
     </>

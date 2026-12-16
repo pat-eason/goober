@@ -8,7 +8,7 @@ use std::path::Path;
 use goober_protocol::project_workspace::{CheckWorkspaces, WorkspacesChecked};
 use goober_protocol::workspace::WorkspaceState;
 use goober_store::{Actor, Id, StoreError};
-use goober_worktree::find_record;
+use goober_worktree::{Seen, find_record, look_at};
 use tokio::time::timeout;
 
 use crate::services::workspace::WorkspaceError;
@@ -138,7 +138,7 @@ impl ProjectWorkspaces {
             match self.look(&found).await {
                 There::Unknown => checked.unknown.push(id.to_string()),
                 There::Folder if was_missing => {
-                    if self.is_back(&found).await? {
+                    if self.is_known_to_git(&found).await? && self.is_back(&found).await? {
                         checked.returned.push(id.to_string());
                     }
                 }
@@ -161,6 +161,19 @@ impl ProjectWorkspaces {
             state::step(tx, &id, &[was], WorkspaceState::Missing, event)
         });
         Ok(done.await?.value)
+    }
+
+    /// Whether a folder that came back still works. Git can have cleared its
+    /// record of it meanwhile. Then it needs `workspace.recover`.
+    async fn is_known_to_git(&self, found: &Found) -> Result<bool, WorkspaceError> {
+        let (Some(id), Some(path)) = (found.repository.clone(), found.path.clone()) else {
+            return Ok(true);
+        };
+        let Some(common_dir) = self.any_repository(id).await?.common_dir else {
+            return Ok(true);
+        };
+        let looked = blocking(move || Ok(look_at(&common_dir, Path::new(&path))?));
+        Ok(matches!(looked.await?, Seen::Linked(_)))
     }
 
     /// It is what it was before: a setup that had failed is still to be done.

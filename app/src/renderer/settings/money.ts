@@ -24,6 +24,14 @@ export function formatDollars(micro: number): string {
   return `${dollars}.${fraction}`;
 }
 
+const CENT = 10_000;
+
+/** A sum at a glance: "$0.62". It never says nothing for something. */
+export function roundDollars(micro: number): string {
+  if (micro > 0 && micro < CENT) return "under $0.01";
+  return `$${formatDollars(Math.round(micro / CENT) * CENT)}`;
+}
+
 /** The same for reading: "$10", "$2.50". */
 export const showDollars = (micro: number): string =>
   `$${formatDollars(micro).replace(/\.00$/, "")}`;
