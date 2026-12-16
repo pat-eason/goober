@@ -1,11 +1,12 @@
-//! API keys: they go in, and nothing in the protocol gives them back.
+//! API keys: they go in and can be deleted, and nothing in the protocol gives
+//! one back.
 //!
 //! A key is stored under the name of its provider. It is in no event, so
 //! clients that want to know whether there is one have to ask.
 
 use goober_chat::provider::ProviderId;
 use goober_protocol::message::Empty;
-use goober_protocol::workspace::{Limits, SecretExists, SecretName, SetSecret};
+use goober_protocol::workspace::{Limits, SecretDeleted, SecretExists, SecretName, SetSecret};
 use goober_secrets::{Secret, SecretError};
 
 use crate::Secrets;
@@ -40,6 +41,16 @@ pub(super) async fn exists(
     let provider = known(&params.provider)?;
     let exists = ask(move || store.exists(provider.as_str())).await?;
     Ok(SecretExists { exists })
+}
+
+/// Take a key back out. Says whether there was one.
+pub(super) async fn delete(
+    store: Secrets,
+    params: SecretName,
+) -> Result<SecretDeleted, WorkspaceError> {
+    let provider = known(&params.provider)?;
+    let deleted = ask(move || store.delete(provider.as_str())).await?;
+    Ok(SecretDeleted { deleted })
 }
 
 fn known(provider: &str) -> Result<ProviderId, WorkspaceError> {

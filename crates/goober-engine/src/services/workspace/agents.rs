@@ -2,13 +2,13 @@
 
 use goober_chat::provider::ProviderId;
 use goober_protocol::workspace::{
-    Agent, AgentDetails, CreateAgent, Limits, ListAll, Page, UpdateAgent, Versioned,
+    Agent, AgentDetails, CreateAgent, Limits, ListAll, Page, TextPurge, UpdateAgent, Versioned,
 };
 use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
 
 use super::error::not_found;
 use super::rows::{Window, id, same, some_text, text, versioned};
-use super::{Rows, Workspace, WorkspaceError, words};
+use super::{Rows, Workspace, WorkspaceError, purge, words};
 
 /// The event that made it comes last.
 const AGENT: &str = "
@@ -74,23 +74,66 @@ impl Workspace {
         actor: Actor,
         id: String,
     ) -> Result<Versioned<AgentDetails>, WorkspaceError> {
-        let done = self
-            .write(move |tx| {
-                let (id, now) = details(tx, &id)?;
-                if !now.agent.archived {
-                    tx.append(NewEvent::new(actor, "agent.archived", "agent", &id).row(
-                        RowChange::update(
-                            "agent",
-                            [("id", (&id).into())],
-                            [("archived", true.into()), ("updated_seq", Value::SEQ)],
-                        ),
-                    ))?;
-                }
-                answer(tx, &id)
-            })
-            .await?;
-        Ok(done.value)
+        let done = self.write(move |tx| set_archived(tx, actor, &id, true));
+        Ok(done.await?.value)
     }
+
+    /// Bring an archived agent back. Nobody can have taken its handle.
+    pub async fn restore_agent(
+        &self,
+        actor: Actor,
+        id: String,
+    ) -> Result<Versioned<AgentDetails>, WorkspaceError> {
+        let done = self.write(move |tx| set_archived(tx, actor, &id, false));
+        Ok(done.await?.value)
+    }
+
+    /// Delete the persona for good, with every earlier one. The agent stays
+    /// and works on without one, until it gets another.
+    pub async fn purge_persona(
+        &self,
+        actor: Actor,
+        id: String,
+    ) -> Result<Versioned<TextPurge>, WorkspaceError> {
+        self.purge_texts(move |tx| {
+            let (id, _) = details(tx, &id)?;
+            let texts = purge::every_text(tx, "agent", id.as_str(), "persona_content_id")?;
+            if !texts.is_empty() {
+                let row = RowChange::update(
+                    "agent",
+                    [("id", (&id).into())],
+                    [("updated_seq", Value::SEQ)],
+                );
+                tx.append(NewEvent::new(actor, "agent.persona_purged", "agent", &id).row(row))?;
+            }
+            tx.purge(actor, &texts)?;
+            Ok(())
+        })
+        .await
+    }
+}
+
+fn set_archived(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    id: &str,
+    archived: bool,
+) -> Result<Versioned<AgentDetails>, WorkspaceError> {
+    let (id, now) = details(tx, id)?;
+    if now.agent.archived != archived {
+        let kind = if archived {
+            "agent.archived"
+        } else {
+            "agent.restored"
+        };
+        let row = RowChange::update(
+            "agent",
+            [("id", (&id).into())],
+            [("archived", archived.into()), ("updated_seq", Value::SEQ)],
+        );
+        tx.append(NewEvent::new(actor, kind, "agent", &id).row(row))?;
+    }
+    answer(tx, &id)
 }
 
 fn details(db: &impl Rows, text_id: &str) -> Result<(Id, AgentDetails), WorkspaceError> {

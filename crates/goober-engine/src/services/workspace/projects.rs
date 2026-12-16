@@ -4,7 +4,7 @@ use std::path::Path;
 
 use goober_protocol::workspace::{
     self as wire, CreateProject, Limits, ListProjects, NewWorkspace, NewWorktree, Page, Project,
-    RenameProject, Versioned,
+    RenameProject, StoredText, Versioned,
 };
 use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
 
@@ -222,6 +222,87 @@ impl Workspace {
             .await?;
         Ok(done.value)
     }
+
+    /// Go on with a closed project. Its folder has to be where it was, and is
+    /// looked at as for a new project. Its sessions stay as they are.
+    pub async fn reopen_project(
+        &self,
+        actor: Actor,
+        id: String,
+    ) -> Result<Versioned<Project>, WorkspaceError> {
+        let root = self.inner.worktrees.get().map(|it| it.root()).transpose()?;
+        let service = self.clone();
+        let job = move |store: &goober_store::Store| {
+            let (now, others) = store.read(|r| {
+                let (id, now) = find(r, &id)?;
+                Ok::<_, WorkspaceError>((versioned(r, now)?, taken_by_others(r, &id)?))
+            })?;
+            if now.value.state == wire::ProjectState::Open.as_str() {
+                return Ok(now);
+            }
+            let folder = Folder::open_stored(path_to_reopen(&now.value)?)?;
+            if now.value.workspace.kind == wire::WorkspaceKind::Folder.as_str() {
+                let ground = &service.inner.ground;
+                ground.check(&folder, root.as_deref(), &others)?;
+            } else {
+                // Goober chose the place of a worktree, so only others matter.
+                let others = others.iter().map(Path::new);
+                clear_of(others.map(|other| folder.relation(other)))?;
+            }
+            // Nobody took the folder meanwhile, because a closed project keeps
+            // its claim. But another client may have purged this one.
+            let done = store.write(move |tx| {
+                let (id, now) = find(tx, &id)?;
+                if now.state != wire::ProjectState::Open.as_str() {
+                    path_to_reopen(&now)?;
+                    let open = [
+                        ("state", wire::ProjectState::Open.as_str().into()),
+                        ("updated_seq", Value::SEQ),
+                    ];
+                    let row = RowChange::update("project", [("id", (&id).into())], open);
+                    tx.append(NewEvent::new(actor, "project.reopened", "project", &id).row(row))?;
+                }
+                answer(tx, &id)
+            })?;
+            Ok(done.value)
+        };
+        self.inner.database.run(job).await
+    }
+}
+
+/// Where the files of a closed project have to be for it to be opened again.
+fn path_to_reopen(project: &Project) -> Result<&str, WorkspaceError> {
+    let state = project.workspace.state.as_str();
+    match &project.workspace.path {
+        StoredText::Purged => Err(WorkspaceError::refused(
+            "project_purged",
+            "this project was purged, so nobody knows where it was",
+        )),
+        StoredText::Text(_) if state == wire::WorkspaceState::Forgotten.as_str() => {
+            Err(WorkspaceError::refused(
+                "workspace_forgotten",
+                "the folder of this project was given up; make a new project for it",
+            ))
+        }
+        StoredText::Text(_) if state == wire::WorkspaceState::Trashed.as_str() => {
+            Err(WorkspaceError::refused(
+                "folder_not_found",
+                "the folder of this project is in the Trash",
+            ))
+        }
+        StoredText::Text(path) => Ok(path),
+    }
+}
+
+/// Like [`taken`], without the project's own.
+fn taken_by_others(db: &impl Rows, project: &Id) -> Result<Vec<String>, WorkspaceError> {
+    Ok(db.rows(
+        "SELECT path FROM path_claim WHERE owner_id NOT IN (
+           SELECT id FROM workspace WHERE project_id = ?1
+           UNION ALL SELECT id FROM build_worktree WHERE project_id = ?1)",
+        [project.as_str()],
+        |row| row.get(0),
+    )?)
 }
 
 pub(super) fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Project), WorkspaceError> {
@@ -389,4 +470,49 @@ fn rename(
         )?;
     }
     answer(tx, &id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// States that only other services bring about.
+    #[test]
+    fn a_project_without_its_folder_is_not_reopened() {
+        let closed = |state: wire::WorkspaceState, path: StoredText| {
+            let project = Project {
+                id: String::new(),
+                channel_id: String::new(),
+                name: StoredText::Purged,
+                purpose: None,
+                color: "rose".to_owned(),
+                icon: "cart".to_owned(),
+                state: "closed".to_owned(),
+                workspace: wire::Workspace {
+                    id: String::new(),
+                    kind: "worktree".to_owned(),
+                    state: state.as_str().to_owned(),
+                    path,
+                    branch: None,
+                    repository_id: None,
+                },
+            };
+            let answer = path_to_reopen(&project).map(str::to_owned);
+            answer.map_err(|err| err.code().to_owned())
+        };
+        let path = || StoredText::Text("/x".to_owned());
+        use wire::WorkspaceState::{Forgotten, Missing, Ready, Trashed};
+        for (state, path, answer) in [
+            (Ready, path(), Ok("/x")),
+            // It may have come back. Opening it tells.
+            (Missing, path(), Ok("/x")),
+            (Trashed, path(), Err("folder_not_found")),
+            (Forgotten, path(), Err("workspace_forgotten")),
+            (Forgotten, StoredText::Purged, Err("project_purged")),
+            (Ready, StoredText::Purged, Err("project_purged")),
+        ] {
+            let answer = answer.map(str::to_owned).map_err(str::to_owned);
+            assert_eq!(closed(state, path), answer, "{state:?}");
+        }
+    }
 }

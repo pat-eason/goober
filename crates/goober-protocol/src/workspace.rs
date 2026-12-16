@@ -68,6 +68,19 @@ pub struct ListAll {
     pub limit: Option<u32>,
 }
 
+/// The answer of `profile.purge_about` and `agent.purge_persona`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct TextPurge {
+    /// Whether the text is gone from Goober's files too. Nothing shows it any
+    /// more either way. While this is false the purge is **not done**: the
+    /// engine keeps trying, and asking again says how far it is.
+    pub finished: bool,
+    /// Why not: `database_in_use`, `backup_not_deleted` or
+    /// `database_write_failed`.
+    pub blocked_by: Option<String>,
+}
+
 // The profile -----------------------------------------------------------------
 
 /// What the user says about themselves.
@@ -440,12 +453,9 @@ pub struct ListProjects {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
 pub struct ProjectPurge {
-    /// Whether the text is gone from Goober's files too. Nothing shows it any
-    /// more either way. While this is false the purge is **not done**: the
-    /// engine keeps trying, and asking again says how far it is.
+    /// Like [`TextPurge::finished`].
     pub finished: bool,
-    /// Why not: `database_in_use`, `backup_not_deleted` or
-    /// `database_write_failed`.
+    /// Like [`TextPurge::blocked_by`].
     pub blocked_by: Option<String>,
     pub kept: Kept,
 }
@@ -546,7 +556,7 @@ pub struct SetSecret {
     pub key: SecretText,
 }
 
-/// Parameters of `secrets.exists`.
+/// Parameters of `secrets.exists` and `secrets.delete`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
@@ -559,6 +569,14 @@ pub struct SecretName {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
 pub struct SecretExists {
     pub exists: bool,
+}
+
+/// The answer of `secrets.delete`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct SecretDeleted {
+    /// Whether there was one.
+    pub deleted: bool,
 }
 
 /// A secret in a request. Prints as `[redacted]`, cannot be cloned or sent, and
