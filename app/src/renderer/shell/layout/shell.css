@@ -26,6 +26,7 @@ h1,
 h2,
 p {
   margin: 0;
+  text-wrap: pretty;
 }
 
 h1 {

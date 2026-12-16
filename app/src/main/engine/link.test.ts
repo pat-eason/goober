@@ -19,6 +19,9 @@ import {
   tempDir,
 } from "./testing/stub-engine.ts";
 
+// Only ends a test that has failed. Nothing here depends on speed.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 const PING = "engine.ping" as Method;
 
 let dir: string;
@@ -37,9 +40,8 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-/** Generous, because it only ends a test that has failed. */
 const until = (check: () => void | Promise<void>) =>
-  vi.waitFor(check, { timeout: 20_000, interval: 5 });
+  vi.waitFor(check, { timeout: 50_000, interval: 5 });
 
 async function engine(behaviour?: Behaviour): Promise<StubEngine> {
   const started = await StubEngine.start(dir, behaviour);

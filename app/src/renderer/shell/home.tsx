@@ -12,8 +12,8 @@ function Home() {
       <h1>{connected ? "Goober is ready" : "Waiting for Goober's engine"}</h1>
       <p className="soft">
         {connected
-          ? "Its engine runs in the background, and goes on when you close this window or quit the app."
-          : "This screen goes on by itself as soon as the engine answers."}
+          ? "Its engine runs in the background, and keeps running when you close this window or quit the app."
+          : "This screen continues by itself as soon as the engine answers."}
       </p>
       {connected && (
         <p className="soft">

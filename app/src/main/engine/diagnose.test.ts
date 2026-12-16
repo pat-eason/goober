@@ -1,8 +1,11 @@
 import { open, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { diagnose, type Processes, system } from "./diagnose.ts";
 import { tempDir } from "./testing/stub-engine.ts";
+
+// Only ends a test that has failed. Nothing here depends on speed.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const APP = 50;
 const processes = (

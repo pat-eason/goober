@@ -42,7 +42,6 @@ export class Follower {
   /** Sizes of the messages the page has not dealt with, oldest first. */
   #waiting: number[] = [];
   #waitingBytes = 0;
-  #roomForMore: (() => void) | undefined;
   #ended = false;
 
   constructor(
@@ -64,7 +63,6 @@ export class Follower {
     if (this.#ended) return;
     this.#ended = true;
     this.#connection?.destroy();
-    this.#roomForMore?.();
     this.#outlet.close();
     this.#done();
   }
@@ -72,8 +70,6 @@ export class Follower {
   async #run(): Promise<void> {
     let failures = 0;
     while (!this.#ended) {
-      // Otherwise every reconnect would add to what a stuck page is sent.
-      await this.#room();
       const address = await this.#host.connected();
       if (this.#ended) return;
       const { patience } = this.#host;
@@ -140,6 +136,8 @@ export class Follower {
     this.#outlet.post(message);
     this.#waiting.push(size);
     this.#waitingBytes += size;
+    // While it is paused nobody sees that a connection has ended either. So a
+    // page that is stuck is not sent more each time the engine starts again.
     if (this.#full(1)) this.#connection?.pause();
   }
 
@@ -163,16 +161,6 @@ export class Follower {
     }
     for (const size of this.#waiting.splice(0, count))
       this.#waitingBytes -= size;
-    if (this.#full(0.5)) return;
-    this.#roomForMore?.();
-    this.#connection?.resume();
-  }
-
-  async #room(): Promise<void> {
-    if (this.#ended || !this.#full(0.5)) return;
-    await new Promise<void>((resolve) => {
-      this.#roomForMore = resolve;
-    });
-    this.#roomForMore = undefined;
+    if (!this.#full(0.5)) this.#connection?.resume();
   }
 }

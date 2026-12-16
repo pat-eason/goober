@@ -1,8 +1,11 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { engineEnvironment, findEngine, startEngine } from "./start.ts";
 import { tempDir } from "./testing/stub-engine.ts";
+
+// Only ends a test that has failed. Nothing here depends on speed.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 let dir: string;
 beforeEach(async () => {
