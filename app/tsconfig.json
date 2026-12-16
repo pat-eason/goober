@@ -9,5 +9,11 @@
     "erasableSyntaxOnly": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["*.ts", "src/main", "src/preload", "e2e"]
+  "include": [
+    "*.ts",
+    "src/main",
+    "src/preload",
+    "src/renderer/**/*.test.ts",
+    "e2e"
+  ]
 }
