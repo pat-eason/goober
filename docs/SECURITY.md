@@ -73,6 +73,52 @@ and cannot approve or deny anything. Hook output can reach an agent's context,
 and a decision object is how a permission hook decides, so the reporter never
 emits either.
 
+## The app's window
+
+How the Electron app keeps I4, and what it adds to I1 and I2.
+
+**What a page can do.** `window.goober` has four functions: call a method of the
+engine, follow the event log, get the port of a terminal, and be told about the
+connection. The main process checks every message: it must come from the top
+frame of one of the app's own windows, from the origin `app://goober`, and a
+method must be in the list generated from the engine. Parameters must be plain
+JSON. Whether they fit the method is for the engine to decide. A page never gets
+the socket, the token, a path or a process id, and of a failed connection it
+learns only the name of the case.
+
+**Where pages come from.** `app://goober/` serves a fixed list of files that is
+read once, when the app starts. A request looks up a name in that list and never
+reaches the file system, so no path leads out of it. Every answer carries the
+content policy. The session lives in memory: no cache, service worker or storage
+is left for a later version.
+
+**Where pages can go.** Nowhere. Navigation, new windows and embedded pages are
+refused, and so is every permission and every request to the network. An `https`
+address without a name or password in it is handed to the user's browser.
+
+**The engine.** A packaged app starts the engine it ships with. A development
+build has to be told which one, in `GOOBER_ENGINE_BIN`, by absolute path. `PATH`
+is never searched. The engine is given a short list of variables and not the
+app's environment, so an API key that a shell exports does not get into the
+engine or into what the engine starts. Before the app sends the token it checks
+that the run directory and the token belong to the user and to nobody else.
+
+**Development builds** refuse to work in the user's Library, where the live data
+is. The app tells Chromium not to use the Keychain, in every build. Only the
+engine opens it.
+
+**Electron's own recommendations** are followed, with these remarks:
+
+- The page has no remote content, so those about remote content hold by having
+  none.
+- The content policy allows inline styles, which xterm.js needs. Inline scripts
+  and `eval` are not allowed.
+- `shell.openExternal` gets addresses that come from content, which Electron
+  warns about. That is what a link is. Only the scheme and the form are checked,
+  so a page that was taken over could still open a website in the browser.
+- The fuses are set when the app is packaged, which no build does yet. A packaged
+  app already refuses to start with a switch that opens it to a debugger.
+
 ## Known limits
 
 These are gaps, stated plainly.
