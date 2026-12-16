@@ -1,10 +1,9 @@
 //! Tests that a program's last output survives a reader that comes late, and
 //! that programs with unread output can still be ended.
 //!
-//! The programs are Perl scripts, not shell ones. Every shell opens `/dev/tty`,
-//! and macOS never notices that this is closed again. So when a shell exits,
-//! the terminal does not count as closed, and the loss these tests look for
-//! does not happen.
+//! The programs are Perl scripts, not `sh` ones. `/bin/sh` opens `/dev/tty` when
+//! it starts, and macOS then no longer counts the terminal as closed when the
+//! shell exits, so the loss these tests look for does not happen.
 //!
 //! Waiting a fixed time here can only make a test miss the bug on a slow
 //! machine. It cannot make one fail.
