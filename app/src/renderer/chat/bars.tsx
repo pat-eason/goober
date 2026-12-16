@@ -112,7 +112,7 @@ function wordsFor(question: Question, who: Participant | undefined): Asked {
             ? `Goober doesn't know what an earlier reply has cost. What it knows of is ${spent}.`
             : `Your message has cost ${spent} so far, and you want to be asked before it passes ${limit}.`;
       return {
-        title: `Continue? ${name} can cost up to ${reserve}.`,
+        title: `Continue? The reply from ${name} costs ${reserve} at most.`,
         text: why,
         yes: "Continue",
       };

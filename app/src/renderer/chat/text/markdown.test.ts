@@ -97,6 +97,15 @@ test("within a line", () => {
     ],
     ["xhttps://example.com", "xhttps://example.com"],
     ["[a](javascript:alert(1))", "link(a|no javascript:alert(1))"],
+    [
+      "[https://bank.example](https://evil.example)",
+      "link(https://bank.example|https://evil.example/)",
+    ],
+    [
+      "[**https://bank.example** and <https://b.example>](https://evil.example)",
+      "link(strong(https://bank.example) and https://b.example|https://evil.example/)",
+    ],
+    ["[https://example.com/a] b", "[link(|https://example.com/a)] b"],
     ["[a](http://example.com)", "link(a|no http://example.com)"],
     ["[a](https://x:y@example.com)", "link(a|no https://x:y@example.com)"],
     ["[a](/agents)", "link(a|no /agents)"],

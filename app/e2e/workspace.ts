@@ -4,6 +4,7 @@
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import type { MessagePage } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import { EngineClient } from "../../scripts/lib/engine-client.ts";
 import { tempDir } from "../src/main/engine/testing/stub-engine.ts";
@@ -73,6 +74,56 @@ export class Workspace {
     );
   }
 
+  /** Go on with the oldest reply that is `open`. */
+  async more(reply: object, provider = "anthropic"): Promise<void> {
+    await this.scripted((engine) =>
+      engine.call("fake.more", { provider, ...reply }),
+    );
+  }
+
+  /**
+   * Agents on two providers, with keys and prices, and a session with both.
+   * Margo is the one who answers by default.
+   */
+  async talk(title = "Payment step"): Promise<{
+    margo: string;
+    finch: string;
+    project: string;
+    session: string;
+  }> {
+    const { margo } = await this.onboard();
+    const provider = "fireworks";
+    const model = "accounts/fireworks/models/any";
+    await this.call("price.set", { provider, model, input: 1, output: 1 });
+    const { agent } = await this.call("agent.create", {
+      handle: "finch",
+      name: "Finch",
+      provider,
+      model,
+    });
+    for (const provider of ["anthropic", "fireworks"])
+      await this.call("secrets.set", { provider, key: "x" });
+    const finch = agent.id;
+    const { project } = await this.project([margo, finch]);
+    const { id: session } = await this.call("session.create", {
+      project_id: project,
+      title,
+    });
+    return { margo, finch, project, session };
+  }
+
+  /** Until nothing is going on in this session, and nothing waits. */
+  async quiet(session: string): Promise<MessagePage> {
+    let page: MessagePage | undefined;
+    await expect
+      .poll(async () => {
+        page = await this.call("message.list", { session_id: session });
+        return page.burst === null && page.waiting.length === 0;
+      })
+      .toBe(true);
+    return page as MessagePage;
+  }
+
   async scripted<T>(job: (engine: EngineClient) => Promise<T>): Promise<T> {
     const engine = await EngineClient.connect(this.goober.dir);
     try {
@@ -137,7 +188,7 @@ export class Workspace {
       // The app has drawn the screen by then, so the old one is gone.
       await changed;
     }, hash);
-    await expect(this.page.locator(".page h1")).toBeVisible();
+    await expect(this.page.locator("main h1")).toBeVisible();
   }
 
   /** What the dialog of the system answers from now on, and what it was asked. */
@@ -204,7 +255,7 @@ export async function expectReachable(page: Page): Promise<void> {
       const at = document.activeElement as HTMLElement;
       if (at.id === "top" || at === document.body) return undefined;
       const { outlineStyle } = getComputedStyle(at);
-      const around = at.closest(".swatch, .icon-choice");
+      const around = at.closest(".swatch, .icon-choice, .talk-end");
       const seen =
         outlineStyle !== "none" ||
         (around !== null && getComputedStyle(around).outlineStyle !== "none");
@@ -224,7 +275,8 @@ export async function expectReachable(page: Page): Promise<void> {
     for (const each of all) {
       const { reached } = each.dataset;
       delete each.dataset.reached;
-      if (each.matches(":disabled") || !each.checkVisibility()) continue;
+      const seen = each.checkVisibility({ visibilityProperty: true });
+      if (each.matches(":disabled") || !seen) continue;
       if (reached === "true") continue;
       if (each instanceof HTMLInputElement && each.type === "radio") {
         // One of its set is enough. It is the one that is chosen.

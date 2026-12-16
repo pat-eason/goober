@@ -74,7 +74,7 @@
 .today .code {
   color: var(--color-ink-soft);
   font-family: var(--font-code);
-  font-size: var(--text-code);
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -170,7 +170,7 @@
   min-height: 24px;
 }
 
-.message h3 {
+.message h2 {
   min-width: 0;
   margin: 0;
   font-size: var(--text-body);
@@ -280,11 +280,11 @@
   line-height: 1.55;
 }
 
-.text :is(h4, h5, h6, ul, ol, blockquote, figure, hr) {
+.text :is(h3, h4, h5, h6, ul, ol, blockquote, figure, hr) {
   margin: 0;
 }
 
-.text :is(h4, h5, h6) {
+.text :is(h3, h4, h5, h6) {
   margin-block-start: var(--space-2);
   font-size: var(--text-reading);
   font-weight: var(--weight-strong);
@@ -432,8 +432,12 @@
 .address {
   color: var(--color-ink-soft);
   font-family: var(--font-code);
-  font-size: var(--text-code);
+  font-size: var(--text-small);
   unicode-bidi: isolate;
+}
+
+.link-target > .code {
+  font-size: var(--text-small);
 }
 
 .link-target {
@@ -469,7 +473,8 @@
 }
 
 .talk-end:has(textarea:focus-visible) {
-  border-color: var(--color-track);
+  outline: var(--edge-focus) solid var(--color-track);
+  outline-offset: calc(-1 * var(--edge));
 }
 
 .bar {

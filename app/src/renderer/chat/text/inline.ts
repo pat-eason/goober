@@ -61,7 +61,7 @@ const ENTITIES: Record<string, string> = {
   "#39": "'",
 };
 const ANGLED = /<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*)>/y;
-const BARE = /https:\/\/[^\s<>"`\p{C}]+/uy;
+const BARE = /https:\/\/[^\s<>"`[\]\p{C}]+/uy;
 const PUNCTUATION = /^[!-/:-@[-`{-~]/;
 const WIDE_PUNCTUATION = /[\p{P}\p{S}]/u;
 const LETTER = /[\p{L}\p{N}]$/u;
@@ -145,7 +145,7 @@ export function inline(text: string): readonly Inline[] {
           kind: open.picture ? "picture" : "link",
           address: target.address,
           href: externalAddress(target.address),
-          inside: open.picture ? onlyText(inside) : inside,
+          inside: open.picture ? onlyText(inside) : unlinked(inside),
         });
         // There is no link in a link.
         if (!open.picture) for (const each of brackets) each.dead = true;
@@ -401,6 +401,17 @@ export function textOf(inside: readonly Inline[]): string {
   }
   return text;
 }
+
+/**
+ * An address in the words of a link leads nowhere itself. It is only what
+ * somebody wants the reader to see.
+ */
+const unlinked = (inside: readonly Inline[]): readonly Inline[] =>
+  inside.map((each) => {
+    if (typeof each === "string" || !("inside" in each)) return each;
+    if ("address" in each) return textOf([each]);
+    return { ...each, inside: unlinked(each.inside) };
+  });
 
 const onlyText = (inside: readonly Inline[]): readonly Inline[] => {
   const text = textOf(inside);

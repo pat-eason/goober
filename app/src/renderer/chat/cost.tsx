@@ -44,6 +44,7 @@ export function SessionCost({
   const used: UsageSession | undefined = useAmount(ask);
   if (used === undefined) return null;
   const { cost_micro_usd, unpriced } = used;
+  if (cost_micro_usd === 0 && unpriced === 0) return null;
   return (
     <span
       className="session-cost"

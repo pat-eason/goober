@@ -38,7 +38,7 @@ export function SessionScreen({
         </h1>
         <Who session={session} />
         <div className="session-end">
-          <SessionCost session={id} writing={burst !== undefined} />
+          <SessionCost session={id} writing={burst?.state === "running"} />
           <ButtonLink
             weight="quiet"
             href={placeOf.sessionSettings(id)}

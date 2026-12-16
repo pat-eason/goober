@@ -67,7 +67,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
       tabIndex={-1}
     >
       <header>
-        <h3 id={heading}>
+        <h2 id={heading}>
           <Author message={message} />
           <time
             className="unseen"
@@ -75,7 +75,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           >
             , {full.format(message.created_at)}
           </time>
-        </h3>
+        </h2>
         {isStreaming && <span className="note">is writing</span>}
         <span className="note message-time" aria-hidden="true">
           {time.format(message.created_at)}
@@ -235,7 +235,7 @@ export function Waiting({
   return (
     <div className="message message-waiting" data-waiting={id}>
       <header>
-        <h3>You</h3>
+        <h2>You</h2>
         <span className="note">
           {number === 1 ? "waits for its turn" : `waits, number ${number}`}
         </span>
@@ -260,7 +260,7 @@ export function UnsentItem({ line, unsent }: { line: Line; unsent: Unsent }) {
   return (
     <div className="message message-unsent" data-unsent={state}>
       <header>
-        <h3>You</h3>
+        <h2>You</h2>
         <span className="note">
           {state === "failed" ? "not sent" : "on its way"}
         </span>

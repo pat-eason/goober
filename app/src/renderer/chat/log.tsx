@@ -35,6 +35,7 @@ const MARGIN = "1200px 0px";
 
 export interface LogHandle {
   toEnd(): void;
+  focus(): void;
 }
 
 /** Calls back when an element comes near to what is seen, and when it goes. */
@@ -99,7 +100,11 @@ export function Log({
     setAway(false);
     if (box) box.scrollTop = box.scrollHeight;
   }, []);
-  useImperativeHandle(ref, () => ({ toEnd }), [toEnd]);
+  useImperativeHandle(
+    ref,
+    () => ({ toEnd, focus: () => scroller.current?.focus() }),
+    [toEnd],
+  );
 
   useLayoutEffect(() => {
     const nearness = new Nearness(scroller.current as Element);

@@ -132,7 +132,7 @@ test("limits_redirect: nothing that costs money starts before both are chosen", 
   await day.fill("10");
   await page.getByRole("button", { name: "Set" }).click();
   await page.getByRole("link", { name: "Go back to where you were" }).click();
-  await expect(page.locator(".page h1")).toHaveText("Payment step");
+  await expect(page.locator("main h1")).toHaveText("Payment step");
   expect(await address()).toBe(`#/projects/session/${session.id}`);
   expect(await ws.call("limits.get", {})).toEqual({
     burst_ask: "off",

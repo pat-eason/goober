@@ -123,7 +123,7 @@ function Open({
   const isOpen = closed === undefined;
   useEffect(() => {
     // After the frame around it, which gives the keyboard to the screen.
-    if (focus && isOpen) queueMicrotask(() => field.current?.focus());
+    if (focus) queueMicrotask(() => (isOpen ? field : log).current?.focus());
   }, [focus, isOpen]);
 
   const send = useCallback(

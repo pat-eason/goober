@@ -15,6 +15,11 @@ interface Words {
   ways: readonly Way[];
 }
 
+const BUSY: Partial<Record<string, string>> = {
+  rate_limited: "The provider wants fewer requests for now.",
+  overloaded: "The provider is overloaded.",
+};
+
 /** `name` is who was writing. `some` is whether there is any of it. */
 function wordsFor(
   { end, short_reason }: Message,
@@ -63,9 +68,14 @@ function wordsFor(
         ways: ["go on"],
       };
   }
-  const said = explainCode(code);
   const what = some ? "The reply broke off." : `${name} could not answer.`;
   const number = status === null || status === undefined ? "" : ` (${status})`;
+  // With a time, it says when instead of "in a while".
+  const when = end?.retry_at !== null && BUSY[code];
+  const said =
+    code === "interrupted"
+      ? "The provider hung up."
+      : when || explainCode(code);
   const way: Way[] =
     code === "auth" || code === "bad_key"
       ? ["key"]

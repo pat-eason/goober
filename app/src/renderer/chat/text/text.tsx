@@ -54,8 +54,8 @@ const BlockView = memo(function BlockView({ block }: { block: Block }) {
       );
     case "heading": {
       // A message has a heading of its own, and these are below it.
-      const level = Math.min(6, block.level + 3);
-      const Heading = `h${level}` as "h4";
+      const level = Math.min(6, block.level + 2);
+      const Heading = `h${level}` as "h3";
       return (
         <Heading data-level={block.level} dir="auto">
           <Line of={block.inside} />
