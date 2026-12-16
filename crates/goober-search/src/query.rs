@@ -293,14 +293,27 @@ impl Search<'_> {
         typed: &str,
     ) -> Result<Vec<i64>, StoreError> {
         let mut numbers = Vec::new();
-        let mut add = |row: &Matched<'_>| {
-            if numbers.contains(&row.number) {
-                return;
+        let agents = self.kinds.contains(&SearchKind::Agent) && self.scopes.is_none();
+        let handle = typed.strip_prefix('@').unwrap_or(typed);
+        let mut with_handle = None;
+        if agents && !handle.is_empty() {
+            let found = db.one(
+                "SELECT d.id, d.ref_id FROM agent AS a
+                   JOIN search_doc AS d ON d.kind = 'agent' AND d.ref_id = a.id
+                 WHERE a.handle = ?1 COLLATE NOCASE",
+                [handle],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            )?;
+            if let Some((number, id)) = found {
+                let group = best.entry(SearchKind::Agent).or_default();
+                // Better than any name, because nothing else can have it.
+                let score = f64::NEG_INFINITY;
+                group.add(SearchKind::Agent, self.limit, Class::Exact, score, &id);
+                numbers.push(number);
+                with_handle = Some(number);
             }
-            numbers.push(row.number);
-            let group = best.entry(row.kind).or_default();
-            group.add(row.kind, self.limit, Class::Exact, row.score, row.id);
-        };
+        }
+
         // `sz` begins with the number of words in the title, as long as that is
         // less than 128. The store makes these rows and nobody else reads them
         // this way, so there is a test for it.
@@ -314,29 +327,14 @@ impl Search<'_> {
                 "AND (SELECT substr(sz, 1, 1) FROM search_fts_docsize WHERE id = f.rowid)
                    = x'{count:02x}'"
             ),
-            &mut add,
+            |row| {
+                if with_handle != Some(row.number) {
+                    let group = best.entry(row.kind).or_default();
+                    group.add(row.kind, self.limit, Class::Exact, row.score, row.id);
+                    numbers.push(row.number);
+                }
+            },
         )?;
-
-        let agents = self.kinds.contains(&SearchKind::Agent) && self.scopes.is_none();
-        let handle = typed.strip_prefix('@').unwrap_or(typed);
-        if agents && !handle.is_empty() {
-            let found = db.rows(
-                "SELECT d.id, d.ref_id FROM agent AS a
-                   JOIN search_doc AS d ON d.kind = 'agent' AND d.ref_id = a.id
-                 WHERE a.handle = ?1 COLLATE NOCASE",
-                [handle],
-                |row| Ok((row.get(0)?, row.get::<_, String>(1)?)),
-            )?;
-            for (number, id) in found {
-                add(&Matched {
-                    number,
-                    kind: SearchKind::Agent,
-                    id: &id,
-                    // Nothing else can have this handle.
-                    score: f64::NEG_INFINITY,
-                });
-            }
-        }
         Ok(numbers)
     }
 

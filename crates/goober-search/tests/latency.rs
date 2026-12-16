@@ -17,9 +17,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use common::{Desk, Dice, To, data_dir, open, raw, read_raw, replace_files};
+use common::{Desk, Dice, To, data_dir, open, raw, replace_files};
 use goober_protocol::search::SearchKind;
-use goober_search::{MAX_FILES, Query, Reason, Rebuild, Scope, search};
+use goober_search::{MAX_FILES, Query, Reason, Rebuild, Scope, needed, search};
 use goober_store::{
     Actor, ContentId, ContentKind, Id, NewEvent, PurgeOutcome, RowChange, Store, StoreError, Value,
 };
@@ -379,13 +379,24 @@ fn measure(documents: usize) -> Json {
         done.store(true, Ordering::Relaxed);
         (busy, longest, writer.join().expect("writes"))
     });
-    let rebuild = json!({
-        "seconds": ms(started.elapsed()) / 1e3, "seconds_at_work": ms(busy) / 1e3,
+    let seconds = |time: Duration| (time.as_secs_f64() * 10.0).round() / 10.0;
+    let mut rebuild = json!({
+        "seconds": seconds(started.elapsed()), "seconds_at_work": seconds(busy),
         "longest_step_ms": ms(longest_step), "write_beside_it": spread(waits),
         "index_mb_after": (index_bytes(&desk) / 1e5).round() / 10.0,
     });
     let after_rebuild = footprint(desk.path());
     println!("rebuild done");
+
+    // What a start does, and what it does after a migration.
+    let started = Instant::now();
+    assert_eq!(needed(&desk.store).expect("looks"), None);
+    rebuild["check_at_start_ms"] = json!(ms(started.elapsed()));
+    let started = Instant::now();
+    Rebuild::begin(&desk.store, Actor::System, Reason::Migrated)
+        .and_then(|rebuild| rebuild.finish(&desk.store))
+        .expect("looks at every document");
+    rebuild["seconds_at_work_when_nothing_is_wrong"] = json!(seconds(started.elapsed()));
 
     // Twenty thousand files at once, as when a workspace goes to the Trash.
     let workspace = projects[0].1.clone();
@@ -398,7 +409,6 @@ fn measure(documents: usize) -> Json {
     let trashed = started.elapsed();
 
     let mut purges = Vec::new();
-    let mut log = 0;
     for message in messages.iter().step_by(messages.len() / 5).take(5) {
         let sql = "SELECT body_content_id FROM message WHERE id = ?1";
         let body = desk
@@ -410,7 +420,6 @@ fn measure(documents: usize) -> Json {
         let outcome = desk.store.purge(Actor::User, &[body]).expect("purges");
         purges.push(started.elapsed());
         assert_eq!(outcome, PurgeOutcome::Finished);
-        log = log.max(read_raw(&desk.path().join("goober.db-wal")).len());
     }
 
     // The same commands without the index, on the same database.

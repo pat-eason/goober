@@ -320,11 +320,12 @@ fn search_message_cap() {
     }
 
     // Kinds that are never found, and a session that nothing is found in.
-    for (kind, found) in MESSAGE_KINDS {
+    for (kind, _) in MESSAGE_KINDS {
         let message = desk.message_of_kind(&session, kind, "quokka");
+        let found = ["chat", "merge", "recap", "handoff", "review"].contains(kind);
         assert_eq!(
             desk.find("quokka").groups.len(),
-            usize::from(*found),
+            usize::from(found),
             "{kind}"
         );
         desk.purge("message", "body_content_id", &message);

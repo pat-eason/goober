@@ -12,9 +12,9 @@ use std::path::Path;
 use chat::Talk;
 use common::wait_for;
 use delivery::Follower;
-use search::{Finds, index, index_bytes, start};
+use search::{Finds, files_with_letters, index, index_bytes, start};
 use serde_json::{Value, json};
-use workspace::{App, Canary, files_with, id};
+use workspace::{App, Canary, id};
 
 #[test]
 fn search_never_indexed() {
@@ -149,31 +149,36 @@ fn search_purge() {
     let dir = engine.data_dir();
     let workspace = id(&app.value("project.get", json!({"id": room.project}))["workspace"]);
 
+    // Any two letters of one of these in a row are found in a file, which is as
+    // little as the index keeps of the beginning of a word.
+    let canary = index::Canary::new;
+
     // A message and the reply to it, with words before and after that stay.
-    let (asked, replied) = (Canary::new(), Canary::new());
-    app.replies(&[&format!("{} wombat", replied.0)]);
-    let question = app.say(&room.session, &format!("quokka {}", asked.0));
+    let (asked, replied) = (canary(), canary());
+    app.replies(&[&format!("{} wombat", replied.text)]);
+    let question = app.say(&room.session, &format!("quokka {}", asked.text));
     app.until("burst.finished");
     let answer = id(&app.page(&room.session)["messages"][1]);
     app.replies(&["kept"]);
     let kept = app.say(&room.session, "quokka kept");
     app.until("burst.finished");
-    let check = |app: &mut Follower, gone: &[&Canary], what: &str| {
-        for canary in gone {
-            assert_eq!(app.finds(&canary.0), [""; 0], "{what}");
-        }
-        assert_eq!(files_with(&dir, gone), [""; 0], "{what}");
+    let first_word = |canary: &index::Canary| canary.text[..6].to_owned();
+    let check = |app: &mut Follower, gone: &[&index::Canary], what: &str| {
         let index = index_bytes(&dir);
-        assert!(gone.iter().all(|canary| !canary.is_in(&index)), "{what}");
-    };
-    let there = |app: &mut Follower, canaries: &[&Canary]| {
-        for canary in canaries {
-            assert_eq!(app.finds(&canary.0).len(), 1);
-            assert!(canary.is_in(&index_bytes(&dir)));
+        for canary in gone {
+            assert_eq!(app.finds(&first_word(canary)), [""; 0], "{what}");
+            assert_eq!(files_with_letters(&dir, canary), [""; 0], "{what}");
+            assert_eq!(canary.pieces_in(&index), 0, "{what}");
         }
+    };
+    let there = |app: &mut Follower, canaries: &[&index::Canary]| {
         back_up(&dir);
-        // In the backup, and in the database or its log.
-        assert!(files_with(&dir, canaries).len() >= canaries.len() * 2);
+        for canary in canaries {
+            assert_eq!(app.finds(&first_word(canary)).len(), 1);
+            assert!(canary.pieces_in(&index_bytes(&dir)) > 10);
+            // In the backup, and in the database or its log.
+            assert!(files_with_letters(&dir, canary).len() >= 2);
+        }
     };
     let done = |purged: Value| {
         assert_eq!(
@@ -190,25 +195,25 @@ fn search_purge() {
     assert_eq!(app.finds("wombat"), [""; 0]);
 
     // A session: its titles, also the one it had before, and everything in it.
-    let [before, title, said, thread_said] = [(); 4].map(|()| Canary::new());
+    let [before, title, said, thread_said] = [(); 4].map(|()| canary());
     let rename = |app: &mut Follower, title: &str| {
         app.value(
             "session.rename",
             json!({"id": room.session, "title": title}),
         );
     };
-    rename(&mut app, &before.0);
-    assert_eq!(app.finds(&before.0).len(), 1);
-    rename(&mut app, &format!("quokka {}", title.0));
+    rename(&mut app, &before.text);
+    assert_eq!(app.finds(&before.text).len(), 1);
+    rename(&mut app, &format!("quokka {}", title.text));
     // Replaced, so that nobody finds it. Its words are still there.
-    assert_eq!(app.finds(&before.0), [""; 0]);
-    assert!(before.is_in(&index_bytes(&dir)));
+    assert_eq!(app.finds(&before.text), [""; 0]);
+    assert!(before.pieces_in(&index_bytes(&dir)) > 10);
     app.replies(&["fine"]);
-    let from = app.say(&room.session, &said.0);
+    let from = app.say(&room.session, &said.text);
     app.until("burst.finished");
     app.call(
         "test.branch",
-        json!({"session": room.session, "from": from, "text": thread_said.0}),
+        json!({"session": room.session, "from": from, "text": thread_said.text}),
     );
     there(&mut app, &[&title, &said, &thread_said]);
     done(app.value("session.purge", json!({"id": room.session})));
@@ -220,28 +225,31 @@ fn search_purge() {
     assert_eq!(app.finds("quokka"), [""; 0]);
 
     // A project: its names and purpose, and the paths of its files.
-    let [before, name, purpose, path] = [(); 4].map(|()| Canary::new());
+    let [before, name, purpose, path] = [(); 4].map(|()| canary());
     let channel = app.channel(&[]);
     let (_folder, folder) = workspace::folders();
     let project = app.value(
         "project.create",
         json!({
-            "channel_id": channel, "name": before.0, "purpose": format!("numbat {}", purpose.0),
+            "channel_id": channel, "name": before.text,
+            "purpose": format!("numbat {}", purpose.text),
             "workspace": {"kind": "folder", "path": folder},
         }),
     );
     let project_id = id(&project);
-    app.value("project.rename", json!({"id": project_id, "name": name.0}));
-    let files = json!({
-        "workspace": id(&project["workspace"]), "paths": [format!("src/{}.rs", path.0), "a/b"],
-    });
+    app.value(
+        "project.rename",
+        json!({"id": project_id, "name": name.text}),
+    );
+    let long_path = format!("{}.rs", path.text.replace(' ', "/"));
+    let files = json!({"workspace": id(&project["workspace"]), "paths": [long_path, "a/b"]});
     app.call("test.files", files);
     let others = json!({"workspace": workspace, "paths": ["numbat.rs"]});
     app.call("test.files", others);
     there(&mut app, &[&name, &purpose, &path]);
     app.value("project.close", json!({"id": project_id}));
     assert_eq!(
-        app.finds(&name.0).len(),
+        app.finds(&name.text).len(),
         1,
         "a closed project is still found"
     );

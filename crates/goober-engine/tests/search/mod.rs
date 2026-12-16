@@ -233,6 +233,23 @@ impl Finds for Follower {
     }
 }
 
+/// The files under `dir` with any two letters of this text in a row.
+pub fn files_with_letters(dir: &Path, canary: &index::Canary) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).expect("lists") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            found.extend(files_with_letters(&path, canary));
+        } else if path.is_file() {
+            let bytes = std::fs::read(&path).expect("reads");
+            if canary.pieces_in(&bytes) > 0 {
+                found.push(path.display().to_string());
+            }
+        }
+    }
+    found
+}
+
 /// Every byte of the index's own tables.
 pub fn index_bytes(data_dir: &Path) -> Vec<u8> {
     let db = index::raw(data_dir);

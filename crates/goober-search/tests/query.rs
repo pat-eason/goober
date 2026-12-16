@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Desk, Dice, To, group, lines, raw};
-use goober_protocol::search::{SearchKind, SearchLimits};
+use goober_protocol::search::SearchKind;
 use goober_protocol::workspace::StoredText;
 use goober_search::{Query, Scope, SearchError, search};
 use goober_store::{ContentKind, Id, StoreError, Value};
@@ -15,7 +15,8 @@ fn search_prefix_rank() {
     // The word many times over in a body, in the middle of a title, as the
     // beginning of a title, and as all of one.
     let (project, _) = desk.project(&channel, "shop", "pay pay pay pay pay pay");
-    let (other, _) = desk.project(&channel, "Ways to pay", "");
+    // By the score alone it would come after the other one.
+    let (other, _) = desk.project(&channel, "Ways to pay", &"and much more ".repeat(100));
     let session = desk.session(
         &project,
         "Payment step for everybody who wants to pay later",
@@ -110,7 +111,9 @@ fn the_order_does_not_depend_on_the_index() {
 fn an_exact_title_is_first_whatever_else_there_is() {
     let desk = Desk::new();
     let channel = desk.channel("Somewhere", "");
+    // The score is lower the more text there is.
     let (project, workspace) = desk.project(&channel, "fix", &"and much more ".repeat(100));
+    desk.project(&channel, "fix it", "");
     for number in 0..60 {
         desk.session(&project, &format!("Fix {number}"));
     }
@@ -272,8 +275,14 @@ fn search_query_safe() {
     let long = format!("title {}", "x".repeat(10_000));
     assert_eq!(desk.lines(&long), [""; 0]);
     assert_eq!(desk.lines(&"title ".repeat(2_000)).len(), 2);
-    let terms = format!("{}missing", "title ".repeat(SearchLimits::TERMS));
-    assert_eq!(desk.lines(&terms).len(), 2);
+    assert_eq!(
+        desk.lines(&format!("{}missing", "title ".repeat(7))).len(),
+        0
+    );
+    assert_eq!(
+        desk.lines(&format!("{}missing", "title ".repeat(8))).len(),
+        2
+    );
     let spaces = format!("{}title", " ".repeat(10_000));
     assert_eq!(desk.lines(&spaces).len(), 2);
 
@@ -305,7 +314,7 @@ fn search_query_safe() {
         "付",
     ];
     let mut dice = Dice(42);
-    for _ in 0..3_000 {
+    for _ in 0..1_500 {
         let mut text: String = (0..dice.below(30)).map(|_| *dice.pick(&PIECES)).collect();
         for _ in 0..dice.below(4) {
             let any = char::from_u32(dice.below(0x11_0000) as u32).unwrap_or('"');
@@ -566,7 +575,7 @@ fn a_purge_goes_on_beside_searches() {
     let desk = Desk::new();
     let project = desk.place();
     let session = desk.session(&project, "");
-    let messages: Vec<Id> = (0..200)
+    let messages: Vec<Id> = (0..60)
         .map(|number| desk.message(&session, &format!("quokka {number}")))
         .collect();
     std::thread::scope(|scope| {

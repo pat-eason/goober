@@ -22,7 +22,7 @@ use goober_protocol::search::{
     SearchScope, ThreadPreview,
 };
 use goober_protocol::workspace::{ListProjects, ListSessions, StoredText, Versioned};
-use goober_search::{FilePlan, FileStep, MESSAGE_KINDS, Query, Reason, Rebuild, SearchError};
+use goober_search::{FilePlan, FileStep, MESSAGE_KINDS, Reason, Rebuild, SearchError};
 use goober_store::{Actor, Id, StoreError};
 use tokio::sync::{Mutex, Semaphore};
 
@@ -40,7 +40,7 @@ const AT_ONCE: usize = 2;
 /// How many sessions of a project, or projects of a channel, a preview has.
 const LISTED: u32 = 10;
 
-pub use goober_search::{Found, Scope};
+pub use goober_search::{Found, Query, Scope};
 
 /// The commands and queries of this service. Copies are the same service.
 #[derive(Clone)]
