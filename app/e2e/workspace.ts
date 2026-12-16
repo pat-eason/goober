@@ -112,12 +112,13 @@ export class Workspace {
     return { margo, finch, project, session };
   }
 
-  /** Until nothing is going on in this session, and nothing waits. */
-  async quiet(session: string): Promise<MessagePage> {
+  /** Until nothing is going on in this line of a session, and nothing waits. */
+  async quiet(session_id: string, thread_id?: string): Promise<MessagePage> {
     let page: MessagePage | undefined;
+    const line = thread_id ? { session_id, thread_id } : { session_id };
     await expect
       .poll(async () => {
-        page = await this.call("message.list", { session_id: session });
+        page = await this.call("message.list", line);
         return page.burst === null && page.waiting.length === 0;
       })
       .toBe(true);

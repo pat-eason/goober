@@ -446,6 +446,13 @@ test("agent_links_ask: a link shows where it leads, and asks", async ({
   await expect(dialog).toHaveCount(0);
   await links.first().click();
   await expect(dialog).toBeVisible();
+  // The next question does not go away with the one before.
+  await page.evaluate(() => {
+    document.querySelector("dialog")?.close();
+    document.querySelector<HTMLElement>("a.link")?.click();
+  });
+  await page.evaluate(() => new Promise((done) => setTimeout(done)));
+  await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
@@ -794,12 +801,7 @@ test("merge: what came out of a thread is there as plain text, and shows up", as
       thread_id: id,
       text: "And this?",
     });
-    await expect
-      .poll(async () => {
-        const params = { session_id: session, thread_id: id };
-        return (await ws.call("message.list", params)).messages.at(-1)?.state;
-      })
-      .toBe("complete");
+    await ws.quiet(session, id);
   }
   const [recap = "", full = "", moved = ""] = threads;
   // Nobody loads anything again: the line hears of it.
@@ -858,14 +860,12 @@ test("purge_copies_dialog: what was made from a message can go with it", async (
       at_message_id,
     });
     await ws.script([{ text: ["Yes"] }]);
-    const params = { session_id: session, thread_id: id };
-    await ws.call("session.send_message", { ...params, text: "Really?" });
-    await expect
-      .poll(
-        async () =>
-          (await ws.call("message.list", params)).messages.at(-1)?.state,
-      )
-      .toBe("complete");
+    await ws.call("session.send_message", {
+      session_id: session,
+      thread_id: id,
+      text: "Really?",
+    });
+    await ws.quiet(session, id);
     const text = `They said ${canary}.`;
     return endThread(ws, id, (into_thread_id) =>
       how === "recap"
@@ -992,7 +992,9 @@ test("short_reply_says_why: one that used up its length says so, and can go on",
   await end()
     .getByRole("button", { name: /^Ask .*Margo.* to go on$/ })
     .click();
-  await ws.quiet(session);
+  // It is quiet before the click as well.
+  await expect(page.getByText("Please go on.")).toBeVisible();
+  await expect(page.locator("[data-unsent]")).toHaveCount(0);
   const { messages: all } = await ws.quiet(session);
   expect(all.at(-2)?.body).toEqual({ text: "@margo Please go on." });
   await expect(end()).toHaveText(

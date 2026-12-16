@@ -9,6 +9,7 @@ import {
   createContext,
   type MouseEvent,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -50,12 +51,24 @@ export function Address({
 
 /** Around everything that can have such a link in it. */
 export function LinkQuestion({ children }: { children: ReactNode }) {
-  const [asked, setAsked] = useState<string>();
+  const [asked, setAsked] = useState<{ href: string; number: number }>();
+  const ask = useCallback(
+    (href: string) =>
+      setAsked((before) => ({ href, number: (before?.number ?? 0) + 1 })),
+    [],
+  );
+  // A dialog tells late that it was closed. By then there can be another one.
+  const close = (number: number) =>
+    setAsked((now) => (now?.number === number ? undefined : now));
   return (
-    <Ask value={setAsked}>
+    <Ask value={ask}>
       {children}
-      {asked !== undefined && (
-        <Question href={asked} close={() => setAsked(undefined)} />
+      {asked && (
+        <Question
+          key={asked.number}
+          href={asked.href}
+          close={() => close(asked.number)}
+        />
       )}
     </Ask>
   );
