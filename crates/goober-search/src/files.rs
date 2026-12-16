@@ -105,6 +105,9 @@ pub enum FileStep {
     Done,
     /// There is no such workspace any more. None of its files is in the index.
     Gone,
+    /// The index is damaged and about to be made again, without any files. Hand
+    /// them over again later.
+    Damaged,
 }
 
 impl FilePlan {
@@ -160,6 +163,11 @@ impl FilePlan {
         if !is_kept(tx, &self.tree)? {
             return Ok(FileStep::Gone);
         }
+        let step = tx.indexing(|tx| self.part(tx))?;
+        Ok(step.unwrap_or(FileStep::Damaged))
+    }
+
+    fn part(&mut self, tx: &mut WriteTx<'_>) -> Result<FileStep, StoreError> {
         let started = Instant::now();
         while let Some(path) = self.remove.pop() {
             tx.unindex(SearchDoc::FILE, &format!("{}/{path}", self.tree))?;

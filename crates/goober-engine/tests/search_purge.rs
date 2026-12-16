@@ -195,7 +195,7 @@ fn search_purge() {
     assert_eq!(app.finds("wombat"), [""; 0]);
 
     // A session: its titles, also the one it had before, and everything in it.
-    let [before, title, said, thread_said] = [(); 4].map(|()| canary());
+    let [before, title, said, aside, aside_title] = [(); 5].map(|()| canary());
     let rename = |app: &mut Follower, title: &str| {
         app.value(
             "session.rename",
@@ -205,21 +205,29 @@ fn search_purge() {
     rename(&mut app, &before.text);
     assert_eq!(app.finds(&before.text).len(), 1);
     rename(&mut app, &format!("quokka {}", title.text));
-    // Replaced, so that nobody finds it. Its words are still there.
+    // Replaced, so that nobody finds it, and its words are out of the index. The
+    // title itself is kept until somebody deletes it.
     assert_eq!(app.finds(&before.text), [""; 0]);
-    assert!(before.pieces_in(&index_bytes(&dir)) > 10);
+    assert_eq!(before.pieces_in(&index_bytes(&dir)), 0);
+    assert!(!files_with_letters(&dir, &before).is_empty());
     app.replies(&["fine"]);
     let from = app.say(&room.session, &said.text);
     app.until("burst.finished");
-    app.call(
-        "test.branch",
-        json!({"session": room.session, "from": from, "text": thread_said.text}),
-    );
-    there(&mut app, &[&title, &said, &thread_said]);
+    let fork = json!({
+        "session_id": room.session, "at_message_id": from, "title": aside_title.text,
+    });
+    let thread = id(&app.value("thread.fork", fork));
+    app.replies(&["fine"]);
+    let message = json!({
+        "session_id": room.session, "thread_id": thread, "text": aside.text,
+    });
+    app.value("session.send_message", message);
+    app.until("burst.finished");
+    there(&mut app, &[&title, &said, &aside, &aside_title]);
     done(app.value("session.purge", json!({"id": room.session})));
     check(
         &mut app,
-        &[&before, &title, &said, &thread_said],
+        &[&before, &title, &said, &aside, &aside_title],
         "session.purge",
     );
     assert_eq!(app.finds("quokka"), [""; 0]);
@@ -263,6 +271,24 @@ fn search_purge() {
     let late = json!({"workspace": id(&project["workspace"]), "paths": ["src/late.rs"]});
     assert_eq!(app.code("test.files", late), "workspace_gone");
 
+    // A channel: its name and purpose, and those it had before.
+    let [channel_before, channel_name, channel_purpose] = [(); 3].map(|()| canary());
+    let new = json!({"name": channel_before.text, "purpose": "wombat", "agents": []});
+    let channel = id(&app.value("channel.create", new));
+    let change = json!({
+        "id": channel, "name": channel_name.text, "purpose": channel_purpose.text,
+    });
+    app.value("channel.update", change);
+    there(&mut app, &[&channel_name, &channel_purpose]);
+    app.value("channel.archive", json!({"id": channel}));
+    assert_eq!(app.finds(&channel_name.text).len(), 1, "as any other");
+    done(app.value("channel.purge", json!({"id": channel})));
+    check(
+        &mut app,
+        &[&channel_before, &channel_name, &channel_purpose],
+        "channel.purge",
+    );
+
     // Nothing of it all comes back.
     app.call("search.rebuild", json!({}));
     app.until("search.rebuilt");
@@ -270,7 +296,18 @@ fn search_purge() {
     let mut app = Follower::enter(&engine);
     check(
         &mut app,
-        &[&asked, &replied, &title, &said, &name, &purpose, &path],
+        &[
+            &asked,
+            &replied,
+            &title,
+            &said,
+            &aside,
+            &aside_title,
+            &name,
+            &purpose,
+            &path,
+            &channel_name,
+        ],
         "afterwards",
     );
 }
@@ -316,7 +353,25 @@ fn search_follows_every_command() {
         // then. That must leave no trace either.
         let mut ask =
             |method: &str, params: Value| app.ask(method, params)["result"]["value"].take();
-        match dice.below(16) {
+        match dice.below(19) {
+            16 => {
+                if let Some(from) = asked.last() {
+                    let sql = format!("SELECT session_id FROM message WHERE id = '{from}'");
+                    let session = app.call("test.query", json!({"sql": sql}))[0][0].clone();
+                    let fork = json!({"session_id": session, "at_message_id": from, "title": text});
+                    app.ask("thread.fork", fork);
+                }
+            }
+            17 => {
+                let channel = dice.pick(&channels);
+                let change = json!({"id": channel, "name": text, "purpose": text});
+                ask("channel.update", change);
+            }
+            18 => {
+                let verb = *dice.pick(&["archive", "restore", "purge"]);
+                let channel = dice.pick(&channels);
+                ask(&format!("channel.{verb}"), json!({"id": channel}));
+            }
             0 => {
                 let agent = json!({
                     "handle": format!("agent-{turn}"), "name": text, "provider": "openai",
@@ -353,7 +408,10 @@ fn search_follows_every_command() {
                         "workspace": {"kind": "folder", "path": path},
                     }),
                 );
-                projects.push((id(&project), Some(folder)));
+                // Not in a channel that is archived by now.
+                if !project.is_null() {
+                    projects.push((id(&project), Some(folder)));
+                }
             }
             5 => {
                 let project = &dice.pick(&projects).0;

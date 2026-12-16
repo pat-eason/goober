@@ -52,14 +52,17 @@ pub enum Reason {
     Migrated,
     /// The index does not have the documents it should.
     Differs,
+    /// The index cannot be read or written. It is emptied first.
+    Damaged,
 }
 
 impl Reason {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Requested,
         Self::OtherVersion,
         Self::Migrated,
         Self::Differs,
+        Self::Damaged,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -68,6 +71,7 @@ impl Reason {
             Self::OtherVersion => "other_version",
             Self::Migrated => "migrated",
             Self::Differs => "differs",
+            Self::Damaged => "damaged",
         }
     }
 
@@ -75,7 +79,7 @@ impl Reason {
     fn again(self) -> Again {
         match self {
             Self::Requested | Self::OtherVersion => Again::Always,
-            Self::Migrated | Self::Differs => Again::IfOther,
+            Self::Migrated | Self::Differs | Self::Damaged => Again::IfOther,
         }
     }
 }
@@ -85,6 +89,9 @@ impl Reason {
 /// The numbers of documents are compared kind by kind, each in a read of its
 /// own, so that none of them takes long.
 pub fn needed(store: &Store) -> Result<Option<Reason>, StoreError> {
+    if store.read(|r| is_damaged(r))? {
+        return Ok(Some(Reason::Damaged));
+    }
     let (last, events, newest) = store.read(|r| {
         let last = r.one(
             "SELECT kind, json_extract(payload, '$.data.version'),
@@ -137,6 +144,13 @@ pub fn needed(store: &Store) -> Result<Option<Reason>, StoreError> {
     }
     let (documents, with_words) = store.read(|r| counts(r))?;
     Ok((documents != with_words).then_some(Reason::Differs))
+}
+
+/// Whether the store has given up on the index. Nothing is in it, as far as
+/// anybody can tell, until it has been made again.
+pub(crate) fn is_damaged(db: &impl Rows) -> Result<bool, StoreError> {
+    let damaged = db.one("SELECT damaged FROM search_state", [], |row| row.get(0))?;
+    Ok(damaged.unwrap_or(false))
 }
 
 /// How many documents there are, and how many of them have their words.
@@ -192,8 +206,13 @@ pub struct Rebuild {
 }
 
 impl Rebuild {
-    /// Write down that it begins. Nothing else is done yet.
+    /// Write down that it begins. Nothing else is done yet, but a damaged index
+    /// is emptied. With it go the files, which are in no projection. Whoever
+    /// lists them has to hand them over again.
     pub fn begin(store: &Store, actor: Actor, reason: Reason) -> Result<Self, StoreError> {
+        if reason == Reason::Damaged {
+            store.empty_index()?;
+        }
         let done = store.write(move |tx| {
             tx.append(
                 NewEvent::new(actor, STARTED, ENTITY, ENTITY)
@@ -217,7 +236,8 @@ impl Rebuild {
     }
 
     /// Do a little of it, in one transaction. After an error the same step can
-    /// be tried again.
+    /// be tried again, except after [`StoreError::Corrupt`]: then the index is
+    /// damaged, and everything has to begin again with [`Reason::Damaged`].
     ///
     /// Returns how long to leave the store to others before the next one. They
     /// do not have to wait for the steps to come to an end either way, but
@@ -226,7 +246,14 @@ impl Rebuild {
     pub fn step(&mut self, store: &Store) -> Result<Duration, StoreError> {
         let started = Instant::now();
         let (stage, again, old) = (self.stage.clone(), self.again, self.old);
-        self.stage = store.write(move |tx| step(tx, stage, again, old))?.value;
+        let next = store.write(move |tx| {
+            if stage == Stage::Last {
+                return last(tx).map(Some);
+            }
+            tx.indexing(|tx| step(tx, stage, again, old))
+        })?;
+        // Only here, so that the store remembers that the index is damaged.
+        self.stage = next.value.ok_or(StoreError::Corrupt)?;
         Ok(started.elapsed() / 4)
     }
 
@@ -293,17 +320,18 @@ fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, old: i64) -> Result<St
                 false => Stage::Old { after },
             })
         }
-        Stage::Last => {
-            let (documents, _) = counts(tx)?;
-            tx.append(
-                NewEvent::new(Actor::System, DONE, ENTITY, ENTITY)
-                    .data("version", VERSION)
-                    .data("documents", documents),
-            )?;
-            Ok(Stage::Nothing)
-        }
-        Stage::Nothing => Ok(Stage::Nothing),
+        Stage::Last | Stage::Nothing => Ok(stage),
     }
+}
+
+fn last(tx: &mut WriteTx<'_>) -> Result<Stage, StoreError> {
+    let (documents, _) = counts(tx)?;
+    tx.append(
+        NewEvent::new(Actor::System, DONE, ENTITY, ENTITY)
+            .data("version", VERSION)
+            .data("documents", documents),
+    )?;
+    Ok(Stage::Nothing)
 }
 
 /// A document that was there before the rebuild began.

@@ -24,7 +24,7 @@ use goober_protocol::search::{
 use goober_protocol::workspace::{ListProjects, ListSessions, Versioned};
 use goober_search::{FilePlan, FileStep, MESSAGE_KINDS, Reason, Rebuild, SearchError};
 use goober_store::{Actor, Id, StoreError};
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, OwnedMutexGuard, Semaphore};
 
 use super::Context;
 use super::chat::Chat;
@@ -37,6 +37,10 @@ use crate::registry::Registry;
 /// Searches that run at once. The store has a few more readers than that, and
 /// the rest of the engine needs them.
 const AT_ONCE: usize = 2;
+
+/// How often a damaged index is made again before the engine has to be started
+/// anew. If it breaks each time, the drive does that, and it would go on forever.
+const REPAIRS: usize = 3;
 
 /// How many sessions of a project, or projects of a channel, a preview has.
 const LISTED: u32 = 10;
@@ -56,6 +60,10 @@ struct Inner {
     threads: Threads,
     /// The index is being made again.
     rebuilding: AtomicBool,
+    /// Held while that is done. One at a time.
+    turn: Arc<Mutex<()>>,
+    /// It was damaged too often.
+    hopeless: AtomicBool,
     places: Semaphore,
     /// One list of files at a time: each is compared with what there is.
     files: Mutex<()>,
@@ -85,6 +93,8 @@ impl Search {
                 chat,
                 threads,
                 rebuilding: AtomicBool::new(false),
+                turn: Arc::new(Mutex::new(())),
+                hopeless: AtomicBool::new(false),
                 places: Semaphore::new(AT_ONCE),
                 files: Mutex::new(()),
             }),
@@ -93,6 +103,9 @@ impl Search {
 
     /// Look something up. This is also the one for whoever acts for the user,
     /// who can say more exactly where to look.
+    ///
+    /// Nothing is found in a damaged index. It is being made again by then, as
+    /// [`Self::is_rebuilding`] says.
     pub async fn find(&self, query: Query) -> Result<Found, WorkspaceError> {
         // Never closed, so this always gets a place.
         let _place = self.inner.places.acquire().await;
@@ -100,11 +113,25 @@ impl Search {
             // Errors of two sorts: one for the client, and one of the store.
             Ok::<_, StoreError>(goober_search::search(store, &query))
         });
-        done.await?.map_err(|err| match err {
-            SearchError::NoSuchChannel => no_such("channel_not_found", "channel"),
-            SearchError::NoSuchProject => no_such("project_not_found", "project"),
-            SearchError::Store(err) => err.into(),
-        })
+        match done.await? {
+            Ok(found) => Ok(found),
+            Err(SearchError::NoSuchChannel) => Err(no_such("channel_not_found", "channel")),
+            Err(SearchError::NoSuchProject) => Err(no_such("project_not_found", "project")),
+            Err(SearchError::Store(StoreError::Corrupt))
+                if !self.inner.hopeless.load(Ordering::Acquire) =>
+            {
+                // Whoever comes while it is made again must not stop that.
+                if !self.is_rebuilding() {
+                    let database = &self.inner.database;
+                    database.run(|store| store.give_up_index()).await?;
+                }
+                Ok(Found {
+                    seq: self.inner.database.committed().unsigned_abs(),
+                    groups: Vec::new(),
+                })
+            }
+            Err(SearchError::Store(err)) => Err(err.into()),
+        }
     }
 
     async fn query(&self, params: SearchQuery) -> Result<SearchResults, WorkspaceError> {
@@ -136,34 +163,70 @@ impl Search {
         })
     }
 
+    /// The index is being made again, or about to be.
     pub fn is_rebuilding(&self) -> bool {
         self.inner.rebuilding.load(Ordering::Acquire)
+            || *self.inner.database.index_damaged().borrow()
     }
 
     /// Make the index again, in the background. False when that is being done
     /// already.
     pub fn rebuild(&self, actor: Actor, reason: Reason) -> bool {
-        if self.inner.rebuilding.swap(true, Ordering::AcqRel) {
+        let Ok(turn) = Arc::clone(&self.inner.turn).try_lock_owned() else {
             return false;
-        }
+        };
         let this = self.clone();
+        // Here and not in the task, so that whoever asks next is told.
+        this.inner.rebuilding.store(true, Ordering::Release);
         tokio::spawn(async move {
-            let done = this.make_again(actor, reason).await;
-            this.inner.rebuilding.store(false, Ordering::Release);
-            match done {
-                Ok(()) => tracing::info!("the search index is made"),
-                // The engine stops. The next one goes by the log and begins
-                // again.
-                Err(StoreError::Closed) => {}
-                Err(err) => tracing::error!(%err, "could not make the search index"),
-            }
+            this.take_turn(turn, actor, reason).await;
         });
         true
+    }
+
+    async fn take_turn(&self, turn: OwnedMutexGuard<()>, actor: Actor, reason: Reason) {
+        self.inner.rebuilding.store(true, Ordering::Release);
+        let done = self.make_again(actor, reason).await;
+        if matches!(done, Err(StoreError::Corrupt)) {
+            // Before the flag goes down, so that nobody takes what is there
+            // for a good index.
+            self.inner.database.index_damaged().send_replace(true);
+        }
+        self.inner.rebuilding.store(false, Ordering::Release);
+        drop(turn);
+        match done {
+            Ok(()) => tracing::info!("the search index is made"),
+            // The engine stops. The next one goes by the log and begins again.
+            Err(StoreError::Closed) => {}
+            Err(err) => tracing::error!(%err, "could not make the search index"),
+        }
+    }
+
+    /// Wait for the index to be damaged, and make it again each time.
+    async fn repair(self) {
+        let mut damaged = self.inner.database.index_damaged().subscribe();
+        for _ in 0..REPAIRS {
+            if damaged.wait_for(|damaged| *damaged).await.is_err() {
+                return;
+            }
+            tracing::warn!("the search index is damaged");
+            // A rebuild that is under way ends as soon as it meets the damage.
+            let turn = Arc::clone(&self.inner.turn).lock_owned().await;
+            self.take_turn(turn, Actor::System, Reason::Damaged).await;
+        }
+        if damaged.wait_for(|damaged| *damaged).await.is_ok() {
+            self.inner.hopeless.store(true, Ordering::Release);
+            tracing::error!("the search index is damaged again and again; search is off");
+        }
     }
 
     async fn make_again(&self, actor: Actor, reason: Reason) -> Result<(), StoreError> {
         tracing::info!(reason = reason.as_str(), "making the search index again");
         let database = &self.inner.database;
+        if reason == Reason::Damaged {
+            // First, so that the next time is not missed.
+            database.index_damaged().send_replace(false);
+        }
         let begin = move |store: &goober_store::Store| Rebuild::begin(store, actor, reason);
         let mut rebuild = database.run(begin).await?;
         while !rebuild.is_done() {
@@ -179,12 +242,16 @@ impl Search {
     }
 
     /// For the engine to call once at its start. Returns at once, and makes the
-    /// index again if it is not as it should be.
+    /// index again if it is not as it should be, now or later.
     pub(crate) fn check(&self) {
+        tokio::spawn(self.clone().repair());
         let this = self.clone();
         tokio::spawn(async move {
             match this.inner.database.run(goober_search::needed).await {
                 Ok(None) | Err(StoreError::Closed) => {}
+                Ok(Some(Reason::Damaged)) | Err(StoreError::Corrupt) => {
+                    this.inner.database.index_damaged().send_replace(true);
+                }
                 Ok(Some(reason)) => {
                     this.rebuild(Actor::System, reason);
                 }
@@ -202,6 +269,10 @@ impl Search {
     /// them over in a fixed order: of more than [`goober_search::MAX_FILES`] the
     /// first ones are kept. They go by themselves when the workspace does. One
     /// that is gone or on its way to the Trash answers `workspace_gone`.
+    ///
+    /// They also go when the index was damaged and is made again, because nothing
+    /// else in the database knows them. So say it again now and then, for
+    /// example whenever files were added or the project is opened.
     pub async fn replace_files(
         &self,
         workspace: Id,
@@ -228,6 +299,12 @@ impl Search {
                 return Err(WorkspaceError::refused(
                     "workspace_gone",
                     "there is no such workspace, or not any more",
+                ));
+            }
+            if step == FileStep::Damaged {
+                return Err(WorkspaceError::refused(
+                    "search_index_damaged",
+                    "the search index is being made again; hand the files over again later",
                 ));
             }
             plan = rest;

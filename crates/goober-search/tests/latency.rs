@@ -187,20 +187,8 @@ fn commands(store: &Store, words: &Words, sessions: &[Id]) -> Json {
         let text = words.text(dice, 1, 6);
         title(store, dice.pick(sessions), text);
     });
-    // What most events are: they say something and change no text.
     let started = Instant::now();
-    let event = timed(20_000, &mut |dice| {
-        let session = dice.pick(sessions).clone();
-        let row = RowChange::update(
-            "session",
-            [("id", (&session).into())],
-            [("updated_seq", Value::SEQ)],
-        );
-        let event = NewEvent::new(Actor::System, "session.touched", "session", &session);
-        store
-            .write(move |tx| tx.append(event.row(row)))
-            .expect("writes");
-    });
+    let event = timed(20_000, &mut |dice| touch(store, dice.pick(sessions)));
     let per_second = 20_000.0 / started.elapsed().as_secs_f64();
     json!({
         "message": message, "message_of_4096_characters": long, "rename": rename,
@@ -231,6 +219,74 @@ fn queries(store: &Store, words: &Words, letters: &[usize], count: usize) -> Jso
     let mut times = spread(times.collect());
     times["documents_found_mean"] = json!(found / count as u64);
     times
+}
+
+/// Purge these messages, each group at once. Meanwhile somebody else writes one
+/// small event after the other, and what counts is the longest that one of them
+/// took while a purge was under way.
+fn purges(store: &Store, sessions: &[Id], groups: &[&[Id]]) -> Json {
+    let groups: Vec<Vec<ContentId>> = groups
+        .iter()
+        .map(|messages| {
+            let ids = messages.iter().map(|message| {
+                let sql = "SELECT body_content_id FROM message WHERE id = ?1";
+                let body = store.read(|r| r.query(sql, [message.as_str()], |row| row.get(0)));
+                let body: String = body.expect("reads").remove(0);
+                ContentId::parse(&body).expect("an id")
+            });
+            ids.collect()
+        })
+        .collect();
+    let done = AtomicBool::new(false);
+    let (times, waits) = std::thread::scope(|scope| {
+        let other = scope.spawn(|| {
+            let mut waits = Vec::new();
+            while !done.load(Ordering::Relaxed) {
+                let started = Instant::now();
+                touch(store, &sessions[waits.len() % sessions.len()]);
+                waits.push((started, started.elapsed()));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            waits
+        });
+        let times: Vec<_> = groups
+            .iter()
+            .map(|ids| {
+                let started = Instant::now();
+                let outcome = store.purge(Actor::User, ids).expect("purges");
+                assert_eq!(outcome, PurgeOutcome::Finished);
+                let time = started.elapsed();
+                std::thread::sleep(Duration::from_millis(50));
+                (started, time)
+            })
+            .collect();
+        done.store(true, Ordering::Relaxed);
+        (times, other.join().expect("writes"))
+    });
+    let longest = times.iter().map(|(from, time)| {
+        let during = waits
+            .iter()
+            .filter(|(start, wait)| *start < *from + *time && *start + *wait > *from);
+        during.map(|(_, wait)| *wait).max().unwrap_or_default()
+    });
+    let longest = spread(longest.collect());
+    json!({
+        "finished_after": spread(times.iter().map(|(_, time)| *time).collect()),
+        "longest_wait_of_others": longest,
+    })
+}
+
+/// What most events are: they say something and change no text.
+fn touch(store: &Store, session: &Id) {
+    let row = RowChange::update(
+        "session",
+        [("id", session.into())],
+        [("updated_seq", Value::SEQ)],
+    );
+    let event = NewEvent::new(Actor::System, "session.touched", "session", session);
+    store
+        .write(move |tx| tx.append(event.row(row)))
+        .expect("writes");
 }
 
 #[test]
@@ -312,6 +368,7 @@ fn measure(documents: usize) -> Json {
         usize::try_from(count).expect("a count")
     };
     let mut messages = Vec::new();
+    let mut long = Vec::new();
     let missing = documents - count(&desk);
     let started = Instant::now();
     while messages.len() < missing {
@@ -319,8 +376,18 @@ fn measure(documents: usize) -> Json {
         let texts: Vec<_> = (0..some).map(|_| words.message(&mut dice)).collect();
         text_bytes += texts.iter().map(String::len).sum::<usize>();
         let places = (0..some).map(|_| dice.pick(&sessions).clone()).collect();
-        messages.extend(say(&desk.store, places, texts));
+        let is_long: Vec<bool> = texts.iter().map(|text| text.len() > 1_000).collect();
+        let ids = say(&desk.store, places, texts);
+        let these = ids.iter().zip(is_long).filter(|(_, is_long)| *is_long);
+        long.extend(these.map(|(id, _)| id.clone()));
+        messages.extend(ids);
     }
+    let long_ones: std::collections::HashSet<Id> = long.iter().cloned().collect();
+    let short: Vec<Id> = messages
+        .iter()
+        .filter(|id| !long_ones.contains(id))
+        .cloned()
+        .collect();
     let filled = started.elapsed();
     assert_eq!(count(&desk), documents);
     println!("{documents} documents");
@@ -331,7 +398,9 @@ fn measure(documents: usize) -> Json {
         bytes.map_or_else(
             |_| {
                 let sql = "SELECT (SELECT sum(length(block)) FROM search_fts_data)
-                             + (SELECT sum(length(ref_id) + 120) FROM search_doc)";
+                             + (SELECT sum(length(ref_id) + 120) FROM search_doc)
+                             + (SELECT sum(octet_length(title) + octet_length(body) + 8)
+                                FROM search_text)";
                 let bytes: i64 = raw(desk.path())
                     .query_row(sql, [], |row| row.get(0))
                     .expect("adds up");
@@ -414,19 +483,26 @@ fn measure(documents: usize) -> Json {
     );
     let trashed = started.elapsed();
 
-    let mut purges = Vec::new();
-    for message in messages.iter().step_by(messages.len() / 5).take(5) {
-        let sql = "SELECT body_content_id FROM message WHERE id = ?1";
-        let body = desk
-            .store
-            .read(|r| r.query(sql, [message.as_str()], |row| row.get(0)));
-        let body: String = body.expect("reads").remove(0);
-        let body = ContentId::parse(&body).expect("an id");
-        let started = Instant::now();
-        let outcome = desk.store.purge(Actor::User, &[body]).expect("purges");
-        purges.push(started.elapsed());
-        assert_eq!(outcome, PurgeOutcome::Finished);
-    }
+    // The first one also takes out the words of those files.
+    let purge = |groups: &[&[Id]]| purges(&desk.store, &sessions, groups);
+    let after_files = purge(&[&short[..1]]);
+    let each = |from: &[Id], count: usize| -> Vec<Id> {
+        let step = from.len() / count;
+        from[1..]
+            .iter()
+            .step_by(step)
+            .take(count)
+            .cloned()
+            .collect()
+    };
+    let (few_words, many_words) = (each(&short[1_000..], 60), each(&long, 30));
+    let one_by_one = |ids: &[Id]| purge(&ids.chunks(1).collect::<Vec<_>>());
+    let purge_of_one_message = json!({
+        "of_15_to_60_words": one_by_one(&few_words),
+        "of_200_to_600_words": one_by_one(&many_words),
+    });
+    let at_once = purge(&short[1..1_000].chunks(333).collect::<Vec<_>>());
+    println!("purges done");
 
     // The same commands without the index, on the same database.
     let dir = data_dir();
@@ -448,8 +524,10 @@ fn measure(documents: usize) -> Json {
         "commands_with_index": with_index,
         "commands_without_index": without_index,
         "rebuild": rebuild,
-        "purge_of_one_message": spread(purges),
+        "purge_of_one_message": purge_of_one_message,
+        "purge_of_333_messages": at_once,
         "workspace_with_files_to_trash_ms": ms(trashed),
+        "purge_after_that": after_files,
         "memory": {
             "before_mb": before, "after_queries_mb": after_queries, "after_rebuild_mb": after_rebuild,
         },

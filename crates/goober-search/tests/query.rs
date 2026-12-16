@@ -535,7 +535,7 @@ fn an_index_that_is_wrong_shows_nothing_that_is_gone() {
         )
         .expect("inserts");
         db.execute(
-            "INSERT INTO search_fts (rowid, title, body) VALUES (?1, 'quokka', 'quokka')",
+            "INSERT INTO search_text (id, title, body) VALUES (?1, 'quokka', 'quokka')",
             [number],
         )
         .expect("inserts");

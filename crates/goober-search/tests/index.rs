@@ -101,6 +101,7 @@ fn every_text_is_where_the_list_says() {
         "SELECT sz FROM search_fts_docsize",
         "SELECT CAST(concat(k, v) AS BLOB) FROM search_fts_config",
         "SELECT CAST(concat_ws('|', kind, ref_id, scope_id) AS BLOB) FROM search_doc",
+        "SELECT CAST(concat_ws('|', title, body) AS BLOB) FROM search_text",
     ];
     let index: Vec<u8> = index
         .iter()

@@ -1,6 +1,6 @@
 //! Asking SQLite itself where the words of a text begin and end.
 //!
-//! The index keeps no text, so it cannot say which letters matched. Working it
+//! The index has only words, so it cannot say which letters matched. Working it
 //! out here would need a copy of the tokenizer with its tables of letters, and
 //! the smallest difference would mark the wrong ones. So the few texts of an
 //! answer go into a tiny index of their own, in memory, with the same tokenizer.

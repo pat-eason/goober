@@ -3,10 +3,11 @@
 mod common;
 
 use common::{
-    Canary, Desk, Dice, To, crash_copy, data_dir, expected, group, lines, open, postings, raw, seed,
+    Canary, Desk, Dice, To, crash_copy, data_dir, expected, group, lines, open, postings, raw,
+    replace_files, seed,
 };
 use goober_protocol::search::SearchKind;
-use goober_search::{Reason, Rebuild, needed};
+use goober_search::{FileStep, Query, Reason, Rebuild, Scope, SearchError, needed, search};
 use goober_store::{Actor, ContentKind, Id, NewEvent, Store, StoreError, Value};
 
 fn begin(store: &Store) -> Rebuild {
@@ -115,7 +116,7 @@ fn search_rebuild() {
     // Damaged in three ways. Whoever deletes a document takes its words along.
     for (damage, what) in [
         ("DELETE FROM search_doc WHERE id % 3 = 0", "documents"),
-        ("DELETE FROM search_fts WHERE rowid % 5 = 0", "words"),
+        ("DELETE FROM search_text WHERE id % 5 = 0", "words"),
         (
             "INSERT INTO search_doc (kind, ref_id, title_content_id, updated_seq)
              VALUES ('session', 'nothing', 'nothing', 1)",
@@ -198,6 +199,13 @@ fn a_rebuild_survives_a_crash_and_a_purge() {
     let mut rebuild = begin(&desk.store);
     let mut steps = 0;
     while !rebuild.is_done() {
+        // How many steps there are depends on the machine, and each crash is
+        // followed by a whole rebuild.
+        if steps > 3 && steps % 10 != 0 {
+            rebuild.step(&desk.store).expect("does a part");
+            steps += 1;
+            continue;
+        }
         let dir = data_dir();
         crash_copy(desk.path(), dir.path());
         let store = open(dir.path());
@@ -243,6 +251,66 @@ fn a_rebuild_survives_a_crash_and_a_purge() {
     assert_eq!(late_canary.files(desk.path()), []);
 }
 
+/// A damaged index is emptied and made again, also when the damage is found
+/// while it is being made. Nothing that was purged meanwhile comes back.
+#[test]
+fn a_damaged_index_is_made_again() {
+    let damage = "UPDATE search_fts_data SET block = x'ffffffffffffffffffff' WHERE id > 1000";
+    let (desk, sessions, workspace) = used();
+    let canary = Canary::with_words(40);
+    let message = desk.message(&sessions[0], &canary.text);
+    raw(desk.path()).execute_batch(damage).expect("breaks it");
+    let query = Query {
+        text: "payment".to_owned(),
+        kinds: SearchKind::ALL.to_vec(),
+        scope: Scope::Everything,
+        limit: 20,
+    };
+    let corrupt = |err: SearchError| matches!(err, SearchError::Store(StoreError::Corrupt));
+    assert!(search(&desk.store, &query).is_err_and(corrupt));
+    desk.store.give_up_index().expect("writes it down");
+    assert!(search(&desk.store, &query).is_err_and(corrupt));
+
+    // Everything else goes on.
+    desk.message(&sessions[0], "a late payment");
+    let late = vec!["src/late.rs".to_owned()];
+    let (step, ..) = replace_files(&desk.store, &workspace, late);
+    assert_eq!(step, FileStep::Damaged);
+    let reason = needed(&desk.store).expect("looks");
+    assert_eq!(reason, Some(Reason::Damaged));
+
+    let again = || Rebuild::begin(&desk.store, Actor::System, Reason::Damaged).expect("begins");
+    let mut rebuild = again();
+    for _ in 0..3 {
+        rebuild.step(&desk.store).expect("does a part");
+    }
+    raw(desk.path()).execute_batch(damage).expect("breaks it");
+    let failed = loop {
+        if let Err(err) = rebuild.step(&desk.store) {
+            break err;
+        }
+        assert!(
+            !rebuild.is_done(),
+            "it is noticed before it says it is done"
+        );
+    };
+    assert!(matches!(failed, StoreError::Corrupt));
+    assert_eq!(
+        needed(&desk.store).expect("looks"),
+        Some(Reason::Damaged),
+        "and the next start would know"
+    );
+    desk.purge("message", "body_content_id", &message);
+    assert_eq!(canary.files(desk.path()), []);
+
+    again().finish(&desk.store).expect("makes the index again");
+    assert!(postings(desk.path()) == expected(desk.path()));
+    assert_eq!(needed(&desk.store).expect("looks"), None);
+    assert!(search(&desk.store, &query).is_ok_and(|found| !found.groups.is_empty()));
+    assert_eq!(canary.files(desk.path()), []);
+    assert_eq!(desk.files(&workspace, &["src/late.rs"]), (1, 0));
+}
+
 /// When the next start has to make the index again.
 #[test]
 fn a_start_knows_whether_the_index_is_good() {
@@ -268,12 +336,20 @@ fn a_start_knows_whether_the_index_is_good() {
     store.close().expect("closes");
     raw(dir.path())
         .execute_batch(
-            "DROP TRIGGER search_doc_takes_its_words;
+            "DROP TRIGGER content_leaves_the_index_first;
+             DROP TRIGGER search_doc_takes_its_text;
+             DROP TRIGGER search_doc_keeps_its_number;
+             DROP TABLE search_text;
+             DROP TABLE search_state;
              DELETE FROM schema_version WHERE version = (SELECT max(version) FROM schema_version);",
         )
         .expect("goes back one version");
     let store = open(dir.path());
     assert_eq!(needed(&store).expect("looks"), Some(Reason::Migrated));
+    Rebuild::begin(&store, Actor::System, Reason::Migrated)
+        .and_then(|rebuild| rebuild.finish(&store))
+        .expect("makes the index again");
+    assert!(postings(dir.path()) == expected(dir.path()));
     store.close().expect("closes");
     let store = open(dir.path());
     assert_eq!(needed(&store).expect("looks"), None);

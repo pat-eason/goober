@@ -27,6 +27,7 @@ use crate::docs::first;
 use crate::hits::{self, Raw};
 use crate::lens::{Lens, Term};
 use crate::marks;
+use crate::rebuild::is_damaged;
 use crate::spread::Spread;
 
 /// Where to look.
@@ -133,6 +134,10 @@ impl Best {
 }
 
 /// Look something up. It takes one read, and the index is not touched.
+///
+/// [`StoreError::Corrupt`] means that the index is damaged, as far as anybody
+/// can tell from here. Tell the store with `Store::give_up_index` and make it
+/// again.
 pub fn search(store: &Store, query: &Query) -> Result<Found, SearchError> {
     let lens = Lens::new()?;
     let typed = first(query.text.trim(), SearchLimits::TEXT);
@@ -143,6 +148,9 @@ pub fn search(store: &Store, query: &Query) -> Result<Found, SearchError> {
     // Only what has to come from one moment. Finding the marks takes as long
     // again, and by then the read has to be over: a purge waits for it.
     let (seq, found) = store.read(|r| {
+        if is_damaged(r)? {
+            return Err(StoreError::Corrupt.into());
+        }
         let scopes = scopes(r, &query.scope)?;
         let newest = r.one("SELECT coalesce(max(seq), 0) FROM events", [], |row| {
             row.get::<_, i64>(0)

@@ -13,16 +13,23 @@ pub struct Database {
     /// None for a database that was never opened.
     store: Option<Arc<Store>>,
     committed: Arc<watch::Sender<i64>>,
+    /// The search index is damaged, and nobody has begun to make it again.
+    index_damaged: Arc<watch::Sender<bool>>,
 }
 
 impl Database {
     pub(crate) fn open(data_dir: &Path) -> Result<Self, StoreError> {
         let committed = Arc::new(watch::Sender::new(0));
         let announce = Arc::clone(&committed);
+        let index_damaged = Arc::new(watch::Sender::new(false));
+        let tell = Arc::clone(&index_damaged);
         let options = StoreOptions {
             // On the writer's thread. It sets a number and wakes tasks, and
             // waits for none of them.
             on_commit: Some(Box::new(move |seq| advance(&announce, seq))),
+            on_index_damaged: Some(Box::new(move || {
+                tell.send_replace(true);
+            })),
             sinks: vec![Box::new(goober_search::IndexSink)],
             ..StoreOptions::default()
         };
@@ -31,6 +38,7 @@ impl Database {
         Ok(Self {
             store: Some(Arc::new(store)),
             committed,
+            index_damaged,
         })
     }
 
@@ -40,7 +48,13 @@ impl Database {
         Self {
             store: None,
             committed: Arc::new(watch::Sender::new(0)),
+            index_damaged: Arc::new(watch::Sender::new(false)),
         }
+    }
+
+    /// For the search service, which makes a damaged index again.
+    pub(crate) fn index_damaged(&self) -> &watch::Sender<bool> {
+        &self.index_damaged
     }
 
     /// Run `job` on a thread that may block, and wait for it. It runs to its

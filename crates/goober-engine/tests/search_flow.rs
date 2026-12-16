@@ -422,7 +422,7 @@ fn search_rebuild_by_the_engine() {
     let mut engine = engine;
     for damage in [
         "DELETE FROM search_doc WHERE id % 2 = 0",
-        "DELETE FROM search_fts WHERE rowid % 2 = 0",
+        "DELETE FROM search_text WHERE id % 2 = 0",
     ] {
         engine.signal(nix::sys::signal::Signal::SIGKILL);
         let (_, dir) = engine.wait();
@@ -449,6 +449,62 @@ fn search_rebuild_by_the_engine() {
         log.contains("making the search index again reason=\"differs\""),
         "{log}"
     );
+}
+
+/// The index breaks while the engine runs. Messages are sent and answered all
+/// the same, the index is made again without anybody asking for it, and then
+/// they are found. The log says so and has none of their words.
+#[test]
+fn search_damaged_index_holds_up_nobody() {
+    let damage = "UPDATE search_fts_data SET block = x'ffffffffffffffffffff' WHERE id > 1000";
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = app.room(&["ana"]);
+    app.no_limits();
+    let canary = Canary::new();
+    let word = &canary.0;
+    app.replies(&["first"]);
+    app.subscribe(0);
+    app.say(&room.session, &format!("quokka one {word}"));
+    app.until("burst.finished");
+    let data = engine.data_dir();
+
+    // Found by whoever writes next.
+    index::raw(&data).execute_batch(damage).expect("breaks it");
+    app.replies(&["second"]);
+    app.say(&room.session, &format!("quokka two {word}"));
+    app.until("burst.finished");
+    let rebuilt = |app: &mut Follower| {
+        let last = "SELECT count(*) FROM events WHERE kind = 'search.rebuilt'";
+        let last = app.number(last);
+        wait_for("the index to be whole again", || {
+            let found = app.search(json!({"text": "quokka"}));
+            let events = "SELECT count(*) FROM events WHERE kind = 'search.rebuilt'";
+            (found["rebuilding"] == false).then(|| app.number(events).max(last))
+        })
+    };
+    assert_eq!(rebuilt(&mut app), 1);
+    let found = app.search(json!({"text": "quokka"}));
+    assert_eq!(found["groups"][0]["total"], 2);
+
+    // Found by whoever searches next. There is an answer, and it says that it
+    // is not the last word.
+    index::raw(&data).execute_batch(damage).expect("breaks it");
+    let found = app.search(json!({"text": "quokka"}));
+    assert_eq!(
+        (&found["groups"], &found["rebuilding"]),
+        (&json!([]), &json!(true))
+    );
+    assert_eq!(rebuilt(&mut app), 2);
+    assert_eq!(app.search(json!({"text": word}))["groups"][0]["total"], 2);
+    let reason = "SELECT count(*) FROM events WHERE kind = 'search.rebuild_started'
+                    AND json_extract(payload, '$.data.reason') = 'damaged'";
+    assert_eq!(app.number(reason), 2);
+
+    let log = engine.log();
+    assert!(log.contains("the search index is damaged"), "{log}");
+    assert!(log.contains("making the search index again reason=\"damaged\""));
+    assert!(!canary.is_in(log.as_bytes()) && !log.contains("quokka"));
 }
 
 /// No text goes into the log, into an event or into an error, not even the one

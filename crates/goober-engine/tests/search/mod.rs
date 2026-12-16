@@ -260,6 +260,7 @@ pub fn index_bytes(data_dir: &Path) -> Vec<u8> {
         "SELECT sz FROM search_fts_docsize",
         "SELECT CAST(concat(k, v) AS BLOB) FROM search_fts_config",
         "SELECT CAST(concat_ws('|', kind, ref_id, scope_id) AS BLOB) FROM search_doc",
+        "SELECT CAST(concat_ws('|', title, body) AS BLOB) FROM search_text",
     ] {
         let mut rows = db.prepare(sql).expect("prepares");
         let rows = rows.query_map([], |row| row.get::<_, Vec<u8>>(0));

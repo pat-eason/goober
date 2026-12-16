@@ -1,7 +1,8 @@
 //! Finding things by the words in them.
 //!
 //! The index is in the store's own database. It knows which words are in which
-//! document and has no copy of any text. What can be found is listed in
+//! document, and the store keeps beside it what it was given, to be able to take
+//! the same words out again. What can be found is listed in
 //! [`catalog`], and so is everything that cannot, with the reason.
 //!
 //! - [`IndexSink`] follows every command, inside its transaction. So the index
