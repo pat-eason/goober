@@ -4,9 +4,11 @@
 
 use std::fs;
 
+use goober_files::limits;
 use ts_rs::Config;
 
 use crate::chat::ChatLimits;
+use crate::files::FileLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
 use crate::project_workspace::WorkspaceLimits;
@@ -64,6 +66,25 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let files = [
+        ("bytes", limits::FILE_BYTES),
+        ("lines", limits::LINES as u64),
+        ("longLine", limits::LONG_LINE as u64),
+        ("entries", limits::ENTRIES as u64),
+        ("watches", FileLimits::WATCHES as u64),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
+    let ranges = |list: &[goober_text::Range]| {
+        let ranges = list.iter().map(|(first, last)| {
+            let (first, last) = (u32::from(*first), u32::from(*last));
+            format!("[{first:#06x}, {last:#06x}]")
+        });
+        format!("[{}]", ranges.collect::<Vec<_>>().join(", "))
+    };
+    let hidden = ranges(goober_text::HIDDEN);
+    let joiners = ranges(goober_text::JOINERS);
+    let selectors = ranges(goober_text::SELECTORS);
     let constants = format!(
         "// This file was generated from the Rust crate goober-protocol. Do not edit it.\n\
          import type {{ ProtocolVersion }} from \"./handshake.js\";\n\
@@ -86,7 +107,20 @@ fn export_bindings_constants() {
          /** The same for repositories. `setup` is the length of the command. */\n\
          export const WORKSPACE_LIMITS = {{ {workspace_limits} }} as const;\n\n\
          /** The most that terminals take. Sizes of text are in bytes, as UTF-8. */\n\
-         export const TERMINAL_LIMITS = {{ {terminals} }} as const;\n",
+         export const TERMINAL_LIMITS = {{ {terminals} }} as const;\n\n\
+         /** The most that is shown of a file or a folder, and the workspaces that can be watched at once. */\n\
+         export const FILE_LIMITS = {{ {files} }} as const;\n\n\
+         /** From the first character to the second, with both, as code points. */\n\
+         export type CharacterRange = readonly [first: number, last: number];\n\n\
+         /**\n\
+         \x20* Characters that show nothing where they stand, or reorder the text around them. Show each\n\
+         \x20* as `<U+202E>`. Control characters are not in it. Those of the next two lists are.\n\
+         \x20*/\n\
+         export const HIDDEN_CHARACTERS: readonly CharacterRange[] = {hidden};\n\n\
+         /** Fine between two visible characters outside of ASCII, one at a time. Otherwise they hide. */\n\
+         export const JOINERS: readonly CharacterRange[] = {joiners};\n\n\
+         /** Fine right after a visible character, one at a time. Otherwise they hide. */\n\
+         export const VARIATION_SELECTORS: readonly CharacterRange[] = {selectors};\n",
         version.major,
         version.minor,
         FrameKind::Control as u8,

@@ -26,6 +26,8 @@ use crate::common::{Engine, PATIENCE, play_the_engine, temp_dir};
 use crate::delivery::Follower;
 use crate::workspace::{self, App, id};
 
+pub mod files;
+
 /// Not a test. [`Scene`] runs this binary again with only this in it.
 #[test]
 #[ignore = "started by other tests"]
@@ -86,6 +88,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     workspace::on_store(context, registry, "test.become", become_state);
+    files::add_methods(context, registry);
 }
 
 /// Put a workspace into a state that another service will bring about.

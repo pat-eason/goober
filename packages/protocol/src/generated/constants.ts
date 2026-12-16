@@ -94,3 +94,49 @@ export const TERMINAL_LIMITS = {
   variablesBytes: 131072,
   inputBytes: 1048576,
 } as const;
+
+/** The most that is shown of a file or a folder, and the workspaces that can be watched at once. */
+export const FILE_LIMITS = {
+  bytes: 2097152,
+  lines: 50000,
+  longLine: 5000,
+  entries: 5000,
+  watches: 2,
+} as const;
+
+/** From the first character to the second, with both, as code points. */
+export type CharacterRange = readonly [first: number, last: number];
+
+/**
+ * Characters that show nothing where they stand, or reorder the text around them. Show each
+ * as `<U+202E>`. Control characters are not in it. Those of the next two lists are.
+ */
+export const HIDDEN_CHARACTERS: readonly CharacterRange[] = [
+  [0x00ad, 0x00ad],
+  [0x034f, 0x034f],
+  [0x061c, 0x061c],
+  [0x115f, 0x1160],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
+  [0x200b, 0x200f],
+  [0x2028, 0x202e],
+  [0x2060, 0x206f],
+  [0x2800, 0x2800],
+  [0x3164, 0x3164],
+  [0xfe00, 0xfe0f],
+  [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
+  [0xfff0, 0xfffb],
+  [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a],
+  [0xe0000, 0xe0fff],
+];
+
+/** Fine between two visible characters outside of ASCII, one at a time. Otherwise they hide. */
+export const JOINERS: readonly CharacterRange[] = [[0x200c, 0x200d]];
+
+/** Fine right after a visible character, one at a time. Otherwise they hide. */
+export const VARIATION_SELECTORS: readonly CharacterRange[] = [
+  [0xfe00, 0xfe0f],
+  [0xe0100, 0xe01ef],
+];

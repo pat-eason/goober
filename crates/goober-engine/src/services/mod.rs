@@ -8,6 +8,7 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 use chat::Chat;
+use files::Files;
 use project_workspace::ProjectWorkspaces;
 use settings::Settings;
 use terminal::Terminals;
@@ -18,6 +19,7 @@ use workspace::Workspace;
 pub mod chat;
 mod engine;
 mod events;
+pub mod files;
 pub mod project_workspace;
 pub mod project_workspace_runner;
 pub mod settings;
@@ -35,6 +37,7 @@ pub struct Context {
     pub terminals: Terminals,
     pub workspace: Workspace,
     pub chat: Chat,
+    pub files: Files,
     pub project_workspaces: ProjectWorkspaces,
     pub settings: Settings,
     pub threads: Threads,
@@ -50,6 +53,7 @@ impl Context {
             workspace: Workspace::new(database.clone(), data_dir),
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
             chat,
+            files: Files::new(database.clone(), subscriptions.clone()),
             project_workspaces: ProjectWorkspaces::new(database.clone(), data_dir),
             settings: Settings::new(database.clone()),
             threads: Threads::new(database.clone()),
@@ -72,5 +76,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     terminal::register(&mut registry, context);
     settings::register(&mut registry, &context.settings);
     project_workspace::register(&mut registry, &context.project_workspaces);
+    files::register(&mut registry, &context.files);
     registry
 }
