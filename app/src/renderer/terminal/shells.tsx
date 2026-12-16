@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { explain } from "../nav/data/problems.ts";
 import { Confirm } from "../settings/parts/confirm.tsx";
 import { toast } from "../settings/parts/messages.ts";
-import { hasAttention, useAttention } from "./attention.ts";
+import { clearAttention, useAttention } from "./attention.ts";
 import { closeTerminal, openShell, useTerminal, useTerminals } from "./data.ts";
 import { TerminalPane } from "./pane.tsx";
 import { keyOf, type Tab, useTabs } from "./tabs/layout.ts";
@@ -68,7 +68,7 @@ const Panel = ({ id, shown, turned, close }: PanelProps) => (
 async function close(id: string): Promise<void> {
   await closeTerminal(id);
   numbers.delete(id);
-  hasAttention(id);
+  clearAttention(id);
 }
 
 /** Closes at once when nothing runs any more, and asks otherwise. */
@@ -121,9 +121,7 @@ export function useShells(
     .filter(belongsTo(project))
     .filter(
       ({ id, screen, state }) =>
-        // One that has just started may not have a screen yet, and one that has
-        // ended keeps it until it is closed.
-        state === "running" ||
+        // It gets one when its program starts and keeps it until it is closed.
         screen !== null ||
         // One that was lost with its engine has none. It stays only where the
         // user has it open, to say what happened.

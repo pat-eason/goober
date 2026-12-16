@@ -13,8 +13,8 @@ export function wantsAttention(terminal: string): void {
     useAttention.setState(new Set([...now, terminal]), true);
 }
 
-/** The user has turned to it. */
-export function hasAttention(terminal: string): void {
+/** The user has turned to it, or it is gone. */
+export function clearAttention(terminal: string): void {
   const now = useAttention.getState();
   if (!now.has(terminal)) return;
   const left = new Set(now);

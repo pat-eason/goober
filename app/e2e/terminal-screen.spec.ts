@@ -47,7 +47,8 @@ const tabs = (page: Page) => page.getByRole("tab");
 const pane = (page: Page) => page.locator(".terminal-pane:visible");
 const note = (page: Page) => pane(page).locator(".terminal-note");
 const field = (page: Page) => pane(page).locator(".xterm-helper-textarea");
-const dialog = (page: Page) => page.locator("dialog[open]");
+/** It is in the page only while it asks something. */
+const dialog = (page: Page) => page.locator("dialog");
 
 /** What a screen reader finds on the screen of the terminal that is shown. */
 async function screen(page: Page): Promise<string> {
@@ -429,6 +430,7 @@ test("a link shows where it leads, and opens only from there", async ({
   await expect(dialog(page)).toContainText("opens only https");
   await expect(dialog(page).getByRole("link")).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
 
   // Without a mouse, all of them at once.
   await pane(page).getByRole("button", { name: /Links/ }).focus();

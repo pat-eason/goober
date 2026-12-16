@@ -11,6 +11,17 @@ import { usualSize } from "./emulator/view.ts";
 /** Nothing newer will be said about it. */
 const GONE = { seq: Number.MAX_SAFE_INTEGER, value: undefined };
 
+const STARTING_MS = 100;
+
+/**
+ * The log says that a terminal has started before its program has, and there is
+ * nothing to look at until then. No event says when that is.
+ */
+function awaitScreen({ id, state, screen }: Terminal): void {
+  if (state === "running" && screen === null)
+    setTimeout(() => refreshTerminal(id), STARTING_MS);
+}
+
 const terminals: Kind<Terminal> = {
   async all() {
     const first = await call("terminal.list", {});
@@ -20,11 +31,14 @@ const terminals: Kind<Terminal> = {
       items.push(...page.items);
       next = page.next;
     }
+    items.forEach(awaitScreen);
     return { seq: first.seq, items: items.map((each) => [each.id, each]) };
   },
   async one(id) {
     try {
-      return await call("terminal.get", { id });
+      const answer = await call("terminal.get", { id });
+      awaitScreen(answer.value);
+      return answer;
     } catch (error) {
       if (!hasCode(error, "terminal_not_found")) throw error;
       return GONE;

@@ -8,7 +8,7 @@ import { useSetting } from "../nav/data/workspace.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { Button } from "../settings/parts/parts.tsx";
 import { useEngineStatus } from "../shell/engine.ts";
-import { hasAttention, wantsAttention } from "./attention.ts";
+import { clearAttention, wantsAttention } from "./attention.ts";
 import { isFinishing, refreshTerminal, useTerminal } from "./data.ts";
 import { TerminalView, type ViewState } from "./emulator/view.ts";
 import { LinkQuestion } from "./input/link-question.tsx";
@@ -21,6 +21,8 @@ import { noteOn, untyped } from "./words.ts";
 
 /** How often to look whether a program that prints nothing has finished. */
 const LOOK_MS = 3_000;
+const RECONNECT_MS = 200;
+/** Control-Q, which lets go of output that Control-S has stopped. */
 const RESUME = "\x11";
 
 export function TerminalPane({
@@ -47,8 +49,7 @@ export function TerminalPane({
   const place = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<TerminalView>();
   const [state, setState] = useState<ViewState>({ is: "opening" });
-  const [paste, setPaste] = useState<Paste>();
-  const [links, setLinks] = useState<readonly Link[]>();
+  const [question, setQuestion] = useState<Question>();
   const [readAloud, setReadAloud] = useReadAloud();
   const size = useSetting("look.mono_size");
   const terminal = useTerminal(id);
@@ -70,8 +71,8 @@ export function TerminalPane({
         bell: () => {
           if (!now.current.shown || !document.hasFocus()) wantsAttention(id);
         },
-        paste: setPaste,
-        link: (link) => setLinks([link]),
+        paste: (paste) => setQuestion(aboutPaste(paste)),
+        link: (link) => setQuestion(aboutLinks([link])),
         untyped: (code) => {
           const text = untyped(code);
           if (text !== undefined) toast({ text });
@@ -89,7 +90,11 @@ export function TerminalPane({
     if (turned > 0) view?.focus();
   }, [view, turned]);
   useEffect(() => {
-    if (shown) hasAttention(id);
+    if (!shown) return;
+    const seen = () => clearAttention(id);
+    if (document.hasFocus()) seen();
+    window.addEventListener("focus", seen);
+    return () => window.removeEventListener("focus", seen);
   }, [id, shown]);
 
   useEffect(() => {
@@ -107,14 +112,22 @@ export function TerminalPane({
 
   // The same engine still has it, and another one says what became of it.
   useEffect(() => {
-    if (connected && view?.state.is === "lost") void view.connect();
-  }, [connected, view]);
+    if (!connected || state.is !== "lost") return;
+    // The app can hear of a new connection before it hears of the lost one.
+    const timer = setTimeout(() => void view?.connect(), RECONNECT_MS);
+    return () => clearTimeout(timer);
+  }, [connected, state, view]);
   useEffect(() => {
     if (state.is === "refused" || state.is === "finished") refreshTerminal(id);
   }, [id, state]);
 
   const finishing = useFinishing(id, view, shown && state.is === "live");
   const note = noteOn(state, terminal, finishing);
+  // A dialog says a moment later that it was closed. The next one stays.
+  const close = () => {
+    setQuestion((now) => (now?.number === question?.number ? undefined : now));
+    view?.focus();
+  };
 
   return (
     <section
@@ -126,7 +139,7 @@ export function TerminalPane({
       <div className="terminal-tools">
         <Button
           weight="quiet"
-          onClick={() => view && setLinks(view.links())}
+          onClick={() => view && setQuestion(aboutLinks(view.links()))}
           aria-haspopup="dialog"
         >
           Links on this screen
@@ -164,28 +177,39 @@ export function TerminalPane({
           </>
         )}
       </div>
-      {paste && (
+      {question?.paste && (
         <PasteQuestion
-          paste={paste}
-          insert={() => view?.insert(paste)}
-          close={() => {
-            setPaste(undefined);
-            view?.focus();
-          }}
+          key={question.number}
+          paste={question.paste}
+          insert={() => view?.insert(question.paste)}
+          close={close}
         />
       )}
-      {links && (
+      {question?.links && (
         <LinkQuestion
-          links={links}
-          close={() => {
-            setLinks(undefined);
-            view?.focus();
-          }}
+          key={question.number}
+          links={question.links}
+          close={close}
         />
       )}
     </section>
   );
 }
+
+/** Each is another one, also when it is about the same. */
+type Question = { number: number } & (
+  | { paste: Paste; links?: never }
+  | { links: readonly Link[]; paste?: never }
+);
+let questions = 0;
+const aboutPaste = (paste: Paste): Question => ({
+  number: ++questions,
+  paste,
+});
+const aboutLinks = (links: readonly Link[]): Question => ({
+  number: ++questions,
+  links,
+});
 
 /**
  * True while the program has finished and waits for its output to be taken. No

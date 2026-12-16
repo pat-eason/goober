@@ -20,7 +20,6 @@ function panes(count: number, available = true) {
       stopWebgl: () => {
         seen.live -= 1;
       },
-      renewGlyphs: () => {},
     }),
   );
   return { all, seen };

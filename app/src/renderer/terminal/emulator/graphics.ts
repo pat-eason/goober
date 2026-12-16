@@ -7,33 +7,33 @@
 //
 // xterm.js keeps a picture of every character in every style and never drops
 // one. The colour guard bounds how fast they come. This bounds how many there
-// are: when their pages have grown too large, every pane gets new ones.
+// are: when their sheets have grown too large, every pane starts over.
 
 /** A pane, as far as this file cares. */
 export interface Drawer {
   /** False when there is no WebGL to be had. */
   startWebgl(): boolean;
-  /** Draw with elements, and give the context back. */
+  /** Draw with elements, and give the context back with all it holds. */
   stopWebgl(): void;
-  /** Leave the pictures behind that were made so far. */
-  renewGlyphs(generation: number): void;
 }
 
-/** A page of pictures. Only its size matters here. */
+/** A canvas full of pictures. Only its size matters here. */
 export type Sheet = Pick<HTMLCanvasElement, "width" | "height">;
 
 export const MOST_CONTEXTS = 8;
 
 /**
- * Pixels of all sheets together before they are given up, at 4 bytes each. A
- * few times what the characters on a large display need, and more than 512
- * colours at a usual size.
+ * Pixels of all sheets together before they are given up. Each takes 4 bytes
+ * here and a little more in every pane that draws with it. This is a few times
+ * what a large display can show, and holds 512 colours at a usual size.
  */
-export const MOST_PIXELS = 48 * 1024 * 1024;
+export const MOST_PIXELS = 24 * 1024 * 1024;
 
 /** A pane whose context is lost this often draws with elements from then on. */
 const MOST_LOSSES = 3;
 const RETRY_MS = 1000;
+/** How wide a new sheet is. Four that are full become a larger one. */
+const SMALL = 512;
 
 interface Atlas {
   sheets: Set<Sheet>;
@@ -41,8 +41,8 @@ interface Atlas {
 }
 
 export class Graphics {
-  /** Raised when the sheets are given up. Part of what xterm.js shares by. */
-  generation = 0;
+  /** How often the sheets were given up. */
+  renewals = 0;
   /** The panes on display. The one used last is at the end. */
   readonly #shown: Drawer[] = [];
   readonly #drawing = new Set<Drawer>();
@@ -134,14 +134,21 @@ export class Graphics {
     setTimeout(() => this.#renew());
   }
 
+  /** What was in it is in a larger one now. */
   sheetRemoved(pane: Drawer, sheet: Sheet): void {
-    this.#atlasOf(pane)?.sheets.delete(sheet);
+    if (this.#atlasOf(pane)?.sheets.delete(sheet))
+      setTimeout(() => giveBack(sheet));
   }
 
+  /**
+   * Terminals that look the same share an atlas, and xterm.js lets go of it
+   * when the last one does. So all of them stop before any starts again.
+   */
   #renew(): void {
     this.#renewing = false;
-    this.generation += 1;
-    for (const pane of this.#drawing) pane.renewGlyphs(this.generation);
+    this.renewals += 1;
+    for (const pane of [...this.#drawing]) this.#stop(pane);
+    this.#share();
   }
 
   #atlasOf(pane: Drawer): Atlas | undefined {
@@ -149,12 +156,26 @@ export class Graphics {
     return undefined;
   }
 
-  /** xterm.js lets go of an atlas that nobody uses. */
   #leaveAtlas(pane: Drawer): void {
     const atlas = this.#atlasOf(pane);
     atlas?.panes.delete(pane);
-    if (atlas?.panes.size === 0) this.#atlases.delete(atlas);
+    if (atlas?.panes.size !== 0) return;
+    this.#atlases.delete(atlas);
+    // xterm.js draws the usual characters when it has nothing else to do, also
+    // when the atlas is not needed any more. It looks for room on small sheets
+    // and would not find any. A merged one is never drawn on again.
+    for (const sheet of atlas.sheets)
+      if (sheet.width > SMALL) setTimeout(() => giveBack(sheet));
   }
+}
+
+/**
+ * A canvas keeps its memory until it is collected, and the page has no reason
+ * to collect anything soon: for JavaScript a canvas is small.
+ */
+function giveBack(sheet: Sheet): void {
+  sheet.width = 0;
+  sheet.height = 0;
 }
 
 /** One for the page, because the contexts and the pictures are the page's. */

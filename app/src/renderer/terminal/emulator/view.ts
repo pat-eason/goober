@@ -116,14 +116,16 @@ export class TerminalView implements Drawer {
       (data) => call("terminal.input", { id, data }),
       (error) => events.untyped(codeOf(error)),
     );
+    const { fontFamily, fontSize, theme, readAloud } = look;
     this.term = new Terminal({
       // For the widths of characters. It is the same in every version.
       allowProposedApi: true,
-      fontSize: look.fontSize,
+      fontFamily,
+      fontSize,
       fontWeight: 400,
       fontWeightBold: 500,
-      theme: look.theme,
-      screenReaderMode: look.readAloud,
+      theme,
+      screenReaderMode: readAloud,
       scrollback: SCROLLBACK,
       // The right button does not select, and nothing moves the cursor of a
       // program by making up arrow keys.
@@ -136,7 +138,6 @@ export class TerminalView implements Drawer {
       },
     });
     const { term } = this;
-    this.renewGlyphs();
     silence(term.parser);
     setWidths(term);
     // Only written down, and then xterm.js draws it.
@@ -236,11 +237,9 @@ export class TerminalView implements Drawer {
     this.#look = look;
     await fontsReady(look);
     if (this.#disposed || this.#look !== look) return;
-    const { options } = this.term;
-    this.renewGlyphs();
-    options.fontSize = look.fontSize;
-    options.theme = look.theme;
-    options.screenReaderMode = look.readAloud;
+    const { fontFamily, fontSize, theme, readAloud } = look;
+    Object.assign(this.term.options, { fontFamily, fontSize, theme });
+    this.term.options.screenReaderMode = readAloud;
     this.#fit();
   }
 
@@ -464,7 +463,6 @@ export class TerminalView implements Drawer {
     addon.onRemoveTextureAtlasCanvas((sheet) =>
       graphics.sheetRemoved(this, sheet),
     );
-    this.renewGlyphs();
     try {
       this.term.loadAddon(addon);
     } catch {
@@ -487,15 +485,6 @@ export class TerminalView implements Drawer {
     // Otherwise it counts until the next garbage collection.
     for (const context of contexts)
       context?.getExtension("WEBGL_lose_context")?.loseContext();
-  }
-
-  /**
-   * Terminals that look the same share their pictures of characters. A family
-   * that does not exist, at the end of the list, changes nothing but that.
-   */
-  renewGlyphs(): void {
-    const value = `${this.#look.fontFamily}, "goober-${graphics.generation}"`;
-    this.term.options.fontFamily = value;
   }
 }
 

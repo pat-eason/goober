@@ -216,7 +216,7 @@ class Bench {
         webgl_contexts_max: stage.contexts.max,
         gpu: stage.contexts.gpu,
         glyph_pixels: stage.graphics.pixels,
-        glyph_renewals: stage.graphics.generation,
+        glyph_renewals: stage.graphics.renewals,
         guard_activations: sum("activations"),
         guard_most_styles: Math.max(...feeds.map((feed) => feed.mostStyles)),
         guard_ms_per_mb: sum("guardMs") / (sum("received") / 1e6),
@@ -416,11 +416,16 @@ const SCENARIOS: Record<
     },
   },
 
-  /** Eight hours of 900 new colours a second in every pane, played fast. */
+  /**
+   * Ten minutes of 900 new colours a second in every pane, all of them drawn.
+   * The pictures are given up several times in that, and after each time it is
+   * as it was at the start. The unit test of this name goes on for eight hours.
+   */
   "colour-slow-drip": {
     limits: [
       ["renderer_errors", 0],
-      ["most_glyph_pixels", 64 * 2 ** 20],
+      // As in graphics.ts, and what one frame can add to that.
+      ["most_glyph_pixels", 32 * 2 ** 20],
       ["characters_not_drawn", 0],
       ["memory_growth_pct", 10],
     ],
@@ -432,32 +437,38 @@ const SCENARIOS: Record<
       const timeline: number[] = [];
       let most = 0;
       let activations = 0;
-      const hours = 8;
-      for (let hour = 0; hour < hours; hour++) {
+      const loaded: number[] = [];
+      const minutes = 10;
+      for (let minute = 0; minute < minutes; minute++) {
         const all = await Promise.all(
           panes.map((pane) =>
             bench.page.evaluate(
-              (pane) => window.stage.drip(pane, 3_600, 900),
-              pane,
+              ([pane, minute]) => window.stage.drip(pane, minute, 900),
+              [pane, minute] as const,
             ),
           ),
         );
         most = Math.max(most, ...all.map((each) => each.most_pixels));
         activations += all.reduce((sum, each) => sum + each.activations, 0);
+        // Drawing this fast leaves garbage behind faster than it is collected.
+        // What counts is what is still there afterwards.
+        loaded.push(await bench.footprint());
+        await bench.page.requestGC();
+        await sleep(2000);
         timeline.push(await bench.footprint());
-        console.log(`hour ${hour + 1}: ${timeline.at(-1)} MB`);
+        console.log(`minute ${minute + 1}: ${timeline.at(-1)} MB`);
       }
-      const half = timeline[hours / 2 - 1] as number;
+      // It goes up and down with the pictures, so the highest ones compare.
+      const half = Math.max(...timeline.slice(0, minutes / 2));
+      const end = Math.max(...timeline.slice(minutes / 2));
       return {
-        simulated_hours: hours,
+        simulated_minutes: minutes,
         new_colors_per_second_and_pane: 900,
         most_glyph_pixels: most,
         drip_guard_activations: activations,
+        footprint_with_garbage_mb: loaded,
         footprint_timeline_mb: timeline,
-        memory_growth_pct: round(
-          100 * ((timeline.at(-1) as number) / half - 1),
-          1,
-        ),
+        memory_growth_pct: round(100 * (end / half - 1), 1),
         ...(await bench.pictures(panes)),
         ...(await bench.common(panes)),
       };
@@ -562,8 +573,7 @@ async function restarts(bench: Bench): Promise<Report> {
       env: bench.env(),
       stdio: "ignore",
     });
-    const started = await waitForReport(file, app);
-    await kill(app);
+    const started = await waitForReport(file, app).finally(() => kill(app));
     starts.push({ launched_at, ...started });
     const before = starts[0]?.screens ?? [];
     for (const [i, screen] of started.screens.entries())
@@ -623,6 +633,7 @@ async function waitForReport(
 }
 
 async function kill(app: ChildProcess): Promise<void> {
+  if (app.exitCode !== null || app.signalCode !== null) return;
   const ended = new Promise((done) => app.once("exit", done));
   app.kill("SIGKILL");
   await ended;

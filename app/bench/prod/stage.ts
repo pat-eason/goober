@@ -327,24 +327,24 @@ const stage = {
   },
 
   /**
-   * Give a pane new colours as if so many seconds had passed, under the limit
-   * of the colour guard in each of them, as fast as they can be drawn.
+   * Give a pane a minute of new colours, under the limit of the colour guard in
+   * each second, as fast as they can be drawn.
    */
-  async drip(index: number, seconds: number, perSecond: number) {
+  async drip(index: number, minute: number, perSecond: number) {
     const { view } = at(index);
     const guard = new ColorGuard();
     const encoder = new TextEncoder();
-    let color = 1 + index * 2 ** 20;
+    let color = index * 2 ** 20 + minute * 60 * perSecond;
     let most = 0;
-    for (let second = 0; second < seconds; second++) {
+    for (let second = 0; second < 60; second++) {
       let text = "";
       for (let i = 0; i < perSecond; i++, color++)
         text += `\x1b[38;2;${color & 255};${(color >> 8) & 255};${(color >> 16) & 255}mword `;
       const bytes = guard.filter(encoder.encode(text), second * 1000);
       await new Promise<void>((resolve) => view.term.write(bytes, resolve));
       most = Math.max(most, graphics.pixels);
-      // All of it is drawn, or nothing would be kept.
-      if (second % 2 === 0) await nextPaint(view.term);
+      // All of it fits on the screen and is drawn, or nothing would be kept.
+      await nextPaint(view.term);
     }
     return { most_pixels: most, activations: guard.activations };
   },
