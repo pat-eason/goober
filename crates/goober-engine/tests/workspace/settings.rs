@@ -165,8 +165,12 @@ fn in_command<P, R>(
     registry.method(name, move |_: AppOrigin, params: P| {
         let database = database.clone();
         async move {
-            let done = database.run(move |store| store.write(move |tx| job(tx, params)));
-            done.await.map(|done| done.value).map_err(ErrorBody::from)
+            // The command is committed even if the job is refused, as by a
+            // caller that has something else to write in it.
+            let done = database
+                .run(move |store| store.write(move |tx| Ok::<_, SettingsError>(job(tx, params))));
+            let done = done.await.and_then(|done| done.value);
+            done.map_err(ErrorBody::from)
         }
     });
 }
