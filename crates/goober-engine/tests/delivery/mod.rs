@@ -247,6 +247,11 @@ impl Follower {
         }
     }
 
+    /// Wait until the engine has closed the connection.
+    pub fn wait_for_the_end(&mut self) {
+        while self.client.receive().is_some() {}
+    }
+
     pub fn ask(&mut self, method: &str, params: Value) -> Value {
         let id = self.send(method, params);
         self.answer(id)

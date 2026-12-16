@@ -47,14 +47,18 @@ pub fn find_record(common_dir: &Path, path: &Path) -> Result<Option<Record>, Ref
         };
         // Relative to the record in some repositories.
         if clean(&git_dir.join(line)) == wanted {
-            let lock = first_line(&git_dir.join("locked"));
             return Ok(Some(Record {
-                unfinished: lock.is_some_and(|it| it == "initializing"),
+                unfinished: is_unfinished(&git_dir),
                 git_dir,
             }));
         }
     }
     Ok(None)
+}
+
+/// The reason git gives for its own lock on a worktree that it is making.
+pub(crate) fn is_unfinished(git_dir: &Path) -> bool {
+    first_line(&git_dir.join("locked")).is_some_and(|it| it == "initializing")
 }
 
 /// Never waits, as opening a pipe in the place of the file would.
@@ -63,8 +67,12 @@ pub(crate) fn first_line(path: &Path) -> Option<String> {
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(flags.bits().cast_signed())
-        .open(path)
-        .ok()?;
+        .open(path);
+    line_of(file.ok()?)
+}
+
+/// The first line of a file that was opened without waiting.
+pub(crate) fn line_of(file: fs::File) -> Option<String> {
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -74,7 +82,7 @@ pub(crate) fn first_line(path: &Path) -> Option<String> {
 }
 
 /// Take `..` out of a path by its names.
-fn clean(path: &Path) -> PathBuf {
+pub(crate) fn clean(path: &Path) -> PathBuf {
     use std::path::Component;
     let mut clean = PathBuf::new();
     for part in path.components() {

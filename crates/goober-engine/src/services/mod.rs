@@ -2,14 +2,15 @@
 
 use std::path::Path;
 
-use crate::Secrets;
 use crate::database::Database;
 use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
+use crate::{Secrets, TrashCan};
 
 use chat::Chat;
 use files::Files;
 use project_workspace::ProjectWorkspaces;
+use project_workspace_removal::Removal;
 use settings::Settings;
 use terminal::Terminals;
 use thread_merge::ThreadMerges;
@@ -21,6 +22,7 @@ mod engine;
 mod events;
 pub mod files;
 pub mod project_workspace;
+pub mod project_workspace_removal;
 pub mod project_workspace_runner;
 pub mod settings;
 pub mod terminal;
@@ -39,22 +41,30 @@ pub struct Context {
     pub chat: Chat,
     pub files: Files,
     pub project_workspaces: ProjectWorkspaces,
+    pub removal: Removal,
     pub settings: Settings,
     pub threads: Threads,
     pub thread_merges: ThreadMerges,
 }
 
 impl Context {
-    pub(crate) fn new(database: Database, secrets: Secrets, data_dir: &Path) -> Self {
+    pub(crate) fn new(
+        database: Database,
+        secrets: Secrets,
+        trash: TrashCan,
+        data_dir: &Path,
+    ) -> Self {
         let subscriptions = Subscriptions::new(database.clone());
         let chat = Chat::new(database.clone(), subscriptions.clone(), secrets.clone());
+        let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
         Self {
             terminals: Terminals::new(database.clone(), data_dir),
             workspace: Workspace::new(database.clone(), data_dir),
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
             chat,
             files: Files::new(database.clone(), subscriptions.clone()),
-            project_workspaces: ProjectWorkspaces::new(database.clone(), data_dir),
+            removal: Removal::new(project_workspaces.clone(), trash),
+            project_workspaces,
             settings: Settings::new(database.clone()),
             threads: Threads::new(database.clone()),
             subscriptions,
@@ -76,6 +86,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     terminal::register(&mut registry, context);
     settings::register(&mut registry, &context.settings);
     project_workspace::register(&mut registry, &context.project_workspaces);
+    project_workspace_removal::register(&mut registry, &context.removal);
     files::register(&mut registry, &context.files);
     registry
 }

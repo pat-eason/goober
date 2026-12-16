@@ -1,13 +1,8 @@
 import type { Session, WebContents } from "electron";
 import { expect, test } from "vitest";
+import { externalAddress } from "../preload/address.ts";
 import { CRASHED_PAGE, START_PAGE } from "./bundle.ts";
-import {
-  confine,
-  externalAddress,
-  HARDENED,
-  inspectionSwitch,
-  lockDown,
-} from "./hardening.ts";
+import { confine, HARDENED, inspectionSwitch, lockDown } from "./hardening.ts";
 
 test("pages are isolated, sandboxed and without Node", () => {
   expect(HARDENED).toEqual({

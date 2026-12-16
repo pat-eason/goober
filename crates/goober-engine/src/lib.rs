@@ -13,6 +13,7 @@ use std::time::Duration;
 use goober_paths::PathsError;
 use goober_protocol::handshake::PROTOCOL_VERSION;
 use goober_secrets::{MemoryStore, SecretError, SecretStore};
+use goober_trash::{FolderTrash, Trash};
 use nix::sys::resource::{Resource, getrlimit};
 use nix::sys::stat::{Mode, umask};
 use serde_json::{Value, json};
@@ -42,8 +43,8 @@ pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
-    Context, chat, files, project_workspace, project_workspace_runner, settings, terminal, threads,
-    workspace,
+    Context, chat, files, project_workspace, project_workspace_removal, project_workspace_runner,
+    settings, terminal, threads, workspace,
 };
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
@@ -74,18 +75,22 @@ pub fn data_dir() -> Result<PathBuf, StartError> {
 /// Where the engine keeps API keys.
 pub type Secrets = Arc<dyn SecretStore>;
 
+/// Where the engine puts the folders of workspaces that the user removes.
+pub type TrashCan = Arc<dyn Trash>;
+
 /// Run the engine until SIGTERM or SIGINT. With `detached` it first leaves the
 /// session it was started in, and logs to a file.
 ///
-/// `open_secrets` is called once with the data directory. There is no default
-/// for it, and nothing in this library can open the Keychain: only the program
-/// does that, in `main.rs`. So a test that forgets to say where secrets go does
-/// not compile.
+/// `open_secrets` and `open_trash` are called once with the data directory.
+/// There is no default for either, and nothing in this library can open the
+/// Keychain or reach the user's Trash: only the program does that, in `main.rs`.
+/// So a test that forgets to say where these are does not compile.
 pub fn run(
     detached: bool,
     open_secrets: impl FnOnce(&Path) -> Result<Secrets, SecretError>,
+    open_trash: impl FnOnce(&Path) -> TrashCan,
 ) -> Result<(), StartError> {
-    run_with(detached, open_secrets, |_, _| {})
+    run_with(detached, open_secrets, open_trash, |_, _| {})
 }
 
 /// Like [`run`], with methods of the caller's beside the engine's own, for the
@@ -93,6 +98,7 @@ pub fn run(
 pub fn run_with(
     detached: bool,
     open_secrets: impl FnOnce(&Path) -> Result<Secrets, SecretError>,
+    open_trash: impl FnOnce(&Path) -> TrashCan,
     extend: impl FnOnce(&Context, &mut Registry),
 ) -> Result<(), StartError> {
     let private = PrivateMask::set();
@@ -122,7 +128,8 @@ pub fn run_with(
     // After the database. Which secrets belong to a data directory can only be
     // said of one that exists, and opening the database makes sure of that.
     let secrets = open_secrets(&data_dir)?;
-    let context = Context::new(database, secrets, &data_dir);
+    let trash = open_trash(&data_dir);
+    let context = Context::new(database, secrets, trash, &data_dir);
     let mut registry = services::all(&context);
     extend(&context, &mut registry);
     context.project_workspaces.serve(&context.workspace);
@@ -134,6 +141,7 @@ pub fn run_with(
         // Before anybody can look at what the last engine left.
         context.chat.recover().await?;
         context.project_workspaces.recover().await?;
+        context.removal.recover_all();
         serve(&run_dir, listener, registry, &context, detached).await
     });
     run_dir.clear();
@@ -155,9 +163,10 @@ pub fn start_detached() -> Result<(), StartError> {
 
 /// What `--print-protocol` prints.
 pub fn describe_protocol() -> Value {
-    // Nothing is called, so nothing is ever looked up in these.
+    // Nothing is called, so nothing is ever looked up or moved with these.
     let secrets = Arc::new(MemoryStore::new());
-    let context = Context::new(Database::closed(), secrets, Path::new("/"));
+    let trash = Arc::new(FolderTrash::new("/dev/null"));
+    let context = Context::new(Database::closed(), secrets, trash, Path::new("/"));
     json!({
         "protocol": PROTOCOL_VERSION,
         "methods": services::all(&context).methods(),

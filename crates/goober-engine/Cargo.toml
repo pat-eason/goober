@@ -23,6 +23,7 @@ goober-pty = { path = "../goober-pty" }
 goober-secrets = { path = "../goober-secrets" }
 goober-store = { path = "../goober-store" }
 goober-text = { path = "../goober-text" }
+goober-trash = { path = "../goober-trash" }
 goober-worktree = { path = "../goober-worktree" }
 libc = "0.2.191"
 nix = { version = "0.32.0", features = ["fs", "process", "resource", "signal", "socket", "user"] }

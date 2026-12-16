@@ -5,6 +5,9 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Method, Outcome, Terminal, Versioned } from "@goober/protocol";
 import type { Page } from "@playwright/test";
+import { EngineClient } from "../../scripts/lib/engine-client.ts";
+import { Connection } from "../src/main/engine/connection.ts";
+import { readRunDir } from "../src/main/engine/run-dir.ts";
 import type { TerminalMessage } from "../src/preload/api.ts";
 import { expect, type Goober, isRunning, test } from "./goober.ts";
 
@@ -219,6 +222,46 @@ test("terminal: an engine that is killed takes its terminals with it", async ({
   await type(page, next, 'echo "new $((40 + 4))"\r');
   await expect.poll(() => output(page, fresh)).toContain("new 44");
   expect(await seen(page, view)).toEqual(last);
+});
+
+test("stream_binding_sent: without a binding of its own nobody sees what a terminal prints", async ({
+  goober,
+}) => {
+  const page = await start(goober);
+  const id = await spawn(page);
+  const view = await look(page, id);
+  await type(page, id, 'echo "shown $((40 + 5))"\r');
+  // The app gets output, so it has sent the one that it was given.
+  await expect.poll(() => output(page, view)).toContain("shown 45");
+
+  const address = await readRunDir(goober.dir);
+  if (address === undefined) throw new Error("there is no engine");
+  const open = async (binding: string) => {
+    const purpose = { channel: "stream", binding } as const;
+    const stream = await Connection.open(address, purpose, 60_000);
+    stream.destroy();
+    return "open";
+  };
+  const refused = { code: "stream_not_bound" };
+  await expect(open("")).rejects.toMatchObject(refused);
+  await expect(open("0".repeat(64))).rejects.toMatchObject(refused);
+  // One is good for one attempt, and only while whoever asked is there.
+  const other = await EngineClient.connect(goober.dir);
+  const bind = async () =>
+    String((await other.call("terminal.bind_stream")).binding);
+  const binding = await bind();
+  expect(await open(binding)).toBe("open");
+  await expect(open(binding)).rejects.toMatchObject(refused);
+  const late = await bind();
+  other.close();
+  await expect
+    .poll(() => open(late).catch(({ code }) => code))
+    .toBe("stream_not_bound");
+  // A page cannot get one at all.
+  const asked = await page.evaluate(() =>
+    window.goober.invoke("terminal.bind_stream", {}),
+  );
+  expect(asked).toMatchObject({ error: { code: "bad_request" } });
 });
 
 test("terminal: the engine keeps to the credit, and the program waits for more", async ({

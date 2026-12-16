@@ -198,6 +198,30 @@ fn files_watch_ends_with_the_folder() {
     assert_eq!(gone, "folder_changed");
 }
 
+/// Looking at a workspace keeps nobody from removing it. What goes to the Trash
+/// is not read and not watched there, and can be once it is back.
+#[test]
+fn files_of_a_workspace_that_goes_to_the_trash() {
+    let mut scene = Scene::new();
+    let (_, repository) = scene.repository("pond");
+    let project = scene.project(&repository, "Pond", json!({}));
+    let ws = id(&project["workspace"]);
+    write(&path(&project).join("new"), "work");
+    scene.app.subscribe(0);
+    for _ in 0..2 {
+        assert_eq!(scene.app.watch(&ws)["result"], json!({}));
+        assert_eq!(scene.remove(&project)["outcome"], "trashed");
+        next(&mut scene.app, "files.watch_ended");
+        assert_eq!(scene.app.watching(), 0);
+        let refused = Err("workspace_not_ready".to_owned());
+        assert_eq!(scene.app.text(&ws, "new"), refused);
+        let back = json!({"id": ws});
+        scene.app.call("workspace.restore_from_trash", back);
+        scene.settled(&id(&project));
+        assert_eq!(scene.app.text(&ws, "new").as_deref(), Ok("work"));
+    }
+}
+
 /// A folder that was away for a moment is either still watched or said not to
 /// be, which depends on when the engine looks. Nobody is left waiting.
 #[test]

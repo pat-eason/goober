@@ -21,7 +21,7 @@ tests='(\.test\.(ts|tsx)$)'
 # Hexadecimal digits of the characters in the list.
 digits='(0*(ad|34f|61c|115f|1160|17b[45]|180[b-f]|200[b-f]|202[89a-e]|206[0-9a-f]|2800|3164|fe0[0-9a-f]|feff|ffa0|fff[0-9ab]|1bca[0-3]|1d17[3-9a]|e0[01][0-9a-f]{2}))'
 one="(\\\\u\\{$digits\\}|\\\\u$digits|\\\\x\\{$digits\\}|0x0*(200[b-f]|202[89a-e]|206[0-9a-f]|3164|feff|e00[0-9a-f]{2}))"
-class='\\p\{(Cf|Format|Variation_Selector|Default_Ignorable_Code_Point|DI|VS)\}'
+class='\\p\{(C|Other|Cf|Format|Zl|Zp|Variation_Selector|VS|Default_Ignorable_Code_Point|DI|Bidi_Control|Bidi_C)\}'
 
 code=$(
   gate_rust "$rust" "$own"

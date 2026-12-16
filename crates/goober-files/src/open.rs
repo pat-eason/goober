@@ -131,6 +131,22 @@ fn open_file_while(
     meanwhile: &mut dyn FnMut(),
 ) -> Result<(OwnedFd, Stat), Refused> {
     check_name(name)?;
+    let (file, stat) = open_any_file(directory, name, meanwhile)?;
+    check_not_git(directory, &stat)?;
+    Ok((file, stat))
+}
+
+/// The file that a worktree has in the place of a `.git` directory. For the code
+/// that looks after worktrees, and never to be shown.
+pub fn open_git_file(directory: &OwnedFd) -> Result<OwnedFd, Refused> {
+    Ok(open_any_file(directory, ".git", &mut || ())?.0)
+}
+
+fn open_any_file(
+    directory: &OwnedFd,
+    name: &str,
+    meanwhile: &mut dyn FnMut(),
+) -> Result<(OwnedFd, Stat), Refused> {
     meanwhile();
     look(directory, name, FileType::RegularFile, Refused::NotAFile)?;
     meanwhile();
@@ -142,13 +158,19 @@ fn open_file_while(
     if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
         return Err(Refused::NotAFile);
     }
-    check_not_git(directory, &stat)?;
     Ok((file, stat))
 }
 
 /// Open a directory by a path that has no link in it.
 pub fn open_folder(path: &Path) -> Result<OwnedFd, Refused> {
     open(path, NO_LINKS, Mode::empty()).map_err(|_| Refused::Changed)
+}
+
+/// Whether a path still leads to the directory that has this [`id`], and through
+/// no link.
+pub fn leads_to(path: &Path, wanted: (i32, u64)) -> bool {
+    let found = open_folder(path).and_then(|it| Ok(fstat(&it)?));
+    found.is_ok_and(|stat| id(&stat) == wanted)
 }
 
 /// A folder that is open. What is in it is read through this and not by its
@@ -177,6 +199,15 @@ impl Root {
     pub fn open(path: &Path) -> Result<Self, Refused> {
         Ok(Self {
             folder: open_folder(path)?,
+            is_online_only,
+        })
+    }
+
+    /// The same for a folder that is open already.
+    pub fn of(folder: &OwnedFd) -> Result<Self, Refused> {
+        let folder = folder.try_clone().map_err(|_| Refused::Unreadable)?;
+        Ok(Self {
+            folder,
             is_online_only,
         })
     }
@@ -387,6 +418,24 @@ mod tests {
         write(&real.join("w/.git"), "gitdir: /elsewhere");
         fs::hard_link(real.join("w/.git"), real.join("w/other")).expect("link");
         assert_eq!(text(&root, "w/other"), Err(Refused::Git));
+    }
+
+    /// For whoever looks after worktrees, and by the same rules.
+    #[test]
+    fn the_git_file_of_a_worktree() {
+        let (_dir, real) = folder();
+        let look = |name: &str| open_git_file(&open_folder(&real.join(name)).expect("opens"));
+        assert_eq!(look("a").expect_err("a directory"), Refused::NotAFile);
+        for name in ["file", "link", "pipe", "none"] {
+            fs::create_dir_all(real.join("w").join(name)).expect("create");
+        }
+        write(&real.join("w/file/.git"), "gitdir: x");
+        symlink("../file/.git", real.join("w/link/.git")).expect("link");
+        pipe(&real.join("w/pipe/.git"));
+        assert!(look("w/file").is_ok());
+        assert_eq!(look("w/link").expect_err("a link"), Refused::Link);
+        assert_eq!(look("w/pipe").expect_err("a pipe"), Refused::NotAFile);
+        assert_eq!(look("w/none").expect_err("nothing"), Refused::NotFound);
     }
 
     #[test]

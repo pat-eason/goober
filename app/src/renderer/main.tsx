@@ -12,12 +12,16 @@ import { home } from "./shell/home.tsx";
 import { Shell } from "./shell/shell.tsx";
 import { charcoal } from "./shell/tokens/charcoal.ts";
 import { applyPalette } from "./shell/tokens/palette.ts";
+import { terminals } from "./terminal/screen.tsx";
 
 applyPalette(charcoal);
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <Shell screens={[home, projects, agents, settings]} sidebar={<Sidebar />} />
+    <Shell
+      screens={[home, projects, terminals, agents, settings]}
+      sidebar={<Sidebar />}
+    />
     <Toasts />
   </StrictMode>,
 );

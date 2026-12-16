@@ -1,0 +1,121 @@
+// Links in what a program printed. Nothing here opens one: it finds them, and
+// says what may be opened. The user sees the whole address first, whatever the
+// text in the terminal says (see link-question.tsx).
+
+import type { IBufferLine, IBufferRange, Terminal } from "@xterm/xterm";
+import { HIDDEN_CLASS } from "../../shell/hidden.ts";
+
+export interface Link {
+  /** The whole address, with a host in other scripts spelled out. */
+  address: string;
+  host: string;
+  /** The app opens only what main/hardening.ts lets through. */
+  opens: boolean;
+}
+
+/** As in main/hardening.ts. */
+const MAX_ADDRESS = 2_048;
+
+/** Undefined for everything that leads to no website. */
+export function readLink(address: string): Link | undefined {
+  if (address.length > MAX_ADDRESS || !URL.canParse(address)) return undefined;
+  const { protocol, href, host, username, password } = new URL(address);
+  if (protocol !== "https:" && protocol !== "http:") return undefined;
+  return {
+    address: href,
+    host,
+    opens: protocol === "https:" && username === "" && password === "",
+  };
+}
+
+/** A character that nobody sees ends an address, as a space does. */
+const ADDRESS = new RegExp(
+  `\\bhttps?://[^\\s<>"'\`\\p{Cc}${HIDDEN_CLASS}]+`,
+  "gu",
+);
+
+/** Where the addresses in a text are. */
+export function findAddresses(
+  text: string,
+): { address: string; at: number; link: Link }[] {
+  return [...text.matchAll(ADDRESS)].flatMap((match) => {
+    const address = withoutEnd(match[0]);
+    const link = readLink(address);
+    return link ? [{ address, at: match.index, link }] : [];
+  });
+}
+
+/** Without the punctuation of the sentence around it. */
+function withoutEnd(address: string): string {
+  let end = address;
+  for (;;) {
+    const last = end.at(-1) ?? "";
+    const opened = { ")": "(", "]": "[", "}": "{" }[last];
+    const isOver =
+      opened === undefined
+        ? /[.,;:!?|*\\]/.test(last)
+        : end.split(opened).length < end.split(last).length;
+    if (!isOver) return end;
+    end = end.slice(0, -1);
+  }
+}
+
+/** A line that goes on for longer is no address any more. */
+const MOST_ROWS = 64;
+
+interface Found {
+  link: Link;
+  range: IBufferRange;
+}
+
+/** The addresses in the line that row `y` is a part of. Rows count from 0. */
+export function linksAt({ buffer, cols }: Terminal, y: number): Found[] {
+  const { active } = buffer;
+  let first = y;
+  while (first > 0 && y - first < MOST_ROWS && active.getLine(first)?.isWrapped)
+    first -= 1;
+  let text = "";
+  /** The cell of each character of the text. */
+  const places: [x: number, y: number][] = [];
+  for (let row = first; row - first < 2 * MOST_ROWS; row++) {
+    const line = active.getLine(row);
+    if (!line || (row > first && !line.isWrapped)) break;
+    for (const [x, characters] of cellsOf(line, cols)) {
+      for (let i = 0; i < characters.length; i++) places.push([x, row]);
+      text += characters;
+    }
+  }
+  return findAddresses(text).flatMap(({ address, at, link }) => {
+    const start = places[at];
+    const end = places[at + address.length - 1];
+    if (!start || !end) return [];
+    // xterm.js counts both from 1.
+    return {
+      link,
+      range: {
+        start: { x: start[0] + 1, y: start[1] + 1 },
+        end: { x: end[0] + 1, y: end[1] + 1 },
+      },
+    };
+  });
+}
+
+function* cellsOf(
+  line: IBufferLine,
+  cols: number,
+): Generator<[number, string]> {
+  for (let x = 0; x < cols; x++) {
+    const cell = line.getCell(x);
+    if (cell && cell.getWidth() > 0) yield [x, cell.getChars() || " "];
+  }
+}
+
+/** Every address in the rows that are on display, each once. */
+export function linksOnScreen(term: Terminal): Link[] {
+  const { viewportY } = term.buffer.active;
+  const found = new Map<string, Link>();
+  for (let row = 0; row < term.rows; row++)
+    for (const { link } of linksAt(term, viewportY + row))
+      found.set(link.address, link);
+  return [...found.values()];
+}

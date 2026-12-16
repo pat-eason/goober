@@ -24,7 +24,7 @@
   },
   "overrides": [
     {
-      "includes": ["app/**", "packages/**", "!app/bench/**"],
+      "includes": ["app/**", "packages/**", "!app/bench/**", "!app/e2e/**"],
       "linter": {
         "rules": {
           "style": {

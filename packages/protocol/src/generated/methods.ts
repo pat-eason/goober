@@ -104,11 +104,19 @@ export const METHODS = [
   "usage.session",
   "usage.today",
   "workspace.check",
+  "workspace.delete_merged_branch",
+  "workspace.forget",
+  "workspace.recover",
+  "workspace.remove",
+  "workspace.report",
+  "workspace.restore_from_trash",
   "workspace.root",
   "workspace.set_root",
   "workspace.setup_cancel",
   "workspace.setup_log",
   "workspace.setup_retry",
+  "worktree.remove",
+  "worktree.report",
 ] as const;
 
 export type Method = (typeof METHODS)[number];

@@ -29,14 +29,14 @@ const REMOVAL: Duration = Duration::from_secs(5);
 
 /// What is stored about a repository.
 #[derive(Debug, Clone)]
-pub(super) struct Known {
+pub(in crate::services) struct Known {
     pub(super) id: Id,
     pub(super) wire: wire::Repository,
     pub(super) setup: Option<String>,
-    pub(super) copy_files: Vec<String>,
+    pub(in crate::services) copy_files: Vec<String>,
     /// None once it was removed, like the next one.
     main_path: Option<String>,
-    pub(super) common_dir: Option<PathBuf>,
+    pub(in crate::services) common_dir: Option<PathBuf>,
 }
 
 impl Known {
@@ -200,6 +200,14 @@ impl ProjectWorkspaces {
         self.read(move |r| find_in_use(r, &id)).await
     }
 
+    /// Also one that was removed.
+    pub(in crate::services) async fn any_repository(
+        &self,
+        id: Id,
+    ) -> Result<Known, WorkspaceError> {
+        self.read(move |r| find(r, id.as_str())).await
+    }
+
     pub async fn add_repository(
         &self,
         actor: Actor,
@@ -255,7 +263,10 @@ impl ProjectWorkspaces {
     }
 
     /// Look at a repository that is in the list, where the list says it is.
-    pub(super) async fn at_hand(&self, known: &Known) -> Result<Repository, WorkspaceError> {
+    pub(in crate::services) async fn at_hand(
+        &self,
+        known: &Known,
+    ) -> Result<Repository, WorkspaceError> {
         let gone = || {
             refused(
                 "repository_missing",

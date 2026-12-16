@@ -47,7 +47,8 @@ pub const HIDDEN: &[Range] = &[
     ('\u{FEFF}', '\u{FEFF}'),
     ('\u{FFA0}', '\u{FFA0}'),
     ('\u{FFF0}', '\u{FFFB}'),
-    // Formatting of shorthand and of music.
+    // What arranges hieroglyphs, shorthand and notes.
+    ('\u{13430}', '\u{1343F}'),
     ('\u{1BCA0}', '\u{1BCA3}'),
     ('\u{1D173}', '\u{1D17A}'),
     // Copies of ASCII that nothing draws, and more selectors.

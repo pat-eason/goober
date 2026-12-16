@@ -102,6 +102,28 @@ a view. The number that the engine knows the view by is chosen in the main
 process and stays there, and the methods that take one are refused to pages. So
 no page can name a view of another.
 
+**What agents write** can be meant to mislead, whoever put it there. The app
+reads Markdown with a parser of its own that makes a tree of a few kinds, and
+each kind becomes an element that the app chose. No HTML is made on the way, so a
+tag in a text is text. Pictures are not loaded; their address is shown. Characters
+that nobody can see, or that show the text around them in another order, are
+shown by their number, such as `U+202E`. The parser takes a limited time for any
+text.
+
+A link in such a text always shows its real address beside its words. A click
+asks first, in a dialog that names the site and the whole address. The browser is
+opened by the click in that dialog, which has to be the user's like any other. The
+user can say that a site need not ask again, and take that back in the settings.
+Goober compares the whole name of the site. The assistant and other tools cannot
+change that list.
+
+**What the user is still writing** is kept in the memory of the app and in no
+file: drafts, and messages that the engine has not confirmed. It is there again
+when the window was closed or has crashed, for as long as the app runs. A draft is
+deleted when it is sent, when the field is emptied, when the text of its session
+is deleted, and when the app quits. A message whose answer was lost is looked for
+in the conversation and is not sent again unless the user says so.
+
 **Where pages come from.** `app://goober/` serves a fixed list of files that is
 read once, when the app starts. A request looks up a name in that list and never
 reaches the file system, so no path leads out of it. Every answer carries the
@@ -250,7 +272,8 @@ branch. That keeps the work of two projects apart.
   What a program in one of them changes there counts for all.
 - Goober never changes the files, the index, the branch or the git settings of
   your main checkout. Making a workspace adds a branch and git's record of the
-  worktree to the repository, and nothing else.
+  worktree to the repository, and nothing else. Removing one clears that record.
+  The branch stays, until you ask for it to be deleted.
 
 ### Git in a repository that came from somebody else
 
@@ -266,6 +289,8 @@ run on status as well as checkout,
 and a repository's own settings can define them. Goober lets them run when it
 fills a new worktree, because its files would be wrong otherwise. A repository
 that you cloned brings no settings along; one that you copied or unpacked can.
+When Goober only looks at what is in a worktree, it turns all filters off. A file
+that only a filter knows to be unchanged may then be reported as changed.
 
 ### The setup command
 
@@ -280,7 +305,8 @@ a workspace setup command is a string the user typed into the app, once per repo
   to every user of the Mac. Do not put secrets in it.
 - What it prints can hold secrets too. It goes to a file that only you can read,
   `logs/workspace-setup/` in the data directory, at most 1 MiB, and to nothing
-  else. The file is kept until the next attempt begins or the project is purged.
+  else. The file is kept until the next attempt begins, the workspace is removed
+  or forgotten, or the project is purged.
 - Replacing or clearing the command, or the list of files to copy, deletes the
   old text for good. Removing the repository from Goober deletes both.
 - It runs in your login shell with the same few variables that a terminal starts
@@ -303,8 +329,8 @@ have written, and no git command has a force flag. A check of the repository
 enforces both.
 
 - Removing a workspace
-  moves the folder to the Trash. Until Goober can do that, there is no way to
-  remove one from the app.
+  moves the folder to the Trash. See
+  [Removing a workspace](#removing-a-workspace).
 - When a workspace cannot be made, git removes the files it has just written, and
   Goober removes the branch, if it still is where it was made a moment ago, and
   the folder, if it is empty. Anything else stays, and the project says so.
@@ -319,6 +345,62 @@ run there, and no link is followed. What is copied or run goes into the folder
 that was opened, whatever its path leads to by then. Git itself can only be given
 a path. A program of yours that swaps folders at that very moment can make git
 write somewhere else. Goober notices that afterwards, and does not go on.
+
+### Removing a workspace
+
+The folder goes to the Trash in one piece, by macOS's own call
+(`trashItemAtURL:resultingItemURL:error:`), or it stays where it is. When the
+Trash does not work, nothing has changed, and there is no second way.
+
+**You are told first** what a new checkout would not bring back: changed,
+untracked and ignored files, commits on no other branch, repositories inside,
+files that git was told not to look at, a rebase or merge that is not finished,
+submodules, and runs of coding agents that are parked there. What cannot be
+checked is listed as that. Looking starts no program but git, and changes nothing.
+
+**Your yes is for what you saw.** It carries a digest of the report, with the
+size, time and number of every file that is named. If anything of it has changed,
+you are asked again. An ignored folder, such as `node_modules`, is one line, and
+what programs change inside of it meanwhile is not noticed.
+
+**It is refused**
+
+- for a folder that Goober did not make. Goober only forgets that one.
+- when what is at the path is not the worktree that was made there. The folder
+  and git's record have to name each other, and no link is followed.
+- while a terminal, a coding agent, a setup or a reply runs that Goober started
+  for it. Programs that you started elsewhere are not known to Goober.
+- when another worktree, the folder of another project or a repository that other
+  worktrees need is inside of it, and when you locked it with `git worktree lock`.
+
+The Trash can only be given a path, as git. So the folder is kept open, and
+looked for afterwards. If another one had taken its place at that moment, that one
+is put back.
+
+**What becomes of git's part.** Commits on no branch get one,
+`goober/rescued/<id>`, before anything is moved. Then git's record of that one
+worktree is cleared, and of no other: `git worktree prune` is never run. Git
+deletes a folder that it finds at the path of the record, so the record is given a
+path first at which there is nothing. The record stays when something is in it
+that is nowhere else, such as an unfinished rebase or the repository of a
+submodule. What goes with it is which changes were staged, and the list of
+commits that this worktree was once at (`git reflog`).
+
+**Getting it back.** A folder that is put back, by you or by Goober, gets a new
+record, and no file in it but its one-line `.git` file is changed. Nothing is ever
+overwritten. If the folder is gone, a new one is made from the branch. If the
+engine ends in the middle, the next one finds out how far it got. The folder is
+then where it was, or in the Trash.
+
+Where a folder is in the Trash is stored in the database, not in events or logs,
+and goes when the project is purged. The folder itself stays in the Trash then.
+
+Only builds for people use your Trash. Development builds and tests have a folder
+for it in their data directory, and `scripts/check-trash.sh` makes sure of it.
+
+**Deleting the branch** is something you ask for separately. Goober does it only
+when all commits of the branch are in the branch that it was made from, and git
+compares and deletes in one step, so that a commit made meanwhile keeps it.
 
 ## Reading files
 
@@ -383,6 +465,43 @@ How the invariants hold for programs in terminals. The details are in
 - **Escape sequences (I7).** The engine's own screen drops requests for the
   clipboard and the window, and what it draws for a new view holds none. Live
   output is passed on unchanged, so a view has to ignore them too.
+
+## Terminals in the app
+
+What a program prints is untrusted, whoever started it: it can be a file, a web
+page or a log that somebody else wrote. The pane in `app/src/renderer/terminal`
+draws it and does nothing else that it asks for. This is how it keeps I7.
+
+- **No answers.** A program can ask what kind of terminal it has, where the
+  cursor is, how large the window is, or which colours and modes are set. The
+  engine's screen answers what may be answered. Here every such question is taken
+  out before xterm.js sees it, so nothing is ever typed into a program that the
+  user did not type.
+- **No clipboard and no window.** The sequences for both are taken out too, and
+  no add-on that knows them is loaded. Only the user copies, with Command-C.
+- **Pasting.** Control characters are removed from what is pasted, all but tab
+  and line ends. Among them is the escape character, so no text can end its own
+  paste and go on as if it was typed. A paste with line breaks, with anything
+  that was removed, or with characters that hide or reorder text is shown first.
+  Return cancels it. The same holds for text that the system puts in, such as a
+  dictation.
+- **Keys.** Command, with any other key, is for the app and the system, and no
+  program gets it. Every other key is for the program, also Tab and Escape.
+  Command and Up Arrow leaves the terminal.
+- **Links.** Clicking one shows its whole address, whatever the text in the
+  terminal says, with a host in other scripts spelled out. It opens from there,
+  through the same checks as every other link. `http` addresses are shown to be
+  copied, and all other schemes are no links. In a program that follows the mouse
+  a link takes the Command key as well, and then the program does not get the
+  click.
+- **Titles and bells.** A title that a program gives itself is cut, cleaned of
+  characters that are not seen or reorder text, and shown beside the name of the
+  tab and never instead of it. A bell puts a mark on the tab.
+- **Memory.** The engine sends 512 KiB ahead of what the pane has finished with,
+  and then the program waits. Colours are rounded when a program uses more than
+  1,024 combinations in a second, a program can redefine 64 colours in a second,
+  and the pictures that xterm.js keeps of characters are given up when they take
+  more than 25 million pixels.
 
 ## Known limits
 

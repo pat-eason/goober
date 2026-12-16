@@ -11,7 +11,7 @@ import {
   type Workspace,
 } from "./workspace.ts";
 
-const heading = (page: Page) => page.locator(".page h1");
+const heading = (page: Page) => page.locator("main h1");
 const tree = (page: Page) => page.locator('[data-tour-part="nav-tree"]');
 const idIn = (page: Page) =>
   page.evaluate(() => location.hash.split("/").at(-1) as string);
@@ -447,13 +447,14 @@ test("followup_controls: what was put away comes back", async ({ ws }) => {
     false,
   );
 
-  await ws.open("projects", "session", session);
+  await ws.open("projects", "session", session, "settings");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(tree(page)).not.toContainText("Payment step");
   await expect(toast).toContainText("Payment step⁩ is closed");
   expect((await ws.call("session.get", { id: session })).state).toBe("closed");
   await ws.open("projects", "project", project);
   await page.getByRole("main").getByText("Payment step").click();
+  await page.getByRole("link", { name: "Session settings" }).click();
   await page.getByRole("button", { name: "Open again" }).click();
   await expect(tree(page)).toContainText("Payment step");
   await expect(toast).toContainText("is open again");
@@ -683,6 +684,7 @@ async function everyScreen(ws: Workspace): Promise<string[][]> {
     ["projects", "project", project],
     ["projects", "project", project, "settings"],
     ["projects", "session", session],
+    ["projects", "session", session, "settings"],
     ["projects", "session", closed],
     ["projects", "new-channel"],
     ["projects", "new-project"],
@@ -708,7 +710,10 @@ test("a11y: every screen, empty and not, and everything by keyboard", async ({
   }
   for (const address of await everyScreen(ws)) {
     await ws.open(...address);
-    await expect(heading(page)).toBeFocused();
+    // In a session it is where the user writes, or what can be read.
+    const isTalk = address[1] === "session" && address.length === 3;
+    const place = page.locator(isTalk ? "textarea, .log:focus" : "main h1");
+    await expect(place).toBeFocused();
     expect(await violations(page), address.join("/")).toEqual([]);
     await expectReachable(page);
   }

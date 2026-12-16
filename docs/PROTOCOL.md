@@ -526,7 +526,8 @@ out, it is the repository's `default_base_ref`, and without one the branch that
 is checked out. Expressions such as `main~1` are refused.
 
 The worktree goes to `<root>/<repository>/<project>` on the new branch
-`goober/<project>`, or the one that `branch` names. Folders get the letters,
+`goober/<project>`, or the one that `branch` names. Branches below
+`goober/rescued/` are made when a workspace with commits on no branch goes. Folders get the letters,
 digits, `-` and `_` of a name, in lower case.
 
 ### From `creating` to `ready`
@@ -579,9 +580,81 @@ workspace `missing`. When the same folder is back, the workspace is what it was.
 Nobody looks in between, so ask before you tell the user that a folder is gone,
 and after a drive was attached.
 
+A folder that is back while git has lost its record of it stays `missing`.
+[`workspace.recover`](#getting-a-workspace-back) makes it work again.
+
 A terminal starts only in a workspace that is `ready`, and in no folder inside
 one that is not. To go on without a setup that keeps failing, use
-`workspace.setup_retry` with `setup: "skip"`.
+`workspace.setup_retry` with `setup: "skip"`. The message of
+`workspace_not_ready` says that too.
+
+### Removing a workspace
+
+The types are in `project_workspace_removal.ts`. The `id` in `worktree.*` is that
+of a separate build worktree.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `workspace.report`, `worktree.report` | `ById` | `WorkspaceReport` |
+| `workspace.remove`, `worktree.remove` | `RemoveWorkspace` | `WorkspaceRemoval` |
+| `workspace.recover` | `RecoverWorkspace` | `WorkspaceRecovery` |
+| `workspace.restore_from_trash` | `ById` | `WorkspaceRecovery` |
+| `workspace.forget` | `ById` | `WorkspaceForgotten` |
+| `workspace.delete_merged_branch` | `ById` | `Empty` |
+
+1. Ask for `workspace.report` and show all of it. A group with `checked: false`
+   is one that could not be looked at, or not completely.
+2. When the user agrees, send `workspace.remove` with the `seen` of that report.
+   Never send one that the user has not seen.
+3. Look at `outcome`:
+
+| `outcome` | Meaning |
+|---|---|
+| `trashed` | The folder is in the Trash. The branch and the project stay |
+| `workspace_has_work` | There was no `seen`, and there is something to show. Nothing was moved |
+| `workspace_changed` | The `seen` was for another state. Nothing was moved. Show the new `report` |
+| `unlinked` | The project uses a folder that Goober did not make. That is forgotten, and the project is closed |
+
+The state is `removing` from when Goober looks at the folder for the last time
+until it has gone. No terminal starts in it then, and no coding agent may. An
+engine that starts finds out what became of those that are still `removing`.
+
+Moving a folder can take a while in a large repository, because git looks at every
+file before. The answer comes when it is over. It goes on when the client has
+gone.
+
+### Getting a workspace back
+
+`workspace.recover` is for one that is `trashed` or `missing`:
+
+| `outcome` | Meaning |
+|---|---|
+| `returned` | The folder was there, and worked |
+| `reattached` | The folder was there, and git knows it again. Its files are as they were. `branch_moved`: the branch has other commits than when it went |
+| `recreated` | There was no folder. A new one has the last commit of the branch, and lacks `recovered_lost`. With `setup`, wait for the setup as for a new project |
+
+`workspace.restore_from_trash` puts the folder back first and then does the same.
+It knows the place from when the folder went, and does not look for it elsewhere.
+Use `workspace.recover` after the user has put a folder back by hand.
+
+`workspace.forget` gives a workspace up and closes its project. Its files stay.
+There is no way back, except making a new project.
+
+`workspace.delete_merged_branch` is for after the folder is gone. It deletes the
+branch if all its commits are in the branch or tag that it was made from.
+
+| Event | State | `data` |
+|---|---|---|
+| `workspace.removing` | `removing` | `was`, the state before |
+| `workspace.kept` | the state before | `code`. It was not moved, or not recovered |
+| `workspace.trashed` | `trashed` | `rescued`: a branch was made for commits on none. `place_known` |
+| `workspace.recovering` | `creating` | A new folder is being made |
+| `workspace.recovered` | the state before. For a new folder `ready`, or `creating` until its setup begins | `recreated` |
+| `workspace.forgotten` | `forgotten` | |
+| `workspace.branch_deleted` | | |
+
+For a build worktree they begin with `worktree.`, and the entity is the
+`build_worktree`.
 
 ### The folder for worktrees
 
@@ -611,6 +684,13 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `copy_path_outside`, `copy_symlink`, `copy_not_regular`, `copy_not_found`, `copy_not_ignored`, `copy_too_large`, `copy_too_many`, `copy_twice`, `copy_failed` | The message says which entry by its number |
 | `setup_running`, `setup_not_failed`, `setup_not_defined`, `workspace_is_folder`, `workspace_busy`, `project_closed` | Nothing can be tried again or cancelled now |
 | `repository_removed` | The files of the workspace are gone, and so is its repository |
+| `workspace_in_use` | The message says what runs in it |
+| `workspace_not_ours`, `workspace_not_recognized`, `workspace_locked`, `workspace_has_nested_worktree`, `workspace_has_other_project` | It is not moved, whatever the user says. See [Removing a workspace](SECURITY.md#removing-a-workspace) |
+| `workspace_missing`, `workspace_trashed`, `workspace_not_trashed`, `workspace_forgotten`, `workspace_unreadable` | The folder is not where this needs it |
+| `trash_failed`, `folder_changed`, `commits_not_kept` | Nothing was moved |
+| `workspace_unfinished_work` | Git's record has a rebase, a merge or submodules, so the folder has to be put back |
+| `trash_place_unknown`, `not_in_trash`, `trash_not_allowed`, `not_restored`, `reattach_unavailable` | The message says what the user can do by hand |
+| `branch_not_found`, `branch_checked_out`, `branch_not_merged`, `branch_moved` | The branch stays, or is gone already |
 | `setup_log_not_read`, `setup_log_not_deleted` | `project.purge` gives the second one, and has purged nothing |
 | `engine_stopping` | The engine is ending, and starts nothing any more |
 

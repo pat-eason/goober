@@ -7,6 +7,7 @@
 import { go } from "../shell/routes.ts";
 import { keys } from "./keys.tsx";
 import { limits } from "./limits.tsx";
+import { links } from "./links.tsx";
 import { notifications } from "./notifications.tsx";
 import { profile } from "./profile.tsx";
 import type { Control, Section } from "./section.ts";
@@ -19,6 +20,7 @@ export const SECTIONS: readonly [Section, ...Section[]] = [
   keys,
   limits,
   tools,
+  links,
 ];
 
 /** A setting as search needs it. One that is no switch is opened by `apply`. */
@@ -51,6 +53,5 @@ export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
   "mcp.enabled": "connecting other tools",
   workspaces_root: "repositories and their worktrees",
   "workspaces.setup_minutes": "repositories and their worktrees",
-  "links.allowed_sites": "links in a conversation",
   "onboarding.": "the first run",
 };
