@@ -113,26 +113,48 @@ fn search_rebuild() {
         let numbers = numbers.query_map([], |row| row.get(0)).expect("runs");
         numbers.collect::<Result<_, _>>().expect("reads")
     };
-    // Damaged in three ways. Whoever deletes a document takes its words along.
-    for (damage, what) in [
-        ("DELETE FROM search_doc WHERE id % 3 = 0", "documents"),
-        ("DELETE FROM search_text WHERE id % 5 = 0", "words"),
+    // Whole documents can be missing, and then only these are written. Words
+    // without a text and a text without words cannot be put right.
+    let without_words = |which: &str| {
+        format!(
+            "INSERT INTO search_fts (search_fts, rowid, title, body)
+             SELECT 'delete', id, title, body FROM search_text WHERE {which};"
+        )
+    };
+    for (damage, reason, what) in [
+        (
+            without_words("id % 3 = 0")
+                + "DELETE FROM search_text WHERE id % 3 = 0;
+                   DELETE FROM search_doc WHERE id % 3 = 0;",
+            Reason::Differs,
+            "documents",
+        ),
+        (without_words("id % 5 = 0"), Reason::Damaged, "words"),
         (
             "INSERT INTO search_doc (kind, ref_id, title_content_id, updated_seq)
-             VALUES ('session', 'nothing', 'nothing', 1)",
+             VALUES ('thread', 'nothing', 'nothing', 1),
+                    ('unheard of', 'nothing', 'nothing', 1)"
+                .to_owned(),
+            Reason::Differs,
             "a document of nothing",
         ),
     ] {
         assert_eq!(needed(&desk.store).expect("looks"), None, "before {what}");
-        let changed = raw(desk.path()).execute(damage, []).expect("damages");
-        assert!(changed > 0);
-        let reason = needed(&desk.store).expect("looks");
-        assert_eq!(reason, Some(Reason::Differs), "{what}");
+        raw(desk.path()).execute_batch(&damage).expect("damages");
+        assert_eq!(needed(&desk.store).expect("looks"), Some(reason), "{what}");
         let good = numbers();
-        Rebuild::begin(&desk.store, Actor::System, Reason::Differs)
-            .and_then(|rebuild| rebuild.finish(&desk.store))
-            .expect("makes the index again");
-        assert!(numbers().is_superset(&good), "what was good was left alone");
+        let mut rebuild = Rebuild::begin(&desk.store, Actor::System, reason).expect("begins");
+        if what == "a document of nothing" {
+            // It belongs to nothing, so it has to go, and cannot.
+            let finished = rebuild.finish(&desk.store);
+            assert!(matches!(finished, Err(StoreError::Corrupt)));
+            rebuild = Rebuild::begin(&desk.store, Actor::System, Reason::Damaged).expect("begins");
+        }
+        rebuild.finish(&desk.store).expect("makes the index again");
+        assert!(
+            what != "documents" || numbers().is_superset(&good),
+            "what was good was left alone"
+        );
         let now: Vec<_> = postings(desk.path())
             .into_iter()
             .filter(|it| it.0 != "file")
@@ -151,17 +173,31 @@ fn a_rebuild_goes_on_beside_other_commands() {
     let (desk, sessions, workspace) = used();
     let mut dice = Dice(13);
     let mut rebuild = begin(&desk.store);
-    let last = || -> i64 {
-        let sql = "SELECT max(id) FROM search_doc";
-        raw(desk.path())
-            .query_row(sql, [], |row| row.get(0))
-            .expect("reads")
-    };
     let mut steps = 0;
+    let mut written = 0;
     while !rebuild.is_done() {
-        let before = last();
+        let db = raw(desk.path());
+        let newest: i64 = db
+            .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))
+            .expect("reads");
+        let of_step = |sql: &str| -> i64 {
+            let sql = format!(
+                "SELECT {sql} FROM search_doc AS d JOIN search_text AS t ON t.id = d.id
+                 WHERE updated_seq = ?1"
+            );
+            db.query_row(&sql, [newest], |row| row.get(0))
+                .expect("reads")
+        };
+        let before = of_step("count(*)");
         rebuild.step(&desk.store).expect("does a part");
-        assert!(last() - before <= 64, "{}", last() - before);
+        let documents = of_step("count(*)") - before;
+        let bytes = of_step("coalesce(sum(octet_length(title) + octet_length(body)), 0)");
+        // A little more than it aims for, because it does not cut a text.
+        assert!(
+            documents <= 256 && bytes < 30_000,
+            "{documents}, {bytes} bytes"
+        );
+        written += documents;
         steps += 1;
         // Everything is found at every moment.
         assert_eq!(desk.find("growth").groups.len(), 1);
@@ -177,6 +213,7 @@ fn a_rebuild_goes_on_beside_other_commands() {
         desk.files(&workspace, &[&format!("src/{steps}.rs"), "src/kept.rs"]);
     }
     assert!(steps >= 8, "{steps}");
+    assert!(written > 300, "{written}");
     let now: Vec<_> = postings(desk.path()).into_iter().collect();
     let (files, rest): (Vec<_>, Vec<_>) = now.into_iter().partition(|it| it.0 == "file");
     let should: Vec<_> = expected(desk.path()).into_iter().collect();
@@ -281,10 +318,14 @@ fn a_damaged_index_is_made_again() {
 
     let again = || Rebuild::begin(&desk.store, Actor::System, Reason::Damaged).expect("begins");
     let mut rebuild = again();
-    for _ in 0..3 {
-        rebuild.step(&desk.store).expect("does a part");
-    }
-    raw(desk.path()).execute_batch(damage).expect("breaks it");
+    rebuild.step(&desk.store).expect("does a part");
+    // The list of its parts, which is read whenever something is added. What is
+    // wrong with a page is noticed when it is searched or merged.
+    raw(desk.path())
+        .execute_batch(
+            "UPDATE search_fts_data SET block = x'00000001ffffffffffffffff' WHERE id = 10",
+        )
+        .expect("breaks it");
     let failed = loop {
         if let Err(err) = rebuild.step(&desk.store) {
             break err;
@@ -336,8 +377,8 @@ fn a_start_knows_whether_the_index_is_good() {
     store.close().expect("closes");
     raw(dir.path())
         .execute_batch(
-            "DROP TRIGGER content_leaves_the_index_first;
-             DROP TRIGGER search_doc_takes_its_text;
+            "DROP TRIGGER content_goes_after_its_document;
+             DROP TRIGGER search_doc_goes_after_its_text;
              DROP TRIGGER search_doc_keeps_its_number;
              DROP TABLE search_text;
              DROP TABLE search_state;

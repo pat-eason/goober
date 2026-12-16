@@ -172,9 +172,7 @@ fn a_damaged_index_stops_no_command() {
             assert_eq!(text.files(desk.dir.path()), [], "{what}");
         }
         // Whoever fills the index is told, once for each time it is damaged.
-        // Without the lengths, words still go in and out as they should.
-        let told = usize::from(what != "no lengths");
-        assert_eq!(desk.told.load(Ordering::SeqCst), told, "{what}");
+        assert_eq!(desk.told.load(Ordering::SeqCst), 1, "{what}");
 
         desk.store.empty_index().expect("empties");
         assert_eq!(desk.count("SELECT count(*) FROM search_doc"), 0, "{what}");

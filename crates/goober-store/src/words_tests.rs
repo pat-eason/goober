@@ -266,10 +266,10 @@ fn a_merge_that_is_half_done_keeps_beginnings_of_words() {
         let done = shelf.store.run(move |writer| {
             words::alone(&writer.db, |db| {
                 for id in ids {
-                    db.execute(
-                        "DELETE FROM search_doc WHERE body_content_id = ?1",
-                        [id.as_str()],
-                    )?;
+                    let sql = "SELECT id FROM search_doc WHERE body_content_id = ?1";
+                    let id: i64 = db.query_row(sql, [id.as_str()], |row| row.get(0))?;
+                    words::take_out(db, id)?;
+                    db.execute("DELETE FROM search_doc WHERE id = ?1", [id])?;
                 }
                 Ok(())
             })

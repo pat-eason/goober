@@ -1,8 +1,8 @@
 //! Getting words out of the search index for good.
 //!
-//! What goes into the index is kept in `search_text`, and triggers move words in
-//! and out with its rows. So the words that are taken out are always those that
-//! were put in. Two things are left to do here.
+//! What [`put_in`] puts into the index it also keeps in `search_text`, and
+//! [`take_out`] goes by that. So the words that are taken out are always those
+//! that were put in, and the schema refuses to delete any of it in another order.
 //!
 //! **Taking out much at once.** SQLite can take the words of a document out of
 //! every page they are in. That is quick for one message and would keep
@@ -22,7 +22,7 @@
 
 use std::time::{Duration, Instant};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::error::{Result, StoreError};
 
@@ -58,6 +58,57 @@ pub(crate) fn is_clean(db: &Connection) -> Result<bool> {
 fn state(db: &Connection, what: &str) -> Result<bool> {
     let sql = format!("SELECT {what} FROM search_state");
     Ok(db.prepare_cached(&sql)?.query_row([], |row| row.get(0))?)
+}
+
+/// Index the document with this number.
+pub(crate) fn put_in(db: &Connection, id: i64, title: &str, body: &str) -> Result<()> {
+    for sql in [
+        "INSERT INTO search_text (id, title, body) VALUES (?1, ?2, ?3)",
+        "INSERT INTO search_fts (rowid, title, body) VALUES (?1, ?2, ?3)",
+    ] {
+        db.prepare_cached(sql)?.execute((id, title, body))?;
+    }
+    Ok(())
+}
+
+/// How much text it has in the index, in bytes.
+pub(crate) fn size(db: &Connection, id: i64) -> Result<i64> {
+    let size = db
+        .prepare_cached(
+            "SELECT octet_length(title) + octet_length(body) FROM search_text WHERE id = ?1",
+        )?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
+    Ok(size.unwrap_or(0))
+}
+
+/// Take it out again, with the words it was put in with.
+///
+/// The index knows the length of each document it has. If it has one without a
+/// text or the other way round, nobody knows which words are in it, and it is as
+/// good as damaged.
+pub(crate) fn take_out(db: &Connection, id: i64) -> Result<()> {
+    let kept = db
+        .prepare_cached("SELECT title, body FROM search_text WHERE id = ?1")?
+        .query_row([id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .optional()?;
+    let is_indexed: bool = db
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM search_fts_docsize WHERE id = ?1)")?
+        .query_row([id], |row| row.get(0))?;
+    let Some((title, body)) = kept.filter(|_| is_indexed) else {
+        return Err(StoreError::Corrupt);
+    };
+    // Not one statement that selects the text itself: SQLite would write all
+    // that the index has in memory before it, for every single document.
+    db.prepare_cached(
+        "INSERT INTO search_fts (search_fts, rowid, title, body) VALUES ('delete', ?1, ?2, ?3)",
+    )?
+    .execute((id, title, body))?;
+    db.prepare_cached("DELETE FROM search_text WHERE id = ?1")?
+        .execute([id])?;
+    Ok(())
 }
 
 /// From here on, and until [`take_out_words`], removed documents are only
@@ -133,8 +184,6 @@ pub(crate) fn give_up(db: &Connection) -> Result<()> {
 
 /// Throw everything out, words and documents. It works on a damaged index too.
 pub(crate) fn empty(db: &Connection) -> Result<()> {
-    // So that no trigger looks for words.
-    give_up(db)?;
     db.execute(
         "INSERT INTO search_fts (search_fts) VALUES ('delete-all')",
         [],

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rusqlite::{Connection, Params, Row};
+use rusqlite::{Connection, OptionalExtension, Params, Row};
 use serde_json::json;
 
 use crate::connection::Guard;
@@ -39,12 +39,29 @@ pub struct WriteTx<'a> {
     pub(crate) purged: bool,
     /// Within [`Self::indexing`].
     in_index: bool,
+    /// What it has to do at its end, by the numbers of documents.
+    words: BTreeMap<i64, Words>,
     /// This command found out that the search index is damaged.
     pub(crate) found_damage: bool,
     /// How much text this command took out of the index.
     taken_out: i64,
     /// It was too much, and the rest is only marked. See `words`.
     marking: bool,
+}
+
+/// What becomes of the words of one document.
+struct Words {
+    /// It has some in the index, which go.
+    are_there: bool,
+    /// The title and body it gets. None when the document goes too.
+    new: Option<(String, String)>,
+}
+
+impl Words {
+    const THERE: Self = Self {
+        are_there: true,
+        new: None,
+    };
 }
 
 impl<'a> WriteTx<'a> {
@@ -58,6 +75,7 @@ impl<'a> WriteTx<'a> {
             last_seq: 0,
             purged: false,
             in_index: false,
+            words: BTreeMap::new(),
             found_damage: false,
             taken_out: 0,
             marking: false,
@@ -241,26 +259,37 @@ impl<'a> WriteTx<'a> {
     }
 
     fn put_in(&mut self, doc: &SearchDoc<'_>, newest: i64) -> Result<()> {
-        self.unindex(doc.kind, doc.ref_id)?;
-        self.db
+        // It keeps its number, so that its old and new words are written together.
+        let there: Option<i64> = self
+            .db
+            .prepare_cached("SELECT id FROM search_doc WHERE kind = ?1 AND ref_id = ?2")?
+            .query_row([doc.kind, doc.ref_id], |row| row.get(0))
+            .optional()?;
+        let row = (
+            doc.kind,
+            doc.ref_id,
+            doc.scope_id,
+            doc.title_content_id.map(ContentId::as_str),
+            doc.body_content_id.map(ContentId::as_str),
+            newest,
+        );
+        let id: i64 = self
+            .db
             .prepare_cached(
                 "INSERT INTO search_doc
                    (kind, ref_id, scope_id, title_content_id, body_content_id, updated_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (kind, ref_id) DO UPDATE SET
+                   scope_id = excluded.scope_id, title_content_id = excluded.title_content_id,
+                   body_content_id = excluded.body_content_id, updated_seq = excluded.updated_seq
+                 RETURNING id",
             )?
-            .execute((
-                doc.kind,
-                doc.ref_id,
-                doc.scope_id,
-                doc.title_content_id.map(ContentId::as_str),
-                doc.body_content_id.map(ContentId::as_str),
-                newest,
-            ))?;
-        // A trigger puts the words into the index.
-        let id = self.db.last_insert_rowid();
-        self.db
-            .prepare_cached("INSERT INTO search_text (id, title, body) VALUES (?1, ?2, ?3)")?
-            .execute((id, doc.title, doc.body))?;
+            .query_row(row, |row| row.get(0))?;
+        let words = self.words.entry(id).or_insert(Words {
+            are_there: there.is_some(),
+            new: None,
+        });
+        words.new = Some((doc.title.to_owned(), doc.body.to_owned()));
         Ok(())
     }
 
@@ -282,45 +311,15 @@ impl<'a> WriteTx<'a> {
     }
 
     fn take_out(&mut self, filter: &str, params: impl Params) -> Result<()> {
-        struct Doc {
-            id: i64,
-            kind: String,
-            ref_id: String,
-            size: i64,
-        }
-        let docs: Vec<Doc> = self
+        let docs: Vec<(i64, String, String)> = self
             .db
             .prepare_cached(&format!(
-                "SELECT d.id, kind, ref_id, coalesce(octet_length(title) + octet_length(body), 0)
-                 FROM search_doc AS d LEFT JOIN search_text AS t ON t.id = d.id WHERE {filter}"
+                "SELECT id, kind, ref_id FROM search_doc WHERE {filter}"
             ))?
-            .query_map(params, |row| {
-                Ok(Doc {
-                    id: row.get(0)?,
-                    kind: row.get(1)?,
-                    ref_id: row.get(2)?,
-                    size: row.get(3)?,
-                })
-            })?
+            .query_map(params, |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        if docs.is_empty() {
-            return Ok(());
-        }
-        self.taken_out += docs.iter().map(|doc| doc.size).sum::<i64>();
-        // If the next purge has to write all of the index anyway, there is no
-        // use in being thorough now.
-        if !self.marking && (self.taken_out > words::AT_ONCE || words::has_leftovers(self.db)?) {
-            words::only_mark(self.db)?;
-            self.marking = true;
-        }
-        for Doc {
-            id, kind, ref_id, ..
-        } in docs
-        {
-            // Triggers take its words and its text along.
-            self.db
-                .prepare_cached("DELETE FROM search_doc WHERE id = ?1")?
-                .execute([id])?;
+        for (id, kind, ref_id) in docs {
+            self.words.entry(id).or_insert(Words::THERE).new = None;
             self.changes.push(Change {
                 table: "search_doc".to_owned(),
                 key: BTreeMap::from([
@@ -332,8 +331,51 @@ impl<'a> WriteTx<'a> {
         Ok(())
     }
 
+    /// Carry out what was said about the words of documents, all at once and in
+    /// the order of their numbers. The index writes all it has in memory each
+    /// time that a number is smaller than the one before.
+    fn write_words(&mut self) -> Result<()> {
+        let words = std::mem::take(&mut self.words);
+        for (id, _) in words.iter().filter(|(_, words)| words.are_there) {
+            self.taken_out += words::size(self.db, *id)?;
+        }
+        // If the next purge has to write all of the index anyway, there is no
+        // use in being thorough now.
+        let goes = words.values().any(|words| words.are_there);
+        if goes
+            && !self.marking
+            && (self.taken_out > words::AT_ONCE || words::has_leftovers(self.db)?)
+        {
+            words::only_mark(self.db)?;
+            self.marking = true;
+        }
+        for (id, Words { are_there, new }) in words {
+            if are_there {
+                words::take_out(self.db, id)?;
+            }
+            if let Some((title, body)) = new {
+                words::put_in(self.db, id, &title, &body)?;
+            } else {
+                self.db
+                    .prepare_cached("DELETE FROM search_doc WHERE id = ?1")?
+                    .execute([id])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// How much waits for the end of [`Self::indexing`]: roughly the bytes of the
+    /// new texts, and a little for each document. For whoever has thousands of
+    /// them and does not want to keep others waiting.
+    pub fn to_be_indexed(&self) -> usize {
+        let new = self.words.values().map(|words| words.new.as_ref());
+        new.map(|new| 100 + new.map_or(0, |(title, body)| title.len() + body.len()))
+            .sum()
+    }
+
     /// Change several documents of the search index. Doing it here and not one
-    /// by one writes far fewer pages.
+    /// by one writes far fewer pages. What goes is still there for queries until
+    /// the end of it.
     ///
     /// None when the index is damaged. Then `work` was not run, or all it did
     /// is undone, and the command can go on: a person has to be able to send a
@@ -351,9 +393,11 @@ impl<'a> WriteTx<'a> {
         self.db.execute_batch("SAVEPOINT indexing")?;
         self.in_index = true;
         let done = work(self).and_then(|done| {
+            self.write_words()?;
             words::settle(self.db)?;
             Ok(done)
         });
+        self.words.clear();
         self.in_index = false;
         if done.is_err() {
             self.db.execute_batch("ROLLBACK TO indexing")?;

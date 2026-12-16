@@ -1,7 +1,7 @@
 -- Purging one message should not make everybody wait until the whole index has
 -- been written again. So the words of a document are taken out of the pages they
 -- are in, which needs the text they were made from. That text is kept here,
--- beside the index, and nothing but the triggers below moves words in and out.
+-- beside the index.
 
 -- Nothing has filled the index before this version. Whatever is in it all the
 -- same comes back when the index is made again.
@@ -48,28 +48,28 @@ CREATE TABLE search_text (
   body TEXT NOT NULL
 ) STRICT;
 
-CREATE TRIGGER search_text_adds_its_words AFTER INSERT ON search_text
-BEGIN
-  INSERT INTO search_fts (rowid, title, body) VALUES (NEW.id, NEW.title, NEW.body);
-END;
-CREATE TRIGGER search_text_takes_its_words AFTER DELETE ON search_text
-WHEN (SELECT damaged FROM search_state) = 0
-BEGIN
-  INSERT INTO search_fts (search_fts, rowid, title, body)
-  VALUES ('delete', OLD.id, OLD.title, OLD.body);
-END;
+-- The words go first, then the text they were made from, then the document, and
+-- only then the text in `content`. Otherwise nobody could say any more which
+-- words to look for, and a purge would be called finished while they are there.
+-- These only refuse what is out of order. A trigger that moved the words itself
+-- would make SQLite write the index again for every single document. For the
+-- same reason they say FAIL and not ABORT: every command that gets an error is
+-- undone as a whole in any case.
+CREATE TRIGGER search_text_goes_after_its_words BEFORE DELETE ON search_text
+WHEN EXISTS (SELECT 1 FROM search_fts_docsize WHERE id = OLD.id)
+BEGIN SELECT RAISE(FAIL, 'the words go before the indexed text'); END;
 CREATE TRIGGER search_text_stays_as_it_is BEFORE UPDATE ON search_text
-BEGIN SELECT RAISE(ABORT, 'indexed text is replaced, not changed'); END;
+BEGIN SELECT RAISE(FAIL, 'indexed text is replaced, not changed'); END;
 
-CREATE TRIGGER search_doc_takes_its_text AFTER DELETE ON search_doc
-BEGIN DELETE FROM search_text WHERE id = OLD.id; END;
+CREATE TRIGGER search_doc_goes_after_its_text BEFORE DELETE ON search_doc
+WHEN EXISTS (SELECT 1 FROM search_text WHERE id = OLD.id)
+BEGIN SELECT RAISE(FAIL, 'the indexed text goes before its document'); END;
 CREATE TRIGGER search_doc_keeps_its_number BEFORE UPDATE OF id ON search_doc
-BEGIN SELECT RAISE(ABORT, 'a search document keeps its number'); END;
+BEGIN SELECT RAISE(FAIL, 'a search document keeps its number'); END;
 
--- A purge that forgot the index would say it is finished while the words are
--- still there. Of a damaged index nothing is kept, so there it is no matter.
-CREATE TRIGGER content_leaves_the_index_first BEFORE DELETE ON content
+-- Of a damaged index nothing is kept, so there it is no matter.
+CREATE TRIGGER content_goes_after_its_document BEFORE DELETE ON content
 WHEN (SELECT damaged FROM search_state) = 0 AND (
   EXISTS (SELECT 1 FROM search_doc WHERE title_content_id = OLD.id)
   OR EXISTS (SELECT 1 FROM search_doc WHERE body_content_id = OLD.id))
-BEGIN SELECT RAISE(ABORT, 'a text leaves the search index before it is deleted'); END;
+BEGIN SELECT RAISE(FAIL, 'a text leaves the search index before it is deleted'); END;

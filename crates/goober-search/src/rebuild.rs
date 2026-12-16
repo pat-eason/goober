@@ -23,14 +23,21 @@ use crate::Rows;
 use crate::docs::{Again, SOURCES, Source, refresh};
 use crate::files;
 
-/// How long one transaction may go on taking rows. Others wait that long, for
-/// the document that was begun, and for the commit, which takes longer the more
-/// words there are. With less, many more pages are written in all: each commit
+/// How much text one transaction may take, in bytes. Others wait until its words
+/// are written. With less, many more pages are written in all: each transaction
 /// writes the same few again.
-pub(crate) const ROOM: Duration = Duration::from_millis(10);
+const ROOM: usize = 24_000;
 
-/// How many rows are looked up at once. [`ROOM`] usually ends a step earlier.
-const ROWS: i64 = 64;
+/// How long it may go on looking at documents when there is nothing to write.
+const TIME: Duration = Duration::from_millis(10);
+
+/// Whether a transaction that began at that moment has done its part.
+pub(crate) fn is_full(tx: &WriteTx<'_>, started: Instant) -> bool {
+    tx.to_be_indexed() >= ROOM || started.elapsed() > TIME
+}
+
+/// How many rows are looked up at once. [`is_full`] can end a step earlier.
+const ROWS: i64 = 256;
 
 /// Counted up when the same text gives other words than before. An index from
 /// an earlier version is then made again at the next start.
@@ -142,8 +149,11 @@ pub fn needed(store: &Store) -> Result<Option<Reason>, StoreError> {
             return Ok(Some(Reason::Differs));
         }
     }
-    let (documents, with_words) = store.read(|r| counts(r))?;
-    Ok((documents != with_words).then_some(Reason::Differs))
+    // Words that belong to nothing, or the other way round. Nobody knows which
+    // words those are, so the store cannot put it right document by document.
+    let [documents, texts, with_words] = store.read(|r| counts(r))?;
+    let matches = documents == texts && documents == with_words;
+    Ok((!matches).then_some(Reason::Damaged))
 }
 
 /// Whether the store has given up on the index. Nothing is in it, as far as
@@ -153,12 +163,14 @@ pub(crate) fn is_damaged(db: &impl Rows) -> Result<bool, StoreError> {
     Ok(damaged.unwrap_or(false))
 }
 
-/// How many documents there are, and how many of them have their words.
-fn counts(db: &impl Rows) -> Result<(i64, i64), StoreError> {
+/// How many documents there are, how many texts of documents, and how many
+/// documents have words.
+fn counts(db: &impl Rows) -> Result<[i64; 3], StoreError> {
     let counts = db.one(
-        "SELECT (SELECT count(*) FROM search_doc), (SELECT count(*) FROM search_fts_docsize)",
+        "SELECT (SELECT count(*) FROM search_doc), (SELECT count(*) FROM search_text),
+           (SELECT count(*) FROM search_fts_docsize)",
         [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?]),
     )?;
     Ok(counts.unwrap_or_default())
 }
@@ -201,8 +213,8 @@ fn rows_before(table: &str) -> String {
 pub struct Rebuild {
     stage: Stage,
     again: Again,
-    /// The largest number of a document when it began.
-    old: i64,
+    /// The event that says so. Documents written since are of a later one.
+    begun: i64,
 }
 
 impl Rebuild {
@@ -213,21 +225,17 @@ impl Rebuild {
         if reason == Reason::Damaged {
             store.empty_index()?;
         }
-        let done = store.write(move |tx| {
+        let begun = store.write(move |tx| {
             tx.append(
                 NewEvent::new(actor, STARTED, ENTITY, ENTITY)
                     .data("version", VERSION)
                     .data("reason", reason.as_str()),
-            )?;
-            let old = tx.one("SELECT coalesce(max(id), 0) FROM search_doc", [], |row| {
-                row.get(0)
-            })?;
-            Ok::<_, StoreError>(old.unwrap_or(0))
+            )
         })?;
         Ok(Self {
             stage: Stage::of_table(0),
             again: reason.again(),
-            old: done.value,
+            begun: begun.value,
         })
     }
 
@@ -245,12 +253,12 @@ impl Rebuild {
     /// time.
     pub fn step(&mut self, store: &Store) -> Result<Duration, StoreError> {
         let started = Instant::now();
-        let (stage, again, old) = (self.stage.clone(), self.again, self.old);
+        let (stage, again, begun) = (self.stage.clone(), self.again, self.begun);
         let next = store.write(move |tx| {
             if stage == Stage::Last {
                 return last(tx).map(Some);
             }
-            tx.indexing(|tx| step(tx, stage, again, old))
+            tx.indexing(|tx| step(tx, stage, again, begun))
         })?;
         // Only here, so that the store remembers that the index is damaged.
         self.stage = next.value.ok_or(StoreError::Corrupt)?;
@@ -266,7 +274,7 @@ impl Rebuild {
     }
 }
 
-fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, old: i64) -> Result<Stage, StoreError> {
+fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, begun: i64) -> Result<Stage, StoreError> {
     let started = Instant::now();
     match stage {
         Stage::Rows { at, before } => {
@@ -278,7 +286,7 @@ fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, old: i64) -> Result<St
             })?;
             for id in &ids {
                 refresh(tx, source, id, again)?;
-                if started.elapsed() > ROOM {
+                if is_full(tx, started) {
                     let before = id.clone();
                     return Ok(Stage::Rows { at, before });
                 }
@@ -294,9 +302,9 @@ fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, old: i64) -> Result<St
                     "SELECT id, kind, ref_id, scope_id,
                        EXISTS (SELECT 1 FROM search_fts_docsize WHERE id = d.id)
                      FROM search_doc AS d
-                     WHERE id > ?1 AND id <= ?2 ORDER BY id LIMIT {ROWS}"
+                     WHERE id > ?1 AND updated_seq < ?2 ORDER BY id LIMIT {ROWS}"
                 ),
-                [after, old],
+                [after, begun],
                 |row| {
                     Ok(Old {
                         number: row.get(0)?,
@@ -311,7 +319,7 @@ fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, old: i64) -> Result<St
             for doc in &docs {
                 look_at(tx, doc, again)?;
                 after = doc.number;
-                if started.elapsed() > ROOM {
+                if is_full(tx, started) {
                     return Ok(Stage::Old { after });
                 }
             }
@@ -325,7 +333,7 @@ fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, old: i64) -> Result<St
 }
 
 fn last(tx: &mut WriteTx<'_>) -> Result<Stage, StoreError> {
-    let (documents, _) = counts(tx)?;
+    let [documents, ..] = counts(tx)?;
     tx.append(
         NewEvent::new(Actor::System, DONE, ENTITY, ENTITY)
             .data("version", VERSION)

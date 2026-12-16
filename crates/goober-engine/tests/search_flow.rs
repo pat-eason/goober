@@ -420,9 +420,13 @@ fn search_rebuild_by_the_engine() {
 
     // A damaged one is not, whether documents are gone or their words.
     let mut engine = engine;
-    for damage in [
-        "DELETE FROM search_doc WHERE id % 2 = 0",
-        "DELETE FROM search_text WHERE id % 2 = 0",
+    let without_words = "INSERT INTO search_fts (search_fts, rowid, title, body)
+                         SELECT 'delete', id, title, body FROM search_text WHERE id % 2 = 0;";
+    let without_documents = "DELETE FROM search_text WHERE id % 2 = 0;
+                             DELETE FROM search_doc WHERE id % 2 = 0;";
+    for (damage, reason) in [
+        (format!("{without_words} {without_documents}"), "differs"),
+        (without_words.to_owned(), "damaged"),
     ] {
         engine.signal(nix::sys::signal::Signal::SIGKILL);
         let (_, dir) = engine.wait();
@@ -431,7 +435,7 @@ fn search_rebuild_by_the_engine() {
             row.get::<_, i64>(0)
         });
         let seq = seq.expect("reads").unsigned_abs();
-        assert!(db.execute(damage, []).expect("damages") > 100);
+        db.execute_batch(&damage).expect("damages");
         drop(db);
         engine = start_with(dir, |_| {});
         let mut app = Follower::enter(&engine);
@@ -439,14 +443,14 @@ fn search_rebuild_by_the_engine() {
         let begun = app.until("search.rebuild_started");
         assert_eq!(
             (&begun["actor"], &begun["data"]["reason"]),
-            (&json!("system"), &json!("differs"))
+            (&json!("system"), &json!(reason))
         );
         app.until("search.rebuilt");
         assert_eq!(answer(&mut app), before, "{damage}");
     }
     let log = engine.log();
     assert!(
-        log.contains("making the search index again reason=\"differs\""),
+        log.contains("making the search index again reason=\"damaged\""),
         "{log}"
     );
 }

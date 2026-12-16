@@ -405,67 +405,28 @@ fn fts5_available() {
     };
     accepted(
         &db,
-        "INSERT INTO search_text (id, title, body) VALUES (7, 'Caf\u{e9} garden', 'watering')",
+        "INSERT INTO search_fts (rowid, title, body) VALUES (7, 'Caf\u{e9} garden', 'watering')",
     );
     assert_eq!(find("cafe"), [7], "case and accents do not matter");
     assert_eq!(find("wat*"), [7]);
     assert!(find("xylophone").is_empty());
-    accepted(&db, "DELETE FROM search_text WHERE id = 7");
+    accepted(
+        &db,
+        "INSERT INTO search_fts (search_fts, rowid, title, body)
+         VALUES ('delete', 7, 'Caf\u{e9} garden', 'watering')",
+    );
     assert!(find("wat*").is_empty());
 }
 
-/// Words leave the index with the text they were made from, and that text never
-/// changes. Nobody who writes to these tables can get it wrong.
+/// The words go before the text they were made from, that before its document,
+/// and the document before the text in `content`. Whoever writes to these tables
+/// cannot get it wrong: no words are ever left without what says which they are.
 #[test]
-fn words_go_with_their_text() {
+fn a_text_goes_after_its_words() {
     let (_dir, _store, world, db) = seeded();
     let message = world.content("message").as_str();
-    let add = format!(
-        "INSERT INTO search_doc (id, kind, ref_id, body_content_id, updated_seq)
-           VALUES (7, 'message', 'a message', '{message}', 1);
-         INSERT INTO search_text VALUES (7, '', 'watering the garden');"
-    );
-    let found = || -> i64 {
-        let sql = "SELECT count(*) FROM search_fts WHERE search_fts MATCH 'wat*'";
-        db.query_row(sql, [], |row| row.get(0)).expect("searches")
-    };
-    let terms = || -> i64 {
-        let sql = "SELECT count(*) FROM search_fts_data WHERE instr(block, 'ering') > 0";
-        db.query_row(sql, [], |row| row.get(0)).expect("reads")
-    };
-    for (what, gone) in [
-        ("its document", "DELETE FROM search_doc WHERE id = 7"),
-        (
-            "another document in its place",
-            "INSERT OR REPLACE INTO search_doc (id, kind, ref_id, body_content_id, updated_seq)
-             VALUES (7, 'message', 'another', 'x', 1); DELETE FROM search_doc",
-        ),
-    ] {
-        db.execute_batch("PRAGMA recursive_triggers = 1")
-            .expect("as the store has it");
-        db.execute_batch(&add).expect("adds");
-        assert_eq!((found(), terms()), (1, 1), "{what}");
-        accepted(&db, gone);
-        assert_eq!((found(), terms()), (0, 0), "{what}");
-        let texts: i64 = db
-            .query_row("SELECT count(*) FROM search_text", [], |row| row.get(0))
-            .expect("reads");
-        assert_eq!(texts, 0, "{what}");
-    }
-
-    db.execute_batch(&add).expect("adds");
-    refused(
-        &db,
-        "indexed text is replaced, not changed",
-        "UPDATE search_text SET body = 'other words' WHERE id = 7",
-    );
-    refused(
-        &db,
-        "a search document keeps its number",
-        "UPDATE search_doc SET id = 8 WHERE id = 7",
-    );
-    // The store's own connection may delete a text during a purge. Not even then
-    // can it go before its words.
+    // As the store has it: it may delete a text during a purge, and a row that
+    // is replaced counts as deleted.
     db.create_scalar_function(
         "goober_may_purge",
         1,
@@ -474,14 +435,72 @@ fn words_go_with_their_text() {
         |_| Ok(true),
     )
     .expect("defines");
-    let delete = format!("DELETE FROM content WHERE id = '{message}'");
-    refused(
-        &db,
-        "a text leaves the search index before it is deleted",
-        &delete,
-    );
-    accepted(&db, "DELETE FROM search_doc WHERE id = 7");
-    accepted(&db, &delete);
+    db.execute_batch("PRAGMA recursive_triggers = 1")
+        .expect("sets");
+    db.execute_batch(&format!(
+        "INSERT INTO search_doc (id, kind, ref_id, body_content_id, updated_seq)
+           VALUES (7, 'message', 'a message', '{message}', 1);
+         INSERT INTO search_text VALUES (7, '', 'watering the garden');
+         INSERT INTO search_fts (rowid, title, body) VALUES (7, '', 'watering the garden');"
+    ))
+    .expect("adds");
+
+    let words = "INSERT INTO search_fts (search_fts, rowid, title, body)
+                 VALUES ('delete', 7, '', 'watering the garden')";
+    let in_order = [
+        (
+            "the words go before the indexed text",
+            words.to_owned(),
+            "DELETE FROM search_text WHERE id = 7".to_owned(),
+        ),
+        (
+            "the indexed text goes before its document",
+            "DELETE FROM search_text WHERE id = 7".to_owned(),
+            "DELETE FROM search_doc WHERE id = 7".to_owned(),
+        ),
+        (
+            "a text leaves the search index before it is deleted",
+            "DELETE FROM search_doc WHERE id = 7".to_owned(),
+            format!("DELETE FROM content WHERE id = '{message}'"),
+        ),
+    ];
+    for (why, _, too_early) in &in_order {
+        refused(&db, why, too_early);
+    }
+    for (why, sql) in [
+        (
+            "the words go before the indexed text",
+            "INSERT OR REPLACE INTO search_text VALUES (7, '', 'other words')",
+        ),
+        (
+            "the indexed text goes before its document",
+            "INSERT OR REPLACE INTO search_doc (id, kind, ref_id, body_content_id, updated_seq)
+             VALUES (7, 'message', 'another', 'x', 1)",
+        ),
+        (
+            "indexed text is replaced, not changed",
+            "UPDATE search_text SET body = 'other words' WHERE id = 7",
+        ),
+        (
+            "a search document keeps its number",
+            "UPDATE search_doc SET id = 8 WHERE id = 7",
+        ),
+    ] {
+        refused(&db, why, sql);
+    }
+    for (why, first, then) in &in_order {
+        refused(&db, why, then);
+        accepted(&db, first);
+    }
+    accepted(&db, &in_order[2].2);
+    let left: i64 = db
+        .query_row(
+            "SELECT count(*) FROM search_fts_data WHERE instr(block, 'ering') > 0",
+            [],
+            |row| row.get(0),
+        )
+        .expect("reads");
+    assert_eq!(left, 0);
 }
 
 #[test]

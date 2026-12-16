@@ -12,7 +12,7 @@ use goober_protocol::workspace::Limits;
 use goober_store::{Id, Reader, SearchDoc, StoreError, WriteTx};
 
 use crate::Rows;
-use crate::rebuild::ROOM;
+use crate::rebuild::is_full;
 use crate::spread::Spread;
 
 /// The most files of one workspace that can be found.
@@ -171,11 +171,11 @@ impl FilePlan {
         let started = Instant::now();
         while let Some(path) = self.remove.pop() {
             tx.unindex(SearchDoc::FILE, &format!("{}/{path}", self.tree))?;
-            if started.elapsed() > ROOM {
+            if is_full(tx, started) {
                 break;
             }
         }
-        while started.elapsed() <= ROOM
+        while !is_full(tx, started)
             && let Some(path) = self.add.pop()
         {
             index(tx, &self.tree, &path)?;
