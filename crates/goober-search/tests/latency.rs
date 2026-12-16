@@ -7,8 +7,8 @@
 //!
 //! It writes `bench/results/search-latency.json`. `GOOBER_SEARCH_DOCS` is the
 //! number of documents, or several with commas between them; without it there are
-//! 200,000. Each takes a few minutes. No automated test looks at any of these
-//! numbers.
+//! 200,000. What the file says about other numbers stays. Each takes a few
+//! minutes. No automated test looks at any of this.
 
 mod common;
 
@@ -239,25 +239,31 @@ fn search_latency() {
     if cfg!(debug_assertions) {
         panic!("only a release build says anything");
     }
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/results/search-latency.json");
     let sizes = std::env::var("GOOBER_SEARCH_DOCS").unwrap_or_else(|_| "200000".to_owned());
-    let mut report = BTreeMap::new();
     for size in sizes.split(',') {
         let documents: usize = size.trim().parse().expect("a number");
-        report.insert(format!("documents_{documents}"), measure(documents));
+        let before = load();
+        let mut measured = measure(documents);
+        measured["load_averages"] = json!([before, load()]);
+        // Beside what is there about other sizes.
+        let report = std::fs::read(&file).ok();
+        let report = report.and_then(|report| serde_json::from_slice(&report).ok());
+        let mut report: BTreeMap<String, Json> = report.unwrap_or_default();
+        report.insert(format!("documents_{documents}"), measured);
+        let text = serde_json::to_string_pretty(&report).expect("JSON") + "\n";
+        std::fs::write(&file, &text).expect("writes");
+        println!("{text}");
     }
+}
+
+/// How busy the machine was in the last 1, 5 and 15 minutes.
+fn load() -> String {
     let load = std::process::Command::new("/usr/bin/uptime").output();
     let load = String::from_utf8(load.expect("runs").stdout).expect("text");
     let load = load.split("load averages:").nth(1).unwrap_or_default();
-    let report = json!({
-        "tool": "cargo test --release -p goober-search search_latency -- --ignored",
-        "load_averages_at_the_end": load.trim(),
-        "results": report,
-    });
-    let file =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/results/search-latency.json");
-    let text = serde_json::to_string_pretty(&report).expect("JSON") + "\n";
-    std::fs::write(file, &text).expect("writes");
-    println!("{text}");
+    load.trim().to_owned()
 }
 
 fn measure(documents: usize) -> Json {
