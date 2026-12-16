@@ -43,9 +43,9 @@ enforced by:
 The renderer runs with context isolation and the sandbox on, Node integration
 off, no engine socket, a narrow typed preload, schema-validated IPC with sender
 checks, and a strict content security policy served from a custom `app://`
-protocol. Packaged builds turn off the Electron fuses that allow running as
-plain Node or attaching an inspector, and exit if started with a remote
-debugging port.
+protocol. It reaches nothing on the network, by any means. Packaged builds turn
+off the Electron fuses that allow running as plain Node or attaching an
+inspector, and exit if started with a remote debugging port.
 
 ### I5. Argument-vector spawning
 
@@ -72,6 +72,93 @@ are off by default.
 and cannot approve or deny anything. Hook output can reach an agent's context,
 and a decision object is how a permission hook decides, so the reporter never
 emits either.
+
+## The app's window
+
+How the Electron app keeps I4, and what it adds to I1 and I2.
+
+**What a page can do.** `window.goober` has four functions: call a method of the
+engine, follow the event log, get the port of a terminal, and be told about the
+connection. The main process checks every message: it must come from the top
+frame of one of the app's own windows, from the origin `app://goober`, and a
+method must be in the list generated from the engine. Parameters must be plain
+JSON. Whether they fit the method is for the engine to decide. A page never gets
+the socket, the token, a path or a process id, and of a failed connection it
+learns only the name of the case.
+
+What a terminal shows comes over a port, and the port is all that a page has of
+a view. The number that the engine knows the view by is chosen in the main
+process and stays there, and the methods that take one are refused to pages. So
+no page can name a view of another.
+
+**Where pages come from.** `app://goober/` serves a fixed list of files that is
+read once, when the app starts. A request looks up a name in that list and never
+reaches the file system, so no path leads out of it. Every answer carries the
+content policy. The session lives in memory: no cache, service worker or storage
+is left for a later version.
+
+**Where pages can go.** Nowhere. Navigation, new windows, embedded pages and
+saving files are refused, and so is every permission.
+
+A link to an `https` address, without a name or password in it, opens in the
+user's browser when the user has clicked it or pressed Enter on it. The preload
+decides whether it was the user, out of the page's reach: an event that a script
+made up does not count. The main process also wants to have seen a click or a key
+in that window within five seconds, and each is good for one link. `window.open`
+opens nothing.
+
+**The network.** The app never uses it. Everything outside goes through the
+engine. Five levels keep a page that was taken over from doing otherwise, because
+each alone leaves something open:
+
+| Level | Leaves open when it is the only one |
+|---|---|
+| `Content-Security-Policy` | WebRTC, looking up names |
+| Requests are cancelled in the main process | WebRTC, WebTransport, looking up names, signing in with another site (FedCM) |
+| `Connection-Allowlist: (response-origin)` | Nothing that we know of |
+| Chromium resolves no name and no address (`--host-resolver-rules`) | WebRTC over UDP to a numeric address |
+| WebRTC may use UDP only through a proxy, and there is none | All that is not WebRTC over UDP |
+
+`app/e2e/leak.spec.ts` tries each way out against each level alone, with
+listeners on the same machine, and against the app with all of them. It also
+reads Chromium's own network log, which shows that the app looks up no name and
+opens no connection from its start to its end. Two things look like levels and
+are none: Chromium ignores the `webrtc` directive of the content policy, and it
+has no switch that removes WebRTC.
+
+What is left to a page that was taken over:
+
+- It can put a link where the user is about to click, and the address can carry
+  data.
+- It is the app as far as the engine can tell. It can do all that the app can,
+  and that includes typing into a terminal, whose programs can use the network.
+
+**When the page crashes** it is loaded again, once. After a second crash within a
+minute there is a plain page with a button instead. What the old page had open in
+the engine is let go of.
+
+**The engine.** A packaged app starts the engine it ships with. A development
+build has to be told which one, in `GOOBER_ENGINE_BIN`, by absolute path. `PATH`
+is never searched. The engine is given a short list of variables and not the
+app's environment, so an API key that a shell exports does not get into the
+engine or into what the engine starts. Before the app sends the token it checks
+that the run directory and the token belong to the user and to nobody else.
+
+**Development builds** refuse to work in the user's Library, where the live data
+is. The app tells Chromium not to use the Keychain, in every build. Only the
+engine opens it.
+
+**Electron's own recommendations** are followed, with these remarks:
+
+- The page has no remote content, so those about remote content hold by having
+  none.
+- The content policy allows inline styles, which xterm.js needs. Inline scripts
+  and `eval` are not allowed.
+- `shell.openExternal` gets addresses that come from content, which Electron
+  warns about. That is what a link is. Its scheme and form are checked, and that
+  the user has clicked.
+- The fuses are set when the app is packaged, which no build does yet. A packaged
+  app already refuses to start with a switch that opens it to a debugger.
 
 ## Purging a project
 

@@ -1,0 +1,139 @@
+// What the page can ask for. The preload offers exactly this as
+// `window.goober`, and nothing here names a socket, a token, a path or a
+// process.
+
+import type {
+  Attached,
+  ErrorBody,
+  Method,
+  Outcome,
+  Push,
+  Subscribed,
+} from "@goober/protocol";
+
+/**
+ * Why there is no connection. Only the name leaves the main process; the
+ * details are in its log.
+ *
+ * - `lost`: there was one until a moment ago.
+ * - `no_engine`: nobody is listening. The app is starting an engine.
+ * - `start_failed`: the engine was started and gave up.
+ * - `inside_terminal`: the app runs in one of Goober's own terminals.
+ * - `other_version`: the running engine speaks another protocol version.
+ * - `closed`: the engine closed the connection and did not say why.
+ */
+export type Cause =
+  | "lost"
+  | "no_engine"
+  | "start_failed"
+  | "inside_terminal"
+  | "other_version"
+  | "closed";
+
+export type EngineStatus =
+  | { state: "connecting" }
+  | { state: "connected"; version: string; services: readonly string[] }
+  | { state: "reconnecting"; cause: Cause };
+
+/**
+ * What a subscription delivers: what the engine pushes, and `subscribed` each
+ * time the engine took the subscription on. The first one comes before the
+ * first event. A later one means that the connection was lost in between:
+ * every event still arrives, but live messages of that time are gone.
+ *
+ * Nothing follows `resync_required`. Fetch the state again and subscribe from
+ * its `seq`.
+ */
+export type Delivery = Push | ({ push: "subscribed" } & Subscribed);
+
+/**
+ * What arrives on a terminal's port, in this order:
+ *
+ * 1. `attached`, once. Make an emulator of that size.
+ * 2. Bytes, until the end. The first `snapshot_bytes` of them are the screen as
+ *    it was, begin with a full reset and cost no credit. The rest is what the
+ *    program prints from there on, and uses up credit.
+ * 3. `ended`, once. The port is closed then.
+ *
+ * Without `attached` there is only the last one. Post a number to the port to
+ * grant that many bytes more. Grant what the emulator has finished with, and
+ * nothing for the snapshot. Without credit the program has to wait in its next
+ * print, and its end is not told before its last output was taken. Close the
+ * port to stop looking, which lets the program go on.
+ *
+ * The rest goes by the id of the terminal: `terminal.input`, `terminal.resize`
+ * and the other methods.
+ */
+export type TerminalMessage = { attached: Attached } | Uint8Array | TerminalEnd;
+
+/**
+ * - `finished`: the program has ended, and this was everything it printed.
+ * - `lost`: the connection to the engine is gone. Ask for a new port once it is
+ *   back. If it is the same engine the terminal is as it was. Another one says
+ *   that it is `lost` too.
+ * - `refused`: it was not attached, or the page granted what it cannot grant.
+ *   `error` is the engine's, such as `terminal_not_found`, or the app's.
+ */
+export type TerminalEnd =
+  | { ended: "finished" }
+  | { ended: "lost" }
+  | { ended: "refused"; error: ErrorBody };
+
+/** Most credit that a port can have left at any time. */
+export const MAX_CREDIT = 4 * 1024 * 1024;
+
+/** The message that carries a terminal's port to the page. */
+export interface TerminalPortMessage {
+  goober: "terminal-port";
+  terminal: string;
+}
+
+/** Codes that the app adds to those of the engine. */
+export type AppErrorCode =
+  /** There is no connection. The request was not sent. */
+  | "not_connected"
+  /**
+   * The connection went away before the answer came. The engine may or may not
+   * have carried the request out, so look before asking again.
+   */
+  | "connection_lost"
+  /** The page has too many requests open. This one was not sent. */
+  | "too_many_requests"
+  /** Not a request that can be sent. */
+  | "bad_request";
+
+export interface GooberApi {
+  /** Call a method of the engine. Never rejects: what went wrong is in the answer. */
+  invoke(method: Method, params?: object): Promise<Outcome>;
+  /**
+   * Follow the event log from after `sinceSeq`, across reconnects. The next
+   * messages wait until the handler has returned. Returns a function that ends
+   * the subscription.
+   */
+  subscribe(sinceSeq: number, handler: (message: Delivery) => void): () => void;
+  /**
+   * Look at a terminal, with `credit` bytes of live output to begin with. The
+   * port arrives as a window message with a `TerminalPortMessage`, because a
+   * port cannot be returned from here. What comes over it is described at
+   * `TerminalMessage`. A terminal can have several ports. Each is a view of its
+   * own, and nothing else leads to one.
+   */
+  terminalPort(terminal: string, credit: number): void;
+  /** Told at once, and again whenever it changes. Returns a function that ends it. */
+  onStatus(handler: (status: EngineStatus) => void): () => void;
+}
+
+/** The channels between preload and main. */
+export const CHANNEL = {
+  invoke: "goober:invoke",
+  subscribe: "goober:subscribe",
+  terminal: "goober:terminal",
+  watchStatus: "goober:watch-status",
+  status: "goober:status",
+  openLink: "goober:open-link",
+} as const;
+
+export const appError = (code: AppErrorCode, message: string): ErrorBody => ({
+  code,
+  message,
+});

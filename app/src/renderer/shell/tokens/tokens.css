@@ -1,0 +1,85 @@
+/*
+ * Everything about the look that is not a colour. Colours are in palette.ts.
+ * Components take all of it from here, and scripts/check-tokens.sh fails when
+ * one has a value of its own.
+ */
+:root {
+  --font-interface: "Figtree", system-ui, sans-serif;
+  --font-code: "JetBrains Mono", ui-monospace, monospace;
+
+  /* One number makes all interface text larger or smaller. */
+  --text-scale: 1;
+  --text-title: calc(26px * var(--text-scale));
+  --text-screen: calc(22px * var(--text-scale));
+  --text-reading: calc(15px * var(--text-scale));
+  --text-body: calc(14px * var(--text-scale));
+  --text-interface: calc(13.5px * var(--text-scale));
+  --text-small: calc(12.5px * var(--text-scale));
+  --text-code: 12.5px;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --line-tight: 1.25;
+  --line-body: 1.45;
+
+  /* Space inside and between things. `data-space` changes these. */
+  --space-1: 3px;
+  --space-2: 6px;
+  --space-3: 10px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --gap-panels: 6px;
+  --pad-strip: 4px;
+  --pad-panel: 8px;
+  --pad-screen: 24px;
+  --pad-edge: 17px;
+
+  --size-control: 34px;
+  --size-strip-item: 36px;
+  --size-icon: 18px;
+  --size-icon-small: 14px;
+  --size-dot: 7px;
+  --size-top-bar: 48px;
+  --size-status-bar: 36px;
+  --size-sidebar: 232px;
+  --size-text-column: 62ch;
+  /* Where the window's own buttons are, at the start of the top bar. */
+  --size-window-buttons: 84px;
+
+  --radius-panel: 10px;
+  --radius-card: 8px;
+  --radius-control: 7px;
+  --radius-inner: 6px;
+  --edge: 1px;
+  --edge-focus: 2px;
+
+  --time-hover: 120ms;
+  --time-leave: 220ms;
+  --time-arrive: 280ms;
+  --time-draw: 900ms;
+  --ease-arrive: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:root[data-space="roomy"] {
+  --space-1: 5px;
+  --space-2: 9px;
+  --space-3: 14px;
+  --space-4: 22px;
+  --space-5: 32px;
+  --gap-panels: 10px;
+  --pad-strip: 6px;
+  --pad-panel: 12px;
+  --pad-screen: 32px;
+  --size-control: 38px;
+  --size-strip-item: 40px;
+}
+
+/* Everything is there at once. Components need no rule of their own for this. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --time-hover: 0ms;
+    --time-leave: 0ms;
+    --time-arrive: 0ms;
+    --time-draw: 0ms;
+  }
+}

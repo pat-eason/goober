@@ -214,6 +214,39 @@ expect_fail "the crate is missing" "$r" $G
 r=$(chat_repo ''); put "$r" crates/goober-chat/Cargo.toml 'not a manifest'
 expect_fail "the tree cannot be read" "$r" $G
 
+# --- check-tokens: token_hardcoded ------------------------------------------
+G=check-tokens
+CSS=app/src/renderer/chat/chat.css
+TSX=app/src/renderer/chat/chat.tsx
+seed_fail "token_hardcoded: a #rrggbb colour" $G $CSS '.a { color: #8fb8f6; }'
+seed_fail "token_hardcoded: a short colour" $G $TSX '<path stroke="#fff" />'
+seed_fail "token_hardcoded: an rgb() colour" $G $CSS '.a { background: rgb(16 16 17 / 50%); }'
+seed_fail "token_hardcoded: an oklch() colour" $G $TSX 'const style = { color: "oklch(0.7 0.1 250)" };'
+seed_fail "token_hardcoded: a colour by name" $G $CSS '.a { border: 1px solid white; }'
+seed_fail "token_hardcoded: a colour by name in a style object" $G $TSX 'const style = { backgroundColor: "black" };'
+seed_fail "token_hardcoded: a font-family name" $G $CSS '.a { font-family: Figtree, sans-serif; }'
+seed_fail "token_hardcoded: a fontFamily in a style object" $G $TSX "const style = { fontFamily: 'Menlo' };"
+seed_fail "token_hardcoded: a font-size: 14px" $G $CSS '.a { font-size: 14px; }'
+seed_fail "token_hardcoded: a fontSize in a style object" $G $TSX 'const style = { fontSize: 14 };'
+seed_fail "token_hardcoded: the short form of font" $G $CSS '.a { font: 500 13px var(--font-interface); }'
+seed_fail "token_hardcoded: a left: 0 side" $G $CSS '.a { left: 0; }'
+seed_fail "token_hardcoded: a side in a style object" $G $TSX 'const style = { position: "absolute", right: 4 };'
+seed_fail "token_hardcoded: a margin on one side" $G $CSS '.a { margin-left: auto; }'
+seed_fail "token_hardcoded: in a directory that only sounds like it" $G app/src/renderer/chat/my-tokens/a.css '.a { color: #8fb8f6; }'
+seed_pass "the tokens themselves" $G app/src/renderer/shell/tokens/charcoal.ts 'export const ink = "#f0f0f2";'
+seed_pass "the tokens of another part" $G app/src/renderer/appearance/tokens/paper.ts 'export const ink = "#202022";'
+seed_pass "named values" $G $CSS '[data-strip="left"] .a {
+  color: var(--color-ink);
+  border: var(--edge) solid transparent;
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  margin-inline-start: auto;
+  inset-inline-start: 0;
+}'
+seed_pass "words that are no values" $G $TSX 'const left = 3; // white space to the left, see #12
+const label = "Background: the white paper";'
+seed_pass "the main process has no tokens" $G app/src/main/window.ts 'const backgroundColor = "#101011";'
+
 # --- check-provider-calls ---------------------------------------------------
 G=check-provider-calls
 OTHER=crates/goober-engine/src/services/x.rs

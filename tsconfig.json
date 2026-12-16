@@ -9,5 +9,5 @@
     "isolatedModules": true,
     "types": ["node"]
   },
-  "include": ["packages/*/src", "app/src"]
+  "include": ["packages/*/src"]
 }
