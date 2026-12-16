@@ -143,15 +143,20 @@ fn terminal_replay_no_input() {
     assert_eq!(app.look(&id)["input_bytes"], answered, "attaching typed");
 }
 
-/// Print `output` in a terminal and return what the program is sent for it,
-/// and the number of a view that has all of it.
-fn answer_to(app: &mut App, dir: &Path, output: &str) -> (String, u32) {
+/// Print `output` in a terminal and return what the program is sent for it.
+///
+/// Nobody looks at the terminal, neither before nor after. A program often asks
+/// the moment it starts, before the app has had time to attach, and it has to
+/// get its answers all the same.
+fn answer_to(app: &mut App, dir: &Path, output: &str) -> String {
     let (question, answer) = (dir.join("question"), dir.join("answer"));
     let _ = fs::remove_file(&answer);
-    // The last question is one that every terminal answers.
-    fs::write(&question, format!("{output}\x1b[6n")).expect("writes");
-    let script = "use POSIX; system 'stty raw -echo'; open Q, shift; print <Q>; my $got = ''; \
-                  while ($got !~ /\\x1b\\[\\d+;\\d+R$/) { sysread STDIN, $got, 100, length $got } \
+    // The last question is one that every terminal answers, asked from a place
+    // that no other question here is asked from. So its answer is the end, and
+    // cannot be taken for an earlier one when they arrive one by one.
+    fs::write(&question, format!("{output}\x1b[24;80H\x1b[6n")).expect("writes");
+    let script = "system 'stty raw -echo'; open Q, shift; print <Q>; my $got = ''; \
+                  while ($got !~ /\\x1b\\[24;80R$/) { sysread STDIN, $got, 100, length $got } \
                   open A, '>', shift; print A $got, \"\\n\"; close A; sleep 600";
     let id = app.spawn(&[
         "perl",
@@ -160,12 +165,10 @@ fn answer_to(app: &mut App, dir: &Path, output: &str) -> (String, u32) {
         question.to_str().expect("text"),
         answer.to_str().expect("text"),
     ]);
-    let view = app.attach(&id, MUCH);
     let got = terminal::read_file(&answer);
-    let got = got.trim_end_matches('\n');
-    let end = got.rfind('\x1b').expect("the answer to the last question");
-    app.read_to(view, "\x1b[6n");
-    (got[..end].to_owned(), view)
+    app.call("terminal.close", json!({ "id": id }));
+    let before = got.strip_suffix("\x1b[24;80R\n");
+    before.expect("the last answer").to_owned()
 }
 
 /// The engine's own screen is the one that answers, and it only tells what it
@@ -187,7 +190,7 @@ fn escape_queries_that_are_answered() {
         ),
         ("the size in cells", "\x1b[18t", "\x1b[8;24;80t"),
     ] {
-        let (answer, _) = answer_to(&mut app, dir.path(), output);
+        let answer = answer_to(&mut app, dir.path(), output);
         assert_eq!(answer, expected, "{what}");
     }
 }
@@ -212,7 +215,7 @@ fn escape_queries_that_are_not_answered() {
         ("the window's place and state", "\x1b[13t\x1b[11t"),
         ("the size in pixels", "\x1b[14t"),
     ] {
-        let (answer, _) = answer_to(&mut app, dir.path(), output);
+        let answer = answer_to(&mut app, dir.path(), output);
         assert_eq!(answer, "", "{what}");
     }
 }
@@ -302,14 +305,16 @@ fn footprint(engine: &Engine) -> u64 {
     usage.ri_phys_footprint
 }
 
-/// Wait until a terminal has printed nothing more for a while, and return how
-/// much it has.
+/// Wait until a program whose view takes nothing is made to wait, and return
+/// how much it has printed. A pause before the engine has all that it keeps for
+/// a view only means that the machine is busy.
 fn settled(app: &mut App, id: &str) -> u64 {
     let mut last = 0;
     wait_for("the program to wait", || {
         std::thread::sleep(Duration::from_millis(300));
         let now = app.look(id)["output_bytes"].as_u64().expect("a number");
-        (std::mem::replace(&mut last, now) == now && now > 0).then_some(now)
+        let still = std::mem::replace(&mut last, now) == now;
+        (still && now >= HIGH_WATERMARK as u64).then_some(now)
     })
 }
 
@@ -331,6 +336,7 @@ fn terminal_backpressure() {
     println!("terminal_backpressure: the engine grew by {grown} bytes");
     assert!(grown < 16_000_000, "the engine grew by {grown} bytes");
     let snapshot = app.views[&view].snapshot;
+    app.read_until(view, |seen| seen.bytes.len() >= snapshot);
     app.read_rest(Duration::from_millis(200));
     assert_eq!(
         app.views[&view].bytes.len(),
