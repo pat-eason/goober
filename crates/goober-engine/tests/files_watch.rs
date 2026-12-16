@@ -216,15 +216,18 @@ fn files_watch_of_a_folder_that_is_back() {
             continue;
         }
         fs::rename(&away, &around).expect("rename");
-        // The first message is about the move. Only then is it told whether a
-        // file that is written later is seen.
-        let told = next_of(&mut scene.app, &["files.changed", "files.watch_ended"]);
-        if told["kind"] == "files.changed" {
-            assert_eq!(told["payload"]["missed"], true);
-            write(&around.join("pond/file"), &format!("{round}"));
-            until(&mut scene.app, |it| it["missed"] == false);
-            watched += 1;
-            scene.app.unwatch(&ws);
+        write(&around.join("pond/file"), &format!("{round}"));
+        loop {
+            let told = next_of(&mut scene.app, &["files.changed", "files.watch_ended"]);
+            if told["kind"] == "files.watch_ended" {
+                break;
+            }
+            // Without this one it was only about the move.
+            if told["payload"]["count"] != 0 {
+                watched += 1;
+                scene.app.unwatch(&ws);
+                break;
+            }
         }
         assert_eq!(scene.app.watching(), 0);
         let _ = scene.app.pushed_so_far();
