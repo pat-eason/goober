@@ -16,6 +16,7 @@ import { CREDIT, Feed } from "./feed.ts";
 import { type Drawer, graphics } from "./graphics.ts";
 import { silence } from "./silence.ts";
 import { cleanTitle } from "./title.ts";
+import { takeTurn } from "./turns.ts";
 import { setWidths } from "./widths.ts";
 
 /** How it looks. Nothing of this changes what is in it. */
@@ -94,6 +95,8 @@ export class TerminalView implements Drawer {
   #place: HTMLElement | undefined;
   #webgl: WebglAddon | undefined;
   #shown = false;
+  /** Lets the next view open, until this one has drawn its screen. */
+  #opened: (() => void) | undefined;
   #wantsFocus = false;
   /** The size can change only once the screen as it was has been drawn. */
   #restored = false;
@@ -176,7 +179,12 @@ export class TerminalView implements Drawer {
   async open(place: HTMLElement): Promise<void> {
     this.#place = place;
     await fontsReady(this.#look);
-    if (this.#disposed) return;
+    const done = await takeTurn();
+    if (this.#disposed) {
+      done();
+      return;
+    }
+    this.#opened = done;
     this.term.open(place);
     const listen = { capture: true };
     place.addEventListener("paste", (event) => this.#pasted(event), listen);
@@ -239,6 +247,7 @@ export class TerminalView implements Drawer {
   dispose(): void {
     this.#disposed = true;
     this.#attempt += 1;
+    this.#opened?.();
     this.feed?.close();
     clearTimeout(this.#settling);
     clearTimeout(this.#titleAt);
@@ -339,13 +348,25 @@ export class TerminalView implements Drawer {
   #setState(state: ViewState): void {
     this.state = state;
     this.#events.state(state);
+    if (state.is === "opening" || !this.#opened) return;
+    const done = this.#opened;
+    this.#opened = undefined;
+    // The next one begins once this one is on display.
+    const drawn = this.term.onRender(() => {
+      drawn.dispose();
+      requestAnimationFrame(done);
+    });
   }
 
   // Its input ----------------------------------------------------------------------
 
-  /** What the user typed, or asked the app to type. */
+  /**
+   * What the user typed, or asked the app to type. Also while the screen is
+   * still on its way, because the program is there already.
+   */
   type(data: string): void {
-    if (this.state.is === "live") this.#typing.send(data);
+    const { is } = this.state;
+    if (is === "live" || is === "opening") this.#typing.send(data);
   }
 
   #fromUser(data: string): void {
@@ -451,6 +472,9 @@ export class TerminalView implements Drawer {
       return false;
     }
     this.#webgl = addon;
+    // It took its first atlas before anybody could listen.
+    const sheet = addon.textureAtlas;
+    if (sheet) graphics.atlasChanged(this, sheet);
     return true;
   }
 

@@ -9,6 +9,7 @@ import type { Method, Outcome } from "@goober/protocol";
 import type { GooberApi } from "../../src/preload/api.ts";
 import { charcoal } from "../../src/renderer/shell/tokens/charcoal.ts";
 import { applyPalette } from "../../src/renderer/shell/tokens/palette.ts";
+import { ColorGuard } from "../../src/renderer/terminal/emulator/color-guard.ts";
 import { graphics } from "../../src/renderer/terminal/emulator/graphics.ts";
 import {
   TerminalView,
@@ -93,6 +94,7 @@ async function until(done: () => boolean, what: string): Promise<void> {
 /** Everything that was printed until now is in the emulator. */
 async function quiet(index: number): Promise<void> {
   const { view } = at(index);
+  await until(() => view.state.is !== "opening", "no screen");
   let last = -1;
   await until(() => {
     const { received = 0, parsed = 0 } = view.feed ?? {};
@@ -138,11 +140,19 @@ const stage = {
       links: [],
       untyped: [],
     };
+    const painted = Promise.withResolvers<number>();
     const view = new TerminalView(
       id,
       readLook(options.fontSize),
       {
-        state: (state) => seen.states.push(state),
+        state: (state) => {
+          seen.states.push(state);
+          // What is drawn next has the screen in it. Later would be too late.
+          if (state.is !== "opening")
+            void nextPaint(view.term).then((time) =>
+              painted.resolve(time + performance.timeOrigin),
+            );
+        },
         title: (title) => seen.titles.push(title),
         bell: () => {
           seen.bells += 1;
@@ -155,13 +165,7 @@ const stage = {
     );
     view.term.onData((data) => seen.sent.push(data));
     view.term.onBinary((data) => seen.sent.push(data));
-    const painted = until(
-      () => seen.states.some(({ is }) => is !== "opening"),
-      "no screen",
-    )
-      .then(() => nextPaint(view.term))
-      .then((time) => time + performance.timeOrigin);
-    all.push({ view, place, seen, painted });
+    all.push({ view, place, seen, painted: painted.promise });
     stage.show(all.length - 1, options.hidden !== true);
     void view.open(place);
     return all.length - 1;
@@ -251,6 +255,100 @@ const stage = {
 
   idleFrameRate,
 
+  /** The size at which `cols` by `rows` fit a pane, with eight of them. */
+  sizeFor(cols: number, rows: number): number {
+    const { clientWidth, clientHeight } = byId("panes");
+    // JetBrains Mono is 0.6 em wide, and its lines are 1.32 em high.
+    const size = Math.min(
+      (clientWidth / 4 - 20) / (cols * 0.6),
+      (clientHeight / 2 - 8) / (rows * 1.32),
+    );
+    return Math.max(4, Math.floor(size * 2) / 2);
+  },
+
+  /** Give a pane room for exactly so many cells. */
+  async shape(index: number, cols: number, rows: number): Promise<void> {
+    const { view, place } = at(index);
+    const screen = view.term.element?.querySelector(".xterm-screen");
+    const box = screen?.getBoundingClientRect();
+    if (!box) throw new Error(`pane ${index} is not open`);
+    // Half a cell more than needed, and the room for the scroll bar.
+    const width = (box.width / view.term.cols) * (cols + 0.5) + 14;
+    const height = (box.height / view.term.rows) * (rows + 0.5);
+    place.style.width = `${width}px`;
+    place.style.height = `${height}px`;
+    await until(
+      () => view.term.cols === cols && view.term.rows === rows,
+      `${view.term.cols} by ${view.term.rows} cells`,
+    );
+  },
+
+  /** Let a program go and wait for its end. Counts what was parsed. */
+  async flood(index: number): Promise<Record<string, number>> {
+    const before = stage.feed(index).parsed;
+    const start = performance.now();
+    stage.type(index, "\r");
+    await until(() => stage.state(index).is === "finished", "a flood");
+    const seconds = (performance.now() - start) / 1000;
+    const bytes = stage.feed(index).parsed - before;
+    return {
+      throughput_mb_s: round(bytes / 1e6 / seconds, 2),
+      flood_parsed_bytes: bytes,
+      flood_s: round(seconds),
+    };
+  },
+
+  /** Paste a text of this many bytes, and wait until it has been echoed. */
+  async pasteLarge(index: number, bytes: number): Promise<number> {
+    const before = stage.feed(index).parsed;
+    const start = performance.now();
+    const text = "a line of pasted text that is as long as most of them\n";
+    const clipboardData = new DataTransfer();
+    clipboardData.setData(
+      "text/plain",
+      text.repeat(Math.ceil(bytes / text.length)),
+    );
+    stage.focus(index);
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    const paste = stage.seen(index).pastes.at(-1);
+    if (!paste) throw new Error("nobody was asked about the paste");
+    stage.insert(index, paste);
+    await until(
+      () => stage.feed(index).parsed - before >= bytes,
+      "the paste was not echoed",
+    );
+    return round(performance.now() - start);
+  },
+
+  /**
+   * Give a pane new colours as if so many seconds had passed, under the limit
+   * of the colour guard in each of them, as fast as they can be drawn.
+   */
+  async drip(index: number, seconds: number, perSecond: number) {
+    const { view } = at(index);
+    const guard = new ColorGuard();
+    const encoder = new TextEncoder();
+    let color = 1 + index * 2 ** 20;
+    let most = 0;
+    for (let second = 0; second < seconds; second++) {
+      let text = "";
+      for (let i = 0; i < perSecond; i++, color++)
+        text += `\x1b[38;2;${color & 255};${(color >> 8) & 255};${(color >> 16) & 255}mword `;
+      const bytes = guard.filter(encoder.encode(text), second * 1000);
+      await new Promise<void>((resolve) => view.term.write(bytes, resolve));
+      most = Math.max(most, graphics.pixels);
+      // All of it is drawn, or nothing would be kept.
+      if (second % 2 === 0) await nextPaint(view.term);
+    }
+    return { most_pixels: most, activations: guard.activations };
+  },
+
   /** Frames for as long as `job` takes. */
   async frames<T>(job: () => Promise<T>) {
     const frames = new FrameRecorder(marker);
@@ -271,10 +369,10 @@ const stage = {
       await sleep(20);
     }
     return {
-      control_rtt_p50_ms: percentile(times, 50),
-      control_rtt_p95_ms: percentile(times, 95),
-      control_rtt_p99_ms: percentile(times, 99),
-      control_rtt_samples: times.length,
+      page_rtt_p50_ms: percentile(times, 50),
+      page_rtt_p95_ms: percentile(times, 95),
+      page_rtt_p99_ms: percentile(times, 99),
+      page_rtt_samples: times.length,
     };
   },
 
@@ -307,3 +405,74 @@ const stage = {
 };
 
 window.stage = stage;
+
+/**
+ * What to do without being told, for starts that are timed: nobody can look
+ * into an app then without slowing it down. It is in the user's own words about
+ * themselves, which is the one text that a page can read before anything else.
+ */
+export interface Plan {
+  /** Terminals to show, and how many of them print nothing any more. */
+  show: string[];
+  quiet: number;
+  fontSize: number;
+  /** A terminal that writes down what is typed into it. */
+  report: string;
+}
+
+export interface Started {
+  /** Wall-clock times. */
+  page_at: number;
+  script_at: number;
+  connected_at: number;
+  planned_at: number;
+  attached_at: number[];
+  painted_at: number[];
+  screens: Cell[][][];
+  contexts: number;
+  errors: string[];
+}
+
+async function followPlan(): Promise<void> {
+  await new Promise<void>((resolve) =>
+    window.goober.onStatus(({ state }) => state === "connected" && resolve()),
+  );
+  const connected_at = epoch();
+  const profile = (await stage.call("profile.get")) as {
+    value: { about: { text: string } | null };
+  };
+  const about = profile.value.about?.text ?? "";
+  if (!about.startsWith("{")) return;
+  const plan = JSON.parse(about) as Plan;
+  const planned_at = epoch();
+  const { fontSize } = plan;
+  const panes = plan.show.map((id) => stage.mount(id, { fontSize }));
+  const attached_at = await Promise.all(
+    panes.map(async (pane) => {
+      await until(() => stage.state(pane).is !== "opening", "no screen");
+      return epoch();
+    }),
+  );
+  const painted_at = await Promise.all(
+    panes.map((pane) => stage.painted(pane)),
+  );
+  const report: Started = {
+    page_at: performance.timeOrigin,
+    script_at: started,
+    connected_at,
+    planned_at,
+    attached_at,
+    painted_at,
+    screens: panes.slice(0, plan.quiet).map((pane) => stage.cells(pane)),
+    contexts: contexts.max,
+    errors,
+  };
+  const data = `${JSON.stringify(report)}\n`;
+  for (let at = 0; at < data.length; at += 100_000)
+    await stage.call("terminal.input", {
+      id: plan.report,
+      data: data.slice(at, at + 100_000),
+    });
+}
+
+followPlan().catch((error) => errors.push(String(error)));
