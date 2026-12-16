@@ -1,6 +1,9 @@
+use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use goober_engine::{StartError, VERSION, describe_protocol, run, start_detached};
+use goober_engine::{Secrets, StartError, VERSION, describe_protocol, run, start_detached};
+use goober_secrets::{KeychainStore, SecretError};
 
 const USAGE: &str = "\
 Usage: goober-engine [OPTION]
@@ -19,9 +22,9 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let args: Vec<_> = args.iter().map(|arg| arg.to_str()).collect();
     match args[..] {
-        [] => report(run(false)),
+        [] => report(run(false, keychain)),
         // What `--daemonize` starts. Not for use by hand.
-        [Some("--detached")] => report(run(true)),
+        [Some("--detached")] => report(run(true, keychain)),
         [Some("--daemonize")] => report(start_detached()),
         [Some("--version")] => {
             println!("goober-engine {VERSION}");
@@ -40,6 +43,12 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// The only place in the engine that names the Keychain. Opening it works out
+/// which entries belong to the data directory and looks at none of them.
+fn keychain(data_dir: &Path) -> Result<Secrets, SecretError> {
+    Ok(Arc::new(KeychainStore::open(data_dir)?))
 }
 
 fn report(result: Result<(), StartError>) -> ExitCode {

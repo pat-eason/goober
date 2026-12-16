@@ -165,6 +165,9 @@ assert_ne!(name, \"$SERVICE_NEEDLE\");"
 seed_pass "the definition itself" $G crates/goober-secrets/src/keychain.rs "$DEFINITION"
 seed_pass "the development service" $G crates/goober-engine/tests/keys.rs 'starts_with("app.goober.dev.")'
 seed_pass "docs may name it" $G docs/a.md "Keys are stored under $SERVICE_NEEDLE."
+seed_fail "a test opens the Keychain" $G crates/goober-engine/tests/keys.rs 'run_with(false, |dir| Ok(Arc::new(KeychainStore::open(dir)?)), |_, _| {})'
+seed_fail "the engine's library opens the Keychain" $G crates/goober-engine/src/lib.rs 'use goober_secrets::KeychainStore;'
+seed_pass "the engine's program opens the Keychain" $G crates/goober-engine/src/main.rs 'use goober_secrets::KeychainStore;'
 
 # --- check-chat-isolation ---------------------------------------------------
 G=check-chat-isolation

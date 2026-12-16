@@ -1,0 +1,267 @@
+//! Conversations in a project. What is said in them is another service's
+//! business.
+
+use goober_protocol::workspace::{
+    CreateSession, Limits, ListSessions, Page, RenameSession, Session, SessionState, Versioned,
+};
+use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
+
+use super::agents::{check_list, choose_lead, member_rows};
+use super::error::not_found;
+use super::rows::{Window, content_id, id, ids, same, text, versioned};
+use super::{Rows, Workspace, WorkspaceError, profile, projects, words};
+
+/// The event that made it comes last. The assistant's own conversation is not
+/// one of these.
+const SESSION: &str = "
+    SELECT s.id, s.project_id, s.title_content_id, t.body, s.state,
+      (SELECT json_group_array(m.agent_id ORDER BY m.position) FROM session_agent AS m
+       WHERE m.session_id = s.id),
+      s.lead_agent_id, e.ts, s.created_seq
+    FROM session AS s
+      JOIN events AS e ON e.seq = s.created_seq
+      LEFT JOIN content AS t ON t.id = s.title_content_id
+    WHERE s.kind = 'chat'";
+
+fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
+    Ok(Session {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        title: text(row, 2, 3)?,
+        state: row.get(4)?,
+        agents: ids(row, 5)?,
+        lead: row.get(6)?,
+        created_at: row.get(7)?,
+    })
+}
+
+impl Workspace {
+    pub async fn session(&self, id: String) -> Result<Versioned<Session>, WorkspaceError> {
+        self.read(move |r| versioned(r, find(r, &id)?.1)).await
+    }
+
+    /// Closed and archived ones too, newest first.
+    pub async fn sessions(&self, params: ListSessions) -> Result<Page<Session>, WorkspaceError> {
+        let window = Window::new(params.after, params.limit);
+        self.read(move |r| {
+            let sql = format!(
+                "{SESSION} AND s.created_seq < ?1 AND (?3 IS NULL OR s.project_id = ?3)
+                 ORDER BY s.created_seq DESC LIMIT ?2"
+            );
+            let project = params.project_id;
+            let found = r.rows(&sql, (window.before(), window.rows(), project), |row| {
+                Ok((row.get(8)?, session(row)?))
+            })?;
+            window.page(r, found)
+        })
+        .await
+    }
+
+    pub async fn create_session(
+        &self,
+        actor: Actor,
+        params: CreateSession,
+    ) -> Result<Versioned<Session>, WorkspaceError> {
+        let done = self.write(move |tx| create(tx, actor, &params)).await?;
+        Ok(done.value)
+    }
+
+    pub async fn rename_session(
+        &self,
+        actor: Actor,
+        params: RenameSession,
+    ) -> Result<Versioned<Session>, WorkspaceError> {
+        let done = self.write(move |tx| rename(tx, actor, &params)).await?;
+        Ok(done.value)
+    }
+
+    pub async fn close_session(
+        &self,
+        actor: Actor,
+        id: String,
+    ) -> Result<Versioned<Session>, WorkspaceError> {
+        let done = self
+            .write(move |tx| {
+                let (id, now) = find(tx, &id)?;
+                if now.state == SessionState::Open.as_str() {
+                    close(tx, actor, &id, &now)?;
+                }
+                answer(tx, &id)
+            })
+            .await?;
+        Ok(done.value)
+    }
+
+    /// Closes it first if it is open, so that the log has an end for every
+    /// session.
+    pub async fn archive_session(
+        &self,
+        actor: Actor,
+        id: String,
+    ) -> Result<Versioned<Session>, WorkspaceError> {
+        let done = self
+            .write(move |tx| {
+                let (id, now) = find(tx, &id)?;
+                if now.state == SessionState::Open.as_str() {
+                    close(tx, actor, &id, &now)?;
+                }
+                if now.state != SessionState::Archived.as_str() {
+                    let archived = [
+                        ("state", SessionState::Archived.as_str().into()),
+                        ("updated_seq", Value::SEQ),
+                    ];
+                    let row = RowChange::update("session", [("id", (&id).into())], archived);
+                    tx.append(NewEvent::new(actor, "session.archived", "session", &id).row(row))?;
+                }
+                answer(tx, &id)
+            })
+            .await?;
+        Ok(done.value)
+    }
+}
+
+fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Session), WorkspaceError> {
+    let id = id(text_id).ok_or_else(|| not_found("session"))?;
+    let sql = format!("{SESSION} AND s.id = ?1");
+    let found = db.one(&sql, [id.as_str()], session)?;
+    let found = found.ok_or_else(|| not_found("session"))?;
+    Ok((id, found))
+}
+
+fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<Session>, WorkspaceError> {
+    versioned(tx, find(tx, id.as_str())?.1)
+}
+
+fn create(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    params: &CreateSession,
+) -> Result<Versioned<Session>, WorkspaceError> {
+    let title = params.title.as_deref().unwrap_or_default();
+    let title = words::short("title", title, Limits::TITLE)?;
+    let (project, now) = projects::find(tx, &params.project_id)?;
+    projects::check_open(&now)?;
+
+    let agents = match &params.agents {
+        Some(agents) => check_list(tx, agents, &[])?,
+        None => usual_agents(tx, &project)?,
+    };
+    if agents.is_empty() {
+        return Err(WorkspaceError::refused(
+            "agents_required",
+            "agents: a session needs at least one, and the channel has none",
+        ));
+    }
+    let lead = match &params.lead {
+        Some(lead) => choose_lead(&agents, Some(lead))?,
+        None => {
+            let usual = tx.one(
+                "SELECT c.lead_agent_id FROM project AS p JOIN channel AS c ON c.id = p.channel_id
+                 WHERE p.id = ?1",
+                [project.as_str()],
+                |row| row.get::<_, Option<String>>(0),
+            )?;
+            let usual = usual.flatten();
+            let usual = usual.filter(|lead| agents.iter().any(|agent| agent.as_str() == lead));
+            choose_lead(&agents, usual.as_deref())?
+        }
+    };
+    // The id of the text and not a copy of it. Content never changes, so this
+    // is the text as it is now, whatever the user writes later.
+    let profile = profile::about(tx)?;
+
+    let id = Id::new();
+    let title = title.map(|title| tx.text(ContentKind::TITLE, title));
+    let mut event = NewEvent::new(actor, "session.created", "session", &id)
+        .data("project_id", &project)
+        .data("agent_ids", Value::ids(&agents))
+        .data("lead_agent_id", lead.as_ref())
+        .row(RowChange::insert(
+            "session",
+            [("id", (&id).into())],
+            [
+                ("project_id", (&project).into()),
+                ("kind", "chat".into()),
+                ("title_content_id", title.as_ref().into()),
+                ("lead_agent_id", lead.as_ref().into()),
+                ("profile_content_id", profile.as_ref().into()),
+                ("state", SessionState::Open.as_str().into()),
+                ("created_seq", Value::SEQ),
+                ("updated_seq", Value::SEQ),
+            ],
+        ));
+    for row in member_rows("session_agent", "session_id", &id, &agents) {
+        event = event.row(row);
+    }
+    tx.append(event)?;
+    answer(tx, &id)
+}
+
+/// The agents of the channel, and then those that are only in this project,
+/// without the archived ones.
+fn usual_agents(tx: &WriteTx<'_>, project: &Id) -> Result<Vec<Id>, WorkspaceError> {
+    let agents = tx.rows(
+        "SELECT a.id FROM agent AS a JOIN (
+           SELECT m.agent_id, 0 AS part, m.position FROM project AS p
+             JOIN channel_member AS m ON m.channel_id = p.channel_id WHERE p.id = ?1
+           UNION ALL SELECT agent_id, 1, 0 FROM project_agent WHERE project_id = ?1
+         ) AS u ON u.agent_id = a.id
+         WHERE a.archived = 0
+         GROUP BY a.id ORDER BY min(u.part), min(u.position), a.created_seq LIMIT ?2",
+        (project.as_str(), Limits::AGENTS as i64),
+        |row| row.get::<_, String>(0),
+    )?;
+    Ok(agents
+        .iter()
+        .map(|agent| Id::parse(agent))
+        .collect::<Result<_, _>>()?)
+}
+
+fn close(tx: &mut WriteTx<'_>, actor: Actor, id: &Id, now: &Session) -> Result<(), WorkspaceError> {
+    let project = Id::parse(&now.project_id)?;
+    tx.append(
+        NewEvent::new(actor, "session.closed", "session", id)
+            .data("project_id", &project)
+            .row(RowChange::update(
+                "session",
+                [("id", id.into())],
+                [
+                    ("state", SessionState::Closed.as_str().into()),
+                    ("closed_seq", Value::SEQ),
+                    ("updated_seq", Value::SEQ),
+                ],
+            )),
+    )?;
+    Ok(())
+}
+
+fn rename(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    params: &RenameSession,
+) -> Result<Versioned<Session>, WorkspaceError> {
+    let new = words::short("title", &params.title, Limits::TITLE)?;
+    let (id, now) = find(tx, &params.id)?;
+    if !same(now.title.as_ref(), new.as_deref()) {
+        let old = content_id(
+            tx,
+            "SELECT title_content_id FROM session WHERE id = ?1",
+            [id.as_str()],
+        )?;
+        let new = new.map(|new| tx.text(ContentKind::TITLE, new));
+        tx.append(
+            NewEvent::new(actor, "session.renamed", "session", &id)
+                .data("title_content_id", new.as_ref())
+                .data("previous_title_content_id", old.as_ref())
+                .row(RowChange::update(
+                    "session",
+                    [("id", (&id).into())],
+                    [
+                        ("title_content_id", new.as_ref().into()),
+                        ("updated_seq", Value::SEQ),
+                    ],
+                )),
+        )?;
+    }
+    answer(tx, &id)
+}

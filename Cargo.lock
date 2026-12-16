@@ -546,12 +546,15 @@ name = "goober-engine"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.4",
+ "goober-chat",
  "goober-paths",
  "goober-protocol",
  "goober-pty",
+ "goober-secrets",
  "goober-store",
  "libc",
  "nix 0.32.0",
+ "rusqlite",
  "serde",
  "serde_json",
  "subtle",
@@ -576,6 +579,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ts-rs",
+ "zeroize",
 ]
 
 [[package]]

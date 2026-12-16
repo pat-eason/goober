@@ -1,8 +1,7 @@
-//! An engine that can also write events, and a client that follows them.
+//! An engine that writes events when told to, and a client that follows them.
 //!
-//! No service writes events yet. So the engine here is this test binary,
-//! started again as a process of its own: the whole engine, with a few methods
-//! of the tests' beside its own.
+//! The engine here is this test binary, started again as a process of its own:
+//! the whole engine, with a few methods of the tests' beside its own.
 #![allow(dead_code)] // Not every test binary uses all of it.
 
 use std::collections::VecDeque;
@@ -11,7 +10,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use goober_engine::spawn::{Environment, Program};
-use goober_engine::{AppOrigin, Context, Registry, run_with};
+use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, PurgeOutcome, Store, StoreError};
 use goober_store::{RowChange, Value as Stored};
@@ -19,23 +18,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::common::{Client, Engine, temp_dir};
-
-const PLAY_THE_ENGINE: &str = "GOOBER_TEST_ENGINE";
+use crate::common::{Client, Engine, play_the_engine, temp_dir};
 
 /// Not a test. [`start`] runs this binary again with only this in it.
 #[test]
 #[ignore = "started by other tests"]
 fn engine_process() {
-    if std::env::var_os(PLAY_THE_ENGINE).is_none() {
-        return;
-    }
-    let ended = run_with(false, add_methods);
-    if let Err(err) = &ended {
-        eprintln!("{err}");
-    }
-    // Nobody reads what the test runner would print now.
-    std::process::exit(i32::from(ended.is_err()));
+    play_the_engine(add_methods);
 }
 
 pub fn start() -> Engine {
@@ -53,11 +42,8 @@ pub fn start_under(mask: &str, dir: TempDir) -> Engine {
     start_as(dir, command)
 }
 
-fn start_as(dir: TempDir, mut command: Command) -> Engine {
-    command
-        .args(["--exact", "delivery::engine_process", "--ignored"])
-        .env(PLAY_THE_ENGINE, "1");
-    Engine::start_in(dir, &mut command)
+fn start_as(dir: TempDir, command: Command) -> Engine {
+    Engine::played_by("delivery::engine_process", dir, command)
 }
 
 #[derive(Deserialize)]

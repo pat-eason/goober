@@ -1,24 +1,34 @@
 //! What the engine can do. Each service is one file here and one line below.
 
+use std::path::Path;
+
+use crate::Secrets;
 use crate::database::Database;
 use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
+use workspace::Workspace;
+
 mod engine;
 mod events;
+pub mod workspace;
 
 /// What services are made of.
 #[derive(Clone)]
 pub struct Context {
     pub database: Database,
     pub subscriptions: Subscriptions,
+    pub secrets: Secrets,
+    pub workspace: Workspace,
 }
 
 impl Context {
-    pub(crate) fn new(database: Database) -> Self {
+    pub(crate) fn new(database: Database, secrets: Secrets, data_dir: &Path) -> Self {
         Self {
             subscriptions: Subscriptions::new(database.clone()),
+            workspace: Workspace::new(database.clone(), data_dir),
             database,
+            secrets,
         }
     }
 }
@@ -28,5 +38,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     let mut registry = Registry::default();
     engine::register(&mut registry);
     events::register(&mut registry, &context.subscriptions);
+    workspace::register(&mut registry, context);
     registry
 }

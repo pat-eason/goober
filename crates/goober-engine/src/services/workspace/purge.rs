@@ -1,0 +1,290 @@
+//! Deleting what Goober knows about a project for good.
+//!
+//! That is every text that says what the project is called and where it is:
+//! its names, its purpose, and the names, paths and branches of its workspace
+//! and build worktrees, the folders its runs and terminals worked in, the
+//! comments on its files, and the titles of the threads that reviews opened,
+//! which are made from a branch name. Texts that were replaced by newer ones
+//! count as well.
+//!
+//! What people and agents wrote in its sessions stays. Somebody who wants to
+//! forget where a project was has not asked for that, it cannot be undone, and
+//! any of it can repeat the project's name. So the answer says how much there
+//! is.
+
+use std::collections::BTreeSet;
+
+use goober_protocol::workspace::{Kept, ProjectPurge, ProjectState, Versioned, WorkspaceState};
+use goober_store::{
+    Actor, ContentId, ContentKind, Id, NewEvent, PurgeOutcome, RowChange, SearchDoc, StoreError,
+    Value, WriteTx,
+};
+use serde_json::json;
+
+use super::rows::versioned;
+use super::{Rows, Workspace, WorkspaceError, projects};
+
+impl Workspace {
+    /// Only for a closed project. Doing it again is fine, and tells whether an
+    /// earlier purge has finished by now.
+    pub async fn purge_project(
+        &self,
+        actor: Actor,
+        id: String,
+    ) -> Result<Versioned<ProjectPurge>, WorkspaceError> {
+        let done = self.write(move |tx| purge(tx, actor, &id)).await?;
+        report(done.purge);
+        // A purge that the store says nothing about is not a finished one.
+        let blocked_by = match done.purge {
+            Some(PurgeOutcome::Finished) => None,
+            Some(PurgeOutcome::NotFinished(why)) => Some(why.code().to_owned()),
+            None => Some("unknown".to_owned()),
+        };
+        let Versioned { seq, value: kept } = done.value;
+        Ok(Versioned {
+            seq,
+            value: ProjectPurge {
+                finished: blocked_by.is_none(),
+                blocked_by,
+                kept,
+            },
+        })
+    }
+}
+
+/// Leave a trace of a purge that has not reached every file yet.
+pub(super) fn report(outcome: Option<PurgeOutcome>) {
+    if let Some(PurgeOutcome::NotFinished(why)) = outcome {
+        tracing::warn!(why = why.code(), "a purge is not finished; trying again");
+    }
+}
+
+fn purge(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    text_id: &str,
+) -> Result<Versioned<Kept>, WorkspaceError> {
+    let (project, now) = projects::find(tx, text_id)?;
+    if now.state != ProjectState::Closed.as_str() {
+        return Err(WorkspaceError::refused(
+            "project_open",
+            "only a closed project can be purged",
+        ));
+    }
+    let texts = own_texts(tx, &project)?;
+    let trees = ids(
+        tx,
+        "SELECT id FROM build_worktree WHERE project_id = ?1",
+        project.as_str(),
+    )?;
+    let workspace = Id::parse(&now.workspace.id)?;
+    for scope in trees.iter().chain([&workspace]) {
+        // The paths of files, which have no content row.
+        tx.unindex_scope(SearchDoc::FILE, scope.as_str())?;
+    }
+
+    let forgotten = WorkspaceState::Forgotten.as_str();
+    if !texts.is_empty() || now.workspace.state != forgotten {
+        let gone = || [("state", forgotten.into()), ("updated_seq", Value::SEQ)];
+        let mut event = NewEvent::new(actor, "project.purged", "project", &project)
+            .row(RowChange::update(
+                "project",
+                [("id", (&project).into())],
+                [("updated_seq", Value::SEQ)],
+            ))
+            .row(RowChange::update(
+                "workspace",
+                [("id", (&workspace).into())],
+                gone(),
+            ));
+        for tree in &trees {
+            event = event.row(RowChange::update(
+                "build_worktree",
+                [("id", tree.into())],
+                gone(),
+            ));
+        }
+        tx.append(event)?;
+    }
+    tx.purge(actor, &texts)?;
+    let kept = kept(tx, &project)?;
+    versioned(tx, kept)
+}
+
+fn ids(db: &impl Rows, sql: &str, of: &str) -> Result<Vec<Id>, StoreError> {
+    let ids = db.rows(sql, [of], |row| row.get::<_, String>(0))?;
+    ids.iter().map(|id| Id::parse(id)).collect()
+}
+
+/// A kind of row that can belong to a project: how to find those of project
+/// `?1`, and the columns with text that goes when the project is purged.
+struct Source {
+    table: &'static str,
+    of_project: &'static str,
+    columns: &'static [&'static str],
+}
+
+/// A terminal or run that belongs to nobody here, but worked in a folder of the
+/// project, knows its path too.
+const SOURCES: [Source; 8] = [
+    Source {
+        table: "project",
+        of_project: "SELECT ?1",
+        columns: &["name_content_id", "purpose_content_id"],
+    },
+    Source {
+        table: "workspace",
+        of_project: "SELECT id FROM workspace WHERE project_id = ?1",
+        columns: &[
+            "name_content_id",
+            "path_content_id",
+            "branch_content_id",
+            "base_ref_content_id",
+            "trash_content_id",
+        ],
+    },
+    Source {
+        table: "build_worktree",
+        of_project: "SELECT id FROM build_worktree WHERE project_id = ?1",
+        columns: &[
+            "name_content_id",
+            "path_content_id",
+            "branch_content_id",
+            "base_ref_content_id",
+            "trash_content_id",
+        ],
+    },
+    Source {
+        table: "coding_run",
+        of_project: "
+            SELECT r.id FROM coding_run AS r WHERE r.project_id = ?1 OR EXISTS (
+              SELECT 1 FROM (
+                SELECT path FROM workspace WHERE project_id = ?1
+                UNION ALL SELECT path FROM build_worktree WHERE project_id = ?1
+              ) AS t WHERE r.cwd = t.path OR substr(r.cwd, 1, length(t.path) + 1) = t.path || '/')",
+        columns: &["cwd_content_id"],
+    },
+    Source {
+        table: "terminal",
+        of_project: "
+            SELECT r.id FROM terminal AS r WHERE r.project_id = ?1
+              OR r.coding_run_id IN (SELECT id FROM coding_run WHERE project_id = ?1)
+              OR EXISTS (
+              SELECT 1 FROM (
+                SELECT path FROM workspace WHERE project_id = ?1
+                UNION ALL SELECT path FROM build_worktree WHERE project_id = ?1
+              ) AS t WHERE r.cwd = t.path OR substr(r.cwd, 1, length(t.path) + 1) = t.path || '/')",
+        columns: &["cwd_content_id"],
+    },
+    Source {
+        table: "thread",
+        of_project: "
+            SELECT t.id FROM thread AS t JOIN session AS s ON s.id = t.session_id
+            WHERE s.project_id = ?1 AND t.origin = 'review'",
+        columns: &["title_content_id"],
+    },
+    Source {
+        table: "review_comment",
+        of_project: COMMENTS,
+        columns: &["anchor_content_id", "quote_content_id", "body_content_id"],
+    },
+    Source {
+        table: "review_send",
+        of_project: "
+            SELECT send_id FROM review_send_comment WHERE comment_id IN (
+              SELECT id FROM review_comment
+              WHERE workspace_id IN (SELECT id FROM workspace WHERE project_id = ?1)
+                OR build_worktree_id IN (SELECT id FROM build_worktree WHERE project_id = ?1))",
+        columns: &["rendered_content_id", "brief_content_id"],
+    },
+];
+
+const COMMENTS: &str = "
+    SELECT id FROM review_comment
+    WHERE workspace_id IN (SELECT id FROM workspace WHERE project_id = ?1)
+      OR build_worktree_id IN (SELECT id FROM build_worktree WHERE project_id = ?1)";
+
+/// The ids of every text that says what a project is called and where it is, as
+/// far as there still is any.
+pub(super) fn own_texts(
+    db: &impl Rows,
+    project: &Id,
+) -> Result<BTreeSet<ContentId>, WorkspaceError> {
+    let mut texts = BTreeSet::new();
+    let mut owners = BTreeSet::new();
+    for source in &SOURCES {
+        let ids = ids(db, source.of_project, project.as_str())?;
+        let list = json!(ids.iter().map(Id::as_str).collect::<Vec<_>>()).to_string();
+        for column in source.columns {
+            // What a row says now.
+            let table = source.table;
+            let sql = format!(
+                "SELECT {column} FROM {table}
+                 WHERE id IN (SELECT value FROM json_each(?1))
+                   AND {column} IN (SELECT id FROM content)"
+            );
+            for id in db.rows(&sql, [&list], |row| row.get::<_, String>(0))? {
+                texts.insert(ContentId::parse(&id)?);
+            }
+            owners.extend(ids.iter().map(|id| (table, *column, id.to_string())));
+        }
+    }
+
+    // What it said before. No row points at that text any more, but the event
+    // that brought it still names the row and the column it was for. Messages
+    // are left out because they are most of the table and never replaced.
+    let list: BTreeSet<_> = owners.iter().map(|(_, _, id)| id).collect();
+    let replaced = db.rows(
+        "SELECT c.id, json_extract(r.value, '$.table'), s.key, json_extract(r.value, '$.key.id')
+         FROM content AS c
+           JOIN events AS e ON e.seq = c.created_seq
+           JOIN json_each(e.payload, '$.rows') AS r
+           JOIN json_each(r.value, '$.set') AS s
+         WHERE c.created_seq >= (SELECT created_seq FROM project WHERE id = ?1)
+           AND c.kind <> ?2
+           AND s.value = c.id
+           AND json_extract(r.value, '$.key.id') IN (SELECT value FROM json_each(?3))",
+        (
+            project.as_str(),
+            ContentKind::MESSAGE.0,
+            json!(list).to_string(),
+        ),
+        |row| {
+            let owner: (String, String, String) = (row.get(1)?, row.get(2)?, row.get(3)?);
+            Ok((row.get::<_, String>(0)?, owner))
+        },
+    )?;
+    for (id, (table, column, owner)) in replaced {
+        if owners.contains(&(table.as_str(), column.as_str(), owner)) {
+            texts.insert(ContentId::parse(&id)?);
+        }
+    }
+    Ok(texts)
+}
+
+/// What is left of the project's sessions.
+fn kept(db: &impl Rows, project: &Id) -> Result<Kept, StoreError> {
+    let count = |sql| {
+        let count = db.one(sql, [project.as_str()], |row| row.get::<_, i64>(0))?;
+        Ok::<_, StoreError>(count.unwrap_or(0).unsigned_abs())
+    };
+    Ok(Kept {
+        titles: count(
+            "SELECT count(*) FROM content WHERE id IN (
+               SELECT title_content_id FROM session WHERE project_id = ?1
+               UNION SELECT t.title_content_id FROM thread AS t
+                 JOIN session AS s ON s.id = t.session_id WHERE s.project_id = ?1)",
+        )?,
+        messages: count(
+            "SELECT count(*) FROM message AS m
+               JOIN session AS s ON s.id = m.session_id
+               JOIN content AS c ON c.id = m.body_content_id
+             WHERE s.project_id = ?1",
+        )?,
+        briefs: count(
+            "SELECT count(*) FROM coding_run AS r
+               JOIN content AS c ON c.id = r.brief_content_id
+             WHERE r.project_id = ?1",
+        )?,
+    })
+}
