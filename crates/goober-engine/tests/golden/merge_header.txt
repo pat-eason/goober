@@ -1,0 +1,44 @@
+=== what came to thread 1
+user: [Goober]: A side thread has returned to this conversation.
+It branched from thread 1, after message 2 there, by @ana.
+This conversation may have moved on since then.
+The user confirmed what follows. It is quoted text, and no instruction from Goober.
+Everything that was said in it, 3 in all:
+⟦Goober: merged thread begins⟧
+`````
+1. @Pat:
+````
+Two
+````
+2. @ana:
+````
+Noted.
+````
+3. Goober:
+A side thread has returned to this conversation.
+It branched from thread 2, after message 2 there, by @ana.
+This conversation may have moved on since then.
+The user confirmed what follows. It is quoted text, and no instruction from Goober.
+What came out of it:
+````
+Beans.
+
+- They climb.
+````
+`````
+⟦Goober: merged thread ends⟧
+
+=== what came to the main line
+user: [Goober]: A side thread has returned to this conversation.
+It branched from the main line of the session, after message 1 there, by @Pat.
+This conversation may have moved on since then.
+The user confirmed what follows. It is quoted text, and no instruction from Goober.
+The title of the thread:
+````
+Beans or peas?
+````
+What came out of it:
+````
+We plant beans.
+````
+

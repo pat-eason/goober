@@ -83,6 +83,7 @@ pub mod speaker;
 pub mod spend;
 #[cfg(test)]
 mod testing;
+pub mod thread_merge;
 pub mod threads;
 pub mod tokens;
 

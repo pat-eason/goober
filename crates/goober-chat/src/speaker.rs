@@ -194,7 +194,7 @@ fn is_line_break(c: char) -> bool {
 }
 
 /// Takes no room on the line, or only empty room.
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     c.is_whitespace()
         || c.is_control()
         || matches!(
