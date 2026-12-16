@@ -49,26 +49,35 @@ const terminals: Kind<Terminal> = {
 };
 
 const mirror = new Mirror({ terminals }, follow);
-window.goober.onStatus(({ state }) => {
-  if (state === "connected") mirror.connected();
-});
+let started = false;
+
+/** Nothing is asked for before somebody wants to know, and from then on. */
+function watch(changed: () => void): () => void {
+  if (!started) {
+    started = true;
+    window.goober.onStatus(({ state }) => {
+      if (state === "connected") mirror.connected();
+    });
+  }
+  return mirror.watch(changed);
+}
 
 export type Terminals = ReadonlyMap<string, Terminal>;
 
 const all = (): Terminals => mirror.state().things.terminals;
 
 export const useTerminals = (): Terminals =>
-  useSyncExternalStore(mirror.watch, all, all);
+  useSyncExternalStore(watch, all, all);
 
 export const useTerminal = (id: string): Terminal | undefined => {
   const read = () => all().get(id);
-  return useSyncExternalStore(mirror.watch, read, read);
+  return useSyncExternalStore(watch, read, read);
 };
 
 /** Whether the app knows yet which terminals there are. */
 export function useTerminalsKnown(): boolean {
   const read = () => mirror.state().phase === "ready";
-  return useSyncExternalStore(mirror.watch, read, read);
+  return useSyncExternalStore(watch, read, read);
 }
 
 /** Ask for one again. Not everything about a terminal makes an event. */
