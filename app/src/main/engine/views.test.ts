@@ -208,18 +208,22 @@ test("without a connection a port says so at once", async () => {
   expect(port.closed).toBe(true);
 });
 
-test("a lost connection ends every view, also one that is not attached yet", async () => {
-  const { stream } = await start((client, { id, params }) => {
-    if ((params as { id: string }).id === "a") client.answer(id, attached());
-  });
-  const ready = look("a");
-  const waiting = look("b");
-  await until(() => expect(ready.posted).toHaveLength(1));
-  stream.socket.destroy();
-  await until(() => expect(waiting.closed).toBe(true));
-  expect(waiting.posted).toEqual([{ ended: "lost" }]);
-  expect(ready.posted.at(-1)).toEqual({ ended: "lost" });
-});
+test.each(["control", "stream"] as const)(
+  "without its %s connection every view is lost, also one that is not attached yet",
+  async (which) => {
+    const connections = await start((client, { id, params }) => {
+      if ((params as { id: string }).id === "a") client.answer(id, attached());
+    });
+    const ready = look("a");
+    const waiting = look("b");
+    await until(() => expect(ready.posted).toHaveLength(1));
+    connections[which].socket.destroy();
+    await until(() => expect(waiting.closed).toBe(true));
+    // And not that its request was refused, which would sound final.
+    expect(waiting.posted).toEqual([{ ended: "lost" }]);
+    expect(ready.posted.at(-1)).toEqual({ ended: "lost" });
+  },
+);
 
 test("what the engine refuses is passed on with its reason", async () => {
   await start((client, { id }) => client.fail(id, "terminal_not_found"));
