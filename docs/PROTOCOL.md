@@ -614,6 +614,75 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `setup_log_not_read`, `setup_log_not_deleted` | `project.purge` gives the second one, and has purged nothing |
 | `engine_stopping` | The engine is ending, and starts nothing any more |
 
+## Files of a workspace
+
+For looking at them. No method changes a file, and looking runs nothing. The
+rules are in [SECURITY.md](SECURITY.md#reading-files), the types in `files.ts`,
+and the limits in `FILE_LIMITS`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `files.list` | `ListFiles` | `FileList` |
+| `files.read` | `ReadFile` | `FileContent` |
+| `files.watch`, `files.unwatch` | `WatchFiles` | `Empty` |
+
+`workspace_id` is that of a workspace or of a worktree that a build has for
+itself. It has to be `ready`, or its setup is running or has failed. All paths
+start at the top of the workspace and have a slash between their parts, such as
+`src/main.rs`.
+
+Names, paths and text can come from anybody. Show them as plain text, and write
+the characters of `HIDDEN_CHARACTERS` out as `<U+202E>`.
+
+**A list** has one folder, and nothing of what is in the folders inside of it. It
+is sorted by the bytes of the names, so it comes in the same order each time. A
+`link` is shown and never followed. `.git` is not in it. With more than 5,000
+entries the first ones are there and `truncated` is true. Ask before you show a
+file with `secrets_hint`. The engine does not ask: it gives the file to whoever
+opens it.
+
+**A file** that cannot be shown as text is no error. `state` says why, and `text`
+is null. Lines end with `\n` and with nothing else, so their numbers are those of
+git. `lone_cr` has the lines in which other programs would see more than one.
+
+**Watching** is for the workspace that is on screen. While a connection watches
+one, it gets live messages of the kind `files.changed` with a `FilesChanged`:
+
+```json
+{ "push": "live", "kind": "files.changed", "payload": {
+  "workspace_id": "...", "count": 1, "git_changed": false, "missed": false } }
+```
+
+It says that something changed and not what, so ask again for what is on screen.
+Changes within 200 ms come together. `count` is the number of folders in which
+something changed. With `missed` there was more, and everything has to be looked
+at again. Such a message goes only to connections that
+[follow the events](#following-the-event-log). After `resync_required` subscribe
+again and look at everything: the watch is still there.
+
+At most two workspaces are watched at a time, by all connections together. Call
+`files.unwatch` when a workspace leaves the screen. A watch also ends with its
+connection. When the folder is gone, or the workspace is about to be removed,
+`files.watch_ended` comes with a `WatchEnded`, and nothing after it.
+
+### Errors of files
+
+| Code | When |
+|---|---|
+| `workspace_not_found` | There is none with this id |
+| `workspace_not_ready` | It is being made, removed or repaired, or it is gone |
+| `folder_changed` | Its folder is gone, or was moved or replaced |
+| `file_path_invalid` | The path does not lead to something inside of the workspace |
+| `file_in_git` | It is in `.git` |
+| `file_is_link` | It is a link, or has one in its path |
+| `file_not_regular`, `file_not_a_folder` | It is something else than was asked for |
+| `file_not_found`, `file_not_readable` | |
+| `file_not_downloaded` | A folder on the way is only online. A file that is, has the state `not_downloaded` |
+| `files_timeout` | The drive did not answer within 10 seconds |
+| `watch_limit` | Two other workspaces are watched |
+| `watch_failed` | macOS did not say what changes |
+| `not_subscribed` | Changes are told only to connections that follow the events |
+
 ## The settings
 
 The list of settings is in the engine. `registry.ts` is made from it, with

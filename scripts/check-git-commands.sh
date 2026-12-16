@@ -35,4 +35,15 @@ deletes='(^|[^A-Za-z0-9_])(remove_dir_all|remove_file|remove_dir|unlink|unlinkat
 gate_fail_if_output "workspace code deletes something" \
   "$(printf '%s\n' "$code" | grep -E "$deletes" | gate_except "$exceptions" || true)"
 
+# The code that shows files only reads. It changes nothing in a workspace, and
+# runs nothing: neither git nor anything else.
+reading='^(crates/goober-files/src/.*|crates/goober-engine/src/services/files(/.*)?)\.rs$'
+changes='(^|[^A-Za-z0-9_])(write|write_all|write_at|set_len|ftruncate|create|create_new|create_dir|create_dir_all|mkdir|mkdirat|mkfifo|mkfifoat|mknodat|rename|renameat|renameat_with|copy|clonefile|fclonefileat|fcopyfile|hard_link|link|linkat|symlink|symlinkat|set_permissions|chmod|chmodat|fchmod|chown|chownat|fchown|set_times|utimensat|futimens|setxattr|fsetxattr|removexattr)([ ]*\(| as )'
+changes="$changes|OFlags::(WRONLY|RDWR|CREATE|TRUNC|APPEND|EXCL)|O_(WRONLY|RDWR|CREAT|TRUNC|APPEND)"
+read_only=$(gate_rust "$reading")
+gate_fail_if_output "code that only reads files changes something" \
+  "$(printf '%s\n' "$read_only" | grep -E "$changes|$deletes" || true)"
+gate_fail_if_output "code that only reads files runs something" \
+  "$(printf '%s\n' "$read_only" | grep -E '(^|[^A-Za-z0-9_])(process::|Command|posix_spawn|execv[a-z]*|Runner)([^A-Za-z0-9_]|$)' || true)"
+
 gate_done

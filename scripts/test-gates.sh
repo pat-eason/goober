@@ -174,6 +174,16 @@ seed_fail "force-deleting a branch" $G $TREE 'let args = ["branch", "-D", name];
 seed_fail "in the service" $G crates/goober-engine/src/services/project_workspace.rs 'let args = ["push"];'
 seed_fail "in a part of it" $G crates/goober-engine/src/services/project_workspace/x.rs 'let args = ["push"];'
 seed_fail "no_delete_seeded" $G $TREE 'std::fs::remove_dir_all(path)?;'
+READS=crates/goober-files/src/x.rs
+seed_fail "files_write_seeded" $G $READS 'fs::write(path, text)?;'
+seed_fail "files: in the service" $G crates/goober-engine/src/services/files.rs 'File::create(path)?;'
+seed_fail "files: in a part of it" $G crates/goober-engine/src/services/files/x.rs 'fs::rename(from, to)?;'
+for call in 'mkdirat(&dir, name, mode)' 'options.write(true)' 'renameat_with(a, b, c, d, flags)' \
+  'symlinkat(a, &dir, b)' 'let flags = OFlags::RDWR' 'unlinkat(&dir, name, flags)' \
+  'file.set_len(0)' 'use std::fs::write as put' 'Command::new("git")' 'git: Arc<dyn Runner>'; do
+  seed_fail "files: $call" $G $READS "$call;"
+done
+seed_pass "files: writing into memory" $G $READS 'write!(f, "{code}")?; text.truncate(end);'
 seed_fail "deleting a file" $G $TREE 'fs::remove_file(path)?;'
 seed_fail "deleting by another name" $G $TREE 'use std::fs::remove_file as drop_file;'
 seed_fail "unlinkat" $G $TREE 'unlinkat(&directory, name, AtFlags::empty())?;'
@@ -317,6 +327,41 @@ expect_tree fail "depends on goober-trash" '[dependencies]
 goober-trash = { path = "../goober-trash" }'
 expect_tree fail "through another crate" '[dependencies]
 between = { path = "../between" }'
+FILES=crates/goober-engine/src/services/files.rs
+for used in terminal chat coding_run goober_pty; do
+  seed_fail "files use $used" $G $FILES "use super::$used;"
+done
+r=$(tree_repo ''); manifest "$r" goober-files "[dependencies]
+$PTY"
+(cd "$r" && cargo generate-lockfile --offline --quiet)
+expect_fail "goober-files depends on another part" "$r" $G
+r=$(tree_repo ''); manifest "$r" goober-files ''
+(cd "$r" && cargo generate-lockfile --offline --quiet)
+expect_pass "goober-files by itself" "$r" $G
+
+# --- check-hidden-characters -------------------------------------------------
+G=check-hidden-characters
+RUST=crates/goober-engine/src/services/x.rs
+TSX=app/src/renderer/files/viewer.tsx
+seed_fail "hidden_list_seeded: a range" $G $RUST "matches!(it, '\\u{202A}'..='\\u{202E}')"
+seed_fail "a range as numbers" $G $RUST 'let list = [(0x202a..=0x202e)];'
+seed_fail "a range in a script" $G $TSX 'const HIDDEN = /[‪-‮]/gu;'
+seed_fail "a range with braces" $G $TSX 'const HIDDEN = /[\u{e0000}-\u{e007f}]/gu;'
+seed_fail "pairs of numbers" $G $TSX 'const HIDDEN = [[0x2066, 0x2069]];'
+seed_fail "a whole class" $G $TSX 'const HIDDEN = /\p{Cf}/gu;'
+seed_fail "one after the other" $G $RUST "matches!(it, '\\u{200b}' | '\\u{2060}' | '\\u{feff}')"
+seed_fail "in several lines" $G $RUST "let a = '\\u{200b}';
+let b = '\\u{2060}';
+let c = '\\u{feff}';"
+seed_fail "one that nobody sees" $G $TSX "const name = \"a$(printf '\342\200\256')b\";"
+seed_pass "a byte order mark" $G $RUST "let rest = text.strip_prefix('\\u{feff}');"
+seed_pass "marks around a name" $G $TSX 'const isolated = `⁨${name}⁩`;'
+seed_pass "in tests" $G $RUST "#[cfg(test)]
+mod tests {
+    const ALL: [char; 3] = ['\\u{200b}', '\\u{2060}', '\\u{feff}'];
+}"
+seed_pass "the list itself" $G crates/goober-text/src/lib.rs "('\\u{202A}', '\\u{202E}'), ('\\u{2060}', '\\u{206F}')"
+seed_pass "other characters" $G $RUST "matches!(it, '\\u{300}'..='\\u{36f}')"
 
 # --- check-tokens: token_hardcoded ------------------------------------------
 G=check-tokens

@@ -2,7 +2,7 @@
 // markup, and they cannot disturb what is around them: a name in a script that
 // runs from right to left stays in its place.
 
-import type { StoredText } from "@goober/protocol";
+import { HIDDEN_CHARACTERS, type StoredText } from "@goober/protocol";
 
 /** Said in place of a text that was deleted for good. */
 const DELETED = "Deleted name";
@@ -13,7 +13,7 @@ export function plainName(
   none = "Untitled",
 ): string {
   if (name === "purged") return DELETED;
-  return name ? `⁨${name.text}⁩` : none;
+  return name ? `\u2068${name.text}\u2069` : none;
 }
 
 /**
@@ -45,16 +45,22 @@ export function Name({
 export const written = (text: StoredText | null | undefined): string =>
   text && text !== "purged" ? text.text : "";
 
-/** Controls, what joins or reorders the text around it, and what is blank. */
-const HIDDEN =
-  /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}ᅟᅠ⠀ㅤﾠ]|\p{Variation_Selector}/gu;
+const codePoint = (it: number): string => `\\u{${it.toString(16)}}`;
+
+/** The engine's list, with controls and what no font has a picture for. */
+const HIDDEN = new RegExp(
+  `[\\p{Cc}\\p{Co}\\p{Cn}${HIDDEN_CHARACTERS.map(
+    ([first, last]) => `${codePoint(first)}-${codePoint(last)}`,
+  ).join("")}]`,
+  "gu",
+);
 
 /** Show characters in a path that would show nothing, or something else. */
 export const marked = (path: string): string =>
   path.replace(
     HIDDEN,
     (each) =>
-      `[U+${(each.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`,
+      `<U+${(each.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}>`,
   );
 
 /** The path of a folder, as it is on the drive. */
