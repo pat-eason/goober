@@ -273,8 +273,19 @@ impl Follower {
             .to_owned()
     }
 
+    /// Append this many events and return the last answer. Not all in one
+    /// request: a slow machine may need longer for thousands of commits than a
+    /// client waits for an answer.
     pub fn append(&mut self, count: usize) -> Value {
-        self.call("test.append", json!({"count": count}))
+        let mut left = count;
+        loop {
+            let now = left.min(500);
+            let answer = self.call("test.append", json!({"count": now}));
+            left -= now;
+            if left == 0 {
+                return answer;
+            }
+        }
     }
 
     /// The next pushed message.

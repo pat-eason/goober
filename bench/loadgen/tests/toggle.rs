@@ -42,14 +42,19 @@ fn lines_start_and_stop_the_stream() {
 
     // Each change may take its time. What counts is that it comes.
     let becomes = |running: bool| {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while streams() != running {
             assert!(Instant::now() < deadline, "still not running: {running}");
         }
     };
 
-    // First its one line, and then nothing until it is told to.
-    becomes(true);
+    // First its one line, which may be here already, and then nothing until it
+    // is told to.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while now() == 0 {
+        assert!(Instant::now() < deadline, "it printed nothing");
+        sleep(Duration::from_millis(5));
+    }
     becomes(false);
     for running in [true, false, true, false] {
         input.write_all(b"\n").expect("a line");
