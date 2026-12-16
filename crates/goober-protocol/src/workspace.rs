@@ -355,6 +355,28 @@ pub struct SetChannelAgents {
     pub lead: Option<String>,
 }
 
+/// The answer of `channel.purge`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct ChannelPurge {
+    /// Like [`TextPurge::finished`].
+    pub finished: bool,
+    /// Like [`TextPurge::blocked_by`].
+    pub blocked_by: Option<String>,
+    pub kept: ChannelKept,
+}
+
+/// What `channel.purge` leaves alone, of the projects that are in the channel
+/// now. Any of it can repeat the channel's name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct ChannelKept {
+    /// Projects that still have their own name.
+    pub projects: u64,
+    /// What was written in the sessions of all of them.
+    pub said: Kept,
+}
+
 // Projects --------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -374,6 +396,9 @@ pub struct Project {
     pub coding_tool: Option<String>,
     #[cfg_attr(test, ts(as = "ProjectState"))]
     pub state: String,
+    /// The ids of the agents that are in this project beside those of its
+    /// channel, in order. Some may be archived.
+    pub agents: Vec<String>,
     pub workspace: Workspace,
 }
 
@@ -518,6 +543,16 @@ pub struct UpdateProject {
     #[serde(default)]
     #[cfg_attr(test, ts(type = "CodingTool | \"\"", optional))]
     pub coding_tool: Option<String>,
+}
+
+/// Parameters of `project.set_agents`. Replaces the whole list. There is no
+/// lead: that is the channel's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct SetProjectAgents {
+    pub id: String,
+    pub agents: Vec<String>,
 }
 
 /// Parameters of `project.move`.
@@ -838,6 +873,7 @@ mod tests {
             icon: "compass".to_owned(),
             coding_tool: Some("opencode".to_owned()),
             state: "closed".to_owned(),
+            agents: ids(),
             workspace: Workspace {
                 id: id(),
                 kind: "worktree".to_owned(),

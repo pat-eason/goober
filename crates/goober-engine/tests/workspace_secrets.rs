@@ -369,6 +369,19 @@ fn workspace_nothing_logged() {
         ask("channel.archive", json!({ "id": id }));
         ask("channel.restore", json!({ "id": id }));
     }
+    for params in [
+        json!({"id": project, "agents": [fern]}),
+        json!({"id": word, "agents": [word]}),
+        json!({"id": project, "agents": [word], word: word}),
+    ] {
+        ask("project.set_agents", params);
+    }
+    for method in ["purge", "archive", "purge", "restore", "purge"] {
+        ask(&format!("channel.{method}"), json!({"id": word}));
+        ask(&format!("channel.{method}"), json!({"id": channel}));
+    }
+    let named = json!({"id": channel, "name": word, "purpose": word});
+    ask("channel.update", named);
 
     let host = format!("{word}.example");
     for params in [
