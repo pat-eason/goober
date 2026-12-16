@@ -89,6 +89,14 @@ feeds the ring through a temporary grid with 2,000 lines of history, serializes
 the result as terminal sequences, discards it, then streams live frames. After
 a reattach, scrollback therefore reaches back only as far as the ring.
 
+When nobody reads a terminal, macOS discards what a program printed 0.6 seconds
+after the program exits. The engine therefore keeps the program's side of every
+terminal open as well, at the cost of a second descriptor per terminal. The
+program then cannot finish exiting until the engine has read everything it
+printed, however far behind a view is. Its exit status is reported after that.
+The same holds for output stopped with Ctrl-S: the program stays until output
+resumes or the terminal is closed.
+
 The engine's grid is the only component that answers terminal queries, and it
 drops clipboard requests. Attach and replay write nothing to the terminal. In
 the renderer, xterm.js is a view that swallows replies to device queries.

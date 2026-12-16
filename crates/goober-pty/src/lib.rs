@@ -42,6 +42,17 @@
 //!
 //! Clipboard requests (OSC 52) are dropped.
 //!
+//! # The last output
+//!
+//! A program that has ended stays until everything it printed has been read,
+//! and only then is there an exit status. So a view that stops reading
+//! ([`HIGH_WATERMARK`]) or Ctrl-S can delay the end of a program, but its last
+//! words are not lost. [`Terminal::terminate`] and dropping the terminal wait
+//! for neither.
+//!
+//! What background children print after the program has ended is lost: macOS
+//! takes the terminal away from them at that moment.
+//!
 //! # Known limits
 //!
 //! The emulator puts no bound on the length of an unterminated escape string
@@ -49,6 +60,8 @@
 //! still make its terminal use memory without limit.
 
 mod error;
+#[cfg(test)]
+mod last_output_tests;
 mod limits;
 mod palette;
 mod pty;

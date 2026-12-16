@@ -7,6 +7,9 @@ use std::time::Duration;
 use goober_pty::{CommandSpec, GridMode, PtyError, TermSize, Terminal, raise_nofile};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
+/// Room for more than 20 terminals with two descriptors each.
+const LIMIT: u64 = 64;
+
 fn spawn() -> Result<Terminal, PtyError> {
     let command = CommandSpec {
         argv: vec!["/bin/cat".into()],
@@ -22,7 +25,7 @@ fn pty_exhaustion() {
         current: Some(current),
         maximum: getrlimit(Resource::Nofile).maximum,
     };
-    setrlimit(Resource::Nofile, limit(48)).expect("lower the limit");
+    setrlimit(Resource::Nofile, limit(LIMIT)).expect("lower the limit");
 
     let mut terminals = Vec::new();
     let err = loop {
@@ -30,7 +33,7 @@ fn pty_exhaustion() {
             Ok(terminal) => terminals.push(terminal),
             Err(err) => break err,
         }
-        assert!(terminals.len() < 48, "the limit had no effect");
+        assert!(terminals.len() < LIMIT as usize, "the limit had no effect");
     };
     assert_eq!(err.code(), "pty_unavailable", "{err}");
     assert!(matches!(err, PtyError::Unavailable(_)));
@@ -57,9 +60,9 @@ fn pty_exhaustion() {
     assert_eq!(screen.text()[0], "still here");
 
     // Raising the limit is what prevents all this.
-    setrlimit(Resource::Nofile, limit(48)).expect("lower the limit");
+    setrlimit(Resource::Nofile, limit(LIMIT)).expect("lower the limit");
     let raised = raise_nofile().expect("raise");
-    assert_eq!(raised.before, Some(48));
+    assert_eq!(raised.before, Some(LIMIT));
     assert_eq!(raised.after, Some(10_240));
     for _ in 0..30 {
         terminals.push(spawn().expect("room after raising"));

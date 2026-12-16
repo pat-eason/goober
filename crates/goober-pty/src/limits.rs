@@ -19,8 +19,9 @@ pub struct NofileLimit {
 /// and 10,240. Never lowers it.
 ///
 /// Call once, early in `main`: a process started by launchd gets a soft limit
-/// of 256, and every terminal holds a descriptor. Programs started afterwards
-/// inherit the raised limit.
+/// of 256, and every terminal holds two descriptors while its program runs, so
+/// that is fewer than 128 terminals. Programs started afterwards inherit the
+/// raised limit.
 pub fn raise_nofile() -> io::Result<NofileLimit> {
     let limit = getrlimit(Resource::Nofile);
     let target = limit.maximum.map_or(TARGET, |hard| hard.min(TARGET));
