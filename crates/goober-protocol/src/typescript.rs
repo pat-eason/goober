@@ -9,6 +9,7 @@ use ts_rs::Config;
 use crate::chat::ChatLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
+use crate::search::SearchLimits;
 use crate::terminal::TerminalLimits;
 use crate::workspace::{Color, Icon, Limits};
 
@@ -53,6 +54,14 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let search = [
+        ("text", SearchLimits::TEXT),
+        ("terms", SearchLimits::TERMS),
+        ("hits", SearchLimits::HITS as usize),
+        ("usualHits", SearchLimits::USUAL_HITS as usize),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let constants = format!(
         "// This file was generated from the Rust crate goober-protocol. Do not edit it.\n\
          import type {{ ProtocolVersion }} from \"./handshake.js\";\n\
@@ -73,7 +82,9 @@ fn export_bindings_constants() {
          /** The same for the chat. `microUsd` is the largest limit, `rate` the highest price. */\n\
          export const CHAT_LIMITS = {{ {chat_limits} }} as const;\n\n\
          /** The most that terminals take. Sizes of text are in bytes, as UTF-8. */\n\
-         export const TERMINAL_LIMITS = {{ {terminals} }} as const;\n",
+         export const TERMINAL_LIMITS = {{ {terminals} }} as const;\n\n\
+         /** What a search looks at and gives. `hits` is for each kind. */\n\
+         export const SEARCH_LIMITS = {{ {search} }} as const;\n",
         version.major,
         version.minor,
         FrameKind::Control as u8,

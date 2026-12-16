@@ -85,3 +85,11 @@ export const TERMINAL_LIMITS = {
   variablesBytes: 131072,
   inputBytes: 1048576,
 } as const;
+
+/** What a search looks at and gives. `hits` is for each kind. */
+export const SEARCH_LIMITS = {
+  text: 256,
+  terms: 8,
+  hits: 50,
+  usualHits: 10,
+} as const;
