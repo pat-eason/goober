@@ -9,7 +9,7 @@
     "build": "node bundle.ts",
     "start": "node bundle.ts && electron .",
     "test": "vitest run --exclude 'e2e/**'",
-    "e2e": "node bundle.ts && playwright test",
+    "e2e": "node bundle.ts && node bench/prod/build.ts && playwright test",
     "bench:build": "node bench/build.ts",
     "bench:smoke": "node ../bench/shell/run.ts smoke"
   },

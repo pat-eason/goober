@@ -46,7 +46,7 @@ test("keys go out at once, in order, and one request at a time", async () => {
 
 test("a long text goes in pieces that each fit", async () => {
   const { typing, sent, read } = setUp();
-  const text = "x" + "\u{1f600}".repeat(100_000);
+  const text = `x${"\u{1f600}".repeat(100_000)}`;
   typing.send(text);
   while (sent.join("").length < text.length) await read();
   expect(sent.join("")).toBe(text);
