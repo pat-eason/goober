@@ -1,0 +1,473 @@
+// One terminal as the user sees it: an xterm.js emulator, what feeds it, and
+// what is typed into it. It knows nothing of tabs or of React.
+//
+// The engine has the terminal. This shows it and can be thrown away at any
+// time: a new one shows the same screen.
+
+import { TERMINAL_LIMITS } from "@goober/protocol";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { type ITheme, Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { call, EngineError, openTerminal } from "../../shell/engine.ts";
+import { type Link, linksAt, linksOnScreen, readLink } from "../input/links.ts";
+import { bracketed, inspectPaste, type Paste } from "../input/paste.ts";
+import { Typing } from "../input/typing.ts";
+import { CREDIT, Feed } from "./feed.ts";
+import { type Drawer, graphics } from "./graphics.ts";
+import { silence } from "./silence.ts";
+import { cleanTitle } from "./title.ts";
+import { setWidths } from "./widths.ts";
+
+/** How it looks. Nothing of this changes what is in it. */
+export interface Look {
+  fontFamily: string;
+  fontSize: number;
+  theme: ITheme;
+  /** Say what is printed to a screen reader. It slows output down. */
+  readAloud: boolean;
+}
+
+/** Lines that can be scrolled back to. The engine keeps about as many. */
+const SCROLLBACK = 2000;
+/** Room for the bar that xterm.js draws over the last column otherwise. */
+const SCROLL_BAR = 14;
+const SMALLEST = { cols: 2, rows: 1 };
+/** Each change of the size makes a program draw all of its screen again. */
+const SETTLE_MS = 80;
+/** Titles can change thousands of times in a second. */
+const TITLE_MS = 250;
+/** The old connection of this app may not be gone yet. */
+const IN_USE_MS = 500;
+/** Addresses behind a text, newest last. */
+const MOST_HIDDEN_LINKS = 50;
+
+export type ViewState =
+  | { is: "opening" }
+  /** Its screen is there, and it goes on. */
+  | { is: "live" }
+  /** The program has ended, and this is everything that it printed. */
+  | { is: "finished" }
+  /** The connection to the engine is gone. What was on the screen stays. */
+  | { is: "lost" }
+  /** The engine did not let this view have it. `code` says why. */
+  | { is: "refused"; code: string };
+
+export interface ViewEvents {
+  state(state: ViewState): void;
+  /** A name that the program gave itself, with nothing in it but text. */
+  title(title: string): void;
+  bell(): void;
+  /** The user has to look at this before it goes in. See `insert`. */
+  paste(paste: Paste): void;
+  /** The user clicked an address. */
+  link(link: Link): void;
+  /** What was typed did not arrive. */
+  untyped(code: string): void;
+}
+
+export class TerminalView implements Drawer {
+  readonly id: string;
+  readonly term: Terminal;
+  /** Undefined until there is a port. The benchmark reads its numbers. */
+  feed: Feed | undefined;
+  state: ViewState = { is: "opening" };
+  /** When something was printed last. */
+  movedAt = 0;
+
+  readonly #events: ViewEvents;
+  readonly #typing: Typing;
+  readonly #guarded: boolean;
+  readonly #hiddenLinks = new Set<string>();
+  readonly #resizes = new ResizeObserver(() => this.#settle());
+  #look: Look;
+  #place: HTMLElement | undefined;
+  #webgl: WebglAddon | undefined;
+  #shown = false;
+  /** The size can change only once the screen as it was has been drawn. */
+  #restored = false;
+  #attempt = 0;
+  #settling: ReturnType<typeof setTimeout> | undefined;
+  #titleAt: ReturnType<typeof setTimeout> | undefined;
+  /** The mouse event under way is for the app, so no program hears of it. */
+  #mouseIsOurs = false;
+  #disposed = false;
+
+  constructor(id: string, look: Look, events: ViewEvents, guarded = true) {
+    this.id = id;
+    this.#look = look;
+    this.#events = events;
+    this.#guarded = guarded;
+    this.#typing = new Typing(
+      (data) => call("terminal.input", { id, data }),
+      (error) => events.untyped(codeOf(error)),
+    );
+    this.term = new Terminal({
+      // For the widths of characters. It is the same in every version.
+      allowProposedApi: true,
+      fontFamily: this.#fontFamily(),
+      fontSize: look.fontSize,
+      fontWeight: 400,
+      fontWeightBold: 500,
+      theme: look.theme,
+      screenReaderMode: look.readAloud,
+      scrollback: SCROLLBACK,
+      // The right button does not select, and nothing moves the cursor of a
+      // program by making up arrow keys.
+      rightClickSelectsWord: false,
+      altClickMovesCursor: false,
+      linkHandler: {
+        activate: (event, address) => this.#clicked(event, readLink(address)),
+        hover: (_event, address) => this.#point(address),
+        leave: () => this.#point(),
+      },
+    });
+    const { term } = this;
+    silence(term.parser);
+    setWidths(term);
+    // Only written down, and then xterm.js draws it.
+    term.parser.registerOscHandler(8, (data) => {
+      this.#noteLink(data.slice(data.indexOf(";") + 1));
+      return false;
+    });
+    term.registerLinkProvider({
+      provideLinks: (y, found) =>
+        found(
+          linksAt(term, y - 1).map(({ link, range }) => ({
+            range,
+            text: link.address,
+            activate: (event) => this.#clicked(event, link),
+            hover: () => this.#point(link.address),
+            leave: () => this.#point(),
+          })),
+        ),
+    });
+    term.onData((data) => this.#fromUser(data));
+    // An old way to report the mouse, in bytes. Beyond the 95th column they are
+    // no text, and the engine takes only that.
+    term.onBinary((data) => {
+      if (/^\p{ASCII}*$/u.test(data)) this.#fromUser(data);
+    });
+    term.onBell(() => events.bell());
+    term.onTitleChange((title) => {
+      clearTimeout(this.#titleAt);
+      this.#titleAt = setTimeout(
+        () => events.title(cleanTitle(title)),
+        TITLE_MS,
+      );
+    });
+    term.attachCustomKeyEventHandler((event) => this.#forProgram(event));
+  }
+
+  // Its place in the page ---------------------------------------------------------
+
+  /** Put it into `place` and connect it. */
+  async open(place: HTMLElement): Promise<void> {
+    this.#place = place;
+    await fontsReady(this.#look);
+    if (this.#disposed) return;
+    this.term.open(place);
+    const listen = { capture: true };
+    place.addEventListener("paste", (event) => this.#pasted(event), listen);
+    place.addEventListener("beforeinput", (e) => this.#inserted(e), listen);
+    for (const kind of ["mousedown", "mouseup", "mousemove"] as const)
+      place.addEventListener(
+        kind,
+        (event) => {
+          this.#mouseIsOurs = event.metaKey;
+        },
+        listen,
+      );
+    // It is told to a canvas, so it can only be heard on the way there.
+    place.addEventListener(
+      "webglcontextlost",
+      () => graphics.lost(this),
+      listen,
+    );
+    this.#resizes.observe(place);
+    if (this.#shown) graphics.use(this);
+    void this.connect();
+  }
+
+  /** Whether it can be seen. One that cannot goes on, and draws nothing. */
+  show(shown: boolean): void {
+    if (shown === this.#shown) return;
+    this.#shown = shown;
+    if (this.term.element === undefined) return;
+    if (shown) {
+      graphics.use(this);
+      this.#fit();
+    } else graphics.hide(this);
+  }
+
+  focus(): void {
+    this.term.focus();
+    if (this.#shown && this.term.element) graphics.use(this);
+  }
+
+  async setLook(look: Look): Promise<void> {
+    this.#look = look;
+    await fontsReady(look);
+    if (this.#disposed || this.#look !== look) return;
+    const { options } = this.term;
+    options.fontFamily = this.#fontFamily();
+    options.fontSize = look.fontSize;
+    options.theme = look.theme;
+    options.screenReaderMode = look.readAloud;
+    this.#fit();
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    this.#attempt += 1;
+    this.feed?.close();
+    clearTimeout(this.#settling);
+    clearTimeout(this.#titleAt);
+    this.#resizes.disconnect();
+    graphics.hide(this);
+    this.term.dispose();
+  }
+
+  /** Once the size of its place has stopped changing. */
+  #settle(): void {
+    clearTimeout(this.#settling);
+    this.#settling = setTimeout(() => this.#fit(), SETTLE_MS);
+  }
+
+  /** As many rows and columns as there is room for, here and in the engine. */
+  #fit(): void {
+    const { term } = this;
+    const screen = term.element?.querySelector(".xterm-screen");
+    if (!this.#shown || !this.#restored || !screen || !this.#place) return;
+    const { width, height } = screen.getBoundingClientRect();
+    const { clientWidth, clientHeight } = this.#place;
+    if (width === 0 || height === 0 || clientWidth === 0) return;
+    const room = (pixels: number, size: number, count: number) =>
+      Math.floor((pixels * count) / size);
+    const cols = clamp(
+      room(clientWidth - SCROLL_BAR, width, term.cols),
+      SMALLEST.cols,
+      TERMINAL_LIMITS.cols,
+    );
+    const rows = clamp(
+      room(clientHeight, height, term.rows),
+      SMALLEST.rows,
+      TERMINAL_LIMITS.rows,
+    );
+    if (cols === term.cols && rows === term.rows) return;
+    term.resize(cols, rows);
+    if (this.state.is !== "live") return;
+    // It may have ended just now, and then it has no size to change.
+    call("terminal.resize", { id: this.id, cols, rows }).catch(() => {});
+  }
+
+  // Its output ---------------------------------------------------------------------
+
+  /** Show the terminal as it is now. Also after the connection was lost. */
+  async connect(): Promise<void> {
+    this.#attempt += 1;
+    const attempt = this.#attempt;
+    this.feed?.close();
+    this.#restored = false;
+    this.#setState({ is: "opening" });
+    for (let triedBefore = false; ; triedBefore = true) {
+      const end = await this.#attach(attempt);
+      if (attempt !== this.#attempt) return;
+      if (end.is === "refused" && end.code === "terminal_in_use") {
+        if (!triedBefore) {
+          await new Promise((resolve) => setTimeout(resolve, IN_USE_MS));
+          if (attempt === this.#attempt) continue;
+          return;
+        }
+      }
+      this.#setState(end);
+      return;
+    }
+  }
+
+  /** Resolves when it is over, with how it ended. */
+  async #attach(attempt: number): Promise<ViewState> {
+    const port = await openTerminal(this.id, CREDIT);
+    if (attempt !== this.#attempt) {
+      port.close();
+      return { is: "lost" };
+    }
+    return new Promise((resolve) => {
+      this.feed = new Feed(
+        port,
+        this.term,
+        {
+          restored: () => {
+            this.#restored = true;
+            this.#setState({ is: "live" });
+            this.#fit();
+          },
+          moved: () => {
+            this.movedAt = performance.now();
+          },
+          ended: (end) =>
+            resolve(
+              end.ended === "refused"
+                ? { is: "refused", code: end.error.code }
+                : { is: end.ended },
+            ),
+        },
+        this.#guarded,
+      );
+    });
+  }
+
+  #setState(state: ViewState): void {
+    this.state = state;
+    this.#events.state(state);
+  }
+
+  // Its input ----------------------------------------------------------------------
+
+  /** What the user typed, or asked the app to type. */
+  type(data: string): void {
+    if (this.state.is === "live") this.#typing.send(data);
+  }
+
+  #fromUser(data: string): void {
+    if (!this.#mouseIsOurs) this.type(data);
+  }
+
+  /** Put a text in that the user has seen, as the program wants it. */
+  insert({ text }: Paste): void {
+    if (text === "") return;
+    this.type(bracketed(text, this.term.modes.bracketedPasteMode));
+    this.term.scrollToBottom();
+  }
+
+  /** Before xterm.js sees it, which would pass on everything that is in it. */
+  #pasted(event: ClipboardEvent): void {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    this.#offer(event.clipboardData?.getData("text/plain") ?? "");
+  }
+
+  /**
+   * Text that comes neither from a key nor from the clipboard: an emoji, what
+   * somebody said, what a service of the system made of a selection.
+   */
+  #inserted(event: InputEvent): void {
+    if (!event.cancelable || !event.data) return;
+    if (!inspectPaste(event.data).ask) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    this.#offer(event.data);
+  }
+
+  #offer(text: string): void {
+    const paste = inspectPaste(text);
+    if (paste.ask) this.#events.paste(paste);
+    else this.insert(paste);
+  }
+
+  /**
+   * Whether a key goes to the program. On a Mac, Command is for the app and
+   * the system, with whatever other key. Everything else is for the program.
+   */
+  #forProgram(event: KeyboardEvent): boolean {
+    if (!event.metaKey) return true;
+    const isSelectAll =
+      event.key === "a" && !event.shiftKey && !event.altKey && !event.ctrlKey;
+    if (event.type === "keydown" && isSelectAll) {
+      // Of the terminal, and not of the field that xterm.js types into.
+      event.preventDefault();
+      this.term.selectAll();
+    }
+    return false;
+  }
+
+  // Links ---------------------------------------------------------------------------
+
+  /** Every address that is on the screen, and those behind a text. */
+  links(): Link[] {
+    const all = new Map<string, Link>();
+    for (const link of linksOnScreen(this.term)) all.set(link.address, link);
+    for (const address of this.#hiddenLinks) {
+      const link = readLink(address);
+      if (link) all.set(link.address, link);
+    }
+    return [...all.values()];
+  }
+
+  #noteLink(address: string): void {
+    if (readLink(address) === undefined) return;
+    this.#hiddenLinks.delete(address);
+    this.#hiddenLinks.add(address);
+    if (this.#hiddenLinks.size <= MOST_HIDDEN_LINKS) return;
+    const [oldest] = this.#hiddenLinks;
+    if (oldest !== undefined) this.#hiddenLinks.delete(oldest);
+  }
+
+  #clicked(event: MouseEvent, link: Link | undefined): void {
+    // A program that follows the mouse has got this click. Then a link takes
+    // the Command key too, which keeps the click from the program.
+    const taken = this.term.modes.mouseTrackingMode !== "none";
+    if (link && (!taken || event.metaKey)) this.#events.link(link);
+  }
+
+  #point(address?: string): void {
+    if (address === undefined) this.term.element?.removeAttribute("title");
+    else this.term.element?.setAttribute("title", address);
+  }
+
+  // Drawing -------------------------------------------------------------------------
+
+  startWebgl(): boolean {
+    const addon = new WebglAddon();
+    addon.onChangeTextureAtlas((sheet) => graphics.atlasChanged(this, sheet));
+    addon.onAddTextureAtlasCanvas((sheet) => graphics.sheetAdded(this, sheet));
+    addon.onRemoveTextureAtlasCanvas((sheet) =>
+      graphics.sheetRemoved(this, sheet),
+    );
+    this.renewGlyphs();
+    try {
+      this.term.loadAddon(addon);
+    } catch {
+      addon.dispose();
+      return false;
+    }
+    this.#webgl = addon;
+    return true;
+  }
+
+  stopWebgl(): void {
+    const contexts = [
+      ...(this.term.element?.querySelectorAll("canvas") ?? []),
+    ].map((canvas) => canvas.getContext("webgl2"));
+    this.#webgl?.dispose();
+    this.#webgl = undefined;
+    // Otherwise it counts until the next garbage collection.
+    for (const context of contexts)
+      context?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+
+  renewGlyphs(): void {
+    this.term.options.fontFamily = this.#fontFamily();
+  }
+
+  /**
+   * Terminals that look the same share their pictures of characters. A family
+   * that does not exist, at the end of the list, changes nothing but that.
+   */
+  #fontFamily(): string {
+    return `${this.#look.fontFamily}, "goober-${graphics.generation}"`;
+  }
+}
+
+const clamp = (value: number, least: number, most: number): number =>
+  Math.min(most, Math.max(least, value));
+
+const codeOf = (error: unknown): string =>
+  error instanceof EngineError ? error.code : "internal";
+
+/** xterm.js measures a character once, so the font has to be there by then. */
+async function fontsReady({ fontFamily }: Look): Promise<void> {
+  const weights = [400, 500];
+  await Promise.allSettled(
+    weights.map((weight) => document.fonts.load(`${weight} 1em ${fontFamily}`)),
+  );
+}

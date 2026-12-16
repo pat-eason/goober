@@ -2,6 +2,7 @@
 
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
+import { ColorGuard } from "../../src/renderer/terminal/emulator/color-guard.ts";
 import {
   type Cell,
   ENDED,
@@ -11,7 +12,6 @@ import {
   type ToPane,
   type Variant,
 } from "../shared.ts";
-import { ColorGuard } from "./color-guard.ts";
 
 /** Bytes the engine may send ahead of what xterm.js has parsed. */
 const CREDIT_WINDOW = 512 * 1024;
