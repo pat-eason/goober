@@ -61,7 +61,7 @@ struct One {
     id: String,
 }
 
-fn add_methods(context: &Context, registry: &mut Registry) {
+pub fn add_methods(context: &Context, registry: &mut Registry) {
     on_store(context, registry, "test.query", |store, params: Query| {
         store.read(|r| Ok(json!(table(r, &params.sql)?)))
     });
@@ -116,7 +116,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
     });
 }
 
-fn on_store<P: DeserializeOwned + Send + 'static>(
+pub fn on_store<P: DeserializeOwned + Send + 'static>(
     context: &Context,
     registry: &mut Registry,
     name: &'static str,

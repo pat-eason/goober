@@ -129,7 +129,7 @@ impl Workspace {
         draft: Draft,
         path: String,
     ) -> Result<Versioned<Project>, WorkspaceError> {
-        let root = self.inner.worktrees.get().map(|it| it.root()).transpose()?;
+        let root = self.worktrees_root().await?;
         let service = self.clone();
         // All of it on one thread that may block: a drive can take its time.
         let job = move |store: &goober_store::Store| {
@@ -234,7 +234,7 @@ impl Workspace {
         actor: Actor,
         id: String,
     ) -> Result<Versioned<Project>, WorkspaceError> {
-        let root = self.inner.worktrees.get().map(|it| it.root()).transpose()?;
+        let root = self.worktrees_root().await?;
         let service = self.clone();
         let job = move |store: &goober_store::Store| {
             let (now, others) = store.read(|r| {

@@ -72,8 +72,8 @@ fn auth_right_token() {
             // `fake` says that this engine was built for tests.
             "capabilities": [
                 "agent", "burst", "channel", "engine", "events", "fake", "limits", "links",
-                "message", "price", "profile", "project", "provider", "secrets", "session",
-                "settings", "terminal", "usage",
+                "message", "price", "profile", "project", "provider", "repository", "secrets",
+                "session", "settings", "terminal", "usage", "workspace",
             ],
             "scopes": ["all"],
         }

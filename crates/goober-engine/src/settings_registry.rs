@@ -199,6 +199,8 @@ pub const SETTINGS: &[Spec] = &[
 
     // A path. Null for the usual place, which depends on the build.
     Spec::new("workspaces_root", Workspaces, line(Limits::PATH_BYTES, None)).user_only(),
+    // How long the setup command of a new worktree may run.
+    Spec::new("workspaces.setup_minutes", Workspaces, number(1, 1440, 30)),
 
     // Where a link in an agent's message leads without a question. Whoever could
     // write this could send what an agent knows to a site of their own.

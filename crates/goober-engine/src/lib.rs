@@ -40,7 +40,9 @@ pub use connection::AppOrigin;
 pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
-pub use services::{Context, chat, settings, terminal, workspace};
+pub use services::{
+    Context, chat, project_workspace, project_workspace_runner, settings, terminal, workspace,
+};
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
 
@@ -108,6 +110,7 @@ pub fn run_with(
     let context = Context::new(database, secrets, &data_dir);
     let mut registry = services::all(&context);
     extend(&context, &mut registry);
+    context.project_workspaces.serve(&context.workspace);
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -115,6 +118,7 @@ pub fn run_with(
     let served = runtime.block_on(async {
         // Before anybody can look at what the last engine left.
         context.chat.recover().await?;
+        context.project_workspaces.recover().await?;
         serve(&run_dir, listener, registry, &context, detached).await
     });
     run_dir.clear();
@@ -191,10 +195,11 @@ async fn serve(
     stop.send_replace(true);
     // Side by side: a request can be waiting for a terminal or a reply to end,
     // and a reply that costs money must not go on while a program takes its time.
-    let (served, (), ()) = tokio::join!(
+    let (served, (), (), ()) = tokio::join!(
         serving,
         context.terminals.shut_down(),
-        context.chat.shut_down()
+        context.chat.shut_down(),
+        context.project_workspaces.shut_down()
     );
     served.map_err(io::Error::from)?;
     Ok(())

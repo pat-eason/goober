@@ -43,6 +43,60 @@ gate_grep() {
     xargs -0 grep -InH $flags -e "$pattern" /dev/null || true
 }
 
+# gate_rust INCLUDE_ERE EXCLUDE_ERE: the code of the selected Rust files, as
+# file:line:code. Without comments, without blocks that are only compiled for
+# tests, and without files that are (named *_tests.rs, testing.rs or
+# typescript.rs). Expects what rustfmt makes: the end of a block at the start of
+# a line.
+gate_rust() {
+  gate_select "$1" "${2:-}" | tr '\n' '\0' | xargs -0 awk '
+    FNR == 1 {
+      tests = 0; gated = 0; block = 0
+      skip = FILENAME ~ /(_tests|\/testing|\/typescript)\.rs$/
+    }
+    skip { next }
+    tests { if ($0 == "}") tests = 0; next }
+    {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      sub(/[ \t]+$/, "", line)
+      if (line == "#[cfg(test)]") { gated = 1; next }
+      if (gated && $0 ~ /^(pub(\([a-z]+\))? )?mod [a-z_]+ \{$/) { gated = 0; tests = 1; next }
+      if (line != "" && line !~ /^#\[/) gated = 0
+      if (block) { if (!sub(/^.*\*\//, "", line)) next; block = 0 }
+      # Not the two slashes of an address in a string.
+      if (line ~ /^\/\//) next
+      sub(/[ \t]\/\/ .*$/, "", line)
+      gsub(/\/\*[^*]*\*\//, "", line)
+      if (sub(/\/\*.*$/, "", line)) block = 1
+      if (line != "") print FILENAME ":" FNR ":" line
+    }' /dev/null
+}
+
+# gate_except EXCEPTIONS: filter for file:line:code. Takes out the lines that
+# EXCEPTIONS names, one per line as file|code. Each excuses that code once, and
+# has to go when the code goes.
+gate_except() {
+  EXCEPTIONS=$1 awk '
+    BEGIN {
+      count = split(ENVIRON["EXCEPTIONS"], lines, "\n")
+      for (i = 1; i <= count; i++) if (lines[i] != "") allowed[lines[i]]++
+    }
+    {
+      file = $0; sub(/:[0-9]+:.*$/, "", file)
+      code = $0; sub(/^[^:]*:[0-9]+:/, "", code)
+      if (allowed[file "|" code] > 0) allowed[file "|" code]--
+      else print
+    }
+    END {
+      for (key in allowed) {
+        file = key; sub(/\|.*$/, "", file)
+        # A checkout without this file has nothing to excuse.
+        if (allowed[key] > 0 && (getline line < file) >= 0) print "exception without its line: " key
+      }
+    }'
+}
+
 # gate_fail MESSAGE [DETAIL]: record a failure and print it.
 gate_fail() {
   GATE_FAILED=1

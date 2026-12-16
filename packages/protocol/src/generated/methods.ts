@@ -46,6 +46,14 @@ export const METHODS = [
   "project.set_look",
   "project.update",
   "provider.test",
+  "repository.add",
+  "repository.check_copy_files",
+  "repository.get",
+  "repository.list",
+  "repository.refs",
+  "repository.remove",
+  "repository.set_setup",
+  "repository.update",
   "secrets.delete",
   "secrets.exists",
   "secrets.set",
@@ -78,6 +86,12 @@ export const METHODS = [
   "terminal.spawn",
   "usage.session",
   "usage.today",
+  "workspace.check",
+  "workspace.root",
+  "workspace.set_root",
+  "workspace.setup_cancel",
+  "workspace.setup_log",
+  "workspace.setup_retry",
 ] as const;
 
 export type Method = (typeof METHODS)[number];

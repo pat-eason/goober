@@ -34,8 +34,9 @@ struct Planned {
 }
 
 impl Provisioner for Plain {
-    fn root(&self) -> Result<PathBuf, WorkspaceError> {
-        Ok(self.root.clone())
+    fn root(&self) -> Pending<'_, PathBuf> {
+        let root = self.root.clone();
+        Box::pin(async move { Ok(root) })
     }
 
     fn plan(&self, new: NewProject) -> Pending<'_, Box<dyn PlannedWorktree>> {

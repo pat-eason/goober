@@ -8,6 +8,7 @@ members = [
   "crates/goober-pty",
   "crates/goober-chat",
   "crates/goober-agents",
+  "crates/goober-worktree",
   "crates/goober-engine",
   "crates/goober-hook",
   # Measurement tools. Not part of the product; nothing in crates/ may use them.

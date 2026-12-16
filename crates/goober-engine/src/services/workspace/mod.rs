@@ -15,7 +15,7 @@
 //!   and an error say which field is meant, never what is in it.
 //! - An answer and the `seq` that comes with it are read in one transaction.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use goober_protocol::message::{Empty, ErrorBody};
@@ -36,13 +36,13 @@ mod agents;
 mod arrange;
 mod channels;
 mod error;
-mod folders;
+pub(super) mod folders;
 mod participants;
 mod profile;
 mod projects;
 mod provision;
-mod purge;
-mod rows;
+pub(super) mod purge;
+pub(super) mod rows;
 mod secrets;
 mod sessions;
 pub(crate) mod words;
@@ -89,6 +89,19 @@ impl Workspace {
     pub fn provide_worktrees(&self, provisioner: Arc<dyn Provisioner>) {
         let first = self.inner.worktrees.set(provisioner).is_ok();
         assert!(first, "worktrees are provided twice");
+    }
+
+    /// Where worktrees are made, if somebody makes them.
+    async fn worktrees_root(&self) -> Result<Option<PathBuf>, WorkspaceError> {
+        match self.inner.worktrees.get() {
+            Some(provisioner) => provisioner.root().await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether somebody makes worktrees.
+    pub(crate) fn has_worktrees(&self) -> bool {
+        self.inner.worktrees.get().is_some()
     }
 
     async fn read<T: Send + 'static>(

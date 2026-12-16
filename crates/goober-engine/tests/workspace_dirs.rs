@@ -191,12 +191,12 @@ fn project_one_workspace() {
     }
     assert_eq!(app.query(WORKSPACES_EACH), [["3", "3", "3"]]);
 
-    // Nobody makes worktrees yet.
+    // A worktree that cannot be made, because its repository is nowhere.
     let repository = app.call("test.seed", json!({"texts": {}}));
     let before = (counts(&mut app), app.call("project.list", json!({})));
     let params = worktree(&channel, "tree", repository.as_str().expect("an id"));
     let code = app.code("project.create", params);
-    assert_eq!(code, "workspace_kind_unavailable");
+    assert_eq!(code, "repository_missing");
     let after = (counts(&mut app), app.call("project.list", json!({})));
     assert_eq!(after, before);
 

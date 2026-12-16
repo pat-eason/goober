@@ -2,18 +2,23 @@
 // belongs to which is in docs/PROTOCOL.md.
 
 import type {
+  AddRepository,
   Agent,
   AgentDetails,
   Burst,
   ById,
   ChatChannel,
   ChatPurge,
+  CheckCopyFiles,
+  CheckWorkspaces,
   ContinueBurst,
+  CopyFilesChecked,
   CreateAgent,
   CreateChannel,
   CreateProject,
   CreateSession,
   Empty,
+  GetSetupLog,
   ListAll,
   ListMessages,
   ListProjects,
@@ -31,7 +36,11 @@ import type {
   ProviderTest,
   RenameProject,
   RenameSession,
+  Repository,
+  RepositoryDetails,
+  RepositoryRefs,
   ResizeTerminal,
+  RetrySetup,
   SecretDeleted,
   SecretExists,
   SecretName,
@@ -41,6 +50,10 @@ import type {
   SetLimits,
   SetPrice,
   SetSecret,
+  SetSetup,
+  SetupLog,
+  SetupSaved,
+  SetWorkspacesRoot,
   SpawnTerminal,
   SpendLimits,
   Terminal,
@@ -48,9 +61,12 @@ import type {
   TextPurge,
   UpdateAgent,
   UpdateProfile,
+  UpdateRepository,
   UsageSession,
   UsageToday,
   Versioned,
+  WorkspacesChecked,
+  WorkspacesRoot,
 } from "@goober/protocol";
 
 interface Call<Params, Result> {
@@ -116,6 +132,21 @@ export interface Calls {
   "terminal.resize": Call<ResizeTerminal, Empty>;
   "terminal.kill": Call<ById, Versioned<Terminal>>;
   "terminal.close": Call<ById, Empty>;
+  "repository.add": Call<AddRepository, Versioned<RepositoryDetails>>;
+  "repository.get": Call<ById, Versioned<RepositoryDetails>>;
+  "repository.list": Call<ListAll, Page<Repository>>;
+  "repository.update": Call<UpdateRepository, Versioned<RepositoryDetails>>;
+  "repository.refs": Call<ById, RepositoryRefs>;
+  "repository.check_copy_files": Call<CheckCopyFiles, CopyFilesChecked>;
+  "repository.set_setup": Call<SetSetup, Versioned<SetupSaved>>;
+  "repository.remove": Call<ById, Versioned<TextPurge>>;
+  // The id is that of a workspace, not of its project.
+  "workspace.setup_log": Call<GetSetupLog, SetupLog>;
+  "workspace.setup_cancel": Call<ById, Empty>;
+  "workspace.setup_retry": Call<RetrySetup, Empty>;
+  "workspace.check": Call<CheckWorkspaces, WorkspacesChecked>;
+  "workspace.root": Call<Empty, WorkspacesRoot>;
+  "workspace.set_root": Call<SetWorkspacesRoot, WorkspacesRoot>;
 }
 
 /** What can be called by name: those above that the engine really has. */

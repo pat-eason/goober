@@ -52,7 +52,8 @@ inspector, and exit if started with a remote debugging port.
 Processes are started from an argument vector, never through string
 interpolation. Login-environment starts use `$SHELL -l -i -c 'exec "$@"'` with
 the arguments passed positionally. Git commands started by the engine run with
-repository hooks and the filesystem monitor disabled.
+repository hooks and the filesystem monitor disabled. There is one exception, the
+setup command of a workspace: see [Workspace isolation](#workspace-isolation).
 
 ### I6. Other tools' credentials are off limits
 
@@ -202,6 +203,88 @@ in its sessions.
 - The scripted providers for tests are behind a build feature, and
   `scripts/check-release-features.sh` fails when a release build has them.
 
+## Workspace isolation
+
+A project can have a git worktree of its own, with separate files and a separate
+branch. That keeps the work of two projects apart.
+
+- It is not a sandbox. Programs that run in a workspace run as you. They can
+  reach your other files, the other workspaces and the main checkout.
+- A worktree and its main checkout
+  share this repository's git settings, hooks and stashes.
+  What a program in one of them changes there counts for all.
+- Goober never changes the files, the index, the branch or the git settings of
+  your main checkout. Making a workspace adds a branch and git's record of the
+  worktree to the repository, and nothing else.
+
+### Git in a repository that came from somebody else
+
+A repository can name programs for git to start. Goober starts git without hooks,
+without the filesystem monitor, without any `GIT_` variable from outside, and
+without a network protocol. It refuses a repository whose settings define hooks
+(`hook.<name>.command`), one with submodules, and a partial clone that lacks
+files. Every command has a time limit and a limit on its output.
+`crates/goober-worktree/src/git.rs` has the whole list.
+
+What stays open are filters. Git's clean and smudge filters
+run on status as well as checkout,
+and a repository's own settings can define them. Goober lets them run when it
+fills a new worktree, because its files would be wrong otherwise. A repository
+that you cloned brings no settings along; one that you copied or unpacked can.
+
+### The setup command
+
+The one exception to I5, worded exactly:
+a workspace setup command is a string the user typed into the app, once per repository, and it runs through the user's shell (`$SHELL -l -i -c <string>`) in the new workspace. Only text entered by the user through the app qualifies; never anything from a repository, agent, terminal output or file. Goober does not read hook files, package scripts or any repository file to find setup steps.
+
+- A command such as an install
+  runs the repository's own scripts, from the branch that the workspace starts
+  from.
+- While it runs, the command is
+  visible in the process list
+  to every user of the Mac. Do not put secrets in it.
+- What it prints can hold secrets too. It goes to a file that only you can read,
+  `logs/workspace-setup/` in the data directory, at most 1 MiB, and to nothing
+  else. The file is kept until the next attempt begins or the project is purged.
+- Replacing or clearing the command, or the list of files to copy, deletes the
+  old text for good. Removing the repository from Goober deletes both.
+- It runs in your login shell with the same few variables that a terminal starts
+  with, among them `SSH_AUTH_SOCK`, and with what your own shell files set. Keys
+  that Goober keeps are not among them.
+- Cancelling ends it with every process of its group. A daemon that it started
+  in a group of its own goes on, and so does a setup whose engine was killed.
+
+### Copied files
+
+Files such as `.env` are copied into a new worktree only when git ignores them
+there too, so that the next commit cannot include them. Links are refused
+anywhere in the path, nothing is replaced, and a copy can be read by nobody but
+you. Goober's log and events have their number, never a name.
+
+### What is deleted
+
+No code of Goober deletes the folder of a workspace or a file that somebody may
+have written, and no git command has a force flag. A check of the repository
+enforces both.
+
+- Removing a workspace
+  moves the folder to the Trash. Until Goober can do that, there is no way to
+  remove one from the app.
+- When a workspace cannot be made, git removes the files it has just written, and
+  Goober removes the branch, if it still is where it was made a moment ago, and
+  the folder, if it is empty. Anything else stays, and the project says so.
+- When the engine is asked to stop, it stops git, which takes away what it has
+  made, and starts no setup any more.
+- When the engine is killed in the middle of it, everything stays as it is. The
+  next engine marks the workspace, and runs nothing in a folder that git did not
+  finish.
+
+The folder of a workspace is opened again before something is copied into it or
+run there, and no link is followed. What is copied or run goes into the folder
+that was opened, whatever its path leads to by then. Git itself can only be given
+a path. A program of yours that swaps folders at that very moment can make git
+write somewhere else. Goober notices that afterwards, and does not go on.
+
 ## Terminals
 
 How the invariants hold for programs in terminals. The details are in
@@ -253,7 +336,8 @@ These are gaps, stated plainly.
   too low. A power cut can undo the last commits, and with them the record of a
   request that had just left.
 - **Checkout filters.** Engine git commands disable hooks, but filters
-  configured in a repository still run during checkout.
+  configured in a repository still run during checkout. See
+  [Workspace isolation](#workspace-isolation).
 - **Ad-hoc signing.** Local builds are not notarized.
 
 ## Reporting a vulnerability
