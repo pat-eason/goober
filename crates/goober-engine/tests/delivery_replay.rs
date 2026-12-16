@@ -5,9 +5,9 @@ mod delivery;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use common::{Engine, hello};
+use common::{Engine, hello, wait_for};
 use delivery::{Follower, start};
 use serde_json::{Value, json};
 
@@ -354,16 +354,6 @@ fn delivery_of_large_events() {
 /// read open, so a purge can clean the files.
 #[test]
 fn delivery_replay_does_not_hold_up_a_purge() {
-    // A purge waits two seconds for a reader, whenever there is one, and then
-    // ends it. A slow machine may take that long for other reasons, though not
-    // every time. Each try has an engine and a stalled client of its own, or
-    // the first purge would have cleared the way for the second.
-    let quick = (0..5).any(|_| purge_during_a_stalled_replay() < Duration::from_secs(2));
-    assert!(quick, "a reader was in the way");
-}
-
-/// Returns how long the purge took.
-fn purge_during_a_stalled_replay() -> Duration {
     let engine = start();
     let mut client = Follower::enter(&engine);
     let mut other = Follower::enter(&engine);
@@ -372,19 +362,26 @@ fn purge_during_a_stalled_replay() -> Duration {
     client.subscribe(0);
     client.follow(0, 500);
 
+    // A purge would end a read that is in its way, and then nobody could tell
+    // that there was one. So another program asks SQLite first. The log can
+    // start over only when no read needs it, and the engine ends a forgotten
+    // one only before it writes, which it does not do meanwhile.
+    let database = rusqlite::Connection::open(engine.data_dir().join("goober.db")).expect("opens");
+    wait_for("the replay to leave the log alone", || {
+        let busy = "PRAGMA wal_checkpoint(RESTART)";
+        let busy = database.query_row(busy, [], |row| row.get::<_, i64>(0));
+        (busy.expect("a checkpoint") == 0).then_some(())
+    });
+
     let wal = engine.data_dir().join("goober.db-wal");
     let size = || wal.metadata().expect("the log").len();
-    assert!(size() > 0);
-    let started = Instant::now();
+    assert!(size() > 64 * 1024, "{}", size());
     assert_eq!(other.call("test.purge_text", json!({"text": text})), true);
-    let took = started.elapsed();
-    println!("purge during a stalled replay: {took:?}");
     // Only what the purge wrote last: that it is finished.
     assert!(size() < 64 * 1024, "{}", size());
 
     // The client has lost nothing by it. One more for the purge itself.
     client.follow(500, 4_002);
-    took
 }
 
 /// A client that has stopped reading does not keep the engine from stopping.

@@ -302,11 +302,9 @@ fn dropping_a_terminal_ends_its_program() {
 #[test]
 fn a_background_child_does_not_keep_the_terminal_open() {
     let terminal = spawn(&["sh"]);
-    terminal.write_input(b"sleep 3 &\rexit\r").expect("input");
-    assert_eq!(
-        terminal.wait(Duration::from_secs(2)),
-        Some(ExitStatus::Code(0))
-    );
+    // It sleeps for longer than anybody waits here.
+    terminal.write_input(b"sleep 30 &\rexit\r").expect("input");
+    assert_eq!(terminal.wait(LONG), Some(ExitStatus::Code(0)));
 }
 
 /// Closing must not type anything: a newline can accept a prompt.
