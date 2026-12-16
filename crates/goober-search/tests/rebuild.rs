@@ -160,7 +160,7 @@ fn a_rebuild_goes_on_beside_other_commands() {
     while !rebuild.is_done() {
         let before = last();
         rebuild.step(&desk.store).expect("does a part");
-        assert!(last() - before <= 256, "{}", last() - before);
+        assert!(last() - before <= 64, "{}", last() - before);
         steps += 1;
         // Everything is found at every moment.
         assert_eq!(desk.find("growth").groups.len(), 1);

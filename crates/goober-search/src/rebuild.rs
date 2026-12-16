@@ -30,7 +30,7 @@ use crate::files;
 pub(crate) const ROOM: Duration = Duration::from_millis(5);
 
 /// How many rows are looked up at once. [`ROOM`] usually ends a step earlier.
-const ROWS: i64 = 256;
+const ROWS: i64 = 64;
 
 /// Counted up when the same text gives other words than before. An index from
 /// an earlier version is then made again at the next start.
@@ -153,10 +153,10 @@ fn counts(db: &impl Rows) -> Result<(i64, i64), StoreError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Stage {
     /// Write the document of every row of a table, the newest first. It is the
-    /// `at`-th of [`SOURCES`], and the rows after this id are done.
+    /// `at`-th of [`SOURCES`], and the rows from this id on are done.
     Rows {
         at: usize,
-        before: Option<String>,
+        before: String,
     },
     /// Look at the documents that were there before and have not been written
     /// since: those of files, and those of rows that are not there any more.
@@ -166,6 +166,21 @@ enum Stage {
     /// Say that it is done.
     Last,
     Nothing,
+}
+
+impl Stage {
+    fn of_table(at: usize) -> Self {
+        Self::Rows {
+            at,
+            // After every id, which are made of digits and capital letters.
+            before: "~".to_owned(),
+        }
+    }
+}
+
+/// The next rows of a table.
+fn rows_before(table: &str) -> String {
+    format!("SELECT id FROM {table} WHERE id < ?1 ORDER BY id DESC LIMIT {ROWS}")
 }
 
 /// A rebuild that is under way. Only one at a time.
@@ -191,10 +206,7 @@ impl Rebuild {
             Ok::<_, StoreError>(old.unwrap_or(0))
         })?;
         Ok(Self {
-            stage: Stage::Rows {
-                at: 0,
-                before: None,
-            },
+            stage: Stage::of_table(0),
             again: reason.again(),
             old: done.value,
         })
@@ -234,32 +246,19 @@ fn step(tx: &mut WriteTx<'_>, stage: Stage, again: Again, old: i64) -> Result<St
             let Some(source) = SOURCES.get(at) else {
                 return Ok(Stage::Old { after: 0 });
             };
-            let ids = tx.rows(
-                &format!(
-                    "SELECT id FROM {} WHERE ?1 IS NULL OR id < ?1 ORDER BY id DESC LIMIT {ROWS}",
-                    source.table
-                ),
-                [before.as_deref()],
-                |row| row.get::<_, String>(0),
-            )?;
+            let ids = tx.rows(&rows_before(source.table), [before], |row| {
+                row.get::<_, String>(0)
+            })?;
             for id in &ids {
                 refresh(tx, source, id, again)?;
                 if started.elapsed() > ROOM {
-                    return Ok(Stage::Rows {
-                        at,
-                        before: Some(id.clone()),
-                    });
+                    let before = id.clone();
+                    return Ok(Stage::Rows { at, before });
                 }
             }
-            Ok(match ids.last().filter(|_| ids.len() as i64 == ROWS) {
-                Some(last) => Stage::Rows {
-                    at,
-                    before: Some(last.clone()),
-                },
-                None => Stage::Rows {
-                    at: at + 1,
-                    before: None,
-                },
+            Ok(match ids.into_iter().next_back() {
+                Some(before) => Stage::Rows { at, before },
+                None => Stage::of_table(at + 1),
             })
         }
         Stage::Old { after } => {
@@ -331,5 +330,28 @@ fn look_at(tx: &mut WriteTx<'_>, doc: &Old, again: Again) -> Result<(), StoreErr
             Ok(())
         }
         _ => tx.unindex(&doc.kind, &doc.ref_id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A step begins where the one before ended. If it had to look through all
+    /// the rows that are done, the last steps would take the longest, and
+    /// everybody waits for each.
+    #[test]
+    fn a_step_does_not_look_at_rows_that_are_done() {
+        let dir = tempfile::Builder::new()
+            .prefix("goober.")
+            .tempdir_in("/tmp")
+            .expect("a temporary directory");
+        let store = Store::open(dir.path()).expect("opens");
+        for source in SOURCES.iter() {
+            let sql = format!("EXPLAIN QUERY PLAN {}", rows_before(source.table));
+            let plan = store.read(|r| r.query(&sql, ["~"], |row| row.get::<_, String>(3)));
+            let plan = plan.expect("explains").join("; ");
+            assert!(plan.contains("(id<?)"), "{}: {plan}", source.table);
+        }
     }
 }
