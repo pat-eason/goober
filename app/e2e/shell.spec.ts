@@ -345,7 +345,7 @@ test("data_dir_guard: without a data directory the app does not start", async ({
   expect(await goober.enginePid()).toBeUndefined();
 });
 
-/** The tokens of DESIGN.md under "Tokens", by the names they have here. */
+/** What the standard palette was designed with, by the names it has here. */
 const CHARCOAL = {
   ground: "#101011",
   panel: "#1a1a1c",
