@@ -16,6 +16,7 @@ pub mod message;
 pub mod project_workspace;
 pub mod settings;
 pub mod terminal;
+pub mod thread_merge;
 pub mod threads;
 pub mod workspace;
 

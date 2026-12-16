@@ -216,6 +216,19 @@ said in them.
 - A message is purged in one place and gone from every thread that began with it,
   because threads have no copies. A purge is refused while somebody is writing who
   is shown the text.
+- What comes back from a thread is text that agents wrote. It is stored with
+  Goober as its author and is shown to agents as a quotation, between fences that
+  nothing inside can close, under a header that says so. The header is a fixed
+  text with numbers and names in it; no model writes it. The text mentions nobody,
+  starts no reply and is never read as a command.
+- Only what the user confirmed comes back. A draft is stored nowhere. The user
+  sees what it can cost first, and it is not sent if it can cost more by then.
+- Ending a thread is for the user's own click. Nothing that acts for the user may
+  be given `thread.merge.*`, because it would put text that agents wrote into
+  another conversation.
+- A recap or a note is a text of its own and can repeat what is deleted later. The
+  engine finds all of them by where they came from, through any number of steps
+  and sessions. It tells the user, and deletes them too if the user says so.
 - The main line of a session and its threads can be answered at the same time. The
   limit of the day is for all of them together, and the other limit is for each
   burst.

@@ -51,6 +51,7 @@ use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
 
 use super::clock::Clock;
+use super::drafts::Shown;
 use super::providers::Providers;
 use super::{look_up, settings};
 use crate::Secrets;
@@ -110,6 +111,8 @@ pub(super) enum Held {
     Keys(&'static str),
     /// The engine could not set up its side of the connection.
     NoProvider,
+    /// It can cost more than the user was shown: this much, or nobody knows.
+    Dearer(Option<MicroUsd>),
     Stopped,
     Store(StoreError),
 }
@@ -165,6 +168,9 @@ pub(super) struct Order<'a> {
     pub burst: Option<&'a Ledger>,
     pub known: Option<&'a KnownPrefix>,
     pub approval: Option<Approval>,
+    /// For something the user was shown a price for and that is not asked about
+    /// again: the amount.
+    pub shown: Option<Shown>,
 }
 
 pub(super) struct Done {
@@ -228,6 +234,7 @@ impl Till {
             burst,
             known,
             approval,
+            shown,
         } = order;
         let model = request.model().to_owned();
         let token = Value::token(&model)?;
@@ -252,6 +259,9 @@ impl Till {
             approval,
         };
         let call = Call::admit(&*provider, request, terms).map_err(Held::Refused)?;
+        if shown.is_some_and(|shown| !shown.covers(call.reserve())) {
+            return Err(Held::Dearer(call.reserve()));
+        }
         // Not before: the Keychain may ask the user something.
         let key = tokio::select! {
             biased;

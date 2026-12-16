@@ -12,7 +12,8 @@ use goober_secrets::Secret;
 use crate::money::MicroUsd;
 use crate::prices::{Price, Prices};
 use crate::provider::{
-    Billed, BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderRequest, Usage,
+    Billed, BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest,
+    Usage,
 };
 use crate::spend::{Approval, Ask, Ledger, Limits, Over, Reservation};
 use crate::tokens::{KnownPrefix, estimate};
@@ -137,6 +138,34 @@ pub struct Terms<'a> {
     pub approval: Option<Approval>,
 }
 
+/// What a request is like before it is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quote {
+    /// The most it can cost. None when the model has no price.
+    pub reserve: Option<MicroUsd>,
+    pub context: ContextUse,
+}
+
+/// What [`Call::admit`] would set aside for a request. Sends nothing and sets
+/// nothing aside, so it can be shown to the user first.
+pub fn quote(
+    provider: ProviderId,
+    request: &ProviderRequest,
+    prices: &Prices,
+    known: Option<&KnownPrefix>,
+) -> Quote {
+    let model = prices.model(provider, &request.model);
+    let estimate = estimate(request, known);
+    let price = model.price;
+    Quote {
+        reserve: price.map(|it| it.reserve(provider, estimate.at_most, request.max_tokens)),
+        context: ContextUse {
+            tokens: estimate.likely,
+            window: model.context,
+        },
+    }
+}
+
 /// A request that may be sent. Dropping it gives back what was set aside.
 pub struct Call<'a> {
     provider: &'a dyn ChatProvider,
@@ -162,18 +191,15 @@ impl<'a> Call<'a> {
         if model.price.is_none() && terms.limits.any() {
             return Err(Refusal::PriceUnknown);
         }
-        let estimate = estimate(&request, terms.known);
-        if let Some(window) = model.context
-            && estimate.likely > window
+        let Quote { reserve, context } = quote(id, &request, terms.prices, terms.known);
+        if let Some(window) = context.window
+            && context.tokens > window
         {
             return Err(Refusal::ContextFull {
-                tokens: estimate.likely,
+                tokens: context.tokens,
                 window,
             });
         }
-        let reserve = model
-            .price
-            .map(|price| price.reserve(id, estimate.at_most, request.max_tokens));
         let reservation = Reservation::make(
             terms.limits,
             terms.day,
@@ -194,10 +220,7 @@ impl<'a> Call<'a> {
             request,
             price: model.price,
             reservation,
-            context: ContextUse {
-                tokens: estimate.likely,
-                window: model.context,
-            },
+            context,
         })
     }
 

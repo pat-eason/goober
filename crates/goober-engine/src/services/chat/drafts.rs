@@ -7,18 +7,20 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use goober_chat::call::{ContextUse, Refusal};
+use goober_chat::call::{ContextUse, Refusal, quote};
 use goober_chat::context::{Block, Render, Role};
+use goober_chat::money::MicroUsd;
 use goober_chat::provider::StopReason;
 use goober_protocol::chat::{ModelName, ProviderProblem, ProviderTest};
 use goober_store::Id;
 
-use super::history::{self, Place};
+use super::history::{self, Place, View};
+use super::messages::newest;
 use super::till::{Belongs, Errand, Held, How, Job, Order, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
 use crate::services::threads;
-use crate::services::workspace::participants;
+use crate::services::workspace::{Rows, participants};
 
 /// What a draft is for. Says what it is called in the books.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,9 +47,29 @@ pub struct Draft {
     pub agent: Option<Id>,
     /// What to write. A fixed text of Goober's, shown as from the app.
     pub instruction: String,
+    /// The amount that the user has seen for this, from [`Chat::draft_prices`].
+    /// If it can cost more by now it is not sent.
+    pub shown: Shown,
+}
+
+/// The most that something can cost, as the user was shown it. None when that
+/// was not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown(pub Option<u64>);
+
+impl Shown {
+    pub(super) fn covers(self, reserve: Option<MicroUsd>) -> bool {
+        match (self.0, reserve) {
+            (Some(shown), Some(reserve)) => reserve.get() <= shown,
+            (None, None) => true,
+            _ => false,
+        }
+    }
 }
 
 pub struct Drafted {
+    /// The last event before what the agent was shown.
+    pub seq: u64,
     pub agent: Id,
     /// What there is of it, also when the provider broke off.
     pub text: String,
@@ -90,14 +112,19 @@ pub(super) struct Counted {
 
 enum What {
     Draft(Place),
-    Purge(Id),
+    /// In one session, or in all of them.
+    Purge(Option<Id>),
 }
 
 impl Counted {
     /// None while something is being deleted in the session.
     pub(super) fn draft(chat: &Chat, place: &Place) -> Option<Self> {
         let mut traffic = lock(&chat.inner.traffic);
-        if traffic.purging.contains_key(&place.session) {
+        let here = Some(place.session.clone());
+        if [None, here]
+            .iter()
+            .any(|it| traffic.purging.contains_key(it))
+        {
             return None;
         }
         *traffic.drafting.entry(place.clone()).or_default() += 1;
@@ -107,12 +134,13 @@ impl Counted {
         })
     }
 
-    pub(super) fn purge(chat: &Chat, session: &Id) -> Self {
+    /// None for a purge that can reach into every session.
+    pub(super) fn purge(chat: &Chat, session: Option<Id>) -> Self {
         let mut traffic = lock(&chat.inner.traffic);
         *traffic.purging.entry(session.clone()).or_default() += 1;
         Self {
             chat: chat.clone(),
-            what: What::Purge(session.clone()),
+            what: What::Purge(session),
         }
     }
 }
@@ -153,25 +181,17 @@ impl Chat {
             purpose,
             agent,
             instruction,
+            shown,
         } = draft;
         let _drafting = Counted::draft(self, &place).ok_or_else(busy)?;
         let here = place.clone();
-        let found = self
+        let (seq, found) = self
             .read(move |r| {
-                let all = participants(r, &here.session)?.ok_or_else(send::no_session)?;
-                threads::check_exists(r, &here)?;
+                let found = drafter(r, &here, agent)?;
                 if !settings::chosen(&settings::limits(r)?) {
                     return Err(settings::not_chosen());
                 }
-                let agent = match agent {
-                    Some(agent) => Some(agent),
-                    None => history::last_speaker(r, &here)?.or_else(|| history::lead(&all)),
-                };
-                let Some(agent) = agent else {
-                    return Ok(None);
-                };
-                let view = history::view(r, &here, &agent)?;
-                Ok(view.map(|view| (agent, view)))
+                Ok((newest(r)?, found))
             })
             .await?;
         let (agent, view) = found.ok_or_else(|| {
@@ -194,9 +214,11 @@ impl Chat {
             burst: None,
             known: known.as_ref(),
             approval: None,
+            shown: Some(shown),
         };
         let (text, how) = self.collect(order).await?;
         Ok(Drafted {
+            seq,
             agent,
             text,
             complete: how == How::Done(StopReason::EndTurn),
@@ -205,6 +227,36 @@ impl Chat {
                 _ => None,
             },
         })
+    }
+
+    /// Who would write a draft about this conversation, and the most it can cost
+    /// for each of these instructions. That is what a draft would set aside, by
+    /// the same calculation. None when nobody can write one. Sends nothing.
+    pub async fn draft_prices(
+        &self,
+        place: Place,
+        instructions: [&'static str; 2],
+    ) -> Result<Option<(Id, [Option<u64>; 2])>, ChatError> {
+        let session = place.session.clone();
+        let found = self
+            .read(move |r| {
+                let Some((agent, view)) = drafter(r, &place, None)? else {
+                    return Ok(None);
+                };
+                let prices = settings::prices(r, view.provider, &view.model)?;
+                Ok(Some((agent, view, prices)))
+            })
+            .await?;
+        let Some((agent, view, prices)) = found else {
+            return Ok(None);
+        };
+        let amounts = instructions.map(|instruction| {
+            let request = view.render.clone().draft(view.model.clone(), instruction);
+            let known = self.known(&session, &agent, &request);
+            let quote = quote(view.provider, &request, &prices, known.as_ref());
+            quote.reserve.map(MicroUsd::get)
+        });
+        Ok(Some((agent, amounts)))
     }
 
     /// Ask a model for one token, to find out whether the key and the model are
@@ -228,6 +280,7 @@ impl Chat {
             burst: None,
             known: None,
             approval: None,
+            shown: None,
         };
         let (_, how) = self.collect(order).await?;
         Ok(ProviderTest {
@@ -247,9 +300,38 @@ impl Chat {
     }
 }
 
+/// The agent that writes a draft and what it sees. None when it cannot.
+fn drafter(
+    db: &impl Rows,
+    place: &Place,
+    agent: Option<Id>,
+) -> Result<Option<(Id, View)>, ChatError> {
+    let all = participants(db, &place.session)?.ok_or_else(send::no_session)?;
+    threads::check_exists(db, place)?;
+    let agent = match agent {
+        Some(agent) => Some(agent),
+        None => history::last_speaker(db, place)?.or_else(|| history::lead(&all)),
+    };
+    let Some(agent) = agent else {
+        return Ok(None);
+    };
+    let view = history::view(db, place, &agent)?;
+    Ok(view.map(|view| (agent, view)))
+}
+
 /// Why a request was not sent, for somebody who cannot be asked.
 fn refused(held: Held) -> ChatError {
     match held {
+        Held::Dearer(reserve) => {
+            let now = match reserve {
+                Some(reserve) => format!("up to {reserve}"),
+                None => "nobody knows how much".to_owned(),
+            };
+            ChatError::refused(
+                "price_changed",
+                format!("it can cost more than was shown: {now}"),
+            )
+        }
         Held::Store(err) => ChatError::Store(err),
         Held::Refused(Refusal::LimitsNotSet) => settings::not_chosen(),
         Held::Refused(refusal) => {
