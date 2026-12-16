@@ -85,7 +85,7 @@ const SENTENCES: Record<string, string> = {
 
   // Keys.
   key_invalid:
-    "That doesn't look like a key. A key has no spaces or line breaks. Copy it again and paste all of it.",
+    "That doesn't look like a key. A key has no spaces or line breaks in it.",
   no_key: "There is no key for this provider yet.",
   keychain_denied: KEYCHAIN,
   keychain: KEYCHAIN,
@@ -165,6 +165,15 @@ export function fieldOf(error: unknown): string | undefined {
   if (!(error instanceof EngineError)) return undefined;
   return /^([a-z_]+): /.exec(error.message)?.[1];
 }
+
+/**
+ * The same, after the words for what has not happened, such as "Not saved.".
+ * When the connection was lost nobody knows whether it has.
+ */
+export const explainUndone = (undone: string, error: unknown): string =>
+  undone === "" || hasCode(error, "connection_lost")
+    ? explain(error)
+    : `${undone} ${explain(error)}`;
 
 /** One or two sentences about an error of `call`. Never empty. */
 export function explain(error: unknown): string {

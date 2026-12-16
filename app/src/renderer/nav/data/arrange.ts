@@ -39,6 +39,19 @@ export function tree(
     }));
 }
 
+/** The agents of a channel, with or without this one, and who leads them. */
+export function withAgent(
+  agents: readonly string[],
+  lead: string | null,
+  agent: string,
+  join: boolean,
+): [agents: string[], lead: string | null] {
+  const others = agents.filter((each) => each !== agent);
+  const now = join ? [...others, agent] : others;
+  const stays = lead !== null && now.includes(lead);
+  return [now, stays ? lead : (now[0] ?? null)];
+}
+
 /** Also the ones that an event brought, which come last in the mirror. */
 export const newestFirst = (sessions: Iterable<Session>): Session[] =>
   [...sessions].sort((a, b) => b.created_at - a.created_at);

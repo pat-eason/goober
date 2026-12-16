@@ -14,11 +14,14 @@ class Engine {
   /** Set to hold answers back until `release`. They are as old as the question. */
   held: (() => void)[] | undefined;
   down = false;
+  /** This one cannot be read. */
+  broken: string | undefined;
   followers: { since: number; handler: (message: Delivery) => void }[] = [];
 
   async #answer<T>(question: string, read: () => T): Promise<T> {
     this.asked.push(question);
     if (this.down) throw new Error("not connected");
+    if (this.broken === question) throw new Error("internal");
     const answer = read();
     const { held } = this;
     if (held) await new Promise<void>((resolve) => held.push(resolve));
@@ -188,6 +191,21 @@ test("resync_required: what was answered meanwhile is not lost", async () => {
   expect(words().n).toBe("new");
 });
 
+test("resync_required: after a power cut the numbers start from an earlier one", async () => {
+  await loaded();
+  mirror.put("words", "a", { seq: 20, value: "lost" });
+  mirror.put("words", "x", { seq: 21, value: "lost too" });
+  // The engine's database is as it was at event 10.
+  engine.push({ push: "resync_required" });
+  await settle();
+  expect(words()).toEqual({ a: "apple", b: "bread" });
+  expect(engine.followers.at(-1)?.since).toBe(10);
+  engine.write("a", "apricot");
+  engine.tell("a");
+  await settle();
+  expect(words().a).toBe("apricot");
+});
+
 test("a reconnect needs nothing: the events that were missed still come", async () => {
   await loaded();
   mirror.connected();
@@ -226,6 +244,21 @@ test("what fails is tried again, with longer and longer pauses", async () => {
   expect(words().a).toBe("apple");
   engine.down = false;
   await vi.advanceTimersByTimeAsync(250);
+  expect(words().a).toBe("apricot");
+});
+
+test("one thing that cannot be read does not hold up the others", async () => {
+  await loaded();
+  engine.broken = "a";
+  engine.tell("a");
+  await settle();
+  engine.write("b", "bun");
+  engine.tell("b");
+  await settle();
+  expect(words()).toEqual({ a: "apple", b: "bun" });
+  engine.broken = undefined;
+  engine.write("a", "apricot");
+  await vi.advanceTimersByTimeAsync(5_000);
   expect(words().a).toBe("apricot");
 });
 

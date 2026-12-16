@@ -51,6 +51,9 @@ const MOST_AT_ONCE = 16;
 const FIRST_PAUSE = 250;
 const LONGEST_PAUSE = 5_000;
 
+/** Before every event. They start at 1. */
+const LONG_AGO = -1;
+
 interface Stored {
   seq: number;
   value: unknown;
@@ -77,6 +80,8 @@ export class Mirror<K extends Kinds> {
   /** To be asked for again, and being asked for. */
   readonly #due = new Map<string, Place>();
   readonly #asking = new Set<string>();
+  /** To be asked for after the pause. They do not hold up the others. */
+  readonly #failed = new Map<string, Place>();
   #state: MirrorState<K>;
   #unfollow: (() => void) | undefined;
   #loading = false;
@@ -126,6 +131,8 @@ export class Mirror<K extends Kinds> {
   /**
    * Show `patch` at once and carry out `run`, whose answer says how it is now.
    * If that fails, what was there is shown again and the caller gets the error.
+   * The patch can be put on something that has the change already, so it sets
+   * values and does not count on from what is there.
    *
    * Changes of one thing wait for each other. The engine may carry out two
    * requests that are on their way together in either order, and then the last
@@ -162,6 +169,8 @@ export class Mirror<K extends Kinds> {
     clearTimeout(this.#pause);
     this.#pause = undefined;
     if (this.#unfollow === undefined) void this.#load();
+    for (const [key, place] of this.#failed) this.#due.set(key, place);
+    this.#failed.clear();
     this.#askForDue();
   }
 
@@ -204,13 +213,16 @@ export class Mirror<K extends Kinds> {
     }
     if (message.push === "resync_required") {
       this.#unfollow = undefined;
+      // After a power cut the numbers of the last events are given out again.
+      // So what is known from before is older than whatever comes now.
+      for (const stored of this.#stored.values())
+        for (const each of stored.values()) each.seq = LONG_AGO;
       void this.#load();
     }
   }
 
   /** Until nothing is due. What changes while it is asked for is asked again. */
   #askForDue(): void {
-    if (this.#pause !== undefined) return;
     for (const [key, place] of this.#due) {
       if (this.#asking.size >= MOST_AT_ONCE) return;
       if (this.#asking.has(key)) continue;
@@ -227,7 +239,7 @@ export class Mirror<K extends Kinds> {
       this.#failures = 0;
       if (this.#store(place.name, place.id, seq, value)) this.#show(place);
     } catch {
-      this.#due.set(key, place);
+      this.#failed.set(key, place);
       this.#tryLater();
     } finally {
       this.#asking.delete(key);
@@ -244,7 +256,7 @@ export class Mirror<K extends Kinds> {
   /** False when something newer is there already. */
   #store(name: string, id: string, seq: number, value: unknown): boolean {
     const stored = this.#stored.get(name) as Map<string, Stored>;
-    if ((stored.get(id)?.seq ?? -1) > seq) return false;
+    if ((stored.get(id)?.seq ?? LONG_AGO) > seq) return false;
     if (value === undefined) stored.delete(id);
     else stored.set(id, { seq, value });
     return true;
