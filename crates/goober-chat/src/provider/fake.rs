@@ -45,6 +45,11 @@ impl OpenReply {
     pub fn send(&self, chunk: Chunk) -> bool {
         self.0.send(chunk).is_ok()
     }
+
+    /// Nobody listens any more.
+    pub fn is_over(&self) -> bool {
+        self.0.is_closed()
+    }
 }
 
 impl FakeProvider {

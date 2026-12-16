@@ -1,0 +1,274 @@
+//! Providers that say what a test tells them to, and the methods to tell them.
+//!
+//! Only in an engine built with the `test-providers` feature, which has no
+//! other providers and keeps API keys in memory. `docs/PROTOCOL.md` says how a
+//! test starts one.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use goober_chat::context::Role;
+use goober_chat::provider::{
+    ChatProvider, Chunk, FakeProvider, OpenReply, ProviderError, ProviderId, StopReason, Usage,
+};
+use goober_protocol::message::{Empty, ErrorBody};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::clock::Clock;
+use super::{Chat, settings};
+use crate::connection::AppOrigin;
+use crate::registry::Registry;
+
+pub(super) struct Providers {
+    all: [Fake; 3],
+}
+
+struct Fake {
+    provider: Arc<FakeProvider>,
+    /// The replies that wait for more, oldest first.
+    open: Mutex<VecDeque<OpenReply>>,
+}
+
+impl Default for Providers {
+    fn default() -> Self {
+        Self {
+            all: ProviderId::ALL.map(|id| Fake {
+                provider: Arc::new(FakeProvider::passing_for(id)),
+                open: Mutex::default(),
+            }),
+        }
+    }
+}
+
+impl Providers {
+    pub(super) fn get(&self, id: ProviderId) -> Option<Arc<dyn ChatProvider>> {
+        Some(Arc::clone(&self.fake(id).provider) as _)
+    }
+
+    fn fake(&self, id: ProviderId) -> &Fake {
+        let found = self.all.iter().find(|fake| fake.provider.id() == id);
+        found.expect("there is one for each")
+    }
+}
+
+/// Parameters of `fake.script`: what the next requests to this provider get.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Script {
+    #[serde(default = "anthropic")]
+    provider: String,
+    replies: Vec<Reply>,
+}
+
+/// Parameters of `fake.more`: how the oldest open reply goes on.
+#[derive(Deserialize)]
+struct More {
+    #[serde(default = "anthropic")]
+    provider: String,
+    #[serde(flatten)]
+    reply: Reply,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Which {
+    #[serde(default = "anthropic")]
+    provider: String,
+}
+
+fn anthropic() -> String {
+    ProviderId::Anthropic.as_str().to_owned()
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Reply {
+    /// The pieces, in the order they arrive.
+    text: Vec<String>,
+    /// Left out, it is the one of `FakeProvider::USAGE`.
+    usage: Option<Tokens>,
+    /// `end_turn` unless it says something else. Not together with `open`.
+    stop: Option<String>,
+    /// Does not end. `fake.more` goes on with it.
+    open: bool,
+    /// Ends with this, or refuses the request when there is no text.
+    error: Option<Problem>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tokens {
+    input: Option<u64>,
+    output: Option<u64>,
+    cache_read: Option<u64>,
+    cache_write: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Problem {
+    code: String,
+    #[serde(default)]
+    status: u16,
+    #[serde(default)]
+    retry_after_ms: Option<u64>,
+}
+
+impl Problem {
+    fn error(&self) -> Result<ProviderError, ErrorBody> {
+        let retry_after = self.retry_after_ms.map(Duration::from_millis);
+        let status = self.status;
+        Ok(match self.code.as_str() {
+            "rate_limited" => ProviderError::RateLimited { retry_after },
+            "overloaded" => ProviderError::Overloaded { retry_after },
+            "auth" => ProviderError::Auth,
+            "billing" => ProviderError::Billing,
+            "context_full" => ProviderError::ContextFull,
+            "model_not_found" => ProviderError::ModelNotFound,
+            "rejected" => ProviderError::Rejected { status },
+            "provider_failed" => ProviderError::Server { status },
+            "unreachable" => ProviderError::Unreachable,
+            "interrupted" => ProviderError::Interrupted,
+            "timed_out" => ProviderError::TimedOut,
+            _ => return Err(unknown("error.code")),
+        })
+    }
+}
+
+fn unknown(what: &str) -> ErrorBody {
+    ErrorBody::new("fake_unknown", format!("{what}: nothing the fake knows"))
+}
+
+impl Reply {
+    fn chunks(self) -> Result<Vec<Chunk>, ErrorBody> {
+        let mut chunks: Vec<_> = self.text.into_iter().map(Chunk::Text).collect();
+        let usage = self.usage.map(|tokens| Usage {
+            input_tokens: tokens.input,
+            cache_read_tokens: tokens.cache_read,
+            cache_write_tokens: tokens.cache_write,
+            output_tokens: tokens.output,
+            regional: false,
+        });
+        if let Some(problem) = &self.error {
+            chunks.extend(usage.map(Chunk::Usage));
+            chunks.push(Chunk::Error(problem.error()?));
+            return Ok(chunks);
+        }
+        if self.open {
+            chunks.extend(usage.map(Chunk::Usage));
+            return Ok(chunks);
+        }
+        chunks.push(Chunk::Usage(usage.unwrap_or(FakeProvider::USAGE)));
+        chunks.push(Chunk::Done(match self.stop.as_deref() {
+            None | Some("end_turn") => StopReason::EndTurn,
+            Some("max_tokens") => StopReason::MaxTokens,
+            Some("context_window") => StopReason::ContextWindow,
+            Some("refusal") => StopReason::Refusal,
+            Some(_) => return Err(unknown("stop")),
+        }));
+        Ok(chunks)
+    }
+}
+
+impl Fake {
+    fn script(&self, reply: Reply) -> Result<(), ErrorBody> {
+        if let Some(problem) = reply.error.as_ref().filter(|_| reply.text.is_empty()) {
+            self.provider.refuse(problem.error()?);
+        } else if reply.open {
+            let reply = self.provider.open(reply.chunks()?);
+            lock(&self.open).push_back(reply);
+        } else {
+            self.provider.chunks(reply.chunks()?);
+        }
+        Ok(())
+    }
+
+    fn more(&self, reply: Reply) -> Result<(), ErrorBody> {
+        let mut open = lock(&self.open);
+        // Those that were stopped do not wait for anything.
+        open.retain(|reply| !reply.is_over());
+        let goes_on = reply.open;
+        let Some(first) = open.front() else {
+            return Err(ErrorBody::new("fake_not_open", "no reply is open"));
+        };
+        for chunk in reply.chunks()? {
+            first.send(chunk);
+        }
+        if !goes_on {
+            open.pop_front();
+        }
+        Ok(())
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) fn register(registry: &mut Registry, chat: &Chat) {
+    let it = chat.clone();
+    registry.method("fake.script", move |_: AppOrigin, params: Script| {
+        let done = it.fake(&params.provider).and_then(|fake| {
+            let mut replies = params.replies.into_iter();
+            replies.try_for_each(|reply| fake.script(reply))
+        });
+        async move { done.map(|()| Empty {}) }
+    });
+    let it = chat.clone();
+    registry.method("fake.more", move |_: AppOrigin, params: More| {
+        let done = it.fake(&params.provider);
+        let done = done.and_then(|fake| fake.more(params.reply));
+        async move { done.map(|()| Empty {}) }
+    });
+    let it = chat.clone();
+    registry.method("fake.requests", move |_: AppOrigin, params: Which| {
+        let seen = it.fake(&params.provider).map(|fake| {
+            let seen = fake.provider.seen().into_iter().map(|request| {
+                let blocks = request.blocks.into_iter().map(|(role, text)| {
+                    let role = match role {
+                        Role::User => "user",
+                        Role::Assistant => "assistant",
+                    };
+                    json!({"role": role, "text": text})
+                });
+                json!({
+                    "model": request.model,
+                    "system": request.system,
+                    "blocks": blocks.collect::<Vec<_>>(),
+                    "breakpoints": request.breakpoints,
+                    "max_tokens": request.max_tokens,
+                })
+            });
+            Value::from(seen.collect::<Vec<_>>())
+        });
+        async move { seen }
+    });
+    let it = chat.clone();
+    registry.method("fake.today", move |_: AppOrigin, params: Today| {
+        it.inner.till.set_clock(Arc::new(params));
+        async { Ok::<_, ErrorBody>(Empty {}) }
+    });
+}
+
+/// Parameters of `fake.today`, and the clock that stands still there.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Today {
+    /// Days since 1 January 1970.
+    day: i64,
+}
+
+impl Clock for Today {
+    fn today(&self) -> i64 {
+        self.day
+    }
+}
+
+impl Chat {
+    fn fake(&self, provider: &str) -> Result<&Fake, ErrorBody> {
+        let id = settings::provider(provider).map_err(ErrorBody::from)?;
+        Ok(self.inner.till.fakes().fake(id))
+    }
+}

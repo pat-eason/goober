@@ -1,0 +1,551 @@
+//! The only way to a provider, and the books about it.
+//!
+//! Nothing outside this module can get hold of a provider, and [`Till::call`]
+//! is the one function in here that sends something. So every request, whatever
+//! it is for, is held against both spending limits and counted in the same
+//! day. `scripts/check-provider-calls.sh` fails when other code names a
+//! provider.
+//!
+//! What is written down, and when:
+//!
+//! 1. The request is admitted, which sets its largest possible cost aside in
+//!    memory.
+//! 2. One transaction stores a row in `usage_event` with that amount as its
+//!    cost, beside whatever the request is for, such as the message that is
+//!    about to be written. If this fails nothing is sent.
+//! 3. The request leaves.
+//! 4. One transaction stores how it ended, such as the text of the reply, and
+//!    puts the real cost in the row. If the provider refused the request it was
+//!    free, and the row goes away.
+//!
+//! So wherever the engine dies, the rows add up to no less than what may have
+//! been spent: before 2 nothing was sent, after 4 the cost is known, and in
+//! between the row holds the most it can be. A row that was never settled stays
+//! `estimated`. Only a power cut can undo step 2 after step 3, because the
+//! database does not wait for the drive at each commit.
+//!
+//! # Days
+//!
+//! The limit is for a calendar day where the user is. A new day begins when
+//! there is a later date than the last one, and that is written down as an
+//! event with a number, which the costs after it are counted from. Nothing else
+//! makes the total smaller. When the clock is set back, or the user travels
+//! west, the day simply goes on until there is a later date again.
+//!
+//! A clock that was far ahead is the one odd case: its date would keep the next
+//! day from coming. Once it is put right, the day takes the right date, and
+//! keeps what was spent in it.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use goober_chat::call::{Call, ContextUse, CostBasis, Refusal, Settlement, Terms};
+use goober_chat::money::MicroUsd;
+use goober_chat::provider::{Chunk, ProviderError, ProviderId, ProviderRequest, StopReason};
+use goober_chat::spend::{Approval, Ledger};
+use goober_chat::tokens::KnownPrefix;
+use goober_protocol::chat::UsageToday;
+use goober_secrets::Secret;
+use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
+use tokio::sync::{Mutex, watch};
+use tokio::time::Instant;
+
+use super::clock::Clock;
+use super::providers::Providers;
+use super::settings;
+use crate::Secrets;
+use crate::database::Database;
+use crate::services::workspace::Rows;
+
+/// How often a reply is saved while it is being written. If the engine dies,
+/// this much of it is lost at most, and what came in while saving.
+const SAVE_EVERY: Duration = Duration::from_secs(2);
+
+/// A date this many days before the one we had is not a matter of time zones,
+/// which are 26 hours apart at most.
+const WRONG_CLOCK: i64 = 3;
+
+/// Part of a transaction. See [`Errand`].
+pub(super) type Job = Box<dyn FnOnce(&mut WriteTx<'_>) -> Result<(), StoreError> + Send>;
+
+/// What a request is for: what is written beside its cost, and where the text
+/// goes.
+pub(super) trait Errand: Send {
+    /// Written before the request leaves.
+    fn started(&mut self, context: ContextUse) -> Job;
+
+    /// The next piece of the reply. False when it is too long and has to end.
+    fn text(&mut self, text: &str) -> bool;
+
+    /// What to write so that the text so far survives the engine. None when
+    /// nothing is new. It counts as written only after [`Self::saved`].
+    fn save(&mut self) -> Option<Job> {
+        None
+    }
+
+    fn saved(&mut self) {}
+
+    /// Written with the final cost.
+    fn ended(&mut self, how: How) -> Job;
+}
+
+/// How a request ended that was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum How {
+    Done(StopReason),
+    Failed(ProviderError),
+    /// By the user, or by the engine itself as it shuts down.
+    Stopped(Actor),
+    /// The reply went on and on.
+    TooLong,
+}
+
+/// A request that was not sent. Nothing was written down and it cost nothing.
+#[derive(Debug)]
+pub(super) enum Held {
+    Refused(Refusal),
+    /// There is no key for the provider.
+    NoKey,
+    /// The place where keys are kept did not give one, with its code.
+    Keys(&'static str),
+    /// The engine could not set up its side of the connection.
+    NoProvider,
+    Stopped,
+    Store(StoreError),
+}
+
+impl From<StoreError> for Held {
+    fn from(err: StoreError) -> Self {
+        Self::Store(err)
+    }
+}
+
+/// Ends something when it is asked to.
+#[derive(Clone)]
+pub(super) struct Stop(watch::Receiver<Option<Actor>>);
+
+impl Stop {
+    pub(super) fn new() -> (watch::Sender<Option<Actor>>, Self) {
+        let (ask, asked) = watch::channel(None);
+        (ask, Self(asked))
+    }
+
+    /// Who asked, if somebody did.
+    pub(super) fn by(&self) -> Option<Actor> {
+        *self.0.borrow()
+    }
+
+    /// Returns when somebody has asked, or never.
+    pub(super) async fn asked(&mut self) -> Actor {
+        if let Ok(by) = self.0.wait_for(Option::is_some).await
+            && let Some(by) = *by
+        {
+            return by;
+        }
+        // Nobody is left who could.
+        std::future::pending().await
+    }
+}
+
+/// What a call belongs to, for the books.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Belongs {
+    pub session: Option<Id>,
+    pub burst: Option<Id>,
+    pub message: Option<Id>,
+    pub agent: Option<Id>,
+}
+
+pub(super) struct Order<'a> {
+    pub provider: ProviderId,
+    pub request: ProviderRequest,
+    /// `reply`, `recap`, `handoff` or `test`.
+    pub purpose: &'static str,
+    pub belongs: Belongs,
+    pub burst: Option<&'a Ledger>,
+    pub known: Option<&'a KnownPrefix>,
+    pub approval: Option<Approval>,
+}
+
+pub(super) struct Done {
+    pub how: How,
+    pub known: Option<KnownPrefix>,
+}
+
+pub(super) struct Till {
+    database: Database,
+    secrets: Secrets,
+    providers: Providers,
+    clock: std::sync::RwLock<Arc<dyn Clock>>,
+    /// None until it is first needed. Held while a day begins, so that two
+    /// requests cannot begin it twice.
+    day: Mutex<Option<Day>>,
+}
+
+struct Day {
+    day: i64,
+    /// Costs count from the event with this number on.
+    start: i64,
+    ledger: Ledger,
+}
+
+impl Till {
+    pub(super) fn new(database: Database, secrets: Secrets, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            database,
+            secrets,
+            providers: Providers::default(),
+            clock: std::sync::RwLock::new(clock),
+            day: Mutex::new(None),
+        }
+    }
+
+    #[cfg(feature = "test-providers")]
+    pub(super) fn set_clock(&self, clock: Arc<dyn Clock>) {
+        *self.clock.write().expect("no panic while it is held") = clock;
+    }
+
+    #[cfg(feature = "test-providers")]
+    pub(super) fn fakes(&self) -> &Providers {
+        &self.providers
+    }
+
+    /// Send one request and take in the reply, or find out why it has to wait.
+    ///
+    /// When the future is dropped the connection closes, and the request counts
+    /// with the most it can have cost.
+    pub(super) async fn call(
+        &self,
+        order: Order<'_>,
+        errand: &mut impl Errand,
+        mut stop: Stop,
+    ) -> Result<Done, Held> {
+        let Order {
+            provider: id,
+            request,
+            purpose,
+            belongs,
+            burst,
+            known,
+            approval,
+        } = order;
+        let model = request.model().to_owned();
+        let token = Value::token(&model)?;
+        let (limits, prices) = self
+            .database
+            .run(move |store| {
+                store.read(|r| {
+                    let prices = settings::prices(r, id, &model)?;
+                    Ok::<_, StoreError>((settings::limits(r)?, prices))
+                })
+            })
+            .await?;
+        // Also refused by `admit`, but that is after a new day has begun, and
+        // no day begins with a request that is not sent.
+        if !settings::chosen(&limits) {
+            return Err(Held::Refused(Refusal::LimitsNotSet));
+        }
+        let provider = self.providers.get(id).ok_or(Held::NoProvider)?;
+        let day = self.today().await?;
+        let terms = Terms {
+            prices: &prices,
+            limits: &limits,
+            day: &day,
+            burst,
+            known,
+            approval,
+        };
+        let call = Call::admit(&*provider, request, terms).map_err(Held::Refused)?;
+        // Not before: the Keychain may ask the user something.
+        let key = tokio::select! {
+            biased;
+            _ = stop.asked() => return Err(Held::Stopped),
+            key = self.key(id) => key?,
+        };
+
+        let row = Id::new();
+        let started = errand.started(call.context());
+        let books = opened(&row, id, token, purpose, &belongs, call.reserve());
+        self.write(move |tx| {
+            started(tx)?;
+            tx.append(books).map(drop)
+        })
+        .await?;
+
+        let mut reply = call.start(&key);
+        let mut save_at = Instant::now() + SAVE_EVERY;
+        let how = loop {
+            let chunk = tokio::select! {
+                biased;
+                by = stop.asked() => break How::Stopped(by),
+                () = tokio::time::sleep_until(save_at) => {
+                    if let Some(job) = errand.save() {
+                        match self.write(job).await {
+                            Ok(()) => errand.saved(),
+                            // The next one has this part too.
+                            Err(err) => tracing::warn!(%err, "could not save part of a reply"),
+                        }
+                    }
+                    save_at = Instant::now() + SAVE_EVERY;
+                    continue;
+                }
+                chunk = reply.next() => chunk,
+            };
+            match chunk {
+                Some(Chunk::Text(text)) => {
+                    if !errand.text(&text) {
+                        break How::TooLong;
+                    }
+                }
+                Some(Chunk::Usage(_)) => {}
+                Some(Chunk::Done(reason)) => break How::Done(reason),
+                Some(Chunk::Error(err)) => break How::Failed(err),
+                None => break How::Failed(ProviderError::Interrupted),
+            }
+        };
+        // Before the text is written, so that a slow disk does not keep the
+        // connection open.
+        let settlement = reply.finish();
+        let known = settlement.known.clone();
+        let ended = errand.ended(how);
+        self.write(move |tx| {
+            ended(tx)?;
+            tx.append(settled(&row, &settlement)).map(drop)
+        })
+        .await?;
+        Ok(Done { how, known })
+    }
+
+    async fn write(
+        &self,
+        job: impl FnOnce(&mut WriteTx<'_>) -> Result<(), StoreError> + Send + 'static,
+    ) -> Result<(), StoreError> {
+        let done = self.database.run(move |store| store.write(job)).await;
+        done.map(drop)
+    }
+
+    /// The Keychain may ask the user something, so this can take any time.
+    async fn key(&self, provider: ProviderId) -> Result<Secret, Held> {
+        let secrets = Arc::clone(&self.secrets);
+        let found = tokio::task::spawn_blocking(move || secrets.get(provider.as_str())).await;
+        match found {
+            Ok(Ok(Some(key))) => Ok(key),
+            Ok(Ok(None)) => Err(Held::NoKey),
+            Ok(Err(err)) => {
+                tracing::warn!(code = err.code(), "could not read an API key");
+                Err(Held::Keys(err.code()))
+            }
+            Err(_) => Err(Held::Keys("secret_store_failed")),
+        }
+    }
+
+    /// What was spent today. A new day begins here if it is time.
+    async fn today(&self) -> Result<Ledger, StoreError> {
+        let mut now = self.day.lock().await;
+        if now.is_none() {
+            *now = self.load().await?;
+        }
+        let today = self.date();
+        // The old day stays in place until the new one is written down: this
+        // can end at any await, and no ledger may be lost then.
+        let day = match &mut *now {
+            Some(day) => {
+                if today > day.day {
+                    *day = self.begin(today).await?;
+                } else if today <= day.day - WRONG_CLOCK {
+                    self.correct(day.start, today).await?;
+                    day.day = today;
+                }
+                day
+            }
+            none => none.insert(self.begin(today).await?),
+        };
+        Ok(day.ledger.clone())
+    }
+
+    fn date(&self) -> i64 {
+        let clock = self.clock.read();
+        let clock = clock.unwrap_or_else(std::sync::PoisonError::into_inner);
+        clock.today()
+    }
+
+    async fn begin(&self, today: i64) -> Result<Day, StoreError> {
+        let event = NewEvent::new(Actor::System, "spend.day_started", "spend_day", "spend_day")
+            .data("day", today)
+            .row(RowChange::insert(
+                "spend_day",
+                [("start_seq", Value::SEQ)],
+                [("day", today.into())],
+            ));
+        let begun = self
+            .database
+            .run(move |store| store.write(move |tx| tx.append(event)))
+            .await?;
+        Ok(Day {
+            day: today,
+            start: begun.value,
+            ledger: Ledger::default(),
+        })
+    }
+
+    async fn correct(&self, start: i64, today: i64) -> Result<(), StoreError> {
+        let event = NewEvent::new(
+            Actor::System,
+            "spend.day_corrected",
+            "spend_day",
+            "spend_day",
+        )
+        .data("day", today)
+        .row(RowChange::update(
+            "spend_day",
+            [("start_seq", start.into())],
+            [("day", today.into())],
+        ));
+        self.write(move |tx| tx.append(event).map(drop)).await
+    }
+
+    /// The day as the last engine left it.
+    async fn load(&self) -> Result<Option<Day>, StoreError> {
+        self.database
+            .run(|store| {
+                store.read(|r| {
+                    let last = r.one(
+                        "SELECT start_seq, day FROM spend_day ORDER BY start_seq DESC LIMIT 1",
+                        [],
+                        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+                    )?;
+                    let Some((start, day)) = last else {
+                        return Ok(None);
+                    };
+                    Ok(Some(Day {
+                        day,
+                        start,
+                        ledger: Ledger::new(MicroUsd::new(spent_since(r, start)?)),
+                    }))
+                })
+            })
+            .await
+    }
+
+    /// For showing. Begins no day.
+    pub(super) async fn usage_today(&self) -> Result<UsageToday, StoreError> {
+        let mut now = self.day.lock().await;
+        if now.is_none() {
+            *now = self.load().await?;
+        }
+        let Some(day) = now.as_ref().filter(|day| self.date() <= day.day) else {
+            return Ok(UsageToday {
+                spent_micro_usd: 0,
+                reserved_micro_usd: 0,
+                unpriced: 0,
+            });
+        };
+        let start = day.start;
+        let unpriced = self
+            .database
+            .run(move |store| {
+                store.read(|r| {
+                    let count = r.one(
+                        "SELECT count(*) FROM usage_event
+                         WHERE seq > ?1 AND source = 'chat' AND cost_basis = 'unknown'",
+                        [start],
+                        |row| row.get::<_, i64>(0),
+                    )?;
+                    Ok::<_, StoreError>(count.unwrap_or(0).unsigned_abs())
+                })
+            })
+            .await?;
+        Ok(UsageToday {
+            spent_micro_usd: day.ledger.spent().get(),
+            reserved_micro_usd: day.ledger.reserved().get(),
+            unpriced,
+        })
+    }
+}
+
+/// Added up here: SQLite's `sum` fails on an amount that does not fit, and the
+/// most there can be is a better answer than none.
+fn spent_since(db: &impl Rows, start: i64) -> Result<u64, StoreError> {
+    let costs = db.rows(
+        "SELECT cost_micro_usd FROM usage_event
+         WHERE seq > ?1 AND source = 'chat' AND cost_micro_usd IS NOT NULL",
+        [start],
+        |row| row.get::<_, i64>(0),
+    )?;
+    Ok(costs
+        .into_iter()
+        .fold(0, |sum, cost| sum.saturating_add(cost.unsigned_abs())))
+}
+
+/// A request is about to leave.
+fn opened(
+    row: &Id,
+    provider: ProviderId,
+    model: Value,
+    purpose: &'static str,
+    belongs: &Belongs,
+    reserve: Option<MicroUsd>,
+) -> NewEvent {
+    let basis = match reserve {
+        Some(_) => CostBasis::Estimated,
+        None => CostBasis::Unknown,
+    };
+    NewEvent::new(Actor::System, "call.started", "usage_event", row)
+        .data("purpose", purpose)
+        .data("session_id", belongs.session.as_ref())
+        .data("message_id", belongs.message.as_ref())
+        .data("reserve_micro_usd", amount(reserve))
+        .row(RowChange::insert(
+            "usage_event",
+            [("id", row.into())],
+            [
+                ("ts", Value::NOW),
+                ("source", "chat".into()),
+                ("kind", "response".into()),
+                ("purpose", purpose.into()),
+                ("session_id", belongs.session.as_ref().into()),
+                ("burst_id", belongs.burst.as_ref().into()),
+                ("message_id", belongs.message.as_ref().into()),
+                ("agent_id", belongs.agent.as_ref().into()),
+                ("provider", provider.as_str().into()),
+                ("model", model),
+                ("cost_micro_usd", amount(reserve)),
+                ("cost_basis", basis.as_str().into()),
+                ("seq", Value::SEQ),
+            ],
+        ))
+}
+
+/// It is over.
+fn settled(row: &Id, settlement: &Settlement) -> NewEvent {
+    let key = [("id", Value::from(row))];
+    if !settlement.billed {
+        return NewEvent::new(Actor::System, "call.not_billed", "usage_event", row)
+            .row(RowChange::delete("usage_event", key));
+    }
+    let usage = &settlement.usage;
+    let tokens = |tokens: Option<u64>| Value::from(tokens.map(whole));
+    NewEvent::new(Actor::System, "call.settled", "usage_event", row)
+        .data("cost_micro_usd", amount(settlement.cost))
+        .data("cost_basis", settlement.basis.as_str())
+        .row(RowChange::update(
+            "usage_event",
+            key,
+            [
+                ("input_tokens", tokens(usage.input_tokens)),
+                ("output_tokens", tokens(usage.output_tokens)),
+                ("cache_read_tokens", tokens(usage.cache_read_tokens)),
+                ("cache_write_tokens", tokens(usage.cache_write_tokens)),
+                ("cost_micro_usd", amount(settlement.cost)),
+                ("cost_basis", settlement.basis.as_str().into()),
+            ],
+        ))
+}
+
+fn amount(amount: Option<MicroUsd>) -> Value {
+    amount.map(|amount| whole(amount.get())).into()
+}
+
+pub(super) fn whole(number: u64) -> i64 {
+    i64::try_from(number).unwrap_or(i64::MAX)
+}

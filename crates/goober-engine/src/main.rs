@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use goober_engine::{Secrets, StartError, VERSION, describe_protocol, run, start_detached};
-use goober_secrets::{KeychainStore, SecretError};
+use goober_secrets::SecretError;
 
 const USAGE: &str = "\
 Usage: goober-engine [OPTION]
@@ -47,8 +47,16 @@ fn main() -> ExitCode {
 
 /// The only place in the engine that names the Keychain. Opening it works out
 /// which entries belong to the data directory and looks at none of them.
+#[cfg(not(feature = "test-providers"))]
 fn keychain(data_dir: &Path) -> Result<Secrets, SecretError> {
-    Ok(Arc::new(KeychainStore::open(data_dir)?))
+    Ok(Arc::new(goober_secrets::KeychainStore::open(data_dir)?))
+}
+
+/// An engine for end-to-end tests forgets its keys when it ends, and never
+/// makes macOS ask the user about the Keychain.
+#[cfg(feature = "test-providers")]
+fn keychain(_: &Path) -> Result<Secrets, SecretError> {
+    Ok(Arc::new(goober_secrets::MemoryStore::new()))
 }
 
 fn report(result: Result<(), StartError>) -> ExitCode {

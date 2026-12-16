@@ -1,0 +1,173 @@
+//! Talking to agents.
+//!
+//! Each command is a method of [`Chat`] that takes who asks for it. The methods
+//! of the protocol are in [`register`] and nowhere else, and there the one who
+//! asks is the user. Whoever acts for somebody else calls the same command with
+//! another [`Actor`].
+//!
+//! - `send` stores a message, which then waits for its turn.
+//! - `runner` gives each conversation a task of its own, which takes one message
+//!   after the other and lets the agents reply.
+//! - `turn` is one reply, from the request to the stored text.
+//! - `till` is the only way to a provider, and keeps the books.
+//! - `drafts` asks an agent for a text that is not part of the conversation.
+//! - `messages` reads all of it back, and `purge` deletes it.
+//!
+//! No text of a conversation is kept in memory, except the replies that are
+//! being written. Everything else is read when it is needed. So a purge, which
+//! is refused while anything is being written, has nothing to chase.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use goober_chat::tokens::KnownPrefix;
+use goober_protocol::chat::{
+    ContinueBurst, ListMessages, ModelName, SendMessage, SetLimits, SetPrice,
+};
+use goober_protocol::message::{Empty, ErrorBody};
+use goober_protocol::workspace::ById;
+use goober_store::{Actor, Committed, Id, Reader, WriteTx};
+
+use crate::Secrets;
+use crate::connection::AppOrigin;
+use crate::database::Database;
+use crate::registry::Registry;
+use crate::subscriptions::Subscriptions;
+
+use super::workspace::WorkspaceError;
+
+mod clock;
+mod drafts;
+#[cfg(feature = "test-providers")]
+mod fake;
+mod history;
+mod messages;
+mod names;
+mod providers;
+mod purge;
+mod recover;
+mod runner;
+mod send;
+mod settings;
+mod till;
+mod turn;
+
+pub use drafts::{Draft, DraftPurpose, Drafted};
+pub use history::Place;
+pub use send::NewMessage;
+
+use runner::Traffic;
+use till::Till;
+use turn::Open;
+
+/// Why a command was not carried out.
+pub type ChatError = WorkspaceError;
+
+/// The commands and queries of this service. Copies are the same service.
+#[derive(Clone)]
+pub struct Chat {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    database: Database,
+    subscriptions: Subscriptions,
+    till: Till,
+    /// What is going on, so that it can be stopped and answered.
+    traffic: Mutex<Traffic>,
+    /// The replies that are being written, by message.
+    open: Mutex<HashMap<Id, Open>>,
+    /// What a provider said about the length of each agent's last prompt. No
+    /// text, only a fingerprint of it. Gone after a restart, when the first
+    /// request of each agent is estimated without.
+    known: Mutex<HashMap<(Place, Id), KnownPrefix>>,
+}
+
+impl Chat {
+    pub(crate) fn new(database: Database, subscriptions: Subscriptions, secrets: Secrets) -> Self {
+        let till = Till::new(database.clone(), secrets, Arc::new(clock::SystemClock));
+        Self {
+            inner: Arc::new(Inner {
+                database,
+                subscriptions,
+                till,
+                traffic: Mutex::default(),
+                open: Mutex::default(),
+                known: Mutex::default(),
+            }),
+        }
+    }
+
+    async fn read<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&Reader<'_>) -> Result<T, ChatError> + Send + 'static,
+    ) -> Result<T, ChatError> {
+        self.inner.database.run(move |store| store.read(job)).await
+    }
+
+    async fn write<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut WriteTx<'_>) -> Result<T, ChatError> + Send + 'static,
+    ) -> Result<Committed<T>, ChatError> {
+        self.inner.database.run(move |store| store.write(job)).await
+    }
+}
+
+/// Take a lock even if a thread panicked while holding it. What is behind these
+/// is valid at every step.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Everything the app can ask this service for. The app acts for the user.
+#[rustfmt::skip]
+pub(super) fn register(registry: &mut Registry, chat: &Chat) {
+    const USER: Actor = Actor::User;
+    #[cfg(feature = "test-providers")]
+    fake::register(registry, chat);
+    let mut on = Methods { registry, chat: chat.clone() };
+
+    on.add("session.send_message", |it, p: SendMessage| async move {
+        it.send_message(USER, NewMessage::from_user(p)?).await
+    });
+    on.add("session.send_waiting", |it, p: ById| async move { it.send_waiting(p.id).await });
+    on.add("session.purge", |it, p: ById| async move { it.purge_session(USER, p.id).await });
+
+    on.add("message.list", |it, p: ListMessages| async move { it.messages(p).await });
+    on.add("message.get", |it, p: ById| async move { it.message(p.id).await });
+    on.add("message.purge", |it, p: ById| async move { it.purge_message(USER, p.id).await });
+
+    on.add("burst.get", |it, p: ById| async move { it.burst(p.id).await });
+    on.add("burst.stop", |it, p: ById| async move { it.stop(USER, p.id).await });
+    on.add("burst.continue", |it, p: ContinueBurst| async move { it.go_on(USER, p).await });
+
+    on.add("limits.get", |it, _: Empty| async move { it.limits().await });
+    on.add("limits.set", |it, p: SetLimits| async move { it.set_limits(USER, p).await });
+    on.add("price.get", |it, p: ModelName| async move { it.price(p).await });
+    on.add("price.set", |it, p: SetPrice| async move { it.set_price(USER, p).await });
+    on.add("usage.today", |it, _: Empty| async move { it.usage_today().await });
+    on.add("usage.session", |it, p: ById| async move { it.usage_session(p.id).await });
+    on.add("provider.test", |it, p: ModelName| async move { it.test_provider(p).await });
+}
+
+struct Methods<'a> {
+    registry: &'a mut Registry,
+    chat: Chat,
+}
+
+impl Methods<'_> {
+    fn add<P, R, F, Fut>(&mut self, name: &'static str, job: F)
+    where
+        P: serde::de::DeserializeOwned + Send + 'static,
+        R: serde::Serialize,
+        F: Fn(Chat, P) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<R, ChatError>> + Send + 'static,
+    {
+        let chat = self.chat.clone();
+        self.registry
+            .method(name, move |_origin: AppOrigin, params: P| {
+                let done = job(chat.clone(), params);
+                async move { done.await.map_err(ErrorBody::from) }
+            });
+    }
+}
