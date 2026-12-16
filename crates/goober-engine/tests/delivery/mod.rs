@@ -1,8 +1,7 @@
-//! An engine that can also write events, and a client that follows them.
+//! An engine that writes events when told to, and a client that follows them.
 //!
-//! No service writes events yet. So the engine here is this test binary,
-//! started again as a process of its own: the whole engine, with a few methods
-//! of the tests' beside its own.
+//! The engine here is this test binary, started again as a process of its own:
+//! the whole engine, with a few methods of the tests' beside its own.
 #![allow(dead_code)] // Not every test binary uses all of it.
 
 use std::collections::VecDeque;
