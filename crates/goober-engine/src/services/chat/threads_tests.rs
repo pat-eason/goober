@@ -24,6 +24,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use super::drafts::Counted;
 use super::history::{A_MESSAGE, Place, reach, shown_in, view};
 use super::purge::COPIES;
 use super::runner::{begin, ended};
@@ -997,6 +998,22 @@ async fn merge_queries_do_not_grow() {
         counts.extend(counted.await);
     }
     assert_eq!(counts.len(), 1, "{counts:?}");
+}
+
+/// No draft begins where text is being deleted. With the copies that can be in
+/// any session.
+#[test]
+fn merge_draft_gives_way_to_a_purge() {
+    let chat = idle_chat();
+    let [here, there] = [(); 2].map(|()| Place::main(Id::new()));
+    let begins = |place| Counted::draft(chat, place).is_some();
+    let one = Counted::purge(chat, Some(here.session.clone()));
+    assert_eq!((begins(&here), begins(&there)), (false, true));
+    let all = Counted::purge(chat, None);
+    drop(one);
+    assert_eq!((begins(&here), begins(&there)), (false, false));
+    drop(all);
+    assert_eq!((begins(&here), begins(&there)), (true, true));
 }
 
 /// Not a test of anything: prints how long things take in a big session.
