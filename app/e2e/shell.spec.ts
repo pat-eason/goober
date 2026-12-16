@@ -79,7 +79,7 @@ test("hardening: a page is given no permission", async ({ goober }) => {
   expect(answers).toEqual(["denied", "denied", "NotAllowedError"]);
 });
 
-test("preload_surface: the page gets four functions", async ({ goober }) => {
+test("preload_surface: the page gets five functions", async ({ goober }) => {
   const page = await goober.launch();
   const keys = await page.evaluate(() => Object.keys(window.goober).sort());
   const snapshot = join(import.meta.dirname, "preload-surface.snap");
@@ -727,6 +727,8 @@ test("reload: a page that is loaded again gets its places back", async ({
 }) => {
   const page = await goober.launch();
   await goober.connected();
+  // The app has one itself.
+  const free = MAX_SUBSCRIPTIONS - 1;
   for (let round = 0; round < 3; round++) {
     const taken = await page.evaluate(
       (count) =>
@@ -739,9 +741,9 @@ test("reload: a page that is loaded again gets its places back", async ({
               ),
           ),
         ),
-      MAX_SUBSCRIPTIONS,
+      free,
     );
-    expect(taken).toEqual(Array(MAX_SUBSCRIPTIONS).fill("subscribed"));
+    expect(taken).toEqual(Array(free).fill("subscribed"));
     await page.reload();
     await goober.connected();
   }
@@ -989,7 +991,9 @@ test("a11y: no violation with the strip on either side, connected or not", async
     expect(await violations(down), strip).toEqual([]);
   }
   // Told to a screen reader by the element that was there from the start.
-  await expect(down.getByRole("status")).toHaveText(CAUSES.no_engine as RegExp);
+  await expect(down.locator(".banner-place[role=status]")).toHaveText(
+    CAUSES.no_engine as RegExp,
+  );
 });
 
 test("a11y: no violation on the page that is shown after a crash", async ({
@@ -1028,8 +1032,11 @@ test("keyboard: Tab follows what is seen, and the focus can be seen", async ({
       document.body.prepend(top);
       top.focus();
     });
+    // One thing in each part of the frame. What else is there belongs to the
+    // screens, and has tests of its own.
+    const parts = ["Home", ".sidebar", ".screen"];
     const seen: string[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 50 && seen.length < parts.length; i++) {
       await page.keyboard.press("Tab");
       const [name, outline] = await page.evaluate(() => {
         const at = document.activeElement as Element;
@@ -1043,7 +1050,7 @@ test("keyboard: Tab follows what is seen, and the focus can be seen", async ({
       await page.evaluate(() =>
         document.querySelector("body > button")?.remove(),
       );
-      seen.push(name as string);
+      if (parts.includes(name as string)) seen.push(name as string);
       expect(outline).toBe("solid 2px rgb(143, 184, 246)");
     }
     return seen;

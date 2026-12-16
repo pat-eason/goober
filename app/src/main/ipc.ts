@@ -59,6 +59,8 @@ class Page {
     terminal: new Set(),
   };
   watchesStatus = false;
+  /** A dialog is open on top of it. */
+  choosing = false;
   /** When the user last clicked or pressed a key, if nothing has used it. */
   #input: number | undefined;
 
@@ -92,17 +94,21 @@ export class Pages {
   readonly #pages = new Map<WebContents, Page>();
   readonly #link: Link;
   readonly #openExternal: (address: string) => void;
+  readonly #chooseFolder: (contents: WebContents) => Promise<string | null>;
 
   constructor(
     link: Link,
     ipc: IpcMain,
     openExternal: (address: string) => void,
+    chooseFolder: (contents: WebContents) => Promise<string | null>,
   ) {
     this.#link = link;
     this.#openExternal = openExternal;
+    this.#chooseFolder = chooseFolder;
     ipc.handle(CHANNEL.invoke, (event, method, params) =>
       this.#invoke(event, method, params),
     );
+    ipc.handle(CHANNEL.chooseFolder, (event) => this.#choose(event));
     ipc.on(CHANNEL.subscribe, (event, sinceSeq) => {
       const outlet = this.#accept(event, "subscription", MAX_SUBSCRIPTIONS);
       if (outlet === undefined) return;
@@ -175,6 +181,23 @@ export class Pages {
     if (!isRecord(params) || !isJson(params))
       return { error: appError("bad_request", "the parameters are not JSON") };
     return this.#link.invoke(method as Method, params);
+  }
+
+  /**
+   * Ask the user for a folder. As for a link, there has to be a click or a key
+   * that nothing else has used, so a page cannot open a dialog by itself, and a
+   * second one does not open on top of the first.
+   */
+  async #choose(event: IpcMainInvokeEvent): Promise<string | null> {
+    const page = this.#sender(event);
+    if (page === undefined) throw new Error("refused");
+    if (page.choosing || !page.takeInput()) return null;
+    page.choosing = true;
+    try {
+      return await this.#chooseFolder(page.contents);
+    } finally {
+      page.choosing = false;
+    }
   }
 
   /** `refusal` is the last thing a page hears that has too many of a kind. */

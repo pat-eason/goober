@@ -7,6 +7,7 @@ import type {
   AgentDetails,
   Burst,
   ById,
+  ChannelPurge,
   ChatChannel,
   ChatPurge,
   CheckCopyFiles,
@@ -19,8 +20,10 @@ import type {
   CreateSession,
   Empty,
   ForkThread,
+  GetSettings,
   GetSetupLog,
   ListAll,
+  ListChannels,
   ListMessages,
   ListProjects,
   ListSessions,
@@ -31,6 +34,7 @@ import type {
   Method,
   ModelName,
   ModelPrice,
+  MoveProject,
   Page,
   Profile,
   Project,
@@ -50,9 +54,14 @@ import type {
   Session,
   SetChannelAgents,
   SetLimits,
+  SetLook,
   SetPrice,
+  SetProjectAgents,
   SetSecret,
+  SetSetting,
   SetSetup,
+  SettingsChanged,
+  SettingValues,
   SetupLog,
   SetupSaved,
   SetWorkspacesRoot,
@@ -63,7 +72,9 @@ import type {
   TextPurge,
   Thread,
   UpdateAgent,
+  UpdateChannel,
   UpdateProfile,
+  UpdateProject,
   UpdateRepository,
   UsageSession,
   UsageToday,
@@ -91,11 +102,20 @@ export interface Calls {
   "agent.purge_persona": Call<ById, Versioned<TextPurge>>;
   "agent.list": Call<ListAll, Page<Agent>>;
   "channel.create": Call<CreateChannel, Versioned<ChatChannel>>;
+  "channel.update": Call<UpdateChannel, Versioned<ChatChannel>>;
   "channel.set_agents": Call<SetChannelAgents, Versioned<ChatChannel>>;
+  "channel.set_look": Call<SetLook, Versioned<ChatChannel>>;
   "channel.get": Call<ById, Versioned<ChatChannel>>;
-  "channel.list": Call<ListAll, Page<ChatChannel>>;
+  "channel.archive": Call<ById, Versioned<ChatChannel>>;
+  "channel.restore": Call<ById, Versioned<ChatChannel>>;
+  "channel.purge": Call<ById, Versioned<ChannelPurge>>;
+  "channel.list": Call<ListChannels, Page<ChatChannel>>;
   "project.create": Call<CreateProject, Versioned<Project>>;
   "project.rename": Call<RenameProject, Versioned<Project>>;
+  "project.update": Call<UpdateProject, Versioned<Project>>;
+  "project.set_look": Call<SetLook, Versioned<Project>>;
+  "project.move": Call<MoveProject, Versioned<Project>>;
+  "project.set_agents": Call<SetProjectAgents, Versioned<Project>>;
   "project.get": Call<ById, Versioned<Project>>;
   "project.close": Call<ById, Versioned<Project>>;
   "project.reopen": Call<ById, Versioned<Project>>;
@@ -111,6 +131,8 @@ export interface Calls {
   "secrets.set": Call<SetSecret, Empty>;
   "secrets.exists": Call<SecretName, SecretExists>;
   "secrets.delete": Call<SecretName, SecretDeleted>;
+  "settings.get": Call<GetSettings, Versioned<Partial<SettingValues>>>;
+  "settings.set": Call<SetSetting, Versioned<SettingsChanged>>;
   "session.send_message": Call<SendMessage, Versioned<Message>>;
   "session.send_waiting": Call<ById, Empty>;
   "session.purge": Call<ById, Versioned<ChatPurge>>;

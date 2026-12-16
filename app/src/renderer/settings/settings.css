@@ -1,0 +1,233 @@
+/* The settings: the list of sections, and what is special about some of them. */
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-title {
+  padding: 8px 10px 10px;
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  padding: 4px 10px;
+  border-radius: var(--radius-inner);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  transition: background-color var(--time-hover);
+}
+
+.nav-item:is(:hover, [aria-current]) {
+  background: var(--color-raised);
+}
+
+.nav-item[data-apart] {
+  margin-block-start: 12px;
+}
+
+.nav-hint {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+}
+
+.settings-nav-place {
+  display: none;
+}
+
+/* Who is in a channel. */
+.model {
+  color: var(--color-ink-soft);
+  font-weight: var(--weight-normal);
+}
+
+.member {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-interface);
+  cursor: pointer;
+}
+
+.lead[data-out] {
+  color: var(--color-ink-soft);
+  cursor: auto;
+}
+
+/* How a project looks above its session. */
+.preview-session {
+  padding-block-start: 11px;
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.preview-title {
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+}
+
+.kept {
+  margin: var(--space-1) 0 var(--space-2);
+  padding-inline-start: 1.2em;
+}
+
+.pick {
+  justify-content: start;
+  gap: var(--space-3) 12px;
+  min-height: 60px;
+  cursor: pointer;
+}
+
+.limits {
+  gap: var(--space-2);
+}
+
+.limit {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.amount {
+  width: calc(92px * var(--text-scale));
+}
+
+.works {
+  color: var(--color-added);
+}
+
+.row-end > span {
+  padding-inline-end: 6px;
+  font-size: var(--text-interface);
+}
+
+.key-form {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.key-form .input {
+  flex: 1 1 220px;
+  width: auto;
+}
+
+.key-form .problem {
+  flex-basis: 100%;
+}
+
+.price {
+  flex-basis: 100%;
+}
+
+/* The list of agents beside the one that is open. */
+.agents {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: var(--space-5);
+  flex: 1;
+}
+
+.agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-block: calc(-1 * var(--space-4));
+  margin-inline-start: calc(-1 * var(--space-4));
+  padding-inline-end: var(--space-3);
+  border-inline-end: var(--edge) solid var(--color-panel-edge);
+}
+
+.agent-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-interface);
+  text-decoration: none;
+  transition: background-color var(--time-hover);
+}
+
+.agent-item:is(:hover, [aria-current]) {
+  background: var(--color-raised);
+}
+
+.agent-item .about {
+  flex: 1;
+}
+
+.agent-item :is(.about-name, .note) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-list h2 {
+  padding: var(--space-4) 10px var(--space-1);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-medium);
+}
+
+.agent-list .button {
+  align-self: start;
+  margin-block-start: var(--space-2);
+}
+
+.agents .page {
+  max-width: 620px;
+}
+
+@media (width < 860px) {
+  .settings-nav-place {
+    display: block;
+    padding-block-end: var(--space-3);
+    border-block-end: var(--edge) solid var(--color-panel-edge);
+  }
+
+  .settings-nav-place .settings-nav {
+    flex-flow: row wrap;
+  }
+
+  .settings-nav-place :is(.settings-title, .nav-hint) {
+    display: none;
+  }
+
+  .nav-item[data-apart] {
+    margin-block-start: 0;
+  }
+
+  .agents {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .agent-list {
+    margin: 0;
+    padding: 0 0 var(--space-3);
+    border-inline-end: 0;
+    border-block-end: var(--edge) solid var(--color-panel-edge);
+  }
+}

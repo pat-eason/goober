@@ -35,6 +35,10 @@ let handlers: Map<string, Handler>;
 let asked: unknown[][];
 let outlets: Outlet[];
 let opened: string[];
+let dialogs: {
+  contents: unknown;
+  answer: PromiseWithResolvers<string | null>;
+}[];
 let report: (status: EngineStatus) => void;
 let page: FakeContents;
 let pages: Pages;
@@ -66,10 +70,16 @@ beforeEach(() => {
     },
   };
   opened = [];
+  dialogs = [];
   pages = new Pages(
     link as unknown as Link,
     ipc as unknown as IpcMain,
     (address) => opened.push(address),
+    (contents) => {
+      const answer = Promise.withResolvers<string | null>();
+      dialogs.push({ contents, answer });
+      return answer.promise;
+    },
   );
   page = admit();
 });
@@ -136,9 +146,13 @@ test("every channel checks who is asking", async () => {
     send(CHANNEL.watchStatus, [], from);
     click(page);
     send(CHANNEL.openLink, ["https://example.com/"], from);
+    await expect(send(CHANNEL.chooseFolder, [], from), who).rejects.toThrow(
+      "refused",
+    );
   }
   report({ state: "reconnecting", cause: "lost" });
   expect(opened).toEqual([]);
+  expect(dialogs).toEqual([]);
   expect(asked).toEqual([]);
   expect(page.sent).toEqual([]);
   // There is no channel that this test does not know of.
@@ -357,6 +371,34 @@ test("a click does not count for long", () => {
   vi.advanceTimersByTime(4_999);
   ask();
   expect(opened).toHaveLength(1);
+});
+
+test("a folder is asked for after a click, and by one dialog at a time", async () => {
+  const ask = () => send(CHANNEL.chooseFolder, []);
+  expect(await ask()).toBeNull();
+  expect(dialogs).toEqual([]);
+
+  click(page);
+  const first = ask();
+  expect(dialogs.map(({ contents }) => contents)).toEqual([page]);
+  click(page);
+  expect(await ask()).toBeNull();
+  expect(dialogs).toHaveLength(1);
+  dialogs[0]?.answer.resolve("/chosen");
+  expect(await first).toBe("/chosen");
+
+  // That one is over, also when it ended badly.
+  click(page);
+  const second = ask();
+  dialogs[1]?.answer.reject(new Error("no window"));
+  await expect(second).rejects.toThrow("no window");
+  click(page);
+  const third = ask();
+  dialogs[2]?.answer.resolve(null);
+  expect(await third).toBeNull();
+  // The click went into the dialog and not into a link.
+  send(CHANNEL.openLink, ["https://example.com/"]);
+  expect(opened).toEqual([]);
 });
 
 test("only an address that is for the browser gets there", () => {

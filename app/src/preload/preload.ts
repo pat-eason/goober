@@ -54,6 +54,8 @@ const api: GooberApi = {
     window.postMessage(message, window.location.origin, [port1]);
   },
 
+  chooseFolder: () => ipcRenderer.invoke(CHANNEL.chooseFolder),
+
   onStatus(handler) {
     const first = watchers.size === 0 && status === undefined;
     // One wrapper for each call, so that a handler can be added twice.

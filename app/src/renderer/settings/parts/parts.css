@@ -1,0 +1,380 @@
+/* The small parts that screens are made of. */
+
+/* Read out and not seen. Fixed, so that nothing gets longer because of it. */
+.unseen {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A page in the middle of the screen. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: 740px;
+  margin-inline: auto;
+}
+
+.page-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* It is focused when the page opens, and it is not something to press. */
+.page h1:focus-visible {
+  outline: none;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) 13px;
+}
+
+.page-title {
+  flex: 1 1 200px;
+}
+
+.page h2,
+.dialog h2 {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.nothing {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  color: var(--color-ink-soft);
+}
+
+/* Buttons. The shell has the main one, and these rules come before or after it. */
+.button:is(button, a) {
+  align-self: auto;
+  justify-content: center;
+  gap: 7px;
+  border: var(--edge) solid transparent;
+  font-family: inherit;
+  line-height: var(--line-tight);
+  cursor: pointer;
+}
+
+.button .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+.button.button-second {
+  background: var(--color-control);
+  border-color: var(--color-card-edge-strong);
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+  transition: background-color var(--time-hover);
+}
+
+.button.button-quiet {
+  padding-inline: var(--space-3);
+  background: none;
+  color: var(--color-ink-soft);
+  font-weight: var(--weight-medium);
+  transition: background-color var(--time-hover);
+}
+
+.button:is(.button-second, .button-quiet):hover {
+  background: var(--color-raised);
+}
+
+.button[aria-disabled] {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Fields. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label,
+.note {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+/* They can have a name in them, and a name can be one endless word. */
+:is(.page, .dialog) :is(p, .note, .problem) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A set of controls, without the frame that browsers draw around one. */
+.plain {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.plain > legend {
+  padding: 0 0 6px;
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--size-control) + 2px);
+  padding: 4px 11px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-control);
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: var(--text-body);
+}
+
+.input.area {
+  padding-block: 9px;
+  line-height: var(--line-body);
+  resize: vertical;
+}
+
+.input::placeholder {
+  color: var(--color-ink-soft);
+  opacity: 1;
+}
+
+.input:disabled {
+  background: none;
+  color: var(--color-ink-soft);
+}
+
+.input[aria-invalid] {
+  border-color: var(--color-error);
+}
+
+.problem {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  color: var(--color-error);
+  font-size: var(--text-interface);
+}
+
+.problem .icon {
+  width: var(--size-icon-small);
+  height: calc(var(--text-interface) * var(--line-body));
+}
+
+/* A short field at the end of a row, with its label and note at the start. */
+.field.aside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(92px * var(--text-scale));
+  gap: 0 var(--space-4);
+  align-items: center;
+  padding-block-start: var(--space-4);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.field.aside > .label {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+}
+
+.field.aside > .input {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+
+input:is([type="checkbox"], [type="radio"]) {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-track);
+}
+
+/* Rows, with a line above each. */
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  min-height: 52px;
+  padding-block: 8px;
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.row > .problem {
+  flex-basis: 100%;
+}
+
+.row-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.toggle > label:first-child {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.about {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.about-name {
+  font-weight: var(--weight-medium);
+}
+
+/* A row that leads somewhere. */
+a.row {
+  flex-wrap: nowrap;
+  justify-content: start;
+  margin-inline: -10px;
+  padding-inline: 10px;
+  border-color: transparent;
+  border-radius: var(--radius-control);
+  text-decoration: none;
+  transition: background-color var(--time-hover);
+}
+
+a.row:hover {
+  background: var(--color-raised);
+}
+
+a.row > :is(.name, .about) {
+  flex: 1;
+  min-width: 0;
+}
+
+a.row > .icon {
+  color: var(--color-ink-soft);
+}
+
+.card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  padding: 13px 16px;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.card > .problem,
+.card > .wide {
+  flex-basis: 100%;
+}
+
+/* Over everything else. */
+.dialog {
+  display: none;
+  flex-direction: column;
+  gap: 15px;
+  width: calc(100% - 2 * var(--space-4));
+  max-width: 560px;
+  max-height: calc(100% - 2 * var(--space-4));
+  padding: 22px 24px;
+  overflow-y: auto;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: 12px;
+  color: var(--color-ink);
+}
+
+.dialog[open] {
+  display: flex;
+}
+
+.dialog::backdrop {
+  background: var(--color-ground);
+  opacity: 0.72;
+}
+
+.dialog h2 {
+  font-size: var(--text-screen);
+  line-height: var(--line-tight);
+  overflow-wrap: anywhere;
+}
+
+.dialog ul {
+  margin: 0;
+  padding-inline-start: 1.2em;
+}
+
+.toast {
+  position: fixed;
+  inset-block-end: calc(var(--size-status-bar) + var(--space-4));
+  inset-inline: var(--space-4);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  width: fit-content;
+  max-width: 560px;
+  margin-inline: auto;
+  padding: 8px 8px 8px 16px;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-panel);
+}
+
+.toast p {
+  flex: 1;
+  min-width: 12ch;
+  overflow-wrap: anywhere;
+}
