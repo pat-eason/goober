@@ -338,7 +338,9 @@ fn a_large_purge_from_an_index_that_grew_after_some_merges() {
 #[test]
 fn words_that_were_left_go_without_a_purge() {
     let shelf = Shelf::new();
-    let gone = every(4);
+    // Also the last one, whose number would be the next if it were forgotten.
+    let mut gone = every(4);
+    gone.push(TEXTS - 1);
     let ids = shelf.ids(&gone);
     let left = shelf.store.run(move |writer| {
         writer.step = Duration::ZERO;
@@ -351,6 +353,8 @@ fn words_that_were_left_go_without_a_purge() {
             Ok::<_, StoreError>(())
         });
         done?;
+        let text = ["another message".to_owned()];
+        writer.command(move |tx| add(tx, &text))?;
         words::has_gone(&writer.db)
     });
     assert!(left.expect("runs"), "so many are not taken out at once");
