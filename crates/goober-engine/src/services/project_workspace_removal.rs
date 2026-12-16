@@ -687,16 +687,9 @@ fn move_to(trash: &dyn Trash, linked: &Linked) -> Result<Option<PathBuf>, Worksp
     }
     let moved = trash.trash(linked.path());
     let now = linked.now_at();
-    if now.as_deref() == Some(linked.path()) {
-        return Err(failed());
-    }
+    let is_there = now.as_deref() == Some(linked.path());
     let Ok(item) = moved else {
-        // Somebody has moved it at that moment.
-        return Err(if linked.is_in_place() {
-            failed()
-        } else {
-            changed()
-        });
+        return Err(if is_there { failed() } else { changed() });
     };
     let number = |path: &Path| path.symlink_metadata().ok().map(|it| it.ino());
     if let Some(item) = &item.resulting_path
@@ -712,6 +705,9 @@ fn move_to(trash: &dyn Trash, linked: &Linked) -> Result<Option<PathBuf>, Worksp
             ));
         }
         return Err(changed());
+    }
+    if is_there {
+        return Err(failed());
     }
     Ok(now.or(item.resulting_path))
 }

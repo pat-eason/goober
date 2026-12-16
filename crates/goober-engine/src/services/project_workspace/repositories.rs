@@ -494,8 +494,8 @@ fn remove(tx: &mut WriteTx<'_>, actor: Actor, id: &Id) -> Result<(), WorkspaceEr
             return Err(WorkspaceError::refused(
                 "repository_has_trashed_workspaces",
                 format!(
-                    "{trashed} of its workspaces are in the Trash and can still be restored; \
-                     restore them, or delete them for good by purging their projects"
+                    "{trashed} of its workspaces are in the Trash and can still be recovered; \
+                     recover or forget them first"
                 ),
             ));
         }

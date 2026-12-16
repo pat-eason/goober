@@ -37,10 +37,11 @@ fi
 real=crates/goober-trash/src/system.rs
 if [ -f "$real" ]; then
   gate_fail_if_output "a test that uses the user's Trash is not ignored" "$(
-    awk -v file="$real" '
+    awk -v type="$type" -v file="$real" '
       /#\[test\]/ { ignored = 0 }
       /#\[ignore/ { ignored = 1 }
-      /^    fn / && !ignored && tests { print file ":" FNR ":" $0 }
+      /^    }/ { ignored = 0 }
+      index($0, type) && !ignored && tests { print file ":" FNR ":" $0 }
       /^mod tests/ { tests = 1 }' "$real"
   )"
 fi

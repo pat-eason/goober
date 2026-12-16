@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use objc2::rc::autoreleasepool;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_foundation::{NSFileManager, NSURL};
 
 use crate::{NotTrashed, Trash, TrashedItem};
@@ -15,7 +15,7 @@ pub struct SystemTrash;
 impl Trash for SystemTrash {
     fn trash(&self, path: &Path) -> Result<TrashedItem, NotTrashed> {
         autoreleasepool(|_| {
-            let url = NSURL::from_directory_path(path).ok_or(NotTrashed)?;
+            let url = address(path).ok_or(NotTrashed)?;
             let mut moved = None;
             NSFileManager::defaultManager()
                 .trashItemAtURL_resultingItemURL_error(&url, Some(&mut moved))
@@ -27,10 +27,17 @@ impl Trash for SystemTrash {
     }
 }
 
+/// The address of what is at `path`. Not as that of a directory, even if it is
+/// one: that would end with a slash, and then a link can mean the folder that it
+/// leads to.
+fn address(path: &Path) -> Option<Retained<NSURL>> {
+    NSURL::from_file_path(path)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, symlink};
 
     use super::*;
 
@@ -74,5 +81,27 @@ mod tests {
         assert_eq!(read(".env"), b"a secret");
         assert_eq!(read("edit.txt"), [0, 159, 146, 150]);
         println!("It came back as it was.");
+    }
+
+    /// The same part of the system, asked to move something to a place that is
+    /// not the Trash.
+    #[test]
+    fn an_address_means_the_link_itself() {
+        let dir = tempfile::Builder::new().prefix("gb-").tempdir_in("/tmp");
+        let dir = dir.expect("a directory");
+        let at = |name: &str| dir.path().join(name);
+        fs::create_dir(at("folder")).expect("create");
+        fs::write(at("folder/file"), "x").expect("write");
+        symlink(at("folder"), at("link")).expect("link");
+        let go = |from: &str, to: &str| {
+            let (from, to) = (address(&at(from)), address(&at(to)));
+            NSFileManager::defaultManager()
+                .moveItemAtURL_toURL_error(&from.expect("an address"), &to.expect("an address"))
+                .expect("moves it");
+        };
+        go("link", "moved link");
+        assert!(at("moved link").is_symlink() && at("folder/file").exists());
+        go("folder", "moved folder");
+        assert!(at("moved folder/file").exists() && !at("folder").exists());
     }
 }

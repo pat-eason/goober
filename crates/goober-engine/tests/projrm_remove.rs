@@ -543,6 +543,23 @@ fn remove_nested_worktree() {
     assert_eq!(differences(&there, &before), [""; 0]);
 }
 
+/// A branch is in the way of those that commits are kept on.
+#[test]
+fn commits_that_cannot_be_kept() {
+    let mut scene = Scene::new();
+    let (main, repository) = scene.repository("shop");
+    let one = scene.project(&repository, "one", json!({"branch": "mine"}));
+    let tree = path(&one);
+    git(&main, &["branch", "goober"]);
+    git(&tree, &["checkout", "-q", "--detach"]);
+    write(&tree.join("a"), "a");
+    commit(&tree, "only here");
+    let seen = scene.report(&one)["seen"].take();
+    assert_eq!(scene.remove_refused(&one, &seen), "commits_not_kept");
+    assert!(tree.exists() && scene.trashed().is_empty());
+    assert_eq!(state(&scene.now(&one)), "ready");
+}
+
 /// The user has told git to keep it.
 #[test]
 fn a_locked_worktree_stays() {

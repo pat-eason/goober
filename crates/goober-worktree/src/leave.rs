@@ -110,14 +110,20 @@ impl Git {
             // With nothing as the old value the branch must not exist.
             let make = ["update-ref", "--no-deref", &name, &commit, ""];
             let answer = self.ask(about, Takes::Look, &make, Vec::new()).await?;
-            let there = self.branch(repository, &branch).await?;
-            if there.is_some_and(|it| it.commit == commit) {
-                let made = answer.worked();
-                return Ok(Some(Rescued {
-                    branch,
-                    commit,
-                    made,
-                }));
+            match self.branch(repository, &branch).await? {
+                Some(there) if there.commit == commit => {
+                    let made = answer.worked();
+                    return Ok(Some(Rescued {
+                        branch,
+                        commit,
+                        made,
+                    }));
+                }
+                // From an earlier time. The next name may be free.
+                Some(_) => {}
+                // Another one would not work either, for example because there is
+                // a branch called `goober`.
+                None => break,
             }
         }
         Err(NOT_RESCUED)
