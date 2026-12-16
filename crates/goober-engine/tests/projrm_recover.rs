@@ -473,16 +473,22 @@ fn without_the_main_checkout() {
 fn an_unfinished_worktree() {
     let mut scene = Scene::new();
     let (main, repository) = scene.repository("shop");
-    let one = scene.project(&repository, "one", json!({}));
-    let record = main.join(".git/worktrees/one");
-    fs::write(record.join("locked"), "initializing").expect("write");
-    fs::remove_file(record.join("index")).expect("remove");
-    let code = scene.app.code("workspace.recover", workspace_of(&one));
-    assert_eq!(code, "workspace_incomplete");
-    let report = scene.report(&one);
-    assert!(group(&report, "changed").is_some(), "{report}");
-    assert_eq!(scene.remove(&one)["outcome"], "trashed");
-    assert_eq!(records(&main), ["shop"]);
-    assert_eq!(scene.recover(&one)["outcome"], "recreated");
-    assert_eq!(git(&path(&one), &["status", "--porcelain"]), "");
+    for (name, has_head) in [("one", true), ("two", false)] {
+        let project = scene.project(&repository, name, json!({}));
+        let record = main.join(".git/worktrees").join(name);
+        fs::write(record.join("locked"), "initializing").expect("write");
+        fs::remove_file(record.join("index")).expect("remove");
+        if !has_head {
+            // Git writes this first, and the branch later.
+            fs::write(record.join("HEAD"), "0".repeat(40)).expect("write");
+        }
+        let code = scene.app.code("workspace.recover", workspace_of(&project));
+        assert_eq!(code, "workspace_incomplete");
+        let report = scene.report(&project);
+        assert!(group(&report, "changed").is_some(), "{report}");
+        assert_eq!(scene.remove(&project)["outcome"], "trashed");
+        assert!(!records(&main).contains(&name.to_owned()));
+        assert_eq!(scene.recover(&project)["outcome"], "recreated");
+        assert_eq!(git(&path(&project), &["status", "--porcelain"]), "");
+    }
 }

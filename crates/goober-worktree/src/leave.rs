@@ -25,7 +25,7 @@ use crate::error::{Refused, cannot_write};
 use crate::git::{About, Git, Takes};
 use crate::linked::is_missing;
 use crate::place::open_stored;
-use crate::record::find_record;
+use crate::record::{find_record, is_unfinished};
 use crate::report::operations;
 use crate::repository::{Repository, is_id};
 
@@ -94,7 +94,15 @@ impl Git {
         branch: &str,
     ) -> Result<Option<Rescued>, Refused> {
         let about = repository.about_record(git_dir);
-        let head = self.head(about).await.map_err(|_| NOT_RESCUED)?;
+        let Ok(head) = self.head(about).await else {
+            // Git was stopped before it had written the HEAD of a new worktree.
+            // Nobody can have made a commit there.
+            return if is_unfinished(git_dir) {
+                Ok(None)
+            } else {
+                Err(NOT_RESCUED)
+            };
+        };
         let Some(commit) = head.commit.filter(|_| head.branch.is_none()) else {
             return Ok(None);
         };

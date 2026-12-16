@@ -184,6 +184,11 @@ fn a_crash_while_the_record_is_cleared() {
 fn a_crash_while_a_folder_is_attached() {
     for step in [
         "moved back",
+        // The machine stopped, and git with it, at several points of this.
+        "git had just begun",
+        "git had not said what is checked out",
+        "git was writing the index",
+        "the empty worktree was being taken away",
         "empty worktree",
         "git file swapped",
         "spare removed",
@@ -206,8 +211,31 @@ fn a_crash_while_a_folder_is_attached() {
                 &main,
                 &["worktree", "add", "-q", "--no-checkout", at, "goober/one"],
             );
-            if step == "empty worktree" {
-                return;
+            let record = main.join(".git/worktrees/-goober-attach-one");
+            let half = |name: &str, text: &str| fs::write(record.join(name), text).expect("write");
+            match step {
+                "empty worktree" => return,
+                "git had just begun" => {
+                    half("locked", "initializing");
+                    fs::remove_file(record.join("HEAD")).expect("remove");
+                    fs::remove_file(record.join("commondir")).expect("remove");
+                    return;
+                }
+                "git had not said what is checked out" => {
+                    half("locked", "initializing");
+                    half("HEAD", &"0".repeat(40));
+                    return;
+                }
+                "git was writing the index" => {
+                    half("index.lock", "half of it");
+                    return;
+                }
+                "the empty worktree was being taken away" => {
+                    half("locked", "initializing");
+                    fs::rename(spare.join(".git"), record.join("git-file")).expect("rename");
+                    return;
+                }
+                _ => {}
             }
             fs::rename(spare.join(".git"), tree.join(".git")).expect("rename");
             if step == "spare removed" {
