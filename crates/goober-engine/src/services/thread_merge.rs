@@ -219,12 +219,6 @@ pub(super) fn confirm(
     let id = parse(&params.id)?;
     let thread = ready(tx, &id)?;
     let here = place(&thread)?;
-    if session_state(tx, &here.session)? != SessionState::Open {
-        return Err(MergeError::refused(
-            "session_closed",
-            "the session is closed",
-        ));
-    }
     let draft = match &params.how {
         ConfirmHow::Recap(it) => it.draft_id.as_deref(),
         ConfirmHow::Handoff(it) => it.draft_id.as_deref(),
@@ -287,7 +281,7 @@ fn preview(db: &impl Rows, id: &Id) -> Result<MergePreview, MergeError> {
     }
     let here = place(&thread)?;
     let route = route(db, id)?;
-    let (messages, bytes) = size(db, &here)?;
+    let size = merges::size(db, &here)?;
     let waiting = db.one(
         "SELECT count(*) FROM message
          WHERE session_id = ?1 AND thread_id = ?2 AND state = 'queued' AND purged = 0",
@@ -318,10 +312,8 @@ fn preview(db: &impl Rows, id: &Id) -> Result<MergePreview, MergeError> {
         into: into.map(|into| find(db, into)).transpose()?,
         rerouted: route.rerouted,
         open_children,
-        messages,
-        // As for every request: three bytes for a token, and something around
-        // each message.
-        tokens: bytes / 3 + u64::from(messages) * 16,
+        messages: size.messages,
+        tokens: size.tokens,
         waiting: waiting.unwrap_or(0),
         busy: busy.map(str::to_owned),
         draft: None,
@@ -332,7 +324,14 @@ fn preview(db: &impl Rows, id: &Id) -> Result<MergePreview, MergeError> {
 /// A thread that can be ended now and has something to bring back.
 fn ready(db: &impl Rows, id: &Id) -> Result<Thread, MergeError> {
     let thread = open_and_quiet(db, find(db, id)?)?;
-    if size(db, &place(&thread)?)?.0 == 0 {
+    let here = place(&thread)?;
+    if session_state(db, &here.session)? != SessionState::Open {
+        return Err(MergeError::refused(
+            "session_closed",
+            "the session is closed",
+        ));
+    }
+    if merges::size(db, &here)?.messages == 0 {
         return Err(MergeError::refused(
             "thread_empty",
             "nothing has been said in the thread",
@@ -369,15 +368,6 @@ fn is_writing(db: &impl Rows, line: &Place) -> Result<bool, StoreError> {
         |_| Ok(()),
     )?;
     Ok(burst.is_some())
-}
-
-/// How many messages a thread has of its own, and how many bytes.
-fn size(db: &impl Rows, line: &Place) -> Result<(u32, u64), StoreError> {
-    let thread = line.thread.as_ref().map(Id::as_str);
-    let size = db.one(merges::SIZE, (line.session.as_str(), thread), |row| {
-        Ok((row.get(0)?, row.get::<_, i64>(1)?.unsigned_abs()))
-    })?;
-    Ok(size.unwrap_or_default())
 }
 
 /// The nearest line above a thread that is not over.
@@ -466,7 +456,7 @@ fn ended(
     let id = Id::parse(&thread.id)?;
     let message = Id::new();
     let (status, mode) = over;
-    let (messages, _) = size(tx, &here)?;
+    let messages = merges::size(tx, &here)?.messages;
     let event = event
         .data("session_id", &here.session)
         .data("mode", mode.as_str())

@@ -88,7 +88,13 @@ fn merge_full_once() {
         from.clone_from(&app.talk(session, Some(&thread), &mark.0, &["Noted."])[1]);
         threads.push(thread);
     }
+    let mut tokens = 0;
     for thread in threads.iter().rev() {
+        // The user is told how much it is with what is inside.
+        let shown = app.value("thread.merge.preview", json!({"id": thread}));
+        let more = shown["tokens"].as_u64().expect("a number");
+        assert!(more >= tokens + 24 / 3, "{more} after {tokens}");
+        tokens = more;
         app.merge(thread, full()).expect("merges");
     }
     let seen = app.view(session, None);

@@ -18,7 +18,7 @@ use goober_protocol::workspace::StoredText;
 use goober_store::{Id, StoreError};
 use serde_json::json;
 
-use super::history::speaker;
+use super::history::{Place, speaker};
 use super::names::Names;
 use crate::services::workspace::{Rows, text};
 
@@ -32,14 +32,49 @@ macro_rules! of_the_thread {
     };
 }
 
-/// How many messages thread `?2` of session `?1` would bring back as a whole,
-/// and how long they are in bytes.
-pub(in crate::services) const SIZE: &str = concat!(
-    "SELECT count(*), coalesce(sum(octet_length(c.body)), 0)
-     FROM message AS m LEFT JOIN content AS c ON c.id = m.body_content_id
-     WHERE m.session_id = ?1 AND m.thread_id = ?2 AND ",
+/// What thread `?2` of session `?1` would bring back as a whole: how many
+/// messages it has itself, how many there are with those inside of them, and how
+/// many bytes all of these say.
+const SIZE: &str = concat!(
+    "WITH RECURSIVE inside (session_id, thread_id, own) AS (
+       SELECT ?1, ?2, 1
+       UNION ALL
+       SELECT t.session_id, t.id, 0
+         FROM inside AS i CROSS JOIN message AS m
+             ON m.session_id = i.session_id AND m.thread_id = i.thread_id
+           JOIN thread AS t ON t.id = m.source_thread_id
+         WHERE m.kind = 'merge' AND t.merge_mode = 'full' AND m.purged = 0
+     )
+     SELECT count(*) FILTER (WHERE i.own), count(*), coalesce(sum(octet_length(c.body)), 0)
+     FROM inside AS i CROSS JOIN message AS m
+         ON m.session_id = i.session_id AND m.thread_id = i.thread_id
+       LEFT JOIN content AS c ON c.id = m.body_content_id
+     WHERE ",
     of_the_thread!()
 );
+
+/// How much a thread would bring back as a whole.
+#[derive(Default)]
+pub(in crate::services) struct Size {
+    /// Its own messages.
+    pub messages: u32,
+    /// About how many tokens it all is.
+    pub tokens: u64,
+}
+
+pub(in crate::services) fn size(db: &impl Rows, line: &Place) -> Result<Size, StoreError> {
+    let thread = line.thread.as_ref().map(Id::as_str);
+    let size = db.one(SIZE, (line.session.as_str(), thread), |row| {
+        let (all, bytes) = (row.get::<_, i64>(1)?, row.get::<_, i64>(2)?);
+        Ok(Size {
+            messages: row.get(0)?,
+            // As for a request: three bytes make a token, and there is something
+            // around each message.
+            tokens: bytes.unsigned_abs() / 3 + all.unsigned_abs() * 16,
+        })
+    })?;
+    Ok(size.unwrap_or_default())
+}
 
 /// Everything in the threads that the messages `?1` stand for, and in those
 /// that had come back to these as a whole, at any depth.

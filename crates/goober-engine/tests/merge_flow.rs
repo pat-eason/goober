@@ -449,6 +449,8 @@ fn merge_refusals() {
         assert_eq!(app.code(method, json!({"id": session})), "thread_not_found");
     }
     app.value("session.close", json!({"id": session}));
+    let draft = json!({"id": thread, "kind": "recap", "shown_micro_usd": u64::MAX});
+    assert_eq!(app.code("thread.merge.draft", draft), "session_closed");
     for how in [recap("x"), full(), note("x")] {
         assert_eq!(app.merge(&thread, how), Err("session_closed".to_owned()));
     }

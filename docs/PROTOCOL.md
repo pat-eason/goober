@@ -1096,7 +1096,7 @@ to a provider.
 |---|---|
 | `message_not_found`, `burst_not_found`, `session_not_found` | There is none with this id, or it is not an id |
 | `message_empty`, `text_too_long` | |
-| `session_closed` | Nothing can be sent in it, and no thread can branch |
+| `session_closed` | Nothing can be sent in it, no thread can branch, and what a thread there can still do is be let go |
 | `thread_not_found` | This session has none with this id |
 | `thread_parked`, `thread_closed` | Nothing can be sent in it. Only a parked one can be opened again |
 | `thread_depth_limit` | The parent is as deep as a thread can be |
