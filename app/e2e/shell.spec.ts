@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { CSP } from "../src/main/bundle.ts";
 import {
+  attached,
   type Client,
   event,
   StubEngine,
@@ -108,20 +109,106 @@ test("preload_surface: nothing the page can reach names the socket or the token"
     expect(seen).not.toContain(secret);
 });
 
-test("navigation: the page stays, and only https reaches the browser", async ({
-  goober,
-}) => {
-  const page = await goober.launch();
-  await goober.connected();
+/** Keep what would go to the browser, and return a way to read it. */
+async function catchOpened(goober: Goober): Promise<() => Promise<string[]>> {
   await goober.app.evaluate(({ shell }) => {
     const opened: string[] = [];
     Object.assign(globalThis, { opened });
     shell.openExternal = async (url) => void opened.push(url);
   });
-  const opened = () =>
+  return () =>
     goober.app.evaluate(
       () => (globalThis as unknown as { opened: string[] }).opened,
     );
+}
+
+/** Put links into the page that a person can click. */
+const addLinks = (page: Page, links: Record<string, string>) =>
+  page.evaluate((links) => {
+    for (const [id, href] of Object.entries(links)) {
+      const link = Object.assign(document.createElement("a"), { id, href });
+      link.textContent = id;
+      document.querySelector("main")?.append(link);
+    }
+  }, links);
+
+test("navigation: a link opens in the browser when the user clicks it", async ({
+  goober,
+}) => {
+  const page = await goober.launch();
+  await goober.connected();
+  const opened = await catchOpened(goober);
+  await addLinks(page, {
+    good: "https://example.com/click",
+    key: "https://example.com/key",
+    plain: "http://example.com/",
+    file: "file:///etc/hosts",
+    script: "javascript:void(document.title='x')",
+  });
+  await page.locator("#good").click();
+  await expect.poll(opened).toEqual(["https://example.com/click"]);
+  await page.locator("#key").focus();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(opened)
+    .toEqual(["https://example.com/click", "https://example.com/key"]);
+  for (const id of ["#plain", "#file", "#script"])
+    await page.locator(id).click();
+  expect(page.url()).toBe(`${ORIGIN}/index.html`);
+  expect(await page.evaluate(() => document.title)).toBe("Goober");
+  expect(await opened()).toHaveLength(2);
+  expect(goober.app.windows()).toHaveLength(1);
+});
+
+test("navigation: a page cannot pretend to be the user", async ({ goober }) => {
+  const page = await goober.launch();
+  await goober.connected();
+  const opened = await catchOpened(goober);
+  await addLinks(page, { bait: "https://example.com/?secret" });
+  // Its best chance is right after the user has really clicked something. Then
+  // it does all it can think of.
+  await page.evaluate(() => {
+    const done: string[] = [];
+    Object.assign(window, { done });
+    document.querySelector("h1")?.addEventListener("click", () => {
+      const bait = document.querySelector("#bait") as HTMLAnchorElement;
+      const real = { bubbles: true, composed: true, cancelable: true };
+      bait.click();
+      bait.dispatchEvent(new MouseEvent("click", real));
+      bait.dispatchEvent(new PointerEvent("auxclick", { ...real, button: 1 }));
+      bait.focus();
+      bait.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+      window.open(bait.href);
+      window.open(bait.href, "_blank", "noopener");
+      done.push(String(navigator.userActivation.isActive));
+    });
+  });
+  await page.locator("h1").click();
+  const done = await page.evaluate(
+    () => (window as unknown as { done: string[] }).done,
+  );
+  // So it was not the missing click that stopped it.
+  expect(done).toEqual(["true"]);
+  // An event that cannot be cancelled makes Chromium follow the link, which
+  // leads nowhere and ends in the app again.
+  await page.evaluate(() =>
+    document
+      .querySelector("#bait")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+  );
+  await expect.poll(() => inPage(goober, "'done' in window")).toBe(false);
+  await goober.connected();
+  expect(await opened()).toEqual([]);
+});
+
+test("navigation: the page stays, whatever a script tries", async ({
+  goober,
+}) => {
+  const page = await goober.launch();
+  await goober.connected();
+  const opened = await catchOpened(goober);
   const refused = await page.evaluate(() =>
     [
       "https://example.com",
@@ -132,30 +219,13 @@ test("navigation: the page stays, and only https reaches the browser", async ({
     ].map((url) => window.open(url)),
   );
   expect(refused).toEqual([null, null, null, null, null]);
-  await expect.poll(opened).toEqual(["https://example.com/"]);
-
-  // The same for a link in the page.
-  const follow = (url: string) =>
-    page.evaluate((url) => {
-      const link = document.createElement("a");
-      link.href = url;
-      document.body.append(link);
-      link.click();
-      link.remove();
-    }, url);
-  for (const url of [
-    "javascript:void(document.title='x')",
-    "file:///etc/hosts",
-    "http://example.com/link",
-  ])
-    await follow(url);
-  await follow("https://example.com/link");
-  await expect
-    .poll(opened)
-    .toEqual(["https://example.com/", "https://example.com/link"]);
   await page.evaluate(() => {
     window.location.href = "file:///etc/hosts";
   });
+  await page.evaluate(() => {
+    window.location.href = "/fonts/figtree/OFL.txt";
+  });
+  expect(await opened()).toEqual([]);
   expect(page.url()).toBe(`${ORIGIN}/index.html`);
   expect(await page.evaluate(() => document.title)).toBe("Goober");
   expect(goober.app.windows()).toHaveLength(1);
@@ -765,7 +835,9 @@ test("slow_page: a page that is stuck stops the reading and then gets everything
 test("terminal_port: bytes come in, credit goes out, nonsense ends it", async ({
   goober,
 }) => {
-  const stub = await StubEngine.start(goober.dir);
+  const stub = await StubEngine.start(goober.dir, {
+    request: (client, { id }) => client.answer(id, attached(1)),
+  });
   const page = await goober.launch();
   await goober.connected();
   await page.evaluate(async () => {
@@ -774,7 +846,7 @@ test("terminal_port: bytes come in, credit goes out, nonsense ends it", async ({
       window.addEventListener("message", ({ ports }) =>
         resolve(ports[0] as MessagePort),
       );
-      window.goober.terminalPort(5);
+      window.goober.terminalPort("t", 5);
     });
     port.onmessage = ({ data }) =>
       received.push(data instanceof Uint8Array ? [...data] : data);
@@ -785,13 +857,96 @@ test("terminal_port: bytes come in, credit goes out, nonsense ends it", async ({
     page.evaluate(
       () => (window as unknown as { received: unknown[] }).received,
     );
-  await expect.poll(() => stub.on("stream")[0]?.credits).toEqual([[5, 1_000]]);
-  stub.on("stream")[0]?.output(5, Buffer.from([27, 0, 255]));
-  await expect.poll(received).toEqual([[27, 0, 255]]);
+  const view = () =>
+    stub
+      .on("control")[0]
+      ?.requests.map(({ params }) => (params as { view?: number }).view)
+      .find((view) => view !== undefined) as number;
+  await expect
+    .poll(() => stub.on("stream")[0]?.credits)
+    .toEqual([[view(), 1_000]]);
+  stub.on("stream")[0]?.output(view(), Buffer.from([27, 0, 255]));
+  const start = [{ attached: attached(1) }, [27, 0, 255]];
+  await expect.poll(received).toEqual(start);
   await page.evaluate(() =>
     (window as unknown as { port: MessagePort }).port.postMessage("ls\n"),
   );
-  await expect.poll(received).toEqual([[27, 0, 255], { closed: "refused" }]);
+  await expect.poll(received).toEqual([
+    ...start,
+    {
+      ended: "refused",
+      error: expect.objectContaining({ code: "bad_request" }),
+    },
+  ]);
+  await goober.close();
+  await stub.stop();
+});
+
+/** End the process of the page, as a crash does. */
+async function crash(goober: Goober): Promise<void> {
+  const pid = await goober.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId(),
+  );
+  process.kill(pid as number, "SIGKILL");
+  await expect.poll(() => isRunning(pid as number)).toBe(false);
+}
+
+/** Ask the page directly. Playwright gives up on one that has crashed. */
+const inPage = (goober: Goober, code: string): Promise<unknown> =>
+  goober.app.evaluate(async ({ BrowserWindow }, code) => {
+    const contents = BrowserWindow.getAllWindows()[0]?.webContents;
+    if (!contents || contents.isCrashed() || contents.isLoading()) return;
+    return contents.executeJavaScript(code).catch(() => undefined);
+  }, code);
+
+test("crash: the page is loaded again once, and then there is a button", async ({
+  goober,
+}) => {
+  const stub = await StubEngine.start(goober.dir, {
+    request(client, { id, method }) {
+      client.answer(id, method === "terminal.attach" ? attached() : { seq: 0 });
+    },
+  });
+  const page = await goober.launch();
+  await goober.connected();
+  await page.evaluate(() => {
+    window.goober.subscribe(0, () => {});
+    window.goober.terminalPort("t", 1_000);
+  });
+  const asked = (method: string) =>
+    stub
+      .on("control")
+      .flatMap(({ requests }) => requests)
+      .filter((request) => request.method === method);
+  await expect.poll(() => stub.followers()).toHaveLength(1);
+  await expect.poll(() => asked("terminal.attach")).toHaveLength(1);
+
+  const address = () => inPage(goober, "location.href");
+  const connection = () =>
+    inPage(goober, "document.querySelector('.connection')?.textContent");
+  await crash(goober);
+  // What the old page had is let go of, in the app and in the engine.
+  await expect.poll(() => stub.followers()[0]?.socket.destroyed).toBe(true);
+  await expect.poll(() => asked("terminal.detach")).toHaveLength(1);
+  await expect.poll(address).toBe(`${ORIGIN}/index.html`);
+  await expect.poll(connection).toBe("Connected");
+  // The connection to the engine is the app's, and did not notice.
+  expect(stub.on("stream")).toHaveLength(1);
+
+  await crash(goober);
+  await expect.poll(address).toBe(`${ORIGIN}/crashed.html`);
+  expect(
+    await inPage(goober, "document.querySelector('.button').innerText"),
+  ).toBe("Reload");
+  await inPage(goober, "document.querySelector('.button').click()");
+  await expect.poll(address).toBe(`${ORIGIN}/index.html`);
+  await expect.poll(connection).toBe("Connected");
+
+  // Once more, and the plain page itself: nothing is loaded over and over.
+  await crash(goober);
+  await expect.poll(address).toBe(`${ORIGIN}/crashed.html`);
+  await crash(goober);
+  for (let i = 0; i < 20; i++) expect(await address()).toBeUndefined();
   await goober.close();
   await stub.stop();
 });
@@ -835,6 +990,23 @@ test("a11y: no violation with the strip on either side, connected or not", async
   }
   // Told to a screen reader by the element that was there from the start.
   await expect(down.getByRole("status")).toHaveText(CAUSES.no_engine as RegExp);
+});
+
+test("a11y: no violation on the page that is shown after a crash", async ({
+  goober,
+}) => {
+  const page = await goober.launch();
+  await goober.app.evaluate(
+    ({ BrowserWindow }, url) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.loadURL(url),
+    `${ORIGIN}/crashed.html`,
+  );
+  await expect(page.getByRole("heading")).toBeVisible();
+  await page.evaluate(await readFile(axe, "utf8"));
+  expect(await violations(page)).toEqual([]);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await goober.connected();
 });
 
 test("keyboard: Tab follows what is seen, and the focus can be seen", async ({

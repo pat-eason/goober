@@ -130,7 +130,8 @@ export class Goober {
   async call(method: Method, params = {}): Promise<Outcome> {
     const address = await readRunDir(this.dir);
     if (address === undefined) throw new Error("there is no engine");
-    const connection = await Connection.open(address, "control", 60_000);
+    const purpose = { channel: "control" } as const;
+    const connection = await Connection.open(address, purpose, 60_000);
     return new Promise((resolve, reject) => {
       connection.listen({
         frame: ({ payload }) => {

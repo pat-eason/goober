@@ -51,6 +51,6 @@ void app.whenReady().then(() => {
     show: false,
     webPreferences: { ...HARDENED, session },
   });
-  if (on.has("webrtc")) confine(window.webContents, () => {});
+  if (on.has("webrtc")) confine(window.webContents);
   void window.loadURL(START_PAGE);
 });
