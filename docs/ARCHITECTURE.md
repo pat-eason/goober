@@ -96,6 +96,12 @@ The root is `Goober/workspaces` in the home folder for the live data directory,
 - `services/project_workspace` has the list of repositories, runs the user's
   setup command, and notices folders that went away. It implements the
   `Provisioner` that `project.create` asks for a worktree.
+- `services/project_workspace_removal` tells what is in a workspace, moves it to
+  the Trash, and gets it back. The table at the top of it says what an engine
+  leaves at each step, and what the next one does.
+- `goober-trash` moves a folder to the Trash and does nothing else. The engine is
+  given a `Trash` when it starts, as it is given a place for secrets. Only
+  `main.rs` names the user's own, and only for release builds.
 - One change to a repository happens at a time, with a lock for each repository.
   No transaction of the database is open while git runs.
 - Neither knows about terminals, agents or the chat. Whether something runs in a
@@ -187,6 +193,7 @@ after a run ends, so more CLIs can be added behind the same trait.
 | `crates/goober-chat` | Chat providers and context assembly |
 | `crates/goober-agents` | Coding-agent adapters |
 | `crates/goober-worktree` | Git repositories, worktrees and copied files |
+| `crates/goober-trash` | Moving a folder to the Trash |
 | `crates/goober-engine` | The engine binary |
 | `crates/goober-hook` | The hook binary |
 | `app/` | Electron app |
