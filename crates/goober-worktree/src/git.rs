@@ -1,0 +1,323 @@
+//! Running git. Every git command is built here.
+//!
+//! A repository can come from anybody, and its own settings can name programs
+//! that git starts and files that git writes. What is done about each:
+//!
+//! | What | How |
+//! |---|---|
+//! | Hooks, in the repository or wherever `core.hooksPath` says | `core.hooksPath=/dev/null` |
+//! | Hooks defined in the settings (`hook.<name>.command`) | Such a repository is refused |
+//! | `core.fsmonitor`, a program or a daemon | Off |
+//! | Fetching what a partial clone lacks, with `core.sshCommand`, `credential.helper`, `core.gitProxy` and other helpers | `GIT_NO_LAZY_FETCH`, and no protocol is allowed at all. A clone that lacks something is refused first |
+//! | Submodules, with commands and addresses of their own | Refused, and `submodule.recurse` is off |
+//! | `gc.auto` and `maintenance.auto` | Off |
+//! | Settings that a command writes: `branch.*` for a branch made from a remote one, `extensions.relativeWorktrees` | The branch is made from the id of a commit. `worktree.useRelativePaths` is off |
+//! | The index of the user's checkout, which even `status` rewrites | `GIT_OPTIONAL_LOCKS=0`, and no command here writes it |
+//! | Names in a commit that macOS takes for `.git` | `core.protectHFS` and `core.protectNTFS` are on |
+//! | A ref that looks like an option | Refused by its shape. Git gets full names and ids |
+//! | File names that are patterns | `GIT_LITERAL_PATHSPECS` |
+//! | Editors, pagers, aliases, diff drivers, signature checks | Nothing here uses them. An alias cannot replace a command |
+//! | `GIT_DIR`, `GIT_TRACE` and others from the environment | None is passed on |
+//! | Finding the repository of a folder further up | Looking stops at the folder. Later commands name the directory |
+//! | Pipes in place of files, and repositories of any size | A time limit and a limit on the output |
+//!
+//! **Open:** the filters of a repository (`filter.<name>.smudge`, `.process`)
+//! run when a worktree is filled, because without them its files would be
+//! wrong. They can be set in the repository's own settings. So can a program
+//! that changes these settings between the look at them and the command.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::OnceCell;
+
+use crate::error::{DISK_FULL, Refused};
+use crate::runner::{End, Job, Output, Runner, StopWith};
+
+/// Where git is looked for, the likeliest one first: the one that people
+/// install is the one that they work with. `/usr/bin/git` is not among them. It
+/// only starts one of the others, and opens a window when there is none.
+const PLACES: [&str; 4] = [
+    "/opt/homebrew/bin/git",
+    "/usr/local/bin/git",
+    "/Library/Developer/CommandLineTools/usr/bin/git",
+    "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+];
+
+/// The first version that has everything used here.
+const OLDEST: (u32, u32) = (2, 36);
+
+/// Where programs are that filters call, such as git-lfs. An app that was
+/// started from the Dock has a `PATH` without most of them.
+const MORE_PROGRAMS: &str = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// Nothing of these belongs to one repository, and none is a `GIT_` variable.
+const INHERITED: [&str; 5] = ["HOME", "LOGNAME", "TMPDIR", "USER", "XDG_CONFIG_HOME"];
+
+/// Goes before every command. These win over the settings of the repository and
+/// of the user, and reach the git commands that git starts.
+const SETTINGS: [&str; 9] = [
+    "core.hooksPath=/dev/null",
+    "core.fsmonitor=false",
+    "core.protectHFS=true",
+    "core.protectNTFS=true",
+    "gc.auto=0",
+    "maintenance.auto=false",
+    "submodule.recurse=false",
+    "worktree.guessRemote=false",
+    "worktree.useRelativePaths=false",
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct GitLimits {
+    /// For a command that only looks something up.
+    pub look: Duration,
+    /// For one that can read a whole repository or write a whole checkout.
+    pub work: Duration,
+    /// What a command may print.
+    pub output: usize,
+}
+
+impl Default for GitLimits {
+    fn default() -> Self {
+        Self {
+            look: Duration::from_secs(30),
+            work: Duration::from_secs(15 * 60),
+            output: 8 * 1024 * 1024,
+        }
+    }
+}
+
+/// Git, run by somebody's [`Runner`]. Copies are the same.
+#[derive(Clone)]
+pub struct Git {
+    runner: Arc<dyn Runner>,
+    limits: GitLimits,
+    program: Arc<OnceCell<PathBuf>>,
+}
+
+/// Which repository a command is about.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum About<'a> {
+    /// The one that this folder is the top of, or none.
+    Folder(&'a Path),
+    /// This one, whatever the files in `work_tree` say about it.
+    Pinned {
+        git_dir: &'a Path,
+        work_tree: &'a Path,
+    },
+}
+
+/// How long a command may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Takes {
+    Look,
+    Work,
+}
+
+pub(crate) struct Answer {
+    /// None when a signal ended it.
+    pub(crate) code: Option<i32>,
+    pub(crate) output: Vec<u8>,
+    errors: Vec<u8>,
+}
+
+impl Answer {
+    pub(crate) fn worked(&self) -> bool {
+        self.code == Some(0)
+    }
+
+    /// The output as lines of text. None when it is not text.
+    pub(crate) fn lines(&self) -> Option<Vec<&str>> {
+        let text = std::str::from_utf8(&self.output).ok()?;
+        Some(text.lines().collect())
+    }
+
+    /// Why it failed, as far as that can be said without repeating what git
+    /// printed.
+    pub(crate) fn failure(&self, otherwise: Refused) -> Refused {
+        let has = |words: &[u8]| self.errors.windows(words.len()).any(|it| it == words);
+        if has(b"No space left on device") {
+            DISK_FULL
+        } else if has(b"smudge filter") || has(b"external filter") {
+            Refused::new(
+                "checkout_filter_failed",
+                "a filter that this repository uses for its files failed, for example Git LFS",
+            )
+        } else {
+            otherwise
+        }
+    }
+}
+
+impl Git {
+    pub fn new(runner: Arc<dyn Runner>, limits: GitLimits) -> Self {
+        Self {
+            runner,
+            limits,
+            program: Arc::default(),
+        }
+    }
+
+    pub fn runner(&self) -> &Arc<dyn Runner> {
+        &self.runner
+    }
+
+    /// Ask `git` with `args`. An error says that there is no answer. An answer
+    /// can still be that it did not work.
+    pub(crate) async fn ask(
+        &self,
+        about: About<'_>,
+        takes: Takes,
+        args: &[&str],
+        input: Vec<u8>,
+    ) -> Result<Answer, Refused> {
+        let program = self.program.get_or_try_init(|| self.find()).await?;
+        self.run(program, about, takes, args, input).await
+    }
+
+    async fn run(
+        &self,
+        program: &Path,
+        about: About<'_>,
+        takes: Takes,
+        args: &[&str],
+        input: Vec<u8>,
+    ) -> Result<Answer, Refused> {
+        let mut all: Vec<OsString> = vec!["--no-pager".into()];
+        for setting in SETTINGS {
+            all.extend(["-c".into(), setting.into()]);
+        }
+        let mut set: Vec<(&'static str, OsString)> = vec![
+            ("GIT_OPTIONAL_LOCKS", "0".into()),
+            ("GIT_NO_LAZY_FETCH", "1".into()),
+            // Every protocol that is in this list is allowed. None is.
+            ("GIT_ALLOW_PROTOCOL", "".into()),
+            ("GIT_TERMINAL_PROMPT", "0".into()),
+            ("GIT_LITERAL_PATHSPECS", "1".into()),
+            // Messages that can be told apart, and names that are UTF-8.
+            ("LC_ALL", "en_US.UTF-8".into()),
+            ("PATH", programs()),
+        ];
+        let dir = match about {
+            About::Folder(dir) => {
+                let above = dir.parent().unwrap_or(dir);
+                set.push(("GIT_CEILING_DIRECTORIES", above.into()));
+                dir
+            }
+            About::Pinned { git_dir, work_tree } => {
+                let option = |name: &str, path: &Path| {
+                    let mut option = OsString::from(name);
+                    option.push(path);
+                    option
+                };
+                all.push(option("--git-dir=", git_dir));
+                all.push(option("--work-tree=", work_tree));
+                work_tree
+            }
+        };
+        all.extend(args.iter().map(OsString::from));
+        let job = Job {
+            label: "git",
+            program: program.to_owned(),
+            args: all,
+            inherit: &INHERITED,
+            set,
+            dir: dir.to_owned(),
+            input,
+            output: Output::Keep {
+                most: self.limits.output,
+            },
+            time: match takes {
+                Takes::Look => self.limits.look,
+                Takes::Work => self.limits.work,
+            },
+            stop_with: StopWith::Terminate,
+            cancel: None,
+        };
+        let done = self.runner.run(job).await.map_err(|_| {
+            Refused::new(
+                "git_not_started",
+                "git could not be started, or the folder it was for is gone",
+            )
+        })?;
+        match done.end {
+            End::Exited(code) => Ok(Answer {
+                code,
+                output: done.output,
+                errors: done.errors,
+            }),
+            End::TooMuchOutput => Err(Refused::new(
+                "repository_too_large",
+                "this repository has more in it than Goober can read",
+            )),
+            End::TimedOut | End::Cancelled => Err(Refused::new(
+                "git_timed_out",
+                "git took too long and was stopped",
+            )),
+        }
+    }
+
+    /// Find a git that is new enough.
+    async fn find(&self) -> Result<PathBuf, Refused> {
+        let mut found = false;
+        for place in PLACES.map(Path::new).into_iter().filter(|it| it.is_file()) {
+            found = true;
+            let about = About::Folder(Path::new("/"));
+            let asked = self.run(place, about, Takes::Look, &["version"], Vec::new());
+            if let Ok(answer) = asked.await
+                && version(&answer.output).is_some_and(|version| version >= OLDEST)
+            {
+                return Ok(place.to_owned());
+            }
+        }
+        Err(if found {
+            Refused::new("git_too_old", "Goober needs git 2.36 or newer")
+        } else {
+            Refused::new(
+                "git_missing",
+                "there is no git on this Mac; `xcode-select --install` installs one",
+            )
+        })
+    }
+}
+
+/// The two numbers in `git version 2.50.1 (Apple Git-155)`.
+fn version(output: &[u8]) -> Option<(u32, u32)> {
+    let text = std::str::from_utf8(output).ok()?;
+    let mut numbers = text.split_whitespace().nth(2)?.split('.');
+    Some((numbers.next()?.parse().ok()?, numbers.next()?.parse().ok()?))
+}
+
+fn programs() -> OsString {
+    let mut path = std::env::var_os("PATH").unwrap_or_default();
+    if !path.is_empty() {
+        path.push(":");
+    }
+    path.push(MORE_PROGRAMS);
+    path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert_eq!(
+            version(b"git version 2.50.1 (Apple Git-155)\n"),
+            Some((2, 50))
+        );
+        assert_eq!(version(b"git version 2.36.0\n"), Some((2, 36)));
+        assert_eq!(version(b"git version 3\n"), None);
+        assert_eq!(version(b"\xff"), None);
+        assert!((2, 5) < OLDEST && (3, 0) > OLDEST);
+    }
+
+    #[test]
+    fn no_git_variable_is_passed_on() {
+        assert!(INHERITED.iter().all(|name| !name.starts_with("GIT")));
+    }
+}

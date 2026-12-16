@@ -1,0 +1,39 @@
+//! Git repositories, the worktrees Goober makes from them, and the files it
+//! copies into those.
+//!
+//! This code runs next to work that people have nowhere else. So:
+//!
+//! - It never changes a checkout it did not make: not its files, its index, its
+//!   branch or its settings.
+//! - It deletes nothing that somebody may have written. The two exceptions are
+//!   named in `scripts/check-git-commands.sh`: an empty directory and a
+//!   half-written copy, both made by the same call a moment before.
+//! - A repository is untrusted. [`git`] says what is done about that.
+//! - It starts no process itself. Whoever uses it brings a [`Runner`], and so
+//!   decides how programs are started and stopped.
+//! - Names, paths and what git prints are somebody's content. An error is a
+//!   code and a sentence from this source, and never has any of them in it.
+
+mod copy;
+mod error;
+pub mod git;
+mod locks;
+mod names;
+mod place;
+mod record;
+mod repository;
+mod runner;
+#[cfg(test)]
+mod testing;
+mod worktree;
+
+pub use copy::{BadFile, CopyLimits, check_path as check_copy_path, check_sources, copy_files};
+pub use error::Refused;
+pub use git::{Git, GitLimits};
+pub use locks::Locks;
+pub use names::{BRANCH_BYTES, check_branch_name, check_ref_name, folder_name};
+pub use place::{Place, real_path};
+pub use record::{Record, find_record};
+pub use repository::{Base, Refs, Repository};
+pub use runner::{End, Finished, Job, NotStarted, Output, Pending, Runner, StopWith};
+pub use worktree::{Failure, Left, Made, NewWorktree};

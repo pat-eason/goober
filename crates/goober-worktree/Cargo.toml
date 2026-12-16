@@ -1,0 +1,22 @@
+[package]
+name = "goober-worktree"
+description = "Git repositories, worktrees and the files copied into them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Calls that are relative to an open directory, which the standard library does
+# not have.
+rustix = { version = "1.1.6", features = ["fs", "process"] }
+tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+nix = { version = "0.32.0", features = ["fs"] }
+tempfile = "3.27"
+tokio = { version = "1.54.1", features = ["macros"] }
+
+[lints]
+workspace = true

@@ -620,6 +620,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "goober-worktree"
+version = "0.0.0"
+dependencies = [
+ "nix 0.32.0",
+ "rustix",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
