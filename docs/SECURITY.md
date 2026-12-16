@@ -77,14 +77,24 @@ emits either.
 
 How the Electron app keeps I4, and what it adds to I1 and I2.
 
-**What a page can do.** `window.goober` has four functions: call a method of the
-engine, follow the event log, get the port of a terminal, and be told about the
-connection. The main process checks every message: it must come from the top
-frame of one of the app's own windows, from the origin `app://goober`, and a
-method must be in the list generated from the engine. Parameters must be plain
-JSON. Whether they fit the method is for the engine to decide. A page never gets
-the socket, the token, a path or a process id, and of a failed connection it
-learns only the name of the case.
+**What a page can do.** `window.goober` has five functions: call a method of the
+engine, follow the event log, get the port of a terminal, be told about the
+connection, and let the user choose a folder. The main process checks every
+message: it must come from the top frame of one of the app's own windows, from
+the origin `app://goober`, and a method must be in the list generated from the
+engine. Parameters must be plain JSON. Whether they fit the method is for the
+engine to decide. A page never gets the socket, the token or a process id, and
+of a failed connection it learns only the name of the case.
+
+Nothing in a page reads the disk. The folder of a project is chosen in a dialog
+of the system that the main process opens, right after a click or a key and one
+at a time. The page gets the path that the user chose there and nothing else.
+Whether a project can use that folder is for the engine to say.
+
+An API key goes from its field into the request that stores it. The app keeps it
+in no state, the field is replaced by an empty one before the request is sent,
+and no method gives a key back. The app asks whether there is one only while a
+screen that shows it is open.
 
 What a terminal shows comes over a port, and the port is all that a page has of
 a view. The number that the engine knows the view by is chosen in the main
