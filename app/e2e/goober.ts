@@ -40,7 +40,12 @@ declare global {
   }
 }
 
+/** The app with a page full of terminals in it. See bench/prod/stage.ts. */
+export const STAGE = join(APP, "dist/stage/main.cjs");
+
 export interface Launch {
+  /** The app itself if left out. */
+  app?: string;
   engine?: string;
   executable?: string;
   env?: Record<string, string>;
@@ -74,7 +79,7 @@ export class Goober {
   async launch(options: Launch = {}): Promise<Page> {
     this.app = await electron.launch({
       executablePath: options.executable ?? ELECTRON,
-      args: [APP, ...(options.switches ?? [])],
+      args: [options.app ?? APP, ...(options.switches ?? [])],
       env: this.env(options),
       timeout: 60_000,
     });

@@ -5,6 +5,7 @@
     "target": "ES2024",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "types": ["node", "vite/client"],
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "noUncheckedIndexedAccess": true

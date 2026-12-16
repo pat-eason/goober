@@ -109,7 +109,8 @@ do not count for a threshold.
 xterm.js keeps a picture of every character in every combination of colours and
 never throws one away. Output that keeps inventing 24-bit colours makes it draw
 thousands of new pictures for each frame, take gigabytes of graphics memory, and
-then throw. `app/bench/renderer/color-guard.ts` sits in front of it.
+then throw. `app/src/renderer/terminal/emulator/color-guard.ts` sits in front of
+it, in the app and here.
 
 It passes output on unchanged until a pane has printed in more than 1,024
 combinations of text, background and underline colour within a second. From
@@ -134,7 +135,10 @@ What it does not do:
 
 ## Two defects in xterm.js
 
-Both are in `@xterm/addon-webgl` 0.19.0, which is not patched here.
+Both are in `@xterm/addon-webgl` 0.19.0. Since the app has a pane of its own they
+are patched, here too: see `patches/` and
+[0001-stack.md](../../docs/decisions/0001-stack.md). The results in this
+directory without `prod-` in their name are from before that.
 
 **It throws.** `TextureAtlas.ts` line 1057, `this._glyphs.push(...p.glyphs)`,
 passes every picture of four cache pages as arguments of one call when it merges
@@ -168,6 +172,36 @@ pages, which 512 colours fill at a normal size but not at the small one used
 here. In two runs of 8 panes with `font_size` 13, 60 and 268 of about 38,000
 characters were missing; giving every page a version of its own made it 0 in
 both. `{"font_size": 13}` shows it as `characters_not_drawn` in `parked300`.
+
+## The pane of the app
+
+What is above decided how to build the terminal pane. This measures what was
+built: the pane of the app, behind the app's own main process and preload, with
+the real engine.
+
+```sh
+pnpm -C app bench:prod                    # every scenario
+pnpm -C app bench:prod flood latency      # these two
+pnpm -C app bench:prod extreme-colors --variant '{"no_guard":true}'
+```
+
+The page is `app/bench/prod/stage.ts`. It has nothing but terminals on it, and
+the tests in `app/e2e/terminal-pane.spec.ts` use it too. The window is as large
+as the display and in front, and does not take the keyboard. Reports go to
+`bench/results/prod-<scenario>.json`, and the command fails when a number is over
+its limit.
+
+| Scenario | |
+|---|---|
+| `flood` | As above: 100 MB into one pane, seven quiet ones beside it, 300 terminals |
+| `latency` | As above, and round trips to the engine meanwhile: `control_rtt_*` on a connection of its own, `page_rtt_*` from the busy page |
+| `extreme-colors` | As above |
+| `colour-slow-drip` | Eight hours of 900 new colours a second in each of 8 panes, just under what the colour guard looks for, played as fast as they can be drawn |
+| `paste` | A megabyte into a program that prints it back |
+| `restart` | As above. The steps of each start are in `steps_ms` |
+
+Most keys mean what they mean above. `glyph_pixels` is the size of all pictures
+of characters at the end, and `glyph_renewals` how often they were given up.
 
 ## Probes
 

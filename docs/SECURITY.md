@@ -404,6 +404,43 @@ How the invariants hold for programs in terminals. The details are in
   clipboard and the window, and what it draws for a new view holds none. Live
   output is passed on unchanged, so a view has to ignore them too.
 
+## Terminals in the app
+
+What a program prints is untrusted, whoever started it: it can be a file, a web
+page or a log that somebody else wrote. The pane in `app/src/renderer/terminal`
+draws it and does nothing else that it asks for. This is how it keeps I7.
+
+- **No answers.** A program can ask what kind of terminal it has, where the
+  cursor is, how large the window is, or which colours and modes are set. The
+  engine's screen answers what may be answered. Here every such question is taken
+  out before xterm.js sees it, so nothing is ever typed into a program that the
+  user did not type.
+- **No clipboard and no window.** The sequences for both are taken out too, and
+  no add-on that knows them is loaded. Only the user copies, with Command-C.
+- **Pasting.** Control characters are removed from what is pasted, all but tab
+  and line ends. Among them is the escape character, so no text can end its own
+  paste and go on as if it was typed. A paste with line breaks, with anything
+  that was removed, or with characters that hide or reorder text is shown first.
+  Return cancels it. The same holds for text that the system puts in, such as a
+  dictation.
+- **Keys.** Command, with any other key, is for the app and the system, and no
+  program gets it. Every other key is for the program, also Tab and Escape.
+  Command and Up Arrow leaves the terminal.
+- **Links.** Clicking one shows its whole address, whatever the text in the
+  terminal says, with a host in other scripts spelled out. It opens from there,
+  through the same checks as every other link. `http` addresses are shown to be
+  copied, and all other schemes are no links. In a program that follows the mouse
+  a link takes the Command key as well, and then the program does not get the
+  click.
+- **Titles and bells.** A title that a program gives itself is cut, cleaned of
+  characters that are not seen or reorder text, and shown beside the name of the
+  tab and never instead of it. A bell puts a mark on the tab.
+- **Memory.** The engine sends 512 KiB ahead of what the pane has finished with,
+  and then the program waits. Colours are rounded when a program uses more than
+  1,024 combinations in a second, a program can redefine 64 colours in a second,
+  and the pictures that xterm.js keeps of characters are given up when they take
+  more than 25 million pixels.
+
 ## Known limits
 
 These are gaps, stated plainly.
