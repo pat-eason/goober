@@ -31,6 +31,7 @@ mod registry;
 mod run_dir;
 mod server;
 mod services;
+mod settings_registry;
 pub mod spawn;
 mod subscriptions;
 
@@ -38,7 +39,8 @@ pub use connection::AppOrigin;
 pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
-pub use services::{Context, chat, workspace};
+pub use services::{Context, chat, settings, workspace};
+pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
 
 use peer::Gatekeeper;

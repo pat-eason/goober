@@ -1,0 +1,175 @@
+//! What somebody who acts for the user can change.
+//!
+//! The assistant reads what others wrote, and a text can tell it to change a
+//! setting. So what it may do without a click is a short list of things that
+//! only concern how Goober looks and sounds, it can do few of them at a time,
+//! the user can take all of them back with one click, and it cannot make the
+//! screen unreadable.
+//!
+//! Who is asking comes from the caller, and everything else is checked here,
+//! whatever the caller has checked before.
+
+use goober_protocol::settings::{SetSetting, SettingGroup, SettingsChanged, ToolAccess};
+use goober_store::{Actor, Id, StoreError, WriteTx};
+
+use super::{
+    OWN_PALETTE, SETTINGS, SettingsError, changed, check_not_user_only, known, new_value,
+    not_for_tools, palette, write,
+};
+use crate::services::workspace::Rows;
+use crate::settings_registry::{Checked, Spec};
+
+/// How many changes the assistant can make at once because of one message.
+pub const RIGHT_AWAY_CHANGES: i64 = 3;
+
+/// Why a tool may change something.
+#[derive(Debug, Clone)]
+pub enum Leave {
+    /// Because the list says so. `message` is what the user wrote to the
+    /// assistant. It is what the changes that belong together have in common:
+    /// they are counted by it and taken back by it.
+    RightAway { message: Id },
+    /// The user has approved a card with exactly this change on it. Only the
+    /// code that has just used up such an approval may say so.
+    Card,
+}
+
+#[derive(Debug, Clone)]
+pub enum ToolChange {
+    /// All of them or none. Each counts as one.
+    Set(Vec<(String, serde_json::Value)>),
+    /// Put a group back to its defaults. Counts as one.
+    Reset(SettingGroup),
+}
+
+impl From<SetSetting> for ToolChange {
+    fn from(params: SetSetting) -> Self {
+        Self::Set(vec![(params.key, params.value)])
+    }
+}
+
+/// Change settings for the assistant or for a tool outside of Goober.
+pub fn change_for_tool(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    leave: &Leave,
+    change: ToolChange,
+) -> Result<SettingsChanged, SettingsError> {
+    let mut notes = Vec::new();
+    if let Leave::RightAway { message } = leave {
+        check_message(tx, message)?;
+        notes.push(("message_id", message.into()));
+    }
+    let mut wanted: Vec<(&'static Spec, Option<Checked>)> = Vec::new();
+    match change {
+        ToolChange::Set(values) => {
+            for (key, value) in values {
+                let spec = known(&key)?;
+                check_access(spec, actor, leave)?;
+                wanted.push((spec, new_value(spec, &value)?));
+            }
+        }
+        ToolChange::Reset(group) => {
+            for spec in SETTINGS.iter().filter(|spec| spec.group() == group) {
+                check_access(spec, actor, leave)?;
+                wanted.push((spec, None));
+            }
+            notes.push(("reset_id", (&Id::new()).into()));
+        }
+    }
+
+    let specs: Vec<_> = wanted.iter().map(|(spec, _)| *spec).collect();
+    let mut changes = Vec::new();
+    let mut touched = Vec::new();
+    for (spec, new) in wanted {
+        if let Some(id) = write(tx, actor, spec, new, &notes)? {
+            changes.push(id);
+            touched.push(spec.key);
+        }
+    }
+    // These look at what was just written. An error takes all of it back.
+    if let Leave::RightAway { message } = leave
+        && right_away_changes(tx, message)? > RIGHT_AWAY_CHANGES
+    {
+        return Err(SettingsError::refused(
+            "setting_too_many_changes",
+            format!("at most {RIGHT_AWAY_CHANGES} changes for one message of the user"),
+        ));
+    }
+    check_readable(tx, &touched)?;
+    Ok(changed(tx, specs, changes)?)
+}
+
+fn check_access(spec: &Spec, actor: Actor, leave: &Leave) -> Result<(), SettingsError> {
+    check_not_user_only(spec)?;
+    let allowed = match actor {
+        Actor::Assistant => spec.tool_access(),
+        // Nothing at once, and by card only what the assistant can do at once.
+        Actor::Mcp if spec.tool_access() == ToolAccess::RightAway => ToolAccess::Card,
+        Actor::Mcp | Actor::User | Actor::Agent | Actor::Hook | Actor::System => ToolAccess::None,
+    };
+    match (allowed, leave) {
+        (ToolAccess::None, _) => Err(not_for_tools()),
+        (ToolAccess::Card, Leave::RightAway { .. }) => Err(SettingsError::refused(
+            "setting_needs_card",
+            "the user has to approve this change first",
+        )),
+        (ToolAccess::RightAway, _) | (ToolAccess::Card, Leave::Card) => Ok(()),
+    }
+}
+
+/// It has to be something the user wrote to the assistant. Otherwise a wrong id
+/// would start a new count.
+fn check_message(db: &impl Rows, message: &Id) -> Result<(), SettingsError> {
+    let found = db.one(
+        "SELECT 1 FROM message AS m JOIN session AS s ON s.id = m.session_id
+         WHERE m.id = ?1 AND m.author = 'user' AND s.kind = 'assistant'",
+        [message.as_str()],
+        |_| Ok(()),
+    )?;
+    found.ok_or_else(no_message)
+}
+
+pub(super) fn no_message() -> SettingsError {
+    SettingsError::refused("message_not_found", "there is no such message")
+}
+
+/// How many changes were made at once because of this message. Those that were
+/// taken back count too: an undo must not make room for the next try.
+fn right_away_changes(db: &impl Rows, message: &Id) -> Result<i64, StoreError> {
+    let count = db.one(
+        "SELECT count(DISTINCT coalesce(json_extract(e.payload, '$.data.reset_id'), h.id))
+         FROM setting_change AS h JOIN events AS e ON e.seq = h.seq
+         WHERE h.actor = ?1 AND json_extract(e.payload, '$.data.message_id') = ?2",
+        [Actor::Assistant.as_str(), message.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(count.unwrap_or(0))
+}
+
+/// Refuse a palette in which something cannot be read. The user may choose one,
+/// because they see what they are doing and "Back to the standard look" always
+/// works. A tool may neither mix such a palette nor switch to it.
+fn check_readable(db: &impl Rows, touched: &[&str]) -> Result<(), SettingsError> {
+    const BASE: &str = "look.own_base";
+    const TRACK: &str = "look.own_track";
+    const PALETTE: &str = "look.palette";
+    let text = |key| Ok::<_, StoreError>(super::current(db, key)?.as_str().map(str::to_owned));
+    let mixed = touched.contains(&BASE) || touched.contains(&TRACK);
+    let switched = touched.contains(&PALETTE) && text(PALETTE)?.as_deref() == Some(OWN_PALETTE);
+    if !mixed && !switched {
+        return Ok(());
+    }
+    let (base, track) = (text(BASE)?, text(TRACK)?);
+    let check = palette::check_texts(&base.unwrap_or_default(), &track.unwrap_or_default())?;
+    match check.too_low.first() {
+        None => Ok(()),
+        Some(low) => Err(SettingsError::refused(
+            "setting_contrast",
+            format!(
+                "{} on {} would be {} to 1 and has to be at least {}",
+                low.front, low.back, low.ratio, low.needed
+            ),
+        )),
+    }
+}

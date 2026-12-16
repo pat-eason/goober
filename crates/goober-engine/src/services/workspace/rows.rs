@@ -59,7 +59,10 @@ fn newest(db: &impl Rows) -> Result<u64, StoreError> {
 
 /// Put the event that `value` goes up to beside it. Both have to come from the
 /// same `db`: an event between two reads would be missed or told twice.
-pub(super) fn versioned<T>(db: &impl Rows, value: T) -> Result<Versioned<T>, WorkspaceError> {
+pub(in crate::services) fn versioned<T>(
+    db: &impl Rows,
+    value: T,
+) -> Result<Versioned<T>, WorkspaceError> {
     Ok(Versioned {
         seq: newest(db)?,
         value,

@@ -49,6 +49,11 @@ export type ChatChannel = {
 };
 
 /**
+ * A coding CLI that Goober can start.
+ */
+export type CodingTool = "claude" | "codex" | "opencode" | "pi";
+
+/**
  * The colour of a channel or project. A name, because the value depends
  * on the palette.
  */
@@ -172,7 +177,7 @@ export type Kept = {
 };
 
 /**
- * Parameters of `agent.list` and `channel.list`.
+ * Parameters of `agent.list`.
  */
 export type ListAll = {
   /**
@@ -186,13 +191,29 @@ export type ListAll = {
 };
 
 /**
+ * Parameters of `channel.list`, oldest first.
+ */
+export type ListChannels = {
+  /**
+   * Archived ones too.
+   */
+  with_archived?: boolean;
+  after?: number;
+  limit?: number;
+};
+
+/**
  * Parameters of `project.list`, oldest first.
  */
 export type ListProjects = {
   /**
-   * Only those of one channel.
+   * Only those of one channel, which may be archived.
    */
   channel_id?: string;
+  /**
+   * Without `channel_id`: those of archived channels too.
+   */
+  with_archived?: boolean;
   after?: number;
   limit?: number;
 };
@@ -208,6 +229,11 @@ export type ListSessions = {
   after?: number;
   limit?: number;
 };
+
+/**
+ * Parameters of `project.move`.
+ */
+export type MoveProject = { id: string; channel_id: string };
 
 export type NewWorkspace =
   { kind: "folder"; path: string } | ({ kind: "worktree" } & NewWorktree);
@@ -265,6 +291,10 @@ export type Project = {
   purpose: StoredText | null;
   color: Color;
   icon: Icon;
+  /**
+   * What new coding sessions in it run. Null for the one in the settings.
+   */
+  coding_tool: CodingTool | null;
   state: ProjectState;
   workspace: Workspace;
 };
@@ -350,6 +380,12 @@ export type SetChannelAgents = {
 };
 
 /**
+ * Parameters of `channel.set_look` and `project.set_look`. What is left out
+ * stays as it is.
+ */
+export type SetLook = { id: string; color?: Color; icon?: Icon };
+
+/**
  * Parameters of `secrets.set`. There is no method that gives a key back.
  */
 export type SetSecret = { provider: string; key: string };
@@ -396,9 +432,27 @@ export type UpdateAgent = {
 };
 
 /**
+ * Parameters of `channel.update`.
+ */
+export type UpdateChannel = { id: string; name?: string; purpose?: string };
+
+/**
  * Parameters of `profile.update`.
  */
 export type UpdateProfile = { name?: string; call_me?: string; about?: string };
+
+/**
+ * Parameters of `project.update`.
+ */
+export type UpdateProject = {
+  id: string;
+  name?: string;
+  purpose?: string;
+  /**
+   * Empty for the one in the settings.
+   */
+  coding_tool?: CodingTool | "";
+};
 
 /**
  * Something as it is after the event `seq`. Whoever follows the event log from

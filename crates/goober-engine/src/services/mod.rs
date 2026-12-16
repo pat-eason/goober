@@ -8,11 +8,13 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 use chat::Chat;
+use settings::Settings;
 use workspace::Workspace;
 
 pub mod chat;
 mod engine;
 mod events;
+pub mod settings;
 pub mod workspace;
 
 /// What services are made of.
@@ -23,6 +25,7 @@ pub struct Context {
     pub secrets: Secrets,
     pub workspace: Workspace,
     pub chat: Chat,
+    pub settings: Settings,
 }
 
 impl Context {
@@ -31,6 +34,7 @@ impl Context {
         Self {
             workspace: Workspace::new(database.clone(), data_dir),
             chat: Chat::new(database.clone(), subscriptions.clone(), secrets.clone()),
+            settings: Settings::new(database.clone()),
             subscriptions,
             database,
             secrets,
@@ -45,5 +49,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     events::register(&mut registry, &context.subscriptions);
     workspace::register(&mut registry, context);
     chat::register(&mut registry, &context.chat);
+    settings::register(&mut registry, &context.settings);
     registry
 }
