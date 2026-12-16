@@ -5,8 +5,10 @@ mod common;
 mod delivery;
 mod workspace;
 
+use std::collections::BTreeSet;
+
 use chat::{Talk, blocks, start, start_with};
-use common::temp_dir;
+use common::{is_of_the_chat, temp_dir};
 use delivery::Follower;
 use serde_json::{Value, json};
 use workspace::{App, Canary, id};
@@ -710,6 +712,138 @@ fn chat_refusals() {
     let refused = app.code("session.send_message", send(&other, "Hello"));
     assert_eq!(refused, "nobody_to_answer");
     assert_eq!(app.number("SELECT count(*) FROM message"), 2);
+}
+
+/// Calls every method of the chat with text that must not turn up in the log,
+/// in an event or in an error, in places where it belongs and where it does not.
+#[test]
+fn chat_nothing_logged() {
+    let engine = start_with(temp_dir(), |command| {
+        command.env("GOOBER_LOG", "trace");
+    });
+    let mut app = Follower::enter(&engine);
+    let canary = Canary::new();
+    let word = canary.0.as_str();
+    let hidden = format!("{word}\u{202e}");
+    app.value("profile.update", json!({"name": word, "about": word}));
+    let room = app.room(&["ana", "ben"]);
+    app.value(
+        "agent.update",
+        json!({"id": room.agents[0], "persona": word}),
+    );
+    app.subscribe(0);
+
+    let mut called = BTreeSet::new();
+    let mut failures = Vec::new();
+    let mut ask = |app: &mut Follower, method: &str, params: Value| {
+        called.insert(method.to_owned());
+        let answer = app.ask(method, params);
+        if answer["error"].is_object() {
+            failures.push(answer.to_string());
+        }
+        answer["result"].clone()
+    };
+    for (method, params) in [
+        (
+            "session.send_message",
+            json!({"session_id": room.session, "text": word}),
+        ),
+        (
+            "session.send_message",
+            json!({"session_id": word, "text": word}),
+        ),
+        (
+            "session.send_message",
+            json!({"session_id": room.session, word: word}),
+        ),
+        ("session.send_waiting", json!({"id": word})),
+        ("session.purge", json!({"id": word})),
+        ("message.list", json!({"session_id": word})),
+        ("message.get", json!({"id": word})),
+        ("message.purge", json!({"id": word})),
+        ("burst.get", json!({"id": word})),
+        ("burst.stop", json!({"id": word})),
+        ("burst.continue", json!({"id": word, "question": 1})),
+        (
+            "burst.continue",
+            json!({"id": room.session, "question": word}),
+        ),
+        ("limits.set", json!({"burst_ask": word})),
+        ("price.get", json!({"provider": word, "model": word})),
+        ("price.get", json!({"provider": "openai", "model": hidden})),
+        (
+            "price.set",
+            json!({"provider": "openai", "model": hidden, "input": 1, "output": 1}),
+        ),
+        (
+            "price.set",
+            json!({"provider": "openai", "model": "x", "input": word, "output": 1}),
+        ),
+        ("provider.test", json!({"provider": word, "model": word})),
+        (
+            "provider.test",
+            json!({"provider": "openai", "model": hidden}),
+        ),
+        ("usage.session", json!({"id": word})),
+        ("fake.script", json!({"provider": word, "replies": []})),
+        (
+            "fake.script",
+            json!({"replies": [{"error": {"code": word}}]}),
+        ),
+        ("fake.more", json!({"text": [word]})),
+        ("fake.today", json!({"day": word})),
+    ] {
+        ask(&mut app, method, params);
+    }
+    // The same where it works: a reply with it that asks another agent, is
+    // saved on the way, stopped, purged and listed.
+    ask(&mut app, "limits.get", json!({}));
+    app.no_limits();
+    let replies = json!([{"text": [format!("{word} @ben")]}, {"text": [word], "open": true}]);
+    ask(
+        &mut app,
+        "fake.script",
+        json!({"provider": "openai", "replies": replies}),
+    );
+    let sent = json!({"session_id": room.session, "text": format!("@ana {word}")});
+    let sent = ask(&mut app, "session.send_message", sent);
+    app.until("message.part_saved");
+    let more = json!({"provider": "openai", "text": [word], "open": true});
+    ask(&mut app, "fake.more", more);
+    let page = json!({"session_id": room.session});
+    let page = ask(&mut app, "message.list", page);
+    let burst = page["burst"]["id"].clone();
+    for method in ["burst.get", "burst.stop"] {
+        ask(&mut app, method, json!({"id": burst}));
+    }
+    for method in ["message.get", "message.purge"] {
+        ask(&mut app, method, json!({"id": sent["value"]["id"]}));
+    }
+    for method in ["session.send_waiting", "usage.session", "session.purge"] {
+        ask(&mut app, method, json!({"id": room.session}));
+    }
+    ask(&mut app, "usage.today", json!({}));
+    ask(&mut app, "fake.requests", json!({"provider": "openai"}));
+    assert_eq!(app.lines(&room.session)[1], "agent: purged");
+
+    // None was forgotten.
+    let described = goober_engine::describe_protocol();
+    let methods = described["methods"].as_array().expect("methods").iter();
+    let names = methods.map(|method| method["name"].as_str().expect("a name").to_owned());
+    let all: BTreeSet<_> = names.filter(|name| is_of_the_chat(name)).collect();
+    assert_eq!(called, all);
+
+    assert!(failures.len() > 20, "{}", failures.len());
+    for failure in &failures {
+        assert!(!canary.is_in(failure.as_bytes()), "{failure}");
+        assert!(!failure.contains("\"internal\""), "{failure}");
+    }
+    for event in ids(&mut app, "SELECT kind || entity_id || payload FROM events") {
+        assert!(!canary.is_in(event.as_bytes()), "{event}");
+    }
+    let log = engine.log();
+    assert!(log.contains("DEBUG") && log.contains("session.send_message"));
+    assert!(!canary.is_in(log.as_bytes()), "{log}");
 }
 
 #[test]
