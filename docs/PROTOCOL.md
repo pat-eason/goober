@@ -162,7 +162,7 @@ repeats what the client sent, because that can be a secret.
 
 `goober-engine --print-protocol` lists every method and who may call it. Today
 they are `engine.ping`, which does nothing, the two that follow the event log,
-and those of [the workspace](#the-workspace).
+those of [the workspace](#the-workspace) and those of [the chat](#the-chat).
 
 Two requests that are on their way at once can be carried out in either order.
 So wait for the answer before you send something that depends on it.
@@ -378,6 +378,251 @@ back. `secrets.exists` only says whether there is one.
 | `folder_changed` | The folder was replaced while the engine looked at it, or a link is where the folder of a closed project was |
 | `key_invalid` | A key is 1 to 4,096 printable ASCII characters without spaces |
 | `keychain_denied`, `keychain`, `secret_store_failed` | The Keychain is locked, the user said no, or it failed |
+
+## The chat
+
+Messages, replies, limits and costs. The parameters and answers are the types in
+`chat.ts`. Money is in whole millionths of a US dollar everywhere.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `session.send_message` | `SendMessage` | `Versioned<Message>` |
+| `session.send_waiting` | `ById` | `Empty` |
+| `message.list` | `ListMessages` | `MessagePage` |
+| `message.get` | `ById` | `Versioned<Message>` |
+| `burst.get`, `burst.stop` | `ById` | `Versioned<Burst>` |
+| `burst.continue` | `ContinueBurst` | `Versioned<Burst>` |
+| `message.purge`, `session.purge` | `ById` | `Versioned<ChatPurge>` |
+| `limits.get` | | `SpendLimits` |
+| `limits.set` | `SetLimits` | `SpendLimits` |
+| `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
+| `usage.today` | | `UsageToday` |
+| `usage.session` | `ById` | `UsageSession` |
+| `provider.test` | `ModelName` | `ProviderTest` |
+
+### From a message to the last reply
+
+`session.send_message` stores the message and answers. The message is `queued`
+then and has no `place`. When its turn comes it gets its place, and a **burst**
+begins: this message and the replies it leads to. The agents that the message
+mentions reply one after the other, or the lead agent if it mentions nobody. An
+agent can ask another one by mentioning it, up to four times in a burst, and no
+agent replies more than twice.
+
+A session has one burst at a time. What is sent meanwhile waits, also when
+somebody else sends it, and its turn comes in the order in which it was stored.
+Sessions do not wait for each other.
+
+| Event | About | When |
+|---|---|---|
+| `message.queued` | message | It was stored |
+| `burst.started` | burst | The message in `data.message_id` has its place now |
+| `message.noted` | message | The app says something: the user changed the text about themselves, or an agent was not asked again |
+| `turn.started` | message | An agent was asked. Its reply is `streaming` |
+| `message.part_saved` | message | Part of a reply was stored in case the engine dies. Nothing to do |
+| `message.completed`, `message.interrupted` | message | The reply has ended, and how is in `end` |
+| `burst.waiting` | burst | A request was held back. See [Questions](#questions) |
+| `burst.continued` | burst | The question was answered |
+| `burst.finished`, `burst.stopped`, `burst.interrupted` | burst | It is over: by itself, by `burst.stop`, or because the engine ended |
+| `message.purged`, `session.purged` | message, session | Text was deleted |
+| `setting.changed`, `price.set` | setting, model | A limit or a price is another one |
+
+Those about a message or a burst have its session in `data.session_id`. Events of
+the kinds `call.*` and `spend.*` are the engine's books.
+
+`burst.stop` ends the reply that is being written and asks nobody else. It
+answers when what there is of the reply is stored. The next waiting message has
+its turn then. Stopping a burst that is over is not an error.
+
+`message.list` gives the end of the conversation, what is waiting, and the burst
+that is going on. `earlier`, if it is not null, leads to the part before. A
+message that was purged while it waited is in neither list and is never sent.
+
+### A reply as it is written
+
+Pieces of a reply come as live messages of the kind `message.delta`. They are not
+in the event log, are not logged anywhere and go only to clients that are
+subscribed:
+
+```json
+{ "push": "live", "kind": "message.delta", "payload": {
+  "session_id": "...", "message_id": "...", "at": 12, "text": "and so on" } }
+```
+
+`at` is how much text of this reply comes before the piece, counted as JavaScript
+counts the `length` of a string. A `streaming` message from `message.list` and
+`message.get` has the whole text so far as its `body`.
+
+To join in the middle of a reply:
+
+1. Subscribe, and wait for the answer.
+2. Ask for the messages.
+3. For each piece, compare `at` with the length of the text you have. If they are
+   equal, append it. If `at` is smaller, you have the piece already.
+
+Nothing is missed this way: the text so far and the pieces are kept together, so
+every piece is either in the answer to 2 or arrives. If `at` is ever larger, step
+1 came too late. Ask for the message again.
+
+When `message.completed` or `message.interrupted` arrives, the message is stored
+and `message.get` has all of it. It can have more than the pieces did if the
+client was told to fetch its state again.
+
+### How a reply ends
+
+`end` is null when the model was simply done. Otherwise `end.code` is one of:
+
+| Code | Message | Meaning |
+|---|---|---|
+| `max_tokens` | complete | It reached the longest reply allowed. If it is short all the same, `short_reason` is `length_limit` |
+| `context_window`, `refusal`, `other` | complete | The model ran out of room, declined, or ended for a reason of its own |
+| `stopped` | interrupted | By `burst.stop` |
+| `engine_stopped` | interrupted | The engine ended first |
+| `too_long` | interrupted | Over 400,000 bytes |
+| `context_full` | interrupted | The conversation is longer than the model can read. Start a new session |
+| `auth` | interrupted | The provider refused the key |
+| `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
+| `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
+
+What a provider wrote about an error is never passed on, because it can quote the
+request. An interrupted reply keeps the text it has. Without any, `body` is null
+and no agent is shown it. One agent's trouble does not keep the next one from its
+turn.
+
+### After the engine ended
+
+While a reply is being written, what is new of it is stored every two seconds. So
+if the engine dies, two seconds of text are lost at most, and the next engine
+marks the reply `interrupted`. If the engine is asked to stop, it stores all of
+it first.
+
+Messages that were waiting go on waiting, because Goober does not spend money by
+itself when it starts. They have their turn when the user says something new in
+that session, or with `session.send_waiting`.
+
+### Limits
+
+There are two, and neither has a default. `burst_ask` is for one burst: a request
+that could bring it above the amount is held back and the user is asked.
+`daily_stop` is for everything the engine sends on a calendar day, so also drafts
+and `provider.test`: what could bring the day above it is not sent. Each can be
+`off`. Until the user has chosen both, everything that would send a request
+answers `limits_not_set`, and `session.send_message` does not store the message.
+A change counts from the next request on.
+
+Before each request the most it can cost is set aside, which is a full reply and
+every byte of new text as a token. When it has ended, the real cost takes that
+place. While a limit is on, a model without a known price cannot be used; enter
+one with `price.set`.
+
+`cost.basis` says what an amount is: `measured`; `estimated`, when the provider
+did not report everything and the amount is the most it can have been; or
+`unknown`, without an amount.
+
+A day begins when the date where the user is becomes later than it ever was. When
+the clock is set back or the user travels west, the day goes on. A date that was
+three days or more ahead is corrected, and the total stays. What was set aside is
+stored before a request leaves, so the total is never too low after a crash. Only
+a power cut can undo the last moments of it, like everything else in the log.
+
+### Questions
+
+When a request is held back, the burst is `waiting` and has a `question`:
+
+| `question.code` | What has to happen |
+|---|---|
+| `ask_to_continue` | The user says yes to `reserve_micro_usd`, the most this request can cost |
+| `daily_stop` | The limit is raised, or the next day comes |
+| `price_unknown` | Somebody enters a price, or both limits are turned off |
+| `no_key` | A key is stored. A key that the provider refuses is `auth`, see above |
+| `keychain_denied`, `keychain`, `secret_store_failed` and others | The Keychain has to give the key |
+| `provider_unavailable` | The engine could not set up a connection. Its log says more |
+
+`burst.continue` tries again, with the `id` of the question. A yes is for one
+request and up to the amount that was shown. If two clients answer the same
+question, one of them gets `question_answered`, and the request is sent once.
+The request can be held back again, which is a new question with a new `id`.
+`burst.stop` is the no.
+
+### Names
+
+Agents see each message under the name its author had when it was written. A
+handle that was purged is shown as `agent-` and the end of the agent's id. The
+user is shown under what they want to be called, or else their name, written as a
+handle: spaces become dashes, letters lose their accents, and other characters go.
+If nothing is left, or an agent in the session has that handle, it is `user`, or
+`user-2` and so on.
+
+### Deleting text
+
+`message.purge` deletes what one message says, for good. `session.purge` does it
+for everything that was said in a session and its threads, with their titles.
+Messages stay in their places, with a placeholder that agents see too. What the
+user says about themselves belongs to the profile and stays: for a message with
+the `note` `profile` the answer is `profile_text`.
+
+Both are refused with `session_busy` while the session has a burst that is running
+or waiting, or while a draft is being made from it.
+
+`copies` lists texts that were made from what is gone and can repeat it: recaps,
+merges and notes from the threads that had it, and instructions of coding runs.
+They are still there. `finished` and `blocked_by` mean the same as when
+[a project is purged](#purging-a-project). A purge reaches no text that was sent
+to a provider.
+
+### Errors of the chat
+
+| Code | When |
+|---|---|
+| `message_not_found`, `burst_not_found`, `session_not_found` | There is none with this id, or it is not an id |
+| `message_empty`, `text_too_long` | |
+| `session_closed` | Nothing can be sent in it |
+| `nobody_to_answer` | Every agent that could is archived |
+| `limits_not_set` | The user has to choose both limits first |
+| `question_answered` | The question is not open any more |
+| `session_busy`, `profile_text` | See [Deleting text](#deleting-text) |
+| `amount_too_large` | A limit or price above a million dollars |
+| `provider_unknown`, `model_invalid` | |
+| `price_unknown`, `daily_stop`, `no_key`, `provider_unavailable`, and the codes of the Keychain | `provider.test` only, for which nobody is asked |
+
+### An engine for tests
+
+`cargo build -p goober-engine --features test-providers` makes an engine for
+end-to-end tests. It has no real providers at all, keeps API keys in memory until
+it ends, and names `fake` among its capabilities. Everything else is the same. A
+release build has none of this, which `scripts/check-release-features.sh` makes
+sure of.
+
+Start it with a fresh `GOOBER_DATA_DIR`, as any engine. The test opens a control
+connection of its own beside the app's, with the token from the same directory,
+and says what the providers are to do. `scripts/lib/engine-client.ts` is a client
+for that, and `scripts/test-crash-midstream.sh` uses all of it.
+
+| Method | What it does |
+|---|---|
+| `fake.script` `{provider, replies}` | Each reply is for one request, in order. A request without one fails with `bad_response` |
+| `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
+| `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply |
+| `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
+
+`provider` is `anthropic` if it is left out. A reply has these fields, all of them
+optional:
+
+```json
+{
+  "text": ["Piece by ", "piece"],
+  "usage": { "input": 100, "output": 10, "cache_read": 0, "cache_write": 0 },
+  "stop": "max_tokens",
+  "open": true,
+  "error": { "code": "rate_limited", "retry_after_ms": 30000 }
+}
+```
+
+With `open` the reply does not end, and `fake.more` with the same fields goes on
+with it. With an `error` and no text the request is refused; with text, the reply
+breaks off after it. An error's `code` is one from [the table](#how-a-reply-ends),
+and `rejected` and `provider_failed` take a `status`. The user still has to choose limits and store a key, which
+can be anything.
 
 ## Terminal output
 

@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use common::{Engine, PLAY_THE_ENGINE, data_dir, temp_dir};
+use common::{Engine, PLAY_THE_ENGINE, data_dir, is_of_the_chat, temp_dir};
 use delivery::Follower;
 use goober_engine::{describe_protocol, run_with};
 use goober_secrets::{MemoryStore, SecretError};
@@ -358,6 +358,7 @@ fn workspace_nothing_logged() {
     let all = methods().into_iter();
     let all: BTreeSet<_> = all
         .filter(|it| !it.starts_with("engine.") && !it.starts_with("events."))
+        .filter(|it| !is_of_the_chat(it))
         .collect();
     assert_eq!(called, all);
 

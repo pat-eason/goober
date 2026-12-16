@@ -22,7 +22,7 @@ mod stub;
 pub use anthropic::Anthropic;
 pub use compatible::{Fireworks, OpenAi};
 #[cfg(any(test, feature = "fake-provider"))]
-pub use fake::FakeProvider;
+pub use fake::{FakeProvider, OpenReply, Seen};
 #[cfg(test)]
 pub(crate) use stub::{Answer, Stub};
 

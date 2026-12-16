@@ -214,6 +214,49 @@ expect_fail "the crate is missing" "$r" $G
 r=$(chat_repo ''); put "$r" crates/goober-chat/Cargo.toml 'not a manifest'
 expect_fail "the tree cannot be read" "$r" $G
 
+# --- check-provider-calls ---------------------------------------------------
+G=check-provider-calls
+OTHER=crates/goober-engine/src/services/x.rs
+TILL=crates/goober-engine/src/services/chat/till.rs
+seed_fail "another service makes a provider" $G $OTHER 'let it = Anthropic::new();'
+seed_fail "by its full path" $G $OTHER 'let it = goober_chat::provider::OpenAi::new();'
+seed_fail "the trait in an import" $G $OTHER 'use goober_chat::provider::{ChatProvider, Chunk};'
+seed_fail "everything of the module" $G $OTHER 'use goober_chat::provider::*;'
+seed_fail "a request admitted elsewhere" $G $OTHER 'let call = Call::admit(&it, request, terms);'
+seed_fail "the first step under another name" $G $OTHER 'use goober_chat::call::{Call as Send, Terms};'
+seed_fail "an HTTP client of its own" $G crates/goober-engine/Cargo.toml 'reqwest = "0.13"'
+seed_fail "the till sends in two places" $G $TILL 'Call::admit(a); call.start(&key); Call::admit(b);
+Call::admit(c);'
+seed_pass "the till sends in one place" $G $TILL 'let provider: &dyn ChatProvider = it;
+let call = Call::admit(provider);
+let reply = call.start(&key);'
+seed_pass "the name of a provider is no provider" $G $OTHER 'let id = ProviderId::Anthropic;
+use goober_chat::call::{ContextUse, Refusal};'
+seed_pass "goober-chat has them" $G crates/goober-chat/src/x.rs 'pub struct Anthropic(Http);'
+
+# --- check-release-features -------------------------------------------------
+G=check-release-features
+engine_with() { # engine_with NAMES...: the path of something with these symbols
+  local d name code=
+  d=$(mktemp -d "$work/e.XXXXXX")
+  for name in "$@"; do code="$code void $name(void) {}"; done
+  printf '%s\n' "$code" | cc -x c -c - -o "$d/engine.o"
+  echo "$d/engine.o"
+}
+look_into() { # look_into NAME passes|fails ENGINE
+  local does=passes
+  "$clean/scripts/$G.sh" "$clean" "$3" >"$work/last.out" 2>&1 || does=fails
+  if [ "$does" = "$2" ]; then
+    passed=$((passed + 1)); echo "ok   $G: $1 $does"
+  else
+    failed=$((failed + 1)); echo "FAIL $G: $1 $does"; sed 's/^/       /' "$work/last.out"
+  fi
+}
+look_into "an engine with real providers" passes "$(engine_with Anthropic)"
+look_into "an engine with the scripted one" fails "$(engine_with Anthropic FakeProvider)"
+look_into "an engine without a provider" fails "$(engine_with something_else)"
+look_into "no engine" fails "$work/none"
+
 # --- check-process-kills ----------------------------------------------------
 G=check-process-kills
 seed_fail "pkill in a script" $G scripts/x.sh 'pkill -x goober-engine'

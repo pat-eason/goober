@@ -69,8 +69,10 @@ fn auth_right_token() {
         "welcome": {
             "protocol": PROTOCOL_VERSION,
             "engine_version": env!("CARGO_PKG_VERSION"),
+            // `fake` says that this engine was built for tests.
             "capabilities": [
-                "agent", "channel", "engine", "events", "profile", "project", "secrets", "session",
+                "agent", "burst", "channel", "engine", "events", "fake", "limits", "message",
+                "price", "profile", "project", "provider", "secrets", "session", "usage",
             ],
             "scopes": ["all"],
         }

@@ -1,0 +1,330 @@
+//! Reading a conversation back.
+
+use goober_chat::call::ContextUse;
+use goober_protocol::chat::{
+    Burst, ChatLimits, ContextSize, Cost, ListMessages, Message, MessagePage, Question, ReplyEnd,
+    UsageSession, UsageToday,
+};
+use goober_protocol::workspace::{StoredText, Versioned};
+use goober_store::{Id, Row, StoreError};
+
+use super::{Chat, ChatError, lock, send};
+use crate::services::workspace::Rows;
+
+/// How much text goes into one answer, unless a single message has more. JSON
+/// can make it several times as long, and a frame holds 4 MiB.
+const PAGE_BYTES: i64 = 512 * 1024;
+
+/// A reply with fewer characters than this is short.
+const SHORT: i64 = 200;
+
+const MESSAGE: &str = "
+    SELECT m.id, m.session_id, m.thread_id, m.burst_id, m.kind, m.author, m.agent_id,
+      m.body_content_id, c.body, m.state, m.note, m.end_code, m.end_status, m.retry_at,
+      m.context_tokens, m.context_window, u.cost_micro_usd, u.cost_basis, m.via, e.ts,
+      m.placed_seq
+    FROM message AS m
+      JOIN events AS e ON e.seq = m.created_seq
+      LEFT JOIN content AS c ON c.id = m.body_content_id
+      LEFT JOIN usage_event AS u ON u.message_id = m.id";
+
+/// How often to read again because a reply was finished in between. Once is
+/// enough for that; the rest is for the next one that begins. A reply whose end
+/// could not be stored would otherwise be read for ever.
+const AGAIN: u32 = 3;
+
+/// A message that was purged before it had its turn is gone altogether.
+const WAITING: &str = "m.state = 'queued' AND m.purged = 0";
+
+fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
+    let number = |column| row.get::<_, Option<i64>>(column);
+    let body_id: Option<String> = row.get(7)?;
+    let body: Option<String> = row.get(8)?;
+    let state: String = row.get(9)?;
+    let code: Option<String> = row.get(11)?;
+    let short = body.as_ref().is_some_and(|body| {
+        code.as_deref() == Some("max_tokens") && (body.chars().count() as i64) < SHORT
+    });
+    let status = number(12)?.and_then(|status| u16::try_from(status).ok());
+    let retry_at = number(13)?;
+    let window = number(15)?.map(i64::unsigned_abs);
+    let context = number(14)?.map(|tokens| ContextUse {
+        tokens: tokens.unsigned_abs(),
+        window,
+    });
+    let basis: Option<String> = row.get(17)?;
+    let spent = number(16)?.map(i64::unsigned_abs);
+    Ok(Message {
+        id: row.get(0)?,
+        session_id: row.get(1)?,
+        thread_id: row.get(2)?,
+        burst_id: row.get(3)?,
+        kind: row.get(4)?,
+        author: row.get(5)?,
+        agent_id: row.get(6)?,
+        body: body_id.map(|_| body.map_or(StoredText::Purged, StoredText::Text)),
+        note: row.get(10)?,
+        end: code.map(|code| ReplyEnd {
+            code,
+            status,
+            retry_at,
+        }),
+        short_reason: short.then(|| "length_limit".to_owned()),
+        context: context.map(|it| ContextSize {
+            tokens: it.tokens,
+            window: it.window,
+            nearly_full: it.nearly_full(),
+        }),
+        // While the reply is being written the books hold the most it can cost,
+        // which is not what it costs.
+        cost: basis.filter(|_| state != "streaming").map(|basis| Cost {
+            micro_usd: spent,
+            basis,
+        }),
+        state,
+        via_assistant: row.get::<_, Option<String>>(18)?.is_some(),
+        created_at: row.get(19)?,
+        place: number(20)?.map(i64::unsigned_abs),
+    })
+}
+
+/// The last event that `db` can see. Read beside the answer that it goes with.
+pub(super) fn newest(db: &impl Rows) -> Result<u64, StoreError> {
+    let seq = db.one("SELECT coalesce(max(seq), 0) FROM events", [], |row| {
+        row.get::<_, i64>(0)
+    })?;
+    Ok(seq.unwrap_or(0).unsigned_abs())
+}
+
+pub(super) fn no_message() -> ChatError {
+    ChatError::refused("message_not_found", "there is no such message")
+}
+
+/// One message as the database has it.
+pub(super) fn stored(db: &impl Rows, id: &Id) -> Result<Versioned<Message>, ChatError> {
+    let sql = format!(
+        "{MESSAGE} JOIN session AS s ON s.id = m.session_id
+         WHERE m.id = ?1 AND s.kind = 'chat'"
+    );
+    let value = db.one(&sql, [id.as_str()], message)?;
+    Ok(Versioned {
+        seq: newest(db)?,
+        value: value.ok_or_else(no_message)?,
+    })
+}
+
+const BURST: &str = "
+    SELECT b.id, b.session_id, b.thread_id, b.message_id, b.state, b.hops, b.question_seq,
+      b.question_code, b.question_reason, b.question_agent_id, b.question_reserve,
+      b.question_spent, b.question_limit
+    FROM burst AS b JOIN session AS s ON s.id = b.session_id AND s.kind = 'chat'";
+
+fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
+    let amount = |column| {
+        let amount = row.get::<_, Option<i64>>(column)?;
+        Ok::<_, rusqlite::Error>(amount.map(i64::unsigned_abs))
+    };
+    let question = match (amount(6)?, row.get::<_, Option<String>>(7)?) {
+        (Some(id), Some(code)) => Some(Question {
+            id,
+            code,
+            reason: row.get(8)?,
+            agent_id: row.get(9)?,
+            reserve_micro_usd: amount(10)?,
+            spent_micro_usd: amount(11)?,
+            limit_micro_usd: amount(12)?,
+        }),
+        _ => None,
+    };
+    Ok(Burst {
+        id: row.get(0)?,
+        session_id: row.get(1)?,
+        thread_id: row.get(2)?,
+        message_id: row.get(3)?,
+        state: row.get(4)?,
+        hops: row.get(5)?,
+        question,
+    })
+}
+
+pub(super) fn one_burst(db: &impl Rows, id: &Id) -> Result<Versioned<Burst>, ChatError> {
+    let value = db.one(&format!("{BURST} WHERE b.id = ?1"), [id.as_str()], burst)?;
+    let missing = || ChatError::refused("burst_not_found", "there is no such burst");
+    Ok(Versioned {
+        seq: newest(db)?,
+        value: value.ok_or_else(missing)?,
+    })
+}
+
+impl Chat {
+    pub async fn message(&self, id: String) -> Result<Versioned<Message>, ChatError> {
+        let id = Id::parse(&id).map_err(|_| no_message())?;
+        let mut again = AGAIN;
+        loop {
+            let of = id.clone();
+            let mut found = self.read(move |r| stored(r, &of)).await?;
+            if self.so_far(std::slice::from_mut(&mut found.value)) || again == 0 {
+                return Ok(found);
+            }
+            again -= 1;
+        }
+    }
+
+    /// Put the text so far into replies that are being written. False when one
+    /// of them was finished since it was read, so that it has to be read again.
+    fn so_far(&self, messages: &mut [Message]) -> bool {
+        let open = lock(&self.inner.open);
+        messages
+            .iter_mut()
+            .filter(|message| message.state == "streaming")
+            .all(|message| {
+                let Some(reply) = Id::parse(&message.id).ok().and_then(|id| open.get(&id)) else {
+                    return false;
+                };
+                message.body = Some(StoredText::Text(reply.text.clone()));
+                true
+            })
+    }
+
+    /// The main line of a session: the end of it, or the part before a place.
+    pub async fn messages(&self, params: ListMessages) -> Result<MessagePage, ChatError> {
+        let session = Id::parse(&params.session_id).map_err(|_| send::no_session())?;
+        let before = params
+            .before
+            .map_or(i64::MAX, |before| i64::try_from(before).unwrap_or(i64::MAX));
+        let limit = params.limit.unwrap_or(ChatLimits::PAGE);
+        let limit = i64::from(limit.clamp(1, ChatLimits::PAGE));
+        let last = params.before.is_none();
+        let mut again = AGAIN;
+        loop {
+            let session = session.clone();
+            let mut page = self
+                .read(move |r| page(r, &session, before, limit, last))
+                .await?;
+            if self.so_far(&mut page.messages) || again == 0 {
+                return Ok(page);
+            }
+            again -= 1;
+        }
+    }
+
+    pub async fn burst(&self, id: String) -> Result<Versioned<Burst>, ChatError> {
+        let missing = || ChatError::refused("burst_not_found", "there is no such burst");
+        let id = Id::parse(&id).map_err(|_| missing())?;
+        self.read(move |r| one_burst(r, &id)).await
+    }
+
+    pub async fn usage_today(&self) -> Result<UsageToday, ChatError> {
+        Ok(self.inner.till.usage_today().await?)
+    }
+
+    /// Everything that was spent in a session, drafts included.
+    pub async fn usage_session(&self, session: String) -> Result<UsageSession, ChatError> {
+        let session = Id::parse(&session).map_err(|_| send::no_session())?;
+        self.read(move |r| {
+            check_session(r, &session)?;
+            let used = r.rows(
+                "SELECT cost_micro_usd, input_tokens, output_tokens, cache_read_tokens,
+                   cache_write_tokens
+                 FROM usage_event WHERE session_id = ?1 AND source = 'chat'",
+                [session.as_str()],
+                |row| {
+                    let number = |column| {
+                        let number = row.get::<_, Option<i64>>(column)?;
+                        Ok::<_, rusqlite::Error>(number.map(i64::unsigned_abs))
+                    };
+                    Ok((number(0)?, [number(1)?, number(2)?, number(3)?, number(4)?]))
+                },
+            )?;
+            let mut sum = UsageSession {
+                cost_micro_usd: 0,
+                unpriced: 0,
+                input_tokens: 0,
+                output_tokens: 0,
+                cache_read_tokens: 0,
+                cache_write_tokens: 0,
+            };
+            for (cost, tokens) in used {
+                match cost {
+                    Some(cost) => sum.cost_micro_usd = sum.cost_micro_usd.saturating_add(cost),
+                    None => sum.unpriced += 1,
+                }
+                let sums = [
+                    &mut sum.input_tokens,
+                    &mut sum.output_tokens,
+                    &mut sum.cache_read_tokens,
+                    &mut sum.cache_write_tokens,
+                ];
+                for (sum, tokens) in sums.into_iter().zip(tokens) {
+                    *sum = sum.saturating_add(tokens.unwrap_or(0));
+                }
+            }
+            Ok(sum)
+        })
+        .await
+    }
+}
+
+pub(super) fn check_session(db: &impl Rows, session: &Id) -> Result<(), ChatError> {
+    let found = db.one(
+        "SELECT 1 FROM session WHERE id = ?1 AND kind = 'chat'",
+        [session.as_str()],
+        |_| Ok(()),
+    )?;
+    found.ok_or_else(send::no_session)
+}
+
+fn page(
+    db: &impl Rows,
+    session: &Id,
+    before: i64,
+    limit: i64,
+    last: bool,
+) -> Result<MessagePage, ChatError> {
+    check_session(db, session)?;
+    // Newest first, as many as fit, and always one.
+    let sql = format!(
+        "{MESSAGE}
+         WHERE m.id IN (
+           SELECT id FROM (
+             SELECT id, row_number() OVER newest AS number, sum(size) OVER newest AS size FROM (
+               SELECT i.id, i.placed_seq, i.created_seq,
+                 coalesce(octet_length(t.body), 0) AS size
+               FROM message AS i LEFT JOIN content AS t ON t.id = i.body_content_id
+               WHERE i.session_id = ?1 AND i.thread_id IS NULL AND i.placed_seq < ?2
+               ORDER BY i.placed_seq DESC, i.created_seq DESC LIMIT ?3)
+             WINDOW newest AS (ORDER BY placed_seq DESC, created_seq DESC))
+           WHERE number = 1 OR size <= ?4)
+         ORDER BY m.placed_seq, m.created_seq"
+    );
+    let messages = db.rows(&sql, (session.as_str(), before, limit, PAGE_BYTES), message)?;
+    let first = messages.first().and_then(|message| message.place);
+    let earlier = match first {
+        Some(first) => db.one(
+            "SELECT 1 FROM message
+             WHERE session_id = ?1 AND thread_id IS NULL AND placed_seq < ?2 LIMIT 1",
+            (session.as_str(), i64::try_from(first).unwrap_or(i64::MAX)),
+            |_| Ok(()),
+        )?,
+        None => None,
+    };
+    let waiting = format!(
+        "{MESSAGE} WHERE m.session_id = ?1 AND m.thread_id IS NULL AND {WAITING}
+         ORDER BY m.created_seq LIMIT ?2"
+    );
+    let waiting = match last {
+        true => db.rows(&waiting, (session.as_str(), limit), message)?,
+        false => Vec::new(),
+    };
+    let going_on = format!(
+        "{BURST} WHERE b.session_id = ?1 AND b.thread_id IS NULL
+           AND b.state IN ('running', 'waiting') ORDER BY b.created_seq DESC LIMIT 1"
+    );
+    Ok(MessagePage {
+        seq: newest(db)?,
+        earlier: earlier.and(first),
+        messages,
+        waiting,
+        burst: db.one(&going_on, [session.as_str()], burst)?,
+    })
+}

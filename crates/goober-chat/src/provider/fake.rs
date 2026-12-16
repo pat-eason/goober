@@ -5,14 +5,16 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use goober_secrets::Secret;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::{
     BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest, Source,
     StopReason, Usage,
 };
+use crate::context::Role;
 
 enum Script {
-    Chunks(VecDeque<Chunk>),
+    Stream(FakeStream),
     Refuse(ProviderError),
 }
 
@@ -22,6 +24,32 @@ pub struct FakeProvider {
     id: Option<ProviderId>,
     scripts: Mutex<VecDeque<Script>>,
     requests: Mutex<Vec<ProviderRequest>>,
+}
+
+/// A request as the provider got it, for a test to look into.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub model: String,
+    pub system: Vec<String>,
+    pub blocks: Vec<(Role, String)>,
+    /// Indexes of the blocks to cache up to.
+    pub breakpoints: Vec<usize>,
+    pub max_tokens: u32,
+}
+
+/// A reply that goes on when the test says so.
+pub struct OpenReply(UnboundedSender<Chunk>);
+
+impl OpenReply {
+    /// False when nobody listens any more.
+    pub fn send(&self, chunk: Chunk) -> bool {
+        self.0.send(chunk).is_ok()
+    }
+
+    /// Nobody listens any more.
+    pub fn is_over(&self) -> bool {
+        self.0.is_closed()
+    }
 }
 
 impl FakeProvider {
@@ -63,7 +91,15 @@ impl FakeProvider {
     /// The next request gets exactly these. Without a last chunk the reply
     /// stays open, as if the model were still thinking.
     pub fn chunks(&self, chunks: Vec<Chunk>) {
-        lock(&self.scripts).push_back(Script::Chunks(chunks.into()));
+        self.script(FakeStream::new(chunks, None));
+    }
+
+    /// The next request gets these, and then whatever is sent through the
+    /// result.
+    pub fn open(&self, chunks: Vec<Chunk>) -> OpenReply {
+        let (more, rest) = unbounded_channel();
+        self.script(FakeStream::new(chunks, Some(rest)));
+        OpenReply(more)
     }
 
     /// The next request is refused.
@@ -74,6 +110,27 @@ impl FakeProvider {
     /// The requests so far.
     pub fn requests(&self) -> Vec<ProviderRequest> {
         lock(&self.requests).clone()
+    }
+
+    /// The requests so far, to look into.
+    pub fn seen(&self) -> Vec<Seen> {
+        let requests = lock(&self.requests);
+        let seen = requests.iter().map(|request| Seen {
+            model: request.model.clone(),
+            system: request.system.clone(),
+            blocks: request
+                .blocks
+                .iter()
+                .map(|block| (block.role, block.text.clone()))
+                .collect(),
+            breakpoints: request.breakpoints.clone(),
+            max_tokens: request.max_tokens,
+        });
+        seen.collect()
+    }
+
+    fn script(&self, stream: FakeStream) {
+        lock(&self.scripts).push_back(Script::Stream(stream));
     }
 }
 
@@ -96,10 +153,7 @@ impl ChatProvider for FakeProvider {
             lock(&self.requests).push(request);
             let script = lock(&self.scripts).pop_front();
             match script {
-                Some(Script::Chunks(chunks)) => Ok(ChatStream(Source::Fake(FakeStream {
-                    chunks,
-                    ended: false,
-                }))),
+                Some(Script::Stream(stream)) => Ok(ChatStream(Source::Fake(stream))),
                 Some(Script::Refuse(error)) => Err(error),
                 // Nobody told it what to say.
                 None => Err(ProviderError::BadResponse),
@@ -110,20 +164,33 @@ impl ChatProvider for FakeProvider {
 
 pub(super) struct FakeStream {
     chunks: VecDeque<Chunk>,
+    /// Where more may come from.
+    rest: Option<UnboundedReceiver<Chunk>>,
     ended: bool,
 }
 
 impl FakeStream {
+    fn new(chunks: Vec<Chunk>, rest: Option<UnboundedReceiver<Chunk>>) -> Self {
+        Self {
+            chunks: chunks.into(),
+            rest,
+            ended: false,
+        }
+    }
+
     pub(super) async fn next(&mut self) -> Option<Chunk> {
         if self.ended {
             return None;
         }
-        match self.chunks.pop_front() {
-            Some(chunk) => {
-                self.ended = matches!(chunk, Chunk::Done(_) | Chunk::Error(_));
-                Some(chunk)
-            }
-            None => std::future::pending().await,
-        }
+        let chunk = match (self.chunks.pop_front(), &mut self.rest) {
+            (Some(chunk), _) => Some(chunk),
+            (None, Some(rest)) => rest.recv().await,
+            (None, None) => None,
+        };
+        let Some(chunk) = chunk else {
+            return std::future::pending().await;
+        };
+        self.ended = matches!(chunk, Chunk::Done(_) | Chunk::Error(_));
+        Some(chunk)
     }
 }

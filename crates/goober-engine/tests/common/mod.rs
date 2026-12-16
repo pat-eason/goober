@@ -31,6 +31,17 @@ pub fn temp_dir() -> TempDir {
         .expect("temporary directory")
 }
 
+/// Which of the two tests that call every method and look for text in the log
+/// has to call this one: the one of the chat, or else that of the workspace.
+pub fn is_of_the_chat(method: &str) -> bool {
+    let (service, verb) = method.split_once('.').expect("service.verb");
+    match service {
+        "burst" | "fake" | "limits" | "message" | "price" | "provider" | "usage" => true,
+        "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
+        _ => false,
+    }
+}
+
 /// Wait until `ready` gives a value.
 pub fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     let started = Instant::now();

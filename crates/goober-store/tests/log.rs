@@ -4,7 +4,7 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use common::{BLOB, Canary, data_dir, database, projections, raw, read_raw, seed};
+use common::{BLOB, Canary, data_dir, database, projections, raw, read_raw, seed, seed_first};
 use goober_store::{
     Actor, ContentKind, Id, NewEvent, PurgeOutcome, RowChange, Store, StoreError, StoreOptions,
     Value,
@@ -376,7 +376,7 @@ fn recover_orphans_marks_what_was_running() {
 fn messages_are_read_in_the_order_they_were_placed() {
     let dir = data_dir();
     let store = Store::open(dir.path()).expect("opens");
-    let world = seed(&store);
+    let world = seed_first(&store);
     let read = |sql: &'static str| -> Vec<String> {
         let session = world.id("session").to_string();
         store
