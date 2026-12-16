@@ -11,6 +11,11 @@
 //! before the program runs. There is no moment to protect, so nobody takes a
 //! lock, and code that opens files need not know about this at all.
 //!
+//! **Terminals.** A program on a terminal has to take it by itself, which
+//! `posix_spawn` cannot do for it. For those a copy of the engine does it, and
+//! then becomes the program with that same call; see
+//! [`Setup::start_in_terminal`].
+//!
 //! **Environment.** A child inherits none of the engine's. See [`Environment`].
 //!
 //! **Processes.** A child leads a process group of its own, so that it can be
@@ -29,6 +34,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_int, c_short};
+use std::io::Read;
 use std::mem::{MaybeUninit, zeroed};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
@@ -40,14 +46,14 @@ use std::time::{Duration, Instant};
 use std::{error, fmt, io, ptr};
 
 use goober_pty::{End, GridMode, Process, Pty, PtyError, Terminal};
-use nix::sys::signal::{SigSet, Signal, killpg};
+use nix::sys::signal::{SigSet, SigmaskHow, Signal, killpg};
 use nix::unistd::Pid;
 use tokio::net::unix::pipe;
 use tokio::signal::unix::{SignalKind, signal};
 
-/// Start the program as the leader of a new session. The `libc` crate does not
-/// have this one.
-const POSIX_SPAWN_SETSID: c_int = 0x0400;
+/// "Become the controlling tty": `_IO('t', 97)` in `sys/ttycom.h`. The `libc`
+/// crate does not have it for macOS.
+const TIOCSCTTY: libc::c_ulong = 0x2000_7461;
 
 /// How often [`Child::stop`] looks whether the group has ended.
 const STOP_POLL: Duration = Duration::from_millis(10);
@@ -350,15 +356,13 @@ impl Program {
         };
         // The child's ends of the pipes. Closed here once it has them.
         let mut theirs = Vec::new();
-        let leader = match self.stdio {
+        let terminal = match self.stdio {
             Stdio::Terminal(device) => {
                 let device = c_string(device.as_os_str(), "the terminal's path")?;
-                // The first terminal that a session's leader opens becomes the
-                // one that controls the session.
                 setup.open(0, &device).map_err(failed)?;
                 setup.duplicate(0, 1).map_err(failed)?;
                 setup.duplicate(0, 2).map_err(failed)?;
-                POSIX_SPAWN_SETSID
+                Some(device)
             }
             Stdio::Streams(streams) => {
                 for (number, stream) in (0..).zip(streams) {
@@ -380,10 +384,14 @@ impl Program {
                     setup.duplicate(end.as_raw_fd(), number).map_err(failed)?;
                     theirs.push(end);
                 }
-                libc::POSIX_SPAWN_SETPGROUP
+                None
             }
         };
-        child.pid = setup.start(&path, &argv, &envp, leader).map_err(failed)?;
+        let started = match &terminal {
+            None => setup.start(&path, &argv, &envp),
+            Some(device) => setup.start_in_terminal(&path, &argv, &envp, device),
+        };
+        child.pid = started.map_err(failed)?;
         drop(theirs);
         Ok(child)
     }
@@ -706,26 +714,16 @@ impl Setup {
         check(unsafe { libc::posix_spawn_file_actions_adddup2(&mut self.actions, from, number) })
     }
 
-    /// Start the program. `leader` says what it leads: a process group or a
-    /// session.
-    fn start(
-        mut self,
-        path: &CString,
-        argv: &[CString],
-        envp: &[CString],
-        leader: c_int,
-    ) -> io::Result<Pid> {
+    /// What every program starts with, whoever its leader is: no descriptors but
+    /// the named ones, and signals as if nothing had ever touched them.
+    fn prepare(&mut self, more: c_int) -> io::Result<()> {
         let flags = libc::POSIX_SPAWN_CLOEXEC_DEFAULT
             | libc::POSIX_SPAWN_SETSIGDEF
             | libc::POSIX_SPAWN_SETSIGMASK
-            | leader;
-        let (argv, envp) = (pointers(argv), pointers(envp));
-        let mut pid = 0;
-        // SAFETY: the attributes and actions are initialized. Both lists end
-        // with a null pointer, and their strings outlive the call, which does
-        // not change them. `pid` is a valid place for the result.
+            | more;
+        let attributes = &mut self.attributes;
+        // SAFETY: the attributes are initialized, and the sets are copied.
         unsafe {
-            let attributes = &mut self.attributes;
             check(libc::posix_spawnattr_setflags(attributes, flags as c_short))?;
             // Rust programs ignore SIGPIPE, and a child would inherit that.
             let all = SigSet::all();
@@ -735,20 +733,126 @@ impl Setup {
             ))?;
             let none = SigSet::empty();
             check(libc::posix_spawnattr_setsigmask(attributes, none.as_ref()))?;
-            // 0 is a new group with the child's own number. Without effect for
-            // a session, which comes with a group.
-            check(libc::posix_spawnattr_setpgroup(attributes, 0))?;
-            check(libc::posix_spawn(
-                &mut pid,
-                path.as_ptr(),
-                &self.actions,
-                attributes,
-                argv.as_ptr(),
-                envp.as_ptr(),
-            ))?;
+            // 0 is a new group with the child's own number.
+            check(libc::posix_spawnattr_setpgroup(attributes, 0))
         }
+    }
+
+    /// Start the program as the leader of a process group.
+    fn start(mut self, path: &CStr, argv: &[CString], envp: &[CString]) -> io::Result<Pid> {
+        self.prepare(libc::POSIX_SPAWN_SETPGROUP)?;
+        let mut pid = 0;
+        check(self.spawn(&mut pid, path, &pointers(argv), &pointers(envp)))?;
         Ok(Pid::from_raw(pid))
     }
+
+    /// Only system calls, and nothing that could take a lock.
+    fn spawn(
+        &self,
+        pid: &mut libc::pid_t,
+        path: &CStr,
+        argv: &[*mut c_char],
+        envp: &[*mut c_char],
+    ) -> c_int {
+        // SAFETY: the attributes and actions are initialized. Both lists come
+        // from `pointers`: they end with a null pointer, and their strings
+        // outlive the call, which does not change them.
+        unsafe {
+            libc::posix_spawn(
+                pid,
+                path.as_ptr(),
+                &self.actions,
+                &self.attributes,
+                argv.as_ptr(),
+                envp.as_ptr(),
+            )
+        }
+    }
+
+    /// Start the program as the leader of a session that the terminal `device`
+    /// controls.
+    ///
+    /// macOS lets only a process itself take a terminal, and `posix_spawn` has
+    /// nothing to ask for that. So this makes a copy of the engine, which takes
+    /// the terminal and then turns into the program. It does so by
+    /// `posix_spawn` with the same rules as everything else here, so the
+    /// program gets no more of the engine than any other child.
+    fn start_in_terminal(
+        mut self,
+        path: &CStr,
+        argv: &[CString],
+        envp: &[CString],
+        device: &CStr,
+    ) -> io::Result<Pid> {
+        self.prepare(libc::POSIX_SPAWN_SETEXEC)?;
+        let (argv, envp) = (pointers(argv), pointers(envp));
+        let (mut failure, report) = io::pipe()?;
+        // The copy must not run the engine's signal handlers.
+        let before = SigSet::all().thread_swap_mask(SigmaskHow::SIG_SETMASK)?;
+        // SAFETY: the copy has one thread, and whatever lock another one held
+        // stays held in it. So until it is the program it only makes system
+        // calls, on memory that was made ready before, and never returns.
+        let pid = unsafe {
+            let pid = libc::fork();
+            if pid == 0 {
+                let code = self.become_program(path, &argv, &envp, device);
+                let code = code.to_ne_bytes();
+                libc::write(report.as_raw_fd(), code.as_ptr().cast(), code.len());
+                libc::_exit(127);
+            }
+            pid
+        };
+        let forked = match pid {
+            -1 => Err(io::Error::last_os_error()),
+            pid => Ok(Pid::from_raw(pid)),
+        };
+        // Cannot fail: it was the mask a moment ago.
+        let _ = before.thread_set_mask();
+        drop(report);
+        let pid = forked?;
+
+        // The pipe closes when the copy has become the program, or brings the
+        // reason why it could not.
+        let mut code = [0; size_of::<c_int>()];
+        match failure.read_exact(&mut code) {
+            Ok(()) => {
+                let _ = reap(pid, 0);
+                Err(io::Error::from_raw_os_error(c_int::from_ne_bytes(code)))
+            }
+            Err(_) => Ok(pid),
+        }
+    }
+
+    /// In the copy of the engine. Returns only when something fails, and then
+    /// the error.
+    fn become_program(
+        &self,
+        path: &CStr,
+        argv: &[*mut c_char],
+        envp: &[*mut c_char],
+        device: &CStr,
+    ) -> c_int {
+        // SAFETY: plain system calls. The path ends with a zero.
+        unsafe {
+            if libc::setsid() == -1 {
+                return errno();
+            }
+            let terminal = libc::open(device.as_ptr(), libc::O_RDWR);
+            if terminal == -1 || libc::ioctl(terminal, TIOCSCTTY, 0) == -1 {
+                return errno();
+            }
+        }
+        // The program opens the terminal once more as its standard input, and
+        // this descriptor is closed with all the others.
+        let mut unused = 0;
+        self.spawn(&mut unused, path, argv, envp)
+    }
+}
+
+/// The error of the last system call. Takes no lock and no memory.
+fn errno() -> c_int {
+    // SAFETY: the pointer is always valid for the calling thread.
+    unsafe { *libc::__error() }
 }
 
 impl Drop for Setup {
