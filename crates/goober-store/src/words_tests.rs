@@ -433,6 +433,14 @@ fn purging_indexed_texts_survives_a_crash_at_every_step() {
             Ok::<_, StoreError>(writer.db.execute_batch("COMMIT")?)
         });
         committed.expect("commits");
+        // Whoever asks now is told, and what is pending stays pending.
+        let asked = store.run(|writer| {
+            let clean = words::is_clean(&writer.db)?;
+            let outcome = purge::finish(&writer.db, &writer.files, None, Duration::ZERO);
+            Ok::<_, StoreError>((clean, outcome, purge::pending(&writer.db)?.is_some()))
+        });
+        let blocked = PurgeOutcome::NotFinished(PurgeBlock::Index);
+        assert_eq!(asked.expect("asks"), (false, blocked, true), "{how}");
         let mut copies = vec![("after the commit".to_owned(), crash())];
         let mut steps = 0;
         loop {
