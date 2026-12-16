@@ -1,0 +1,611 @@
+//! What connects the app's two connections, and the views whose output goes
+//! over the second one.
+//!
+//! **Binding.** A control connection asks for a binding and gets a random word.
+//! The `Hello` of a stream connection has to repeat it. It is good for one
+//! attempt, for thirty seconds, for the process that asked for it, and only
+//! while the control connection is open. So a stream connection always belongs
+//! to one control connection, and whoever has the engine's token and nothing
+//! else gets nothing.
+//!
+//! **Views.** Output is sent for the views of that control connection and no
+//! others. Each view has a task that waits until there are both output and
+//! credit, then for its turn to write, and only then takes the output. So
+//! what a client does not read stays in the terminal's own queue, which is
+//! limited, and a frame is never given up halfway.
+
+use std::collections::HashMap;
+use std::future::poll_fn;
+use std::io;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll, Waker};
+use std::time::{Duration, Instant};
+
+use goober_protocol::frame::encode_output;
+use goober_protocol::handshake::Token;
+use goober_protocol::message::{ErrorBody, ErrorCode};
+use goober_protocol::terminal::{StreamBinding, TerminalLimits};
+use goober_pty::{Attachment, OutputStream, Received};
+use subtle::{Choice, ConstantTimeEq};
+use tokio::io::AsyncWriteExt;
+use tokio::net::unix::OwnedWriteHalf;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+
+use crate::auth::new_token;
+use crate::services::workspace::WorkspaceError;
+
+/// From handing out a binding to its use.
+const BINDING_LIFETIME: Duration = Duration::from_secs(30);
+
+/// Output is held back this long to send fewer, larger frames. The first
+/// output after a pause goes out at once.
+const COALESCE: Duration = Duration::from_millis(16);
+
+/// Output in one frame.
+const FRAME_OUTPUT: usize = 128 * 1024;
+
+/// Snapshots of one client that are being made or sent. Each can take some
+/// megabytes until the client has read it.
+const SNAPSHOTS_AT_ONCE: usize = 4;
+
+/// Every control connection there is. Copies are the same list.
+#[derive(Clone, Default)]
+pub(crate) struct Streams(Arc<Mutex<HashMap<u64, Arc<Seat>>>>);
+
+/// What belongs to one control connection.
+pub(crate) struct Seat {
+    control: u64,
+    pid: i32,
+    state: Mutex<SeatState>,
+    pub(super) snapshots: Arc<Semaphore>,
+}
+
+#[derive(Default)]
+struct SeatState {
+    /// The control connection has ended.
+    over: bool,
+    binding: Option<Binding>,
+    wire: Option<Arc<Wire>>,
+    last_view: u32,
+    views: HashMap<u32, Arc<View>>,
+}
+
+struct Binding {
+    word: Token,
+    until: Instant,
+}
+
+impl Streams {
+    /// Enter a control connection, whose peer is the process `pid`. Everything
+    /// that belongs to it ends when the result is dropped.
+    pub(crate) fn connect(&self, control: u64, pid: i32) -> Seated {
+        let seat = Arc::new(Seat {
+            control,
+            pid,
+            state: Mutex::default(),
+            snapshots: Arc::new(Semaphore::new(SNAPSHOTS_AT_ONCE)),
+        });
+        lock(&self.0).insert(control, Arc::clone(&seat));
+        Seated {
+            streams: self.clone(),
+            seat,
+        }
+    }
+
+    pub(super) fn is_connected(&self, control: u64) -> bool {
+        lock(&self.0).contains_key(&control)
+    }
+
+    pub(crate) fn seat(&self, control: u64) -> Result<Arc<Seat>, WorkspaceError> {
+        // A connection outlives the requests it started.
+        let seat = lock(&self.0).get(&control).cloned();
+        seat.ok_or_else(|| {
+            let ended = ErrorBody::new(ErrorCode::Internal, "the connection has ended");
+            WorkspaceError::Refused(ended)
+        })
+    }
+
+    /// Find the control connection that a stream connection belongs to. `word`
+    /// is what its `Hello` said and `pid` the process that said it.
+    pub(crate) fn claim(&self, word: Option<&Token>, pid: i32) -> Result<Claim, ErrorBody> {
+        self.claim_at(word, pid, Instant::now())
+    }
+
+    fn claim_at(&self, word: Option<&Token>, pid: i32, now: Instant) -> Result<Claim, ErrorBody> {
+        // The same answer whatever is wrong. The log does not say either: one
+        // of these can only be a mistake of the app or somebody trying.
+        let refused = || {
+            let message = "the binding is missing, wrong, used or too old";
+            ErrorBody::new(ErrorCode::StreamNotBound, message)
+        };
+        let word = word.ok_or_else(refused)?;
+        let mut owner = None;
+        // Looks at all of them, so that the time it takes says nothing.
+        for seat in lock(&self.0).values() {
+            let mut state = seat.lock();
+            let right = match &state.binding {
+                Some(binding) => binding
+                    .word
+                    .expose()
+                    .as_bytes()
+                    .ct_eq(word.expose().as_bytes()),
+                None => Choice::from(0),
+            };
+            if right.into() {
+                owner = state.binding.take().map(|it| (Arc::clone(seat), it.until));
+            }
+        }
+        match owner {
+            Some((seat, until)) if seat.pid == pid && now < until => Ok(Claim(seat)),
+            _ => Err(refused()),
+        }
+    }
+}
+
+impl Seat {
+    fn lock(&self) -> MutexGuard<'_, SeatState> {
+        lock(&self.state)
+    }
+
+    /// A new binding. The one before it is worth nothing any more.
+    pub(crate) fn bind(&self) -> io::Result<StreamBinding> {
+        let word = new_token()?;
+        self.lock().binding = Some(Binding {
+            word: word.clone(),
+            until: Instant::now() + BINDING_LIFETIME,
+        });
+        Ok(StreamBinding {
+            binding: word,
+            expires_in_ms: BINDING_LIFETIME.as_millis() as u64,
+        })
+    }
+
+    /// Enter view `number`. From here on credit for it counts.
+    pub(super) fn open_view(&self, number: u32, credit: u32) -> Result<Arc<View>, WorkspaceError> {
+        let mut state = self.lock();
+        if state.wire.is_none() {
+            return Err(WorkspaceError::refused(
+                "no_stream",
+                "this connection has no stream connection that output could go to",
+            ));
+        }
+        if number <= state.last_view {
+            return Err(WorkspaceError::refused(
+                "view_number_used",
+                "view: has to be larger than every number used before",
+            ));
+        }
+        if state.views.len() >= TerminalLimits::VIEWS {
+            return Err(WorkspaceError::refused(
+                "too_many_views",
+                "this connection has as many views as it can have; detach one first",
+            ));
+        }
+        state.last_view = number;
+        let view = Arc::new(View {
+            number,
+            state: Mutex::new(ViewState {
+                credit: credit.into(),
+                output: Output::Coming,
+                waiting: None,
+            }),
+        });
+        state.views.insert(number, Arc::clone(&view));
+        Ok(view)
+    }
+
+    /// Let go of view `number`, if it is there. Its terminal no longer waits
+    /// for it.
+    pub(super) fn close_view(&self, number: u32) {
+        if let Some(view) = self.lock().views.remove(&number) {
+            view.detach();
+        }
+    }
+
+    /// Show `view` what `attachment` has, for as long as it is attached.
+    /// `place` is given back once the snapshot was sent.
+    pub(super) fn show(
+        self: Arc<Self>,
+        view: Arc<View>,
+        attachment: Attachment,
+        place: OwnedSemaphorePermit,
+    ) {
+        let Attachment { snapshot, output } = attachment;
+        let Some(wire) = self.lock().wire.clone() else {
+            return; // It has just ended, and the views with it.
+        };
+        view.start(output);
+        tokio::spawn(async move {
+            // It only fails when the client has gone, and then nobody needs to
+            // be told.
+            let _ = view.send_all(&wire, snapshot.vt, place).await;
+            let mut state = self.lock();
+            let current = state.views.get(&view.number);
+            if current.is_some_and(|it| Arc::ptr_eq(it, &view)) {
+                state.views.remove(&view.number);
+            }
+            view.detach();
+        });
+    }
+
+    /// End the stream connection `wire`, or whichever there is, and all views.
+    fn cut(&self, wire: Option<&Arc<Wire>>) {
+        let (cut, views) = {
+            let mut state = self.lock();
+            let is_current = |it: &mut Arc<Wire>| wire.is_none_or(|wire| Arc::ptr_eq(it, wire));
+            let Some(cut) = state.wire.take_if(is_current) else {
+                return;
+            };
+            (cut, std::mem::take(&mut state.views))
+        };
+        cut.cut.send_replace(true);
+        views.values().for_each(|view| view.detach());
+    }
+}
+
+/// A control connection's place in [`Streams`].
+pub(crate) struct Seated {
+    streams: Streams,
+    seat: Arc<Seat>,
+}
+
+impl Drop for Seated {
+    fn drop(&mut self) {
+        lock(&self.streams.0).remove(&self.seat.control);
+        {
+            let mut state = self.seat.lock();
+            state.over = true;
+            state.binding = None;
+        }
+        self.seat.cut(None);
+    }
+}
+
+/// The right to be the stream connection of one control connection.
+pub(crate) struct Claim(Arc<Seat>);
+
+impl Claim {
+    /// Take the place, after sending `welcome`. A stream connection that had it
+    /// before ends. `None` when the control connection has ended or the client
+    /// has gone.
+    pub(crate) async fn take(self, writer: OwnedWriteHalf, welcome: &[u8]) -> Option<Bound> {
+        let seat = self.0;
+        let wire = Arc::new(Wire {
+            writer: tokio::sync::Mutex::new(writer),
+            cut: watch::Sender::new(false),
+        });
+        // Once the client is welcome it can attach, and output has to find its
+        // way then. Until this lock is gone nothing overtakes the welcome.
+        let mut writer = wire.writer.lock().await;
+        seat.cut(None);
+        {
+            let mut state = seat.lock();
+            if state.over {
+                return None;
+            }
+            state.wire = Some(Arc::clone(&wire));
+        }
+        let welcomed = writer.write_all(welcome).await;
+        drop(writer);
+        let bound = Bound { seat, wire };
+        welcomed.is_ok().then_some(bound)
+    }
+}
+
+/// A stream connection in its place. All its views end when it is dropped.
+pub(crate) struct Bound {
+    seat: Arc<Seat>,
+    wire: Arc<Wire>,
+}
+
+impl Bound {
+    /// Let `bytes` more bytes of output through. Credit for a view that has
+    /// ended or never was is worth nothing and does no harm.
+    pub(crate) fn credit(&self, view: u32, bytes: u32) {
+        let view = self.seat.lock().views.get(&view).cloned();
+        if let Some(view) = view {
+            view.grant(bytes);
+        }
+    }
+
+    /// Returns when the control connection has ended, or has another stream.
+    pub(crate) async fn cut(&self) {
+        // Fails only without a sender, which is in this very value.
+        let _ = self.wire.cut.subscribe().wait_for(|cut| *cut).await;
+    }
+}
+
+impl Drop for Bound {
+    fn drop(&mut self) {
+        self.seat.cut(Some(&self.wire));
+        // Also when somebody else has the place by now: whatever is still
+        // writing here has to stop and let go of the socket.
+        self.wire.cut.send_replace(true);
+    }
+}
+
+/// The sending half of a stream connection.
+struct Wire {
+    /// Whoever waits longest is next, so no view can keep the others out.
+    writer: tokio::sync::Mutex<OwnedWriteHalf>,
+    cut: watch::Sender<bool>,
+}
+
+/// The client has gone, or has another stream connection by now.
+struct Gone;
+
+impl Wire {
+    /// Write the frame that `take` gives once it is this caller's turn.
+    async fn send(&self, take: impl FnOnce() -> Option<Vec<u8>>) -> Result<(), Gone> {
+        let mut cut = self.cut.subscribe();
+        let write = async {
+            let mut writer = self.writer.lock().await;
+            match take() {
+                Some(frame) => writer.write_all(&frame).await.map_err(|_| Gone),
+                None => Ok(()),
+            }
+        };
+        tokio::select! {
+            biased;
+            // A frame that is cut off does not matter on a connection that has
+            // ended.
+            _ = cut.wait_for(|cut| *cut) => Err(Gone),
+            written = write => written,
+        }
+    }
+}
+
+/// One view of a terminal.
+pub(super) struct View {
+    number: u32,
+    state: Mutex<ViewState>,
+}
+
+struct ViewState {
+    /// How much more live output the client takes. Never runs over: it would
+    /// take four billion of the largest grants.
+    credit: u64,
+    output: Output,
+    /// The view's task, when it waits for credit.
+    waiting: Option<Waker>,
+}
+
+enum Output {
+    /// The snapshot is being made.
+    Coming,
+    Attached(OutputStream),
+    Detached,
+}
+
+/// What a view's task finds.
+enum Found {
+    /// Output that there is credit for.
+    Output,
+    /// The program has ended and everything it printed was sent.
+    End,
+    Detached,
+}
+
+impl View {
+    fn lock(&self) -> MutexGuard<'_, ViewState> {
+        lock(&self.state)
+    }
+
+    fn wake(&self, change: impl FnOnce(&mut ViewState)) {
+        let waker = {
+            let mut state = self.lock();
+            change(&mut state);
+            state.waiting.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    fn grant(&self, bytes: u32) {
+        self.wake(|state| state.credit = state.credit.saturating_add(bytes.into()));
+    }
+
+    /// Give the terminal's output back at once, also while the view's task is
+    /// waiting for a client that does not read.
+    fn detach(&self) {
+        self.wake(|state| state.output = Output::Detached);
+    }
+
+    fn start(&self, output: OutputStream) {
+        let mut state = self.lock();
+        if matches!(state.output, Output::Coming) {
+            state.output = Output::Attached(output);
+        }
+    }
+
+    fn is_detached(&self) -> bool {
+        matches!(self.lock().output, Output::Detached)
+    }
+
+    /// Everything the client gets to see of this view. A frame without output
+    /// ends it, unless the client did.
+    async fn send_all(
+        &self,
+        wire: &Wire,
+        snapshot: Vec<u8>,
+        place: OwnedSemaphorePermit,
+    ) -> Result<(), Gone> {
+        for part in snapshot.chunks(FRAME_OUTPUT) {
+            let frame = || (!self.is_detached()).then(|| self.frame(part));
+            wire.send(frame).await?;
+        }
+        drop((snapshot, place));
+
+        let mut sent: Option<tokio::time::Instant> = None;
+        loop {
+            match self.wait_for(1).await {
+                Found::Output => {}
+                Found::End => return wire.send(|| Some(self.frame(&[]))).await,
+                Found::Detached => return Ok(()),
+            }
+            if let Some(sent) = sent {
+                // Whatever this finds, the next turn looks again.
+                let _ = tokio::time::timeout_at(sent + COALESCE, self.wait_for(FRAME_OUTPUT)).await;
+            }
+            wire.send(|| self.take()).await?;
+            sent = Some(tokio::time::Instant::now());
+        }
+    }
+
+    fn frame(&self, output: &[u8]) -> Vec<u8> {
+        // Far below what fits in a frame.
+        encode_output(self.number, output).unwrap_or_default()
+    }
+
+    /// Take as much output as there is credit for, and use that up.
+    fn take(&self) -> Option<Vec<u8>> {
+        let mut state = self.lock();
+        let most = FRAME_OUTPUT.min(usize::try_from(state.credit).unwrap_or(usize::MAX));
+        let Output::Attached(output) = &state.output else {
+            return None;
+        };
+        if most == 0 {
+            return None;
+        }
+        let Received::Data(data) = output.recv(most, Duration::ZERO) else {
+            return None;
+        };
+        state.credit -= data.len() as u64;
+        drop(state);
+        Some(self.frame(&data))
+    }
+
+    /// Wait until there are `output` bytes to send, or as many as there is
+    /// credit for, if that is less.
+    async fn wait_for(&self, output: usize) -> Found {
+        poll_fn(|cx| self.poll(cx, output)).await
+    }
+
+    fn poll(&self, cx: &mut Context<'_>, most: usize) -> Poll<Found> {
+        let mut state = self.lock();
+        let Output::Attached(output) = &state.output else {
+            return Poll::Ready(Found::Detached);
+        };
+        // Without credit only the end is of interest.
+        let credit = usize::try_from(state.credit).unwrap_or(usize::MAX);
+        let enough = if credit == 0 {
+            usize::MAX
+        } else {
+            most.min(credit)
+        };
+        if output.poll_ready(cx, enough).is_ready() {
+            if output.pending() == 0 {
+                return Poll::Ready(Found::End);
+            }
+            if credit > 0 {
+                return Poll::Ready(Found::Output);
+            }
+        }
+        state.waiting = Some(cx.waker().clone());
+        Poll::Pending
+    }
+}
+
+/// Take a lock even if a thread panicked while holding it. What is behind these
+/// is valid at every step.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const APP: i32 = 10;
+
+    fn refused(streams: &Streams, word: Option<&Token>, pid: i32, at: Instant) -> bool {
+        match streams.claim_at(word, pid, at) {
+            Ok(_) => false,
+            Err(err) => {
+                assert_eq!(err.code, "stream_not_bound");
+                true
+            }
+        }
+    }
+
+    #[test]
+    fn a_binding_works_once_and_for_one_process() {
+        let streams = Streams::default();
+        let now = Instant::now();
+        let first = streams.connect(1, APP);
+        let second = streams.connect(2, APP);
+        let word = |seated: &Seated| seated.seat.bind().expect("random").binding;
+
+        let (a, b) = (word(&first), word(&second));
+        assert_ne!(a.expose(), b.expose());
+        assert!(refused(&streams, None, APP, now));
+        assert!(refused(&streams, Some(&Token::new("")), APP, now));
+        assert!(refused(
+            &streams,
+            Some(&Token::new("x".repeat(64))),
+            APP,
+            now
+        ));
+
+        // It leads to the connection that asked, and only once.
+        let Ok(claim) = streams.claim_at(Some(&b), APP, now) else {
+            panic!("a good binding was refused");
+        };
+        assert_eq!(claim.0.control, 2);
+        assert!(refused(&streams, Some(&b), APP, now));
+
+        // Another process cannot use it, and has spoiled it by trying.
+        assert!(refused(&streams, Some(&a), APP + 1, now));
+        assert!(refused(&streams, Some(&a), APP, now));
+
+        // A new one replaces the old one.
+        let (old, new) = (word(&first), word(&first));
+        assert!(refused(&streams, Some(&old), APP, now));
+        assert!(streams.claim_at(Some(&new), APP, now).is_ok());
+
+        // It gets old.
+        let word_too_old = word(&first);
+        let later = Instant::now() + BINDING_LIFETIME;
+        assert!(refused(&streams, Some(&word_too_old), APP, later));
+
+        // And it ends with the connection that asked for it.
+        let last = word(&first);
+        drop(first);
+        assert!(refused(&streams, Some(&last), APP, now));
+        assert!(!streams.is_connected(1) && streams.is_connected(2));
+    }
+
+    fn view(credit: u32) -> View {
+        View {
+            number: 1,
+            state: Mutex::new(ViewState {
+                credit: credit.into(),
+                output: Output::Coming,
+                waiting: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn credit_adds_up_without_running_over() {
+        let view = view(u32::MAX);
+        view.grant(u32::MAX);
+        assert_eq!(view.lock().credit, 2 * u64::from(u32::MAX));
+        view.lock().credit = u64::MAX - 1;
+        view.grant(u32::MAX);
+        view.grant(1);
+        assert_eq!(view.lock().credit, u64::MAX);
+    }
+
+    /// The client can detach while the snapshot is still being made.
+    #[test]
+    fn a_view_that_is_detached_early_stays_detached() {
+        let view = view(0);
+        view.detach();
+        assert!(view.is_detached());
+        assert!(view.take().is_none());
+        view.grant(1);
+        assert!(view.is_detached());
+    }
+}

@@ -7,10 +7,12 @@ use crate::database::Database;
 use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
+use terminal::Terminals;
 use workspace::Workspace;
 
 mod engine;
 mod events;
+pub mod terminal;
 pub mod workspace;
 
 /// What services are made of.
@@ -19,6 +21,7 @@ pub struct Context {
     pub database: Database,
     pub subscriptions: Subscriptions,
     pub secrets: Secrets,
+    pub terminals: Terminals,
     pub workspace: Workspace,
 }
 
@@ -26,6 +29,7 @@ impl Context {
     pub(crate) fn new(database: Database, secrets: Secrets, data_dir: &Path) -> Self {
         Self {
             subscriptions: Subscriptions::new(database.clone()),
+            terminals: Terminals::new(database.clone(), data_dir),
             workspace: Workspace::new(database.clone(), data_dir),
             database,
             secrets,
@@ -39,5 +43,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     engine::register(&mut registry);
     events::register(&mut registry, &context.subscriptions);
     workspace::register(&mut registry, context);
+    terminal::register(&mut registry, context);
     registry
 }

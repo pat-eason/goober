@@ -79,6 +79,12 @@ pub struct Hello {
     pub channel: Channel,
     #[cfg_attr(test, ts(type = "string"))]
     pub token: Token,
+    /// Only for the stream channel, and needed there: what
+    /// `terminal.bind_stream` answered on the control connection that this one
+    /// belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(type = "string", optional))]
+    pub binding: Option<Token>,
 }
 
 /// What a connection may do. Reserved: the app is granted everything.
@@ -120,6 +126,7 @@ mod tests {
             client_kind: ClientKind::App,
             channel: Channel::Control,
             token: Token::new("canary"),
+            binding: Some(Token::new("canary")),
         };
         let printed = format!("{hello:?} {hello:#?}");
         assert!(printed.contains("[redacted]"));

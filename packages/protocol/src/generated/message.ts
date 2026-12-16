@@ -28,6 +28,7 @@ export type ErrorCode =
   | "protocol_mismatch"
   | "client_kind_refused"
   | "bad_hello"
+  | "stream_not_bound"
   | "unknown_method"
   | "bad_params"
   | "response_too_large"

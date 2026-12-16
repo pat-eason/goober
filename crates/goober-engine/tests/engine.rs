@@ -71,6 +71,7 @@ fn auth_right_token() {
             "engine_version": env!("CARGO_PKG_VERSION"),
             "capabilities": [
                 "agent", "channel", "engine", "events", "profile", "project", "secrets", "session",
+                "terminal",
             ],
             "scopes": ["all"],
         }
@@ -268,12 +269,9 @@ fn origin_enforced_over_the_whole_registry() {
         }
 
         // As the app, on the connection that is not for requests.
-        let mut client = engine.connect();
-        let mut hello = hello(&token);
-        hello["channel"] = json!("stream");
-        client.send(&hello);
+        let mut control = engine.enter();
+        let mut client = engine.enter_stream(&mut control);
         client.send(&request);
-        assert!(client.receive().expect("a reply")["welcome"].is_object());
         assert_eq!(client.receive(), None);
     }
 }
