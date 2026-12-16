@@ -1,1 +1,397 @@
-//! Wire types: Chat. Empty until that service exists.
+//! Messages, the replies to them, and what they cost.
+//!
+//! Amounts of money are whole millionths of a US dollar. Codes are stable and
+//! for programs; a client has its own words for each.
+
+use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use ts_rs::TS;
+
+use crate::workspace::StoredText;
+
+/// The most a client may send here.
+pub struct ChatLimits;
+
+impl ChatLimits {
+    /// Code points of a message.
+    pub const MESSAGE: usize = 100_000;
+    /// The largest spending limit: a million dollars.
+    pub const MICRO_USD: u64 = 1_000_000 * 1_000_000;
+    /// The highest price for a million tokens: a million dollars.
+    pub const RATE: u64 = 1_000_000 * 1_000_000;
+    /// Messages in one answer of `message.list`. There can be fewer, because
+    /// their text has to fit too.
+    pub const PAGE: u32 = 200;
+}
+
+// Messages --------------------------------------------------------------------
+
+/// Parameters of `session.send_message`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct SendMessage {
+    pub session_id: String,
+    /// `@handle` asks that agent. Without one the lead agent replies.
+    pub text: String,
+}
+
+/// One message of a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct Message {
+    pub id: String,
+    pub session_id: String,
+    /// Null in the main line of the session.
+    pub thread_id: Option<String>,
+    /// The burst it started, or belongs to.
+    pub burst_id: Option<String>,
+    /// `chat`, `system` for one from the app, and others.
+    pub kind: String,
+    /// `user`, `agent`, `assistant` or `system`.
+    pub author: String,
+    /// Set when an agent wrote it.
+    pub agent_id: Option<String>,
+    /// While the message is streaming, the text so far. Null when there is none:
+    /// the reply ended before its first word.
+    pub body: Option<StoredText>,
+    /// `queued`, `streaming`, `complete` or `interrupted`.
+    pub state: String,
+    /// What a message from the app is about: `profile` (the user changed the
+    /// text about themselves) or `halted` (an agent was not asked again).
+    pub note: Option<String>,
+    /// How it ended. Null when the model was simply done.
+    pub end: Option<ReplyEnd>,
+    /// `length_limit` when the reply stopped at the longest one allowed and is
+    /// short all the same, as with a model that thinks first.
+    pub short_reason: Option<String>,
+    /// How much of its room the conversation took when the agent was asked.
+    pub context: Option<ContextSize>,
+    /// Null for a message that cost nothing, and until a reply has ended.
+    pub cost: Option<Cost>,
+    /// The assistant wrote it and the user approved it.
+    pub via_assistant: bool,
+    /// Milliseconds since 1970.
+    pub created_at: i64,
+    /// Where it stands: messages are read in this order. Null while it waits for
+    /// its turn.
+    pub place: Option<u64>,
+}
+
+/// Why a reply ended early, or did not come.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ReplyEnd {
+    /// `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
+    /// `stopped`, `engine_stopped`, `too_long`, `context_full` or the code of a
+    /// provider's error for an interrupted one.
+    pub code: String,
+    /// The provider's HTTP status, where that is what the error was about.
+    pub status: Option<u16>,
+    /// When the provider will take another request, in milliseconds since 1970.
+    pub retry_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ContextSize {
+    /// About how many tokens.
+    pub tokens: u64,
+    /// How many there can be. Null for a model nobody knows.
+    pub window: Option<u64>,
+    /// Time to suggest a new session.
+    pub nearly_full: bool,
+}
+
+/// What something cost.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct Cost {
+    /// Null when the model has no price.
+    pub micro_usd: Option<u64>,
+    /// `measured`; `estimated`, when the amount is the most it can have been; or
+    /// `unknown`.
+    pub basis: String,
+}
+
+/// Parameters of `message.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ListMessages {
+    pub session_id: String,
+    /// The `earlier` of the page after this one.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub before: Option<u64>,
+    /// At most and by default `CHAT_LIMITS.page`.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub limit: Option<u32>,
+}
+
+/// The end of a conversation, or with `before` an earlier part of it, as it is
+/// after the event `seq`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct MessagePage {
+    pub seq: u64,
+    /// In reading order, the oldest first.
+    pub messages: Vec<Message>,
+    /// Pass it as `before` to get the part before this one. Null at the start.
+    pub earlier: Option<u64>,
+    /// Those that wait for their turn, oldest first. No agent has seen them.
+    /// They come with the end of the conversation only.
+    pub waiting: Vec<Message>,
+    /// The burst that is going on, if there is one.
+    pub burst: Option<Burst>,
+}
+
+/// The payload of the live message `message.delta`: the next piece of a reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct MessageDelta {
+    pub session_id: String,
+    pub message_id: String,
+    /// Where the piece belongs: how much text comes before it, counted as
+    /// JavaScript counts the `length` of a string.
+    pub at: u64,
+    pub text: String,
+}
+
+// Bursts ----------------------------------------------------------------------
+
+/// One message of the user's and the replies it leads to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct Burst {
+    pub id: String,
+    pub session_id: String,
+    pub thread_id: Option<String>,
+    pub message_id: Option<String>,
+    /// `running`, `waiting` for an answer to `question`, `finished`, `stopped`,
+    /// or `interrupted` when the engine ended first.
+    pub state: String,
+    /// How many replies agents asked each other for. Known once it has ended.
+    pub hops: u32,
+    pub question: Option<Question>,
+}
+
+/// A request that was not sent, and why. `burst.continue` tries it again,
+/// `burst.stop` gives up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct Question {
+    /// Names this question in `burst.continue`.
+    pub id: u64,
+    /// `ask_to_continue` asks for permission to spend. With the others
+    /// something has to change first: `daily_stop`, `price_unknown`,
+    /// `limits_not_set`, `no_key` or a code of the Keychain.
+    pub code: String,
+    /// For `ask_to_continue`: `limit`, or `overrun` when the last reply cost
+    /// more than expected, or `unpriced` when an earlier cost is not known.
+    pub reason: Option<String>,
+    /// Whose reply it is about.
+    pub agent_id: Option<String>,
+    /// The most the request can cost.
+    pub reserve_micro_usd: Option<u64>,
+    /// Spent so far, in this burst or for `daily_stop` today.
+    pub spent_micro_usd: Option<u64>,
+    pub limit_micro_usd: Option<u64>,
+}
+
+/// Parameters of `burst.continue`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ContinueBurst {
+    pub id: String,
+    /// The `id` of the question the user was shown. A yes is good for one
+    /// request and up to the amount in that question.
+    pub question: u64,
+}
+
+// Limits and prices -----------------------------------------------------------
+
+/// `"off"`, or an amount.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub enum SpendLimit {
+    Off,
+    MicroUsd(u64),
+}
+
+/// The answer of `limits.get` and `limits.set`. Null means that the user has
+/// never chosen, and nothing is sent until they have chosen both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct SpendLimits {
+    /// A burst that could cost more asks first.
+    pub burst_ask: Option<SpendLimit>,
+    /// Nothing is sent that could bring the day above this.
+    pub daily_stop: Option<SpendLimit>,
+}
+
+/// Parameters of `limits.set`. What is left out stays as it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts", optional_fields))]
+pub struct SetLimits {
+    pub burst_ask: Option<SpendLimit>,
+    pub daily_stop: Option<SpendLimit>,
+}
+
+/// A model of a provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ModelName {
+    /// `anthropic`, `openai` or `fireworks`.
+    pub provider: String,
+    pub model: String,
+}
+
+/// Millionths of a US dollar for a million tokens: a price page's `$0.375` is
+/// 375000.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ModelRates {
+    pub input: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub output: u64,
+}
+
+/// The answer of `price.get` and `price.set`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ModelPrice {
+    pub provider: String,
+    pub model: String,
+    /// Null when nobody knows. Then the model can only be used with both
+    /// spending limits off.
+    pub rates: Option<ModelRates>,
+    /// The user entered it, rather than it coming with Goober.
+    pub entered: bool,
+    /// How many tokens a prompt can have.
+    pub context: Option<u64>,
+}
+
+/// Parameters of `price.set`. A cache price that is left out becomes the
+/// dearest the provider has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct SetPrice {
+    pub provider: String,
+    pub model: String,
+    pub input: u64,
+    pub output: u64,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub cache_read: Option<u64>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub cache_write: Option<u64>,
+}
+
+/// The answer of `usage.today`: what the engine spent on this calendar day, or
+/// may have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct UsageToday {
+    pub spent_micro_usd: u64,
+    /// Set aside for requests that are under way.
+    pub reserved_micro_usd: u64,
+    /// Requests to models without a price. What they cost is in neither amount.
+    pub unpriced: u64,
+}
+
+/// The answer of `usage.session`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct UsageSession {
+    /// Includes the most that requests under way can cost.
+    pub cost_micro_usd: u64,
+    /// Requests to models without a price, which are not in the amount.
+    pub unpriced: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+}
+
+/// The answer of `provider.test`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ProviderTest {
+    /// Null when the provider took the key and the model.
+    pub problem: Option<ProviderProblem>,
+}
+
+/// What went wrong at a provider. Never holds words of the provider's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ProviderProblem {
+    /// `auth` when the key was refused. That none is stored is the error
+    /// `no_key` instead.
+    pub code: String,
+    pub status: Option<u16>,
+    /// How long the provider asked to wait.
+    pub retry_after_ms: Option<u64>,
+}
+
+// Deleting --------------------------------------------------------------------
+
+/// The answer of `message.purge` and `session.purge`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ChatPurge {
+    /// False while a file still holds some of the text. Nothing shows it any
+    /// more, and the engine keeps trying. Ask again to learn whether it is done.
+    pub finished: bool,
+    /// Why it is not finished.
+    pub blocked_by: Option<String>,
+    /// Texts that were made from what is gone now and can repeat it. They are
+    /// still there.
+    pub copies: Vec<TextCopy>,
+}
+
+/// A text that was made from a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct TextCopy {
+    /// The kind of message, such as `recap`, `merge` or `handoff`, or `brief`
+    /// for the instructions of a coding run.
+    pub kind: String,
+    /// The message, or the coding run.
+    pub id: String,
+    pub session_id: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn limits_on_the_wire() {
+        let limits = SpendLimits {
+            burst_ask: Some(SpendLimit::MicroUsd(2_000_000)),
+            daily_stop: Some(SpendLimit::Off),
+        };
+        let wire = json!({"burst_ask": {"micro_usd": 2_000_000}, "daily_stop": "off"});
+        assert_eq!(serde_json::to_value(limits).expect("serialize"), wire);
+        let set: SetLimits = serde_json::from_value(wire).expect("parse");
+        assert_eq!(
+            (set.burst_ask, set.daily_stop),
+            (limits.burst_ask, limits.daily_stop)
+        );
+        for bad in ["-1", "1.5", "\"1\"", "null"] {
+            let text = format!("{{\"burst_ask\": {{\"micro_usd\": {bad}}}}}");
+            assert!(serde_json::from_str::<SetLimits>(&text).is_err(), "{bad}");
+        }
+    }
+}

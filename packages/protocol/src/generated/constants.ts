@@ -64,3 +64,11 @@ export const LIMITS = {
   agents: 16,
   page: 500,
 } as const;
+
+/** The same for the chat. `microUsd` is the largest limit, `rate` the highest price. */
+export const CHAT_LIMITS = {
+  message: 100000,
+  microUsd: 1000000000000,
+  rate: 1000000000000,
+  page: 200,
+} as const;
