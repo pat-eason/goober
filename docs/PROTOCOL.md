@@ -253,20 +253,23 @@ and answers are the types in `workspace.ts`.
 | `profile.get` | | `Versioned<Profile>` |
 | `profile.update` | `UpdateProfile` | `Versioned<Profile>` |
 | `agent.create`, `agent.update` | `CreateAgent`, `UpdateAgent` | `Versioned<AgentDetails>` |
-| `agent.get`, `agent.archive` | `ById` | `Versioned<AgentDetails>` |
+| `profile.purge_about` | | `Versioned<TextPurge>` |
+| `agent.get`, `agent.archive`, `agent.restore` | `ById` | `Versioned<AgentDetails>` |
+| `agent.purge_persona` | `ById` | `Versioned<TextPurge>` |
 | `agent.list` | `ListAll` | `Page<Agent>` |
 | `channel.create`, `channel.set_agents` | `CreateChannel`, `SetChannelAgents` | `Versioned<ChatChannel>` |
 | `channel.get` | `ById` | `Versioned<ChatChannel>` |
 | `channel.list` | `ListAll` | `Page<ChatChannel>` |
 | `project.create`, `project.rename` | `CreateProject`, `RenameProject` | `Versioned<Project>` |
-| `project.get`, `project.close` | `ById` | `Versioned<Project>` |
+| `project.get`, `project.close`, `project.reopen` | `ById` | `Versioned<Project>` |
 | `project.list` | `ListProjects` | `Page<Project>` |
 | `project.purge` | `ById` | `Versioned<ProjectPurge>` |
 | `session.create`, `session.rename` | `CreateSession`, `RenameSession` | `Versioned<Session>` |
-| `session.get`, `session.close`, `session.archive` | `ById` | `Versioned<Session>` |
+| `session.get`, `session.close`, `session.archive`, `session.reopen` | `ById` | `Versioned<Session>` |
 | `session.list` | `ListSessions` | `Page<Session>` |
 | `secrets.set` | `SetSecret` | `Empty` |
 | `secrets.exists` | `SecretName` | `SecretExists` |
+| `secrets.delete` | `SecretName` | `SecretDeleted` |
 
 ### State and events
 
@@ -312,6 +315,30 @@ their names. Refused are:
 The folder of a project can be moved later, and a drive can go away. The stored
 path does not change then. Whoever starts something there has to look again.
 
+### Ways back
+
+`agent.restore`, `session.reopen` and `project.reopen` undo `archive` and
+`close`.
+
+- A session can be reopened whether it was closed or archived, as long as its
+  project is open. It keeps its agents.
+- A project can be reopened until it is purged. Its folder has to be where it
+  was, and is looked at as for a new project: it is refused when it is gone, when
+  a link is in its place, and when it now lies inside or around another
+  project's. The sessions of the project stay as they are.
+
+### Purging the persona of an agent and the text about the user
+
+`agent.purge_persona` and `profile.purge_about` delete such a text for good, with
+every earlier version of it. The agent stays and works without a persona until it
+gets another. Nothing else in the profile is touched.
+
+A session refers to the text about the user that it started with and has no copy
+of it. So every session loses the text that was purged, and goes on without it.
+What was sent to a provider before is out of reach.
+
+`finished` means the same as it does for a project.
+
 ### Purging a project
 
 `project.purge` takes a closed project and deletes, for good, what says what it
@@ -344,10 +371,11 @@ back. `secrets.exists` only says whether there is one.
 | `identifier_unknown` | Not one of `COLORS` or `ICONS` |
 | `too_many_agents`, `agent_twice`, `agent_archived`, `agents_required`, `lead_not_in_agents` | About a list of agents |
 | `channel_archived`, `project_closed`, `project_open` | It has to be in another state for this |
+| `project_purged`, `workspace_forgotten` | It cannot be reopened, because nobody knows its folder any more |
 | `workspace_kind_unavailable` | This engine cannot make worktrees |
 | `folder_not_absolute`, `folder_not_found`, `folder_not_a_folder`, `folder_link_loop`, `folder_not_readable`, `folder_characters`, `folder_path_too_long` | The path does not lead to a folder that can be used |
 | `folder_in_workspace`, `folder_contains_workspace`, `folder_in_workspaces_root`, `folder_contains_workspaces_root`, `folder_reserved` | See [Folders](#folders) |
-| `folder_changed` | The folder was replaced while the engine looked at it. Try again |
+| `folder_changed` | The folder was replaced while the engine looked at it, or a link is where the folder of a closed project was |
 | `key_invalid` | A key is 1 to 4,096 printable ASCII characters without spaces |
 | `keychain_denied`, `keychain`, `secret_store_failed` | The Keychain is locked, the user said no, or it failed |
 

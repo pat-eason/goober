@@ -73,6 +73,11 @@ and cannot approve or deny anything. Hook output can reach an agent's context,
 and a decision object is how a permission hook decides, so the reporter never
 emits either.
 
+## Purging a project
+
+Purging a project removes what it is called and where it is, not what was said
+in its sessions.
+
 ## Known limits
 
 These are gaps, stated plainly.
