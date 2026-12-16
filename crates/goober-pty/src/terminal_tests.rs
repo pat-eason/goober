@@ -10,13 +10,13 @@ use crate::stream::{HIGH_WATERMARK, OutputStream, Received};
 use crate::terminal::{ATTACH_HISTORY, ExitStatus, GridMode, Terminal};
 use crate::{CommandSpec, PtyError};
 
-const SIZE: TermSize = TermSize {
+pub(crate) const SIZE: TermSize = TermSize {
     cols: 120,
     rows: 40,
 };
-const LONG: Duration = Duration::from_secs(20);
+pub(crate) const LONG: Duration = Duration::from_secs(20);
 
-fn command(argv: &[&str]) -> CommandSpec {
+pub(crate) fn command(argv: &[&str]) -> CommandSpec {
     CommandSpec {
         argv: argv.iter().map(OsString::from).collect(),
         env: [
@@ -30,12 +30,12 @@ fn command(argv: &[&str]) -> CommandSpec {
     }
 }
 
-fn spawn(argv: &[&str]) -> Terminal {
+pub(crate) fn spawn(argv: &[&str]) -> Terminal {
     Terminal::spawn(&command(argv), SIZE, GridMode::ScreenOnly).expect("spawn")
 }
 
 #[track_caller]
-fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+pub(crate) fn eventually(what: &str, mut check: impl FnMut() -> bool) {
     let deadline = Instant::now() + LONG;
     while !check() {
         assert!(Instant::now() < deadline, "timed out waiting for: {what}");

@@ -9,11 +9,12 @@ use std::sync::{Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 use std::{fmt, io};
 
-use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
+use portable_pty::{Child, CommandBuilder, PtySize, SlavePty, native_pty_system};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::io::Errno;
-use rustix::termios::{Winsize, tcsetwinsize};
+use rustix::process::Pid;
+use rustix::termios::{Action, Winsize, tcflow, tcgetsid, tcsetwinsize};
 
 use crate::error::PtyError;
 use crate::screen::TermSize;
@@ -44,11 +45,8 @@ impl fmt::Debug for CommandSpec {
     }
 }
 
-/// Start `command` on a new pseudo-terminal.
-pub(crate) fn spawn(
-    command: &CommandSpec,
-    size: TermSize,
-) -> Result<(Master, Box<dyn Child + Send + Sync>), PtyError> {
+/// Turn `command` into what portable-pty runs.
+pub(crate) fn builder(command: &CommandSpec) -> Result<CommandBuilder, PtyError> {
     if command.argv.is_empty() {
         return Err(PtyError::EmptyArgv);
     }
@@ -62,16 +60,45 @@ pub(crate) fn spawn(
         builder.env(key, value);
     }
     builder.cwd(&command.cwd);
+    Ok(builder)
+}
 
-    // Allocating a pseudo-terminal fails only when the system has run out of
-    // them or of descriptors, and portable-pty reports that as plain text.
-    let pair = native_pty_system()
-        .openpty(PtySize {
+/// A program on its pseudo-terminal.
+pub(crate) struct Started {
+    pub master: Master,
+    pub slave: Slave,
+    pub child: Box<dyn Child + Send + Sync>,
+}
+
+/// The program's side of the terminal, held open by this process until
+/// everything the program printed has been read. Without it the last output is
+/// lost whenever nobody reads for a moment.
+///
+/// A program that exits first closes its descriptors. If that closes the
+/// terminal for the last time, macOS waits 0.6 seconds for the output to be
+/// read and then throws it away. With this descriptor open it is not the last
+/// time. The program goes on to give up its controlling terminal, and there
+/// macOS waits for the output without a limit. After that it revokes the
+/// terminal from every process, this one included, so [`Master::read`] still
+/// sees the end although this descriptor is open.
+///
+/// Only a program that the terminal controls ends it that way; see
+/// [`Master::controls`].
+pub(crate) struct Slave(#[allow(dead_code)] Box<dyn SlavePty + Send>);
+
+/// Start a program on a new pseudo-terminal.
+pub(crate) fn start(builder: CommandBuilder, size: TermSize) -> Result<Started, PtyError> {
+    // Apart from lost races, allocating a pseudo-terminal fails only when the
+    // system has run out of them or of descriptors, and portable-pty reports
+    // that as plain text.
+    let pair = retry_lost_race(|| {
+        native_pty_system().openpty(PtySize {
             rows: size.rows,
             cols: size.cols,
             ..PtySize::default()
         })
-        .map_err(|err| PtyError::Unavailable(format!("{err:#}")))?;
+    })
+    .map_err(|err| PtyError::Unavailable(format!("{err:#}")))?;
     let raw = pair
         .master
         .as_raw_fd()
@@ -81,7 +108,44 @@ pub(crate) fn spawn(
         .slave
         .spawn_command(builder)
         .map_err(PtyError::from_spawn)?;
-    Ok((master, child))
+    Ok(Started {
+        master,
+        slave: Slave(pair.slave),
+        child,
+    })
+}
+
+/// Kill a program whose output nobody is going to read. `master` is whatever
+/// owns the [`Master`].
+pub(crate) fn abandon<M>(master: M, slave: Slave, mut child: Box<dyn Child + Send + Sync>) {
+    let _ = child.kill();
+    // The program cannot finish leaving while there is output to read. Closing
+    // the master throws the output away.
+    drop(master);
+    let _ = child.wait();
+    drop(slave);
+}
+
+/// `EREDRIVEOPEN`, a code macOS means to keep to itself: "open it again". Two
+/// processes that open `/dev/ptmx` at the same moment can be given the same
+/// terminal, and the second one gets this instead of a descriptor.
+const LOST_RACE: i32 = -6;
+
+/// Losing three times in a row has not been seen, even with 24 processes doing
+/// nothing but opening terminals.
+const OPEN_ATTEMPTS: usize = 10;
+
+/// Call `open` again when it lost the race for a terminal, and only then.
+fn retry_lost_race<T>(mut open: impl FnMut() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    // portable-pty passes the system's error on as text.
+    let lost = format!("{:?}", io::Error::from_raw_os_error(LOST_RACE));
+    for _ in 1..OPEN_ATTEMPTS {
+        match open() {
+            Err(err) if format!("{err:#}").contains(&lost) => std::thread::yield_now(),
+            result => return result,
+        }
+    }
+    open()
 }
 
 /// Duplicate the master so this crate owns a descriptor it can read, write and
@@ -137,8 +201,24 @@ impl Master {
         Ok(())
     }
 
-    /// Wait for output and read some of it. Returns 0 when the program and
-    /// everything it started have let go of the terminal.
+    /// True when the program `pid` leads the session of this terminal, which
+    /// makes macOS revoke the terminal when the program ends.
+    ///
+    /// Every program started by [`start`] does, from before it runs until its
+    /// output has been read. The exception is one that was killed before it
+    /// got as far as taking the terminal, which then also printed nothing.
+    pub fn controls(&self, pid: Pid) -> bool {
+        tcgetsid(&self.fd).is_ok_and(|leader| leader == pid)
+    }
+
+    /// Let output flow again after Ctrl-S. A program cannot finish leaving
+    /// while its output is stopped.
+    pub fn resume_output(&self) {
+        let _ = tcflow(&self.fd, Action::OOn);
+    }
+
+    /// Wait for output and read some of it. Returns 0 when the terminal was
+    /// revoked because its program ended, or when nobody has it open any more.
     pub fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
         loop {
             match rustix::io::read(&self.fd, &mut *buf) {
@@ -249,6 +329,48 @@ impl Master {
                 Err(Errno::INTR) => {}
                 Err(err) => return Err(err.into()),
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fail with `errors` in turn, then succeed. Returns the outcome and the
+    /// number of calls.
+    fn open_after(errors: &[i32]) -> (anyhow::Result<()>, usize) {
+        let mut calls = 0;
+        let result = retry_lost_race(|| {
+            calls += 1;
+            match errors.get(calls - 1) {
+                // How portable-pty reports it.
+                Some(code) => anyhow::bail!(
+                    "failed to openpty: {:?}",
+                    io::Error::from_raw_os_error(*code)
+                ),
+                None => Ok(()),
+            }
+        });
+        (result, calls)
+    }
+
+    #[test]
+    fn only_a_lost_race_is_tried_again() {
+        let (result, calls) = open_after(&[LOST_RACE, LOST_RACE]);
+        assert!(result.is_ok());
+        assert_eq!(calls, 3);
+
+        let (result, calls) = open_after(&[LOST_RACE; 1_000]);
+        assert!(result.is_err());
+        assert_eq!(calls, OPEN_ATTEMPTS);
+
+        // ENXIO, out of terminals, and EMFILE, out of descriptors. -60 is not
+        // a real code, but it starts like the one that counts.
+        for code in [6, 24, -60] {
+            let (result, calls) = open_after(&[code]);
+            assert!(result.is_err());
+            assert_eq!(calls, 1, "{code}");
         }
     }
 }

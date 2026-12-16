@@ -9,7 +9,7 @@ use portable_pty::Child;
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
 
 use crate::error::PtyError;
-use crate::pty::{self, CommandSpec, Master};
+use crate::pty::{self, CommandSpec, Master, Slave, Started};
 use crate::ring::OutputRing;
 use crate::screen::{Grid, Screen, TermSize};
 use crate::snapshot::{Capture, LiveScreen, Snapshot};
@@ -103,8 +103,18 @@ impl Terminal {
         if !size.is_valid() {
             return Err(PtyError::InvalidSize);
         }
-        let (master, mut child) = pty::spawn(command, size)?;
+        Self::host(pty::start(pty::builder(command)?, size)?, size, grid)
+    }
+
+    /// Look after a program that is already running.
+    pub(crate) fn host(started: Started, size: TermSize, grid: GridMode) -> Result<Self, PtyError> {
+        let Started {
+            master,
+            slave,
+            child,
+        } = started;
         let Some(pid) = child.process_id().and_then(|pid| Pid::from_raw(pid as i32)) else {
+            pty::abandon(master, slave, child);
             return Err(PtyError::Spawn("the program has no process id".to_owned()));
         };
         let shared = Arc::new(Shared {
@@ -121,16 +131,18 @@ impl Terminal {
             .name(format!("pty-{}", pid.as_raw_nonzero()))
             .stack_size(READER_STACK)
             .spawn(move || {
-                if let Ok(child) = take.recv() {
-                    reader.run(child);
+                if let Ok((slave, child)) = take.recv() {
+                    reader.run(slave, child);
                 }
             });
         if let Err(err) = started {
-            let _ = child.kill();
-            let _ = child.wait();
+            pty::abandon(shared, slave, child);
             return Err(PtyError::Unavailable(err.to_string()));
         }
-        let _ = hand_over.send(child);
+        // Holding on to a terminal that nothing will revoke would keep it open
+        // for ever.
+        let slave = shared.master.controls(pid).then_some(slave);
+        let _ = hand_over.send((slave, child));
         Ok(Self { shared })
     }
 
@@ -250,8 +262,9 @@ impl Shared {
     }
 
     /// The terminal's thread: read until the terminal closes, then collect the
-    /// exit status.
-    fn run(&self, child: Box<dyn Child + Send + Sync>) {
+    /// exit status. However long that takes, `slave` keeps what the program
+    /// printed from being thrown away.
+    fn run(&self, slave: Option<Slave>, child: Box<dyn Child + Send + Sync>) {
         let mut buf = vec![0; READ_BUFFER];
         while let Ok(n @ 1..) = self.master.read(&mut buf) {
             let (answer, views) = self.session().output(&buf[..n]);
@@ -262,6 +275,7 @@ impl Shared {
                 view.wait_for_room();
             }
         }
+        drop(slave);
         self.session().end();
         self.reap(child);
     }
@@ -284,21 +298,43 @@ impl Shared {
         self.exited.notify_all();
     }
 
+    /// Signal the program to end. It cannot finish exiting until everything it
+    /// printed has been read, so nothing may hold that up: see also
+    /// [`close`](Self::close).
     fn signal(&self, signal: Signal) {
         let exit = self.exit();
         if exit.is_none() {
             let _ = kill_process(self.pid, signal);
+            self.master.resume_output();
         }
     }
 
-    /// Stop letting slow views hold back output. A program cannot finish
-    /// exiting until the terminal has taken what it printed.
+    /// Stop letting slow views hold back output.
     fn close(&self) {
         let mut session = self.session();
         session.closing = true;
         for view in &session.views {
             view.stop_throttling();
         }
+    }
+}
+
+#[cfg(test)]
+impl Terminal {
+    /// Keep the terminal's thread from reading more than once until the guard
+    /// is dropped.
+    pub(crate) fn starve_reader(&self) -> MutexGuard<'_, Session> {
+        self.shared.session()
+    }
+
+    /// The output still in the ring.
+    pub(crate) fn printed(&self) -> Vec<u8> {
+        self.shared.session().ring.to_vec()
+    }
+
+    /// Run `check` while the exit status cannot change.
+    pub(crate) fn with_exit<R>(&self, check: impl FnOnce(Option<&ExitStatus>) -> R) -> R {
+        check(self.shared.exit().as_ref())
     }
 }
 
