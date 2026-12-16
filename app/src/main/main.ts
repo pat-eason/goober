@@ -15,6 +15,7 @@ import {
 } from "electron";
 import { loadBundle, respond, SCHEME } from "./bundle.ts";
 import { askEngine, resolveDataDir } from "./data-dir.ts";
+import { chooseFolder } from "./dialogs/folder.ts";
 import { Link } from "./engine/link.ts";
 import { engineEnvironment, findEngine, startEngine } from "./engine/start.ts";
 import {
@@ -119,9 +120,10 @@ async function run(): Promise<void> {
       startEngine(engine, engineEnvironment(process.env, dataDir)),
     log,
   });
-  const pages = new Pages(link, ipcMain, (address) => {
+  const openExternal = (address: string) => {
     shell.openExternal(address).catch(() => log("no browser to open"));
-  });
+  };
+  const pages = new Pages(link, ipcMain, openExternal, chooseFolder);
   // In memory only. What the user sets is kept by the engine, and nothing of a
   // page, a worker or a cache is left for the next version.
   const session = sessions.fromPartition("goober", { cache: false });
