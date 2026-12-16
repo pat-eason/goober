@@ -16,6 +16,10 @@ pub struct Participants {
     /// The text about the user as it was when the session started. The id
     /// tells whether the profile has changed since, which is when
     /// [`Self::profile_now`] is another one.
+    ///
+    /// Both can be purged at any time, and then the session goes on without.
+    /// Whoever shows such a text somewhere else has to refer to it by its id,
+    /// because a purge does not find a copy.
     pub profile: Option<(ContentId, StoredText)>,
     /// The text about the user that the profile has now.
     pub profile_now: Option<(ContentId, StoredText)>,
@@ -36,6 +40,7 @@ pub struct Participant {
     pub name: StoredText,
     pub provider: String,
     pub model: String,
+    /// Both None and [`StoredText::Purged`] mean that it works without one.
     pub persona: Option<StoredText>,
     pub archived: bool,
 }

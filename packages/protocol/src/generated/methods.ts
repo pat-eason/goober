@@ -6,6 +6,8 @@ export const METHODS = [
   "agent.create",
   "agent.get",
   "agent.list",
+  "agent.purge_persona",
+  "agent.restore",
   "agent.update",
   "channel.create",
   "channel.get",
@@ -15,6 +17,7 @@ export const METHODS = [
   "events.subscribe",
   "events.unsubscribe",
   "profile.get",
+  "profile.purge_about",
   "profile.update",
   "project.close",
   "project.create",
@@ -22,6 +25,8 @@ export const METHODS = [
   "project.list",
   "project.purge",
   "project.rename",
+  "project.reopen",
+  "secrets.delete",
   "secrets.exists",
   "secrets.set",
   "session.archive",
@@ -30,6 +35,7 @@ export const METHODS = [
   "session.get",
   "session.list",
   "session.rename",
+  "session.reopen",
 ] as const;
 
 export type Method = (typeof METHODS)[number];

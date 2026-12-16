@@ -36,6 +36,10 @@ fn refused(code: &'static str, message: &'static str) -> WorkspaceError {
     WorkspaceError::refused(code, message)
 }
 
+fn changed() -> WorkspaceError {
+    refused("folder_changed", "path: the folder was moved or replaced")
+}
+
 /// A folder as it was when it was opened.
 #[derive(Debug)]
 pub(super) struct Folder {
@@ -48,6 +52,19 @@ pub(super) struct Folder {
 impl Folder {
     /// Find the folder that `path` leads to.
     pub(super) fn open(path: &str) -> Result<Self, WorkspaceError> {
+        Self::open_with(path, 0)
+    }
+
+    /// Find the folder that a stored path stands for. A stored path had no link
+    /// in it, so one that has now leads somewhere else.
+    pub(super) fn open_stored(path: &str) -> Result<Self, WorkspaceError> {
+        Self::open_with(path, libc::O_NOFOLLOW_ANY).map_err(|err| match err.code() {
+            "folder_link_loop" => changed(),
+            _ => err,
+        })
+    }
+
+    fn open_with(path: &str, flags: i32) -> Result<Self, WorkspaceError> {
         if !path.starts_with('/') {
             return Err(refused(
                 "folder_not_absolute",
@@ -55,7 +72,7 @@ impl Folder {
             ));
         }
         check_characters(path)?;
-        let opened = open_directory(Path::new(path), 0).map_err(|err| cannot_open(&err))?;
+        let opened = open_directory(Path::new(path), flags).map_err(|err| cannot_open(&err))?;
         let id = opened.metadata().map_err(|err| cannot_open(&err))?;
         let id = file_id(&id);
 
@@ -95,10 +112,7 @@ impl Folder {
         if now.is_ok_and(|now| file_id(&now) == self.id) {
             return Ok(());
         }
-        Err(refused(
-            "folder_changed",
-            "path: the folder was moved or replaced just now",
-        ))
+        Err(changed())
     }
 
     /// How this folder lies to `other`, which may be gone.

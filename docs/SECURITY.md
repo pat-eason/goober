@@ -119,6 +119,11 @@ engine opens it.
 - The fuses are set when the app is packaged, which no build does yet. A packaged
   app already refuses to start with a switch that opens it to a debugger.
 
+## Purging a project
+
+Purging a project removes what it is called and where it is, not what was said
+in its sessions.
+
 ## Known limits
 
 These are gaps, stated plainly.

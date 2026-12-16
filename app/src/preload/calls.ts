@@ -21,11 +21,13 @@ import type {
   ProjectPurge,
   RenameProject,
   RenameSession,
+  SecretDeleted,
   SecretExists,
   SecretName,
   Session,
   SetChannelAgents,
   SetSecret,
+  TextPurge,
   UpdateAgent,
   UpdateProfile,
   Versioned,
@@ -41,10 +43,13 @@ export interface Calls {
   "engine.ping": Call<Empty, Empty>;
   "profile.get": Call<Empty, Versioned<Profile>>;
   "profile.update": Call<UpdateProfile, Versioned<Profile>>;
+  "profile.purge_about": Call<Empty, Versioned<TextPurge>>;
   "agent.create": Call<CreateAgent, Versioned<AgentDetails>>;
   "agent.update": Call<UpdateAgent, Versioned<AgentDetails>>;
   "agent.get": Call<ById, Versioned<AgentDetails>>;
   "agent.archive": Call<ById, Versioned<AgentDetails>>;
+  "agent.restore": Call<ById, Versioned<AgentDetails>>;
+  "agent.purge_persona": Call<ById, Versioned<TextPurge>>;
   "agent.list": Call<ListAll, Page<Agent>>;
   "channel.create": Call<CreateChannel, Versioned<ChatChannel>>;
   "channel.set_agents": Call<SetChannelAgents, Versioned<ChatChannel>>;
@@ -54,6 +59,7 @@ export interface Calls {
   "project.rename": Call<RenameProject, Versioned<Project>>;
   "project.get": Call<ById, Versioned<Project>>;
   "project.close": Call<ById, Versioned<Project>>;
+  "project.reopen": Call<ById, Versioned<Project>>;
   "project.list": Call<ListProjects, Page<Project>>;
   "project.purge": Call<ById, Versioned<ProjectPurge>>;
   "session.create": Call<CreateSession, Versioned<Session>>;
@@ -61,9 +67,11 @@ export interface Calls {
   "session.get": Call<ById, Versioned<Session>>;
   "session.close": Call<ById, Versioned<Session>>;
   "session.archive": Call<ById, Versioned<Session>>;
+  "session.reopen": Call<ById, Versioned<Session>>;
   "session.list": Call<ListSessions, Page<Session>>;
   "secrets.set": Call<SetSecret, Empty>;
   "secrets.exists": Call<SecretName, SecretExists>;
+  "secrets.delete": Call<SecretName, SecretDeleted>;
 }
 
 /** What can be called by name: those above that the engine really has. */
