@@ -199,6 +199,7 @@ impl Chat {
                 role: Role::User,
                 text: "Hello".to_owned(),
             }],
+            shared: 0,
         };
         let order = Order {
             provider,

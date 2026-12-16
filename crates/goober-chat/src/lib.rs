@@ -83,6 +83,7 @@ pub mod speaker;
 pub mod spend;
 #[cfg(test)]
 mod testing;
+pub mod threads;
 pub mod tokens;
 
 pub use names::{AgentId, Handle, HandleError};
