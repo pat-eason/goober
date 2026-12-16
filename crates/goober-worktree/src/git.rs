@@ -24,7 +24,8 @@
 //! **Open:** the filters of a repository (`filter.<name>.smudge`, `.process`)
 //! run when a worktree is filled, because without them its files would be
 //! wrong. They can be set in the repository's own settings. So can a program
-//! that changes these settings between the look at them and the command.
+//! that changes these settings between the look at them and the command. Looking
+//! at what is in a worktree runs no filter: see `report`.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -76,7 +77,8 @@ pub struct GitLimits {
     pub look: Duration,
     /// For one that can read a whole repository or write a whole checkout.
     pub work: Duration,
-    /// What a command may print.
+    /// What a command that looks something up may print. The others may print
+    /// eight times as much.
     pub output: usize,
 }
 
@@ -172,7 +174,20 @@ impl Git {
         input: Vec<u8>,
     ) -> Result<Answer, Refused> {
         let program = self.program.get_or_try_init(|| self.find()).await?;
-        self.run(program, about, takes, args, input).await
+        self.run(program, about, takes, &[], args, input).await
+    }
+
+    /// The same without input, and with more settings that win over all others.
+    pub(crate) async fn ask_with(
+        &self,
+        settings: &[String],
+        about: About<'_>,
+        takes: Takes,
+        args: &[&str],
+    ) -> Result<Answer, Refused> {
+        let program = self.program.get_or_try_init(|| self.find()).await?;
+        self.run(program, about, takes, settings, args, Vec::new())
+            .await
     }
 
     async fn run(
@@ -180,11 +195,16 @@ impl Git {
         program: &Path,
         about: About<'_>,
         takes: Takes,
+        settings: &[String],
         args: &[&str],
         input: Vec<u8>,
     ) -> Result<Answer, Refused> {
         let mut all: Vec<OsString> = vec!["--no-pager".into()];
-        for setting in SETTINGS {
+        for setting in SETTINGS
+            .iter()
+            .copied()
+            .chain(settings.iter().map(String::as_str))
+        {
             all.extend(["-c".into(), setting.into()]);
         }
         let mut set: Vec<(&'static str, OsString)> = vec![
@@ -223,7 +243,11 @@ impl Git {
             set,
             dir: dir.to_owned(),
             input,
-            most: self.limits.output,
+            most: match takes {
+                Takes::Look => self.limits.output,
+                // A line for each file of a checkout.
+                Takes::Work => self.limits.output.saturating_mul(8),
+            },
             time: match takes {
                 Takes::Look => self.limits.look,
                 Takes::Work => self.limits.work,
@@ -263,7 +287,7 @@ impl Git {
         for place in PLACES.map(Path::new).into_iter().filter(|it| it.is_file()) {
             found = true;
             let about = About::Folder(Path::new("/"));
-            let asked = self.run(place, about, Takes::Look, &["version"], Vec::new());
+            let asked = self.run(place, about, Takes::Look, &[], &["version"], Vec::new());
             if let Ok(answer) = asked.await
                 && version(&answer.output).is_some_and(|version| version >= OLDEST)
             {

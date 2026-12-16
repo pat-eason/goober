@@ -250,7 +250,8 @@ branch. That keeps the work of two projects apart.
   What a program in one of them changes there counts for all.
 - Goober never changes the files, the index, the branch or the git settings of
   your main checkout. Making a workspace adds a branch and git's record of the
-  worktree to the repository, and nothing else.
+  worktree to the repository, and nothing else. Removing one clears that record.
+  The branch stays, until you ask for it to be deleted.
 
 ### Git in a repository that came from somebody else
 
@@ -266,6 +267,8 @@ run on status as well as checkout,
 and a repository's own settings can define them. Goober lets them run when it
 fills a new worktree, because its files would be wrong otherwise. A repository
 that you cloned brings no settings along; one that you copied or unpacked can.
+When Goober only looks at what is in a worktree, it turns all filters off. A file
+that only a filter knows to be unchanged may then be reported as changed.
 
 ### The setup command
 
@@ -280,7 +283,8 @@ a workspace setup command is a string the user typed into the app, once per repo
   to every user of the Mac. Do not put secrets in it.
 - What it prints can hold secrets too. It goes to a file that only you can read,
   `logs/workspace-setup/` in the data directory, at most 1 MiB, and to nothing
-  else. The file is kept until the next attempt begins or the project is purged.
+  else. The file is kept until the next attempt begins, the workspace is removed
+  or forgotten, or the project is purged.
 - Replacing or clearing the command, or the list of files to copy, deletes the
   old text for good. Removing the repository from Goober deletes both.
 - It runs in your login shell with the same few variables that a terminal starts
@@ -303,8 +307,8 @@ have written, and no git command has a force flag. A check of the repository
 enforces both.
 
 - Removing a workspace
-  moves the folder to the Trash. Until Goober can do that, there is no way to
-  remove one from the app.
+  moves the folder to the Trash. See
+  [Removing a workspace](#removing-a-workspace).
 - When a workspace cannot be made, git removes the files it has just written, and
   Goober removes the branch, if it still is where it was made a moment ago, and
   the folder, if it is empty. Anything else stays, and the project says so.
@@ -319,6 +323,62 @@ run there, and no link is followed. What is copied or run goes into the folder
 that was opened, whatever its path leads to by then. Git itself can only be given
 a path. A program of yours that swaps folders at that very moment can make git
 write somewhere else. Goober notices that afterwards, and does not go on.
+
+### Removing a workspace
+
+The folder goes to the Trash in one piece, by macOS's own call
+(`trashItemAtURL:resultingItemURL:error:`), or it stays where it is. When the
+Trash does not work, nothing has changed, and there is no second way.
+
+**You are told first** what a new checkout would not bring back: changed,
+untracked and ignored files, commits on no other branch, repositories inside,
+files that git was told not to look at, a rebase or merge that is not finished,
+submodules, and runs of coding agents that are parked there. What cannot be
+checked is listed as that. Looking starts no program but git, and changes nothing.
+
+**Your yes is for what you saw.** It carries a digest of the report, with the
+size, time and number of every file that is named. If anything of it has changed,
+you are asked again. An ignored folder, such as `node_modules`, is one line, and
+what programs change inside of it meanwhile is not noticed.
+
+**It is refused**
+
+- for a folder that Goober did not make. Goober only forgets that one.
+- when what is at the path is not the worktree that was made there. The folder
+  and git's record have to name each other, and no link is followed.
+- while a terminal, a coding agent, a setup or a reply runs that Goober started
+  for it. Programs that you started elsewhere are not known to Goober.
+- when another worktree, the folder of another project or a repository that other
+  worktrees need is inside of it, and when you locked it with `git worktree lock`.
+
+The Trash can only be given a path, as git. So the folder is kept open, and
+looked for afterwards. If another one had taken its place at that moment, that one
+is put back.
+
+**What becomes of git's part.** Commits on no branch get one,
+`goober/rescued/<id>`, before anything is moved. Then git's record of that one
+worktree is cleared, and of no other: `git worktree prune` is never run. Git
+deletes a folder that it finds at the path of the record, so the record is given a
+path first at which there is nothing. The record stays when something is in it
+that is nowhere else, such as an unfinished rebase or the repository of a
+submodule. What goes with it is which changes were staged, and the list of
+commits that this worktree was once at (`git reflog`).
+
+**Getting it back.** A folder that is put back, by you or by Goober, gets a new
+record, and no file in it but its one-line `.git` file is changed. Nothing is ever
+overwritten. If the folder is gone, a new one is made from the branch. If the
+engine ends in the middle, the next one finds out how far it got. The folder is
+then where it was, or in the Trash.
+
+Where a folder is in the Trash is stored in the database, not in events or logs,
+and goes when the project is purged. The folder itself stays in the Trash then.
+
+Only builds for people use your Trash. Development builds and tests have a folder
+for it in their data directory, and `scripts/check-trash.sh` makes sure of it.
+
+**Deleting the branch** is something you ask for separately. Goober does it only
+when all commits of the branch are in the branch that it was made from, and git
+compares and deletes in one step, so that a commit made meanwhile keeps it.
 
 ## Terminals
 

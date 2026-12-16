@@ -80,7 +80,9 @@ impl Ground {
         };
         let dirs = [dir(), dir()];
         let database = Database::open(&dirs[0].path().join("d")).expect("opens");
-        let context = Context::new(database, Arc::new(MemoryStore::new()), dirs[0].path());
+        let secrets = Arc::new(MemoryStore::new());
+        let trash = Arc::new(goober_trash::FolderTrash::new(dirs[0].path().join("trash")));
+        let context = Context::new(database, secrets, trash, dirs[0].path());
         let workspace = &context.workspace;
         let user = Actor::User;
         let mut agents = Vec::new();

@@ -14,6 +14,7 @@ pub mod handoff;
 pub mod handshake;
 pub mod message;
 pub mod project_workspace;
+pub mod project_workspace_removal;
 pub mod settings;
 pub mod terminal;
 pub mod thread_merge;

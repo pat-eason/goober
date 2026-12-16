@@ -82,7 +82,7 @@ struct Entry {
 }
 
 /// The right to do something in a workspace. It ends when this is dropped.
-pub(super) struct Slot {
+pub(in crate::services) struct Slot {
     all: Arc<Mutex<All>>,
     workspace: Id,
     _over: watch::Sender<()>,
@@ -230,7 +230,7 @@ impl ProjectWorkspaces {
     /// Begin the setup of a workspace whose folder is there. Returns once that
     /// is stored; the rest goes on by itself. False when the workspace is in
     /// none of the states `from` any more.
-    pub(super) async fn begin_setup(
+    pub(in crate::services) async fn begin_setup(
         &self,
         slot: Slot,
         actor: Actor,
@@ -496,7 +496,7 @@ impl ProjectWorkspaces {
                 return Err(refused(
                     "workspace_incomplete",
                     "git did not finish this workspace, so some of its files can be missing; \
-                     close the project, move the folder to the Trash, and create a new one",
+                     remove the workspace, and recover it then",
                 ));
             }
         }
@@ -535,7 +535,15 @@ impl ProjectWorkspaces {
         if !self.inner.busy.stop(&workspace, Stop::User).await {
             return Err(still_creating());
         }
-        let data_dir = self.inner.data_dir.clone();
+        self.delete_log(&workspace).await
+    }
+
+    /// Delete what the setup of a workspace printed.
+    pub(in crate::services) async fn delete_log(
+        &self,
+        workspace: &Id,
+    ) -> Result<(), WorkspaceError> {
+        let (data_dir, workspace) = (self.inner.data_dir.clone(), workspace.clone());
         blocking(move || {
             log::delete(&data_dir, &workspace).map_err(|_| {
                 refused(
@@ -559,7 +567,7 @@ impl ProjectWorkspaces {
 fn still_creating() -> WorkspaceError {
     refused(
         "workspace_busy",
-        "the workspace is still being made; try again in a moment",
+        "the workspace is being made, removed or recovered; try again in a moment",
     )
 }
 

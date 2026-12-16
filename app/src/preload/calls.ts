@@ -46,6 +46,8 @@ import type {
   ProjectPurge,
   ProviderTest,
   PurgeText,
+  RecoverWorkspace,
+  RemoveWorkspace,
   RenameProject,
   RenameSession,
   RenameThread,
@@ -86,6 +88,10 @@ import type {
   UsageSession,
   UsageToday,
   Versioned,
+  WorkspaceForgotten,
+  WorkspaceRecovery,
+  WorkspaceRemoval,
+  WorkspaceReport,
   WorkspacesChecked,
   WorkspacesRoot,
 } from "@goober/protocol";
@@ -190,6 +196,16 @@ export interface Calls {
   "workspace.check": Call<CheckWorkspaces, WorkspacesChecked>;
   "workspace.root": Call<Empty, WorkspacesRoot>;
   "workspace.set_root": Call<SetWorkspacesRoot, WorkspacesRoot>;
+  // A user has to see the report before anything goes to the Trash.
+  "workspace.report": Call<ById, WorkspaceReport>;
+  "workspace.remove": Call<RemoveWorkspace, WorkspaceRemoval>;
+  "workspace.recover": Call<RecoverWorkspace, WorkspaceRecovery>;
+  "workspace.restore_from_trash": Call<ById, WorkspaceRecovery>;
+  "workspace.forget": Call<ById, WorkspaceForgotten>;
+  "workspace.delete_merged_branch": Call<ById, Empty>;
+  // The id is that of a build worktree.
+  "worktree.report": Call<ById, WorkspaceReport>;
+  "worktree.remove": Call<RemoveWorkspace, WorkspaceRemoval>;
 }
 
 /** What can be called by name: those above that the engine really has. */

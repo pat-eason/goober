@@ -178,6 +178,20 @@ seed_fail "deleting a file" $G $TREE 'fs::remove_file(path)?;'
 seed_fail "deleting by another name" $G $TREE 'use std::fs::remove_file as drop_file;'
 seed_fail "unlinkat" $G $TREE 'unlinkat(&directory, name, AtFlags::empty())?;'
 seed_fail "rm -rf" $G $TREE 'let script = "rm -rf build";'
+REMOVAL=crates/goober-engine/src/services/project_workspace_removal.rs
+for file in $REMOVAL crates/goober-trash/src/x.rs; do
+  seed_fail "no_delete_seeded: a folder, in $file" $G $file 'std::fs::remove_dir_all(path)?;'
+  seed_fail "no_delete_seeded: a file, in $file" $G $file 'std::fs::remove_file(path)?;'
+  seed_fail "no_delete_seeded: rm -rf, in $file" $G $file 'let script = "rm -rf build";'
+  seed_fail "no_delete_seeded: a force flag, in $file" $G $file 'let args = ["worktree", "remove", "--force", path];'
+  seed_fail "no_delete_seeded: a branch by force, in $file" $G $file 'let args = ["branch", "-D", name];'
+  seed_fail "no_delete_seeded: prune, in $file" $G $file 'let args = ["worktree", "prune"];'
+done
+seed_fail "the system's way to delete" $G crates/goober-trash/src/x.rs 'manager.removeItemAtURL_error(&url)?;'
+seed_fail "a move that can replace" $G $TREE 'std::fs::rename(item, path)?;'
+seed_fail "the same by a directory" $G $TREE 'renameat(&from, name, &to, name)?;'
+seed_fail "a move without the flag" $G $TREE 'renameat_with(&from, name, &to, name, RenameFlags::empty())?;'
+seed_pass "a move that replaces nothing" $G $TREE 'renameat_with(&from, name, &to, name, RenameFlags::NOREPLACE)?;'
 seed_fail "an exception without its line" $G crates/goober-worktree/src/copy.rs 'fn nothing() {}'
 seed_fail "after a block of tests" $G $TREE '#[cfg(test)]
 mod tests {
@@ -374,9 +388,16 @@ seed_pass "goober-chat has them" $G crates/goober-chat/src/x.rs 'pub struct Anth
 # --- check-release-features -------------------------------------------------
 G=check-release-features
 engine_with() { # engine_with NAMES...: the path of something with these symbols
-  local d name code=
+  local d name code= trash
+  unset trash
   d=$(mktemp -d "$work/e.XXXXXX")
-  for name in "$@"; do code="$code void $name(void) {}"; done
+  for name in "$@"; do
+    case $name in
+      no_trash) trash='' ;;
+      *) code="$code void $name(void) {}" ;;
+    esac
+  done
+  code="$code ${trash-const char *it = \"trashItemAtURL:resultingItemURL:error:\";}"
   printf '%s\n' "$code" | cc -x c -c - -o "$d/engine.o"
   echo "$d/engine.o"
 }
@@ -392,7 +413,45 @@ look_into() { # look_into NAME passes|fails ENGINE
 look_into "an engine with real providers" passes "$(engine_with Anthropic)"
 look_into "an engine with the scripted one" fails "$(engine_with Anthropic FakeProvider)"
 look_into "an engine without a provider" fails "$(engine_with something_else)"
+look_into "an engine with another Trash" fails "$(engine_with Anthropic no_trash)"
 look_into "no engine" fails "$work/none"
+
+# --- check-trash ------------------------------------------------------------
+G=check-trash
+MAIN=crates/goober-engine/src/main.rs
+TYPE='System'"Trash"
+GUARD='#[cfg(not(any(debug_assertions, feature = "test-providers")))]'
+seed_fail "a test names it" $G crates/goober-engine/tests/x.rs "let trash = Arc::new(goober_trash::$TYPE);"
+seed_fail "the engine's library names it" $G crates/goober-engine/src/lib.rs "use goober_trash::$TYPE;"
+seed_fail "a benchmark names it" $G bench/x/src/main.rs "run(false, keys, |_| Arc::new($TYPE))"
+seed_fail "every build has it" $G $MAIN "fn trash(_: &Path) -> TrashCan {
+    Arc::new(goober_trash::$TYPE)
+}"
+seed_fail "only some test builds have another" $G $MAIN "#[cfg(not(feature = \"test-providers\"))]
+fn trash(_: &Path) -> TrashCan {
+    Arc::new(goober_trash::$TYPE)
+}"
+seed_fail "after the function that is guarded" $G $MAIN "$GUARD
+fn trash(_: &Path) -> TrashCan {
+    folder()
+}
+fn other() -> TrashCan { Arc::new(goober_trash::$TYPE) }"
+seed_pass "builds that people use have it" $G $MAIN "$GUARD
+fn trash(_: &Path) -> TrashCan {
+    Arc::new(goober_trash::$TYPE)
+}"
+seed_fail "the same call elsewhere" $G crates/goober-engine/src/x.rs 'manager.trashItemAtURL_resultingItemURL_error(&url, None)?;'
+seed_fail "by the Finder" $G scripts/x.sh "osascript -e 'tell application \"Finder\" to delete it'"
+seed_fail "by its path" $G scripts/x.sh 'mv "$it" "$HOME/.Trash"'
+seed_fail "its test runs by itself" $G crates/goober-trash/src/system.rs "mod tests {
+    #[test]
+    fn real_trash() { $TYPE.trash(path); }
+}"
+seed_pass "its test waits for a person" $G crates/goober-trash/src/system.rs "mod tests {
+    #[test]
+    #[ignore = \"puts a folder into the Trash of whoever runs it\"]
+    fn real_trash() { $TYPE.trash(path); }
+}"
 
 # --- check-process-kills ----------------------------------------------------
 G=check-process-kills

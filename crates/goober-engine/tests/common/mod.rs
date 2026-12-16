@@ -11,10 +11,11 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use goober_engine::{Context, Registry, run_with};
+use goober_engine::{Context, Registry, TrashCan, run_with};
 use goober_protocol::frame::{Frame, FrameDecoder, FrameKind, encode};
 use goober_protocol::handshake::PROTOCOL_VERSION;
 use goober_secrets::MemoryStore;
+use goober_trash::FolderTrash;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -44,7 +45,22 @@ pub fn is_of_the_chat(method: &str) -> bool {
 
 /// The methods about repositories and worktrees have a test like that as well.
 pub fn is_of_the_worktrees(method: &str) -> bool {
-    method.starts_with("repository.") || method.starts_with("workspace.")
+    let is_one = method.starts_with("repository.") || method.starts_with("workspace.");
+    is_one && !is_of_the_removal(method)
+}
+
+/// And so have those that remove workspaces and get them back.
+pub fn is_of_the_removal(method: &str) -> bool {
+    let (service, verb) = method.split_once('.').expect("service.verb");
+    let verbs = [
+        "delete_merged_branch",
+        "forget",
+        "recover",
+        "remove",
+        "report",
+        "restore_from_trash",
+    ];
+    service == "worktree" || (service == "workspace" && verbs.contains(&verb))
 }
 
 /// Wait until `ready` gives a value.
@@ -81,10 +97,24 @@ fn engine_process() {
 /// Be an engine with these methods beside its own, if that is what this
 /// process was started for. Does not return then.
 pub fn play_the_engine(extend: impl FnOnce(&Context, &mut Registry)) {
+    play_the_engine_with(trash, extend);
+}
+
+/// A folder in the data directory. No test may reach the user's own Trash.
+pub fn trash(data_dir: &Path) -> TrashCan {
+    Arc::new(FolderTrash::new(data_dir.join("trash")))
+}
+
+/// The same with another Trash.
+pub fn play_the_engine_with(
+    trash: impl FnOnce(&Path) -> TrashCan,
+    extend: impl FnOnce(&Context, &mut Registry),
+) {
     if std::env::var_os(PLAY_THE_ENGINE).is_none() {
         return;
     }
-    let ended = run_with(false, |_| Ok(Arc::new(MemoryStore::new())), extend);
+    let keys = |_: &Path| Ok(Arc::new(MemoryStore::new()) as _);
+    let ended = run_with(false, keys, trash, extend);
     if let Err(err) = &ended {
         eprintln!("{err}");
     }

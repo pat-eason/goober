@@ -11,7 +11,10 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use common::{Engine, PLAY_THE_ENGINE, data_dir, is_of_the_chat, is_of_the_worktrees, temp_dir};
+use common::{
+    Engine, PLAY_THE_ENGINE, data_dir, is_of_the_chat, is_of_the_removal, is_of_the_worktrees,
+    temp_dir,
+};
 use delivery::Follower;
 use goober_engine::{describe_protocol, run_with};
 use goober_secrets::{MemoryStore, SecretError};
@@ -428,7 +431,7 @@ fn workspace_nothing_logged() {
     let all = methods().into_iter();
     let all: BTreeSet<_> = all
         .filter(|it| !others.iter().any(|other| it.starts_with(other)))
-        .filter(|it| !is_of_the_chat(it) && !is_of_the_worktrees(it))
+        .filter(|it| !is_of_the_chat(it) && !is_of_the_worktrees(it) && !is_of_the_removal(it))
         .collect();
     assert_eq!(called, all);
 
@@ -479,7 +482,7 @@ fn recording_engine() {
         }
         Ok(Arc::new(MemoryStore::new()) as _)
     };
-    let ended = run_with(false, open, |_, _| {});
+    let ended = run_with(false, open, common::trash, |_, _| {});
     if let Err(err) = &ended {
         // Not `eprintln`, which the test runner keeps to itself.
         writeln!(std::io::stderr(), "{err}").expect("prints");
