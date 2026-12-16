@@ -35,6 +35,8 @@ export interface Launch {
   engine?: string;
   executable?: string;
   env?: Record<string, string>;
+  /** For Chromium. */
+  switches?: string[];
 }
 
 export class Goober {
@@ -63,7 +65,7 @@ export class Goober {
   async launch(options: Launch = {}): Promise<Page> {
     this.app = await electron.launch({
       executablePath: options.executable ?? ELECTRON,
-      args: [APP],
+      args: [APP, ...(options.switches ?? [])],
       env: this.env(options),
       timeout: 60_000,
     });

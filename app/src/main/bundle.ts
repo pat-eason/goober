@@ -21,6 +21,13 @@ export const CSP = [
   "form-action 'none'",
 ].join("; ");
 
+/**
+ * What a page may connect to, by whatever means: the app itself. The policy
+ * above knows nothing of WebRTC, of looking up names and of some others, and
+ * Chromium ignores its `webrtc` directive. This covers them all.
+ */
+export const CONNECTIONS = "(response-origin)";
+
 const TYPES: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -82,6 +89,7 @@ export function respond(
     headers: {
       "Content-Type": file?.type ?? "text/plain; charset=utf-8",
       "Content-Security-Policy": CSP,
+      "Connection-Allowlist": CONNECTIONS,
       "X-Content-Type-Options": "nosniff",
       // It is in memory already, and a copy on disk could outlive an update.
       "Cache-Control": "no-store",

@@ -1,8 +1,11 @@
-import { mkdir, readFile, rm, symlink } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import { resolveDataDir } from "./data-dir.ts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { askEngine, resolveDataDir } from "./data-dir.ts";
 import { tempDir } from "./engine/testing/stub-engine.ts";
+
+// Only ends a test that has failed. Nothing here depends on speed.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const HOME = "/home/example";
 const LIVE = `${HOME}/Library/Application Support`;
@@ -70,6 +73,28 @@ test("every home counts, because HOME can be set to anything", () => {
     "data_dir_is_live",
   );
   expect(() => resolveDataDir({ ...from, homes: [] })).toThrow("home_unset");
+});
+
+test("an engine that cannot say where the data is gets a clear answer", async () => {
+  const engine = join(dir, "engine");
+  const ask = async (body: string) => {
+    await writeFile(engine, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return askEngine(engine, HOME);
+  };
+  expect(await ask('echo "$HOME/Some Where"')).toBe(`${HOME}/Some Where`);
+  // What an engine without this option does, and others that make no sense.
+  for (const body of [
+    "echo usage >&2; exit 2",
+    "echo /tmp/x; exit 1",
+    "echo relative",
+    "echo /tmp/x; echo /tmp/y",
+    "",
+  ])
+    await expect(ask(body), body).rejects.toThrow(
+      /^data_dir_unknown: Goober's engine did not say where your data is\./,
+    );
+  await rm(engine);
+  expect(() => askEngine(engine, HOME)).toThrow("data_dir_unknown");
 });
 
 test("a packaged app asks its engine, unless it is told", () => {

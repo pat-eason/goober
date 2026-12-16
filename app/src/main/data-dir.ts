@@ -1,6 +1,7 @@
 // Which data directory this app and its engine work in. The rules are those of
 // the crate goober-paths, which is the only place that names the real one.
 
+import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
@@ -37,6 +38,26 @@ export function resolveDataDir(from: {
         `data_dir_is_live: ${ENV_DATA_DIR} must not be in your Library`,
       );
   return resolve(dir);
+}
+
+/**
+ * Ask the engine for the live data directory. `home` is all it gets to know.
+ * An engine that cannot say is of another version than this app.
+ */
+export function askEngine(engine: string, home: string): string {
+  const { status, stdout } = spawnSync(engine, ["--print-data-dir"], {
+    cwd: "/",
+    env: { HOME: home },
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  const dir = stdout?.replace(/\n$/, "") ?? "";
+  if (status !== 0 || !isAbsolute(dir) || dir.includes("\n"))
+    throw new Error(
+      "data_dir_unknown: Goober's engine did not say where your data is. " +
+        "Nothing was changed. Installing Goober again may help.",
+    );
+  return dir;
 }
 
 /** As written and as it is on the drive, ignoring case as macOS does. */

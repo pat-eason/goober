@@ -83,6 +83,7 @@ test("every answer carries the policy and is never kept", () => {
   for (const url of ["app://goober/index.html", "app://goober/missing"]) {
     const { headers } = get(url);
     expect(headers.get("content-security-policy")).toBe(CSP);
+    expect(headers.get("connection-allowlist")).toBe("(response-origin)");
     expect(headers.get("x-content-type-options")).toBe("nosniff");
     expect(headers.get("cache-control")).toBe("no-store");
   }

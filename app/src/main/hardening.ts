@@ -37,11 +37,24 @@ export function externalAddress(address: string): string | undefined {
   return url.href;
 }
 
+/**
+ * For Chromium's `--host-resolver-rules`: no name leads anywhere, and no
+ * number that stands in place of one. It is the floor under everything else
+ * that keeps the app off the network, and holds for what Chromium does by
+ * itself too. Only WebRTC over UDP gets around it, which `confine` sees to.
+ *
+ * It is for the whole app. A part that is meant to reach the network some day
+ * cannot be let through here for its own session alone.
+ */
+export const RESOLVE_NOTHING = "MAP * ~NOTFOUND";
+
 /** No page leaves the app, opens a window or embeds another page. */
 export function confine(
   contents: WebContents,
   openExternal: (address: string) => void,
 ): void {
+  // Only through a proxy, and there is none.
+  contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   const outside = (address: string) => {
     const external = externalAddress(address);
     if (external !== undefined) openExternal(external);
@@ -62,11 +75,15 @@ export function confine(
 }
 
 /**
- * No permission is given, and nothing is asked of the network. The content
- * policy says the same about the network. This also covers what no policy does,
- * such as a page that is not ours.
+ * No permission is given, no file is saved, and no request leaves. The policies
+ * in bundle.ts say the same about requests. This also holds for a page that is
+ * not ours and has no policy.
+ *
+ * Not everything on the network is a request. WebRTC, WebTransport, looking up
+ * a name and signing in with another site are not reported here.
  */
 export function lockDown(session: Session, packaged: boolean): void {
+  session.on("will-download", (event) => event.preventDefault());
   session.setPermissionRequestHandler((_contents, _permission, answer) =>
     answer(false),
   );

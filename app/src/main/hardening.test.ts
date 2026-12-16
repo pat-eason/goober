@@ -59,8 +59,11 @@ test("a page cannot go anywhere, whatever it tries", () => {
       openWindow = handler;
     },
     on: (name: string, handler: Handler) => handlers.set(name, handler),
+    setWebRTCIPHandlingPolicy: (policy: string) => policies.push(policy),
   };
+  const policies: string[] = [];
   confine(contents as unknown as WebContents, (url) => opened.push(url));
+  expect(policies).toEqual(["disable_non_proxied_udp"]);
   for (const url of ["https://example.com/", ...REFUSED])
     expect(openWindow({ url })).toEqual({ action: "deny" });
   expect(opened).toEqual(["https://example.com/"]);

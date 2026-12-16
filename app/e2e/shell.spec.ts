@@ -149,7 +149,6 @@ test("navigation: the page stays, and only https reaches the browser", async ({
     "http://example.com/link",
   ])
     await follow(url);
-  // Each navigation replaces one that has not begun, so this one is the last.
   await follow("https://example.com/link");
   await expect
     .poll(opened)
@@ -166,6 +165,56 @@ test("navigation: the page stays, and only https reaches the browser", async ({
   expect(last).toBe("connected");
   const answer = await page.evaluate(() => window.goober.invoke("engine.ping"));
   expect(answer).toEqual({ result: {} });
+});
+
+test("navigation: a page that leaves by itself ends up in the app again", async ({
+  goober,
+}) => {
+  const page = await goober.launch();
+  await goober.app.evaluate(({ BrowserWindow, shell }) => {
+    const seen: string[] = [];
+    Object.assign(globalThis, { seen });
+    shell.openExternal = async (url) => void seen.push(`browser ${url}`);
+    const contents = BrowserWindow.getAllWindows()[0]?.webContents;
+    contents?.on("did-navigate", (_event, url) => seen.push(url));
+  });
+  await page.evaluate(() => {
+    window.location.href = "https://example.com/?secret";
+  });
+  const seen = () =>
+    goober.app.evaluate(
+      () => (globalThis as unknown as { seen: string[] }).seen,
+    );
+  await expect.poll(seen).toContain(`${ORIGIN}/index.html`);
+  expect(await seen()).not.toContain("https://example.com/?secret");
+  await goober.connected();
+});
+
+test("navigation: a page saves no file", async ({ goober }) => {
+  const page = await goober.launch();
+  await goober.app.evaluate(({ session }) => {
+    const ended: string[] = [];
+    Object.assign(globalThis, { ended });
+    // Comes after the app has had its say.
+    session
+      .fromPartition("goober")
+      .on("will-download", (event) =>
+        ended.push(event.defaultPrevented ? "refused" : "saved"),
+      );
+  });
+  await page.evaluate(() => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["x"]));
+    link.download = "x.txt";
+    link.click();
+  });
+  await expect
+    .poll(() =>
+      goober.app.evaluate(
+        () => (globalThis as unknown as { ended: string[] }).ended,
+      ),
+    )
+    .toEqual(["refused"]);
 });
 
 for (const signal of ["SIGKILL", "SIGTERM"] as const)

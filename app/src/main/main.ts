@@ -1,23 +1,28 @@
 // The main process: decides where to work, holds the link to the engine and
 // opens the window.
 
-import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import {
   app,
   type BrowserWindow,
+  dialog,
   ipcMain,
   protocol,
   session as sessions,
   shell,
 } from "electron";
 import { loadBundle, respond, SCHEME } from "./bundle.ts";
-import { resolveDataDir } from "./data-dir.ts";
+import { askEngine, resolveDataDir } from "./data-dir.ts";
 import { Link } from "./engine/link.ts";
 import { engineEnvironment, findEngine, startEngine } from "./engine/start.ts";
-import { confine, inspectionSwitch, lockDown } from "./hardening.ts";
+import {
+  confine,
+  inspectionSwitch,
+  lockDown,
+  RESOLVE_NOTHING,
+} from "./hardening.ts";
 import { Pages } from "./ipc.ts";
 import { setMenu } from "./menu.ts";
 import { type Appearance, createWindow } from "./window.ts";
@@ -32,13 +37,18 @@ function refuse(reason: string): never {
   process.exit(BAD_START);
 }
 
+/** Whoever opened a packaged app from the Finder sees no log. */
+function explain(reason: string): void {
+  if (app.isPackaged) dialog.showErrorBox("Goober can't start", reason);
+}
+
 /** For development. A packaged app always shows its window. */
 function appearance(): Appearance {
   const wish = app.isPackaged ? undefined : process.env.GOOBER_WINDOW;
   return wish === "hidden" || wish === "inactive" ? wish : "shown";
 }
 
-function prepare(): { dataDir: string; engine: string } {
+function prepare(): { dataDir: string; profile: string; engine: string } {
   const packaged = app.isPackaged;
   if (packaged) {
     const name = inspectionSwitch((name) => app.commandLine.hasSwitch(name));
@@ -50,38 +60,39 @@ function prepare(): { dataDir: string; engine: string } {
       resources: process.resourcesPath,
       env: process.env,
     });
-    const homes = [process.env.HOME, userInfo().homedir];
+    const { homedir } = userInfo();
+    const homes = [process.env.HOME, homedir];
     const dataDir = resolveDataDir({
       env: process.env,
       packaged,
       homes: homes.filter((home) => home !== undefined),
       // Only the engine knows where the live data directory is.
-      askEngine: () =>
-        execFileSync(engine, ["--print-data-dir"], {
-          env: { HOME: userInfo().homedir },
-          encoding: "utf8",
-        }).trim(),
+      askEngine: () => askEngine(engine, homedir),
     });
-    return { dataDir, engine };
+    // Chromium's own files. By default they would go to a directory that is
+    // named after the app, which is the live data directory whatever this one
+    // is.
+    const profile = join(dataDir, "app");
+    mkdirSync(profile, { recursive: true, mode: 0o700 });
+    return { dataDir, profile, engine };
   } catch (err) {
-    return refuse((err as Error).message);
+    const { message } = err as Error;
+    explain(message);
+    return refuse(message);
   }
 }
 
-const { dataDir, engine } = prepare();
+const { dataDir, profile, engine } = prepare();
 const appears = appearance();
 // Before anything else, or the app takes the keyboard as it starts.
 if (appears !== "shown") app.setActivationPolicy("accessory");
 
-// Chromium's own files. By default they would go to a directory that is named
-// after the app, which is the live data directory whatever this one is.
-const profile = join(dataDir, "app");
-mkdirSync(profile, { recursive: true, mode: 0o700 });
 app.setPath("userData", profile);
 app.setName("Goober");
 // Chromium makes a key for cookies and puts it in the login Keychain. The app
 // has no cookies, and must not touch the Keychain at all: that is the engine's.
 app.commandLine.appendSwitch("use-mock-keychain");
+app.commandLine.appendSwitch("host-resolver-rules", RESOLVE_NOTHING);
 app.enableSandbox();
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true } },

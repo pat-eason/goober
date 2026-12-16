@@ -9,6 +9,7 @@ import {
   type GooberApi,
   type TerminalPortMessage,
 } from "./api.ts";
+import { openLinksOutside } from "./links.ts";
 
 const watchers = new Set<(status: EngineStatus) => void>();
 let status: EngineStatus | undefined;
@@ -65,3 +66,4 @@ const api: GooberApi = {
 };
 
 contextBridge.exposeInMainWorld("goober", api);
+openLinksOutside();

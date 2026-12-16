@@ -8,6 +8,14 @@ import { HARDENED } from "./hardening.ts";
  */
 export type Appearance = "shown" | "inactive" | "hidden";
 
+/** Chromium's `ERR_ABORTED`: refused or replaced, and the old page is still there. */
+const STOPPED = -3;
+
+/** Failing to is reported by `did-fail-load`, so nobody waits for the answer. */
+const open = (window: BrowserWindow): void => {
+  window.loadURL(START_PAGE).catch(() => {});
+};
+
 export function createWindow(options: {
   session: Session;
   preload: string;
@@ -39,6 +47,16 @@ export function createWindow(options: {
     if (options.appearance === "shown") window.show();
     if (options.appearance === "inactive") window.showInactive();
   });
-  void window.loadURL(START_PAGE);
+  // A page that tries to go elsewhere by itself gets an error in its place
+  // without anybody being asked. The app does not do that, but whatever did
+  // must not leave the user with an empty window.
+  window.webContents.on(
+    "did-fail-load",
+    (_event, code, _text, address, isMainFrame) => {
+      if (isMainFrame && code !== STOPPED && address !== START_PAGE)
+        open(window);
+    },
+  );
+  open(window);
   return window;
 }
