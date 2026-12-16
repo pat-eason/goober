@@ -109,11 +109,7 @@ async function run(): Promise<void> {
   // Both come before any page. They hold for everything that ever gets one,
   // not only for the window below.
   app.on("session-created", (session) => lockDown(session, app.isPackaged));
-  app.on("web-contents-created", (_event, contents) =>
-    confine(contents, (address) => {
-      shell.openExternal(address).catch(() => log("no browser to open"));
-    }),
-  );
+  app.on("web-contents-created", (_event, contents) => confine(contents));
   await app.whenReady();
   setMenu(!app.isPackaged);
 
@@ -123,7 +119,9 @@ async function run(): Promise<void> {
       startEngine(engine, engineEnvironment(process.env, dataDir)),
     log,
   });
-  const pages = new Pages(link, ipcMain);
+  const pages = new Pages(link, ipcMain, (address) => {
+    shell.openExternal(address).catch(() => log("no browser to open"));
+  });
   // In memory only. What the user sets is kept by the engine, and nothing of a
   // page, a worker or a cache is left for the next version.
   const session = sessions.fromPartition("goober", { cache: false });

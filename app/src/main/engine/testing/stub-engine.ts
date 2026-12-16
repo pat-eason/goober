@@ -33,7 +33,7 @@ export class Client {
   readonly socket: Socket;
   readonly hello: Hello;
   readonly requests: Request[] = [];
-  /** Terminal id and bytes of every credit frame. */
+  /** Number of the view and bytes of every credit frame. */
   readonly credits: [number, number][] = [];
 
   constructor(socket: Socket, hello: Hello) {
@@ -54,17 +54,30 @@ export class Client {
     return this.socket.write(encodeJson(message));
   }
 
-  output(terminal: number, bytes: Uint8Array): boolean {
+  /** Output for a view. Without any bytes it is the end of the view. */
+  output(view: number, bytes: Uint8Array): boolean {
     const id = Buffer.alloc(4);
-    id.writeUInt32BE(terminal);
+    id.writeUInt32BE(view);
     return this.socket.write(encodeFrame("output", Buffer.concat([id, bytes])));
   }
 }
 
+/** The answer to `terminal.attach`, for a snapshot of this many bytes. */
+export const attached = (snapshot_bytes = 0) => ({
+  cols: 80,
+  rows: 24,
+  snapshot_bytes,
+});
+
 export interface Behaviour {
   /** What happens to a connection that said hello. An error code refuses it. */
-  greet?: (hello: Hello) => "welcome" | "hang_up" | { code: string };
+  greet?: (
+    hello: Hello,
+  ) => "welcome" | "hang_up" | { code: string } | undefined;
+  /** Every request but `terminal.bind_stream`, which the stub answers. */
   request?: (client: Client, request: Request) => void;
+  /** Answer `terminal.bind_stream` in another way. */
+  bind?: (client: Client, id: number) => void;
   version?: { major: number; minor: number };
 }
 
@@ -74,6 +87,8 @@ export class StubEngine {
   readonly #behaviour: Behaviour;
   readonly #dir: string;
   readonly #sockets = new Set<Socket>();
+  /** Who asked for each binding that nobody has used. */
+  readonly #bindings = new Map<string, Client>();
   #server: Server | undefined;
   #lock: FileHandle | undefined;
 
@@ -149,19 +164,28 @@ export class StubEngine {
         if (client === undefined) {
           client = this.#greet(socket, message as Hello);
           if (client === undefined) return;
-        } else {
-          client.requests.push(message as Request);
-          this.#behaviour.request?.(client, message as Request);
-        }
+        } else this.#request(client, message as Request);
       }
     });
   }
 
+  #request(client: Client, request: Request): void {
+    if (request.method !== "terminal.bind_stream") {
+      client.requests.push(request);
+      this.#behaviour.request?.(client, request);
+    } else if (this.#behaviour.bind) {
+      this.#behaviour.bind(client, request.id);
+    } else {
+      const binding = randomBytes(32).toString("hex");
+      this.#bindings.set(binding, client);
+      client.answer(request.id, { binding, expires_in_ms: 30_000 });
+    }
+  }
+
   #greet(socket: Socket, hello: Hello): Client | undefined {
     const { greet, version = PROTOCOL_VERSION } = this.#behaviour;
-    const right = hello.token === this.token;
-    const reply =
-      greet?.(hello) ?? (right ? "welcome" : { code: "unauthorized" });
+    const owner = this.#bindings.get(hello.binding ?? "");
+    const reply = greet?.(hello) ?? this.#judge(hello, owner);
     if (reply === "hang_up") {
       socket.destroy();
       return undefined;
@@ -178,8 +202,20 @@ export class StubEngine {
     };
     const client = new Client(socket, hello);
     this.clients.push(client);
+    // The stream connection goes with the control connection it belongs to.
+    owner?.socket.once("close", () => socket.destroy());
     socket.write(encodeJson({ welcome }));
     return client;
+  }
+
+  #judge(hello: Hello, owner: Client | undefined) {
+    if (hello.token !== this.token) return { code: "unauthorized" };
+    if (hello.channel === "control") return "welcome" as const;
+    // Good for one attempt.
+    this.#bindings.delete(hello.binding ?? "");
+    return owner === undefined || owner.socket.destroyed
+      ? { code: "stream_not_bound" }
+      : ("welcome" as const);
   }
 }
 

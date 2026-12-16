@@ -44,5 +44,10 @@ await buildPage({
     target: "esnext",
     // It would fetch, which the app's own scheme does not allow.
     modulePreload: false,
+    rolldownOptions: {
+      input: ["index.html", "crashed.html"].map((page) =>
+        join(here, "src/renderer", page),
+      ),
+    },
   },
 });

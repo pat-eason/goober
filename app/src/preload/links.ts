@@ -1,10 +1,15 @@
+import { ipcRenderer } from "electron";
+import { CHANNEL } from "./api.ts";
+
 /**
- * Open links to other places in the user's browser.
+ * Open links to other places in the user's browser, when it was the user who
+ * clicked.
  *
  * A page may connect to nothing but the app, and that includes following a
- * link: Chromium would stop it before the main process is asked, and show an
- * error where the app was. Opening a window is always put to the main process.
- * It opens none, and hands the address on if it is one that may be.
+ * link: Chromium would show an error where the app was. So the page never
+ * follows one. Whether it goes to the browser is decided here, where the page
+ * cannot reach: a script that calls `click()`, or makes up an event, has not
+ * been clicked by anybody. Pressing Enter on a link is a click too.
  */
 export function openLinksOutside(): void {
   for (const kind of ["click", "auxclick"] as const)
@@ -16,6 +21,7 @@ export function openLinksOutside(): void {
       // The right button asks for a menu and not for the page.
       if (link.origin === window.location.origin || event.button === 2) return;
       event.preventDefault();
-      window.open(link.href);
+      if (event.isTrusted && navigator.userActivation.isActive)
+        ipcRenderer.send(CHANNEL.openLink, link.href);
     });
 }

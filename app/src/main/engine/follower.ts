@@ -74,7 +74,8 @@ export class Follower {
       if (this.#ended) return;
       const { patience } = this.#host;
       try {
-        const connection = await Connection.open(address, "control", patience);
+        const purpose = { channel: "control" } as const;
+        const connection = await Connection.open(address, purpose, patience);
         failures = (await this.#follow(connection)) ? 0 : failures + 1;
       } catch {
         // The link to the engine says what is wrong. This only tries again.

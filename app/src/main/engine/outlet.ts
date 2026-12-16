@@ -7,7 +7,8 @@ export interface Outlet {
   post(message: unknown): void;
   /** Whatever the page sends. It can be anything. */
   onMessage(handler: (message: unknown) => void): void;
-  /** The page closed its end, or is gone. */
+  /** The page closed its end, or is gone. Not called after `close`. */
   onClose(handler: () => void): void;
+  /** Whoever posts is done. What was posted still arrives. */
   close(): void;
 }

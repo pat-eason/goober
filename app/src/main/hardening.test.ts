@@ -1,5 +1,6 @@
 import type { Session, WebContents } from "electron";
 import { expect, test } from "vitest";
+import { CRASHED_PAGE, START_PAGE } from "./bundle.ts";
 import {
   confine,
   externalAddress,
@@ -53,34 +54,42 @@ test("a page cannot go anywhere, whatever it tries", () => {
   type Handler = (event: object) => void;
   const handlers = new Map<string, Handler>();
   let openWindow: (details: { url: string }) => unknown = () => undefined;
-  const opened: string[] = [];
+  let shown = START_PAGE;
   const contents = {
     setWindowOpenHandler: (handler: typeof openWindow) => {
       openWindow = handler;
     },
     on: (name: string, handler: Handler) => handlers.set(name, handler),
+    getURL: () => shown,
     setWebRTCIPHandlingPolicy: (policy: string) => policies.push(policy),
   };
   const policies: string[] = [];
-  confine(contents as unknown as WebContents, (url) => opened.push(url));
+  confine(contents as unknown as WebContents);
   expect(policies).toEqual(["disable_non_proxied_udp"]);
   for (const url of ["https://example.com/", ...REFUSED])
     expect(openWindow({ url })).toEqual({ action: "deny" });
-  expect(opened).toEqual(["https://example.com/"]);
-  for (const name of [
-    "will-navigate",
-    "will-frame-navigate",
-    "will-redirect",
-    "will-attach-webview",
-  ]) {
+
+  const prevents = (name: string, url: string, isMainFrame = true) => {
     let prevented = false;
     const preventDefault = () => {
       prevented = true;
     };
-    handlers.get(name)?.({ url: "file:///etc/hosts", preventDefault });
-    expect(prevented, name).toBe(true);
+    handlers.get(name)?.({ url, isMainFrame, preventDefault });
+    return prevented;
+  };
+  const navigations = ["will-navigate", "will-frame-navigate"];
+  for (const name of [...navigations, "will-redirect", "will-attach-webview"])
+    for (const url of ["file:///etc/hosts", "https://example.com/", START_PAGE])
+      expect(prevents(name, url), name).toBe(true);
+
+  // The page that is shown after a crash has one way out, back to the app.
+  shown = CRASHED_PAGE;
+  for (const name of navigations) {
+    expect(prevents(name, START_PAGE)).toBe(false);
+    expect(prevents(name, START_PAGE, false)).toBe(true);
+    for (const url of ["https://example.com/", `${START_PAGE}?x`, CRASHED_PAGE])
+      expect(prevents(name, url), url).toBe(true);
   }
-  expect(opened).toHaveLength(1);
 });
 
 test("no permission is given and nothing is asked of the network", () => {

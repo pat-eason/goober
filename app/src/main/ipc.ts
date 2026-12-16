@@ -13,6 +13,8 @@ import { appError, CHANNEL } from "../preload/api.ts";
 import { ORIGIN } from "./bundle.ts";
 import type { Link } from "./engine/link.ts";
 import type { Outlet } from "./engine/outlet.ts";
+import { endView, refusal } from "./engine/views.ts";
+import { externalAddress } from "./hardening.ts";
 
 /** Ports that one page can have open. */
 export const MAX_SUBSCRIPTIONS = 8;
@@ -22,12 +24,29 @@ export const MAX_TERMINALS = 64;
 const MAX_VALUES = 100_000;
 const MAX_DEPTH = 32;
 
+/** Longer than any id of the engine. */
+const MAX_ID = 64;
+
+/** How long a click or a key counts. As long as it does for Chromium. */
+const INPUT_LASTS = 5_000;
+
+/** What a person does on purpose, unlike moving the pointer or scrolling. */
+const DELIBERATE = new Set<string>(["mouseUp", "rawKeyDown", "keyDown"]);
+
 /**
- * Subscribing is tied to a connection, which the page knows nothing of. It has
- * a channel of its own.
+ * Subscriptions and views of terminals are tied to a connection, which the page
+ * knows nothing of. They have channels of their own, and a page that could call
+ * these could name the view of another one.
  */
+const RESERVED: readonly Method[] = [
+  "events.subscribe",
+  "events.unsubscribe",
+  "terminal.attach",
+  "terminal.bind_stream",
+  "terminal.detach",
+];
 const CALLABLE = new Set<string>(
-  METHODS.filter((name) => !/^events\.(un)?subscribe$/.test(name)),
+  METHODS.filter((name) => !RESERVED.includes(name)),
 );
 
 type Kind = "subscription" | "terminal";
@@ -35,14 +54,27 @@ type Kind = "subscription" | "terminal";
 /** A page of ours, and what it has open. */
 class Page {
   readonly contents: WebContents;
-  readonly outlets: Record<Kind, Set<Outlet>> = {
+  readonly outlets: Record<Kind, Set<PortOutlet>> = {
     subscription: new Set(),
     terminal: new Set(),
   };
   watchesStatus = false;
+  /** When the user last clicked or pressed a key, if nothing has used it. */
+  #input: number | undefined;
 
   constructor(contents: WebContents) {
     this.contents = contents;
+  }
+
+  noteInput(): void {
+    this.#input = performance.now();
+  }
+
+  /** Whether the user did something a moment ago. It counts once. */
+  takeInput(): boolean {
+    const input = this.#input;
+    this.#input = undefined;
+    return input !== undefined && performance.now() - input < INPUT_LASTS;
   }
 
   /**
@@ -52,16 +84,22 @@ class Page {
   leave(): void {
     this.watchesStatus = false;
     for (const outlets of Object.values(this.outlets))
-      for (const outlet of [...outlets]) outlet.close();
+      for (const outlet of [...outlets]) outlet.leave();
   }
 }
 
 export class Pages {
   readonly #pages = new Map<WebContents, Page>();
   readonly #link: Link;
+  readonly #openExternal: (address: string) => void;
 
-  constructor(link: Link, ipc: IpcMain) {
+  constructor(
+    link: Link,
+    ipc: IpcMain,
+    openExternal: (address: string) => void,
+  ) {
     this.#link = link;
+    this.#openExternal = openExternal;
     ipc.handle(CHANNEL.invoke, (event, method, params) =>
       this.#invoke(event, method, params),
     );
@@ -72,11 +110,22 @@ export class Pages {
         link.subscribe(sinceSeq, outlet);
       else outlet.close();
     });
-    ipc.on(CHANNEL.terminal, (event, terminal) => {
-      const outlet = this.#accept(event, "terminal", MAX_TERMINALS);
-      // Anything that is not the id of a terminal is refused there.
-      if (outlet !== undefined) link.openTerminal(terminal, outlet);
+    ipc.on(CHANNEL.terminal, (event, wish) => {
+      const { terminal, credit } = isRecord(wish) ? wish : {};
+      const tooMany = refusal(
+        appError("too_many_requests", `a page has ${MAX_TERMINALS} at most`),
+      );
+      const outlet = this.#accept(event, "terminal", MAX_TERMINALS, tooMany);
+      if (outlet === undefined) return;
+      // Whether there is such a terminal is for the engine to say.
+      if (typeof terminal === "string" && terminal.length <= MAX_ID)
+        link.openTerminal(terminal, credit as number, outlet);
+      else
+        endView(outlet, refusal(appError("bad_request", "that is not an id")));
     });
+    ipc.on(CHANNEL.openLink, (event, address) =>
+      this.#openLink(event, address),
+    );
     ipc.on(CHANNEL.watchStatus, (event) => {
       const page = this.#sender(event);
       if (page === undefined) return;
@@ -94,6 +143,9 @@ export class Pages {
     const page = new Page(contents);
     this.#pages.set(contents, page);
     contents.on("render-process-gone", () => page.leave());
+    contents.on("input-event", (_event, { type }) => {
+      if (DELIBERATE.has(type)) page.noteInput();
+    });
     contents.once("destroyed", () => {
       this.#pages.delete(contents);
       page.leave();
@@ -125,7 +177,13 @@ export class Pages {
     return this.#link.invoke(method as Method, params);
   }
 
-  #accept(event: IpcMainEvent, kind: Kind, most: number): Outlet | undefined {
+  /** `refusal` is the last thing a page hears that has too many of a kind. */
+  #accept(
+    event: IpcMainEvent,
+    kind: Kind,
+    most: number,
+    refusal?: object,
+  ): Outlet | undefined {
     const page = this.#sender(event);
     const [port] = event.ports;
     if (page === undefined || port === undefined || event.ports.length !== 1) {
@@ -134,29 +192,71 @@ export class Pages {
     }
     const open = page.outlets[kind];
     if (open.size >= most) {
+      if (refusal !== undefined) port.postMessage(refusal);
       port.close();
       return undefined;
     }
-    const outlet = outletOf(port, () => open.delete(outlet));
+    const outlet = new PortOutlet(port, () => open.delete(outlet));
     open.add(outlet);
     return outlet;
   }
+
+  /**
+   * Hand an address to the user's browser. The preload asks for this when the
+   * user has clicked a link, and checks that it was the user. Here it counts
+   * whether there was a click or a key at all, which no page can pretend, and
+   * each is good for one link.
+   */
+  #openLink(event: IpcMainEvent, address: unknown): void {
+    const page = this.#sender(event);
+    if (page === undefined || typeof address !== "string") return;
+    const external = externalAddress(address);
+    if (external !== undefined && page.takeInput())
+      this.#openExternal(external);
+  }
 }
 
-function outletOf(port: MessagePortMain, closed: () => void): Outlet {
-  port.once("close", closed);
-  return {
-    post: (message) => port.postMessage(message),
-    onMessage: (handler) => {
-      port.on("message", ({ data }) => handler(data));
-      port.start();
-    },
-    onClose: (handler) => port.once("close", handler),
-    close: () => {
-      port.close();
-      closed();
-    },
-  };
+class PortOutlet implements Outlet {
+  readonly #port: MessagePortMain;
+  readonly #closed: () => void;
+  readonly #leaving: (() => void)[] = [];
+  #open = true;
+
+  /** `closed` is called once, whichever side it was. */
+  constructor(port: MessagePortMain, closed: () => void) {
+    this.#port = port;
+    this.#closed = closed;
+    port.once("close", () => this.leave());
+  }
+
+  post(message: unknown): void {
+    if (this.#open) this.#port.postMessage(message);
+  }
+
+  onMessage(handler: (message: unknown) => void): void {
+    this.#port.on("message", ({ data }) => {
+      if (this.#open) handler(data);
+    });
+    this.#port.start();
+  }
+
+  onClose(handler: () => void): void {
+    this.#leaving.push(handler);
+  }
+
+  close(): void {
+    if (!this.#open) return;
+    this.#open = false;
+    this.#port.close();
+    this.#closed();
+  }
+
+  /** The page is gone, or has closed its end. */
+  leave(): void {
+    if (!this.#open) return;
+    this.close();
+    for (const handler of this.#leaving) handler();
+  }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {

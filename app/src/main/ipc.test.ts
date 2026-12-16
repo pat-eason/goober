@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { METHODS, type Method } from "@goober/protocol";
 import type { IpcMain, WebContents } from "electron";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CHANNEL, type EngineStatus } from "../preload/api.ts";
 import type { Link } from "./engine/link.ts";
 import type { Outlet } from "./engine/outlet.ts";
@@ -34,6 +34,7 @@ type Handler = (event: object, ...args: unknown[]) => unknown;
 let handlers: Map<string, Handler>;
 let asked: unknown[][];
 let outlets: Outlet[];
+let opened: string[];
 let report: (status: EngineStatus) => void;
 let page: FakeContents;
 let pages: Pages;
@@ -56,16 +57,24 @@ beforeEach(() => {
       asked.push(["subscribe", since]);
       outlets.push(outlet);
     },
-    openTerminal: (id: number, outlet: Outlet) => {
-      asked.push(["terminal", id]);
+    openTerminal: (id: string, credit: number, outlet: Outlet) => {
+      asked.push(["terminal", id, credit]);
       outlets.push(outlet);
     },
     onStatus: (handler: typeof report) => {
       report = handler;
     },
   };
-  pages = new Pages(link as unknown as Link, ipc as unknown as IpcMain);
+  opened = [];
+  pages = new Pages(
+    link as unknown as Link,
+    ipc as unknown as IpcMain,
+    (address) => opened.push(address),
+  );
   page = admit();
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 function admit(): FakeContents {
@@ -125,8 +134,11 @@ test("every channel checks who is asking", async () => {
       expect(port.closed, who).toBe(true);
     }
     send(CHANNEL.watchStatus, [], from);
+    click(page);
+    send(CHANNEL.openLink, ["https://example.com/"], from);
   }
   report({ state: "reconnecting", cause: "lost" });
+  expect(opened).toEqual([]);
   expect(asked).toEqual([]);
   expect(page.sent).toEqual([]);
   // There is no channel that this test does not know of.
@@ -148,6 +160,10 @@ test("only names from the generated list are methods", async () => {
     "engine.stop",
     "events.subscribe",
     "events.unsubscribe",
+    // These name a view, or make one that this process knows nothing of.
+    "terminal.attach",
+    "terminal.bind_stream",
+    "terminal.detach",
     "constructor",
     "__proto__",
     "",
@@ -229,21 +245,51 @@ test("a port is only taken with a place in the log", () => {
 });
 
 test("a page can only have so many ports, and gets a place back", () => {
-  for (const [channel, most] of [
-    [CHANNEL.subscribe, MAX_SUBSCRIPTIONS],
-    [CHANNEL.terminal, MAX_TERMINALS],
+  for (const [channel, most, wish] of [
+    [CHANNEL.subscribe, MAX_SUBSCRIPTIONS, 1],
+    [CHANNEL.terminal, MAX_TERMINALS, { terminal: "t", credit: 1 }],
   ] as const) {
     const ports = Array.from({ length: most }, () => new FakePort());
-    for (const port of ports) send(channel, [1], us(), [port]);
+    for (const port of ports) send(channel, [wish], us(), [port]);
     expect(ports.some((port) => port.closed)).toBe(false);
     const over = new FakePort();
-    send(channel, [1], us(), [over]);
+    send(channel, [wish], us(), [over]);
     expect(over.closed).toBe(true);
+    if (channel === CHANNEL.terminal)
+      expect(over.posted).toMatchObject([
+        { ended: "refused", error: { code: "too_many_requests" } },
+      ]);
     ports[0]?.emit("close");
     const next = new FakePort();
-    send(channel, [1], us(), [next]);
+    send(channel, [wish], us(), [next]);
     expect(next.closed).toBe(false);
   }
+});
+
+test("a port for a terminal needs the id of one", () => {
+  const good = new FakePort();
+  send(CHANNEL.terminal, [{ terminal: "01ABC", credit: 5 }], us(), [good]);
+  expect(asked).toEqual([["terminal", "01ABC", 5]]);
+  expect(good.closed).toBe(false);
+  for (const wish of [
+    undefined,
+    null,
+    "01ABC",
+    7,
+    [],
+    {},
+    { terminal: 7, credit: 1 },
+    { terminal: "x".repeat(65), credit: 1 },
+    { terminal: { toString: () => "01ABC" }, credit: 1 },
+  ]) {
+    const port = new FakePort();
+    send(CHANNEL.terminal, [wish], us(), [port]);
+    expect(port.closed).toBe(true);
+    expect(port.posted).toMatchObject([
+      { ended: "refused", error: { code: "bad_request" } },
+    ]);
+  }
+  expect(asked).toHaveLength(1);
 });
 
 test("what one page has open ends with it and not with another", () => {
@@ -253,13 +299,82 @@ test("what one page has open ends with it and not with another", () => {
   send(CHANNEL.subscribe, [1], us(), [mine]);
   const them = { sender: other, senderFrame: other.mainFrame };
   send(CHANNEL.subscribe, [1], them, [theirs]);
+  // Whoever serves a port has to hear of it, or goes on for nobody.
+  const left: number[] = [];
+  for (const [i, outlet] of outlets.entries())
+    outlet.onClose(() => left.push(i));
   page.emit("render-process-gone");
   expect([mine.closed, theirs.closed]).toEqual([true, false]);
+  expect(left).toEqual([0]);
+  // The port says so too, a little later.
+  mine.emit("close");
+  expect(left).toEqual([0]);
+  outlets[0]?.post("nobody is there");
+  expect(mine.posted).toEqual([]);
   other.emit("destroyed");
   expect(theirs.closed).toBe(true);
+  expect(left).toEqual([0, 1]);
   const late = new FakePort();
   send(CHANNEL.subscribe, [1], them, [late]);
   expect(late.closed).toBe(true);
+});
+
+/** What Electron reports when a person clicks. */
+const click = (on: FakeContents) => {
+  for (const type of ["mouseDown", "mouseUp"])
+    on.emit("input-event", {}, { type });
+};
+
+test("a link goes to the browser once for each click or key", () => {
+  const ask = (address: unknown) => send(CHANNEL.openLink, [address]);
+  ask("https://example.com/none");
+  expect(opened).toEqual([]);
+  click(page);
+  ask("https://example.com/1");
+  ask("https://example.com/2");
+  expect(opened).toEqual(["https://example.com/1"]);
+  page.emit("input-event", {}, { type: "rawKeyDown" });
+  ask("https://example.com/3");
+  expect(opened).toEqual(["https://example.com/1", "https://example.com/3"]);
+  // Moving the pointer or scrolling is not doing something.
+  for (const type of ["mouseMove", "mouseWheel", "mouseEnter", "char"])
+    page.emit("input-event", {}, { type });
+  ask("https://example.com/4");
+  // And what somebody does in another window counts there.
+  click(admit());
+  ask("https://example.com/5");
+  expect(opened).toHaveLength(2);
+});
+
+test("a click does not count for long", () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const ask = () => send(CHANNEL.openLink, ["https://example.com/"]);
+  click(page);
+  vi.advanceTimersByTime(5_000);
+  ask();
+  expect(opened).toEqual([]);
+  click(page);
+  vi.advanceTimersByTime(4_999);
+  ask();
+  expect(opened).toHaveLength(1);
+});
+
+test("only an address that is for the browser gets there", () => {
+  for (const address of [
+    "http://example.com/",
+    "file:///etc/hosts",
+    "javascript:alert(1)",
+    "https://name@example.com/",
+    "",
+    7,
+    null,
+    undefined,
+    new URL("https://example.com/"),
+  ]) {
+    click(page);
+    send(CHANNEL.openLink, [address]);
+  }
+  expect(opened).toEqual([]);
 });
 
 test("the status goes to every page that asked, and names no process", () => {

@@ -7,6 +7,8 @@ export const SCHEME = "app";
 export const HOST = "goober";
 export const ORIGIN = `${SCHEME}://${HOST}`;
 export const START_PAGE = `${ORIGIN}/index.html`;
+/** Shown when the app keeps crashing. Its one link leads to the start page. */
+export const CRASHED_PAGE = `${ORIGIN}/crashed.html`;
 
 /**
  * The policy of docs/SECURITY.md. The inline styles are for xterm.js, whose

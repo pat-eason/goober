@@ -45,9 +45,9 @@ const api: GooberApi = {
     };
   },
 
-  terminalPort(terminal) {
+  terminalPort(terminal, credit) {
     const { port1, port2 } = new MessageChannel();
-    ipcRenderer.postMessage(CHANNEL.terminal, terminal, [port2]);
+    ipcRenderer.postMessage(CHANNEL.terminal, { terminal, credit }, [port2]);
     const message: TerminalPortMessage = { goober: "terminal-port", terminal };
     // A port cannot cross the context bridge. It can be posted to the page,
     // and to no other origin.

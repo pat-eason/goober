@@ -2,7 +2,7 @@
 // docs/SECURITY.md.
 
 import type { Session, WebContents, WebPreferences } from "electron";
-import { ORIGIN } from "./bundle.ts";
+import { CRASHED_PAGE, ORIGIN, START_PAGE } from "./bundle.ts";
 
 /**
  * Most of these are Electron's defaults. They are written out so that a change
@@ -48,28 +48,28 @@ export function externalAddress(address: string): string | undefined {
  */
 export const RESOLVE_NOTHING = "MAP * ~NOTFOUND";
 
-/** No page leaves the app, opens a window or embeds another page. */
-export function confine(
-  contents: WebContents,
-  openExternal: (address: string) => void,
-): void {
+/**
+ * No page leaves the app, opens a window or embeds another page. A link to
+ * somewhere else takes another way, which needs a click: see preload/links.ts.
+ */
+export function confine(contents: WebContents): void {
   // Only through a proxy, and there is none.
   contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
-  const outside = (address: string) => {
-    const external = externalAddress(address);
-    if (external !== undefined) openExternal(external);
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const stay = (event: {
+    url: string;
+    isMainFrame: boolean;
+    preventDefault(): void;
+  }) => {
+    const again =
+      contents.getURL() === CRASHED_PAGE &&
+      event.isMainFrame &&
+      event.url === START_PAGE;
+    if (!again) event.preventDefault();
   };
-  contents.setWindowOpenHandler(({ url }) => {
-    outside(url);
-    return { action: "deny" };
-  });
-  // Comes first, and for frames inside the page too. Preventing it also keeps
-  // `will-navigate` from coming.
-  contents.on("will-frame-navigate", (event) => {
-    event.preventDefault();
-    if (event.isMainFrame) outside(event.url);
-  });
-  contents.on("will-navigate", (event) => event.preventDefault());
+  // The first one comes first, and for frames inside the page too.
+  contents.on("will-frame-navigate", stay);
+  contents.on("will-navigate", stay);
   contents.on("will-redirect", (event) => event.preventDefault());
   contents.on("will-attach-webview", (event) => event.preventDefault());
 }

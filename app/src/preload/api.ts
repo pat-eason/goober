@@ -3,6 +3,7 @@
 // process.
 
 import type {
+  Attached,
   ErrorBody,
   Method,
   Outcome,
@@ -45,19 +46,46 @@ export type EngineStatus =
  */
 export type Delivery = Push | ({ push: "subscribed" } & Subscribed);
 
-/** What arrives on a terminal's port. Output is the bytes themselves. */
-export type TerminalMessage = Uint8Array | { closed: TerminalEnd };
+/**
+ * What arrives on a terminal's port, in this order:
+ *
+ * 1. `attached`, once. Make an emulator of that size.
+ * 2. Bytes, until the end. The first `snapshot_bytes` of them are the screen as
+ *    it was, begin with a full reset and cost no credit. The rest is what the
+ *    program prints from there on, and uses up credit.
+ * 3. `ended`, once. The port is closed then.
+ *
+ * Without `attached` there is only the last one. Post a number to the port to
+ * grant that many bytes more. Grant what the emulator has finished with, and
+ * nothing for the snapshot. Without credit the program has to wait in its next
+ * print, and its end is not told before its last output was taken. Close the
+ * port to stop looking, which lets the program go on.
+ *
+ * The rest goes by the id of the terminal: `terminal.input`, `terminal.resize`
+ * and the other methods.
+ */
+export type TerminalMessage = { attached: Attached } | Uint8Array | TerminalEnd;
 
 /**
- * - `lost`: the connection to the engine is gone. Attach again once it is back.
- * - `refused`: too many ports, the terminal has one already, or a bad message.
+ * - `finished`: the program has ended, and this was everything it printed.
+ * - `lost`: the connection to the engine is gone. Ask for a new port once it is
+ *   back. If it is the same engine the terminal is as it was. Another one says
+ *   that it is `lost` too.
+ * - `refused`: it was not attached, or the page granted what it cannot grant.
+ *   `error` is the engine's, such as `terminal_not_found`, or the app's.
  */
-export type TerminalEnd = "lost" | "refused";
+export type TerminalEnd =
+  | { ended: "finished" }
+  | { ended: "lost" }
+  | { ended: "refused"; error: ErrorBody };
+
+/** Most credit that a port can have left at any time. */
+export const MAX_CREDIT = 4 * 1024 * 1024;
 
 /** The message that carries a terminal's port to the page. */
 export interface TerminalPortMessage {
   goober: "terminal-port";
-  terminal: number;
+  terminal: string;
 }
 
 /** Codes that the app adds to those of the engine. */
@@ -84,11 +112,13 @@ export interface GooberApi {
    */
   subscribe(sinceSeq: number, handler: (message: Delivery) => void): () => void;
   /**
-   * Ask for the port of a terminal. It arrives as a window message with a
-   * `TerminalPortMessage`, because a port cannot be returned from here. Post a
-   * number to it to allow that many more bytes.
+   * Look at a terminal, with `credit` bytes of live output to begin with. The
+   * port arrives as a window message with a `TerminalPortMessage`, because a
+   * port cannot be returned from here. What comes over it is described at
+   * `TerminalMessage`. A terminal can have several ports. Each is a view of its
+   * own, and nothing else leads to one.
    */
-  terminalPort(terminal: number): void;
+  terminalPort(terminal: string, credit: number): void;
   /** Told at once, and again whenever it changes. Returns a function that ends it. */
   onStatus(handler: (status: EngineStatus) => void): () => void;
 }
@@ -100,6 +130,7 @@ export const CHANNEL = {
   terminal: "goober:terminal",
   watchStatus: "goober:watch-status",
   status: "goober:status",
+  openLink: "goober:open-link",
 } as const;
 
 export const appError = (code: AppErrorCode, message: string): ErrorBody => ({

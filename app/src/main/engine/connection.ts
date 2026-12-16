@@ -2,7 +2,6 @@
 
 import { createConnection, type Socket } from "node:net";
 import {
-  type Channel,
   type Hello,
   PROTOCOL_VERSION,
   type Reply,
@@ -39,6 +38,13 @@ export interface Address {
   token: string;
 }
 
+/**
+ * A stream connection belongs to the control connection that `binding` was
+ * asked for on, and gets the output of that one's views and of no other.
+ */
+export type Purpose =
+  { channel: "control" } | { channel: "stream"; binding: string };
+
 export interface Listener {
   frame(frame: Frame): void;
   /** Once, whoever closed it. No frame follows. */
@@ -60,13 +66,13 @@ export class Connection {
    */
   static open(
     address: Address,
-    channel: Channel,
+    purpose: Purpose,
     patience: number,
   ): Promise<Connection> {
     return new Promise((resolve, reject) => {
       const socket = createConnection(address.socket);
       const decoder = new FrameDecoder(
-        channel === "control" ? "control" : "output",
+        purpose.channel === "control" ? "control" : "output",
       );
       const connection = new Connection(socket, decoder);
       // The handshake is JSON on either channel.
@@ -92,7 +98,7 @@ export class Connection {
         const hello: Hello = {
           protocol: PROTOCOL_VERSION,
           client_kind: "app",
-          channel,
+          ...purpose,
           token: address.token,
         };
         socket.write(encodeJson(hello));
@@ -132,6 +138,10 @@ export class Connection {
 
   get welcome(): Welcome {
     return this.#welcome as Welcome;
+  }
+
+  get closed(): boolean {
+    return this.#closed;
   }
 
   /** Bytes that were sent and that the engine has not taken yet. */

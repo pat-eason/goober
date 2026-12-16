@@ -10,7 +10,6 @@ import type {
 } from "../../preload/api.ts";
 import { MAX_WAITING_BYTES, MAX_WAITING_MESSAGES } from "./follower.ts";
 import { Link, type LinkOptions, MAX_OPEN_REQUESTS } from "./link.ts";
-import { MAX_CREDIT, MAX_OVERDRAFT } from "./terminals.ts";
 import { FakeOutlet } from "./testing/fake-outlet.ts";
 import {
   type Behaviour,
@@ -493,120 +492,96 @@ test("closing ends every port and starts nothing more", async () => {
   const outlet = follow();
   await until(() => expect(outlet.posted).toHaveLength(1));
   const terminal = new FakeOutlet<TerminalMessage>();
-  link.openTerminal(1, terminal);
+  link.openTerminal("t", 1, terminal);
   await link.close();
   expect(outlet.closed).toBe(true);
-  expect(terminal.posted).toEqual([{ closed: "lost" }]);
+  expect(terminal.posted.at(-1)).toEqual({ ended: "lost" });
   await until(() =>
     expect(stub.clients.every((client) => client.socket.destroyed)).toBe(true),
   );
   expect(starts).toBe(0);
 });
 
-async function terminal(id = 7) {
+test("the stream connection belongs to the control connection", async () => {
+  const bindings: string[] = [];
   const stub = await engine({
-    request: (client, { id }) => client.answer(id, {}),
+    greet(hello) {
+      if (hello.channel === "stream") bindings.push(hello.binding ?? "none");
+      return undefined;
+    },
   });
   open();
   await connected();
-  const outlet = new FakeOutlet<TerminalMessage>();
-  link.openTerminal(id, outlet);
-  const stream = stub.on("stream")[0];
-  if (stream === undefined) throw new Error("no stream connection");
-  return { stub, outlet, stream };
-}
-
-test("credit goes to the engine and output comes to the port of its terminal", async () => {
-  const { outlet, stream } = await terminal();
-  const other = new FakeOutlet<TerminalMessage>();
-  link.openTerminal(0xffff_ffff, other);
-  outlet.say(1_000);
-  other.say(5);
-  await until(() =>
-    expect(stream.credits).toEqual([
-      [7, 1_000],
-      [0xffff_ffff, 5],
-    ]),
-  );
-  stream.output(7, Buffer.from("hello"));
-  stream.output(8, Buffer.from("nobody"));
-  stream.output(0xffff_ffff, Buffer.from("world"));
-  await until(() => expect(other.posted).toHaveLength(1));
-  const text = (message: unknown) =>
-    Buffer.from(message as Uint8Array).toString();
-  expect(outlet.posted.map(text)).toEqual(["hello"]);
-  expect(other.posted.map(text)).toEqual(["world"]);
-});
-
-test("an engine that sends without credit is not read until there is some", async () => {
-  const { outlet, stream } = await terminal();
-  const chunk = Buffer.alloc(128 * 1024);
-  const total = 64 * 1024 * 1024;
-  let sent = 0;
-  const more = () => {
-    while (sent < total) {
-      sent += chunk.length;
-      if (!stream.output(7, chunk)) {
-        stream.socket.once("drain", more);
-        return;
-      }
-    }
-  };
-  more();
-  const received = () =>
-    outlet.posted.reduce((sum, m) => sum + (m as Uint8Array).length, 0);
-  await until(() => expect(received()).toBeGreaterThan(MAX_OVERDRAFT));
-  let before = -1;
-  for (let quiet = 0; quiet < 20; quiet = sent === before ? quiet + 1 : 0) {
-    before = sent;
-    await link.invoke(PING, {});
-  }
-  expect(received()).toBeLessThanOrEqual(MAX_OVERDRAFT + chunk.length);
-  expect(sent).toBeLessThan(total / 4);
-  // Credit lets it go on, and so does closing the port.
-  const stopped = received();
-  outlet.say(chunk.length * 4);
-  await until(() => expect(received()).toBeGreaterThan(stopped));
-  outlet.leave();
-  await until(() => expect(sent).toBe(total));
-});
-
-test("a page cannot grant more than this process would hold", async () => {
-  const { outlet, stream } = await terminal();
-  outlet.say(MAX_CREDIT);
-  expect(outlet.closed).toBe(false);
-  outlet.say(1);
-  expect(outlet.posted).toEqual([{ closed: "refused" }]);
-  expect(outlet.closed).toBe(true);
-  await until(() => expect(stream.credits).toEqual([[7, MAX_CREDIT]]));
-  for (const nonsense of [0, -1, 0.5, "1", null, Number.NaN]) {
-    const port = new FakeOutlet<TerminalMessage>();
-    link.openTerminal(7, port);
-    port.say(nonsense);
-    expect(port.posted).toEqual([{ closed: "refused" }]);
-  }
-});
-
-test("a terminal has one port, and only something with an id is a terminal", async () => {
-  await terminal();
-  for (const id of [7, -1, 1.5, 2 ** 32, "8", null]) {
-    const port = new FakeOutlet<TerminalMessage>();
-    link.openTerminal(id as number, port);
-    expect(port.posted).toEqual([{ closed: "refused" }]);
-  }
-});
-
-test("a lost connection ends the ports, and they can be opened again", async () => {
-  const { stub, outlet, stream } = await terminal();
-  stream.socket.destroy();
-  await until(() => expect(outlet.posted).toEqual([{ closed: "lost" }]));
-  expect(outlet.closed).toBe(true);
-  // One without the other is of no use, so both connections are made again.
+  expect(bindings).toHaveLength(1);
+  expect(bindings[0]).toMatch(/^[0-9a-f]{64}$/);
+  const control = stub.on("control")[0];
+  expect(control?.hello).not.toHaveProperty("binding");
+  // One without the other is of no use, so both are made again, and the new
+  // pair has a binding of its own.
+  stub.on("stream")[0]?.socket.destroy();
   await until(() => expect(stub.on("stream")).toHaveLength(2));
   await connected();
-  expect(stub.on("control")).toHaveLength(2);
-  const again = new FakeOutlet<TerminalMessage>();
-  link.openTerminal(7, again);
-  stub.on("stream")[1]?.output(7, Buffer.from("x"));
-  await until(() => expect(again.posted).toHaveLength(1));
+  expect(control?.socket.destroyed).toBe(true);
+  expect(new Set(bindings).size).toBe(2);
+});
+
+test("a binding that was refused is asked for again, and nobody is told", async () => {
+  let refused = 0;
+  const stub = await engine({
+    greet(hello) {
+      if (hello.channel === "control" || refused === 2) return undefined;
+      refused++;
+      return { code: "stream_not_bound" };
+    },
+  });
+  open();
+  await connected();
+  expect(refused).toBe(2);
+  expect(stub.on("control")).toHaveLength(1);
+  expect(causes()).toEqual([]);
+});
+
+test("a binding that is never taken does not count as no engine", async () => {
+  let attempts = 0;
+  const stub = await engine({
+    greet(hello) {
+      if (hello.channel === "control") return undefined;
+      attempts++;
+      return { code: "stream_not_bound" };
+    },
+  });
+  let starts = 0;
+  open({
+    startEngine: async () => {
+      starts++;
+      return { outcome: "running" };
+    },
+    timing: { firstPause: 60_000, longestPause: 60_000 },
+  });
+  await until(() => expect(causes()).toEqual(["closed"]));
+  expect(attempts).toBe(3);
+  expect(starts).toBe(0);
+  await until(() => expect(stub.on("control")[0]?.socket.destroyed).toBe(true));
+});
+
+test("an engine that gives no binding is given up after a while", async () => {
+  let asked = 0;
+  await engine({ bind: () => asked++ });
+  open({ timing: { firstPause: 5, longestPause: 20, patience: 50 } });
+  await until(() => expect(asked).toBeGreaterThan(1));
+  expect(new Set(causes())).toEqual(new Set(["closed"]));
+  expect(statuses.some(({ state }) => state === "connected")).toBe(false);
+});
+
+test("an engine that ends while it is asked for a binding is looked into", async () => {
+  await engine({ bind: (client) => client.socket.destroy() });
+  const asked: string[] = [];
+  open({
+    diagnose: async (lock) => {
+      asked.push(lock);
+      return "closed";
+    },
+  });
+  await until(() => expect(causes()).toContain("closed"));
+  expect(asked.length).toBeGreaterThan(0);
 });

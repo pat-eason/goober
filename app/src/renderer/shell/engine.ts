@@ -48,8 +48,14 @@ export const follow = (
   handler: (message: Delivery) => void,
 ): (() => void) => window.goober.subscribe(sinceSeq, handler);
 
-/** The port of a terminal. Its messages are `TerminalMessage`. */
-export function openTerminal(terminal: number): Promise<MessagePort> {
+/**
+ * Look at a terminal, with `credit` bytes of live output to begin with. The
+ * port's messages are `TerminalMessage`, which says what to do with them.
+ */
+export function openTerminal(
+  terminal: string,
+  credit: number,
+): Promise<MessagePort> {
   return new Promise((resolve) => {
     const receive = (event: MessageEvent<TerminalPortMessage | undefined>) => {
       const [port] = event.ports;
@@ -61,6 +67,6 @@ export function openTerminal(terminal: number): Promise<MessagePort> {
       resolve(port);
     };
     window.addEventListener("message", receive);
-    window.goober.terminalPort(terminal);
+    window.goober.terminalPort(terminal, credit);
   });
 }

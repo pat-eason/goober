@@ -1,7 +1,12 @@
 // The app's link to the engine: finds it, starts it if there is none, and keeps
 // connecting for as long as the app runs.
 
-import type { Method, Outcome, Response } from "@goober/protocol";
+import type {
+  Method,
+  Outcome,
+  Response,
+  StreamBinding,
+} from "@goober/protocol";
 import {
   type AppErrorCode,
   appError,
@@ -15,7 +20,7 @@ import { decodeJson, encodeJson, FrameError } from "./frames.ts";
 import type { Outlet } from "./outlet.ts";
 import { lockPath, readRunDir } from "./run-dir.ts";
 import type { Started } from "./start.ts";
-import { Terminals } from "./terminals.ts";
+import { endView, Views } from "./views.ts";
 
 /** Requests that may wait for an answer. The engine runs 64 at once. */
 export const MAX_OPEN_REQUESTS = 256;
@@ -25,6 +30,11 @@ const MAX_UNSENT = 16 * 1024 * 1024;
 
 /** How often a token is read again before it counts as refused. */
 const TOKEN_ATTEMPTS = 3;
+
+/** How often a binding for the stream connection is asked for at once. */
+const BINDING_ATTEMPTS = 3;
+
+const LOST = "connection_lost" satisfies AppErrorCode;
 
 export interface Timing {
   /** The first pause before connecting again. Each is twice the last. */
@@ -65,17 +75,19 @@ export class Link {
   readonly #listeners = new Set<(status: EngineStatus) => void>();
   readonly #waiting = new Map<number, Waiting>();
   readonly #followers = new Set<Follower>();
-  readonly #terminals = new Terminals();
   /** Ends every pause and every wait for a connection. */
   readonly #closing = new AbortController();
   #status: EngineStatus = { state: "connecting" };
   #control: Connection | undefined;
+  #views: Views | undefined;
   #address = Promise.withResolvers<Address>();
   /**
    * Counts on across connections. So an answer that belongs to an old
    * connection can never be taken for the answer to a new request.
    */
   #nextId = 1;
+  /** The same for views of terminals. The engine only wants them to grow. */
+  #nextView = 1;
 
   constructor(options: LinkOptions) {
     this.#options = options;
@@ -107,6 +119,12 @@ export class Link {
       return refused("not_connected", "Goober's engine is not connected");
     if (this.#waiting.size >= MAX_OPEN_REQUESTS || control.unsent >= MAX_UNSENT)
       return refused("too_many_requests", "too many requests are open");
+    return this.#ask(control, method, params);
+  }
+
+  /** Send a request over `control`, whether or not the app may use it yet. */
+  #ask(control: Connection, method: Method, params: object): Promise<Outcome> {
+    if (control.closed) return refused(LOST, "the connection has ended");
     const id = this.#nextId++;
     let frame: Buffer;
     try {
@@ -135,8 +153,10 @@ export class Link {
     this.#followers.add(follower);
   }
 
-  openTerminal(terminal: number, outlet: Outlet): void {
-    this.#terminals.open(terminal, outlet);
+  /** Show a terminal on `outlet`, with `credit` bytes to begin with. */
+  openTerminal(terminal: string, credit: number, outlet: Outlet): void {
+    if (this.#views === undefined) endView(outlet, { ended: "lost" });
+    else void this.#views.open(terminal, credit, outlet);
   }
 
   /**
@@ -146,7 +166,8 @@ export class Link {
   async close(): Promise<void> {
     if (this.#closing.signal.aborted) return;
     this.#closing.abort();
-    this.#terminals.use(undefined);
+    this.#views?.end();
+    this.#views = undefined;
     for (const follower of [...this.#followers]) follower.end();
     const control = this.#control;
     this.#control = undefined;
@@ -183,16 +204,45 @@ export class Link {
   /** Connect, and stay until it is over. Says why it is. */
   async #connect(): Promise<Cause> {
     const { dataDir, log } = this.#options;
-    const { patience } = this.#timing;
-    let control: Connection | undefined;
-    let stream: Connection | undefined;
+    const open: Connection[] = [];
     try {
       const found = await this.#greet();
       if (found === undefined) return "no_engine";
-      control = found.control;
-      stream = await Connection.open(found.address, "stream", patience);
+      const { address, control } = found;
+      open.push(control);
+      const over = Promise.withResolvers<void>();
+      let views: Views | undefined;
+      // It is needed before there is a stream connection, to ask for the right
+      // to have one.
+      control.listen({
+        frame: ({ payload }) => this.#answer(payload),
+        closed: () => {
+          // First, so that a view is told that the connection was lost and not
+          // that its request was.
+          views?.end();
+          this.#lose(control);
+          over.resolve();
+        },
+      });
+      const stream = await this.#openStream(address, control);
+      open.push(stream);
       if (this.#closing.signal.aborted) return "lost";
-      await this.#use(found.address, control, stream);
+      const serving = new Views({
+        stream,
+        ask: (method, params) => this.#ask(control, method, params),
+        nextNumber: () => this.#nextView++,
+      });
+      views = serving;
+      // One without the other is of no use, so when either ends both are made
+      // again.
+      stream.listen({
+        frame: (frame) => serving.output(frame),
+        closed: () => {
+          serving.end();
+          over.resolve();
+        },
+      });
+      await this.#serve(address, control, serving, over.promise);
       return "lost";
     } catch (err) {
       if (!(err instanceof ConnectError)) {
@@ -208,8 +258,7 @@ export class Link {
       const find = this.#options.diagnose ?? diagnose;
       return find(lockPath(dataDir));
     } finally {
-      control?.destroy();
-      stream?.destroy();
+      for (const connection of open) connection.destroy();
     }
   }
 
@@ -225,7 +274,8 @@ export class Link {
       const address = await readRunDir(this.#options.dataDir);
       if (address === undefined) return undefined;
       try {
-        const control = await Connection.open(address, "control", patience);
+        const purpose = { channel: "control" } as const;
+        const control = await Connection.open(address, purpose, patience);
         return { address, control };
       } catch (err) {
         const stale =
@@ -235,22 +285,47 @@ export class Link {
     }
   }
 
-  /** Serve the app over these two until either ends. */
-  async #use(
+  /**
+   * Open the stream connection that belongs to `control`. A binding is good for
+   * one attempt and for a short time. When the engine does not take one, that
+   * says nothing about the engine, so ask for another.
+   */
+  async #openStream(
     address: Address,
     control: Connection,
-    stream: Connection,
+  ): Promise<Connection> {
+    const { patience } = this.#timing;
+    for (let attempt = 1; ; attempt++) {
+      // As long as for a handshake, which this is a part of.
+      const timer = setTimeout(() => control.destroy(), patience);
+      const bound = await this.#ask(control, "terminal.bind_stream", {});
+      clearTimeout(timer);
+      if ("error" in bound) {
+        const { code } = bound.error;
+        // Without control there is nobody to say why it ended.
+        if (code === LOST) throw new ConnectError("silent");
+        throw new ConnectError("rejected", code);
+      }
+      const { binding } = bound.result as StreamBinding;
+      const purpose = { channel: "stream", binding } as const;
+      try {
+        return await Connection.open(address, purpose, patience);
+      } catch (err) {
+        const unbound =
+          err instanceof ConnectError && err.code === "stream_not_bound";
+        if (!unbound || attempt === BINDING_ATTEMPTS) throw err;
+      }
+    }
+  }
+
+  /** Serve the app until `over`. */
+  async #serve(
+    address: Address,
+    control: Connection,
+    views: Views,
+    over: Promise<void>,
   ): Promise<void> {
-    const over = Promise.withResolvers<void>();
-    control.listen({
-      frame: ({ payload }) => this.#answer(payload),
-      closed: over.resolve,
-    });
-    stream.listen({
-      frame: (frame) => this.#terminals.output(frame),
-      closed: over.resolve,
-    });
-    this.#terminals.use(stream);
+    this.#views = views;
     this.#control = control;
     this.#address.resolve(address);
     const { engine_version, capabilities } = control.welcome;
@@ -260,11 +335,11 @@ export class Link {
       services: capabilities,
     });
     this.#options.log(`connected to engine ${engine_version}`);
-    await over.promise;
+    await over;
 
     this.#address = Promise.withResolvers();
     this.#control = undefined;
-    this.#terminals.use(undefined);
+    this.#views = undefined;
     this.#lose(control);
     this.#fail("lost");
   }
@@ -287,7 +362,7 @@ export class Link {
     for (const [id, waiting] of this.#waiting) {
       if (waiting.control !== control) continue;
       this.#waiting.delete(id);
-      waiting.settle({ error: appError("connection_lost", message) });
+      waiting.settle({ error: appError(LOST, message) });
     }
   }
 
