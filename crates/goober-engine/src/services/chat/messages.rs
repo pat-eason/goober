@@ -5,6 +5,7 @@ use goober_protocol::chat::{
     Burst, ChatLimits, ContextSize, Cost, ListMessages, Message, MessagePage, Question, ReplyEnd,
     UsageSession, UsageToday,
 };
+use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 
@@ -216,6 +217,11 @@ impl Chat {
 
     pub async fn usage_today(&self) -> Result<UsageToday, ChatError> {
         Ok(self.inner.till.usage_today().await?)
+    }
+
+    /// What one agent did on the same day.
+    pub async fn usage_today_of(&self, agent: Id) -> Result<AgentToday, ChatError> {
+        Ok(self.inner.till.usage_today_of(agent).await?)
     }
 
     /// Everything that was spent in a session, drafts included.

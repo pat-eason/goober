@@ -39,7 +39,7 @@ pub use connection::AppOrigin;
 pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
-pub use services::{Context, chat, terminal, workspace};
+pub use services::{Context, chat, search, terminal, workspace};
 pub use subscriptions::Subscriptions;
 
 use peer::Gatekeeper;
@@ -113,6 +113,7 @@ pub fn run_with(
     let served = runtime.block_on(async {
         // Before anybody can look at what the last engine left.
         context.chat.recover().await?;
+        context.search.check();
         serve(&run_dir, listener, registry, &context, detached).await
     });
     run_dir.clear();

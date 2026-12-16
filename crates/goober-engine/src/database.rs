@@ -23,6 +23,7 @@ impl Database {
             // On the writer's thread. It sets a number and wakes tasks, and
             // waits for none of them.
             on_commit: Some(Box::new(move |seq| advance(&announce, seq))),
+            sinks: vec![Box::new(goober_search::IndexSink)],
             ..StoreOptions::default()
         };
         let store = Store::open_with(data_dir, options)?;
