@@ -14,9 +14,10 @@ import {
   useRef,
 } from "react";
 import { plainName, written } from "../identifiers/names.tsx";
+import { explainUndone } from "../nav/data/problems.ts";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
 import { limitsChosen } from "../settings/limits-first.ts";
-import { announce } from "../settings/parts/messages.ts";
+import { announce, toast } from "../settings/parts/messages.ts";
 import { Empty } from "../settings/parts/parts.tsx";
 import {
   Asking,
@@ -164,7 +165,9 @@ function Open({
     // What ends something that is going on, in most apps on a Mac.
     if (event.key !== "." || !event.metaKey || !burst) return;
     event.preventDefault();
-    void stop(conversation, burst).catch(() => {});
+    stop(conversation, burst).catch((error) =>
+      toast({ text: explainUndone("Not stopped.", error) }),
+    );
   };
   const isEmpty = shown.chunks.length === 0 && waiting.length === 0;
   return (

@@ -563,6 +563,13 @@ test("continue_prompt: a person says yes, once, to the amount that is shown", as
   await question.getByRole("button", { name: "Continue" }).dblclick();
   await expect(question).toContainText("Finch");
   expect(await requests()).toBe(1);
+  await question
+    .getByRole("button", { name: "Continue" })
+    .dispatchEvent("click", { detail: 2 });
+  // Something that was asked for later has its answer.
+  await page.evaluate(() => window.goober.invoke("limits.get"));
+  await expect(question).toContainText("Finch");
+  expect(await requests()).toBe(1);
 
   // Somebody else was faster. The request leaves once.
   const now = (await ws.call("message.list", { session_id: session })).burst;
@@ -1103,7 +1110,7 @@ test("spoken: a reply is read out once, when it is there", async ({ ws }) => {
   expect(await heard()).toContain("Margo is writing.");
   // Nothing in the conversation is live by itself.
   await expect(
-    page.locator(".log [aria-live], .log [role=log], .log [role=status]"),
+    page.locator(".talk").locator("[aria-live], [role=log], [role=status]"),
   ).toHaveCount(0);
   await expect(said(page)).toHaveCount(1);
 });

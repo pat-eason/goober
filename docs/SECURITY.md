@@ -102,6 +102,28 @@ a view. The number that the engine knows the view by is chosen in the main
 process and stays there, and the methods that take one are refused to pages. So
 no page can name a view of another.
 
+**What agents write** can be meant to mislead, whoever put it there. The app
+reads Markdown with a parser of its own that makes a tree of a few kinds, and
+each kind becomes an element that the app chose. No HTML is made on the way, so a
+tag in a text is text. Pictures are not loaded; their address is shown. Characters
+that nobody can see, or that show the text around them in another order, are
+shown by their number, such as `U+202E`. The parser takes a limited time for any
+text.
+
+A link in such a text always shows its real address beside its words. A click
+asks first, in a dialog that names the site and the whole address. The browser is
+opened by the click in that dialog, which has to be the user's like any other. The
+user can say that a site need not ask again, and take that back in the settings.
+Goober compares the whole name of the site. The assistant and other tools cannot
+change that list.
+
+**What the user is still writing** is kept in the memory of the app and in no
+file: drafts, and messages that the engine has not confirmed. It is there again
+when the window was closed or has crashed, for as long as the app runs. A draft is
+deleted when it is sent, when the field is emptied, when the text of its session
+is deleted, and when the app quits. A message whose answer was lost is looked for
+in the conversation and is not sent again unless the user says so.
+
 **Where pages come from.** `app://goober/` serves a fixed list of files that is
 read once, when the app starts. A request looks up a name in that list and never
 reaches the file system, so no path leads out of it. Every answer carries the

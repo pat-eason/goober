@@ -195,10 +195,19 @@ export function Asking({
         <p className="soft">{text}</p>
       </div>
       <div className="buttons">
-        <Button weight="main" busy={busy} onClick={once(answer)}>
+        {/* What has to come first is the main thing to do. */}
+        {link && (
+          <ButtonLink weight="main" href={link.href}>
+            {link.label}
+          </ButtonLink>
+        )}
+        <Button
+          weight={link ? "second" : "main"}
+          busy={busy}
+          onClick={once(answer)}
+        >
           {yes}
         </Button>
-        {link && <ButtonLink href={link.href}>{link.label}</ButtonLink>}
         <Button busy={busy} onClick={once(() => stop(conversation, burst))}>
           Stop
         </Button>

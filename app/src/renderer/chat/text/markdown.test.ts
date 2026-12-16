@@ -322,7 +322,7 @@ test("nothing is nested deeper than it can be drawn", () => {
           : 0,
       ),
     );
-  const text = "*a _b ".repeat(400) + "_ * ".repeat(400);
+  const text = "*a _b ".repeat(400) + "c_ c* ".repeat(400);
   expect(deepest(inline(text))).toBeLessThan(20);
   expect(
     deepest(inline(`${"*_".repeat(500)}a${"_*".repeat(500)}`)),

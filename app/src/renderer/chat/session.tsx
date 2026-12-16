@@ -1,6 +1,7 @@
 // The screen of a session: who takes part, what it has cost, and its main line.
 
 import type { Project, Session } from "@goober/protocol";
+import type { ReactNode } from "react";
 import { Avatar } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { setSessionState, useAll } from "../nav/data/workspace.ts";
@@ -17,14 +18,23 @@ import { Talk, type TalkProps } from "./conversation.tsx";
 import { SessionCost } from "./cost.tsx";
 import { useConversation, useShown } from "./data/talk.ts";
 
+interface SessionProps
+  extends Pick<TalkProps, "actions" | "below" | "bar" | "buttons"> {
+  session: Session;
+  project: Project;
+  /** In the header, before what it has cost. */
+  tools?: ReactNode;
+  /** Beside the main line, such as a thread. It is a flex item. */
+  aside?: ReactNode;
+}
+
 export function SessionScreen({
   session,
   project,
+  tools,
+  aside,
   ...extras
-}: { session: Session; project: Project } & Pick<
-  TalkProps,
-  "actions" | "below" | "bar" | "buttons"
->) {
+}: SessionProps) {
   const { id, title, state } = session;
   const isOpen = state === "open" && project.state === "open";
   // Whoever opens it wants to talk to somebody. A closed one is only to read.
@@ -38,6 +48,7 @@ export function SessionScreen({
         </h1>
         <Who session={session} />
         <div className="session-end">
+          {tools}
           <SessionCost session={id} writing={burst?.state === "running"} />
           <ButtonLink
             weight="quiet"
@@ -49,16 +60,19 @@ export function SessionScreen({
           </ButtonLink>
         </div>
       </header>
-      <Talk
-        {...extras}
-        session={session}
-        project={project}
-        name={plainName(title, "this session")}
-        closed={
-          isOpen ? undefined : <Closed session={session} project={project} />
-        }
-        focus
-      />
+      <div className="session-body">
+        <Talk
+          {...extras}
+          session={session}
+          project={project}
+          name={plainName(title, "this session")}
+          closed={
+            isOpen ? undefined : <Closed session={session} project={project} />
+          }
+          focus
+        />
+        {aside}
+      </div>
     </div>
   );
 }

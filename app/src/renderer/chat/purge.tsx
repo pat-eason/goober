@@ -8,7 +8,6 @@ import { Deleted, OUT_OF_REACH } from "../settings/parts/delete-text.tsx";
 import { forgetMessages } from "../settings/parts/messages.ts";
 import { About, Button, Row } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
-import { outbox } from "./data/talk.ts";
 
 /** What can be made from a conversation and repeat it. One, and several. */
 const COPIES: Record<string, readonly [string, string]> = {
@@ -113,7 +112,6 @@ export function PurgeSession({ id, name }: { id: string; name: string }) {
   const [result, setResult] = useState<ChatPurge>();
   const job = async () => {
     const { value } = await call("session.purge", { id });
-    outbox.forget(id);
     setResult(value);
     forgetMessages();
   };
