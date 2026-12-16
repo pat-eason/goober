@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place, store_message};
+use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place, Shown, store_message};
 use goober_engine::threads::{BranchPoint, NewThread, fork_thread};
 use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
@@ -195,6 +195,8 @@ fn add_methods(context: &Context, registry: &mut Registry) {
                 purpose,
                 agent: None,
                 instruction: "Sum up this conversation.".to_owned(),
+                // These tests are about something else than the price.
+                shown: Shown(Some(u64::MAX)),
             };
             let done = chat.draft(draft).await.map_err(ErrorBody::from)?;
             Ok::<_, ErrorBody>(json!({

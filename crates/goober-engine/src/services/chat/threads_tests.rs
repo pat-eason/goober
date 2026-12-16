@@ -6,13 +6,16 @@
 //! compared with that list, with its view from before, and with its parent's.
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 use goober_chat::burst::Burst;
 use goober_chat::call::ContextUse;
 use goober_chat::context::{EMPTY, PURGED, Render, Role};
 use goober_chat::provider::{ProviderError, StopReason};
+use goober_protocol::thread_merge::{
+    ConfirmFull, ConfirmHandoff, ConfirmHow, ConfirmMerge, ConfirmRecap,
+};
 use goober_protocol::threads::ThreadLimits;
 use goober_secrets::MemoryStore;
 use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, StoreError};
@@ -21,13 +24,15 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::history::{Place, shown_in, view};
+use super::history::{A_MESSAGE, Place, reach, shown_in, view};
+use super::purge::COPIES;
 use super::runner::{begin, ended};
 use super::till::{Errand, How};
 use super::turn::{Turn, note};
 use super::{Chat, ChatError, NewMessage, lock, store_message};
 use crate::database::Database;
 use crate::services::Context;
+use crate::services::thread_merge::{Drafts, confirm, discard};
 use crate::services::threads::{BranchPoint, NewThread, find, fork_thread};
 use crate::services::workspace::Rows;
 use crate::subscriptions::Subscriptions;
@@ -132,19 +137,53 @@ fn idle_chat() -> &'static Chat {
 }
 
 /// A message that a line should show.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Item {
-    id: Id,
+    id: Option<Id>,
     /// Is in its text and in no other.
     mark: String,
     author: Option<usize>,
     /// The version of the text about the user that was told last, up to here.
     told: usize,
+    /// The app's own, about the conversation that it is in.
+    note: bool,
+    /// For a thread that came back as a whole: its messages.
+    inside: Vec<Item>,
+    is_whole: bool,
+    /// For a text that was made from a conversation: every message that was
+    /// shown there, and what those were made from.
+    made_from: BTreeSet<Id>,
+}
+
+impl Item {
+    fn id(&self) -> &Id {
+        self.id.as_ref().expect("a message")
+    }
+
+    /// It, and what is in it.
+    fn all(&self) -> Vec<&Item> {
+        let mut all = vec![self];
+        all.extend(self.inside.iter().flat_map(Item::all));
+        all
+    }
+
+    fn purge(&mut self, gone: &Id) {
+        if self.id() == gone {
+            self.mark = PURGED.to_owned();
+        }
+        for item in &mut self.inside {
+            item.purge(gone);
+        }
+    }
 }
 
 struct Line {
     place: Place,
     parent: Option<usize>,
+    /// It was merged, let go or handed off.
+    over: bool,
+    /// What the agents were told of the user when the session started.
+    start: usize,
     depth: usize,
     inherited: Vec<Item>,
     own: Vec<Item>,
@@ -162,7 +201,28 @@ impl Line {
     }
 
     fn told(&self) -> usize {
-        self.shown().last().map_or(0, |item| item.told)
+        self.shown().last().map_or(self.start, |item| item.told)
+    }
+
+    fn new(place: Place, start: usize) -> Self {
+        Self {
+            place,
+            parent: None,
+            over: false,
+            start,
+            depth: 0,
+            inherited: Vec::new(),
+            own: Vec::new(),
+            queued: VecDeque::new(),
+            burst: None,
+            turn: None,
+            empty: Vec::new(),
+        }
+    }
+
+    fn shows(&self, message: &Id) -> bool {
+        let mut all = self.shown().flat_map(Item::all);
+        all.any(|item| item.id() == message)
     }
 }
 
@@ -178,31 +238,25 @@ struct Tree {
     count: usize,
     before: HashMap<(usize, usize), Render>,
     compared: usize,
+    drafts: Drafts,
+    /// How many threads ended in each way.
+    ends: BTreeMap<&'static str, usize>,
 }
 
 impl Tree {
     fn new(seed: u64, session: Id, agents: Vec<Id>) -> Self {
-        let main = Line {
-            place: Place::main(session),
-            parent: None,
-            depth: 0,
-            inherited: Vec::new(),
-            own: Vec::new(),
-            queued: VecDeque::new(),
-            burst: None,
-            turn: None,
-            empty: Vec::new(),
-        };
         Self {
             seed,
             numbers: Numbers(seed),
             chat: idle_chat(),
             agents,
-            lines: vec![main],
+            lines: vec![Line::new(Place::main(session), 0)],
             about: vec![String::new()],
             count: 0,
             before: HashMap::new(),
             compared: 0,
+            drafts: Drafts::new(),
+            ends: BTreeMap::new(),
         }
     }
 
@@ -223,12 +277,21 @@ impl Tree {
             true => self.lines.len() - 1,
             false => self.numbers.below(self.lines.len()),
         };
+        let mut at = at;
+        while self.lines[at].over {
+            let refused = self.send(tx, at).expect_err("it is over");
+            assert_eq!(refused.code(), "thread_closed");
+            at = self.lines[at].parent.expect("the main line is never over");
+        }
+        // A tree that is to get deep keeps its threads for longer.
+        let end = if deep == 90 { 3 } else { 12 };
         match self.numbers.below(100) {
             0..4 => self.edit_profile(tx)?,
             4..7 => self.rename(tx)?,
             7..22 => self.branch(tx, at)?,
             22..26 => self.branch_where_one_cannot(tx, at)?,
-            26..45 => self.send(tx, at)?,
+            26..42 => self.send(tx, at)?,
+            it if it >= 100 - end => self.end(tx, at)?,
             _ => self.go_on(tx, at)?,
         }
         Ok(())
@@ -244,11 +307,116 @@ impl Tree {
         };
         let sent = store_message(tx, Actor::User, message)?;
         self.lines[at].queued.push_back(Item {
-            id: Id::parse(&sent.value.id)?,
+            id: Some(Id::parse(&sent.value.id)?),
             mark,
-            author: None,
-            told: 0,
+            ..Item::default()
         });
+        Ok(())
+    }
+
+    /// End a thread in one of four ways, or find out why it cannot be done now.
+    fn end(&mut self, tx: &mut WriteTx<'_>, at: usize) -> Result<(), ChatError> {
+        let Some(thread) = self.lines[at].place.thread.clone() else {
+            return self.go_on(tx, at);
+        };
+        // The nearest line above that is not over.
+        let mut into = self.lines[at].parent.expect("a thread has one");
+        while self.lines[into].over {
+            into = self.lines[into]
+                .parent
+                .expect("the main line is never over");
+        }
+        // Mostly not while somebody is writing, or it would hardly ever work.
+        for writing in [at, into] {
+            while self.lines[writing].burst.is_some() && self.numbers.chance(95) {
+                self.go_on(tx, writing)?;
+            }
+        }
+        let line = &self.lines[at];
+        let goes_to = self.lines[into].place.thread.as_ref();
+        let goes_to = goes_to.map(Id::to_string);
+        let whole: Vec<_> = line.own.iter().filter(|item| !item.note).cloned().collect();
+        let mut made_from = BTreeSet::new();
+        for item in line.shown().flat_map(Item::all) {
+            made_from.insert(item.id().clone());
+            made_from.extend(item.made_from.iter().cloned());
+        }
+        let mode = ["recap", "full", "handoff", "discard"][self.numbers.below(4)];
+        let lands = matches!(mode, "recap" | "full");
+        let refusal = match () {
+            () if line.burst.is_some() => Some("thread_busy"),
+            () if mode != "discard" && whole.is_empty() => Some("thread_empty"),
+            () if lands && self.lines[into].burst.is_some() => Some("merge_target_busy"),
+            () => None,
+        };
+        let (text, mark) = self.text();
+        let how = match mode {
+            "recap" => ConfirmHow::Recap(ConfirmRecap {
+                into_thread_id: goes_to,
+                text,
+                draft_id: None,
+            }),
+            "full" => ConfirmHow::Full(ConfirmFull {
+                into_thread_id: goes_to,
+            }),
+            "handoff" => ConfirmHow::Handoff(ConfirmHandoff {
+                text,
+                draft_id: None,
+                title: None,
+            }),
+            _ => {
+                let done = discard(tx, Actor::User, &thread);
+                assert_eq!(
+                    done.err().map(|err| err.code().to_owned()).as_deref(),
+                    refusal
+                );
+                self.lines[at].over = refusal.is_none();
+                *self.ends.entry(refusal.unwrap_or(mode)).or_default() += 1;
+                return Ok(());
+            }
+        };
+        let params = ConfirmMerge {
+            id: thread.to_string(),
+            seq: super::messages::newest(tx)?,
+            how,
+        };
+        *self.ends.entry(refusal.unwrap_or(mode)).or_default() += 1;
+        let merged = match (confirm(tx, Actor::User, &self.drafts, params), refusal) {
+            (Ok(merged), None) => merged,
+            (Err(err), Some(refusal)) => {
+                assert_eq!(err.code(), refusal);
+                return Ok(());
+            }
+            (done, refusal) => panic!("{done:?} instead of {refusal:?}"),
+        };
+        let mut item = Item {
+            id: Some(Id::parse(&merged.message.id)?),
+            mark,
+            told: self.lines[into].told(),
+            ..Item::default()
+        };
+        match mode {
+            "full" => {
+                item.mark = String::new();
+                item.is_whole = true;
+                item.inside = whole;
+            }
+            _ => item.made_from = made_from,
+        }
+        self.lines[at].over = true;
+        if mode == "handoff" {
+            // A session of its own, with the note and nothing else.
+            let now = self.about.len() - 1;
+            item.told = now;
+            let session = Id::parse(&merged.message.session_id)?;
+            self.lines.push(Line::new(Place::main(session), now));
+            into = self.lines.len() - 1;
+        }
+        assert_eq!(
+            merged.message.thread_id,
+            self.lines[into].place.thread.as_ref().map(Id::to_string)
+        );
+        self.lines[into].own.push(item);
         Ok(())
     }
 
@@ -283,7 +451,7 @@ impl Tree {
             turn.ended(how)(tx)?;
             item.told = self.lines[at].told();
             match silent && !complete {
-                true => self.lines[at].empty.push(item.id),
+                true => self.lines[at].empty.push(item.id().clone()),
                 false => self.lines[at].own.push(item),
             }
             return Ok(());
@@ -298,10 +466,11 @@ impl Tree {
                     let told = self.lines[at].told();
                     let id = newest(tx)?;
                     self.lines[at].own.push(Item {
-                        id,
+                        id: Some(id),
                         mark,
-                        author: None,
                         told,
+                        note: true,
+                        ..Item::default()
                     });
                 }
                 1..4 => {
@@ -323,10 +492,10 @@ impl Tree {
                     turn.started(context)(tx)?;
                     let (_, mark) = self.text();
                     let item = Item {
-                        id: turn.message.clone(),
+                        id: Some(turn.message.clone()),
                         mark,
                         author: Some(author),
-                        told: 0,
+                        ..Item::default()
                     };
                     self.lines[at].turn = Some((turn, item));
                 }
@@ -347,10 +516,11 @@ impl Tree {
         let now = self.about.len() - 1;
         if line.told() != now {
             line.own.push(Item {
-                id: newest(tx)?,
+                id: Some(newest(tx)?),
                 mark: self.about[now].clone(),
-                author: None,
                 told: now,
+                note: true,
+                ..Item::default()
             });
         }
         Ok(())
@@ -409,34 +579,24 @@ impl Tree {
         let end = self.numbers.chance(20);
         let (number, point) = match end {
             true => (line.own.len() - 1, BranchPoint::End),
-            false => (number, BranchPoint::Message(line.own[number].id.clone())),
+            false => (number, BranchPoint::Message(line.own[number].id().clone())),
         };
         let thread = self.fork(tx, at, point)?;
         let line = &self.lines[at];
         let made = find(tx, &thread)?;
         assert_eq!(made.depth as usize, line.depth + 1);
-        assert_eq!(
-            made.fork_message_id.as_deref(),
-            Some(line.own[number].id.as_str())
-        );
+        let from = line.own[number].id().as_str();
+        assert_eq!(made.fork_message_id.as_deref(), Some(from));
+        let place = Place {
+            session: line.place.session.clone(),
+            thread: Some(thread),
+        };
+        let inherited = line.inherited.iter().chain(&line.own[..=number]);
         let child = Line {
-            place: Place {
-                session: line.place.session.clone(),
-                thread: Some(thread),
-            },
             parent: Some(at),
             depth: line.depth + 1,
-            inherited: line
-                .inherited
-                .iter()
-                .chain(&line.own[..=number])
-                .cloned()
-                .collect(),
-            own: Vec::new(),
-            queued: VecDeque::new(),
-            burst: None,
-            turn: None,
-            empty: Vec::new(),
+            inherited: inherited.cloned().collect(),
+            ..Line::new(place, line.start)
         };
         self.lines.push(child);
         Ok(())
@@ -459,17 +619,10 @@ impl Tree {
     ) -> Result<(), ChatError> {
         let line = &self.lines[at];
         let mut cases = Vec::new();
-        cases.extend(
-            line.queued
-                .iter()
-                .map(|it| (&it.id, "branch_point_not_ready")),
-        );
-        cases.extend(
-            line.turn
-                .iter()
-                .map(|it| (&it.1.id, "branch_point_not_ready")),
-        );
-        let inherited = line.inherited.iter().map(|it| &it.id);
+        let written = line.turn.iter().map(|(_, item)| item);
+        let unready = line.queued.iter().chain(written);
+        cases.extend(unready.map(|it| (it.id(), "branch_point_not_ready")));
+        let inherited = line.inherited.iter().map(Item::id);
         cases.extend(inherited.map(|id| (id, "branch_point_not_in_thread")));
         cases.extend(line.empty.iter().map(|id| (id, "branch_point_empty")));
         if let Some((message, code)) = self.numbers.pick(&cases) {
@@ -499,7 +652,13 @@ impl Tree {
             let opening = usize::from(wanted.first().is_some_and(|it| it.author == Some(*agent)));
             assert_eq!(view.blocks.len(), wanted.len() + opening);
             for (item, block) in wanted.iter().zip(&view.blocks[opening..]) {
-                assert!(block.text.contains(&item.mark), "{block:?}: {}", item.mark);
+                for part in item.all() {
+                    assert!(block.text.contains(&part.mark), "{block:?}: {}", part.mark);
+                }
+                if item.is_whole {
+                    let all = format!(", {} in all:\n", item.inside.len());
+                    assert!(block.text.contains(&all), "{block:?}: {all}");
+                }
                 let own = item.author == Some(*agent);
                 assert_eq!(block.role == Role::Assistant, own);
             }
@@ -530,31 +689,39 @@ impl Tree {
         let Some(gone) = self.numbers.pick(&self.lines[at].own).cloned() else {
             return Ok(());
         };
-        // The profile's own text is not purged with a message, and the same
-        // message only once.
-        if self.about.contains(&gone.mark) || gone.mark == PURGED {
+        // The profile's own text is not purged with a message, the same message
+        // only once, and a whole thread is taken out elsewhere.
+        if self.about.contains(&gone.mark) || gone.mark == PURGED || gone.is_whole {
             return Ok(());
         }
-        let shows = |line: &Line| line.shown().any(|item| item.id == gone.id);
-        let found = shown_in(tx, &self.lines[0].place.session, &gone.id)?;
+        let gone = gone.id();
+        let shows = |line: &Line| line.shows(gone);
+        let found = shown_in(tx, A_MESSAGE, gone, false)?;
         for line in &self.lines {
-            let times = found.iter().filter(|place| **place == line.place).count();
-            assert_eq!(times, usize::from(shows(line)));
+            assert_eq!(found.contains(&line.place), shows(line));
         }
+        // Every text that was made from a conversation with it, through however
+        // many others, and no other.
+        let copies = tx.rows(&reach(A_MESSAGE, COPIES), [gone.as_str()], |row| {
+            row.get::<_, String>(1)
+        })?;
+        let copies: BTreeSet<_> = copies.into_iter().collect();
+        let all = self.lines.iter().flat_map(|line| &line.own);
+        let made = all.filter(|item| item.made_from.contains(gone) && item.mark != PURGED);
+        let made: BTreeSet<_> = made.map(|item| item.id().to_string()).collect();
+        assert_eq!(copies, made);
 
         let text = tx.one(
             "SELECT body_content_id FROM message WHERE id = ?1",
-            [gone.id.as_str()],
+            [gone.as_str()],
             |row| row.get::<_, String>(0),
         )?;
         let text = ContentId::parse(&text.expect("a text"))?;
         tx.purge(Actor::User, &[text])?;
-        for item in self.lines.iter_mut().flat_map(|line| {
+        for line in &mut self.lines {
             let own = line.own.iter_mut();
-            line.inherited.iter_mut().chain(own)
-        }) {
-            if item.id == gone.id {
-                item.mark = PURGED.to_owned();
+            for item in line.inherited.iter_mut().chain(own) {
+                item.purge(gone);
             }
         }
         let before = std::mem::take(&mut self.before);
@@ -580,7 +747,7 @@ async fn threads_prefix_stable_depth() {
     let work = (0..PARTS as u64).map(|part| {
         tokio::spawn(async move {
             let mut ground = Ground::new().await;
-            let mut totals = [0; 3];
+            let (mut totals, mut ends) = ([0; 3], BTreeMap::new());
             for (number, seed) in (part..200).step_by(PARTS).enumerate() {
                 // Names are looked for in all events about agents, and these
                 // trees rename them all the time. So a database has a few trees.
@@ -590,7 +757,7 @@ async fn threads_prefix_stable_depth() {
                 let (session, agents) = (ground.session().await, ground.agents.clone());
                 let grown = ground.write(move |tx| {
                     let mut tree = Tree::new(seed, session, agents);
-                    for step in 0..40 {
+                    for step in 0..50 {
                         tree.step(tx)?;
                         // One agent after the other. What each saw last has to
                         // be the beginning of what it sees now.
@@ -601,26 +768,51 @@ async fn threads_prefix_stable_depth() {
                         tree.purge(tx)?;
                     }
                     let deep = tree.lines.iter().any(|line| line.depth == 5);
-                    Ok([tree.compared, tree.lines.len(), usize::from(deep)])
+                    let counts = [tree.compared, tree.lines.len(), usize::from(deep)];
+                    Ok((counts, tree.ends))
                 });
-                for (total, more) in totals.iter_mut().zip(grown.await) {
+                let (counts, more) = grown.await;
+                for (total, more) in totals.iter_mut().zip(counts) {
                     *total += more;
                 }
+                add(&mut ends, more);
             }
-            totals
+            (totals, ends)
         })
     });
-    let mut totals = [0; 3];
+    let (mut totals, mut ends) = ([0; 3], BTreeMap::new());
     for work in work.collect::<Vec<_>>() {
-        let part = work.await.expect("holds for every tree");
+        let (part, more) = work.await.expect("holds for every tree");
         for (total, more) in totals.iter_mut().zip(part) {
             *total += more;
         }
+        add(&mut ends, more);
     }
     let [compared, lines, deepest] = totals;
-    println!("{compared} views, {lines} lines, {deepest} trees of depth 5");
+    println!("{compared} views, {lines} lines, {deepest} trees of depth 5, {ends:?}");
     assert!(compared > 10_000, "only {compared} comparisons");
     assert!(deepest >= 10, "only {deepest} trees are 5 deep");
+    // Every way to end a thread, and every reason not to.
+    for what in [
+        "recap",
+        "full",
+        "handoff",
+        "discard",
+        "thread_busy",
+        "thread_empty",
+        "merge_target_busy",
+    ] {
+        assert!(
+            ends.get(what).is_some_and(|it| *it >= 10),
+            "{what}: {ends:?}"
+        );
+    }
+}
+
+fn add(to: &mut BTreeMap<&'static str, usize>, more: BTreeMap<&'static str, usize>) {
+    for (what, count) in more {
+        *to.entry(what).or_default() += count;
+    }
 }
 
 /// The view says how many blocks a thread shares with its parent: as many as
@@ -812,7 +1004,7 @@ async fn threads_measure() {
         let message = Id::parse(&message.expect("a message"))?;
         let mut places = 0;
         let taken = median(|| {
-            places = shown_in(tx, &first.session, &message)?.len();
+            places = shown_in(tx, A_MESSAGE, &message, false)?.len();
             Ok(())
         })?;
         println!("finding the {places} lines that show a message: {taken:?}");

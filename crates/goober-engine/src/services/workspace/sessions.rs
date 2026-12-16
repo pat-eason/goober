@@ -160,7 +160,8 @@ fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<Session>, WorkspaceErro
     versioned(tx, find(tx, id.as_str())?.1)
 }
 
-fn create(
+/// Also as part of another command, such as one that puts a note in it.
+pub(in crate::services) fn create(
     tx: &mut WriteTx<'_>,
     actor: Actor,
     params: &CreateSession,

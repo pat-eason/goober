@@ -1,5 +1,7 @@
 //! A conversation as an agent is shown it.
 
+use std::collections::HashSet;
+
 use goober_chat::context::{Body, Entry, Render, Speaker, Viewer};
 use goober_chat::mentions::Member;
 use goober_chat::provider::ProviderId;
@@ -7,6 +9,7 @@ use goober_chat::{AgentId, threads};
 use goober_protocol::workspace::StoredText;
 use goober_store::{ContentId, Id, StoreError};
 
+use super::merges;
 use super::names::Names;
 use crate::services::workspace::{Participant, Participants, Rows, participants};
 
@@ -58,41 +61,108 @@ const CONVERSATION: &str = "
           AND message.placed_seq <= line.up_to
     )";
 
-/// The conversations that message `?1` is shown in, as `shown_in`, a list of
-/// threads in which NULL is the main line: the line it is in, and every thread
-/// that branched off after it, at any depth. It is [`CONVERSATION`] read the
-/// other way round. None for a message that waits for its turn, which nobody is
-/// shown.
-pub(super) const SHOWN_IN: &str = "
-    WITH RECURSIVE
-      gone AS (SELECT * FROM message WHERE id = ?1),
-      shown_in (id) AS (
-        SELECT thread_id FROM gone WHERE placed_seq IS NOT NULL
-        UNION
-        SELECT t.id FROM gone
-          JOIN thread AS t ON t.session_id = gone.session_id
-            AND t.parent_thread_id IS gone.thread_id
-          JOIN message AS fork ON fork.id = t.fork_message_id
-            AND fork.placed_seq >= gone.placed_seq
-        UNION
-        SELECT t.id FROM shown_in JOIN thread AS t ON t.parent_thread_id = shown_in.id
-          WHERE shown_in.id IS NOT (SELECT thread_id FROM gone)
-      )";
+/// Where a text went, as `reach`: [`CONVERSATION`] read the other way round, and
+/// on through everything that came out of threads, also into other sessions.
+/// `seed` says where it begins. A row is one of two things:
+///
+/// - `text`: a message that says it or may say it. With `copy` it is another
+///   text, which was made from a conversation that showed the first one: a
+///   recap, or a note in a new session. It may repeat any of that.
+/// - `line`: a line that shows it, from the place `place` on. `own` is 1 when it
+///   is in the line itself and 0 when it is in what the line begins with. 2 is
+///   for a note of the app in the line itself, which never leaves it.
+///
+/// And these are the steps from one to the next:
+///
+/// 1. A message is shown in its line.
+/// 2. What a line shows, the threads show that branched from it later.
+/// 3. What is in a thread itself is shown where the thread came back as a whole.
+///    What it begins with is not.
+/// 4. Out of everything that a thread shows somebody may have made a recap or a
+///    note.
+///
+/// Every step leads to something that came later, so it ends. A message that
+/// waits for its turn is shown nowhere and nothing was made from it.
+const REACH: &str = "
+    WITH RECURSIVE reach (what, id, session_id, thread_id, place, own, copy) AS (
+      {seed}
+      UNION
+      SELECT 'line', NULL, r.session_id, r.thread_id, r.place, r.own, r.copy
+        FROM reach AS r WHERE r.what = 'text'
+      UNION
+      SELECT 'line', NULL, t.session_id, t.id, 0, 0, r.copy
+        FROM reach AS r CROSS JOIN thread AS t
+            ON t.session_id = r.session_id AND t.parent_thread_id IS r.thread_id
+          LEFT JOIN message AS fork ON fork.id = t.fork_message_id
+        WHERE r.what = 'line' AND (r.own = 0 OR fork.placed_seq >= r.place)
+      UNION
+      SELECT 'line', NULL, m.session_id, m.thread_id, m.placed_seq, 1, r.copy
+        FROM reach AS r CROSS JOIN thread AS t ON t.id = r.thread_id
+          CROSS JOIN message AS m ON m.source_thread_id = t.id
+        WHERE r.what = 'line' AND r.own = 1 AND t.merge_mode = 'full' AND m.kind = 'merge'
+      UNION
+      SELECT 'text', m.id, m.session_id, m.thread_id, m.placed_seq, 1, 1
+        FROM reach AS r CROSS JOIN thread AS t ON t.id = r.thread_id
+          CROSS JOIN message AS m ON m.source_thread_id = t.id
+        WHERE r.what = 'line' AND t.merge_mode IS NOT 'full' AND m.created_seq > r.place
+    )";
 
-/// The conversations that a message of this session is shown in.
+/// A seed of [`REACH`]: message `?1`.
+pub(super) const A_MESSAGE: &str = "
+    SELECT 'text', id, session_id, thread_id, placed_seq, iif(note IS NULL, 1, 2), 0
+      FROM message WHERE id = ?1 AND placed_seq IS NOT NULL";
+
+/// Another: everything in session `?1`.
+pub(super) const A_SESSION: &str = "
+    SELECT 'line', NULL, ?1, NULL, 0, 1, 0
+    UNION SELECT 'line', NULL, session_id, id, 0, 1, 0 FROM thread WHERE session_id = ?1";
+
+/// A query on where a text went.
+pub(super) fn reach(seed: &str, query: &str) -> String {
+    REACH.replace("{seed}", seed) + query
+}
+
+/// The conversations that a message is shown in. With `copies` also those that
+/// show a text that was made from it.
 pub(super) fn shown_in(
     db: &impl Rows,
-    session: &Id,
-    message: &Id,
-) -> Result<Vec<Place>, StoreError> {
-    let sql = format!("{SHOWN_IN} SELECT id FROM shown_in");
-    let threads = db.rows(&sql, [message.as_str()], |row| {
-        row.get::<_, Option<String>>(0)
+    seed: &str,
+    id: &Id,
+    copies: bool,
+) -> Result<HashSet<Place>, StoreError> {
+    let sql = reach(
+        seed,
+        " SELECT DISTINCT session_id, thread_id FROM reach WHERE what = 'line' AND copy <= ?2",
+    );
+    let lines = db.rows(&sql, (id.as_str(), copies), |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
     })?;
-    let places = threads
+    let places = lines
         .iter()
-        .map(|thread| Place::stored(session.as_str(), thread.as_deref()));
+        .map(|(session, thread)| Place::stored(session, thread.as_deref()));
     places.collect()
+}
+
+/// Whether anything that this conversation shows was said, finished or deleted
+/// after the event `seq`. Something deleted elsewhere in the session counts too,
+/// because it can be shown here as part of a thread that came back.
+pub(in crate::services) fn changed_since(
+    db: &impl Rows,
+    place: &Place,
+    seq: u64,
+) -> Result<bool, StoreError> {
+    let sql = format!(
+        "{CONVERSATION}
+         SELECT EXISTS (SELECT 1 FROM m WHERE m.placed_seq > ?3)
+           OR EXISTS (SELECT 1 FROM events AS e WHERE e.seq > ?3 AND (
+             (e.entity_type = 'message' AND e.entity_id IN (SELECT id FROM m))
+             OR (e.kind = 'message.purged' AND e.payload ->> '$.data.session_id' = ?1)
+             OR (e.kind = 'session.purged' AND e.entity_id = ?1)))"
+    );
+    let (session, thread) = of(place);
+    let seq = i64::try_from(seq).unwrap_or(i64::MAX);
+    let changed = db.one(&sql, (session, thread, seq), |row| row.get(0))?;
+    Ok(changed.unwrap_or(true))
 }
 
 /// Everything that a request to one agent needs.
@@ -146,7 +216,7 @@ fn text(text: Option<&StoredText>) -> String {
     }
 }
 
-fn names(db: &impl Rows, all: &Participants) -> Result<Names, StoreError> {
+pub(super) fn names(db: &impl Rows, all: &Participants) -> Result<Names, StoreError> {
     let agents: Vec<Id> = all.agents.iter().map(|agent| agent.id.clone()).collect();
     Names::read(db, &agents)
 }
@@ -183,7 +253,8 @@ pub(super) fn lead(all: &Participants) -> Option<Id> {
 fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError> {
     let sql = format!(
         "{CONVERSATION}
-         SELECT m.author, m.agent_id, m.note, c.body, m.created_seq, m.thread_id IS ?2
+         SELECT m.author, m.agent_id, m.note, c.body, m.created_seq, m.thread_id IS ?2, m.id,
+           m.kind
          FROM m LEFT JOIN content AS c ON c.id = m.body_content_id
          WHERE m.state <> 'streaming' AND m.body_content_id IS NOT NULL
          ORDER BY m.placed_seq, m.created_seq"
@@ -196,15 +267,19 @@ fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError
             row.get::<_, Option<String>>(3)?,
             row.get::<_, i64>(4)?,
             row.get::<_, bool>(5)?,
+            row.get::<_, String>(6)?,
+            row.get::<_, String>(7)?,
         ))
     })?;
+    let ids = rows.iter().filter(|row| merges::may_be_merge(&row.7));
+    let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
+    let mut came_back = merges::read(db, names, &ids, true)?;
     let mut said = Said::default();
-    for (author, agent, note, body, seq, own) in rows {
+    for (author, agent, note, body, seq, own, id, _) in rows {
         let body = body.map_or(Body::Purged, Body::Text);
-        let agent = agent.map(|agent| Id::parse(&agent)).transpose()?;
-        let message = |speaker, body| Entry::Message { speaker, body };
-        let entry = match (author.as_str(), agent, note.as_deref()) {
-            (_, _, Some("profile")) => Entry::ProfileEdit {
+        let entry = match (came_back.remove(&id), note.as_deref()) {
+            (Some(found), _) => Entry::Merge(found.merge),
+            (None, Some("profile")) => Entry::ProfileEdit {
                 user: names.user(seq),
                 about: match body {
                     // Deleting the text about oneself means having none.
@@ -212,15 +287,10 @@ fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError
                     body => body,
                 },
             },
-            ("user", ..) => message(Speaker::User(names.user(seq)), body),
-            (_, Some(agent), _) => {
-                let speaker = Speaker::Agent {
-                    id: AgentId::new(agent.as_str()),
-                    handle: names.agent(&agent, seq),
-                };
-                message(speaker, body)
-            }
-            _ => message(Speaker::App, body),
+            (None, _) => Entry::Message {
+                speaker: speaker(names, &author, agent.as_deref(), seq)?,
+                body,
+            },
         };
         match own {
             true => said.own.push(entry),
@@ -228,6 +298,26 @@ fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError
         }
     }
     Ok(said)
+}
+
+/// Who wrote a message, by the name they had at the event `seq`.
+pub(super) fn speaker(
+    names: &Names,
+    author: &str,
+    agent: Option<&str>,
+    seq: i64,
+) -> Result<Speaker, StoreError> {
+    Ok(match (author, agent) {
+        ("user", _) => Speaker::User(names.user(seq)),
+        (_, Some(agent)) => {
+            let agent = Id::parse(agent)?;
+            Speaker::Agent {
+                id: AgentId::new(agent.as_str()),
+                handle: names.agent(&agent, seq),
+            }
+        }
+        _ => Speaker::App,
+    })
 }
 
 /// A conversation in reading order: what a thread began with, and what is its

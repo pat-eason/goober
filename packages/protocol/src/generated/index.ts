@@ -8,5 +8,6 @@ export * from "./project_workspace.js";
 export * from "./registry.js";
 export * from "./settings.js";
 export * from "./terminal.js";
+export * from "./thread_merge.js";
 export * from "./threads.js";
 export * from "./workspace.js";

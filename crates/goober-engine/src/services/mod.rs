@@ -11,6 +11,7 @@ use chat::Chat;
 use project_workspace::ProjectWorkspaces;
 use settings::Settings;
 use terminal::Terminals;
+use thread_merge::ThreadMerges;
 use threads::Threads;
 use workspace::Workspace;
 
@@ -21,6 +22,7 @@ pub mod project_workspace;
 pub mod project_workspace_runner;
 pub mod settings;
 pub mod terminal;
+pub mod thread_merge;
 pub mod threads;
 pub mod workspace;
 
@@ -36,15 +38,18 @@ pub struct Context {
     pub project_workspaces: ProjectWorkspaces,
     pub settings: Settings,
     pub threads: Threads,
+    pub thread_merges: ThreadMerges,
 }
 
 impl Context {
     pub(crate) fn new(database: Database, secrets: Secrets, data_dir: &Path) -> Self {
         let subscriptions = Subscriptions::new(database.clone());
+        let chat = Chat::new(database.clone(), subscriptions.clone(), secrets.clone());
         Self {
             terminals: Terminals::new(database.clone(), data_dir),
             workspace: Workspace::new(database.clone(), data_dir),
-            chat: Chat::new(database.clone(), subscriptions.clone(), secrets.clone()),
+            thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
+            chat,
             project_workspaces: ProjectWorkspaces::new(database.clone(), data_dir),
             settings: Settings::new(database.clone()),
             threads: Threads::new(database.clone()),
@@ -63,6 +68,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     workspace::register(&mut registry, context);
     chat::register(&mut registry, &context.chat);
     threads::register(&mut registry, &context.threads);
+    thread_merge::register(&mut registry, &context.thread_merges);
     terminal::register(&mut registry, context);
     settings::register(&mut registry, &context.settings);
     project_workspace::register(&mut registry, &context.project_workspaces);

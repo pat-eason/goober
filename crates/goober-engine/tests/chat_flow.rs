@@ -806,6 +806,19 @@ fn chat_nothing_logged() {
         ("thread.list_open", json!({"session_id": word})),
         ("thread.park", json!({"id": word})),
         ("thread.reopen", json!({"id": word})),
+        ("thread.rename", json!({"id": word, "title": word})),
+        (
+            "thread.rename",
+            json!({"id": room.session, "title": hidden}),
+        ),
+        ("thread.discard", json!({"id": word})),
+        ("thread.merge.preview", json!({"id": word})),
+        ("thread.merge.draft", json!({"id": word, "kind": word})),
+        ("thread.merge.confirm", json!({"id": word, "how": word})),
+        (
+            "thread.merge.confirm",
+            json!({"id": word, "seq": 1, "how": {"mode": "recap", "text": word}}),
+        ),
         ("fake.script", json!({"provider": word, "replies": []})),
         (
             "fake.script",
@@ -841,9 +854,34 @@ fn chat_nothing_logged() {
     let thread = json!({"session_id": room.session, "at_message_id": from, "title": word});
     let thread = ask(&mut app, "thread.fork", thread);
     assert_eq!(thread["value"]["title"]["text"], word);
+    let thread = &thread["value"]["id"];
+    let other = format!("{word} again");
+    let title = json!({"id": thread, "title": other});
+    let renamed = ask(&mut app, "thread.rename", title);
+    assert_eq!(renamed["value"]["title"]["text"], *other);
     for method in ["thread.get", "thread.park", "thread.reopen"] {
-        ask(&mut app, method, json!({"id": thread["value"]["id"]}));
+        ask(&mut app, method, json!({"id": thread}));
     }
+    // A merge, with the word in the thread, in its title, in the draft and in
+    // what the user made of it.
+    app.replies(&[word, word]);
+    let aside = json!({"session_id": room.session, "thread_id": thread, "text": word});
+    ask(&mut app, "session.send_message", aside);
+    app.until("burst.finished");
+    let preview = ask(&mut app, "thread.merge.preview", json!({"id": thread}));
+    let price = &preview["value"]["draft"]["recap_micro_usd"];
+    let draft = json!({"id": thread, "kind": "recap", "shown_micro_usd": price});
+    let draft = ask(&mut app, "thread.merge.draft", draft);
+    assert_eq!(draft["value"]["text"], word);
+    let merge = json!({
+        "id": thread, "seq": draft["seq"], "how": {
+            "mode": "recap", "text": other, "draft_id": draft["value"]["draft_id"],
+        },
+    });
+    let merged = ask(&mut app, "thread.merge.confirm", merge.clone());
+    assert_eq!(merged["value"]["message"]["body"]["text"], *other);
+    ask(&mut app, "thread.merge.confirm", merge);
+    ask(&mut app, "thread.discard", json!({"id": thread}));
     for method in ["message.get", "message.purge"] {
         ask(&mut app, method, json!({"id": from}));
     }

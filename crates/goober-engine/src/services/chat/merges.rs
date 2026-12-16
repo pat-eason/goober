@@ -1,0 +1,296 @@
+//! What came out of threads, read back for the conversation it came to.
+//!
+//! A recap is the text of its message. A thread that came back as a whole has no
+//! copy anywhere: its message says nothing itself, and what it stands for is
+//! read from the thread each time. The thread is over, so that is the same each
+//! time, and deleting a message in the thread deletes it here.
+//!
+//! What the header says is in the event that ended the thread, as numbers and
+//! ids. So nothing that happens later, such as a new title, changes what agents
+//! were shown.
+
+use std::collections::HashMap;
+
+use goober_chat::context::{Body, Speaker};
+use goober_chat::thread_merge::{Content, Line, Merge, Quoted};
+use goober_protocol::thread_merge::{MergeMode, MergeNotice};
+use goober_protocol::workspace::StoredText;
+use goober_store::{Id, StoreError};
+use serde_json::json;
+
+use super::history::speaker;
+use super::names::Names;
+use crate::services::workspace::{Rows, text};
+
+/// Which messages `m` of a thread come back when it does as a whole: what the
+/// agents were shown of it, without the app's own notes, which were about the
+/// thread and not part of it.
+macro_rules! of_the_thread {
+    () => {
+        "m.placed_seq IS NOT NULL AND m.body_content_id IS NOT NULL AND m.note IS NULL
+           AND m.state <> 'streaming'"
+    };
+}
+
+/// How many messages thread `?2` of session `?1` would bring back as a whole,
+/// and how long they are in bytes.
+pub(in crate::services) const SIZE: &str = concat!(
+    "SELECT count(*), coalesce(sum(octet_length(c.body)), 0)
+     FROM message AS m LEFT JOIN content AS c ON c.id = m.body_content_id
+     WHERE m.session_id = ?1 AND m.thread_id = ?2 AND ",
+    of_the_thread!()
+);
+
+/// Everything in the threads that the messages `?1` stand for, and in those
+/// that had come back to these as a whole, at any depth.
+const INSIDE: &str = concat!(
+    "WITH RECURSIVE inside (merge_id, session_id, thread_id, up_to) AS (
+       SELECT m.id, t.session_id, t.id, m.placed_seq
+         FROM json_each(?1) AS j JOIN message AS m ON m.id = j.value
+           JOIN thread AS t ON t.id = m.source_thread_id
+         WHERE m.kind = 'merge' AND t.merge_mode = 'full' AND m.purged = 0
+       UNION ALL
+       SELECT m.id, t.session_id, t.id, m.placed_seq
+         FROM inside AS i CROSS JOIN message AS m
+             ON m.session_id = i.session_id AND m.thread_id = i.thread_id
+               AND m.placed_seq < i.up_to
+           JOIN thread AS t ON t.id = m.source_thread_id
+         WHERE m.kind = 'merge' AND t.merge_mode = 'full' AND m.purged = 0
+     )
+     SELECT i.merge_id, m.id, m.author, m.agent_id, m.created_seq, c.body, m.kind = 'merge'
+     FROM inside AS i CROSS JOIN message AS m
+         ON m.session_id = i.session_id AND m.thread_id = i.thread_id
+           AND m.placed_seq < i.up_to
+       LEFT JOIN content AS c ON c.id = m.body_content_id
+     WHERE ",
+    of_the_thread!(),
+    " ORDER BY m.placed_seq, m.created_seq"
+);
+
+/// What the event says that ended the thread, for each of the messages `?1`.
+const FACTS: &str = "
+    SELECT m.id, m.source_thread_id, e.data ->> 'mode', e.data ->> 'header_version',
+      e.data ->> 'from_number', e.data ->> 'into_number', e.data ->> 'rerouted',
+      e.data ->> 'fork_number', e.data ->> 'messages', e.data ->> 'title_content_id', t.body,
+      f.author, f.agent_id, f.created_seq, m.purged, b.body
+    FROM json_each(?1) AS j JOIN message AS m ON m.id = j.value
+      JOIN (SELECT seq, payload -> '$.data' AS data FROM events) AS e ON e.seq = m.created_seq
+      JOIN thread AS s ON s.id = m.source_thread_id
+      LEFT JOIN message AS f ON f.id = s.fork_message_id
+      LEFT JOIN content AS t ON t.id = e.data ->> 'title_content_id'
+      LEFT JOIN content AS b ON b.id = m.body_content_id
+    WHERE e.data ->> 'header_version' IS NOT NULL";
+
+/// A message that came out of a thread.
+pub(super) struct Found {
+    pub merge: Merge,
+    thread: String,
+    mode: MergeMode,
+    title: Option<StoredText>,
+    messages: u32,
+}
+
+impl Found {
+    pub(super) fn notice(self) -> MergeNotice {
+        MergeNotice {
+            thread_id: self.thread,
+            mode: self.mode,
+            notice: self.merge.header(),
+            title: self.title,
+            messages: self.messages,
+        }
+    }
+}
+
+struct Facts {
+    thread: String,
+    mode: MergeMode,
+    version: u32,
+    from: Line,
+    landed: Option<Line>,
+    at: Option<(u64, Speaker)>,
+    title: Option<StoredText>,
+    messages: u32,
+    body: Body,
+}
+
+struct Inside {
+    id: String,
+    speaker: Speaker,
+    body: Body,
+    is_merge: bool,
+}
+
+/// What these messages are, by their ids. With `whole` also what is in the
+/// threads they stand for. Two queries, however many there are and however deep
+/// they go. A message that is missing in the answer did not come out of a
+/// thread.
+pub(super) fn read(
+    db: &impl Rows,
+    names: &Names,
+    ids: &[String],
+    whole: bool,
+) -> Result<HashMap<String, Found>, StoreError> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut inside: HashMap<String, Vec<Inside>> = HashMap::new();
+    let mut all: Vec<String> = ids.to_vec();
+    if whole {
+        let rows = db.rows(INSIDE, [json!(ids).to_string()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, bool>(6)?,
+            ))
+        })?;
+        for (merge, id, author, agent, seq, body, is_merge) in rows {
+            if is_merge {
+                all.push(id.clone());
+            }
+            inside.entry(merge).or_default().push(Inside {
+                id,
+                speaker: speaker(names, &author, agent.as_deref(), seq)?,
+                body: body.map_or(Body::Purged, Body::Text),
+                is_merge,
+            });
+        }
+    }
+    let mut facts = facts(db, names, &all)?;
+    let mut found = HashMap::new();
+    for id in ids {
+        let Some(it) = facts.get(id) else { continue };
+        let (thread, mode) = (it.thread.clone(), it.mode);
+        let (title, messages) = (it.title.clone(), it.messages);
+        if let Some(merge) = put_together(id, &mut facts, &mut inside) {
+            let it = Found {
+                merge,
+                thread,
+                mode,
+                title,
+                messages,
+            };
+            found.insert(id.clone(), it);
+        }
+    }
+    Ok(found)
+}
+
+/// Calls itself for a thread that came back to a thread, so no deeper than
+/// threads can be.
+fn put_together(
+    id: &str,
+    facts: &mut HashMap<String, Facts>,
+    inside: &mut HashMap<String, Vec<Inside>>,
+) -> Option<Merge> {
+    let it = facts.remove(id)?;
+    let content = match (it.mode, &it.body) {
+        (MergeMode::Handoff, _) => Content::Note(it.body),
+        // Taken out of the conversation. The thread still has its messages.
+        (MergeMode::Recap, _) | (MergeMode::Full, Body::Purged) => Content::Recap(it.body),
+        (MergeMode::Full, Body::Text(_)) => {
+            let messages = inside.remove(id).unwrap_or_default().into_iter();
+            let quoted = messages.map(|message| {
+                let merge = match message.is_merge {
+                    true => put_together(&message.id, facts, inside),
+                    false => None,
+                };
+                match merge {
+                    Some(merge) => Quoted::Merge(merge),
+                    None => Quoted::Message {
+                        speaker: message.speaker,
+                        body: message.body,
+                    },
+                }
+            });
+            Content::Full(quoted.collect())
+        }
+    };
+    Some(Merge {
+        version: it.version,
+        from: it.from,
+        at: it.at,
+        landed: it.landed,
+        title: it.title.map(|title| match title {
+            StoredText::Text(title) => Body::Text(title),
+            StoredText::Purged => Body::Purged,
+        }),
+        content,
+    })
+}
+
+fn facts(
+    db: &impl Rows,
+    names: &Names,
+    ids: &[String],
+) -> Result<HashMap<String, Facts>, StoreError> {
+    let rows = db.rows(FACTS, [json!(ids).to_string()], |row| {
+        let number = |column| {
+            let number = row.get::<_, Option<i64>>(column)?;
+            Ok::<_, rusqlite::Error>(number.map(i64::unsigned_abs))
+        };
+        Ok((
+            (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+            row.get::<_, String>(2)?,
+            [number(3)?, number(4)?, number(5)?, number(7)?, number(8)?],
+            row.get::<_, bool>(6)?,
+            text(row, 9, 10)?,
+            row.get::<_, Option<String>>(11)?,
+            (
+                row.get::<_, Option<String>>(12)?,
+                row.get::<_, Option<i64>>(13)?,
+            ),
+            row.get::<_, Option<String>>(15)?,
+        ))
+    })?;
+    let line = |number: Option<u64>| number.map_or(Line::Main, Line::Thread);
+    let count = |number: Option<u64>| {
+        let number = number.unwrap_or_default();
+        u32::try_from(number).unwrap_or(u32::MAX)
+    };
+    let mut facts = HashMap::new();
+    for ((id, thread), mode, numbers, rerouted, title, author, (agent, seq), body) in rows {
+        let [version, from, into, fork, messages] = numbers;
+        // A later Goober can have a mode that is not known here.
+        let Some(mode) = MergeMode::from_name(&mode) else {
+            continue;
+        };
+        let author = author.zip(seq);
+        let author = author.map(|(author, seq)| speaker(names, &author, agent.as_deref(), seq));
+        let it = Facts {
+            thread,
+            mode,
+            version: count(version),
+            from: line(from),
+            landed: rerouted.then(|| line(into)),
+            at: fork.zip(author.transpose()?),
+            title,
+            messages: count(messages),
+            body: body.map_or(Body::Purged, Body::Text),
+        };
+        facts.insert(id, it);
+    }
+    Ok(facts)
+}
+
+/// The messages among these that may have come out of a thread.
+pub(super) fn may_be_merge(kind: &str) -> bool {
+    matches!(kind, "merge" | "handoff")
+}
+
+/// The number of a thread in its session, from 1 on. Threads are never removed
+/// and later ones come after, so it never changes.
+pub(in crate::services) fn number(db: &impl Rows, thread: &Id) -> Result<i64, StoreError> {
+    let number = db.one(
+        "SELECT count(*) FROM thread AS t JOIN thread AS o ON o.session_id = t.session_id
+           AND o.created_seq <= t.created_seq
+         WHERE t.id = ?1",
+        [thread.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(number.unwrap_or(0))
+}
