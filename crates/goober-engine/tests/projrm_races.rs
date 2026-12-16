@@ -176,7 +176,12 @@ async fn a_folder_that_becomes_something_else() {
     let tree = scene.tree.clone();
     let git_tool = scene.git("read-tree", move || {
         fs::remove_file(tree.join(".git")).expect("remove");
-        git(&tree, &["init", "-q"]);
+        // With a file that says where it is. A move could replace that.
+        let separate = format!(
+            "--separate-git-dir={}",
+            tree.with_extension("git").display()
+        );
+        git(&tree, &["init", "-q", &separate]);
     });
     let seen = look_at(&repository.common_dir, &scene.tree).expect("looks");
     let Seen::Loose(loose) = seen else {
@@ -189,7 +194,8 @@ async fn a_folder_that_becomes_something_else() {
     let attached = git_tool.attach(&repository, &loose, &head).await;
     let code = attached.expect_err("it is another one now").code;
     assert_eq!(code, "reattach_unavailable");
-    assert!(scene.tree.join(".git").is_dir(), "theirs is still there");
+    let file = fs::read_to_string(scene.tree.join(".git")).expect("reads");
+    assert!(file.contains("one.git"), "theirs is still there: {file}");
     assert!(scene.tree.join(".env").exists());
 }
 

@@ -348,6 +348,36 @@ mod tests {
     }
 
     #[test]
+    fn taking_in_replaces_nothing() {
+        let (_dir, real) = temp_dir();
+        let item = real.join("trash/one");
+        fs::create_dir_all(&item).expect("create");
+        fs::write(item.join("mine"), "x").expect("write");
+        let inode = fs::metadata(&item).expect("is there").ino();
+        let path = real.join("repo/one");
+        let place = Place::again(&path).expect("free");
+        assert_eq!(place.path(), path);
+        // Somebody is faster. A plain move replaces an empty directory.
+        fs::create_dir_all(&path).expect("create");
+        let refused = place.take_in(&item, inode).expect_err("is there");
+        assert_eq!(refused.code, "path_exists");
+        assert!(item.join("mine").exists() && !path.join("mine").exists());
+        assert_eq!(
+            Place::again(&path).expect_err("is there").code,
+            "path_exists"
+        );
+
+        fs::remove_dir(&path).expect("remove");
+        let other = place.take_in(&item, inode + 1).expect_err("another one");
+        assert_eq!(other.code, "not_in_trash");
+        place.take_in(&item, inode).expect("moves it");
+        assert!(path.join("mine").exists() && !item.exists());
+        let gone = Place::again(&real.join("repo/two")).expect("free");
+        let gone = gone.take_in(&item, inode).expect_err("gone");
+        assert_eq!(gone.code, "not_in_trash");
+    }
+
+    #[test]
     fn links_are_not_followed() {
         let (_dir, real) = temp_dir();
         let code = |root: &Path| {
