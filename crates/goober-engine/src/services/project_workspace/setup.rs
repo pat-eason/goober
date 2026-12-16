@@ -520,11 +520,12 @@ pub(super) fn failed(workspace: &Id, why: Why) -> NewEvent {
 
 /// An event can only have words that are written in the source.
 fn known_code(code: &str) -> &'static str {
-    const CODES: [&str; 9] = [
+    const CODES: [&str; 10] = [
         "git_missing",
         "git_not_started",
         "git_timed_out",
         "git_too_old",
+        "not_a_work_tree",
         "repository_changed",
         "repository_has_config_hooks",
         "repository_missing",

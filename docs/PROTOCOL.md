@@ -162,7 +162,9 @@ repeats what the client sent, because that can be a secret.
 
 `goober-engine --print-protocol` lists every method and who may call it. Today
 they are `engine.ping`, which does nothing, the two that follow the event log,
-those of [the workspace](#the-workspace) and those of [the chat](#the-chat).
+those of [the workspace](#the-workspace), those of
+[repositories and worktrees](#repositories-and-worktrees) and those of
+[the chat](#the-chat).
 
 Two requests that are on their way at once can be carried out in either order.
 So wait for the answer before you send something that depends on it.
@@ -345,7 +347,8 @@ What was sent to a provider before is out of reach.
 is called and where it is: its names and purpose, the names, paths and branches
 of its workspace and build worktrees, the folders its terminals and coding runs
 worked in, the review comments on its files, and the titles of threads that a
-review opened. That includes texts that have been replaced since.
+review opened. That includes texts that have been replaced since. A setup that
+still runs in its worktree is ended first, and the log of it deleted.
 
 What was written in its sessions stays, with their titles, and so do the
 instructions that coding runs were given. Any of it can repeat the project's
@@ -378,6 +381,121 @@ back. `secrets.exists` only says whether there is one.
 | `folder_changed` | The folder was replaced while the engine looked at it, or a link is where the folder of a closed project was |
 | `key_invalid` | A key is 1 to 4,096 printable ASCII characters without spaces |
 | `keychain_denied`, `keychain`, `secret_store_failed` | The Keychain is locked, the user said no, or it failed |
+
+## Repositories and worktrees
+
+Where the worktree of a project comes from. `project.create` makes it, with
+`workspace.kind` `worktree`. The types are in `project_workspace.ts`. The `id` in
+`workspace.*` is that of the workspace, not of its project.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `repository.add`, `repository.update` | `AddRepository`, `UpdateRepository` | `Versioned<RepositoryDetails>` |
+| `repository.get` | `ById` | `Versioned<RepositoryDetails>` |
+| `repository.list` | `ListAll` | `Page<Repository>` |
+| `repository.refs` | `ById` | `RepositoryRefs` |
+| `repository.set_setup` | `SetSetup` | `Versioned<SetupSaved>` |
+| `repository.check_copy_files` | `CheckCopyFiles` | `CopyFilesChecked` |
+| `repository.remove` | `ById` | `Versioned<TextPurge>` |
+| `workspace.setup_log` | `GetSetupLog` | `SetupLog` |
+| `workspace.setup_cancel` | `ById` | `Empty` |
+| `workspace.setup_retry` | `RetrySetup` | `Empty` |
+| `workspace.check` | `CheckWorkspaces` | `WorkspacesChecked` |
+| `workspace.root`, `workspace.set_root` | `SetWorkspacesRoot` | `WorkspacesRoot` |
+
+### Repositories
+
+`repository.add` takes the top folder of a checkout. A linked worktree stands for
+its repository, so adding one by two of its checkouts gives `repository_exists`.
+Nothing in the checkout is changed, then or later.
+
+`repository.remove` takes it out of the list and deletes its name, its paths, its
+setup command and its copy list for good. `finished` means the same as when
+[a project is purged](#purging-a-project). It is refused while an open project
+uses the repository, and while one of its workspaces is in the Trash. Workspaces
+that are left keep their files, and name a repository with `removed` set.
+
+### What a worktree starts from
+
+`base_ref` is the name of a branch or tag, short or in full, or the id of a
+commit. A branch goes before a branch of a remote, and that before a tag. Left
+out, it is the repository's `default_base_ref`, and without one the branch that
+is checked out. Expressions such as `main~1` are refused.
+
+The worktree goes to `<root>/<repository>/<project>` on the new branch
+`goober/<project>`, or the one that `branch` names. Folders get the letters,
+digits, `-` and `_` of a name, in lower case.
+
+### From `creating` to `ready`
+
+`project.create` answers when git is done. The state is then `ready`, or
+`setup_running` while the files of the copy list are copied and the setup command
+runs. `setup: "skip"` leaves out the command and not the files. These events say
+how it goes on; each has the workspace as its entity:
+
+| Event | State | `data` |
+|---|---|---|
+| `workspace.setup_started` | `setup_running` | |
+| `workspace.ready` | `ready` | `copied`, the number of files |
+| `workspace.setup_failed` | `setup_failed` | `code`, `exit_code`, `file` |
+| `workspace.create_failed` | `setup_failed` or `missing` | `code`, `directory_left`, `branch_left` |
+| `workspace.missing` | `missing` | `was`, the state before |
+| `workspace.returned` | the state before | |
+
+When `project.create` fails, nothing is left of the project, its folder or its
+branch. The one exception is `workspace.create_failed`: git could not finish, and
+what it made cannot be removed safely. Then there is an answer without an error,
+and the project stays so that the user can find the folder.
+
+After `setup_failed` the folder and the branch are there.
+`workspace.setup_retry` tries again with what the repository says now. Files that
+are there already stay as they are. `workspace.setup_cancel` answers when
+everything has ended.
+
+`failure.code` in a `SetupLog`, which is the `code` of the event:
+
+| Code | Meaning |
+|---|---|
+| `setup_command_failed` | It ended with `exit_code`, or by a signal when that is null |
+| `setup_cancelled`, `setup_timed_out` | The time is 30 minutes, or the setting `workspaces.setup_minutes` |
+| `engine_stopped` | The engine ended first |
+| `workspace_missing`, `workspace_incomplete` | The folder is gone, or git did not finish it |
+| `copy_not_ignored_in_workspace` | The branch has no rule that ignores the file, so a commit could include it |
+| other `copy_` codes | As below. `file` is the number of the file in the list, from 1 |
+| `setup_not_started`, `setup_log_not_written`, `setup_interrupted` | Trouble in the engine |
+
+Read the log in parts: ask for `setup_log` from `next` until that is the same as
+`size` and the setup has ended. When a new attempt begins, so does the log. It has
+at most 1 MiB, the beginning and the end. Show it as text.
+
+### Folders that go away
+
+`workspace.check` looks whether the folders of workspaces are there, of both
+kinds. The engine does the same when it starts. One that is gone makes the
+workspace `missing`. When the same folder is back, the workspace is what it was.
+
+### Errors of repositories and worktrees
+
+| Code | When |
+|---|---|
+| `repository_not_found`, `workspace_not_found` | There is none with this id, or it was removed |
+| `repository_exists`, `repository_in_use`, `repository_has_trashed_workspaces` | See [Repositories](#repositories) |
+| `not_a_work_tree` | The folder is not the top of a checkout |
+| `repository_unreadable`, `repository_too_large`, `repository_incomplete` | Git cannot read it, it has more refs or files than Goober reads, or a partial clone lacks files |
+| `repository_has_config_hooks`, `submodules_unsupported` | Goober does not make worktrees of these |
+| `repository_missing`, `repository_changed` | The main checkout is gone, or another repository is in its place |
+| `repository_busy` | Another worktree is being made from it |
+| `base_ref_invalid`, `base_ref_not_found`, `base_ref_detached` | `base_ref_detached`: there is no `base_ref`, and no branch is checked out |
+| `branch_invalid`, `branch_exists`, `branch_blocked`, `branch_not_made` | `branch_blocked`: a branch with a similar name is in the way, such as `goober` for `goober/x` |
+| `workspace_name_invalid`, `path_exists` | No folder can be named after it, or there is one |
+| `workspace_root_invalid`, `workspace_root_outside`, `workspace_root_unsafe`, `workspace_root_changed`, `workspace_root_not_writable`, `workspace_root_in_repository`, `workspace_root_in_project`, `workspace_folder_failed` | About the folder that worktrees are made in |
+| `worktree_not_made`, `checkout_filter_failed`, `folder_changed`, `disk_full` | Git could not make the worktree |
+| `git_missing`, `git_too_old`, `git_not_started`, `git_timed_out` | |
+| `command_characters` | A setup command with characters that hide or reorder text |
+| `copy_path_outside`, `copy_symlink`, `copy_not_regular`, `copy_not_found`, `copy_not_ignored`, `copy_too_large`, `copy_too_many`, `copy_twice`, `copy_failed` | The message says which entry by its number |
+| `setup_running`, `setup_not_failed`, `setup_not_defined`, `workspace_is_folder`, `workspace_busy`, `project_closed` | Nothing can be tried again or cancelled now |
+| `repository_removed` | The files of the workspace are gone, and so is its repository |
+| `setup_log_not_read`, `setup_log_not_deleted` | `project.purge` gives the second one, and has purged nothing |
 
 ## The chat
 
