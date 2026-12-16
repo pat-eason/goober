@@ -23,7 +23,9 @@ exceptions=$(
   echo 'crates/goober-engine/src/daemon.rs|let mut engine = Command::new(std::env::current_exe()?)'
   # Programs in terminals. portable-pty closes every descriptor above 2 in the
   # child before the program runs, and pty.rs clears the environment.
-  echo 'crates/goober-pty/src/pty.rs|use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};'
+  echo 'crates/goober-pty/src/pty.rs|use portable_pty::{Child, CommandBuilder, PtySize, SlavePty, native_pty_system};'
+  echo 'crates/goober-pty/src/pty.rs|pub(crate) fn builder(command: &CommandSpec) -> Result<CommandBuilder, PtyError> {'
+  echo 'crates/goober-pty/src/pty.rs|pub(crate) fn start(builder: CommandBuilder, size: TermSize) -> Result<Started, PtyError> {'
   echo 'crates/goober-pty/src/pty.rs|let mut builder = CommandBuilder::from_argv(command.argv.clone());'
   echo 'crates/goober-pty/src/pty.rs|.spawn_command(builder)'
 )

@@ -192,6 +192,8 @@ goober-pty = { path = "../goober-pty" }'
 }
 PTY='goober-pty = { path = "../goober-pty" }'
 expect_pass "no such dependency" "$(chat_repo '')" $G
+r=$(chat_repo ''); mv "$r" "$r-goober-pty-fix"
+expect_pass "a folder with a name like the crate's" "$r-goober-pty-fix" $G
 expect_fail "depends on goober-pty" "$(chat_repo "[dependencies]
 $PTY")" $G
 expect_fail "depends on goober-agents" "$(chat_repo '[dependencies]

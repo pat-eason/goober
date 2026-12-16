@@ -22,7 +22,8 @@ if ! printf '%s\n' "$tree" | grep -q '^goober-chat v'; then
   gate_fail "cargo tree does not show goober-chat" "$tree"
 fi
 
+# The name and the version, because each line also has the folder it is in.
 gate_fail_if_output "goober-chat depends on a crate that runs commands" \
-  "$(printf '%s\n' "$tree" | grep -E 'goober-(pty|agents)' || true)"
+  "$(printf '%s\n' "$tree" | grep -E '(^|[^A-Za-z0-9_-])goober-(pty|agents) v[0-9]' || true)"
 
 gate_done

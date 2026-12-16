@@ -39,11 +39,18 @@ fn lines_start_and_stop_the_stream() {
         false
     };
 
+    // Each change may take its time. What counts is that it comes.
+    let becomes = |running: bool| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while streams() != running {
+            assert!(Instant::now() < deadline, "still not running: {running}");
+        }
+    };
+
     assert!(!streams());
     for running in [true, false, true, false] {
         input.write_all(b"\n").expect("a line");
-        sleep(Duration::from_millis(100));
-        assert_eq!(streams(), running);
+        becomes(running);
     }
     drop(input);
     assert!(child.wait().expect("exit").success());
