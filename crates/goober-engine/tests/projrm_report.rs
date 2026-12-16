@@ -342,8 +342,9 @@ fn a_report_runs_nothing() {
     let one = scene.project(&repository, "one", json!({}));
     let two = scene.project(&repository, "two", json!({}));
     let tree = path(&one);
-    write(&tree.join("src/main.txt"), "changed\n");
-    write(&tree.join("a.bin"), "changed\n");
+    // Of the same length, or git need not read them to know.
+    write(&tree.join("src/main.txt"), "HELLO\n");
+    write(&tree.join("a.bin"), "ONE\n");
     // Set by a program that ran in the workspace.
     let run = format!("echo $0 >>{}; cat", ran.display());
     let hook = main.join(".git/hooks/post-index-change");

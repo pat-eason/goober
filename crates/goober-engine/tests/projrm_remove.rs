@@ -302,11 +302,16 @@ fn a_yes_is_for_what_was_shown() {
     let two = scene.project(&repository, "two", json!({}));
     let empty = scene.report(&two);
     assert_eq!(kinds(&empty), [""; 0]);
+    // Nothing but HEAD is different, and that is in no group.
+    git(&path(&two), &["checkout", "-q", "--detach"]);
+    let detached = scene.agree(&two, &empty["seen"]);
+    assert_eq!(detached["outcome"], "workspace_changed");
+    assert_eq!(kinds(&detached["report"]), [""; 0]);
+    // Now they are the same but for their names.
     let three = scene.project(&repository, "three", json!({}));
-    assert_eq!(
-        scene.agree(&three, &empty["seen"])["outcome"],
-        "workspace_changed"
-    );
+    git(&path(&three), &["checkout", "-q", "--detach"]);
+    let other = scene.agree(&three, &detached["report"]["seen"]);
+    assert_eq!(other["outcome"], "workspace_changed");
     assert_eq!(scene.agree(&one, &seen)["outcome"], "trashed");
 }
 

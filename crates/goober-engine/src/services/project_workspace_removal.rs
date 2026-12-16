@@ -409,7 +409,10 @@ impl Removal {
             let text = serde_json::to_string(&to).unwrap_or_default();
             let text = tx.text(InTrash::KIND, text);
             let event = tree.table.event(Actor::User, Did::Trashed, &tree.id);
-            let event = event.data("rescued", rescued).data("place_known", true);
+            let place_known = to.path.is_some();
+            let event = event
+                .data("rescued", rescued)
+                .data("place_known", place_known);
             let set = vec![("trash_content_id", (&text).into())];
             let from = &[WorkspaceState::Removing];
             tree.step(tx, from, WorkspaceState::Trashed, set, event)

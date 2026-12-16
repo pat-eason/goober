@@ -42,7 +42,7 @@ replaced=$(
   # Files of git's own: where a record says that its folder is, and the one line
   # in a folder that says where its record is. Both are checked to be that.
   echo 'crates/goober-worktree/src/leave.rs|renameat(&record, new, &record, "gitdir").map_err(cannot_write)'
-  echo 'crates/goober-worktree/src/recover.rs|renameat(&spare, ".git", &loose.folder, ".git").map_err(|_| UNAVAILABLE)?;'
+  echo 'crates/goober-worktree/src/recover.rs|renameat(&spare, ".git", &loose.folder, ".git").map_err(|_| UNAVAILABLE)'
 )
 gate_fail_if_output "workspace code may replace something" \
   "$(printf '%s\n' "$code" | grep -E '(^|[^A-Za-z0-9_])(rename|renameat)([ ]*\(| as )|RenameFlags::(empty|EXCHANGE)' |

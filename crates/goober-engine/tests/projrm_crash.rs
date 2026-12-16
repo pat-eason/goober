@@ -259,6 +259,56 @@ fn a_crash_while_a_folder_is_made_again() {
     assert!(tree.join("work").exists());
 }
 
+/// Killed wherever it happens to be, again and again. Whatever the step was, the
+/// next engine knows where the folder is, all of it is there, and the user gets
+/// it back.
+#[test]
+fn killed_at_any_moment() {
+    let mut scene = Scene::new();
+    let (main, repository) = scene.repository("shop");
+    let one = with_work(&mut scene, &repository, "one");
+    let tree = path(&one);
+    let files = |dir: &Path| {
+        let mut all = snapshot(dir);
+        all.remove(".git");
+        all
+    };
+    let before = files(&tree);
+    let mut ends = std::collections::BTreeMap::new();
+    for round in 0..16 {
+        let mut params = workspace_of(&one);
+        params["seen"] = scene.report(&one)["seen"].take();
+        scene.app.send("workspace.remove", params);
+        std::thread::sleep(std::time::Duration::from_millis(round * 12));
+        scene = scene.after_a_crash(|_| {});
+        let now = scene.until(&id(&one), |state| state != "removing");
+        let state = state(&now);
+        let there = scene.trash().join("one");
+        if state == "trashed" {
+            assert!(!tree.exists());
+            assert_eq!(files(&there), before, "round {round}");
+            // As a user would do it when Goober does not know the place.
+            fs::rename(&there, &tree).expect("rename");
+
+            // And killed while it comes back.
+            scene.app.send("workspace.recover", workspace_of(&one));
+            std::thread::sleep(std::time::Duration::from_millis(round * 8));
+            scene = scene.after_a_crash(|_| {});
+            let outcome = scene.recover(&one)["outcome"].take();
+            assert!(["reattached", "returned"].iter().any(|it| outcome == *it));
+        } else {
+            assert_eq!(state, "ready", "round {round}");
+            assert!(!there.exists());
+        }
+        *ends.entry(state).or_insert(0) += 1;
+        assert_eq!(files(&tree), before, "round {round}");
+        is_whole(&tree);
+        assert_eq!(records(&main), ["one", "shop"], "round {round}: {ends:?}");
+    }
+    let around = fs::read_dir(tree.parent().expect("a parent")).expect("lists");
+    assert_eq!(around.count(), 1, "nothing is left beside it");
+}
+
 /// The engine is asked to stop while a folder goes. It finishes that first.
 #[test]
 fn the_engine_waits_for_the_trash() {
