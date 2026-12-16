@@ -72,3 +72,11 @@ export const CHAT_LIMITS = {
   rate: 1000000000000,
   page: 200,
 } as const;
+
+/** The same for repositories. `setup` is the length of the command. */
+export const WORKSPACE_LIMITS = {
+  setup: 10000,
+  copyFiles: 50,
+  copyFileBytes: 10485760,
+  copyAllBytes: 52428800,
+} as const;

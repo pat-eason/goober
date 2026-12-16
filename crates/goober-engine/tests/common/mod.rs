@@ -42,6 +42,11 @@ pub fn is_of_the_chat(method: &str) -> bool {
     }
 }
 
+/// The methods about repositories and worktrees have a test like that as well.
+pub fn is_of_the_worktrees(method: &str) -> bool {
+    method.starts_with("repository.") || method.starts_with("workspace.")
+}
+
 /// Wait until `ready` gives a value.
 pub fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     let started = Instant::now();

@@ -363,7 +363,7 @@ impl ProjectWorkspaces {
             change(tx, Actor::User, "repository.setup_changed", &now.id, set)?;
             // A command can have had a password in it.
             tx.purge(Actor::User, &old)?;
-            Ok(answer(tx, &now.id)?)
+            answer(tx, &now.id)
         });
         let done = done.await?;
         let Versioned { seq, value } = done.value;

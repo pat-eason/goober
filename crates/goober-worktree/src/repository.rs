@@ -20,6 +20,9 @@ const NO_WORK_TREE: Refused = Refused::new(
 /// The most refs of one kind in a list.
 const REFS: usize = 1000;
 
+/// The most that all names in a list take together.
+const REFS_BYTES: usize = 512 * 1024;
+
 /// A repository, as it was found a moment ago.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {
@@ -203,6 +206,16 @@ impl Git {
             });
             refs.names.extend(names);
         }
+        // A name can be a thousand letters long.
+        let mut room = REFS_BYTES;
+        let fit = refs.names.iter().take_while(|name| {
+            let fits = name.len() <= room;
+            room = room.saturating_sub(name.len());
+            fits
+        });
+        let fit = fit.count();
+        refs.truncated |= fit < refs.names.len();
+        refs.names.truncate(fit);
         refs.current = self.current_branch(repository).await?;
         let remote = self.symbolic_ref(repository, "refs/remotes/origin/HEAD");
         let remote = remote.await?.filter(|name| refs.names.contains(name));

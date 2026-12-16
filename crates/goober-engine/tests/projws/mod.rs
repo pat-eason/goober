@@ -244,6 +244,12 @@ impl Scene {
         Self::in_dir(dir, real, temp_dir(), temp_dir(), change)
     }
 
+    /// With the engine's data inside `data`.
+    pub fn with_data(data: TempDir) -> Self {
+        let (dir, real) = workspace::folders();
+        Self::in_dir(dir, real, temp_dir(), data, |_, _| {})
+    }
+
     fn in_dir(
         dir: TempDir,
         real: PathBuf,
