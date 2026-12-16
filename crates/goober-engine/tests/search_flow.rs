@@ -312,6 +312,17 @@ fn search_preview_local() {
         (&json!("purged"), &json!("purged"))
     );
 
+    // On another day only what was done on that day counts.
+    app.no_limits();
+    app.call("fake.today", json!({"day": today + 1}));
+    app.value("profile.update", json!({"about": "Somebody."}));
+    app.replies(&["Hello."]);
+    app.say(&room.session, "@ana good morning");
+    app.until("burst.finished");
+    let shown = after(&mut app, "agent", &room.agents[0]);
+    let today = json!({"replies": 1, "cost_micro_usd": chat::REPLY_COST, "unpriced": 0});
+    assert_eq!(shown["today"], today);
+
     // There is none of something that cannot be found.
     app.call("test.private", json!({"workspace": workspace, "texts": {}}));
     let sql = "SELECT m.id, m.session_id FROM message AS m JOIN session AS s ON s.id = m.session_id
@@ -339,6 +350,7 @@ fn search_preview_local() {
         let refused = app.code("search.preview", json!({"kind": kind, "id": id}));
         assert_eq!(refused, code, "{kind} {id}");
     }
+    assert_eq!(notice.len(), 1, "that the profile has changed");
     for notice in notice {
         let refused = app.code(
             "search.preview",

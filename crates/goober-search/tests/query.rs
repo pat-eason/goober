@@ -506,33 +506,41 @@ fn an_index_that_is_wrong_shows_nothing_that_is_gone() {
     let desk = Desk::new();
     let project = desk.place();
     let session = desk.session(&project, "");
-    let message = desk.message(&session, "quokka");
-    let gone = desk.message(&session, "quokka too");
-    let db = raw(desk.path());
-    let row = "SELECT id, ref_id, scope_id FROM search_doc WHERE ref_id = ?1";
-    let (number, id, scope): (i64, String, String) = db
-        .query_row(row, [gone.as_str()], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
-        .expect("reads");
-    desk.purge("message", "body_content_id", &gone);
-    db.execute(
-        "INSERT INTO search_doc (id, kind, ref_id, scope_id, body_content_id, updated_seq)
-         VALUES (?1, 'message', ?2, ?3, 'x', 1)",
-        (number + 100, id, scope),
-    )
-    .expect("inserts");
-    db.execute(
-        "INSERT INTO search_fts (rowid, title, body) VALUES (?1, '', 'quokka too')",
-        [number + 100],
-    )
-    .expect("inserts");
-    let found = desk.find("quokka");
-    let hits: Vec<_> = group(&found, SearchKind::Message)
-        .iter()
-        .map(|hit| &hit.id)
-        .collect();
-    assert_eq!(hits, [message.as_str()]);
+    let channel = desk.channel("quokka", "quokka");
+    let gone = [
+        ("agent", desk.agent("quokka", "quokka")),
+        ("session", desk.session(&project, "quokka")),
+        ("thread", desk.thread(&session, "quokka")),
+        ("message", desk.message(&session, "quokka")),
+        ("project", desk.project(&channel, "quokka", "quokka").0),
+        ("channel", channel),
+    ];
+    assert_eq!(desk.find("quokka").groups.len(), gone.len());
+    for (number, (kind, id)) in gone.iter().enumerate() {
+        let columns: &[&str] = match *kind {
+            "agent" => &["name_content_id", "handle_content_id"],
+            "session" | "thread" => &["title_content_id"],
+            "message" => &["body_content_id"],
+            _ => &["name_content_id", "purpose_content_id"],
+        };
+        for column in columns {
+            desk.purge(kind, column, id);
+        }
+        let db = raw(desk.path());
+        let number = 1_000 + number as i64;
+        db.execute(
+            "INSERT INTO search_doc (id, kind, ref_id, title_content_id, updated_seq)
+             VALUES (?1, ?2, ?3, 'x', 1)",
+            (number, kind, id.as_str()),
+        )
+        .expect("inserts");
+        db.execute(
+            "INSERT INTO search_fts (rowid, title, body) VALUES (?1, 'quokka', 'quokka')",
+            [number],
+        )
+        .expect("inserts");
+    }
+    assert_eq!(desk.find("quokka").groups, []);
 }
 
 /// The tokenizer of the index and the one that finds the marks are the same,
