@@ -2,6 +2,7 @@
 // everything it started.
 
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -120,10 +121,14 @@ export class Goober {
 
   /** The engine of this data directory, found by the lock that it holds. */
   async enginePid(): Promise<number | undefined> {
-    const holders = await system.holders(join(this.dir, "run/lock"));
-    // One that only looks whether it can have the lock holds it for a moment.
-    if (holders !== undefined && holders.length > 1) return this.enginePid();
-    return holders?.[0];
+    const lock = join(this.dir, "run/lock");
+    if (!existsSync(lock)) return undefined;
+    const holders = await system.holders(lock);
+    // Undefined means that it took too long to find out, and not that there is
+    // none. And one that only looks whether it can have the lock holds it for a
+    // moment.
+    if (holders === undefined || holders.length > 1) return this.enginePid();
+    return holders[0];
   }
 
   /** Stop the engine and wait until it has gone. */
