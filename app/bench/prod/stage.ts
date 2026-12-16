@@ -44,6 +44,8 @@ export interface MountOptions {
 }
 
 interface Seen {
+  /** What xterm.js wanted to send, whether a user did it or not. */
+  sent: string[];
   states: ViewState[];
   titles: string[];
   bells: number;
@@ -128,6 +130,7 @@ const stage = {
     const place = document.createElement("div");
     byId("panes").append(place);
     const seen: Seen = {
+      sent: [],
       states: [],
       titles: [],
       bells: 0,
@@ -150,6 +153,8 @@ const stage = {
       },
       !options.noGuard,
     );
+    view.term.onData((data) => seen.sent.push(data));
+    view.term.onBinary((data) => seen.sent.push(data));
     const painted = until(
       () => seen.states.some(({ is }) => is !== "opening"),
       "no screen",
