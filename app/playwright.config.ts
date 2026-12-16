@@ -8,7 +8,9 @@ export default defineConfig({
   outputDir: "dist/e2e-results",
   snapshotPathTemplate: "{testDir}/{arg}{ext}",
   fullyParallel: true,
-  workers: 3,
+  // Each test has an app and an engine of its own, and CI has few processors.
+  workers: process.env.CI ? 1 : 3,
+  forbidOnly: !!process.env.CI,
   timeout: 180_000,
   expect: { timeout: 60_000 },
   reporter: "list",
