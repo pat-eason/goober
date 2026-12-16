@@ -40,5 +40,7 @@ pub(crate) fn cannot_write(err: rustix::io::Errno) -> Refused {
     }
 }
 
-pub(crate) const DISK_FULL: Refused =
-    Refused::new("disk_full", "there is no room left on the disk");
+pub(crate) const DISK_FULL: Refused = Refused::new(
+    "disk_full",
+    "there is no room left on the disk, or it cannot be written to",
+);

@@ -139,7 +139,8 @@ impl Answer {
     /// printed.
     pub(crate) fn failure(&self, otherwise: Refused) -> Refused {
         let has = |words: &[u8]| self.errors.windows(words.len()).any(|it| it == words);
-        if has(b"No space left on device") {
+        // The second is all it says when the disk fills up within a file.
+        if has(b"No space left on device") || has(b"unable to write file") {
             DISK_FULL
         } else if has(b"smudge filter") || has(b"external filter") {
             Refused::new(

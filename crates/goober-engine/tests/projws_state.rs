@@ -214,8 +214,76 @@ fn a_crash_while_a_setup_runs() {
     assert_eq!(scene.log(&done)["text"], "work\n");
 }
 
-/// A disk that is full, as git and the copying see it: nothing can be written
-/// below the folder for worktrees.
+/// A small drive, attached where worktrees go.
+struct Drive(std::path::PathBuf);
+
+impl Drive {
+    fn attach(image: &Path, place: &Path) -> Self {
+        let text = |path: &Path| path.to_str().expect("text").to_owned();
+        let (image, at) = (text(image), text(place));
+        let make = ["create", "-quiet", "-size", "20m", "-fs", "HFS+", &image];
+        let attach = ["attach", "-quiet", "-nobrowse", "-mountpoint", &at, &image];
+        for args in [&make[..], &attach[..]] {
+            let done = std::process::Command::new("/usr/bin/hdiutil")
+                .args(args)
+                .status();
+            assert!(done.expect("runs").success());
+        }
+        Self(place.to_owned())
+    }
+}
+
+impl Drop for Drive {
+    fn drop(&mut self) {
+        let mut detach = std::process::Command::new("/usr/bin/hdiutil");
+        let _ = detach
+            .args(["detach", "-quiet", "-force"])
+            .arg(&self.0)
+            .status();
+    }
+}
+
+/// A disk that is really full, first while files are copied and then while git
+/// fills the worktree.
+#[test]
+#[ignore = "attaches a disk image for a moment"]
+fn a_full_disk() {
+    let mut scene = Scene::new();
+    let (main, repository) = scene.repository("shop");
+    let root = scene.root();
+    fs::create_dir(&root).expect("create");
+    let _drive = Drive::attach(&scene.real.join("small.dmg"), &root);
+
+    const SIZE: usize = 8 * 1024 * 1024;
+    let names = ["a.secret", "b.secret", "c.secret"];
+    for name in names {
+        fs::write(main.join(name), vec![b'x'; SIZE]).expect("write");
+    }
+    scene.set_setup(&repository, None, &names);
+    let made = scene.project(&repository, "one", json!({}));
+    assert_eq!(scene.failure(&made)["code"], "disk_full");
+    let tree = path(&made);
+    for name in names {
+        let copied = fs::metadata(tree.join(name)).map(|file| file.len());
+        assert!(copied.is_ok_and(|size| size == SIZE as u64) || name == "c.secret");
+    }
+    assert!(!tree.join("c.secret").exists(), "there is no half a file");
+    let around = fs::read_dir(tree.parent().expect("a parent")).expect("lists");
+    assert_eq!(around.count(), 1);
+
+    scene.set_setup(&repository, None, &[]);
+    // Something that git cannot make smaller.
+    let noise = (0..30_000_000_u64).map(|it| (it.wrapping_mul(2_654_435_761) >> 13) as u8);
+    fs::write(main.join("large"), noise.collect::<Vec<_>>()).expect("write");
+    commit(&main, "large");
+    let before = snapshot(&main);
+    assert_eq!(scene.refused(&repository, "two", json!({})), "disk_full");
+    assert!(!root.join("shop/two").exists());
+    assert_eq!(differences(&main, &before), [""; 0]);
+}
+
+/// Folders that nothing can be written to, one after the other: the one for
+/// worktrees, the one for branches and the one for git's records.
 #[test]
 fn a_place_that_cannot_be_written_to() {
     use std::os::unix::fs::PermissionsExt;
