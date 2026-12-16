@@ -265,13 +265,6 @@ pub fn fork_thread(tx: &mut WriteTx<'_>, actor: Actor, new: NewThread) -> Result
     Ok(id)
 }
 
-/// Whether a reply is still being written in a line up to `?3`. It has its place
-/// from the start and its text only at the end. A thread that begins with such a
-/// place would begin with one thing now and another later.
-const UNFINISHED: &str = "
-    SELECT min(placed_seq) FROM message
-    WHERE session_id = ?1 AND thread_id IS ?2 AND state = 'streaming'";
-
 /// A thread can branch from everything that agents are shown: messages, also
 /// those that were purged since, notes of the app, and replies that broke off
 /// with some text.
@@ -311,11 +304,17 @@ fn check_branch_point(db: &impl Rows, from: &Place, message: &Id) -> Result<(), 
     Ok(())
 }
 
+/// The place of the first reply in a line that is still being written. It has its
+/// place from the start and its text only at the end. So a thread that began with
+/// this place, or a later one, would begin with one thing now and with another
+/// once the reply is done.
 fn unfinished(db: &impl Rows, line: &Place) -> Result<Option<i64>, ThreadError> {
-    let thread = line.thread.as_ref().map(Id::as_str);
-    let found = db.one(UNFINISHED, (line.session.as_str(), thread), |row| {
-        row.get::<_, Option<i64>>(0)
-    })?;
+    let found = db.one(
+        "SELECT min(placed_seq) FROM message
+         WHERE session_id = ?1 AND thread_id IS ?2 AND state = 'streaming'",
+        (line.session.as_str(), line.thread.as_ref().map(Id::as_str)),
+        |row| row.get::<_, Option<i64>>(0),
+    )?;
     Ok(found.flatten())
 }
 

@@ -380,7 +380,7 @@ fn threads_never_begin_with_something_unfinished() {
     let mut app = Follower::enter(&engine);
     let (room, said) = started(&mut app, &["ana"]);
     app.script("openai", json!([{"text": ["Let me "], "open": true}]));
-    app.say(&room.session, "Go on");
+    let asked = app.say(&room.session, "Go on");
     app.until_text("Let me ");
     let branch = app.call(
         "test.branch",
@@ -392,6 +392,15 @@ fn threads_never_begin_with_something_unfinished() {
         app.code("thread.fork", params.clone()),
         "branch_point_not_ready"
     );
+    // Whoever wants the end of the conversation gets what is before the reply.
+    app.replies(&["Because."]);
+    let review = json!({
+        "session": room.session, "title": "Review", "text": "Why?", "to": room.agents,
+    });
+    let at_the_end = app.call("test.review", review);
+    app.until("burst.finished");
+    let at_the_end = app.value("thread.get", json!({"id": at_the_end}));
+    assert_eq!(at_the_end["fork_message_id"], *asked);
     app.more("openai", json!({"text": ["see."]}));
     app.until("burst.finished");
     let thread = id(&app.value("thread.fork", params));
