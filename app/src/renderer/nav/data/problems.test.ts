@@ -1,0 +1,81 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { beforeAll, expect, test, vi } from "vitest";
+
+// The module of the engine looks for the preload as soon as it is loaded.
+vi.stubGlobal("window", { goober: { onStatus: () => {} } });
+const { explain, explainBlock, explainCode } = await import("./problems.ts");
+const { EngineError } = await import("../../shell/engine.ts");
+
+/** Codes of methods that no screen calls yet. Whoever does takes them off. */
+const LATER = [
+  // Reading and deleting messages.
+  "burst_not_found",
+  "message_empty",
+  "message_not_found",
+  "nobody_to_answer",
+  "profile_text",
+  "question_answered",
+  "session_busy",
+  "session_closed",
+  // For the assistant and for tools outside of Goober.
+  "setting_contrast",
+  "setting_needs_card",
+  "setting_not_for_tools",
+  "setting_too_many_changes",
+];
+
+const UNKNOWN = /^That didn't work/;
+let protocol: string;
+beforeAll(async () => {
+  const path = join(import.meta.dirname, "../../../../../docs/PROTOCOL.md");
+  protocol = await readFile(path, "utf8");
+});
+
+/** The codes in the first column of the table after a heading. */
+function codesUnder(heading: string, rows = /./): string[] {
+  const [, part = ""] = protocol.split(`\n${heading}\n`);
+  const table = part.split(/\n#/)[0]?.match(/^\|.*\|$/gm) ?? [];
+  const codes = table
+    .filter((row) => rows.test(row))
+    .flatMap((row) => row.split("|")[1]?.match(/`([a-z_]+)`/g) ?? []);
+  return codes.map((code) => code.slice(1, -1));
+}
+
+test("every error that the protocol lists has words of its own", () => {
+  const found = [
+    codesUnder("### Errors"),
+    codesUnder("### Errors of the settings"),
+    codesUnder("### Errors of the chat"),
+    // What `provider.test` answers with. The others are ends of a reply.
+    codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
+  ];
+  // So a change of the document cannot make this pass by finding nothing.
+  expect(found.map((codes) => codes.length > 4)).toEqual(Array(4).fill(true));
+  const codes = found
+    .flat()
+    .concat([
+      "bad_params",
+      "bad_request",
+      "connection_lost",
+      "internal",
+      "not_connected",
+      "response_too_large",
+      "too_many_requests",
+      "unknown_method",
+    ]);
+  const without = codes.filter((code) => UNKNOWN.test(explainCode(code)));
+  expect([...new Set(without)].sort()).toEqual(LATER.toSorted());
+});
+
+test("an unknown code still reads like a sentence", () => {
+  const error = new EngineError("brand_new", "for whoever writes a client");
+  expect(explain(error)).toBe(
+    `That didn't work, and Goober can't explain why. The reason is called "brand_new".`,
+  );
+  for (const code of ["constructor", "__proto__", ""])
+    expect(explainCode(code)).toMatch(UNKNOWN);
+  expect(explain(new TypeError("x is undefined"))).not.toContain("undefined");
+  expect(explainBlock("brand_new")).toBe("a file still holds some of the text");
+  expect(explainBlock(null)).toBe("a file still holds some of the text");
+});
