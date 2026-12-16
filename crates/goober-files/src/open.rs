@@ -99,8 +99,20 @@ fn look(directory: &OwnedFd, name: &str, wanted: FileType, or: Refused) -> Resul
 
 /// Go from an open directory into one that is in it.
 pub fn enter(directory: &OwnedFd, name: &str) -> Result<OwnedFd, Refused> {
+    enter_while(directory, name, &mut || ())
+}
+
+/// `meanwhile` is called each time before the name is used, for the tests: what
+/// has the name can be another one by then.
+fn enter_while(
+    directory: &OwnedFd,
+    name: &str,
+    meanwhile: &mut dyn FnMut(),
+) -> Result<OwnedFd, Refused> {
     check_name(name)?;
+    meanwhile();
     look(directory, name, FileType::Directory, Refused::NotAFolder)?;
+    meanwhile();
     let next = openat(directory, name, DIRECTORY, Mode::empty())?;
     check_not_git(directory, &fstat(&next)?)?;
     Ok(next)
@@ -109,8 +121,19 @@ pub fn enter(directory: &OwnedFd, name: &str) -> Result<OwnedFd, Refused> {
 /// Open a file that is in an open directory. What is not a file is not opened,
 /// as far as can be told before.
 pub fn open_file(directory: &OwnedFd, name: &str) -> Result<(OwnedFd, Stat), Refused> {
+    open_file_while(directory, name, &mut || ())
+}
+
+/// The same for a file as [`enter_while`].
+fn open_file_while(
+    directory: &OwnedFd,
+    name: &str,
+    meanwhile: &mut dyn FnMut(),
+) -> Result<(OwnedFd, Stat), Refused> {
     check_name(name)?;
+    meanwhile();
     look(directory, name, FileType::RegularFile, Refused::NotAFile)?;
+    meanwhile();
     let file = openat(directory, name, FILE, Mode::empty()).map_err(|err| match err {
         Errno::NOTDIR => Refused::NotAFile,
         err => err.into(),
@@ -165,21 +188,16 @@ impl Root {
 
     /// Open a file.
     pub fn open_file(&self, path: &str) -> Result<Opened, Refused> {
-        self.open_file_after(path, &mut || ())
+        self.open_while(path, &mut || ())
     }
 
-    /// `meanwhile` is called before each time that a name is looked up, for the
-    /// tests.
-    pub(crate) fn open_file_after(
-        &self,
-        path: &str,
-        meanwhile: &mut dyn FnMut(),
-    ) -> Result<Opened, Refused> {
+    /// See [`enter_while`].
+    fn open_while(&self, path: &str, meanwhile: &mut dyn FnMut()) -> Result<Opened, Refused> {
         let mut parts = parts(path)?;
         let name = parts.pop().ok_or(Refused::Path)?;
         let directory = self.walk(&parts, meanwhile)?;
-        meanwhile();
-        let (file, stat) = open_file(directory.as_ref().unwrap_or(&self.folder), name)?;
+        let directory = directory.as_ref().unwrap_or(&self.folder);
+        let (file, stat) = open_file_while(directory, name, meanwhile)?;
         Ok(Opened {
             file,
             size: u64::try_from(stat.st_size).unwrap_or(u64::MAX),
@@ -209,8 +227,8 @@ impl Root {
         let mut directory = None;
         self.check_is_here(&self.folder)?;
         for part in parts {
-            meanwhile();
-            let next = enter(directory.as_ref().unwrap_or(&self.folder), part)?;
+            let from = directory.as_ref().unwrap_or(&self.folder);
+            let next = enter_while(from, part, meanwhile)?;
             self.check_is_here(&next)?;
             directory = Some(next);
         }
@@ -394,45 +412,51 @@ mod tests {
         assert_eq!(file.expect_err("not a folder"), Refused::Changed);
     }
 
-    /// Somebody puts a link in the place of a directory or of the file, before
-    /// any of the steps.
+    /// Somebody puts something else in the place of a directory or of the file,
+    /// at every moment at which that could matter.
     #[test]
     fn files_swap_race() {
-        let swaps: [(&str, &str); 3] = [
-            ("a", "../outside"),
-            ("a/b", "../../outside"),
-            ("a/b/file", "../../../outside/secret"),
+        let swaps: [(&str, Option<&str>); 5] = [
+            ("a", Some("../outside")),
+            ("a/b", Some("../../outside")),
+            ("a/b/file", Some("../../../outside/secret")),
+            // A pipe, which must not be waited for.
+            ("a/b", None),
+            ("a/b/file", None),
         ];
         let mut read = 0;
         for (swapped, target) in swaps {
-            for moment in 0..4 {
+            for moment in 0..7 {
                 let (_dir, real) = folder();
                 let outside = real.parent().expect("a parent").join("outside");
                 write(&outside.join("b/file"), OUTSIDE);
                 write(&outside.join("file"), OUTSIDE);
                 let root = Root::open(&real).expect("opens");
                 let mut step = 0;
-                let opened = root.open_file_after("a/b/file", &mut || {
+                let opened = root.open_while("a/b/file", &mut || {
                     if step == moment {
                         let path = real.join(swapped);
                         fs::rename(&path, real.join("away")).expect("rename");
-                        symlink(target, &path).expect("link");
+                        match target {
+                            Some(target) => symlink(target, &path).expect("link"),
+                            None => pipe(&path),
+                        }
                     }
                     step += 1;
                 });
-                assert!(step == 3 || opened.is_err(), "there are three names");
+                // Each of the three names is used twice.
+                assert!(step == 6 || opened.is_err(), "{step}");
                 let Ok(opened) = opened else { continue };
                 let bytes = opened.bytes(FILE_BYTES).expect("reads");
                 assert_eq!(bytes.as_deref(), Some(&b"in b"[..]));
                 read += 1;
             }
         }
-        // Some came too late to change anything.
-        assert!(read >= 3, "{read}");
+        // Once its name was used, a swap changes nothing: 5 + 3 + 1 + 3 + 1.
+        assert_eq!(read, 13);
     }
 
-    /// And between the look at a name and its opening, which no test can get
-    /// into. So two threads try for a while.
+    /// The same without knowing where it could matter.
     #[test]
     fn nothing_from_outside_under_constant_swaps() {
         let (_dir, real) = folder();
