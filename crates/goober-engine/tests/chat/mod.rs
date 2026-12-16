@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place, store_message};
-use goober_engine::threads::{BranchPoint, NewThread, fork};
+use goober_engine::threads::{BranchPoint, NewThread, fork_thread};
 use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
@@ -236,7 +236,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
                         title: Some(it.title),
                         origin: Some("review"),
                     };
-                    let thread = fork(tx, Actor::User, new)?;
+                    let thread = fork_thread(tx, Actor::User, new)?;
                     let message = NewMessage {
                         place: Place {
                             session,

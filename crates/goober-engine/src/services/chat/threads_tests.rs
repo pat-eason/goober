@@ -28,7 +28,7 @@ use super::turn::{Turn, note};
 use super::{Chat, ChatError, NewMessage, lock, store_message};
 use crate::database::Database;
 use crate::services::Context;
-use crate::services::threads::{BranchPoint, NewThread, find, fork};
+use crate::services::threads::{BranchPoint, NewThread, find, fork_thread};
 use crate::services::workspace::Rows;
 use crate::subscriptions::Subscriptions;
 
@@ -449,7 +449,7 @@ impl Tree {
             title: None,
             origin: None,
         };
-        fork(tx, Actor::User, new)
+        fork_thread(tx, Actor::User, new)
     }
 
     fn branch_where_one_cannot(
@@ -640,7 +640,7 @@ async fn threads_cache_shared_prefix_count() {
                 title: None,
                 origin: None,
             };
-            let thread = fork(tx, Actor::User, new)?;
+            let thread = fork_thread(tx, Actor::User, new)?;
             let place = Place {
                 session: session.clone(),
                 thread: Some(thread),
@@ -725,7 +725,7 @@ fn chain(
                 title: None,
                 origin: None,
             };
-            let thread = fork(tx, Actor::User, new)?;
+            let thread = fork_thread(tx, Actor::User, new)?;
             fill(tx, &from, agents, 2)?;
             lines.push(Place {
                 session: session.clone(),
@@ -785,7 +785,7 @@ async fn threads_measure() {
                 title: Some("A side question".to_owned()),
                 origin: None,
             };
-            let thread = fork(tx, Actor::User, new)?;
+            let thread = fork_thread(tx, Actor::User, new)?;
             let place = Place {
                 session: of.clone(),
                 thread: Some(thread),

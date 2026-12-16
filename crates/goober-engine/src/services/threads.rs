@@ -11,9 +11,9 @@
 //! is the business of the chat, which asks here whether something can be said
 //! and reads the branches itself.
 //!
-//! Each command is a method of [`Threads`] that takes who asks for it. [`fork`]
-//! also works inside the transaction of another command, so that a thread and
-//! the first message in it are there together or not at all.
+//! Each command is a method of [`Threads`] that takes who asks for it.
+//! [`fork_thread`] works inside the transaction of another command, so that a
+//! thread and the first message in it are there together or not at all.
 
 use goober_protocol::message::ErrorBody;
 use goober_protocol::threads::{ForkThread, ListThreads, Thread, ThreadLimits, ThreadStatus};
@@ -110,7 +110,7 @@ impl Threads {
                 title: params.title,
                 origin: None,
             };
-            let id = fork(tx, actor, new)?;
+            let id = fork_thread(tx, actor, new)?;
             versioned(tx, find(tx, &id)?)
         })
         .await
@@ -201,7 +201,7 @@ impl Threads {
 
 /// Make a thread, as part of a command. Nothing is sent by it, so it needs no
 /// limits and nobody who could answer.
-pub fn fork(tx: &mut WriteTx<'_>, actor: Actor, new: NewThread) -> Result<Id, ThreadError> {
+pub fn fork_thread(tx: &mut WriteTx<'_>, actor: Actor, new: NewThread) -> Result<Id, ThreadError> {
     let NewThread {
         from,
         at,
