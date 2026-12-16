@@ -23,7 +23,7 @@ goober-secrets = { path = "../goober-secrets" }
 goober-store = { path = "../goober-store" }
 goober-worktree = { path = "../goober-worktree" }
 libc = "0.2.191"
-nix = { version = "0.32.0", features = ["fs", "process", "resource", "signal", "socket", "user"] }
+nix = { version = "0.32.0", features = ["fs", "poll", "process", "resource", "signal", "socket", "user"] }
 # Only for the names of its types, which the store's queries are written with.
 # The store decides the version.
 rusqlite = { version = "0.44.0", default-features = false }
@@ -43,7 +43,7 @@ goober-engine = { path = ".", features = ["test-providers"] }
 nix = { version = "0.32.0", features = ["term"] }
 tempfile = "3.27"
 
-# `deny` rather than the workspace `forbid`: process.rs needs three audited
+# `deny` rather than the workspace `forbid`: process.rs needs four audited
 # calls into libproc, whose safe wrapper crate runs bindgen at build time, and
 # services/chat/clock.rs one into libc for the local date.
 [lints.rust]
