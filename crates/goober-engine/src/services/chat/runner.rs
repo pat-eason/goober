@@ -4,7 +4,8 @@
 //! oldest waiting message, gives it its place, lets the agents reply one after
 //! the other, and goes on with the next message until none is left. Tasks know
 //! nothing of each other, so a provider that does not answer holds up its own
-//! conversation and no other.
+//! conversation and no other. The main line of a session and each of its threads
+//! are conversations of their own.
 //!
 //! What a client can do to a burst goes through two things the task listens
 //! to: [`Stop`], and the answer to a question. Whether an answer is still
@@ -29,6 +30,7 @@ use super::history::{self, Place};
 use super::till::{Belongs, Held, How, Order, Stop, whole};
 use super::turn::{Turn, note};
 use super::{Chat, ChatError, lock, look_up, messages};
+use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
 
 /// How long the engine waits for replies to be stored when it shuts down.
@@ -38,9 +40,9 @@ const GOODBYE: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub(super) struct Traffic {
     lines: HashMap<Place, Line>,
-    /// Sessions that a draft is being made from, and how many.
-    pub drafting: HashMap<Id, usize>,
-    /// Sessions that text is being purged in.
+    /// Conversations that a draft is being made from, and how many.
+    pub drafting: HashMap<Place, usize>,
+    /// Sessions that text is being purged in, and how many times at once.
     pub purging: HashMap<Id, usize>,
     /// The engine is shutting down, so nothing new begins.
     closed: bool,
@@ -82,8 +84,9 @@ enum Answer {
 }
 
 impl Chat {
-    /// Let waiting messages here have their turn. Returns at once.
-    pub(super) fn start(&self, place: Place) {
+    /// Let waiting messages here have their turn. Returns at once. For whoever
+    /// stored one with [`store_message`](super::store_message).
+    pub fn start(&self, place: Place) {
         let mut traffic = lock(&self.inner.traffic);
         if traffic.closed {
             return;
@@ -198,7 +201,7 @@ impl Chat {
             }
             Next::Stop(by) => ("burst.stopped", "stopped", by),
         };
-        let event = ended(&id, &place.session, kind, state, actor, Some(burst.hops()));
+        let event = ended(&id, place, kind, state, actor, Some(burst.hops()));
         if let Err(err) = self.append(event).await {
             // Mended before the next one begins.
             tracing::error!(%err, "could not write down the end of a burst");
@@ -224,23 +227,23 @@ impl Chat {
         let Ok(agent) = Id::parse(agent.as_str()) else {
             return Next::GoOn;
         };
-        let key = (place.clone(), agent.clone());
         let mut approval = None;
         loop {
             // Read again each time: while the user thought about a question
             // they may have changed the agent.
-            let (here, who) = key.clone();
+            let (here, who) = (place.clone(), agent.clone());
             let view = look_up(&self.inner.database, move |r| history::view(r, &here, &who));
             let view = match view.await {
                 Ok(Some(view)) => view,
                 Ok(None) => return Next::GoOn,
                 Err(err) => return fault(err),
             };
-            let known = lock(&self.inner.known).get(&key).cloned();
+            let request = view.render.request(view.model);
+            let known = self.known(&place.session, &agent, &request);
             let mut turn = Turn::new(&self.inner, place, burst_id, &agent, &mut *burst);
             let order = Order {
                 provider: view.provider,
-                request: view.render.request(view.model),
+                request,
                 purpose: "reply",
                 belongs: Belongs {
                     session: Some(place.session.clone()),
@@ -255,7 +258,9 @@ impl Chat {
             let held = match self.inner.till.call(order, &mut turn, stop.clone()).await {
                 Ok(done) => {
                     if let Some(known) = done.known {
-                        lock(&self.inner.known).insert(key, known);
+                        let mut all = lock(&self.inner.known);
+                        let of = (place.session.clone(), agent.clone());
+                        all.entry(of).or_default().add(known);
                     }
                     return match done.how {
                         How::Stopped(by) => Next::Stop(by),
@@ -307,8 +312,7 @@ impl Chat {
         {
             active.answer = Some(answer);
         }
-        self.append(question.event(burst, &place.session, agent))
-            .await?;
+        self.append(question.event(burst, place, agent)).await?;
         tokio::select! {
             biased;
             by = stop.asked() => Ok(Answer::Stopped(by)),
@@ -331,28 +335,30 @@ impl Chat {
         let done = self
             .write(move |tx| {
                 let asked = tx.one(
-                    "SELECT session_id, state, question_seq FROM burst WHERE id = ?1",
+                    "SELECT session_id, thread_id, state, question_seq FROM burst WHERE id = ?1",
                     [burst.as_str()],
                     |row| {
                         Ok((
                             row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, Option<i64>>(2)?,
+                            row.get::<_, Option<String>>(1)?,
+                            row.get::<_, String>(2)?,
+                            row.get::<_, Option<i64>>(3)?,
                         ))
                     },
                 )?;
-                let (session, state, question) = asked.ok_or_else(no_burst)?;
+                let (session, thread, state, question) = asked.ok_or_else(no_burst)?;
                 if state != "waiting" || question.map(i64::unsigned_abs) != Some(params.question) {
                     return Err(ChatError::refused(
                         "question_answered",
                         "this question is no longer open",
                     ));
                 }
-                let session = Id::parse(&session)?;
+                let place = Place::stored(&session, thread.as_deref())?;
                 let running = std::iter::once(("state", "running".into())).chain(no_question());
                 tx.append(
                     NewEvent::new(actor, "burst.continued", "burst", &burst)
-                        .data("session_id", &session)
+                        .data("session_id", &place.session)
+                        .data("thread_id", place.thread.as_ref())
                         .row(RowChange::update(
                             "burst",
                             [("id", (&burst).into())],
@@ -506,10 +512,11 @@ impl Asking {
         }
     }
 
-    fn event(&self, burst: &Id, session: &Id, agent: &Id) -> NewEvent {
+    fn event(&self, burst: &Id, place: &Place, agent: &Id) -> NewEvent {
         let amount = |amount: Option<MicroUsd>| amount.map(|amount| whole(amount.get())).into();
         NewEvent::new(Actor::System, "burst.waiting", "burst", burst)
-            .data("session_id", session)
+            .data("session_id", &place.session)
+            .data("thread_id", place.thread.as_ref())
             .data("agent_id", agent)
             .data("code", self.code)
             .row(RowChange::update(
@@ -546,7 +553,7 @@ fn no_question() -> impl Iterator<Item = (&'static str, Value)> {
 /// The end of a burst. What it was waiting for does not matter any more.
 pub(super) fn ended(
     burst: &Id,
-    session: &Id,
+    place: &Place,
     kind: &'static str,
     state: &'static str,
     actor: Actor,
@@ -556,7 +563,8 @@ pub(super) fn ended(
     set.extend(hops.map(|hops| ("hops", i64::from(hops).into())));
     set.extend(no_question());
     NewEvent::new(actor, kind, "burst", burst)
-        .data("session_id", session)
+        .data("session_id", &place.session)
+        .data("thread_id", place.thread.as_ref())
         .row(RowChange::update("burst", [("id", burst.into())], set))
 }
 
@@ -569,6 +577,12 @@ fn begin(tx: &mut WriteTx<'_>, place: &Place, id: Id) -> Result<Option<Begun>, S
     };
     if all.state != goober_protocol::workspace::SessionState::Open {
         return Ok(None);
+    }
+    // Parked since the message was sent: it goes on waiting.
+    match threads::check_open(tx, place) {
+        Ok(()) => {}
+        Err(ChatError::Refused(_)) => return Ok(None),
+        Err(ChatError::Store(err)) => return Err(err),
     }
     let Some(lead) = history::lead(&all) else {
         return Ok(None);

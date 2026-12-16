@@ -1,0 +1,24 @@
+=== ana in the main line
+  user: [@Pat]: @ana @ben What grows here?
+* assistant: Beans.
+  user: [@ben]: Peas.
+* user: [@Pat]: @ana And in the shade?
+=== ben in a thread from ana's first reply
+  user: [@Pat]: @ana @ben What grows here?
+* user: [@ana]: Beans.
+  user: [@Pat]: @ana @ben When?
+* user: [@ana]: In May.
+=== ana in a thread from the question in that one
+  user: [@Pat]: @ana @ben What grows here?
+* assistant: Beans.
+* user: [@Pat]: @ana @ben When?
+* user: [@Pat]: @ana How often?
+=== ana in a thread from her reply in that one
+  user: [@Pat]: @ana @ben What grows here?
+  assistant: Beans.
+  user: [@Pat]: @ana @ben When?
+  user: [@Pat]: @ana How often?
+* assistant: Every day.
+  user: [@Pat]: @ben How much?
+  user: [@ben]: A can.
+* user: [@Pat]: @ana And you?

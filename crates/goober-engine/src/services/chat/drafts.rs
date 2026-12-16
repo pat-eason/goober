@@ -4,6 +4,9 @@
 //! The text of a draft is given to whoever asked and stored nowhere. It becomes
 //! part of something only when the user confirms it.
 
+use std::collections::HashMap;
+use std::hash::Hash;
+
 use goober_chat::call::{ContextUse, Refusal};
 use goober_chat::context::{Block, Render, Role};
 use goober_chat::provider::StopReason;
@@ -14,6 +17,7 @@ use super::history::{self, Place};
 use super::till::{Belongs, Errand, Held, How, Job, Order, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
+use crate::services::threads;
 use crate::services::workspace::participants;
 
 /// What a draft is for. Says what it is called in the books.
@@ -71,48 +75,63 @@ impl Errand for Collect {
     }
 }
 
-/// A count for a session in one of the lists of [`super::runner::Traffic`],
-/// taken back when dropped.
+/// A count in one of two lists of [`super::runner::Traffic`], taken back when
+/// dropped. Text must not be read for a draft and deleted at the same time.
+///
+/// A draft gives way to any purge in its session, which takes only a moment. A
+/// purge puts itself on its list and looks for drafts after that, inside its
+/// transaction, where it knows which conversations show the text. It gives way
+/// to a draft of one of those. So of two that begin at the same moment at least
+/// one sees the other.
 pub(super) struct Counted {
     chat: Chat,
-    session: Id,
-    drafting: bool,
+    what: What,
+}
+
+enum What {
+    Draft(Place),
+    Purge(Id),
 }
 
 impl Counted {
-    /// None while the other of the two goes on there: text must not be read
-    /// and deleted at the same time.
-    pub(super) fn begin(chat: &Chat, session: &Id, drafting: bool) -> Option<Self> {
+    /// None while something is being deleted in the session.
+    pub(super) fn draft(chat: &Chat, place: &Place) -> Option<Self> {
         let mut traffic = lock(&chat.inner.traffic);
-        let traffic = &mut *traffic;
-        let (own, other) = match drafting {
-            true => (&mut traffic.drafting, &traffic.purging),
-            false => (&mut traffic.purging, &traffic.drafting),
-        };
-        if other.contains_key(session) {
+        if traffic.purging.contains_key(&place.session) {
             return None;
         }
-        *own.entry(session.clone()).or_default() += 1;
+        *traffic.drafting.entry(place.clone()).or_default() += 1;
         Some(Self {
             chat: chat.clone(),
-            session: session.clone(),
-            drafting,
+            what: What::Draft(place.clone()),
         })
+    }
+
+    pub(super) fn purge(chat: &Chat, session: &Id) -> Self {
+        let mut traffic = lock(&chat.inner.traffic);
+        *traffic.purging.entry(session.clone()).or_default() += 1;
+        Self {
+            chat: chat.clone(),
+            what: What::Purge(session.clone()),
+        }
     }
 }
 
 impl Drop for Counted {
     fn drop(&mut self) {
         let mut traffic = lock(&self.chat.inner.traffic);
-        let own = match self.drafting {
-            true => &mut traffic.drafting,
-            false => &mut traffic.purging,
-        };
-        if let Some(count) = own.get_mut(&self.session) {
-            *count -= 1;
-            if *count == 0 {
-                own.remove(&self.session);
-            }
+        match &self.what {
+            What::Draft(place) => one_less(&mut traffic.drafting, place),
+            What::Purge(session) => one_less(&mut traffic.purging, session),
+        }
+    }
+}
+
+fn one_less<K: Eq + Hash>(counts: &mut HashMap<K, usize>, key: &K) {
+    if let Some(count) = counts.get_mut(key) {
+        *count -= 1;
+        if *count == 0 {
+            counts.remove(key);
         }
     }
 }
@@ -120,7 +139,7 @@ impl Drop for Counted {
 pub(super) fn busy() -> ChatError {
     ChatError::refused(
         "session_busy",
-        "something is being written in this session; wait or stop it first",
+        "something is being written that this text is part of; wait or stop it first",
     )
 }
 
@@ -135,11 +154,12 @@ impl Chat {
             agent,
             instruction,
         } = draft;
-        let _drafting = Counted::begin(self, &place.session, true).ok_or_else(busy)?;
+        let _drafting = Counted::draft(self, &place).ok_or_else(busy)?;
         let here = place.clone();
         let found = self
             .read(move |r| {
                 let all = participants(r, &here.session)?.ok_or_else(send::no_session)?;
+                threads::check_exists(r, &here)?;
                 if !settings::chosen(&settings::limits(r)?) {
                     return Err(settings::not_chosen());
                 }
@@ -160,12 +180,11 @@ impl Chat {
                 "the agent is archived or not in this session",
             )
         })?;
-        let known = lock(&self.inner.known)
-            .get(&(place.clone(), agent.clone()))
-            .cloned();
+        let request = view.render.draft(view.model, &instruction);
+        let known = self.known(&place.session, &agent, &request);
         let order = Order {
             provider: view.provider,
-            request: view.render.draft(view.model, &instruction),
+            request,
             purpose: purpose.as_str(),
             belongs: Belongs {
                 session: Some(place.session),

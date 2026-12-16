@@ -19,7 +19,7 @@ pub(super) fn name(field: &'static str, text: &str) -> Result<String, WorkspaceE
 }
 
 /// One line of text without anything hidden in it. None when it is empty.
-pub(super) fn short(
+pub(in crate::services) fn short(
     field: &'static str,
     text: &str,
     most: usize,

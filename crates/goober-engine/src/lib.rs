@@ -39,7 +39,7 @@ pub use connection::AppOrigin;
 pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
-pub use services::{Context, chat, terminal, workspace};
+pub use services::{Context, chat, terminal, threads, workspace};
 pub use subscriptions::Subscriptions;
 
 use peer::Gatekeeper;

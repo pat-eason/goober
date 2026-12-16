@@ -50,6 +50,8 @@ pub use error::WorkspaceError;
 pub use participants::{Participant, Participants, participants};
 pub use provision::{NewProject, Pending, PlannedWorktree, Provisioner, Worktree};
 pub use rows::Rows;
+pub(super) use rows::{Window, text, versioned};
+pub(super) use words::short;
 
 use folders::Ground;
 

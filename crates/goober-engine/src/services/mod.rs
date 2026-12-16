@@ -9,12 +9,14 @@ use crate::subscriptions::Subscriptions;
 
 use chat::Chat;
 use terminal::Terminals;
+use threads::Threads;
 use workspace::Workspace;
 
 pub mod chat;
 mod engine;
 mod events;
 pub mod terminal;
+pub mod threads;
 pub mod workspace;
 
 /// What services are made of.
@@ -26,6 +28,7 @@ pub struct Context {
     pub terminals: Terminals,
     pub workspace: Workspace,
     pub chat: Chat,
+    pub threads: Threads,
 }
 
 impl Context {
@@ -35,6 +38,7 @@ impl Context {
             terminals: Terminals::new(database.clone(), data_dir),
             workspace: Workspace::new(database.clone(), data_dir),
             chat: Chat::new(database.clone(), subscriptions.clone(), secrets.clone()),
+            threads: Threads::new(database.clone()),
             subscriptions,
             database,
             secrets,
@@ -49,6 +53,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     events::register(&mut registry, &context.subscriptions);
     workspace::register(&mut registry, context);
     chat::register(&mut registry, &context.chat);
+    threads::register(&mut registry, &context.threads);
     terminal::register(&mut registry, context);
     registry
 }

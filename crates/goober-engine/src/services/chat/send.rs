@@ -7,6 +7,7 @@ use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Valu
 
 use super::history::{Place, can_reply, lead};
 use super::{Chat, ChatError, messages, settings};
+use crate::services::threads;
 use crate::services::workspace::{Participants, Rows, participants};
 
 /// A message of the user's.
@@ -23,9 +24,8 @@ pub struct NewMessage {
 
 impl NewMessage {
     pub(super) fn from_user(params: SendMessage) -> Result<Self, ChatError> {
-        let session = Id::parse(&params.session_id).map_err(|_| no_session())?;
         Ok(Self {
-            place: Place::main(session),
+            place: place(&params.session_id, params.thread_id.as_deref())?,
             kind: "chat",
             text: params.text,
             to: None,
@@ -37,36 +37,36 @@ pub(super) fn no_session() -> ChatError {
     ChatError::refused("session_not_found", "there is no such session")
 }
 
+/// The conversation that a client means.
+pub(super) fn place(session: &str, thread: Option<&str>) -> Result<Place, ChatError> {
+    Ok(Place {
+        session: Id::parse(session).map_err(|_| no_session())?,
+        thread: thread.map(threads::parse).transpose()?,
+    })
+}
+
 impl Chat {
     /// Stores the message and returns. It waits for its turn, which comes at
-    /// once if nothing else is going on. Nothing is stored while the user has
-    /// not chosen their spending limits.
+    /// once if nothing else is going on there. Nothing is stored while the user
+    /// has not chosen their spending limits.
     pub async fn send_message(
         &self,
         actor: Actor,
         message: NewMessage,
     ) -> Result<Versioned<Message>, ChatError> {
-        if message.text.trim().is_empty() {
-            return Err(ChatError::refused(
-                "message_empty",
-                "text: there has to be some",
-            ));
-        }
-        if message.text.chars().nth(ChatLimits::MESSAGE).is_some() {
-            return Err(ChatError::refused(
-                "text_too_long",
-                format!("text: at most {} characters", ChatLimits::MESSAGE),
-            ));
-        }
         let place = message.place.clone();
-        let stored = self.write(move |tx| store(tx, actor, message)).await?;
+        let stored = self
+            .write(move |tx| store_message(tx, actor, message))
+            .await?;
         self.start(place);
         Ok(stored.value)
     }
 
     /// Let messages have their turn that are still waiting from before the
     /// engine started. Goober does not spend money on its own when it starts.
-    /// They also go first when the user says something new.
+    /// They also go first when the user says something new. The same is true of
+    /// those in a thread that was parked and is open again. While it is parked
+    /// they are left alone.
     pub async fn send_waiting(&self, session: String) -> Result<Empty, ChatError> {
         let session = Id::parse(&session).map_err(|_| no_session())?;
         let places = self
@@ -74,17 +74,16 @@ impl Chat {
                 let all = participants(r, &session)?.ok_or_else(no_session)?;
                 ready(r, &all)?;
                 let threads = r.rows(
-                    "SELECT DISTINCT thread_id FROM message
-                     WHERE session_id = ?1 AND state = 'queued' AND purged = 0",
+                    "SELECT DISTINCT m.thread_id
+                     FROM message AS m LEFT JOIN thread AS t ON t.id = m.thread_id
+                     WHERE m.session_id = ?1 AND m.state = 'queued' AND m.purged = 0
+                       AND coalesce(t.status, 'open') = 'open'",
                     [session.as_str()],
                     |row| row.get::<_, Option<String>>(0),
                 )?;
-                let places = threads.into_iter().map(|thread| {
-                    Ok(Place {
-                        session: session.clone(),
-                        thread: thread.map(|thread| Id::parse(&thread)).transpose()?,
-                    })
-                });
+                let places = threads
+                    .iter()
+                    .map(|thread| Place::stored(session.as_str(), thread.as_deref()));
                 Ok(places.collect::<Result<Vec<_>, StoreError>>()?)
             })
             .await?;
@@ -109,7 +108,10 @@ fn ready(db: &impl Rows, all: &Participants) -> Result<(), ChatError> {
     Ok(())
 }
 
-fn store(
+/// Store a message as part of a command, such as one that makes the thread for
+/// it. Nobody answers it before [`Chat::start`] is called, once the command is
+/// committed.
+pub fn store_message(
     tx: &mut WriteTx<'_>,
     actor: Actor,
     message: NewMessage,
@@ -120,8 +122,21 @@ fn store(
         text,
         to,
     } = message;
+    if text.trim().is_empty() {
+        return Err(ChatError::refused(
+            "message_empty",
+            "text: there has to be some",
+        ));
+    }
+    if text.chars().nth(ChatLimits::MESSAGE).is_some() {
+        return Err(ChatError::refused(
+            "text_too_long",
+            format!("text: at most {} characters", ChatLimits::MESSAGE),
+        ));
+    }
     let all = participants(tx, &place.session)?.ok_or_else(no_session)?;
     ready(tx, &all)?;
+    threads::check_open(tx, &place)?;
     let nobody = || {
         ChatError::refused(
             "nobody_to_answer",

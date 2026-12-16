@@ -785,6 +785,27 @@ fn chat_nothing_logged() {
             json!({"provider": "openai", "model": hidden}),
         ),
         ("usage.session", json!({"id": word})),
+        (
+            "session.send_message",
+            json!({"session_id": room.session, "thread_id": word, "text": word}),
+        ),
+        (
+            "message.list",
+            json!({"session_id": room.session, "thread_id": word}),
+        ),
+        (
+            "thread.fork",
+            json!({"session_id": word, "at_message_id": word, "title": word}),
+        ),
+        (
+            "thread.fork",
+            json!({"session_id": room.session, "at_message_id": word, "title": hidden}),
+        ),
+        ("thread.get", json!({"id": word})),
+        ("thread.list", json!({"session_id": word})),
+        ("thread.list_open", json!({"session_id": word})),
+        ("thread.park", json!({"id": word})),
+        ("thread.reopen", json!({"id": word})),
         ("fake.script", json!({"provider": word, "replies": []})),
         (
             "fake.script",
@@ -816,8 +837,15 @@ fn chat_nothing_logged() {
     for method in ["burst.get", "burst.stop"] {
         ask(&mut app, method, json!({"id": burst}));
     }
+    let from = &sent["value"]["id"];
+    let thread = json!({"session_id": room.session, "at_message_id": from, "title": word});
+    let thread = ask(&mut app, "thread.fork", thread);
+    assert_eq!(thread["value"]["title"]["text"], word);
+    for method in ["thread.get", "thread.park", "thread.reopen"] {
+        ask(&mut app, method, json!({"id": thread["value"]["id"]}));
+    }
     for method in ["message.get", "message.purge"] {
-        ask(&mut app, method, json!({"id": sent["value"]["id"]}));
+        ask(&mut app, method, json!({"id": from}));
     }
     for method in ["session.send_waiting", "usage.session", "session.purge"] {
         ask(&mut app, method, json!({"id": room.session}));

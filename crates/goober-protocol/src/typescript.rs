@@ -10,6 +10,7 @@ use crate::chat::ChatLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
 use crate::terminal::TerminalLimits;
+use crate::threads::ThreadLimits;
 use crate::workspace::{Color, Icon, Limits};
 
 #[test]
@@ -37,6 +38,7 @@ fn export_bindings_constants() {
         ("microUsd", ChatLimits::MICRO_USD),
         ("rate", ChatLimits::RATE),
         ("page", u64::from(ChatLimits::PAGE)),
+        ("threadDepth", ThreadLimits::DEPTH.into()),
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");

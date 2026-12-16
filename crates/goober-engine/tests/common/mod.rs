@@ -36,7 +36,7 @@ pub fn temp_dir() -> TempDir {
 pub fn is_of_the_chat(method: &str) -> bool {
     let (service, verb) = method.split_once('.').expect("service.verb");
     match service {
-        "burst" | "fake" | "limits" | "message" | "price" | "provider" | "usage" => true,
+        "burst" | "fake" | "limits" | "message" | "price" | "provider" | "thread" | "usage" => true,
         "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
         _ => false,
     }

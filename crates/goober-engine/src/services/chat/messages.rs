@@ -8,7 +8,8 @@ use goober_protocol::chat::{
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 
-use super::{Chat, ChatError, lock, send};
+use super::{Chat, ChatError, Place, lock, send};
+use crate::services::threads;
 use crate::services::workspace::Rows;
 
 /// How much text goes into one answer, unless a single message has more. JSON
@@ -186,9 +187,13 @@ impl Chat {
             })
     }
 
-    /// The main line of a session: the end of it, or the part before a place.
+    /// The main line of a session or what a thread has of its own: the end of
+    /// it, or the part before a place.
+    ///
+    /// What a thread begins with is not in it. The client shows that where it
+    /// belongs, in the line it comes from, and would otherwise have it twice.
     pub async fn messages(&self, params: ListMessages) -> Result<MessagePage, ChatError> {
-        let session = Id::parse(&params.session_id).map_err(|_| send::no_session())?;
+        let line = send::place(&params.session_id, params.thread_id.as_deref())?;
         let before = params
             .before
             .map_or(i64::MAX, |before| i64::try_from(before).unwrap_or(i64::MAX));
@@ -197,9 +202,9 @@ impl Chat {
         let last = params.before.is_none();
         let mut again = AGAIN;
         loop {
-            let session = session.clone();
+            let line = line.clone();
             let mut page = self
-                .read(move |r| page(r, &session, before, limit, last))
+                .read(move |r| page(r, &line, before, limit, last))
                 .await?;
             if self.so_far(&mut page.messages) || again == 0 {
                 return Ok(page);
@@ -276,12 +281,15 @@ pub(super) fn check_session(db: &impl Rows, session: &Id) -> Result<(), ChatErro
 
 fn page(
     db: &impl Rows,
-    session: &Id,
+    line: &Place,
     before: i64,
     limit: i64,
     last: bool,
 ) -> Result<MessagePage, ChatError> {
-    check_session(db, session)?;
+    check_session(db, &line.session)?;
+    threads::check_exists(db, line)?;
+    let session = line.session.as_str();
+    let thread = line.thread.as_ref().map(Id::as_str);
     // Newest first, as many as fit, and always one.
     let sql = format!(
         "{MESSAGE}
@@ -291,33 +299,33 @@ fn page(
                SELECT i.id, i.placed_seq, i.created_seq,
                  coalesce(octet_length(t.body), 0) AS size
                FROM message AS i LEFT JOIN content AS t ON t.id = i.body_content_id
-               WHERE i.session_id = ?1 AND i.thread_id IS NULL AND i.placed_seq < ?2
-               ORDER BY i.placed_seq DESC, i.created_seq DESC LIMIT ?3)
+               WHERE i.session_id = ?1 AND i.thread_id IS ?2 AND i.placed_seq < ?3
+               ORDER BY i.placed_seq DESC, i.created_seq DESC LIMIT ?4)
              WINDOW newest AS (ORDER BY placed_seq DESC, created_seq DESC))
-           WHERE number = 1 OR size <= ?4)
+           WHERE number = 1 OR size <= ?5)
          ORDER BY m.placed_seq, m.created_seq"
     );
-    let messages = db.rows(&sql, (session.as_str(), before, limit, PAGE_BYTES), message)?;
+    let messages = db.rows(&sql, (session, thread, before, limit, PAGE_BYTES), message)?;
     let first = messages.first().and_then(|message| message.place);
     let earlier = match first {
         Some(first) => db.one(
             "SELECT 1 FROM message
-             WHERE session_id = ?1 AND thread_id IS NULL AND placed_seq < ?2 LIMIT 1",
-            (session.as_str(), i64::try_from(first).unwrap_or(i64::MAX)),
+             WHERE session_id = ?1 AND thread_id IS ?2 AND placed_seq < ?3 LIMIT 1",
+            (session, thread, i64::try_from(first).unwrap_or(i64::MAX)),
             |_| Ok(()),
         )?,
         None => None,
     };
     let waiting = format!(
-        "{MESSAGE} WHERE m.session_id = ?1 AND m.thread_id IS NULL AND {WAITING}
-         ORDER BY m.created_seq LIMIT ?2"
+        "{MESSAGE} WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND {WAITING}
+         ORDER BY m.created_seq LIMIT ?3"
     );
     let waiting = match last {
-        true => db.rows(&waiting, (session.as_str(), limit), message)?,
+        true => db.rows(&waiting, (session, thread, limit), message)?,
         false => Vec::new(),
     };
     let going_on = format!(
-        "{BURST} WHERE b.session_id = ?1 AND b.thread_id IS NULL
+        "{BURST} WHERE b.session_id = ?1 AND b.thread_id IS ?2
            AND b.state IN ('running', 'waiting') ORDER BY b.created_seq DESC LIMIT 1"
     );
     Ok(MessagePage {
@@ -325,6 +333,6 @@ fn page(
         earlier: earlier.and(first),
         messages,
         waiting,
-        burst: db.one(&going_on, [session.as_str()], burst)?,
+        burst: db.one(&going_on, (session, thread), burst)?,
     })
 }

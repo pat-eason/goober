@@ -89,7 +89,14 @@ export type Cost = {
 export type ListMessages = {
   session_id: string;
   /**
-   * The `earlier` of the page after this one.
+   * A thread of this session. The answer has its own messages. For what it
+   * begins with ask for the line it branched from, `before` the place after
+   * its `fork_place`. Left out for the main line.
+   */
+  thread_id?: string;
+  /**
+   * Only what has a smaller `place`, such as the `earlier` of the page after
+   * this one.
    */
   before?: number;
   /**
@@ -175,6 +182,10 @@ export type Message = {
  */
 export type MessageDelta = {
   session_id: string;
+  /**
+   * Null in the main line of the session.
+   */
+  thread_id: string | null;
   message_id: string;
   /**
    * Where the piece belongs: how much text comes before it, counted as
@@ -185,8 +196,8 @@ export type MessageDelta = {
 };
 
 /**
- * The end of a conversation, or with `before` an earlier part of it, as it is
- * after the event `seq`.
+ * The end of the main line or of a thread, or with `before` an earlier part of
+ * it, as it is after the event `seq`.
  */
 export type MessagePage = {
   seq: number;
@@ -338,6 +349,10 @@ export type ReplyEnd = {
  */
 export type SendMessage = {
   session_id: string;
+  /**
+   * A thread of this session. Left out for the main line.
+   */
+  thread_id?: string;
   /**
    * `@handle` asks that agent. Without one the lead agent replies.
    */

@@ -13,15 +13,23 @@
 //! - `drafts` asks an agent for a text that is not part of the conversation.
 //! - `messages` reads all of it back, and `purge` deletes it.
 //!
+//! A conversation is the main line of a session or a thread in it, and all of
+//! this is the same for both. `history` knows what a thread begins with, and
+//! nothing else has to. A session can have several conversations going on at
+//! once: each has its own queue and its own burst, and the limit of the day is
+//! for all of them together.
+//!
 //! No text of a conversation is kept in memory, except the replies that are
 //! being written. Everything else is read when it is needed. So a purge, which
-//! is refused while anything is being written, has nothing to chase.
+//! is refused while anybody who can see the text is writing, has nothing to
+//! chase.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use goober_chat::tokens::KnownPrefix;
+use goober_chat::provider::ProviderRequest;
+use goober_chat::tokens::{KnownPrefix, KnownPrefixes};
 use goober_protocol::chat::{
     ContinueBurst, ListMessages, ModelName, SendMessage, SetLimits, SetPrice,
 };
@@ -55,7 +63,7 @@ mod turn;
 
 pub use drafts::{Draft, DraftPurpose, Drafted};
 pub use history::Place;
-pub use send::NewMessage;
+pub use send::{NewMessage, store_message};
 
 use runner::Traffic;
 use till::Till;
@@ -78,10 +86,11 @@ struct Inner {
     traffic: Mutex<Traffic>,
     /// The replies that are being written, by message.
     open: Mutex<HashMap<Id, Open>>,
-    /// What a provider said about the length of each agent's last prompt. No
-    /// text, only a fingerprint of it. Gone after a restart, when the first
-    /// request of each agent is estimated without.
-    known: Mutex<HashMap<(Place, Id), KnownPrefix>>,
+    /// What providers said about the length of the prompts of each agent in a
+    /// session, for its threads as well as its main line. No text, only
+    /// fingerprints of it. Gone after a restart, when the first request of each
+    /// agent is estimated without.
+    known: Mutex<HashMap<(Id, Id), KnownPrefixes>>,
 }
 
 impl Chat {
@@ -97,6 +106,15 @@ impl Chat {
                 known: Mutex::default(),
             }),
         }
+    }
+
+    /// How long the beginning of a request is, if a provider ever said so to
+    /// this agent in this session.
+    fn known(&self, session: &Id, agent: &Id, request: &ProviderRequest) -> Option<KnownPrefix> {
+        let key = (session.clone(), agent.clone());
+        // Copied, because the request can be long and others want the lock.
+        let known = lock(&self.inner.known).get(&key).cloned()?;
+        known.longest(request).cloned()
     }
 
     async fn read<T: Send + 'static>(
