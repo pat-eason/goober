@@ -6,10 +6,11 @@
 
 use std::io::{self, Write};
 use std::os::unix::net;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use goober_paths::PathsError;
 use goober_protocol::handshake::PROTOCOL_VERSION;
 use goober_secrets::{MemoryStore, SecretError, SecretStore};
 use nix::sys::resource::{Resource, getrlimit};
@@ -53,6 +54,19 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Environment variable for how much the engine logs: `error`, `warn`, `info`
 /// (the default), `debug` or `trace`.
 pub const ENV_LOG: &str = "GOOBER_LOG";
+
+/// The directory that [`run`] would work in, for `--print-data-dir`. Nothing is
+/// created and nothing is opened. A development build has none of its own, and
+/// refuses as it does when it starts.
+pub fn data_dir() -> Result<PathBuf, StartError> {
+    let dir = goober_paths::data_dir()?;
+    // Whoever asks is going to use it from another directory. This happens only
+    // when HOME is empty or relative.
+    if !dir.is_absolute() {
+        return Err(PathsError::HomeUnset.into());
+    }
+    Ok(dir)
+}
 
 /// Where the engine keeps API keys.
 pub type Secrets = Arc<dyn SecretStore>;
