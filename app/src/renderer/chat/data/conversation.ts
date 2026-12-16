@@ -117,7 +117,11 @@ export class Conversation {
   readonly heights = new Map<number, number>();
   readonly #source: Source;
   readonly #entries = new Map<string, Entry>();
-  readonly #waiting = new Map<string, { seq: number; message: Message }>();
+  /**
+   * Without a message it was waiting and is not any more. That is kept, or an
+   * older answer that comes late would bring it back.
+   */
+  readonly #waiting = new Map<string, { seq: number; message?: Message }>();
   /** Pieces of replies that are not here yet. */
   readonly #early = new Map<string, MessageDelta[]>();
   /** Being asked for. True when it has to be asked for once more. */
@@ -125,7 +129,11 @@ export class Conversation {
   readonly #undrawn = new Set<string>();
   readonly #listeners = new Set<() => void>();
   readonly #watchers = new Map<string, Set<() => void>>();
-  #burst: { seq: number; burst: Burst } | undefined;
+  /** Without one nothing is going on, and since when that is known. */
+  #burst: { seq: number; burst: Burst | undefined } = {
+    seq: LONG_AGO,
+    burst: undefined,
+  };
   #chunks: readonly Chunk[] = [];
   #nextKey = 0;
   #earlier: number | null = null;
@@ -194,7 +202,7 @@ export class Conversation {
 
   /** Whether this message belongs to the last thing that the user has asked. */
   isRecent(id: string): boolean {
-    if (this.#waiting.size > 0) return false;
+    if (this.#shown.waiting.length > 0) return false;
     for (const message of this.#backwards()) {
       if (message.id === id) return true;
       if (message.author === "user") return false;
@@ -204,7 +212,8 @@ export class Conversation {
 
   /** The replies of the burst that is going on, the oldest first. */
   replies(): Message[] {
-    const burst = this.#burst?.burst.id;
+    const burst = this.#burst.burst?.id;
+    if (burst === undefined) return [];
     const found: Message[] = [];
     for (const message of this.#backwards()) {
       if (message.burst_id !== burst) break;
@@ -254,7 +263,7 @@ export class Conversation {
     this.#outdated = true;
     for (const entry of this.#entries.values()) entry.seq = LONG_AGO;
     for (const entry of this.#waiting.values()) entry.seq = LONG_AGO;
-    if (this.#burst) this.#burst.seq = LONG_AGO;
+    this.#burst.seq = LONG_AGO;
   }
 
   /** Nobody looks any more. */
@@ -292,10 +301,10 @@ export class Conversation {
     for (const message of messages) this.#put(message, seq);
     const here = new Set(waiting.map(({ id }) => id));
     for (const [id, known] of this.#waiting)
-      if (known.seq <= seq && !here.has(id)) this.#waiting.delete(id);
+      if (known.seq <= seq && !here.has(id)) this.#waiting.set(id, { seq });
     for (const message of waiting) this.#put(message, seq);
-    if ((this.#burst?.seq ?? LONG_AGO) <= seq)
-      this.#burst = burst ? { seq, burst } : undefined;
+    if (this.#burst.seq <= seq)
+      this.#burst = { seq, burst: burst ?? undefined };
     this.#show({ phase: "ready" });
   }
 
@@ -417,9 +426,11 @@ export class Conversation {
   putBurst({ seq, value }: Versioned<Burst>): void {
     const isOn = value.state === "running" || value.state === "waiting";
     const known = this.#burst;
-    if (known && known.seq > seq) return;
+    if (known.seq > seq) return;
     if (isOn) this.#burst = { seq, burst: value };
-    else if (known?.burst.id === value.id) this.#burst = undefined;
+    // The end of one says nothing about the next one, which can be on already.
+    else if (known.burst === undefined || known.burst.id === value.id)
+      this.#burst = { seq, burst: undefined };
     this.#show({});
   }
 
@@ -431,11 +442,11 @@ export class Conversation {
       if (this.#entries.has(id)) return;
       if ((this.#waiting.get(id)?.seq ?? LONG_AGO) > seq) return;
       // Deleted before it had its turn: nobody will ever see it.
-      if (state !== "queued" || body === "purged") this.#waiting.delete(id);
-      else this.#waiting.set(id, { seq, message });
+      const isWaiting = state === "queued" && body !== "purged";
+      this.#waiting.set(id, isWaiting ? { seq, message } : { seq });
       return;
     }
-    this.#waiting.delete(id);
+    if (this.#waiting.has(id)) this.#waiting.set(id, { seq });
     // Something happened to one that comes before what is here.
     const first = this.#placeOf(this.#chunks[0]?.ids[0]);
     if (this.#earlier !== null && first !== undefined && place < first) return;
@@ -497,7 +508,7 @@ export class Conversation {
   #show(change: Partial<Shown>): void {
     const before = this.#shown.waiting;
     const waiting = [...this.#waiting.values()]
-      .map(({ message }) => message)
+      .flatMap(({ message }) => message ?? [])
       .sort((a, b) => a.created_at - b.created_at);
     const same =
       waiting.length === before.length &&
@@ -506,7 +517,7 @@ export class Conversation {
       ...this.#shown,
       chunks: this.#chunks,
       waiting: same ? before : waiting,
-      burst: this.#burst?.burst,
+      burst: this.#burst.burst,
       more: this.#earlier !== null,
       ...change,
     };

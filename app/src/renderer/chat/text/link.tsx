@@ -72,7 +72,13 @@ function Question({ href, close }: { href: string; close: () => void }) {
     // Enter should not open anything by itself.
     cancel.current?.focus();
   }, []);
-  const leave = () => {
+  const leave = (event: MouseEvent) => {
+    // The second half of a double click on the link is no answer to a question
+    // that nobody has read yet.
+    if (event.detail > 1) {
+      event.preventDefault();
+      return;
+    }
     if (always)
       setSiteAllowed(hostname, true).catch((error) =>
         toast({ text: explainUndone("Not remembered.", error) }),

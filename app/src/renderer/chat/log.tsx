@@ -350,7 +350,8 @@ function step(event: KeyboardEvent<HTMLElement>): void {
   const { key, target, currentTarget, altKey, ctrlKey, metaKey } = event;
   if (altKey || ctrlKey || metaKey || !(target instanceof HTMLElement)) return;
   const all = [...messagesIn(currentTarget)];
-  const at = all.indexOf(target);
+  // After a click on a message the arrows scroll, as they do everywhere.
+  const at = target.matches(":focus-visible") ? all.indexOf(target) : -1;
   let next: HTMLElement | undefined;
   if (target === currentTarget && key === "Enter") {
     // The last one that can be seen.

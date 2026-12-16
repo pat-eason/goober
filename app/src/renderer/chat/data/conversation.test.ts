@@ -167,6 +167,27 @@ test("the end first, and what is before it when it is asked for", async () => {
     expect(ids.length).toBeLessThanOrEqual(CHUNK);
 });
 
+test("a thread asks for its own messages", async () => {
+  const list = vi.fn(engine.list);
+  const thread = new Conversation(
+    { session: "s", thread: "t" },
+    {
+      list,
+      message: engine.message,
+      burst: engine.burst,
+      isGone: engine.isGone,
+    },
+  );
+  for (let i = 1; i <= 70; i++) engine.say(`m${i}`);
+  await thread.load();
+  await thread.loadEarlier();
+  expect(list.mock.calls.map(([params]) => params)).toEqual([
+    { session_id: "s", thread_id: "t", limit: 60 },
+    { session_id: "s", thread_id: "t", limit: 60, before: 11 },
+  ]);
+  thread.close();
+});
+
 test("a part that could not be had can be asked for again", async () => {
   for (let i = 1; i <= 70; i++) engine.say(`m${i}`);
   await talk.load();
@@ -337,9 +358,37 @@ test("the end of one burst does not take the next one away", async () => {
   talk.putBurst({ seq: 3, value: burst("two", "running") });
   talk.putBurst({ seq: 4, value: burst("one", "finished") });
   expect(talk.shown().burst?.id).toBe("two");
-  // An answer from before it was over.
-  talk.putBurst({ seq: 5, value: burst("two", "finished") });
+  talk.putBurst({ seq: 6, value: burst("two", "finished") });
   expect(talk.shown().burst).toBeUndefined();
+  // An answer from before it was over, which was slower.
+  talk.putBurst({ seq: 5, value: burst("two", "running") });
+  expect(talk.shown().burst).toBeUndefined();
+  talk.putBurst({ seq: 7, value: burst("three", "running") });
+  expect(talk.shown().burst?.id).toBe("three");
+});
+
+test("one that was taken back does not come back with an older answer", async () => {
+  await talk.load();
+  const message = engine.say("a", { state: "queued", place: null });
+  const answer = { seq: engine.seq, value: structuredClone(message) };
+  talk.receive(event("message", "a", "message.queued"));
+  await settle();
+  expect(talk.shown().waiting).toHaveLength(1);
+  engine.change("a", { body: "purged" });
+  talk.receive(event("message", "a", "message.purged"));
+  await settle();
+  // The answer to sending it, for example.
+  talk.put(answer);
+  expect(talk.shown().waiting).toEqual([]);
+  // The same when a list says that it is not there any more.
+  const other = engine.say("b", { state: "queued", place: null });
+  talk.put({ seq: engine.seq, value: other });
+  expect(talk.shown().waiting).toHaveLength(1);
+  const before = engine.seq;
+  engine.change("b", { body: "purged" });
+  await talk.load();
+  talk.put({ seq: before, value: other });
+  expect(talk.shown().waiting).toEqual([]);
 });
 
 test("after a lost connection the parts meet, or the old one goes", async () => {

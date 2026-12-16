@@ -1,11 +1,13 @@
 // The page's one view of everything that is said: conversations that are open or
-// were a moment ago, what was written and not sent yet, and what it costs. There
-// is one subscription for all of them, and it begins with the first one.
+// were a moment ago, what was written and not sent yet, and what it costs. It
+// follows the events along with the mirror, in nav/data/workspace.ts.
 
 import type { Event, MessageDelta, UsageToday } from "@goober/protocol";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
-import { call, EngineError, follow } from "../../shell/engine.ts";
+import { listen } from "../../nav/data/workspace.ts";
+import { forgetMessages } from "../../settings/parts/messages.ts";
+import { call, EngineError } from "../../shell/engine.ts";
 import {
   Conversation,
   keyOf,
@@ -20,8 +22,6 @@ import { Outbox, type Unsent } from "./outbox.ts";
 const KEPT = 4;
 /** The user's newest messages, to look for one that may have arrived. */
 const RECENT = 50;
-/** Until a subscription that did not work is tried again, in milliseconds. */
-const AGAIN = 1_000;
 
 const codeOf = (error: unknown): string | undefined =>
   error instanceof EngineError ? error.code : undefined;
@@ -74,27 +74,11 @@ window.addEventListener("storage", ({ key }) => outbox.changed(key));
 /** The one used last is the last. */
 const conversations = new Map<string, Conversation>();
 const users = new Map<string, number>();
-let unfollow: (() => void) | undefined;
-let starting = false;
-/** The subscription was taken on, so nothing is missed from now on. */
+/**
+ * The subscription was taken on, so nothing is missed from now on. Only then is
+ * the time to ask for what is there.
+ */
 let joined = false;
-let connected = false;
-
-/** Subscribe first, and ask for what is there once that was taken on. */
-async function start(): Promise<void> {
-  if (starting || unfollow !== undefined || conversations.size === 0) return;
-  starting = true;
-  try {
-    // An answer that says how far the log is. Nothing before it is needed.
-    const { seq } = await call("settings.get", { keys: [] });
-    unfollow = follow(seq, receive);
-  } catch {
-    // A connection that comes back starts it too, and twice does no harm.
-    setTimeout(() => connected && void start(), AGAIN);
-  } finally {
-    starting = false;
-  }
-}
 
 function receive(message: Delivery): void {
   switch (message.push) {
@@ -115,10 +99,8 @@ function receive(message: Delivery): void {
       }
       break;
     case "resync_required":
-      unfollow = undefined;
       joined = false;
       for (const conversation of conversations.values()) conversation.reset();
-      void start();
       break;
   }
 }
@@ -127,6 +109,8 @@ function about(event: Event): void {
   const { kind, entity_type, entity_id, data } = event;
   if (kind.startsWith("call.") || MONEY.has(kind)) money.changed();
   if (kind === "session.purged") outbox.forget(entity_id);
+  // What was read out last can be what is gone now.
+  if (kind === "session.purged" || kind === "message.purged") forgetMessages();
   const session = entity_type === "session" ? entity_id : data.session_id;
   if (entity_type === "session") {
     for (const each of conversations.values())
@@ -142,10 +126,8 @@ function refresh(conversation: Conversation): void {
   void conversation.load().then(() => outbox.look(conversation.line));
 }
 
-window.goober.onStatus(({ state }) => {
-  connected = state === "connected";
-  if (connected) void start();
-});
+// This is loaded with the app, so the first of them has not come yet.
+listen(receive);
 
 /** Show a line of talk for as long as the screen is there. */
 export function useConversation({ session, thread }: Line): Conversation {
@@ -156,7 +138,6 @@ export function useConversation({ session, thread }: Line): Conversation {
     const made = new Conversation({ session, thread }, source);
     conversations.set(key, made);
     if (joined) refresh(made);
-    else if (connected) void start();
     return made;
   });
   useEffect(() => {

@@ -14,6 +14,8 @@ const MOST = 180;
 /** An engine with one long session. It answers what the chat asks. */
 class LongTalk {
   seq = COUNT + 10;
+  /** Whether a purge has reached all files. */
+  finished = false;
   readonly all: Message[];
   stub!: StubEngine;
 
@@ -182,6 +184,18 @@ class LongTalk {
         const value = this.all.find(({ id }) => id === params.id);
         return value && { seq, value };
       }
+      case "message.purge": {
+        for (const message of this.all)
+          if (message.id === params.id) message.body = "purged";
+        const copy = (kind: string) => ({ kind, id: kind, session_id: "s" });
+        const copies = ["recap", "recap", "brief", "of the future"].map(copy);
+        const value = {
+          finished: this.finished,
+          blocked_by: this.finished ? null : "database_in_use",
+          copies,
+        };
+        return { seq, value };
+      }
       case "events.subscribe":
         return { seq };
       default:
@@ -267,6 +281,75 @@ test("long_session: only what is near the view is in the page, and nothing jumps
   await expect
     .poll(async () => (await count(page)).messages)
     .toBeLessThanOrEqual(MOST);
+  await goober.close();
+  await talk.stub.stop();
+});
+
+test("nearly_full: a new session is suggested when little room is left", async ({
+  goober,
+}) => {
+  const talk = await LongTalk.start(goober.dir);
+  const page = await openTalk(goober);
+  const full = page.locator('[data-bar="nearly-full"]');
+  const tell = (tokens: number, nearly_full: boolean) => {
+    const message = talk.all.at(-1) as Message;
+    message.context = { tokens, window: 1_000_000, nearly_full };
+    talk.tell("message.completed", message.id);
+  };
+  tell(500_000, false);
+  await expect(full).toHaveCount(0);
+  tell(823_000, true);
+  await expect(full).toContainText(/takes up 82% of what .*Margo.* can read/);
+  await expect(full.getByRole("link")).toHaveAttribute(
+    "href",
+    "#/projects/new-session/p",
+  );
+  await goober.close();
+  await talk.stub.stop();
+});
+
+test("what a deleted message left behind is counted by the engine", async ({
+  goober,
+}) => {
+  const talk = await LongTalk.start(goober.dir);
+  const page = await openTalk(goober);
+  const last = page.locator(`[data-message="m${COUNT}"]`);
+  await last.hover();
+  await last.getByRole("button", { name: "Delete this message" }).click();
+  await page.getByRole("button", { name: "Delete it for good" }).click();
+  const result = last.locator("[data-purged]");
+  await expect(result).toContainText(
+    "Not finished yet, because something is still reading Goober's files",
+  );
+  await expect(result.locator("li")).toHaveText([
+    "2 recaps of threads",
+    "1 instruction to a coding run",
+    "1 other text",
+  ]);
+  talk.finished = true;
+  await result.getByRole("button", { name: "Look again" }).click();
+  await expect(result).toContainText("is deleted for good");
+  await goober.close();
+  await talk.stub.stop();
+});
+
+test("a page that fell behind gets the conversation again, with what is gone", async ({
+  goober,
+}) => {
+  const talk = await LongTalk.start(goober.dir);
+  const page = await openTalk(goober);
+  // Also what was loaded before, of which no event will tell.
+  await toTop(page);
+  for (const message of talk.all) message.body = "purged";
+  talk.seq = 3;
+  for (const follower of talk.stub.followers())
+    follower.push({ push: "resync_required" });
+  await expect(page.locator("main")).not.toContainText("Message number");
+  await expect(
+    page.getByText("What was said here was deleted").first(),
+  ).toBeAttached();
+  await toTop(page);
+  await expect(page.locator("main")).not.toContainText("Message number");
   await goober.close();
   await talk.stub.stop();
 });

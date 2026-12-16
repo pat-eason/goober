@@ -404,6 +404,14 @@ test("agent_links_ask: a link shows where it leads, and asks", async ({
   expect(await opened()).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  // A double click is one click on the link, and none on what comes after it.
+  await links.first().dblclick();
+  await expect(dialog).toBeVisible();
+  await dialog
+    .getByRole("link", { name: "Open" })
+    .dispatchEvent("click", { detail: 2 });
+  expect(await opened()).toEqual([]);
+  await page.keyboard.press("Escape");
   // The middle button asks as well.
   await links.first().click({ button: "middle" });
   await dialog.getByRole("link", { name: "Open" }).click();
@@ -491,6 +499,17 @@ test("cost: each reply shows what the books say, and says when nobody knows", as
     `Spent today: ${inDollars(total)}.`,
   );
   await expect(page.locator(".today")).toContainText("of $10");
+  // Also on a screen without a conversation, when somebody else spends.
+  await ws.open("agents");
+  await ws.script([{ text: ["One more"], usage }]);
+  await ws.call("session.send_message", { session_id: session, text: "Go" });
+  await ws.quiet(session);
+  const more = ledger().reduce((sum, { cost }) => sum + (cost ?? 0), 0);
+  expect(more).toBeGreaterThan(total);
+  await expect(page.locator(".today")).toHaveAttribute(
+    "title",
+    `Spent today: ${inDollars(more)}.`,
+  );
 
   // Without limits a model without a price can be used.
   const { agent } = await ws.call("agent.create", {
@@ -746,6 +765,27 @@ test("provider_notice: what was said goes to another provider, and that is said 
   await ws.quiet(session);
   await field(page).fill("@finch again");
   await expect(notice).toHaveCount(0);
+});
+
+test("notes: what the app says in between is not from an agent", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  await ws.call("profile.update", { about: "Something new about me." });
+  const back = { text: ["@finch what do you say?"] };
+  await ws.script([back, back, back]);
+  const forth = { text: ["@margo no, you"] };
+  await ws.script([forth, forth, forth], "fireworks");
+  await send(page, "Discuss");
+  await ws.quiet(session);
+  const notes = page.locator("[data-note]");
+  await expect(notes).toHaveText([
+    "The agents here were told what you have changed about yourself.",
+    /did not reply again\. An agent can reply 2 times/,
+  ]);
+  await expect(page.locator('[data-author="agent"]')).toHaveCount(4);
+  await expect(notes.getByRole("button")).toHaveCount(0);
 });
 
 test("short_reply_says_why: one that used up its length says so, and can go on", async ({

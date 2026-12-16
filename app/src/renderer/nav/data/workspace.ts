@@ -31,6 +31,7 @@ import type {
   UpdateProject,
 } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
+import type { Delivery } from "../../../preload/api.ts";
 import { call, follow } from "../../shell/engine.ts";
 import { type Kind, Mirror, type MirrorState, type Of } from "./mirror.ts";
 
@@ -187,7 +188,23 @@ type KindName = keyof typeof KINDS;
 type State = MirrorState<typeof KINDS>;
 export type Things = State["things"];
 
-const mirror = new Mirror(KINDS, follow);
+const listeners = new Set<(message: Delivery) => void>();
+
+/**
+ * Hear everything that the mirror hears, after it. There is one subscription for
+ * the whole page: the mirror begins it, and begins it again after a
+ * `resync_required`. See `Delivery`.
+ */
+export function listen(listener: (message: Delivery) => void): void {
+  listeners.add(listener);
+}
+
+const mirror = new Mirror(KINDS, (since, handler) =>
+  follow(since, (message) => {
+    handler(message);
+    for (const listener of listeners) listener(message);
+  }),
+);
 window.goober.onStatus(({ state }) => {
   if (state === "connected") mirror.connected();
 });
