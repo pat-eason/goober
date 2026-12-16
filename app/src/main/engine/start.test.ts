@@ -52,9 +52,9 @@ test("a development build starts the engine it is told to, by whole path", async
   expect(find(path)).toBe(path);
   expect(() => find()).toThrow("set GOOBER_ENGINE_BIN");
   expect(() => find("engine")).toThrow("must be absolute");
-  expect(() => find(dir)).toThrow("is not a program");
+  expect(() => find(dir)).toThrow("engine_missing");
   await chmod(path, 0o644);
-  expect(() => find(path)).toThrow("EACCES");
+  expect(() => find(path)).toThrow("engine_missing");
 });
 
 test("a packaged app starts its own engine, whatever it is told", async () => {
@@ -64,7 +64,7 @@ test("a packaged app starts its own engine, whatever it is told", async () => {
     resources: join(dir, "Resources"),
     env: { GOOBER_ENGINE_BIN: other },
   };
-  expect(() => findEngine(from)).toThrow("ENOENT");
+  expect(() => findEngine(from)).toThrow("engine_missing");
   await mkdir(join(dir, "Resources/bin"), { recursive: true });
   const own = await program("", join(dir, "Resources/bin/goober-engine"));
   expect(findEngine(from)).toBe(own);

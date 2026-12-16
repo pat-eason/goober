@@ -71,9 +71,20 @@ export function findEngine(from: {
     : named;
   if (!path) throw new Error(`set ${ENV_ENGINE} to the engine to use`);
   if (!isAbsolute(path)) throw new Error(`${ENV_ENGINE} must be absolute`);
-  if (!statSync(path).isFile()) throw new Error(`${path} is not a program`);
-  accessSync(path, constants.X_OK);
+  if (!isProgram(path))
+    throw new Error(
+      `engine_missing: there is no engine that can be started at ${path}`,
+    );
   return path;
+}
+
+function isProgram(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
