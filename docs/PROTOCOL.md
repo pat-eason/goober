@@ -161,8 +161,11 @@ Codes any method can return are `unknown_method`, `bad_params`,
 repeats what the client sent, because that can be a secret.
 
 `goober-engine --print-protocol` lists every method and who may call it. Today
-they are `engine.ping`, which does nothing, and the two that follow the event
-log.
+they are `engine.ping`, which does nothing, the two that follow the event log,
+and those of [the workspace](#the-workspace).
+
+Two requests that are on their way at once can be carried out in either order.
+So wait for the answer before you send something that depends on it.
 
 ### Who may call a method
 
@@ -239,6 +242,114 @@ delivery are the same loop, so there is no moment between them at which an event
 could be lost or sent twice. Each page is a read transaction of its own that ends
 before the page is sent, so a slow replay does not keep a purge from cleaning the
 files.
+
+## The workspace
+
+The profile, agents, channels, projects, sessions and API keys. The parameters
+and answers are the types in `workspace.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `profile.get` | | `Versioned<Profile>` |
+| `profile.update` | `UpdateProfile` | `Versioned<Profile>` |
+| `agent.create`, `agent.update` | `CreateAgent`, `UpdateAgent` | `Versioned<AgentDetails>` |
+| `agent.get`, `agent.archive` | `ById` | `Versioned<AgentDetails>` |
+| `agent.list` | `ListAll` | `Page<Agent>` |
+| `channel.create`, `channel.set_agents` | `CreateChannel`, `SetChannelAgents` | `Versioned<ChatChannel>` |
+| `channel.get` | `ById` | `Versioned<ChatChannel>` |
+| `channel.list` | `ListAll` | `Page<ChatChannel>` |
+| `project.create`, `project.rename` | `CreateProject`, `RenameProject` | `Versioned<Project>` |
+| `project.get`, `project.close` | `ById` | `Versioned<Project>` |
+| `project.list` | `ListProjects` | `Page<Project>` |
+| `project.purge` | `ById` | `Versioned<ProjectPurge>` |
+| `session.create`, `session.rename` | `CreateSession`, `RenameSession` | `Versioned<Session>` |
+| `session.get`, `session.close`, `session.archive` | `ById` | `Versioned<Session>` |
+| `session.list` | `ListSessions` | `Page<Session>` |
+| `secrets.set` | `SetSecret` | `Empty` |
+| `secrets.exists` | `SecretName` | `SecretExists` |
+
+### State and events
+
+Each answer has a `seq`, read in the same transaction as the rest of it. A client
+that subscribes from there is told of every later change and of none that it has
+already seen. An event names what changed in `entity_type` and `entity_id`. The
+client asks for that one thing again with its `get` method.
+
+Lists include what is archived or closed. They come in pages of at most 500
+items, and `next` leads to the following page. Each page has a `seq` of its own.
+Subscribe from the first one's. Then something can be both in a later page and
+in an event, and asking for it again does no harm.
+
+Asking for what is already so, such as closing a closed session, is not an error
+and writes no event.
+
+### Names and other text
+
+- A handle is 2 to 32 of `a-z`, `0-9`, `-` and `_`, the first a letter. No two
+  agents have the same one, also when one of them is archived. `goober` is taken.
+- Names and titles lose the space around them. Line breaks, control characters
+  and characters that hide or reorder text are refused. The joiners that some
+  scripts and emoji need are allowed where those use them.
+- The persona, the text about the user and what something is for are kept exactly
+  as they came.
+- A text that was purged is sent as `"purged"`. One that never was is null.
+
+`LIMITS` in the generated constants has the longest texts and lists.
+
+### Folders
+
+`project.create` takes the path of a folder that exists and stores the one path
+that macOS gives for it: without links, `..` and a slash at the end, and spelled
+as it is on the drive. Two folders are compared by what they are and not only by
+their names. Refused are:
+
+- a folder that another project uses, one inside it and one around it. A closed
+  project keeps its folder until it is purged;
+- the place where Goober makes worktrees, and everything inside and around it;
+- `/`, everything in `/System`, the home folder and everything around it, and
+  the data directory with everything inside and around it.
+
+The folder of a project can be moved later, and a drive can go away. The stored
+path does not change then. Whoever starts something there has to look again.
+
+### Purging a project
+
+`project.purge` takes a closed project and deletes, for good, what says what it
+is called and where it is: its names and purpose, the names, paths and branches
+of its workspace and build worktrees, the folders its terminals and coding runs
+worked in, the review comments on its files, and the titles of threads that a
+review opened. That includes texts that have been replaced since.
+
+What was written in its sessions stays, with their titles, and so do the
+instructions that coding runs were given. Any of it can repeat the project's
+name. `kept` says how much there is.
+
+While `finished` is false the purge is not done: nothing shows the text any more,
+but a file still holds some of it, and `blocked_by` says why. The engine keeps
+trying. Ask again to learn whether it is done.
+
+### API keys
+
+A key is stored under the name of its provider. There is no method that gives one
+back. `secrets.exists` only says whether there is one.
+
+### Errors
+
+| Code | When |
+|---|---|
+| `agent_not_found`, `channel_not_found`, `project_not_found`, `session_not_found` | There is none with this id, or it is not an id |
+| `name_empty`, `name_characters`, `text_too_long` | The message says which field |
+| `handle_invalid`, `handle_reserved`, `handle_taken` | `handle_taken` says so when the other agent is archived |
+| `provider_unknown`, `model_invalid` | |
+| `identifier_unknown` | Not one of `COLORS` or `ICONS` |
+| `too_many_agents`, `agent_twice`, `agent_archived`, `agents_required`, `lead_not_in_agents` | About a list of agents |
+| `channel_archived`, `project_closed`, `project_open` | It has to be in another state for this |
+| `workspace_kind_unavailable` | This engine cannot make worktrees |
+| `folder_not_absolute`, `folder_not_found`, `folder_not_a_folder`, `folder_link_loop`, `folder_not_readable`, `folder_characters`, `folder_path_too_long` | The path does not lead to a folder that can be used |
+| `folder_in_workspace`, `folder_contains_workspace`, `folder_in_workspaces_root`, `folder_contains_workspaces_root`, `folder_reserved` | See [Folders](#folders) |
+| `folder_changed` | The folder was replaced while the engine looked at it. Try again |
+| `key_invalid` | A key is 1 to 4,096 printable ASCII characters without spaces |
+| `keychain_denied`, `keychain`, `secret_store_failed` | The Keychain is locked, the user said no, or it failed |
 
 ## Terminal output
 
