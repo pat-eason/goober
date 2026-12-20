@@ -52,6 +52,7 @@ pub fn is_of_litellm(method: &str) -> bool {
 /// The methods about tasks have a test like that as well.
 pub fn is_of_the_tasks(method: &str) -> bool {
     let others = [
+        "fake.let_pass",
         "fake.tasks",
         "project.set_tasks_suggest",
         "project.tasks_suggest_price",

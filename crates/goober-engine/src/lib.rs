@@ -23,6 +23,7 @@ use tokio::sync::watch;
 use tracing::level_filters::LevelFilter;
 
 mod auth;
+pub mod bound;
 mod connection;
 mod daemon;
 mod database;
@@ -43,8 +44,9 @@ pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
-    Context, chat, files, project_workspace, project_workspace_removal, project_workspace_runner,
-    providers_litellm, search, settings, tasks, terminal, threads, workspace,
+    Context, agents, chat, files, project_workspace, project_workspace_removal,
+    project_workspace_runner, providers_litellm, search, settings, tasks, terminal, threads,
+    workspace,
 };
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
@@ -112,6 +114,7 @@ pub fn run_with(
         daemon::log_to_file(&data_dir)?;
     }
     let listener = run_dir.bind()?;
+    let hooks = run_dir.bind_hooks()?;
     // Before the first thread and the first child. From here on, whatever the
     // engine creates has to be given its mode by name.
     drop(private);
@@ -140,9 +143,14 @@ pub fn run_with(
     let served = runtime.block_on(async {
         // Before anybody can look at what the last engine left.
         context.chat.recover().await?;
+        context.agents.recover().await;
         context.project_workspaces.recover().await?;
+        context.tasks.recover().await?;
         context.search.check();
         context.removal.recover_all();
+        hooks.set_nonblocking(true)?;
+        let hooks = UnixListener::from_std(hooks)?;
+        tokio::spawn(context.agents.clone().listen(hooks));
         serve(&run_dir, listener, registry, &context, detached).await
     });
     run_dir.clear();
@@ -220,9 +228,10 @@ async fn serve(
     stop.send_replace(true);
     // Side by side: a request can be waiting for a terminal or a reply to end,
     // and a reply that costs money must not go on while a program takes its time.
-    let (served, (), (), ()) = tokio::join!(
+    let (served, (), (), (), ()) = tokio::join!(
         serving,
         context.terminals.shut_down(),
+        context.agents.shut_down(),
         context.chat.shut_down(),
         context.project_workspaces.shut_down()
     );

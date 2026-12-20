@@ -25,7 +25,7 @@ use goober_worktree::{End, copy_files, find_record, open_stored};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
-use crate::login::Login;
+use crate::login::{Login, has_terminal};
 use crate::services::project_workspace_runner::{Output, Run, StopWith};
 use crate::services::settings;
 use crate::services::workspace::WorkspaceError;
@@ -598,18 +598,6 @@ fn known_code(code: &str) -> &'static str {
     ];
     let known = CODES.into_iter().find(|it| *it == code);
     known.unwrap_or("copy_failed")
-}
-
-/// Whether the engine was started in a terminal and is still attached to it,
-/// which happens only during development. An interactive shell would want that
-/// terminal for itself, and wait for it for ever.
-fn has_terminal() -> bool {
-    use std::os::unix::fs::OpenOptionsExt;
-    File::options()
-        .read(true)
-        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
-        .open("/dev/tty")
-        .is_ok()
 }
 
 #[cfg(test)]

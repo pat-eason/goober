@@ -88,7 +88,9 @@ pub fn hidden(text: &str) -> impl Iterator<Item = (usize, char)> {
             let (at, this) = rest.next()?;
             let after = rest.peek().map(|(_, it)| *it);
             let hides = hides(before, this, after);
-            before = Some(this);
+            // One that is written out holds up nothing after it. So writing out a
+            // text that was written out already changes nothing.
+            before = (!hides).then_some(this);
             if hides {
                 return Some((at, this));
             }
@@ -223,9 +225,11 @@ mod tests {
                 "\u{645}<U+200B><U+200C>\u{62E}",
             ),
             ("\u{2066}\u{FE0F}", "<U+2066><U+FE0F>"),
+            ("a\u{FE0F}\u{200D}\u{628}", "a<U+FE0F><U+200D>\u{628}"),
         ] {
             assert!(has_hidden(text));
             assert_eq!(visible(text, ""), shown, "{text:?}");
+            assert_eq!(visible(shown, ""), shown, "again");
         }
         assert_eq!(
             visible("a\n\tb\r\u{200B}", "\n\t"),

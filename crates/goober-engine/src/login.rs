@@ -115,6 +115,25 @@ impl Login {
         env: Environment,
         argv: impl IntoIterator<Item = impl Into<OsString>>,
     ) -> Program {
+        self.exec(env, true, argv)
+    }
+
+    /// The same for a program that has no terminal, because the engine itself
+    /// reads what it prints.
+    pub(crate) fn run_unseen(
+        &self,
+        env: Environment,
+        argv: impl IntoIterator<Item = impl Into<OsString>>,
+    ) -> Program {
+        self.exec(env, !has_terminal(), argv).dir(&self.home)
+    }
+
+    fn exec(
+        &self,
+        env: Environment,
+        interactive: bool,
+        argv: impl IntoIterator<Item = impl Into<OsString>>,
+    ) -> Program {
         let name = self.shell.file_name().unwrap_or_default();
         let shell = if POSIX_SHELLS.iter().any(|shell| name == *shell) {
             &self.shell
@@ -122,7 +141,21 @@ impl Login {
             Path::new(FALLBACK)
         };
         Program::new(shell, env)
-            .args(["-l", "-i", "-c", EXEC, NAME])
+            .args(["-l"])
+            .args(interactive.then_some("-i"))
+            .args(["-c", EXEC, NAME])
             .args(argv)
     }
+}
+
+/// Whether the engine was started in a terminal and is still attached to it,
+/// which happens only during development. An interactive shell without a terminal
+/// of its own would want that one for itself, and wait for it for ever.
+pub(crate) fn has_terminal() -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open("/dev/tty")
+        .is_ok()
 }

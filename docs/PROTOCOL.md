@@ -14,6 +14,8 @@ are mode 0600.
 | File | What it is |
 |---|---|
 | `engine.sock` | The Unix socket. There is no TCP listener. |
+| `hook.sock` | Where `goober-hook` reports to. See [What reports are](#what-reports-are). |
+| `hooks/` | The settings file of each [coding run](#coding-runs) whose program runs. |
 | `token` | 64 hexadecimal digits (32 random bytes), new at every engine start. |
 | `lock` | Held by the running engine with `flock`. Never deleted. |
 
@@ -829,6 +831,7 @@ about one setting, whose key is the `entity_id`.
 | `notify.sound` | on or off | `false` | at once | no | yes |
 | `tools.build_with` | claude, codex, opencode, pi | `"claude"` | card | no | yes |
 | `tools.warn_above` | 1 to 99 | `6` | card | no | yes |
+| `tools.claude.path` | one line, up to 1023 characters | none | no | yes | no |
 | `assistant.name` | one line, up to 100 characters | `"Goober"` | no | no | yes |
 | `assistant.character` | peanut, station_cat, night_owl, engine, robot | `"peanut"` | no | no | yes |
 | `assistant.color` | rose, lilac, periwinkle, sky, mint, sage, sand, grey | `"sand"` | no | no | yes |
@@ -855,9 +858,9 @@ about one setting, whose key is the `entity_id`.
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
 it belongs to has a method of its own for it. So far those are `limits.set`,
-`links.allow_site`, `links.remove_site`, `workspace.set_root`, and `litellm.set`,
-`litellm.set_models` and `litellm.remove`. The others come with the services that
-use them.
+`links.allow_site`, `links.remove_site`, `workspace.set_root`,
+`coding_tool.set_path`, and `litellm.set`, `litellm.set_models` and
+`litellm.remove`. The others come with the services that use them.
 
 A value of another version of Goober that does not fit this list counts as if
 nobody had chosen one, and a key that is not in it is ignored. Neither is an
@@ -1414,6 +1417,10 @@ one.
 | `tasks.set_deps` | `SetTaskDeps` | `Versioned<Task>` |
 | `tasks.check.preview` | `PreviewTaskCheck` | `Versioned<TaskCheckPreview>` |
 | `tasks.check` | `CheckTasks` | `Versioned<TaskCheck>` |
+| `tasks.review` | `ReviewTasks` | `Versioned<TaskReview>` |
+| `tasks.leave_out` | `LeaveOutTask` | `Versioned<TaskReview>`, another one |
+| `tasks.confirm` | `ConfirmTasks` | `Versioned<TasksConfirmed>` |
+| `tasks.of_run` | `ById`, the run | `Versioned<RunTasks>` |
 | `project.set_tasks_suggest` | `SetTasksSuggest` | `Versioned<Project>` |
 | `project.tasks_suggest_price` | `ById` | `Versioned<TasksSuggestPrice>` |
 
@@ -1443,8 +1450,28 @@ send that amount with `tasks.check`. It answers when the agent is done. With
 **The setting.** Show the amount of `project.tasks_suggest_price` before you change
 it, whether it is turned on or off. `micro_usd` is null when a model has no price.
 
+**Before a build.** The types are in `tasks_confirm.ts`.
+
+1. `tasks.review` says what is in the build, in which order, and what is not, for
+   the `tool` that is to be started. Show which one that is. `text` is what the coding tool gets of it, to the letter. With a `problem` there
+   is none, and it cannot be confirmed.
+2. `tasks.leave_out` leaves one out, or puts it back. Go on with the review in the
+   answer. The one before is over.
+3. `tasks.confirm` takes the ids of the tasks that were shown to the last line, as
+   `items_seen`. Send an id only when that is true. The answer has `outcome`:
+   `confirmed`, with the `confirmation_id` for the start, or `tasks_changed`, with
+   another review whose `changes` say what is different. Tasks that are `seen` have
+   the text that the user has read already.
+
+`tasks.of_run` has what a run was started with. `kickoff` is null for one that was
+not started from the list. `start` is `unknown` when the engine ended at the moment
+of the start. `text` is null when it cannot be told to the letter.
+
 | Event | About | When |
 |---|---|---|
+| `task.asked` | task | A coding tool was started with it, `data.coding_run_id` |
+| `tasks.confirmed`, `tasks.confirmation_void` | confirmation | The second one has `data.code`: `not_started`, `start_unknown`, `replaced`, `over` or `engine_restarted` |
+| `tasks.kickoff`, `tasks.asked`, `tasks.not_asked` | coding run | It is about to start, its program runs, it did not start |
 | `task.added`, `task.suggested` | task | There is a new one |
 | `task.edited`, `task.replaced` | task | It has another text, or is open again |
 | `task.accepted` | task | The user accepted the suggestion. `data.target_id` is the task that it is for, if there is one |
@@ -1470,6 +1497,14 @@ it, whether it is turned on or off. `micro_usd` is null when a model has no pric
 | `order_breaks_dependency` | A task would stand before one that it comes after. The message has the number of the other one |
 | `check_stale` | Something was deleted while the agent wrote, so its answer was not taken |
 | `thread_not_discarded` | Only a thread that was let go can be restored |
+| `tasks_not_seen` | `items_seen` is not exactly what the review has |
+| `no_tasks`, `too_many_tasks`, `task_text_deleted`, `handoff_too_large` | The `problem` of a review, and why it cannot be confirmed. The last one is also about a background that is too long |
+| `preview_over` | The review or the confirmation was used, took too long, or is from before the engine started. Show it again |
+| `tasks_changed` | At the start: the tasks or the coding tool are not what was confirmed |
+| `tool_unknown` | There is no coding tool with this id |
+| `tasks_open` | A start without tasks, and there are some |
+| `confirmation_not_found` | There is none with this id in this project |
+| `coding_run_not_found` | |
 
 ## Terminals
 
@@ -1645,6 +1680,149 @@ have ended and were not closed included, and 400 views for a connection.
 | `input_too_large`, `input_stalled` | `input_stalled`: the program has read nothing for five seconds. Part of the input may have arrived, and everything that was waiting behind it was dropped |
 | `no_stream`, `stream_stalled` | There is no stream connection, or it is not being read |
 | `view_number_used` | The number is not larger than every one before it |
+
+## Coding runs
+
+A coding tool of the user's, at work in a project. The only one so far is Claude
+Code. The types are in `agents.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `coding_run.start` | `StartCodingRun` | `Versioned<CodingRun>`, once its program was started |
+| `coding_run.get` | `ById` | `Versioned<CodingRun>` |
+| `coding_run.list` | `ListCodingRuns` | `Page<CodingRun>`, newest first |
+| `coding_run.seen` | `ById` | `Empty`. The user has looked: `done` becomes `idle` |
+| `coding_run.park` | `ById` | `Versioned<CodingRun>`, once its program has ended |
+| `coding_run.resume` | `ResumeCodingRun` | `Versioned<CodingRun>`, in a new terminal |
+| `coding_tool.check` | `CheckCodingTool` | `CodingToolChecked` |
+| `coding_tool.set_path` | `SetCodingToolPath` | `Empty` |
+
+A run has a terminal, `terminal_id`, with which everything in
+[Terminals](#terminals) works. Typing is done there. Ending it there ends the run.
+
+### Starting one
+
+The engine asks the tool for its version first, each time, through the user's
+login shell. When that shell does not find it, the path in the setting
+`tools.claude.path` is tried. Then it starts
+
+```
+claude --settings <file> --session-id <id> [<text>]
+claude --settings <file> --resume <id> [<text>]
+```
+
+- The file is the engine's own, for this one terminal. It has hooks in it and
+  nothing else. The tool adds them to those that the user has.
+- The text is the `brief`, or the `prompt` of `coding_run.resume`. It is one
+  argument, and is never typed. Its first line is always `The user sent the text
+  below from Goober.`, so that it is no option, no command and no mention of a
+  file to the tool. Hidden characters in it are written out, like `<U+202E>`, and
+  with that it can have at most 64 KiB. With a text, the tool is also told not to
+  read files because the text mentions them
+  (`CLAUDE_CODE_DISABLE_FILE_MENTIONS`).
+- What the tool may do without asking is between the user and the tool. Goober
+  passes no option about it.
+
+It works in the workspace of the project, or in `folder`, which has to be inside
+of that or of one of the project's build worktrees. That one has to be `ready`,
+and no other run may be at work in it.
+
+### States
+
+| State | It begins when | `live.reason` |
+|---|---|---|
+| `starting` | The program was started | |
+| `idle` | A session started, the user interrupted a turn, or they looked at a run that was `done` | |
+| `working` | It got something to do, used a tool, or the user pressed a key that can be an answer | |
+| `needs_you` | It asks for a permission or an answer | `question` |
+| | It has not reported within ten seconds. Perhaps it asks whether it may work in this folder: the terminal shows it | `not_reported` |
+| `done` | A turn ended. `live.running` things can go on, such as a server, and it can wake up by itself (`live.wakeups`) | |
+| `working_background` | A turn ended, and agents that it started go on | |
+| `errored` | A turn ended with an error of the provider | |
+| `unknown` | It was working, and for two minutes there was no report and nothing on its terminal | `silent` |
+| | Its program was stopped, as with Ctrl-Z | `stopped` |
+| `parked` | It was parked | |
+| `ended` | Its program has ended, however it did | |
+| `lost` | The engine ended first | |
+
+There is an event for each change, `coding_run.<state>`, with `was`, `reason`,
+`running` and `wakeups`. `coding_run.session` says that only `can_resume` can
+have changed, and `coding_run.not_started` takes back a `coding_run.starting`
+whose program was not started: the run is gone, or parked as before. When the
+engine died in between, that comes at its next start.
+
+What a run asks is in `live.question` and in the live message
+`coding_run.question`, which comes when there is a question and when there is none
+any more. It is in no event and not kept. A client that connects later reads it
+from `coding_run.get`. The text is the agent's and can mislead: show it as text
+and as theirs. It can be missing, and it can be cut, which it says.
+
+What a run did last is in `live.last_step` and in the live message
+`coding_run.step`, which comes at most once a second: the kind of step, such as
+`command` or `edit`, and when. Not which command or file. It is kept in the same
+way, so it is gone when the run has ended or the engine has.
+
+A turn that failed because the account is out of usage is `errored`, like any
+other failure. The tool gives hooks the same word for it as for a busy server, and
+no time. Its terminal says more. It may go on by itself later, and the run is
+`working` again then.
+
+Goober does not know what a run costs. Hooks are not told. `usage_event` has
+nothing about coding runs.
+
+### Parking and resuming
+
+Parking hangs up the terminal, as when its window is closed, and keeps the id of
+the conversation. A run can be parked while it is `done` or `idle`, when nothing
+that it started goes on. `coding_run.resume` goes on with the conversation, for a
+run that is `parked`, `ended` or `lost`. With a `prompt` it also takes one that is
+`done` or `idle`, and parks it first.
+
+`can_resume` is false when the engine is not certain which conversation it was.
+It is certain when the tool reported an id for the folder of the run, and that is
+the id that Goober chose, or a process that the tool itself has started reported
+it, as a hook does after `/clear`.
+
+### What reports are
+
+The hooks run `goober-hook <event>`. It reads what the tool gives to a hook and
+sends one JSON object of at most 64 KiB to `hook.sock`, without a frame: `Report`
+in `crates/goober-hook`. The engine closes the connection when the report counts.
+It never answers.
+
+A report has the event's name from the settings file, the session's id, the
+name of the tool in use, some words such as `resume` or `rate_limit`, and what
+goes on in the background by its kind. When the tool asks something, it has the
+command, the file, the address or the question: one line of 500 characters. What
+the user wrote, what the agent wrote and where the transcript is stay behind.
+
+The run is that of the terminal whose token the report has, and the process that
+reports has to descend from the program in that terminal. That is found out before
+anything is read. At most 256 connections at once, and 200 in a second, are
+taken from one run, and those beyond are closed at once. The system refuses a connection
+while too many wait to be let in, so `goober-hook` tries again for a moment.
+
+### Errors
+
+| Code | When |
+|---|---|
+| `coding_run_not_found` | |
+| `coding_tool_not_found` | Neither the shell nor the setting leads to it |
+| `coding_tool_silent` | It did not say its version, within 20 seconds |
+| `coding_tool_too_old` | Goober needs Claude Code 2.1.335, for the hook that tells of an interrupted turn |
+| `coding_tool_unknown`, `coding_tool_path_invalid` | |
+| `project_not_found`, `project_closed`, `session_not_found` | |
+| `workspace_not_ready` | |
+| `folder_not_in_project` | Also for a link inside of the workspace that leads out of it |
+| `workspace_has_run` | Another run is at work in the workspace |
+| `prompt_empty`, `prompt_too_long` | About `brief` or `prompt` |
+| `run_busy` | It is at work, or something is being done with it |
+| `run_has_background_work` | Parking would end something that goes on, or keep it from waking up |
+| `run_background_unknown` | It did not say whether anything goes on |
+| `run_not_running` | There is no program to park |
+| `session_id_unverified` | `can_resume` is false |
+
+Starting a terminal can fail as well, with the codes of [terminals](#terminals).
 
 ## Searching
 

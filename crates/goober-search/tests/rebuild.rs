@@ -399,6 +399,11 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             DROP TABLE task_kickoff;
+             DROP TABLE task_confirmation_left_out;
+             DROP TABLE task_confirmation_after;
+             DROP TABLE task_confirmation_item;
+             DROP TABLE task_confirmation;
              DROP TABLE task_asked;
              DROP TABLE task_block;
              DROP TABLE task_dep;

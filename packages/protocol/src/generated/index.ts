@@ -1,3 +1,4 @@
+export * from "./agents.js";
 export * from "./chat.js";
 export * from "./constants.js";
 export * from "./events.js";
@@ -12,6 +13,7 @@ export * from "./registry.js";
 export * from "./search.js";
 export * from "./settings.js";
 export * from "./tasks.js";
+export * from "./tasks_confirm.js";
 export * from "./terminal.js";
 export * from "./thread_merge.js";
 export * from "./threads.js";

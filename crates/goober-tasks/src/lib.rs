@@ -4,11 +4,15 @@
 //! form, [`block`] takes nothing that is not in it, and nothing is ever
 //! repaired or cut: half of a task can say the opposite of the whole.
 //!
+//! [`envelope`] goes the other way: it makes the text for a coding tool out of
+//! the tasks that the user has confirmed.
+//!
 //! What comes out is data. Nothing in here adds a task, and nothing can: that
 //! takes a click of the user's, which is the engine's business.
 
 pub mod block;
 pub mod check;
+pub mod envelope;
 pub mod limits;
 
 use goober_text::alike;

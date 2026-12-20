@@ -13,8 +13,9 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use goober_engine::project_workspace::Limits;
-use goober_engine::{AppOrigin, Context, Registry};
+use goober_engine::{AppOrigin, Context, Registry, agents};
 use goober_protocol::message::{Empty, ErrorBody};
+use goober_protocol::workspace::ById;
 use goober_store::{
     Actor, ContentId, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as Stored,
 };
@@ -26,6 +27,7 @@ use crate::common::{Engine, PATIENCE, play_the_engine_with, temp_dir};
 use crate::delivery::Follower;
 use crate::workspace::{self, App, id};
 
+mod errand;
 pub mod files;
 pub mod removal;
 
@@ -42,6 +44,7 @@ fn engine_process() {
         workspace::add_methods(context, registry);
         add_methods(context, registry);
         removal::add_methods(context, registry);
+        errand::add_methods(context, registry);
     });
 }
 
@@ -91,6 +94,49 @@ fn add_methods(context: &Context, registry: &mut Registry) {
     });
     workspace::on_store(context, registry, "test.become", become_state);
     files::add_methods(context, registry);
+    let terminals = context.terminals.clone();
+    registry.method("test.terminal", move |_: AppOrigin, params: ById| {
+        let look = terminals.look(&params.id);
+        let screen = terminals.screen(&params.id);
+        let seen = json!({
+            "input_bytes": look.map(|it| it.input_bytes),
+            "text": screen.map(|it| it.text()),
+        });
+        async { Ok::<_, ErrorBody>(seen) }
+    });
+    let agents = context.agents.clone();
+    registry.method("test.agents", move |_: AppOrigin, times: AgentTimes| {
+        agents.set_hook_program(times.hook);
+        agents.set_limits(agents::Limits {
+            waits: agents::Waits {
+                start: Duration::from_millis(times.start_ms),
+                sign: Duration::from_millis(times.sign_ms),
+            },
+            tick: Duration::from_millis(20),
+            version: Duration::from_millis(times.version_ms),
+            read: Duration::from_millis(times.read_ms),
+        });
+        async { Ok::<_, ErrorBody>(Empty {}) }
+    });
+}
+
+/// For coding runs. The waits are far longer than any test, so that nothing
+/// happens by itself on a slow machine.
+#[derive(Deserialize)]
+struct AgentTimes {
+    hook: PathBuf,
+    #[serde(default = "long")]
+    start_ms: u64,
+    #[serde(default = "long")]
+    sign_ms: u64,
+    #[serde(default = "long")]
+    version_ms: u64,
+    #[serde(default = "long")]
+    read_ms: u64,
+}
+
+fn long() -> u64 {
+    3_600_000
 }
 
 /// Put a workspace into a state that another service will bring about.

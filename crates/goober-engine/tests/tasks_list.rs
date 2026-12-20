@@ -12,7 +12,7 @@ use chat::Talk;
 use common::is_of_the_tasks;
 use delivery::Follower;
 use serde_json::{Value, json};
-use tasks::{Plan, first, ids, line, room, show, start, with_list};
+use tasks::{Build, Plan, first, ids, line, room, show, start, with_list};
 use workspace::{App, Canary, files_with, folders, id};
 
 #[test]
@@ -324,6 +324,21 @@ fn tasks_events_ids_only() {
         ("project.tasks_suggest_price", json!({"id": word})),
         ("thread.restore", json!({"id": word})),
         ("fake.tasks", json!({"fault": word})),
+        ("fake.let_pass", json!({"minutes": word})),
+        ("tasks.review", json!({"project_id": word, "tool": word})),
+        (
+            "tasks.review",
+            json!({"project_id": project, "tool": format!("{word} x")}),
+        ),
+        (
+            "tasks.leave_out",
+            json!({"review_id": word, "task_id": word, "leave_out": true}),
+        ),
+        (
+            "tasks.confirm",
+            json!({"review_id": word, "items_seen": [word]}),
+        ),
+        ("tasks.of_run", json!({"id": word})),
     ] {
         ask(&mut app, method, params);
     }
@@ -364,6 +379,24 @@ fn tasks_events_ids_only() {
     assert_eq!(checked["value"]["counts"]["suggested"], 1, "{checked}");
     let found = first(&mut app, project);
     app.accept(&found).expect("accepts");
+    // From the list to a build, with a yes that comes too late first.
+    let late = app.review(project);
+    let more = ask(
+        &mut app,
+        "tasks.add",
+        json!({"project_id": project, "title": format!("{word} h")}),
+    );
+    let changed = app.confirm(&late).expect("an answer");
+    assert_eq!(changed["outcome"], "tasks_changed");
+    let without = app.leave_out(&changed, &id(&more["value"]), true);
+    let confirmed = app.confirm(&without).expect("confirms");
+    let confirmation = confirmed["confirmation_id"].as_str();
+    let begun = app
+        .begin_with(project, confirmation, Some(word), "")
+        .expect("starts");
+    assert!(app.of_run(&begun["run"])["text"].to_string().contains(word));
+    let refused = app.ask("test.start", json!({"project": project, "brief": word}));
+    failures.push(refused["error"].to_string());
 
     let described = goober_engine::describe_protocol();
     let methods = described["methods"].as_array().expect("methods").iter();
@@ -389,7 +422,10 @@ fn tasks_events_ids_only() {
     let left = app.number("SELECT count(*) FROM content WHERE kind = 'task'");
     assert_eq!(left, 0);
     app.value("session.purge", json!({"id": room.session}));
+    let briefs = app.query("SELECT id FROM content WHERE kind = 'brief'");
+    app.call("test.purge_text", json!({"ids": briefs[0]}));
     assert_eq!(files_with(&engine.data_dir(), &[&canary]), [""; 0]);
-    assert_eq!(show(&app.task(&id(&task))), "#1 purged (open)");
-    assert_eq!(ids(&app.list(project)["tasks"]).len(), 2);
+    assert_eq!(show(&app.task(&id(&task))), "#1 purged (asked)");
+    assert_eq!(ids(&app.list(project)["tasks"]).len(), 3);
+    assert_eq!(app.of_run(&begun["run"])["purged"], true);
 }

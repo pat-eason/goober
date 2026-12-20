@@ -219,13 +219,19 @@ pub(in crate::services) const TASK_COPIES: &str = concat!(
     ORDER BY t.created_seq"
 );
 
-/// The instructions of the coding runs that were asked for one of those, in
-/// whatever session they began.
+/// The instructions of the coding runs that were asked for one of those, or may
+/// have been, in whatever session they began.
 pub(in crate::services) const TASK_BRIEFS: &str = concat!(
     repeats!(),
     "
+    , given AS (
+      SELECT task_id, coding_run_id FROM task_asked
+      UNION
+      SELECT i.task_id, k.coding_run_id FROM task_kickoff AS k
+        JOIN task_confirmation_item AS i ON i.confirmation_id = k.confirmation_id
+    )
     SELECT DISTINCT 'brief', b.id, b.session_id FROM repeats
-      JOIN task_asked AS a ON a.task_id = repeats.id
+      JOIN given AS a ON a.task_id = repeats.id
       JOIN coding_run AS b ON b.id = a.coding_run_id
       JOIN content AS c ON c.id = b.brief_content_id
     ORDER BY b.created_seq"

@@ -8,11 +8,14 @@ use goober_protocol::message::ErrorBody;
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Value as Stored};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 use crate::chat::{self, Room, Talk};
 use crate::common::{Engine, play_the_engine, temp_dir};
 use crate::delivery::Follower;
 use crate::workspace::id;
+
+pub mod kickoff;
 
 /// Not a test. [`start`] runs this binary again with only this in it.
 #[test]
@@ -21,14 +24,26 @@ fn engine_process() {
     play_the_engine(|context, registry| {
         chat::add_methods(context, registry);
         add_methods(context, registry);
+        kickoff::add_methods(context, registry);
     });
 }
 
-/// An engine with the methods of the chat's tests, and one more.
+/// An engine with the methods of the chat's tests, and a few more.
 pub fn start() -> Engine {
+    start_in(temp_dir())
+}
+
+pub fn start_in(dir: TempDir) -> Engine {
     let mut command = Command::new(std::env::current_exe().expect("this binary"));
     command.env("GOOBER_LOG", "debug");
-    Engine::played_by("tasks::engine_process", temp_dir(), command)
+    Engine::played_by("tasks::engine_process", dir, command)
+}
+
+/// End the engine like a crash does, and start another on the same data.
+pub fn crash_and_restart(engine: Engine) -> Engine {
+    engine.signal(nix::sys::signal::Signal::SIGKILL);
+    let (_, dir) = engine.wait();
+    start_in(dir)
 }
 
 #[derive(Deserialize)]
@@ -116,6 +131,68 @@ pub fn with_list(lines: &[&str]) -> String {
 /// A line of such a list.
 pub fn line(title: &str) -> String {
     format!("{title} | Some details | done when: it is there")
+}
+
+/// From the list to a build.
+pub trait Build: Plan {
+    fn review(&mut self, project: &str) -> Value {
+        let params = json!({"project_id": project, "tool": kickoff::TOOL});
+        self.value("tasks.review", params)
+    }
+
+    fn leave_out(&mut self, review: &Value, task: &str, leave_out: bool) -> Value {
+        let params = json!({
+            "review_id": review["review_id"], "task_id": task, "leave_out": leave_out,
+        });
+        self.value("tasks.leave_out", params)
+    }
+
+    /// Say yes as somebody who has read all of it.
+    fn confirm(&mut self, review: &Value) -> Result<Value, String> {
+        let params = json!({"review_id": review["review_id"], "items_seen": in_review(review)});
+        let confirmed = self.try_run("tasks.confirm", params)?;
+        Ok(confirmed["value"].clone())
+    }
+
+    /// Confirm the tasks as they are, and return the id for the start.
+    fn confirmed(&mut self, project: &str) -> String {
+        let review = self.review(project);
+        let confirmed = self.confirm(&review).expect("confirms");
+        assert_eq!(confirmed["outcome"], "confirmed", "{confirmed}");
+        let id = confirmed["confirmation_id"].as_str().expect("an id");
+        id.to_owned()
+    }
+
+    /// Start the stand-in for a coding tool, with the background `Do it.`
+    fn begin(&mut self, project: &str, confirmation: Option<&str>) -> Result<Value, String> {
+        self.begin_with(project, confirmation, Some("Do it."), "")
+    }
+
+    fn begin_with(
+        &mut self,
+        project: &str,
+        confirmation: Option<&str>,
+        brief: Option<&str>,
+        fails: &str,
+    ) -> Result<Value, String> {
+        let params = json!({
+            "project": project, "confirmation": confirmation, "brief": brief, "fails": fails,
+        });
+        self.try_run("test.start", params)
+    }
+
+    /// What a run was started with.
+    fn of_run(&mut self, run: &Value) -> Value {
+        self.value("tasks.of_run", json!({"id": run}))["kickoff"].clone()
+    }
+}
+
+impl Build for Follower {}
+
+/// The ids of the tasks that a review has.
+pub fn in_review(review: &Value) -> Vec<String> {
+    let tasks = review["tasks"].as_array().expect("a list").iter();
+    tasks.map(|it| id(&it["task"])).collect()
 }
 
 /// What the tests of the tasks do all the time.

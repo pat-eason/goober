@@ -809,6 +809,50 @@ fn tasks(s: &mut Scene<'_, '_>) {
         CREATED,
     ];
     s.link("task_block", block);
+    confirmation(s);
+}
+
+/// Two tasks that were confirmed and one that was left out, and the run that they
+/// were confirmed for.
+fn confirmation(s: &mut Scene<'_, '_>) {
+    let project = s.id("project");
+    let set = vec![
+        ("project_id", project),
+        ("state", "confirmed".into()),
+        CREATED,
+        UPDATED,
+    ];
+    s.add("confirmation", "task_confirmation", set);
+    let of = |s: &Scene<'_, '_>, task: &str, more: Vec<Set>| {
+        let mut key = vec![
+            ("confirmation_id", s.id("confirmation")),
+            ("task_id", s.id(task)),
+        ];
+        key.extend(more);
+        key
+    };
+    for (task, revision, place) in [("task", 2i64, 1i64), ("later task", 1, 2)] {
+        let more = vec![("revision", revision.into()), ("place", place.into())];
+        let item = of(s, task, more);
+        s.link("task_confirmation_item", item);
+    }
+    let after = of(s, "later task", vec![("after_task_id", s.id("task"))]);
+    s.link("task_confirmation_after", after);
+    let out = of(s, "suggestion", vec![("revision", 1i64.into())]);
+    s.link("task_confirmation_left_out", out);
+    let used = vec![("state", "used".into()), UPDATED];
+    s.update("confirmation", "task_confirmation", used);
+    let kickoff = vec![
+        ("coding_run_id", s.id("run")),
+        ("confirmation_id", s.id("confirmation")),
+        ("skipped", false.into()),
+        ("template", 1i64.into()),
+        ("mentions_written_out", false.into()),
+        ("decisions", 0i64.into()),
+        ("started_seq", Value::SEQ),
+        CREATED,
+    ];
+    s.link("task_kickoff", kickoff);
 }
 
 fn coding(s: &mut Scene<'_, '_>) {
