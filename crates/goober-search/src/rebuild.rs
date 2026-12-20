@@ -85,7 +85,7 @@ impl Reason {
     }
 
     /// Whether what is in the index is of no use any more.
-    fn from_nothing(self) -> bool {
+    fn begins_empty(self) -> bool {
         match self {
             Self::Requested | Self::OtherVersion | Self::Damaged => true,
             Self::Migrated | Self::Differs => false,
@@ -229,7 +229,7 @@ impl Rebuild {
             )
         })?;
         // After the event, so that after a crash in between it begins again.
-        if reason.from_nothing() {
+        if reason.begins_empty() {
             store.empty_index()?;
         }
         Ok(Self {
