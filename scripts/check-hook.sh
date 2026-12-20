@@ -19,6 +19,12 @@ gate_fail_if_output "Goober does not choose what a coding tool may do without as
   "$(gate_rust '^(crates|bench)/.*\.rs$' |
     grep -E -e '--(dangerously-skip-permissions|allow-dangerously|permission-mode)|bypassPermissions' || true)"
 
+# Codex's options of that kind, and those that would run it elsewhere or with
+# other settings (docs/CODEX.md). Tests may name them, to see they are text.
+gate_fail_if_output "Goober passes Codex no option about approvals, the sandbox, trust, features, folders, the cloud or a server" \
+  "$(gate_rust '^(crates|bench)/.*/src/.*\.rs$' |
+    grep -E -e '--(dangerously-bypass[a-z-]*|approve-for-me|ask-for-approval|sandbox|add-dir|remote|cloud|oss|enable|disable|profile|worktree)([^[:alnum:]-]|$)' || true)"
+
 gate_fail_if_output "transcripts belong to the tool that writes them" \
   "$(gate_rust '^(crates|bench)/.*/src/.*\.rs$' | grep -E 'transcript_path|agent_transcript' || true)"
 

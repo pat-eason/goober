@@ -136,6 +136,10 @@ seed_fail "~/.claude.json" $G scripts/x.sh 'cat ~/.claude.json'
 seed_fail "~/.claude/settings.json" $G app/src/a.ts 'read("~/.claude/settings.json")'
 seed_pass "doc may mention them" $G docs/a.md 'Goober never reads auth.json or ~/.claude.json.'
 seed_pass "oauth.json is not auth.json" $G crates/x/src/a.rs 'open("oauth.json")'
+seed_fail "Codex's own folder" $G crates/x/src/a.rs 'let p = "~/.codex/config.toml";'
+seed_fail "Codex's own folder by variable" $G scripts/x.sh 'ls "$HOME/.codex"'
+seed_fail "the variable that moves it" $G crates/x/src/a.rs 'env("CODEX_HOME", dir)'
+seed_pass "a project's own .codex" $G crates/x/src/a.rs 'Some(".codex")'
 
 # --- check-naming -----------------------------------------------------------
 G=check-naming
@@ -352,6 +356,11 @@ seed_fail "ends with another code" $G $HOOK 'fn main() { std::process::exit(2); 
 seed_pass "ends with 0" $G $HOOK 'fn main() { std::process::exit(0); }'
 seed_pass "others may print" $G crates/x/src/main.rs 'fn main() { println!("{}", 1); }'
 seed_fail "no questions asked" $G crates/x/src/a.rs 'let f = "--dangerously-skip-permissions";'
+seed_fail "Codex without hook trust" $G crates/x/src/a.rs 'argv.push("--dangerously-bypass-hook-trust");'
+seed_fail "Codex without a sandbox" $G crates/x/src/a.rs 'let f = "--sandbox";'
+seed_fail "Codex on a server" $G crates/x/src/a.rs 'argv.push("--remote".into());'
+seed_pass "Codex's own list" $G crates/x/src/a.rs 'let f = "--no-daemon";'
+seed_pass "tests may name them" $G crates/x/src/a_tests.rs 'let f = "--sandbox";'
 seed_fail "a mode of its own" $G crates/x/src/a.rs 'let f = "--permission-mode";'
 seed_fail "uses a transcript" $G crates/x/src/a.rs 'let p = it.transcript_path;'
 seed_pass "a comment may explain" $G crates/x/src/a.rs '// Never `--permission-mode`.'

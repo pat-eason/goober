@@ -351,7 +351,7 @@ fn codex_hook_command_stable() {
     for path in [
         HOOK,
         "/Applications/Goober \"beta\".app/Contents/MacOS/goober-hook",
-        "/Users/x/Apps/It's here/goober-hook",
+        "/Volumes/Apps/It's here/goober-hook",
         "/a b/$HOME/`id`/;rm -rf x/goober-hook",
     ] {
         let hook = Path::new(path);
