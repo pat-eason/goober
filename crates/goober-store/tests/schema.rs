@@ -410,8 +410,93 @@ fn fts5_available() {
     assert_eq!(find("cafe"), [7], "case and accents do not matter");
     assert_eq!(find("wat*"), [7]);
     assert!(find("xylophone").is_empty());
-    accepted(&db, "DELETE FROM search_fts WHERE rowid = 7");
+    accepted(
+        &db,
+        "INSERT INTO search_fts (search_fts, rowid, title, body)
+         VALUES ('delete', 7, 'Caf\u{e9} garden', 'watering')",
+    );
     assert!(find("wat*").is_empty());
+}
+
+/// The document goes before the text in `content`, and the words before the text
+/// they were made from. Whoever writes to these tables cannot get it wrong: no
+/// words are ever left without what says which they are.
+#[test]
+fn a_text_goes_after_its_words() {
+    let (_dir, _store, world, db) = seeded();
+    let message = world.content("message").as_str();
+    // As the store has it: it may delete a text during a purge, and a row that
+    // is replaced counts as deleted.
+    db.create_scalar_function(
+        "goober_may_purge",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8
+            | rusqlite::functions::FunctionFlags::SQLITE_INNOCUOUS,
+        |_| Ok(true),
+    )
+    .expect("defines");
+    db.execute_batch("PRAGMA recursive_triggers = 1")
+        .expect("sets");
+    db.execute_batch(&format!(
+        "INSERT INTO search_doc (id, kind, ref_id, body_content_id, updated_seq)
+           VALUES (7, 'message', 'a message', '{message}', 1);
+         INSERT INTO search_text VALUES (7, '', 'watering the garden');
+         INSERT INTO search_fts (rowid, title, body) VALUES (7, '', 'watering the garden');"
+    ))
+    .expect("adds");
+
+    let gone = || -> i64 {
+        let sql = "SELECT count(*) FROM search_gone WHERE id = 7";
+        db.query_row(sql, [], |row| row.get(0)).expect("counts")
+    };
+    let no_content = format!("DELETE FROM content WHERE id = '{message}'");
+    let no_text = "DELETE FROM search_text WHERE id = 7";
+    let text_first = "the words go before the indexed text";
+    for (why, sql) in [
+        (
+            "a text leaves the search index before it is deleted",
+            &*no_content,
+        ),
+        (text_first, no_text),
+        (
+            text_first,
+            "INSERT OR REPLACE INTO search_text VALUES (7, '', 'other words')",
+        ),
+        (
+            "indexed text is replaced, not changed",
+            "UPDATE search_text SET body = 'other words' WHERE id = 7",
+        ),
+        (
+            "a search document keeps its number",
+            "UPDATE search_doc SET id = 8 WHERE id = 7",
+        ),
+    ] {
+        refused(&db, why, sql);
+    }
+    // A document can go before its words. Then its text stays, and is listed.
+    assert_eq!(gone(), 0);
+    accepted(&db, "DELETE FROM search_doc WHERE id = 7");
+    assert_eq!(gone(), 1);
+    accepted(&db, &no_content);
+    refused(&db, text_first, no_text);
+    let unlist = "DELETE FROM search_gone WHERE id = 7";
+    refused(&db, "the indexed text goes before its number", unlist);
+    accepted(
+        &db,
+        "INSERT INTO search_fts (search_fts, rowid, title, body)
+         VALUES ('delete', 7, '', 'watering the garden')",
+    );
+    refused(&db, "the indexed text goes before its number", unlist);
+    accepted(&db, no_text);
+    accepted(&db, unlist);
+    let left: i64 = db
+        .query_row(
+            "SELECT count(*) FROM search_fts_data WHERE instr(block, 'ering') > 0",
+            [],
+            |row| row.get(0),
+        )
+        .expect("reads");
+    assert_eq!(left, 0);
 }
 
 #[test]

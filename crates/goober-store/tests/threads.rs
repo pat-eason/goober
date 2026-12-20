@@ -3,7 +3,7 @@
 mod common;
 
 use std::sync::{Arc, Barrier, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::{crash_copy, data_dir, seed};
 use goober_store::{
@@ -207,6 +207,8 @@ fn a_purge_ends_reads_that_are_in_the_way() {
     let options = StoreOptions {
         purge_patience: Duration::from_millis(100),
         purge_retry: Duration::from_secs(3600),
+        // Nothing but the purge ends a read here.
+        read_limit: Duration::from_secs(3600),
         ..StoreOptions::default()
     };
     let store = Store::open_with(dir.path(), options).expect("opens");
@@ -239,10 +241,10 @@ fn a_purge_ends_reads_that_are_in_the_way() {
                 })
             });
             wait.recv().expect("starts");
-            let began = Instant::now();
+            // The reader goes on until it is ended, so a purge that waited for
+            // it would never come back as finished.
             let outcome = store.purge(Actor::User, &world.contents(&[name]));
             assert_eq!(outcome.expect("purges"), PurgeOutcome::Finished);
-            assert!(began.elapsed() < Duration::from_secs(5));
             let _ = release.send(());
             let ended = reader.join().expect("ends");
             assert!(matches!(ended, Err(StoreError::ReadExpired)), "{ended:?}");

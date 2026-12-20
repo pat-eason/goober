@@ -11,28 +11,6 @@ const { EngineError } = await import("../../shell/engine.ts");
 
 /** Codes of methods that no screen calls yet. Whoever does takes them off. */
 const LATER = [
-  // Removing a workspace and getting it back.
-  "branch_checked_out",
-  "branch_moved",
-  "branch_not_found",
-  "branch_not_merged",
-  "commits_not_kept",
-  "not_in_trash",
-  "not_restored",
-  "reattach_unavailable",
-  "trash_failed",
-  "trash_not_allowed",
-  "trash_place_unknown",
-  "workspace_has_nested_worktree",
-  "workspace_has_other_project",
-  "workspace_in_use",
-  "workspace_locked",
-  "workspace_not_ours",
-  "workspace_not_recognized",
-  "workspace_not_trashed",
-  "workspace_trashed",
-  "workspace_unfinished_work",
-  "workspace_unreadable",
   // The files of a workspace.
   "file_in_git",
   "file_is_link",
@@ -46,7 +24,6 @@ const LATER = [
   "not_subscribed",
   "watch_failed",
   "watch_limit",
-  "workspace_not_ready",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",
@@ -75,14 +52,19 @@ test("every error that the protocol lists has words of its own", () => {
   const found = [
     codesUnder("### Errors"),
     codesUnder("### Errors of repositories and worktrees"),
+    // Why a setup ended, with the events of the table before them.
+    codesUnder("### From `creating` to `ready`").filter((code) =>
+      /^(setup|engine|workspace|copy_not)_/.test(code),
+    ),
     codesUnder("### Errors of files"),
     codesUnder("### Errors of the settings"),
     codesUnder("### Errors of the chat"),
+    codesUnder("### Errors of the search"),
     // What `provider.test` answers with. The others are ends of a reply.
     codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
   ];
   // So a change of the document cannot make this pass by finding nothing.
-  expect(found.map((codes) => codes.length > 4)).toEqual(Array(6).fill(true));
+  expect(found.map((codes) => codes.length > 4)).toEqual(Array(8).fill(true));
   const codes = found
     .flat()
     .concat([
@@ -97,6 +79,15 @@ test("every error that the protocol lists has words of its own", () => {
     ]);
   const without = codes.filter((code) => UNKNOWN.test(explainCode(code)));
   expect([...new Set(without)].sort()).toEqual(LATER.toSorted());
+});
+
+test("it knows whatever can keep a deletion from finishing", () => {
+  const codes = codesUnder("### Purging a project").filter(
+    (code) => code !== "blocked_by",
+  );
+  expect(codes.length).toBe(4);
+  const unknown = explainBlock("brand_new");
+  expect(codes.filter((code) => explainBlock(code) === unknown)).toEqual([]);
 });
 
 test("it says what was not done, unless nobody knows", () => {

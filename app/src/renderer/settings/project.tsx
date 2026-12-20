@@ -14,7 +14,8 @@ import {
   useSetting,
 } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
-import { WorkspaceLine } from "../nav/workspace-line.tsx";
+import { WorkspaceLine } from "../workspaces/folder-line.tsx";
+import { RemoveRow, WorkspaceSetup } from "../workspaces/project-setup.tsx";
 import { PutAwayRow } from "./parts/archive-row.tsx";
 import {
   ButtonLink,
@@ -129,10 +130,12 @@ export function ProjectSettings({ project }: { project: Project }) {
           <Section title="Building">
             <Tool project={project} disabled={closed} />
           </Section>
+          <WorkspaceSetup project={project} />
           <ProjectAgents project={project} />
         </>
       )}
       <div>
+        <RemoveRow project={project} />
         {!purged && (
           <PutAwayRow
             away={closed}

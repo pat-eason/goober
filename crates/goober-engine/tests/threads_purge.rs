@@ -70,8 +70,11 @@ fn threads_purge_reach() {
     let child = app.fork(&room.session, None, &gone[1]);
     let aside = talk(&mut app, &room, Some(&child), "@ana Aside");
     let grandchild = app.fork(&room.session, Some(&child), &aside[0]);
-    app.call("test.index", json!({"message": gone[0]}));
-    assert_eq!(app.number("SELECT count(*) FROM search_doc"), 1);
+    let indexed = format!(
+        "SELECT count(*) FROM search_doc WHERE ref_id = '{}'",
+        gone[0]
+    );
+    assert_eq!(app.number(&indexed), 1);
     assert!(!files_with(&engine.data_dir(), &[&text]).is_empty());
 
     // What came out of threads: one that never had it, its child, and the
@@ -119,7 +122,7 @@ fn threads_purge_reach() {
         assert!(names.iter().any(|name| name == file), "{names:?}");
     }
     assert_eq!(files_with(&engine.data_dir(), &[&text]), [""; 0]);
-    assert_eq!(app.number("SELECT count(*) FROM search_doc"), 0);
+    assert_eq!(app.number(&indexed), 0);
 
     // The same placeholder in the same place, for whoever looks.
     let placeholder = format!("user: [@user]: {GONE}");

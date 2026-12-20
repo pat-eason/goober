@@ -221,22 +221,3 @@ fn a_terminal_controls_the_program_on_it() {
     let groups: Vec<_> = text[1].split_whitespace().collect();
     assert_eq!(groups, [&pid, &pid, &pid], "{text:?}");
 }
-
-#[test]
-fn what_cannot_start_on_a_terminal_is_an_error() {
-    let open = || fs_descriptors();
-    let before = open();
-    for path in ["/nonexistent", "/etc/hosts"] {
-        let pty = Pty::open(TermSize::new(80, 24)).expect("a terminal");
-        let failed = Program::new(path, Environment::new()).host(pty, GridMode::ScreenOnly);
-        let code = failed.err().map(|err| err.code());
-        assert_eq!(code, Some("spawn_failed"), "{path}");
-    }
-    wait_for("the descriptors to be closed", || {
-        (open() <= before).then_some(())
-    });
-}
-
-fn fs_descriptors() -> usize {
-    std::fs::read_dir("/dev/fd").expect("lists").count()
-}

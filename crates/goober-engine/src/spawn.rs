@@ -51,6 +51,8 @@ use nix::unistd::Pid;
 use tokio::net::unix::pipe;
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::process::Kernel;
+
 /// "Become the controlling tty": `_IO('t', 97)` in `sys/ttycom.h`. The `libc`
 /// crate does not have it for macOS.
 const TIOCSCTTY: libc::c_ulong = 0x2000_7461;
@@ -479,6 +481,19 @@ impl Child {
         }
     }
 
+    /// Tell the jobs of a shell that its terminal is going away. The shell does
+    /// that itself when it is hung up, but not when it is killed, and once it is
+    /// gone nobody knows which jobs were on its terminal.
+    fn hang_up_jobs(&self) {
+        if self.is_held() {
+            for job in Kernel.jobs(self.pid) {
+                // Fails when all of it has ended.
+                let _ = killpg(job, Signal::SIGHUP);
+                let _ = killpg(job, Signal::SIGCONT);
+            }
+        }
+    }
+
     /// Whether any process of the group is still running.
     fn is_running(&self) -> bool {
         // The leader counts as a member until it is reaped, but macOS refuses
@@ -557,7 +572,10 @@ impl Process for Hosted {
                 // One that is suspended would not notice.
                 child.signal(Signal::SIGCONT);
             }
-            End::Kill => child.signal(Signal::SIGKILL),
+            End::Kill => {
+                child.hang_up_jobs();
+                child.signal(Signal::SIGKILL);
+            }
         }
     }
 

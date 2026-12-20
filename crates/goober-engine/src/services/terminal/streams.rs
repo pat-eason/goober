@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 use std::future::poll_fn;
 use std::io;
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -26,6 +27,7 @@ use goober_protocol::handshake::Token;
 use goober_protocol::message::{ErrorBody, ErrorCode};
 use goober_protocol::terminal::{StreamBinding, TerminalLimits};
 use goober_pty::{Attachment, OutputStream, Received};
+use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use subtle::{Choice, ConstantTimeEq};
 use tokio::io::AsyncWriteExt;
 use tokio::net::unix::OwnedWriteHalf;
@@ -60,10 +62,10 @@ pub(crate) struct Seat {
     pub(super) snapshots: Arc<Semaphore>,
 }
 
-#[derive(Default)]
 struct SeatState {
-    /// The control connection has ended.
-    over: bool,
+    /// To ask whether the client is still there. `None` once the control
+    /// connection has ended, so that this copy does not keep it open.
+    control: Option<OwnedFd>,
     binding: Option<Binding>,
     wire: Option<Arc<Wire>>,
     last_view: u32,
@@ -76,13 +78,20 @@ struct Binding {
 }
 
 impl Streams {
-    /// Enter a control connection, whose peer is the process `pid`. Everything
-    /// that belongs to it ends when the result is dropped.
-    pub(crate) fn connect(&self, control: u64, pid: i32) -> Seated {
+    /// Enter a control connection, whose peer is the process `pid`. `socket` is
+    /// a copy of its descriptor. Everything that belongs to it ends when the
+    /// result is dropped.
+    pub(crate) fn connect(&self, control: u64, pid: i32, socket: OwnedFd) -> Seated {
         let seat = Arc::new(Seat {
             control,
             pid,
-            state: Mutex::default(),
+            state: Mutex::new(SeatState {
+                control: Some(socket),
+                binding: None,
+                wire: None,
+                last_view: 0,
+                views: HashMap::new(),
+            }),
             snapshots: Arc::new(Semaphore::new(SNAPSHOTS_AT_ONCE)),
         });
         lock(&self.0).insert(control, Arc::clone(&seat));
@@ -136,7 +145,9 @@ impl Streams {
             }
         }
         match owner {
-            Some((seat, until)) if seat.pid == pid && now < until => Ok(Claim(seat)),
+            Some((seat, until)) if seat.pid == pid && now < until && seat.lock().is_open() => {
+                Ok(Claim(seat))
+            }
             _ => Err(refused()),
         }
     }
@@ -203,12 +214,14 @@ impl Seat {
     }
 
     /// Show `view` what `attachment` has, for as long as it is attached.
-    /// `place` is given back once the snapshot was sent.
+    /// `place` is given back once the snapshot was sent. `recorded` becomes true
+    /// when the end of the program is in the database, or could not be stored.
     pub(super) fn show(
         self: Arc<Self>,
         view: Arc<View>,
         attachment: Attachment,
         place: OwnedSemaphorePermit,
+        recorded: watch::Receiver<bool>,
     ) {
         let Attachment { snapshot, output } = attachment;
         let Some(wire) = self.lock().wire.clone() else {
@@ -218,7 +231,7 @@ impl Seat {
         tokio::spawn(async move {
             // It only fails when the client has gone, and then nobody needs to
             // be told.
-            let _ = view.send_all(&wire, snapshot.vt, place).await;
+            let _ = view.send_all(&wire, snapshot.vt, place, recorded).await;
             let mut state = self.lock();
             let current = state.views.get(&view.number);
             if current.is_some_and(|it| Arc::ptr_eq(it, &view)) {
@@ -228,18 +241,56 @@ impl Seat {
         });
     }
 
-    /// End the stream connection `wire`, or whichever there is, and all views.
-    fn cut(&self, wire: Option<&Arc<Wire>>) {
-        let (cut, views) = {
+    /// End the stream connection `wire` and all views, if it still has the
+    /// place.
+    fn cut(&self, wire: &Arc<Wire>) {
+        let left = {
             let mut state = self.lock();
-            let is_current = |it: &mut Arc<Wire>| wire.is_none_or(|wire| Arc::ptr_eq(it, wire));
-            let Some(cut) = state.wire.take_if(is_current) else {
+            if !state.wire.as_ref().is_some_and(|it| Arc::ptr_eq(it, wire)) {
                 return;
-            };
-            (cut, std::mem::take(&mut state.views))
+            }
+            state.leave()
         };
-        cut.cut.send_replace(true);
-        views.values().for_each(|view| view.detach());
+        left.end();
+    }
+}
+
+impl SeatState {
+    /// Whether the client still has its control connection open. The kernel
+    /// knows at once when it does not. The engine finds out when it next reads,
+    /// and on a busy machine that takes a while.
+    fn is_open(&self) -> bool {
+        self.control.as_ref().is_some_and(|socket| {
+            let mut socket = [PollFd::new(socket.as_fd(), PollFlags::POLLIN)];
+            // Anything uncertain counts as closed.
+            let asked = poll(&mut socket, PollTimeout::ZERO).is_ok();
+            let gone = PollFlags::POLLHUP | PollFlags::POLLERR | PollFlags::POLLNVAL;
+            asked && socket[0].revents().is_some_and(|it| !it.intersects(gone))
+        })
+    }
+
+    /// Give up the place of the stream connection, with all views. They have to
+    /// be ended once the state is unlocked.
+    fn leave(&mut self) -> Left {
+        Left {
+            wire: self.wire.take(),
+            views: std::mem::take(&mut self.views),
+        }
+    }
+}
+
+/// A stream connection that has lost its place, if there was one.
+struct Left {
+    wire: Option<Arc<Wire>>,
+    views: HashMap<u32, Arc<View>>,
+}
+
+impl Left {
+    fn end(self) {
+        if let Some(wire) = self.wire {
+            wire.cut.send_replace(true);
+        }
+        self.views.values().for_each(|view| view.detach());
     }
 }
 
@@ -252,12 +303,13 @@ pub(crate) struct Seated {
 impl Drop for Seated {
     fn drop(&mut self) {
         lock(&self.streams.0).remove(&self.seat.control);
-        {
+        let left = {
             let mut state = self.seat.lock();
-            state.over = true;
+            state.control = None;
             state.binding = None;
-        }
-        self.seat.cut(None);
+            state.leave()
+        };
+        left.end();
     }
 }
 
@@ -277,14 +329,18 @@ impl Claim {
         // Once the client is welcome it can attach, and output has to find its
         // way then. Until this lock is gone nothing overtakes the welcome.
         let mut writer = wire.writer.lock().await;
-        seat.cut(None);
-        {
+        // In one step. Between two, another stream connection could take the
+        // place, and one of them would be forgotten and never end.
+        let before = {
             let mut state = seat.lock();
-            if state.over {
+            if !state.is_open() {
                 return None;
             }
+            let before = state.leave();
             state.wire = Some(Arc::clone(&wire));
-        }
+            before
+        };
+        before.end();
         let welcomed = writer.write_all(welcome).await;
         drop(writer);
         let bound = Bound { seat, wire };
@@ -317,7 +373,7 @@ impl Bound {
 
 impl Drop for Bound {
     fn drop(&mut self) {
-        self.seat.cut(Some(&self.wire));
+        self.seat.cut(&self.wire);
         // Also when somebody else has the place by now: whatever is still
         // writing here has to stop and let go of the socket.
         self.wire.cut.send_replace(true);
@@ -430,6 +486,7 @@ impl View {
         wire: &Wire,
         snapshot: Vec<u8>,
         place: OwnedSemaphorePermit,
+        mut recorded: watch::Receiver<bool>,
     ) -> Result<(), Gone> {
         for part in snapshot.chunks(FRAME_OUTPUT) {
             let frame = || (!self.is_detached()).then(|| self.frame(part));
@@ -441,7 +498,14 @@ impl View {
         loop {
             match self.wait_for(1).await {
                 Found::Output => {}
-                Found::End => return wire.send(|| Some(self.frame(&[]))).await,
+                Found::End => {
+                    // So that whoever sees the end finds it with `terminal.get`.
+                    // Everything the program printed is on its way already.
+                    // Fails when the terminal is gone, and then it was stored.
+                    let _ = recorded.wait_for(|done| *done).await;
+                    let end = || (!self.is_detached()).then(|| self.frame(&[]));
+                    return wire.send(end).await;
+                }
                 Found::Detached => return Ok(()),
             }
             if let Some(sent) = sent {
@@ -515,9 +579,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::net::Shutdown;
+    use std::os::unix::net::UnixStream;
+    use std::pin::pin;
+
+    use goober_pty::{GridMode, Pty, TermSize};
+    use tokio::io::AsyncReadExt;
+
     use super::*;
+    use crate::spawn::{Environment, Program};
 
     const APP: i32 = 10;
+
+    /// Enter a control connection of the app, and return the app's end of it.
+    fn connect(streams: &Streams, control: u64) -> (Seated, UnixStream) {
+        let (ours, theirs) = UnixStream::pair().expect("a pair");
+        (streams.connect(control, APP, ours.into()), theirs)
+    }
 
     fn refused(streams: &Streams, word: Option<&Token>, pid: i32, at: Instant) -> bool {
         match streams.claim_at(word, pid, at) {
@@ -533,8 +612,8 @@ mod tests {
     fn a_binding_works_once_and_for_one_process() {
         let streams = Streams::default();
         let now = Instant::now();
-        let first = streams.connect(1, APP);
-        let second = streams.connect(2, APP);
+        let (first, _app) = connect(&streams, 1);
+        let (second, _app) = connect(&streams, 2);
         let word = |seated: &Seated| seated.seat.bind().expect("random").binding;
 
         let (a, b) = (word(&first), word(&second));
@@ -576,10 +655,78 @@ mod tests {
         assert!(!streams.is_connected(1) && streams.is_connected(2));
     }
 
+    /// The app has closed its control connection, and the engine has not got to
+    /// reading that yet: `Seated` is still there.
+    #[tokio::test]
+    async fn a_binding_is_over_before_the_engine_has_noticed() {
+        type Leave = fn(UnixStream) -> Option<UnixStream>;
+        let ways: [(&str, Leave); 3] = [
+            ("closed", |_| None),
+            ("closed with a request on the way", |mut app| {
+                app.write_all(&[0; 1_000]).expect("writes");
+                None
+            }),
+            ("half closed", |app| {
+                app.shutdown(Shutdown::Write).expect("shuts");
+                Some(app)
+            }),
+        ];
+        for (how, leave) in ways {
+            let streams = Streams::default();
+            let (seated, mut app) = connect(&streams, 1);
+            let word = || seated.seat.bind().expect("random").binding;
+            // A request that nobody has read yet does not count as leaving.
+            app.write_all(&[0; 1_000]).expect("writes");
+            let claim = streams.claim(Some(&word()), APP);
+            let claim = claim.unwrap_or_else(|_| panic!("a good binding was refused"));
+            let unused = word();
+
+            let _app = leave(app);
+            let now = Instant::now();
+            assert!(refused(&streams, Some(&unused), APP, now), "{how}");
+            // Nor is the place given to one that was let through just before.
+            let (ours, _theirs) = tokio::net::UnixStream::pair().expect("a pair");
+            let bound = claim.take(ours.into_split().1, b"welcome").await;
+            assert!(bound.is_none(), "{how}");
+        }
+    }
+
+    /// Two stream connections that come in at the same moment. One of them ends
+    /// for the other, and none is left when the control connection is gone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn no_stream_is_forgotten_when_two_come_at_once() {
+        for _ in 0..2_000 {
+            let streams = Streams::default();
+            let (seated, _app) = connect(&streams, 1);
+            let start = Arc::new(tokio::sync::Barrier::new(2));
+            let mut taking = Vec::new();
+            for _ in 0..2 {
+                let word = seated.seat.bind().expect("random").binding;
+                let claim = streams.claim(Some(&word), APP);
+                let claim = claim.unwrap_or_else(|_| panic!("a good binding was refused"));
+                let (ours, theirs) = tokio::net::UnixStream::pair().expect("a pair");
+                let start = Arc::clone(&start);
+                taking.push(tokio::spawn(async move {
+                    start.wait().await;
+                    let bound = claim.take(ours.into_split().1, b"welcome").await;
+                    (bound.expect("a place"), theirs)
+                }));
+            }
+            let mut bound = Vec::new();
+            for taken in taking {
+                bound.push(taken.await.expect("no panic"));
+            }
+            let over = || bound.iter().filter(|it| *it.0.wire.cut.borrow()).count();
+            assert_eq!(over(), 1, "one for the other");
+            drop(seated);
+            assert_eq!(over(), 2, "both with the control connection");
+        }
+    }
+
     #[tokio::test]
     async fn views_are_numbered_and_bounded() {
         let streams = Streams::default();
-        let seated = streams.connect(1, APP);
+        let (seated, _app) = connect(&streams, 1);
         let code = |number| match seated.seat.open_view(number, 0) {
             Ok(_) => None,
             Err(err) => Some(err.code().to_owned()),
@@ -612,6 +759,50 @@ mod tests {
         drop(bound);
         assert_eq!(code(last + 1).as_deref(), Some("no_stream"));
         assert!(seated.seat.lock().views.is_empty());
+    }
+
+    /// Everything a program printed comes at once, and the end of the view only
+    /// when the end of the program is stored.
+    #[tokio::test]
+    async fn the_end_of_a_view_waits_for_the_stored_end() {
+        let env = Environment::new();
+        let program = Program::new("/bin/echo", env).args(["last"]);
+        let pty = Pty::open(TermSize::new(80, 24)).expect("a terminal");
+        let terminal = program.host(pty, GridMode::ScreenOnly).expect("starts");
+        terminal.ended().await;
+
+        let streams = Streams::default();
+        let (seated, _app) = connect(&streams, 1);
+        let (ours, theirs) = tokio::net::UnixStream::pair().expect("a pair");
+        let word = seated.seat.bind().expect("random").binding;
+        let claim = streams.claim(Some(&word), APP);
+        let claim = claim.unwrap_or_else(|_| panic!("a good binding was refused"));
+        let bound = claim.take(ours.into_split().1, b"").await;
+        let _bound = bound.expect("a place");
+
+        let (stored, recorded) = watch::channel(false);
+        let seat = Arc::clone(&seated.seat);
+        let view = seat
+            .open_view(1, 1_000)
+            .unwrap_or_else(|_| panic!("a view"));
+        let place = Arc::clone(&seat.snapshots).acquire_owned().await;
+        seat.show(view, terminal.attach(), place.expect("a place"), recorded);
+
+        let mut theirs = tokio::io::BufReader::new(theirs);
+        let mut frame = async || {
+            let length = theirs.read_u32().await.expect("a length");
+            let mut frame = vec![0; length as usize + 1];
+            theirs.read_exact(&mut frame).await.expect("a frame");
+            frame.split_off(5)
+        };
+        let shown = String::from_utf8(frame().await).expect("text");
+        assert!(shown.contains("last"), "{shown:?}");
+        // However long it takes. A slow machine can only miss a mistake here.
+        let mut end = pin!(frame());
+        let early = tokio::time::timeout(Duration::from_millis(300), &mut end).await;
+        assert!(early.is_err(), "it ended too early");
+        stored.send_replace(true);
+        assert_eq!(end.await, b"");
     }
 
     fn view(credit: u32) -> View {

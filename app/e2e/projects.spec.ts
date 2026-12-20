@@ -1,12 +1,11 @@
 // Ends of channels, agents of one project, and projects in a git worktree.
 
-import { execFile } from "node:child_process";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { LIMITS } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import {
+  checkout,
   expect,
   expectReachable,
   test,
@@ -243,25 +242,9 @@ test("project_agents: no more than the engine takes, and it says so at the field
   await expect(page.getByText("16 agents of its own")).toBeVisible();
 });
 
-const git = async (folder: string, ...args: string[]) => {
-  // Nothing of the settings of whoever runs the tests.
-  const env = {
-    PATH: "/usr/bin:/bin",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
-  };
-  const who = ["-c", "user.name=Robin", "-c", "user.email=robin@example.com"];
-  await promisify(execFile)("git", ["-C", folder, ...who, ...args], { env });
-};
-
-/** A repository with one commit, and a file that git ignores. */
+/** A repository that copies a file which git ignores, and runs nothing. */
 async function repository(ws: Workspace): Promise<string> {
-  const folder = await ws.folder("shop-repo");
-  await git(folder, "init", "-q", "-b", "main");
-  await writeFile(join(folder, ".gitignore"), ".env\n");
-  await writeFile(join(folder, ".env"), "PORT=1\n");
-  await git(folder, "add", ".gitignore");
-  await git(folder, "commit", "-q", "-m", "First");
+  const folder = await checkout(ws, "shop-repo");
   const { repository } = await ws.call("repository.add", { main_path: folder });
   await ws.call("repository.set_setup", {
     id: repository.id,
@@ -318,10 +301,10 @@ test("worktree: a project in one can be used, whatever became of its folder", as
   await ws.open("projects", "project", fine.id, "settings");
   await expect(line).toContainText("isn't where it was");
   expect(await violations(page)).toEqual([]);
+  await line.getByRole("link", { name: "See what you can do" }).click();
   await page.getByRole("button", { name: "Look again" }).click();
-  await expect(alert(page)).toContainText("It still isn't there.");
+  await expect(alert(page)).toContainText("doesn't find the workspace there");
   // Sessions need no folder.
-  await ws.open("projects", "project", fine.id);
   await expect(line).toContainText("Sessions still work.");
   await page
     .getByRole("main")

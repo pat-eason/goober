@@ -1,0 +1,406 @@
+/* Where projects get their files from. */
+
+/* A form with what comes of it beside it, or below it where there is no room. */
+.page:has(.making) {
+  max-width: 1040px;
+}
+
+.making {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.making > form {
+  flex: 3 1 400px;
+  min-width: 0;
+}
+
+.made {
+  display: flex;
+  flex: 2 1 280px;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: 18px;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.kind {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.kind:has(:checked) {
+  background: var(--color-control);
+  border-color: var(--color-branch);
+}
+
+/* A field, and what belongs to it. */
+.code-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* As tall as what is in it, so that no part of a command is out of sight. */
+.code-input {
+  field-sizing: content;
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+  overflow-wrap: anywhere;
+}
+
+/* The same when it can't be changed here. */
+.command-figure {
+  margin: 0;
+}
+
+.command {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-control);
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+  line-height: var(--line-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-view {
+  max-height: 320px;
+  overflow: auto;
+  border-radius: var(--radius-control);
+}
+
+.checked-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-interface);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.bad {
+  color: var(--color-error);
+  font-size: var(--text-interface);
+}
+
+.setup-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: 16px;
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.setup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.run-choice {
+  display: flex;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.run-choice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--size-control);
+  cursor: pointer;
+}
+
+.setup-facts h3 {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+/* A branch that leaves another one. */
+.branch-track {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-interface);
+  overflow-wrap: anywhere;
+}
+
+.branch-track svg {
+  width: 100%;
+  height: 64px;
+  fill: none;
+}
+
+.track-main {
+  stroke: var(--color-branch);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.track-branch {
+  stroke: var(--color-track);
+  stroke-width: 4;
+  vector-effect: non-scaling-stroke;
+}
+
+[data-gone] .track-branch {
+  stroke: var(--color-branch);
+  stroke-dasharray: 3 7;
+}
+
+.track-from {
+  color: var(--color-ink-soft);
+}
+
+.track-branch-name {
+  align-self: end;
+}
+
+/* What is going on with the folder of a project. */
+.workspace-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: 18px;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.workspace-panel[data-alert] {
+  border-color: var(--color-error);
+}
+
+.workspace-panel h2 {
+  font-size: var(--text-screen);
+  line-height: var(--line-tight);
+}
+
+.outcome {
+  display: flex;
+  flex: 1 1 300px;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* Stops on a track. The line to the next one has the colour of this one. */
+.stops {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stops li {
+  --stop: var(--color-branch);
+  position: relative;
+  padding-inline-start: 30px;
+  padding-block-end: var(--space-4);
+}
+
+.stops li:last-child {
+  padding-block-end: 0;
+}
+
+.stops li:is([data-stop="done"], [data-stop="now"]) {
+  --stop: var(--color-track);
+}
+
+.stops li[data-stop="halted"] {
+  --stop: var(--color-error);
+}
+
+.stops li::before {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 2px;
+  width: 8px;
+  height: 8px;
+  border: 3px solid var(--stop);
+  border-radius: 50%;
+  content: "";
+}
+
+.stops li[data-stop="done"]::before {
+  background: var(--stop);
+}
+
+.stops li:not(:last-child)::after {
+  position: absolute;
+  inset-block: 20px -2px;
+  inset-inline-start: 8px;
+  border-inline-start: 2px solid var(--color-branch);
+  content: "";
+}
+
+.stops li[data-stop="done"]:not(:last-child)::after {
+  border-color: var(--color-track);
+}
+
+.code-note {
+  font-family: var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fixes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fix {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fix > .button {
+  margin-block-start: auto;
+}
+
+/* What goes to the Trash. */
+.workspace-dialog {
+  max-width: 640px;
+}
+
+.workspace-dialog h2:focus-visible {
+  outline: none;
+}
+
+.ways {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.ways dt {
+  font-weight: var(--weight-medium);
+}
+
+.ways dd {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.report {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.report-group {
+  min-width: 0;
+  padding-block: 8px;
+  border-block-start: var(--edge) solid var(--color-card-edge-strong);
+  font-size: var(--text-interface);
+}
+
+.report-group summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: var(--size-control);
+  cursor: pointer;
+}
+
+/* Points at what is below it once that is open. */
+.report-group summary::before {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-block-end: 2px solid var(--color-ink-soft);
+  border-inline-end: 2px solid var(--color-ink-soft);
+  rotate: -45deg;
+  content: "";
+}
+
+.report-group[open] summary::before {
+  rotate: 45deg;
+}
+
+.report-amount {
+  margin-inline-start: auto;
+}
+
+.report-group > :not(summary) {
+  margin-inline-start: 18px;
+}
+
+.report-group[data-checked="false"] .report-amount {
+  color: var(--color-error);
+  font-weight: var(--weight-medium);
+}
+
+.dialog .report-group ul {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.workspace-warning {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding: 12px 14px;
+  border: var(--edge) solid var(--color-waiting);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+
+.looked {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--size-control);
+  cursor: pointer;
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}

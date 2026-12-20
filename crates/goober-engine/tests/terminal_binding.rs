@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use common::{Client, Engine, hello, stream_hello, wait_for};
 use goober_protocol::frame::{FrameKind, encode};
+use goober_pty::HIGH_WATERMARK;
 use serde_json::{Value, json};
 use terminal::{App, MUCH, start};
 
@@ -122,19 +123,15 @@ fn stream_bound_to_control() {
 fn a_binding_ends_with_either_connection() {
     let engine = start();
 
-    // Asked for and not used.
+    // Asked for and not used. It is over at once, however long the engine takes
+    // to clear up after the control connection.
     let mut control = engine.enter();
     let binding = bind(&mut control);
+    // Closing alone is not enough here. A process that another test is starting
+    // has a copy of every descriptor for a moment, and that keeps it open.
+    control.finish_sending();
     drop(control);
-    // The engine may need a moment to notice. One that gets in meanwhile is
-    // thrown out again.
-    wait_for("the binding to be worthless", || {
-        let (mut client, reply) = knock(&engine, &binding);
-        if reply["welcome"].is_object() {
-            assert!(client.frame().is_none(), "a stream without its control");
-        }
-        Some(())
-    });
+    assert_refused(&engine, &binding);
     assert_refused(&engine, &binding);
 
     // In use when the control connection ends.
@@ -160,11 +157,9 @@ fn a_binding_ends_with_either_connection() {
     });
     app.attach(&id, 0);
     app.stream = engine.enter_stream(&mut app.control);
-    let printed = |app: &mut App| app.look(&id)["output_bytes"].as_u64().expect("a number");
-    let before = printed(&mut app);
-    wait_for("the terminal to go on", || {
-        (printed(&mut app) > before + 8 * 1024 * 1024).then_some(())
-    });
+    // More than it would print for a view that takes nothing.
+    let before = app.printed(&id);
+    app.wait_for_output(&id, before + 4 * HIGH_WATERMARK as u64);
     let view = app.attach(&id, 1_000);
     let seen = app.read_until(view, |seen| seen.live().len() >= 1_000);
     assert_eq!(seen.live().len(), 1_000);

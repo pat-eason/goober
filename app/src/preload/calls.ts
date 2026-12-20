@@ -45,6 +45,7 @@ import type {
   ModelPrice,
   MoveProject,
   Page,
+  PreviewOf,
   Profile,
   Project,
   ProjectPurge,
@@ -61,6 +62,10 @@ import type {
   RepositoryRefs,
   ResizeTerminal,
   RetrySetup,
+  SearchPreview,
+  SearchQuery,
+  SearchRebuild,
+  SearchResults,
   SecretDeleted,
   SecretExists,
   SecretName,
@@ -170,6 +175,9 @@ export interface Calls {
   "thread.rename": Call<RenameThread, Versioned<Thread>>;
   "thread.park": Call<ById, Versioned<Thread>>;
   "thread.reopen": Call<ById, Versioned<Thread>>;
+  "search.query": Call<SearchQuery, SearchResults>;
+  "search.preview": Call<PreviewOf, Versioned<SearchPreview>>;
+  "search.rebuild": Call<Empty, SearchRebuild>;
   "thread.merge.preview": Call<ById, Versioned<MergePreview>>;
   "thread.merge.draft": Call<DraftMerge, Versioned<MergeDraft>>;
   "thread.merge.confirm": Call<ConfirmMerge, Versioned<Merged>>;

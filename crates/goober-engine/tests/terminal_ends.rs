@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use common::{Engine, temp_dir, wait_for};
 use nix::sys::signal::Signal;
 use serde_json::{Value, json};
-use terminal::{App, MUCH, start, start_with};
+use terminal::{App, MUCH, Seen, start, start_with};
 
 /// The processes of a group, as `ps` sees them.
 fn group(leader: &str) -> Vec<String> {
@@ -76,15 +76,16 @@ fn jobs_of_an_interactive_shell_are_hung_up() {
         let id = app.spawn_with(json!({"cols": 200, "rows": 24}));
         let view = app.attach(&id, MUCH);
         app.input(&id, "sleep 300 & echo job=$!=; sleep 301\r");
-        let job = app.read_until(view, |seen| job_of(&seen.bytes).is_some());
-        let job = job_of(&job.bytes).expect("a job");
+        let job = job(&mut app, view, "job");
         let leader = pid_of(&mut app, &id);
         // The one in the foreground has taken the terminal over.
         let foreground = wait_for("the second job", || {
             let front = ps("tpgid=", &leader);
             (front != leader && front != job).then_some(front)
         });
-        assert!(!group(&job).is_empty());
+        for started in [&job, &foreground] {
+            wait_until_it_sleeps(started);
+        }
         app.call("terminal.close", json!({ "id": id }));
         for group_id in [&leader, &job, &foreground] {
             wait_for("a group to go", || group(group_id).is_empty().then_some(()));
@@ -92,15 +93,56 @@ fn jobs_of_an_interactive_shell_are_hung_up() {
     }
 }
 
-/// What the shell said after `job=`.
-fn job_of(output: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(output);
-    let digits = |it: &str| !it.is_empty() && it.bytes().all(|byte| byte.is_ascii_digit());
-    let mut parts = text.split("job=").skip(1);
-    parts.find_map(|part| {
-        let (job, _) = part.split_once('=')?;
-        digits(job).then(|| job.to_owned())
-    })
+/// A shell can be too late to pass the hangup on, because the machine is busy or
+/// because it is busy itself. It is killed then. Its jobs still hear of it, and
+/// those that do not want to may stay.
+#[test]
+fn jobs_of_a_killed_shell_are_hung_up() {
+    for shell in ["/bin/zsh", "/bin/bash"] {
+        let engine = start_with(temp_dir(), |command| {
+            command.env("SHELL", shell);
+        });
+        let mut app = App::enter(&engine);
+        let id = app.spawn_with(json!({"cols": 200, "rows": 24}));
+        let view = app.attach(&id, MUCH);
+        app.input(&id, "nohup sleep 302 >/dev/null 2>&1 & echo stays=$!=\r");
+        let stays = job(&mut app, view, "stays");
+        wait_until_it_sleeps(&stays);
+        // The shell hears the hangup and does nothing about it.
+        app.input(&id, "trap : HUP; sleep 300 & echo goes=$!=\r");
+        let goes = job(&mut app, view, "goes");
+        wait_until_it_sleeps(&goes);
+
+        app.call("terminal.close", json!({ "id": id }));
+        wait_for("the job to go", || group(&goes).is_empty().then_some(()));
+        assert_eq!(group(&stays), [stays.as_str()]);
+        let stays = nix::unistd::Pid::from_raw(stays.parse().expect("a pid"));
+        nix::sys::signal::kill(stays, Signal::SIGKILL).expect("still runs");
+    }
+}
+
+/// Wait for the shell to say `name=`, a pid and `=`, and return the pid.
+fn job(app: &mut App, view: u32, name: &str) -> String {
+    let name = format!("{name}=");
+    let find = |seen: &Seen| {
+        let text = String::from_utf8_lossy(&seen.bytes).into_owned();
+        let digits = |it: &str| !it.is_empty() && it.bytes().all(|byte| byte.is_ascii_digit());
+        let mut parts = text.split(&name).skip(1);
+        parts.find_map(|part| {
+            let (job, _) = part.split_once('=')?;
+            digits(job).then(|| job.to_owned())
+        })
+    };
+    let seen = app.read_until(view, |seen| find(seen).is_some());
+    find(seen).expect("a job")
+}
+
+/// Wait until a job has become the program it is for. Before that it is a copy
+/// of the shell, and zsh can lose a hangup that comes so early.
+fn wait_until_it_sleeps(job: &str) {
+    wait_for("the job to sleep", || {
+        ps("comm=", job).ends_with("sleep").then_some(())
+    });
 }
 
 fn ps(column: &str, pid: &str) -> String {

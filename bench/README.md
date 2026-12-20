@@ -55,7 +55,7 @@ history.
 | `spawn_p95_ms`, `spawn_total_s` | Until the program is running, and for all of them |
 | `snapshot_p95_ms` | From the attach call to a complete snapshot, streams running |
 | `cpu_idle_pct`, `cpu_active_pct` | Engine only, as a percentage of one core |
-| `stream_mb_per_s` | What the active terminals really delivered |
+| `stream_mb_per_s` | What the active terminals really delivered: `stream_bytes` in `stream_s`, from when all of them stream |
 | `samples` | The smaller of the spawn and snapshot sample counts |
 
 Good to know when reading them:
@@ -78,8 +78,28 @@ Good to know when reading them:
 Offers `--events-per-sec` events for `--seconds` to one writer thread. Each is
 its own transaction unless `--batch` is raised: an append to a log guarded by
 triggers, a text row, and a projection update, in WAL mode with
-`synchronous=NORMAL`. `sustained_events_per_sec` runs to the last commit, so
-falling behind lowers it. `--events-per-sec 0` finds the ceiling.
+`synchronous=NORMAL`. `sustained_events_per_sec` is `events` in `elapsed_s`,
+which runs to the last commit, so falling behind lowers it.
+`--events-per-sec 0` finds the ceiling.
+
+## The search index
+
+```sh
+GOOBER_SEARCH_DOCS=200000 cargo test --release -p goober-search search_latency -- --ignored --nocapture
+```
+
+Fills a store with that many things of every kind, a third of them files, by way
+of events, and writes `bench/results/search-latency.json`. `queries` are whole
+searches with 20 results of each kind and their marks, and the text is the
+beginning of words in use. `commands_with_index` and `commands_without_index` are
+the same commands on the same database. While the index is made again another
+thread writes a message every few milliseconds, and `write_beside_it` is how long
+each of these took. For a purge, `finished_after` is when its text is out of every
+file, and `longest_wait_of_others` the longest that one small write took
+meanwhile. Every purge makes the drive empty its cache several times, and
+`of_nothing` is how long that alone takes. `purge_after_that` comes right after a workspace went to the Trash and
+waits for the words of its files, up to 20,000. Commands, purges and the rebuild wait for the drive, so other
+programs that write make them slower. `load_averages` are those before and after.
 
 ## `engine-bench serve`
 
