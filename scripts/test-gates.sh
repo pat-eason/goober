@@ -444,17 +444,18 @@ seed_pass "goober-chat has them" $G crates/goober-chat/src/x.rs 'pub struct Anth
 # --- check-release-features -------------------------------------------------
 G=check-release-features
 engine_with() { # engine_with NAMES...: the path of something with these symbols
-  local d name code= trash
-  unset trash
+  local d name code= says='trashItemAtURL:resultingItemURL:error:'
   d=$(mktemp -d "$work/e.XXXXXX")
   for name in "$@"; do
     case $name in
-      no_trash) trash='' ;;
+      no_trash) says= ;;
+      fake.*) says="$says $name" ;;
       *) code="$code void $name(void) {}" ;;
     esac
   done
-  code="$code ${trash-const char *it = \"trashItemAtURL:resultingItemURL:error:\";}"
   printf '%s\n' "$code" | cc -x c -c - -o "$d/engine.o"
+  # Behind the program, so that no compiler decides where it goes.
+  printf '\0%s\0' "$says" >>"$d/engine.o"
   echo "$d/engine.o"
 }
 look_into() { # look_into NAME passes|fails ENGINE
@@ -468,6 +469,7 @@ look_into() { # look_into NAME passes|fails ENGINE
 }
 look_into "an engine with real providers" passes "$(engine_with Anthropic)"
 look_into "an engine with the scripted one" fails "$(engine_with Anthropic FakeProvider)"
+look_into "an engine that answers fake.script" fails "$(engine_with Anthropic fake.script)"
 look_into "an engine without a provider" fails "$(engine_with something_else)"
 look_into "an engine with another Trash" fails "$(engine_with Anthropic no_trash)"
 look_into "no engine" fails "$work/none"
