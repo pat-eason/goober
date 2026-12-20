@@ -127,6 +127,9 @@ fn a_binding_ends_with_either_connection() {
     // to clear up after the control connection.
     let mut control = engine.enter();
     let binding = bind(&mut control);
+    // Closing alone is not enough here. A process that another test is starting
+    // has a copy of every descriptor for a moment, and that keeps it open.
+    control.finish_sending();
     drop(control);
     assert_refused(&engine, &binding);
     assert_refused(&engine, &binding);

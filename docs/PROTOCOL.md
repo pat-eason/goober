@@ -130,8 +130,10 @@ gets into the `Hello` of the other one:
 A binding is 32 random bytes and is compared in constant time. It is good for one
 attempt, for 30 seconds, for the process that asked for it, and for as long as
 its control connection is open. Once the client has closed that one, a binding is
-refused, also when the engine has not got to clearing up yet. Asking again makes
-the one before it worthless.
+refused, also when the engine has not got to clearing up yet. (A process that the
+client is just starting can have a copy of the descriptor, and the connection is
+open for as long as that. A stream connection that gets in then ends with it.)
+Asking again makes the one before it worthless.
 
 - When the control connection ends, the engine closes the stream connection.
 - When the stream connection ends, its views end. The control connection goes on
