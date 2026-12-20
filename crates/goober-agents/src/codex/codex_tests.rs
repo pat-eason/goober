@@ -167,7 +167,7 @@ fn codex_argv_exact() {
         ));
         assert!(
             Codex.variables(&launch(hook, session, text)).is_empty(),
-            "never CODEX_HOME"
+            "no variable, so none that moves Codex's own folder"
         );
     }
 

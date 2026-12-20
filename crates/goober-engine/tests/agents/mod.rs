@@ -26,7 +26,7 @@ const TOOL: &str = include_str!("fake-tool.pl");
 ///
 /// Several test programs can start at once and each wants it. A lock beside the
 /// build lets one build it and the others wait, and then they find it built.
-fn hook_program() -> &'static Path {
+pub fn hook_program() -> &'static Path {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
     BUILT.get_or_init(|| {
         let this = std::env::current_exe().expect("this binary");

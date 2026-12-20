@@ -16,11 +16,12 @@
 //!   a terminal of theirs, never without one.
 //! - `-c` for anything but the hooks. It could also write the trust of a hook or
 //!   a folder, which only the user may give.
-//! - `--dangerously-bypass-hook-trust`. The user trusts Goober's hook in
+//! - The option that runs hooks without trust. The user trusts Goober's hook in
 //!   `/hooks`, once, or Goober knows only that the program runs.
 //! - `PreToolUse` and the events about model requests: they can decide.
-//! - Anything in `~/.codex` and `CODEX_HOME`: Codex keeps its sign-in, settings
-//!   and history there.
+//! - Codex's own folder in the home folder, and the variable that moves it:
+//!   Codex keeps its sign-in, settings and history there. Goober neither looks
+//!   into it nor sets the variable.
 
 use std::fmt::Write;
 use std::path::Path;
@@ -145,7 +146,7 @@ impl CodingAgentAdapter for Codex {
         argv
     }
 
-    /// None. In particular never `CODEX_HOME`.
+    /// None. In particular never the one that moves Codex's own folder.
     fn variables(&self, _launch: &Launch<'_>) -> Vec<(&'static str, String)> {
         Vec::new()
     }
@@ -261,4 +262,5 @@ fn toml_string(text: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "codex_tests.rs"]
 mod tests;

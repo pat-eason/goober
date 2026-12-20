@@ -16,7 +16,7 @@ use std::path::Path;
 pub use goober_hook::{About, Question, Report};
 
 mod claude;
-mod codex;
+pub mod codex;
 pub mod prompt;
 pub mod registry;
 pub mod status;
