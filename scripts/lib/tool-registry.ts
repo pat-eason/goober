@@ -60,6 +60,9 @@ export const ONLY_THE_APP: readonly string[] = [
 const ONLY_THE_USER: readonly RegExp[] = [
   /^(secrets|limits|links|mcp)\./,
   /^price\.set$/,
+  // It spends past what the user allowed. The inbox has a card of its own.
+  /^burst\.continue$/,
+  /^repository\.remove$/,
   /^terminal\.input$/,
   /^assistant\.(approve|decline|set_\w+)$/,
   /[._](purge|forget)(_|$)/,

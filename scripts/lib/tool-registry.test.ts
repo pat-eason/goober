@@ -56,6 +56,8 @@ describe("registry_classes_closed", () => {
       "secrets.exists",
       "limits.get",
       "price.set",
+      "burst.continue",
+      "repository.remove",
       "links.allow_site",
       "mcp.remove",
       "terminal.input",
