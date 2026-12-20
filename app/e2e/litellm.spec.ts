@@ -221,8 +221,12 @@ test("litellm_new_address: the old key is not sent there, and nothing goes befor
   await expect(
     page.getByText("Not on this Mac. The connection is encrypted."),
   ).toBeVisible();
-  await expect(page.getByText(/^This is a new address/)).toContainText(
+  const why = page.getByText(/^This is a new address/);
+  await expect(why).toContainText(
     `The key for ${proxy.short} was not sent here`,
+  );
+  await expect(why).toContainText(
+    "The models you chose and their prices stay as they are",
   );
   await keyField(page).fill("typed-for-example");
   await address(page).fill(other.address);

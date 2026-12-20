@@ -208,9 +208,12 @@ function Address({
 /** Why there has to be a word about a key, and what becomes of the one before. */
 function NewAddress({ setup: { place, key } }: { setup: LiteLlmSetup }) {
   if (place === null) return "Goober keeps it in the Mac Keychain.";
-  return key === "kept"
-    ? `This is a new address, so enter its key. The key for ${place.short} was not sent here, and Goober deletes it when you save.`
-    : "This is a new address, so enter its key, or say that it needs none.";
+  const why =
+    key === "kept"
+      ? `This is a new address, so enter its key. The key for ${place.short} was not sent here, and Goober deletes it when you save.`
+      : "This is a new address, so enter its key, or say that it needs none.";
+  // A name of a model can stand for another one at another address.
+  return `${why} The models you chose and their prices stay as they are, so check them afterward.`;
 }
 
 function WhereItGoes({
