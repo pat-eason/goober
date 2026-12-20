@@ -31,10 +31,39 @@ fn terminal_basic() {
     let screen = json!({"cols": 100, "rows": 30, "finishing": false});
     assert_eq!(found["value"]["screen"], screen);
 
+    // Whoever sees the end finds it written down.
     app.input(&id, "exit 7\r");
     app.read_until(view, |seen| seen.ended);
-    let ended = app.wait_for_state(&id, "exited");
-    assert_eq!(ended["exit_code"], 7);
+    let ended = app.call("terminal.get", json!({ "id": id }));
+    assert_eq!(ended["value"]["state"], "exited");
+    assert_eq!(ended["value"]["exit_code"], 7);
+}
+
+/// A view ends only once the end of its program is written down. When that
+/// fails it ends all the same, and its last output never waits for it.
+#[test]
+fn a_view_ends_when_the_end_cannot_be_stored() {
+    let engine = start();
+    let mut app = App::enter(&engine);
+    let id = app.spawn(&["sh", "-c", "read line; echo last; exit 7"]);
+    let view = app.attach(&id, MUCH);
+    // Nobody else can write while another program does, and the engine does not
+    // wait for that for ever.
+    let other = rusqlite::Connection::open(engine.data_dir().join("goober.db")).expect("opens");
+    other.execute_batch("BEGIN IMMEDIATE").expect("begins");
+    app.input(&id, "\r");
+    app.read_to(view, "last\r\n");
+    app.read_until(view, |seen| seen.ended);
+    let found = app.call("terminal.get", json!({ "id": id }));
+    assert_eq!(found["value"]["state"], "running");
+
+    // The next engine knows that it cannot be.
+    other.execute_batch("ROLLBACK").expect("ends");
+    engine.signal(nix::sys::signal::Signal::SIGTERM);
+    let (_, dir) = engine.wait();
+    let engine = start_with(dir, |_| {});
+    let found = App::enter(&engine).call("terminal.get", json!({ "id": id }));
+    assert_eq!(found["value"]["state"], "lost");
 }
 
 /// What is in the arguments reaches the program and nobody else. The user's

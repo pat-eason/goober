@@ -62,14 +62,14 @@ pub fn run(args: Args) -> Result<()> {
     let cpu_idle = idle.percent()?;
     sample("idle")?;
 
+    fleet.start_streams()?;
     let printed_before = printed(fleet.streaming());
     let streaming = Instant::now();
-    fleet.start_streams()?;
     let active = CpuMeter::start()?;
     std::thread::sleep(Duration::from_secs(args.duration));
     let cpu_active = active.percent()?;
     let streamed = printed(fleet.streaming()) - printed_before;
-    let stream_rate = streamed as f64 / streaming.elapsed().as_secs_f64();
+    let stream_time = streaming.elapsed().as_secs_f64();
 
     // The numbers the gate uses: streams still running.
     let measured_at = started.elapsed();
@@ -114,7 +114,9 @@ pub fn run(args: Args) -> Result<()> {
         "snapshot_bytes_max": snapshot_bytes,
         "cpu_idle_pct": cpu_idle,
         "cpu_active_pct": cpu_active,
-        "stream_mb_per_s": round(stream_rate / 1e6, 3),
+        "stream_bytes": streamed,
+        "stream_s": round(stream_time, 3),
+        "stream_mb_per_s": round(streamed as f64 / stream_time / 1e6, 3),
         "sessions_lost": lost,
         "samples": spawns.count().min(snapshots.count()),
         "spawn_samples": spawns.count(),

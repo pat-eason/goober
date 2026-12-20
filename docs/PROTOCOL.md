@@ -129,7 +129,11 @@ gets into the `Hello` of the other one:
 
 A binding is 32 random bytes and is compared in constant time. It is good for one
 attempt, for 30 seconds, for the process that asked for it, and for as long as
-its control connection is open. Asking again makes the one before it worthless.
+its control connection is open. Once the client has closed that one, a binding is
+refused, also when the engine has not got to clearing up yet. (A process that the
+client is just starting can have a copy of the descriptor, and the connection is
+open for as long as that. A stream connection that gets in then ends with it.)
+Asking again makes the one before it worthless.
 
 - When the control connection ends, the engine closes the stream connection.
 - When the stream connection ends, its views end. The control connection goes on
@@ -1384,8 +1388,16 @@ folder.
 3. What follows is live output, from exactly where the snapshot ends. It uses up
    credit. `credit` in the request is the first, and credit frames add to it.
    Grant more as the emulator finishes with what it has.
-4. An output frame without output ends the view: the program has ended and the
-   client has everything it printed. `terminal.detach` ends it without one.
+4. An output frame without output ends the view: the program has ended, the client
+   has everything it printed, and the end is stored. So `terminal.get` after that
+   frame says `exited` and how. `terminal.detach` ends a view without one.
+
+The last output does not wait for the end to be stored, only that last frame does.
+There is one exception. If the end cannot be stored, for example because the disk
+is full, the view ends all the same. The terminal stays `running` then, and is
+`lost` after the next start of the engine. The event `terminal.exited` travels on
+the other connection, so it can come before or after the last frame. It never
+comes before the end is stored, and not at all if that failed.
 
 Output is sent at once after a pause, and otherwise every 16 ms or 128 KiB.
 
@@ -1416,9 +1428,13 @@ A terminal whose program has ended can still be attached to, until
 
 `terminal.kill` and `terminal.close` send SIGHUP to the program's process group
 and SIGKILL after three seconds. When the program ends, what is left of its group
-is killed and the system hangs up the group in the foreground. A job that a shell
-put into a group of its own and that ignores the hangup lives on, as `nohup` is
-meant to.
+is killed and the system hangs up the group in the foreground.
+
+A shell puts each job into a group of its own and passes the hangup on to them.
+If the shell has to be killed, the engine does that for it. A job that ignores the
+hangup lives on, as `nohup` is meant to. So can one that was started at the very
+moment the terminal was closed: zsh can lose a hangup that comes before the job's
+own program runs.
 
 ### Escape sequences
 

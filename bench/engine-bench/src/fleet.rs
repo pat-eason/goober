@@ -94,10 +94,27 @@ impl Fleet {
         Ok(())
     }
 
-    /// Tell the active terminals to start streaming.
+    /// Tell the active terminals to start streaming, and wait until they do.
     pub fn start_streams(&self) -> Result<()> {
+        let printed = |terminal: &Terminal| terminal.stats().output_bytes;
+        let before: Vec<u64> = self.streaming().iter().map(printed).collect();
         for terminal in self.streaming() {
             terminal.write_input(b"\r")?;
+        }
+        if self.args.bytes_per_sec == 0 {
+            return Ok(());
+        }
+        // They make up their text first, which takes a slow machine longer than
+        // a short run lasts.
+        let deadline = Instant::now() + Duration::from_secs(120);
+        for (terminal, before) in self.streaming().iter().zip(before) {
+            // The terminal echoes the key, so a few bytes are not yet a stream.
+            while printed(terminal) < before + u64::from(self.args.cols) {
+                if Instant::now() > deadline {
+                    return Err("a terminal did not start to stream".into());
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         Ok(())
     }

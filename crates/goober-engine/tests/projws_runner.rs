@@ -233,6 +233,28 @@ async fn limits() {
     assert_eq!(run(job).await.expect("starts").end, End::TimedOut);
 }
 
+/// Starting counts as well. A drive or a machine that is too slow for it is not
+/// a folder that is gone.
+#[test]
+fn a_start_that_takes_too_long() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        // The one thread that starts programs has something else to do.
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let busy = tokio::task::spawn_blocking(move || released.recv());
+        let mut job = shell("true");
+        job.time = Duration::from_millis(50);
+        let done = run(job).await.expect("no mistake of the caller");
+        assert_eq!(done.end, End::TimedOut);
+        drop(release);
+        let _ = busy.await;
+    });
+}
+
 /// When the engine ends, a job that can take minutes is stopped, and after that
 /// none is started. A short one gets done: it is what cleaning up needs.
 #[tokio::test]
