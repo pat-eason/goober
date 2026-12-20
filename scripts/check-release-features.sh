@@ -42,7 +42,11 @@ fi
 gate_fail_if_output "a release build has the scripted provider" \
   "$(printf '%s\n' "$names" | grep -i 'FakeProvider\|FakeStream' | head -5 || true)"
 gate_fail_if_output "a release build has the methods of the scripted provider" \
-  "$(says 'fake\.(script|more|requests|today)')"
+  "$(says 'fake\.(script|more|requests|today|chatgpt_stub)')"
+# The sign-in with ChatGPT goes to OpenAI's addresses only. A stub server's
+# addresses, and the method that switches to them, are for tests.
+gate_fail_if_output "a release build has the addresses of a stub sign-in server" \
+  "$(says 'goober-chatgpt-auth-stub')"
 # Builds for tests have a folder that stands for the Trash instead.
 if [ -z "$(says 'trashItemAtURL:resultingItemURL:error:')" ]; then
   gate_fail "a release build does not use the user's Trash"
