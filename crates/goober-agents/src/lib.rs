@@ -1,1 +1,182 @@
-//! Coding-agent adapters. Stub.
+//! What Goober knows about coding tools.
+//!
+//! A coding tool is a program of the user's that runs in a terminal, such as
+//! Claude Code. Each has an adapter: what it is called, how it is started and
+//! resumed, and what its hooks mean. [`status`] makes one state out of that,
+//! and is the same for all of them.
+//!
+//! Goober uses what a tool documents and nothing else. It does not read or write
+//! the settings, the credentials, the history or the transcripts of one. What it
+//! wants for a run goes into arguments, variables and a settings file of its
+//! own.
+
+use std::fmt;
+use std::path::Path;
+
+pub use goober_hook::{About, Question, Report};
+
+mod claude;
+pub mod prompt;
+pub mod status;
+
+pub use claude::Claude;
+
+/// Something that happened in a coding session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// A session began, or the tool went on with one.
+    Started,
+    /// The conversation was made shorter, which also happens in the middle of a
+    /// turn.
+    Compacted,
+    /// The user, or the tool by itself, gave it something to do.
+    Prompted,
+    /// A tool of the session was used.
+    ToolUsed(ToolUse),
+    /// It wants an answer from the user.
+    Asks(Asks),
+    /// It still waits for an answer.
+    StillAsks,
+    /// The answer to a form was sent.
+    Answered,
+    TurnEnded(Background),
+    /// The turn ended with an error of the provider.
+    TurnFailed,
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolUse {
+    pub tool: Option<String>,
+    /// In an agent that the session started.
+    pub in_subagent: bool,
+    /// It goes on in the background.
+    pub goes_on: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asks {
+    pub tool: Option<String>,
+    pub question: Option<Question>,
+    pub in_subagent: bool,
+}
+
+/// What goes on after a turn has ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Background {
+    /// Work that makes the session go on by itself when it is done, such as a
+    /// subagent. None when the tool did not say.
+    pub agents: Option<usize>,
+    /// Other things that run, such as a server.
+    pub others: usize,
+    /// Times at which the session wakes up by itself.
+    pub wakeups: usize,
+}
+
+/// Three numbers, the first one counting most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version(pub u32, pub u32, pub u32);
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+    }
+}
+
+/// How a run is to be started.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Launch<'a> {
+    /// The name of the program, or its path.
+    pub program: &'a str,
+    /// The settings file that was written for this run.
+    pub settings: &'a Path,
+    pub session: Session<'a>,
+    /// Made by [`prompt::argument`], so it cannot be taken for anything else.
+    pub prompt: Option<&'a prompt::Argument>,
+}
+
+/// Which conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Session<'a> {
+    /// A new one, with this id.
+    New(&'a str),
+    /// The one that has this id.
+    Resume(&'a str),
+}
+
+/// Leaves out the instructions and the paths.
+impl fmt::Debug for Launch<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Launch")
+            .field("session", &self.session)
+            .field("prompt", &self.prompt.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// How the engine uses a coding tool.
+pub trait CodingAgentAdapter: Send + Sync {
+    /// As it is stored.
+    fn name(&self) -> &'static str;
+
+    /// What to run when the user has not said anything else.
+    fn program(&self) -> &'static str;
+
+    /// Asks the program for its version and does nothing else.
+    fn version_args(&self) -> &'static [&'static str];
+
+    /// Find the version in what the program printed, which a login shell can
+    /// have added something to.
+    fn version(&self, output: &str) -> Option<Version>;
+
+    /// The first version that has everything Goober uses.
+    fn oldest(&self) -> Version;
+
+    /// The settings file for one run. `hook` is the program that reports.
+    fn settings(&self, hook: &Path) -> String;
+
+    /// The program and its arguments.
+    fn launch(&self, launch: &Launch<'_>) -> Vec<String>;
+
+    /// Variables for the program, beside those that every terminal has.
+    fn variables(&self, launch: &Launch<'_>) -> Vec<(&'static str, String)>;
+
+    /// What a report means. None when it means nothing here.
+    fn event(&self, report: &Report) -> Option<Event>;
+
+    /// Whether a report says that a session began, with an id that the run has
+    /// from then on.
+    fn begins_session(&self, report: &Report) -> bool;
+}
+
+/// Whether an id has the form of the ids that coding tools give to sessions. It
+/// becomes an argument, so nothing else may pass.
+pub fn is_session_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    bytes.len() == 36
+        && bytes.iter().enumerate().all(|(at, byte)| match at {
+            8 | 13 | 18 | 23 => *byte == b'-',
+            _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(byte),
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_uuids_are_session_ids() {
+        assert!(is_session_id("00893aaf-19fa-41d2-8238-13269b9b3ca0"));
+        for bad in [
+            "",
+            "my-session",
+            "/somewhere/00893aaf-19fa-41d2-8238-13269b9b3ca0.jsonl",
+            "00893AAF-19FA-41D2-8238-13269B9B3CA0",
+            "00893aaf-19fa-41d2-8238-13269b9b3ca0 ",
+            "--893aaf-19fa-41d2-8238-13269b9b3ca0",
+            "00893aaf019fa041d208238013269b9b3ca0",
+        ] {
+            assert!(!is_session_id(bad), "{bad:?}");
+        }
+    }
+}
