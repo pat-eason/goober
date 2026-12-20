@@ -18,17 +18,20 @@
 //!
 //! The parts: `edit` has the commands of the user, `suggest` takes suggestions in,
 //! `check` asks an agent for some, `setting` turns the collecting on and off,
-//! `rows` reads all of it back, and `follow` says what happens to tasks when the
-//! conversation they came from is let go or deleted.
+//! `rows` reads all of it back, `follow` says what happens to tasks when the
+//! conversation they came from is let go or deleted, and `confirm` is the way from
+//! the list to a build.
 
 use goober_protocol::message::ErrorBody;
 use goober_protocol::tasks::{
     AcceptSuggestion, AddTask, CheckTasks, CountTasks, EditTask, ListPastTasks, ListTaskBlocks,
     ListTaskVersions, PreviewTaskCheck, ReorderTask, SetTaskDeps, SetTasksSuggest, TaskAt,
 };
+use goober_protocol::tasks_confirm::{ConfirmTasks, LeaveOutTask, ReviewTasks};
 use goober_protocol::workspace::ById;
 use goober_store::{ContentKind, Reader, WriteTx};
 
+use crate::bound::Previews;
 use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::registry::Registry;
@@ -37,12 +40,14 @@ use super::chat::Chat;
 use super::workspace::WorkspaceError;
 
 mod check;
+mod confirm;
 mod edit;
 mod follow;
 mod rows;
 mod setting;
 mod suggest;
 
+pub use confirm::{Asks, Kickoffs};
 pub(super) use follow::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, thread_back, thread_let_go,
 };
@@ -81,15 +86,52 @@ const TASK: ContentKind = ContentKind("task");
 ///     let _ = tasks.list(String::new()).await;
 /// }
 /// ```
+///
+/// Nor can it confirm what is asked for, or start anything with it:
+///
+/// ```compile_fail
+/// use goober_engine::tasks::Tasks;
+/// use goober_protocol::tasks_confirm::ConfirmTasks;
+/// use goober_store::Actor;
+///
+/// async fn confirm(tasks: &Tasks, params: ConfirmTasks) {
+///     let _ = tasks.confirm(Actor::Assistant, params).await;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use goober_engine::tasks::Tasks;
+/// use goober_store::Actor;
+///
+/// fn start(tasks: &Tasks) {
+///     let _ = tasks.kickoffs(&Actor::Assistant);
+/// }
+/// ```
+///
+/// ```
+/// use goober_engine::AppOrigin;
+/// use goober_engine::tasks::Tasks;
+/// use goober_protocol::tasks_confirm::ConfirmTasks;
+///
+/// async fn confirm(tasks: &Tasks, origin: AppOrigin, params: ConfirmTasks) {
+///     let _ = tasks.kickoffs(&origin);
+///     let _ = tasks.confirm(origin, params).await;
+/// }
+/// ```
 #[derive(Clone)]
 pub struct Tasks {
     database: Database,
     chat: Chat,
+    previews: Previews,
 }
 
 impl Tasks {
-    pub(crate) fn new(database: Database, chat: Chat) -> Self {
-        Self { database, chat }
+    pub(crate) fn new(database: Database, chat: Chat, previews: Previews) -> Self {
+        Self {
+            database,
+            chat,
+            previews,
+        }
     }
 
     async fn read<T: Send + 'static>(
@@ -111,6 +153,8 @@ impl Tasks {
 /// Everything the app can ask this service for.
 #[rustfmt::skip]
 pub(super) fn register(registry: &mut Registry, tasks: &Tasks) {
+    #[cfg(feature = "test-providers")]
+    let_time_pass(registry, tasks);
     let mut on = Methods { registry, tasks: tasks.clone() };
 
     on.add("tasks.list", |it, _, p: ById| async move { it.list(p.id).await });
@@ -132,8 +176,28 @@ pub(super) fn register(registry: &mut Registry, tasks: &Tasks) {
     on.add("tasks.check.preview", |it, _, p: PreviewTaskCheck| async move { it.check_preview(p).await });
     on.add("tasks.check", |it, app, p: CheckTasks| async move { it.check(&app, p).await });
 
+    on.add("tasks.review", |it, app, p: ReviewTasks| async move { it.review(app, p).await });
+    on.add("tasks.leave_out", |it, app, p: LeaveOutTask| async move { it.leave_out(app, p).await });
+    on.add("tasks.confirm", |it, app, p: ConfirmTasks| async move { it.confirm(app, p).await });
+    on.add("tasks.of_run", |it, _, p: ById| async move { it.of_run(p.id).await });
+
     on.add("project.set_tasks_suggest", |it, app, p: SetTasksSuggest| async move { it.set_suggest(&app, p).await });
     on.add("project.tasks_suggest_price", |it, _, p: ById| async move { it.suggest_price(p.id).await });
+}
+
+/// So that a test does not have to wait until something is over.
+#[cfg(feature = "test-providers")]
+fn let_time_pass(registry: &mut Registry, tasks: &Tasks) {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Minutes {
+        minutes: u32,
+    }
+    let previews = tasks.previews.clone();
+    registry.method("fake.let_pass", move |_: AppOrigin, params: Minutes| {
+        previews.let_pass(std::time::Duration::from_secs(60) * params.minutes);
+        async { Ok::<_, ErrorBody>(goober_protocol::message::Empty {}) }
+    });
 }
 
 struct Methods<'a> {

@@ -205,6 +205,36 @@ pub(super) fn find(db: &impl Rows, id: &Id) -> Result<Task, TaskError> {
     Ok(task)
 }
 
+/// See [`Tasks::list`].
+pub(super) fn list(db: &impl Rows, project: &str) -> Result<TaskList, TaskError> {
+    let sql = task_sql(
+        "WHERE t.project_id = ?1 AND t.state IN ('suggested', 'open', 'asked')
+         ORDER BY t.position",
+    );
+    let titles = Titles::read(db, project)?;
+    let mut all = db.rows(&sql, [project], |row| Ok(task(row)?.1))?;
+    for task in &mut all {
+        titles.compare(task);
+    }
+    let (suggestions, tasks) = all
+        .into_iter()
+        .partition(|task| task.state == TaskState::Suggested);
+    let over = db.rows(
+        "SELECT state, count(*) FROM task WHERE project_id = ?1
+           AND state IN ('done', 'dropped') GROUP BY state",
+        [project],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?)),
+    )?;
+    let over: HashMap<String, u32> = over.into_iter().collect();
+    let count = |state: &str| over.get(state).copied().unwrap_or(0);
+    Ok(TaskList {
+        tasks,
+        suggestions,
+        done: count("done"),
+        dropped: count("dropped"),
+    })
+}
+
 pub(super) fn parse(id: &str) -> Result<Id, TaskError> {
     Id::parse(id).map_err(|_| no_task())
 }
@@ -234,35 +264,7 @@ impl Tasks {
     pub async fn list(&self, project: String) -> Result<Versioned<TaskList>, TaskError> {
         self.read(move |r| {
             project_is_open(r, &project)?;
-            let sql = task_sql(
-                "WHERE t.project_id = ?1 AND t.state IN ('suggested', 'open', 'asked')
-                 ORDER BY t.position",
-            );
-            let titles = Titles::read(r, &project)?;
-            let mut all = r.rows(&sql, [&project], |row| Ok(task(row)?.1))?;
-            for task in &mut all {
-                titles.compare(task);
-            }
-            let (suggestions, tasks) = all
-                .into_iter()
-                .partition(|task| task.state == TaskState::Suggested);
-            let over: HashMap<String, u32> = r
-                .rows(
-                    "SELECT state, count(*) FROM task WHERE project_id = ?1
-                       AND state IN ('done', 'dropped') GROUP BY state",
-                    [&project],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )?
-                .into_iter()
-                .collect();
-            let count = |state: &str| over.get(state).copied().unwrap_or(0);
-            let list = TaskList {
-                tasks,
-                suggestions,
-                done: count("done"),
-                dropped: count("dropped"),
-            };
-            versioned(r, list)
+            versioned(r, list(r, &project)?)
         })
         .await
     }

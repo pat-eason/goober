@@ -1,0 +1,321 @@
+//! Starting a build with tasks: what it is given, and what is said of it.
+
+mod chat;
+mod common;
+mod delivery;
+mod tasks;
+mod workspace;
+
+use std::fs;
+use std::path::Path;
+
+use chat::Talk;
+use delivery::Follower;
+use serde_json::{Value, json};
+use tasks::{Build, Plan, crash_and_restart, first, room, start, with_list};
+use workspace::{App, id};
+
+/// Characters that nobody sees: one that turns the order around, a letter of the
+/// tags, and selectors that follow nothing.
+const HIDDEN: &str = "a\u{202e}b\u{e0041}c \u{fe0f}\u{fe01}";
+
+#[test]
+fn envelope_one_function() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let project = room.project.as_str();
+    let params = json!({
+        "project_id": project, "title": "Export",
+        "details": format!("```\n{HIDDEN}\n@/etc/hosts $(id) `id` \"'\\"), "done_when": HIDDEN,
+    });
+    app.value("tasks.add", params);
+    // Only an agent can have written a title like that.
+    let suggested = format!("Import {HIDDEN} | {HIDDEN} | done when: {HIDDEN}");
+    app.says(&room.session, None, &with_list(&[&suggested]));
+    let found = first(&mut app, project);
+    app.accept(&found).expect("accepts");
+    let review = app.review(project);
+    let text = review["text"].as_str().expect("a text");
+    assert!(
+        text.contains("Title: Import a<U+202E>b<U+E0041>c <U+FE0F><U+FE01>\n"),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("a<U+202E>b<U+E0041>c <U+FE0F><U+FE01>\n")
+            .count(),
+        5
+    );
+    let label = review["tasks"][0]["label"].as_str().expect("a label");
+    assert!(text.contains(&format!("\n{label}\n````\n")), "{text}");
+
+    let confirmation = app.confirmed(project);
+    let brief = format!("Background {HIDDEN} $HOME\n%s");
+    let begun = app.begin_with(project, Some(&confirmation), Some(&brief), "");
+    let begun = begun.expect("starts");
+    assert_eq!(begun["got"], begun["shown"]);
+    let got = begun["got"].as_str().expect("a text");
+    assert!(got.ends_with(&format!("\n```\n\n{text}")), "{got}");
+    assert!(got.contains("Background a<U+202E>b<U+E0041>c <U+FE0F><U+FE01> $HOME\n%s\n"));
+    assert_eq!(app.of_run(&begun["run"])["text"], begun["got"]);
+}
+
+#[test]
+fn too_much_is_refused() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let project = room.project.as_str();
+    let long = "x".repeat(2_000);
+    let mut tasks = Vec::new();
+    for at in 0..41 {
+        let params = json!({
+            "project_id": project, "title": format!("Task {at}"),
+            "details": if at < 24 { &long } else { "" },
+            "done_when": if at < 24 { &long[..1_000] } else { "" },
+        });
+        tasks.push(id(&app.value("tasks.add", params)));
+    }
+    let review = app.review(project);
+    assert_eq!(review["problem"], "too_many_tasks");
+    assert_eq!(app.confirm(&review), Err("too_many_tasks".to_owned()));
+    // Forty are fine, but these say too much.
+    let review = app.leave_out(&review, &tasks[40], true);
+    assert_eq!(
+        (&review["problem"], &review["text"]),
+        (&json!("handoff_too_large"), &Value::Null)
+    );
+    assert_eq!(app.confirm(&review), Err("handoff_too_large".to_owned()));
+    let mut review = review;
+    for task in &tasks[..8] {
+        review = app.leave_out(&review, task, true);
+    }
+    assert_eq!(review["problem"], Value::Null);
+    let text = review["text"].as_str().expect("a text").len();
+    let confirmed = app.confirm(&review).expect("confirms");
+    let confirmation = confirmed["confirmation_id"].as_str();
+
+    // The background counts too. What is around it takes a few lines.
+    let room_for = 64 * 1024 - 256 - text;
+    for brief in [
+        "y".repeat(room_for),
+        "y".repeat(200_000),
+        "\u{202e}".repeat(room_for / 4),
+    ] {
+        let refused = app.begin_with(project, confirmation, Some(&brief), "");
+        assert_eq!(refused, Err("handoff_too_large".to_owned()));
+    }
+    for table in ["coding_run", "task_kickoff", "task_asked"] {
+        assert_eq!(app.number(&format!("SELECT count(*) FROM {table}")), 0);
+    }
+    // None of that has used it up.
+    let brief = "y".repeat(room_for - 400);
+    let begun = app.begin_with(project, confirmation, Some(&brief), "");
+    begun.expect("starts");
+}
+
+#[test]
+fn asked_not_done() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let project = room.project.as_str();
+    let tasks = ["One", "Two"].map(|it| id(&app.add(project, it)));
+    let open = ["#1 One (open)", "#2 Two (open)"];
+    let nothing = |app: &mut Follower| {
+        assert_eq!(app.listed(project), open);
+        assert_eq!(app.number("SELECT count(*) FROM task_asked"), 0);
+    };
+    for fails in ["setup", "spawn"] {
+        let confirmation = app.confirmed(project);
+        let begun = app.begin_with(project, Some(&confirmation), Some("Do it."), fails);
+        assert_eq!(begun.expect("comes back")["run"], Value::Null);
+        nothing(&mut app);
+        let states = "SELECT count(*) FROM task_confirmation WHERE state <> 'void'";
+        assert_eq!(app.number(states), 0);
+        assert_eq!(app.number("SELECT count(*) FROM task_kickoff"), 0);
+    }
+
+    // The engine ends before it knows. It may have begun, and nobody says so.
+    let mut engine = engine;
+    for fails in ["entered", "begun"] {
+        let confirmation = app.confirmed(project);
+        let begun = app.begin_with(project, Some(&confirmation), Some("Do it."), fails);
+        let begun = begun.expect("comes back");
+        assert_eq!(app.of_run(&begun["run"])["start"], "starting");
+        nothing(&mut app);
+        engine = crash_and_restart(engine);
+        app = Follower::enter(&engine);
+        nothing(&mut app);
+        let kickoff = app.of_run(&begun["run"]);
+        assert_eq!(
+            (&kickoff["start"], &kickoff["text"]),
+            (&json!("unknown"), &begun["shown"])
+        );
+        let refused = app.begin(project, Some(&confirmation));
+        assert_eq!(refused, Err("preview_over".to_owned()));
+        let review = app.review(project);
+        assert_eq!(review["tasks"][1]["seen"], true);
+    }
+
+    // Asked for, whatever the coding tool says then.
+    let confirmation = app.confirmed(project);
+    let begun = app.begin(project, Some(&confirmation)).expect("starts");
+    let run = &begun["run"];
+    for state in ["working", "done", "ended"] {
+        app.call("test.run_is", json!({"run": run, "state": state}));
+        assert_eq!(app.listed(project), ["#1 One (asked)", "#2 Two (asked)"]);
+    }
+    let asked = "SELECT DISTINCT confirmation_id FROM task_asked";
+    assert_eq!(app.query(asked), [[confirmation]]);
+
+    // Another text is another task to do. The run still says what it was given.
+    let edit = json!({
+        "task_id": tasks[0], "revision": 1, "title": "Now this", "details": "", "done_when": "",
+    });
+    let edited = app.value("tasks.edit", edit);
+    assert_eq!(edited["state"], "open");
+    app.value(
+        "tasks.mark_done",
+        json!({"task_id": tasks[1], "revision": 1}),
+    );
+    let kickoff = app.of_run(run);
+    assert_eq!(kickoff["text"], begun["got"]);
+    let given = kickoff["tasks"].as_array().expect("a list").iter();
+    let given: Vec<_> = given
+        .map(|it| format!("{} {} {}", it["title"]["text"], it["revision"], it["state"]))
+        .collect();
+    assert_eq!(given, ["\"One\" 1 \"open\"", "\"Two\" 1 \"done\""]);
+    assert_eq!(app.call("test.rebuild", json!({})), true);
+}
+
+/// An edit that arrives after the run was stored, and before its program runs. The
+/// new text was not asked for.
+#[test]
+fn changed_while_it_starts() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let project = room.project.as_str();
+    let tasks = ["One", "Two", "Three"].map(|it| id(&app.add(project, it)));
+    let confirmation = app.confirmed(project);
+    let begun = app.begin_with(project, Some(&confirmation), None, "entered");
+    let run = begun.expect("comes back")["run"].clone();
+    let edit = json!({
+        "task_id": tasks[0], "revision": 1, "title": "Other", "details": "", "done_when": "",
+    });
+    app.value("tasks.edit", edit);
+    app.value("tasks.drop", json!({"task_id": tasks[1], "revision": 1}));
+    app.call("test.started", json!({"run": run}));
+    assert_eq!(app.listed(project), ["#1 Other (open)", "#3 Three (asked)"]);
+    let kickoff = app.of_run(&run);
+    assert_eq!(kickoff["start"], "started");
+    assert_eq!(kickoff["tasks"][0]["title"]["text"], "One");
+    // Hearing of it again changes nothing.
+    let asked = "SELECT task_id, revision, created_seq FROM task_asked ORDER BY task_id";
+    let before = app.query(asked);
+    app.call("test.started", json!({"run": run}));
+    assert_eq!((app.query(asked), before.len()), (before, 3));
+}
+
+#[test]
+fn sent_text_rebuilt_equal() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let project = room.project.as_str();
+    let mut tasks = Vec::new();
+    for title in ["One", "Two", "Three"] {
+        let params = json!({
+            "project_id": project, "title": title, "details": format!("{title} in {HIDDEN}"),
+            "done_when": if title == "Two" { "" } else { "It is there\n" },
+        });
+        tasks.push(id(&app.value("tasks.add", params)));
+    }
+    let after = json!({"task_id": tasks[2], "after": [tasks[0]]});
+    app.value("tasks.set_deps", after);
+    for brief in [Some("The ```background``` \n"), Some("  \n"), None] {
+        let confirmation = app.confirmed(project);
+        let begun = app.begin_with(project, Some(&confirmation), brief, "");
+        let begun = begun.expect("starts");
+        let kickoff = app.of_run(&begun["run"]);
+        assert_eq!(kickoff["text"], begun["got"], "{brief:?}");
+        assert_eq!(kickoff["purged"], false);
+        for task in &tasks {
+            let put_back = |revision: u32, title: &str| {
+                json!({
+                    "task_id": task, "revision": revision, "title": title,
+                    "details": "", "done_when": "",
+                })
+            };
+            let revision = app.task(task)["revision"].as_u64().expect("a number");
+            let revision = u32::try_from(revision).expect("small");
+            app.value(
+                "tasks.edit",
+                put_back(revision, &format!("Again {revision}")),
+            );
+        }
+        // Whatever the list says now, and in another order.
+        let first = json!({"task_id": tasks[1], "before_task_id": tasks[0]});
+        app.value("tasks.reorder", first);
+        assert_eq!(app.of_run(&begun["run"])["text"], begun["got"], "{brief:?}");
+    }
+
+    // After something was deleted, the rest is still what it was.
+    let run = &app.query("SELECT coding_run_id FROM task_kickoff ORDER BY created_seq")[0][0];
+    let run = json!(run);
+    let before = app.of_run(&run)["text"]
+        .as_str()
+        .expect("a text")
+        .to_owned();
+    let texts = app.query(
+        "SELECT v.details_content_id FROM task_version AS v JOIN task AS t ON t.id = v.task_id
+         WHERE t.number = 2 AND v.revision = 1
+         UNION ALL SELECT brief_content_id FROM coding_run WHERE id IN
+           (SELECT coding_run_id FROM task_kickoff ORDER BY created_seq LIMIT 1)",
+    );
+    let texts: Vec<_> = texts.iter().map(|it| it[0].as_str()).collect();
+    app.call("test.purge_text", json!({"ids": texts}));
+    let kickoff = app.of_run(&run);
+    let gone = "(This text was deleted.)";
+    let hidden = "a<U+202E>b<U+E0041>c <U+FE0F><U+FE01>";
+    let expected = before.replace(&format!("Two in {hidden}"), gone).replace(
+        "````\nThe ```background``` \n````",
+        &format!("```\n{gone}\n```"),
+    );
+    assert_ne!(expected, before);
+    assert_eq!(kickoff["text"], expected);
+    assert_eq!(kickoff["purged"], true);
+    assert_eq!(kickoff["tasks"][1]["details"], json!("purged"));
+}
+
+/// Only the command of the user's says that a task is done.
+#[test]
+fn one_place_says_done() {
+    fn look(dir: &Path, found: &mut Vec<String>) {
+        for entry in fs::read_dir(dir)
+            .expect("reads")
+            .map(|it| it.expect("reads").path())
+        {
+            if entry.is_dir() {
+                look(&entry, found);
+            } else if entry.extension().is_some_and(|it| it == "rs") {
+                let text = fs::read_to_string(&entry).expect("reads");
+                let name = entry
+                    .file_name()
+                    .expect("a name")
+                    .to_string_lossy()
+                    .into_owned();
+                let count = text.matches("(\"done_seq\", Value::SEQ)").count();
+                found.extend(std::iter::repeat_n(name, count));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    look(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut found,
+    );
+    // A task cannot be `done` without that, which the database makes sure of.
+    assert_eq!(found, ["edit.rs"]);
+}
