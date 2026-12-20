@@ -1259,7 +1259,14 @@ test("reading: the view goes along with the end, and only with the end", async (
         Math.round((first?.getBoundingClientRect().top ?? 0) - edge),
       ];
     });
-  const before = await seen();
+  /** Scrolling goes on for several frames. */
+  const still = () =>
+    expect(async () => {
+      const now = await seen();
+      await page.evaluate(() => new Promise((done) => setTimeout(done, 150)));
+      expect(await seen()).toEqual(now);
+    }).toPass();
+  let before = await seen();
   await ws.more({ text: ["\n\nMore\n\n", long], open: true });
   await expect(messages(page).last()).toContainText("More");
   expect(await seen()).toEqual(before);
@@ -1267,6 +1274,40 @@ test("reading: the view goes along with the end, and only with the end", async (
   await ws.quiet(session);
   await expect(messages(page).last()).toHaveAttribute("data-state", "complete");
   expect(await seen()).toEqual(before);
+
+  // The first step up counts, however small. The next piece does not undo it.
+  await toEnd.click();
+  await expect.poll(left).toBe(0);
+  await ws.script([{ text: ["Once more"], open: true }]);
+  await send(page, "And again");
+  await expect(messages(page).last()).toContainText("Once more");
+  await expect.poll(left).toBe(0);
+  await log.evaluate((log) => {
+    log.scrollTop -= 4;
+  });
+  await expect(toEnd).toBeVisible();
+  await ws.more({ text: ["\n\nand more"], open: true });
+  await expect(messages(page).last()).toContainText("and more");
+  expect(await left()).toBeGreaterThan(4);
+  // Nor does it stop a movement that has only begun.
+  for (const key of ["Home", "PageUp"]) {
+    await toEnd.click();
+    await expect.poll(left).toBe(0);
+    await log.focus();
+    const down = page.keyboard.press(key);
+    await ws.more({ text: ["\n\na piece", "\n\nand one"], open: true });
+    await down;
+    await expect.poll(left).toBeGreaterThan(200);
+    await expect(toEnd).toBeVisible();
+    await still();
+  }
+  await ws.more({ text: ["."] });
+  await ws.quiet(session);
+  await log.hover();
+  await page.mouse.wheel(0, -900);
+  await expect.poll(left).toBeGreaterThan(500);
+  await still();
+  before = await seen();
 
   // Going somewhere else and back leads to the same place.
   await ws.open("agents");

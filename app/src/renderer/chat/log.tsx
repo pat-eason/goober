@@ -114,15 +114,27 @@ export function Log({
   const look = useCallback(
     (box: HTMLElement) => {
       const left = box.scrollHeight - box.clientHeight - box.scrollTop;
-      const up = box.scrollTop < last.current;
+      const by = box.scrollTop - last.current;
       last.current = box.scrollTop;
-      // When it only got longer the user has gone nowhere.
-      if (left <= AT_END) follows.current = true;
-      else if (up) follows.current = false;
+      // An event can be late, and tell of a move that is known already. And when
+      // it only got longer the user has gone nowhere.
+      if (by === 0) return;
+      // The first step up counts, or the next piece of a reply takes it back.
+      // When it got shorter the browser goes up, and that leads to the very end.
+      if (by < 0 && left > 1) follows.current = false;
+      else if (left <= AT_END) follows.current = true;
       tellAway(!follows.current);
     },
     [tellAway],
   );
+  // A key or the wheel begins a movement that shows only frames later. Going
+  // along with the end before that would end it, so it counts right away.
+  const leave = () => {
+    const box = scroller.current;
+    if (!box || box.scrollTop <= 0) return;
+    follows.current = false;
+    tellAway(true);
+  };
   const toEnd = useCallback(() => {
     follows.current = true;
     tellAway(false);
@@ -206,7 +218,11 @@ export function Log({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, also by keys.
         tabIndex={0}
         onScroll={({ currentTarget }) => look(currentTarget)}
-        onKeyDown={step}
+        onKeyDown={(event) => {
+          step(event);
+          if (!event.defaultPrevented && goesUp(event)) leave();
+        }}
+        onWheel={({ deltaY }) => deltaY < 0 && leave()}
       >
         <Steady scroller={scroller} first={chunks[0]?.key} follows={follows}>
           <div className="log-content" ref={content}>
@@ -413,6 +429,12 @@ class Steady extends Component<{
     return this.props.children;
   }
 }
+
+/** Keys with which the browser scrolls up. */
+const goesUp = ({ key, shiftKey, target, currentTarget }: KeyboardEvent) =>
+  ["Home", "PageUp", "ArrowUp"].includes(key) ||
+  // On a button it is a click.
+  (key === " " && shiftKey && target === currentTarget);
 
 /**
  * From message to message with the arrows, once one of them has the keyboard.

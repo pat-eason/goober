@@ -579,6 +579,12 @@ test("threads_keyboard_a11y: all of it without a mouse, at every size", async ({
   await ws.script([{ text: [`${"A line\n\n".repeat(60)}The end`] }]);
   await send(thread(page), "A lot");
   await ws.quiet(session, refunds.id);
+  await expect(
+    thread(page).getByText("The end", { exact: true }),
+  ).toBeInViewport();
+  await expect(
+    thread(page).locator("[data-message] .message-cost").last(),
+  ).toBeInViewport();
   const log = thread(page).locator(".log");
   await log.focus();
   await page.keyboard.press("Home");

@@ -245,6 +245,8 @@ export async function violations(page: Page): Promise<unknown[]> {
  * the screen that can be used. Radio buttons of one set share a stop.
  */
 export async function expectReachable(page: Page): Promise<void> {
+  // It comes with an answer of the engine, and must not come halfway.
+  await expect(page.locator(".today")).toBeVisible();
   await page.evaluate(() => {
     const top = document.createElement("button");
     top.id = "top";
@@ -252,7 +254,9 @@ export async function expectReachable(page: Page): Promise<void> {
     top.focus();
   });
   const name = () =>
-    page.evaluate(() => {
+    page.evaluate(async () => {
+      // What has the keyboard is scrolled to, and what that changes has to show.
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
       const at = document.activeElement as HTMLElement;
       if (at.id === "top" || at === document.body) return undefined;
       const { outlineStyle } = getComputedStyle(at);
