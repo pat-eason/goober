@@ -599,6 +599,7 @@ version = "0.0.0"
 dependencies = [
  "goober-protocol",
  "goober-store",
+ "goober-text",
  "rusqlite",
  "serde_json",
  "tempfile",

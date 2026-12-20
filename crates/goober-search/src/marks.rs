@@ -139,17 +139,23 @@ fn whole_to(text: &str, place: usize) -> usize {
 }
 
 fn is_seam(text: &str, place: usize) -> bool {
-    const JOINER: char = '\u{200D}';
     let after = text[place..].chars().next();
+    // What nobody sees belongs to what is before it, above all the joiners, the
+    // selectors and the letters of a flag's name. So do accents, skin tones and
+    // the frames around a character.
     let sticks = |it: char| {
-        matches!(it, JOINER | '\u{300}'..='\u{36F}' | '\u{FE00}'..='\u{FE0F}'
-            | '\u{20D0}'..='\u{20FF}' | '\u{3099}' | '\u{309A}' | '\u{1F3FB}'..='\u{1F3FF}'
-            | '\u{E0020}'..='\u{E007F}')
+        goober_text::is_hidden(it)
+            || matches!(it, '\u{300}'..='\u{36F}' | '\u{20D0}'..='\u{20FF}' | '\u{3099}'
+                | '\u{309A}' | '\u{1F3FB}'..='\u{1F3FF}')
+    };
+    let joins = |it: char| {
+        let mut joiners = goober_text::JOINERS.iter();
+        joiners.any(|(first, last)| (*first..=*last).contains(&it))
     };
     // Two of these make a flag.
     let half_flags = text[..place].chars().rev();
     let half_flags = half_flags.take_while(|it| matches!(it, '\u{1F1E6}'..='\u{1F1FF}'));
-    !text[..place].ends_with(JOINER)
+    !text[..place].ends_with(joins)
         && !after.is_some_and(sticks)
         && half_flags.count().is_multiple_of(2)
 }

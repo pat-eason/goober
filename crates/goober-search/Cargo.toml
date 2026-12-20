@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 goober-protocol = { path = "../goober-protocol" }
 goober-store = { path = "../goober-store" }
+goober-text = { path = "../goober-text" }
 # The store decides the version, and how SQLite is built.
 rusqlite = { version = "0.44.0", default-features = false }
 serde_json = "1.0.157"
