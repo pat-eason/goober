@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use common::{Canary, World, data_dir, database, projections, raw, read_raw, seed};
+use common::{Canary, World, data_dir, database, projections, raw, read_raw, seed, seed_first};
 use goober_store::{
     Actor, Change, ContentId, ContentKind, Id, NewEvent, PurgeBlock, PurgeOutcome, RowChange,
     SearchDoc, Sink, Store, StoreError, StoreOptions, Value, WriteTx,
@@ -197,7 +197,8 @@ fn purge_reaches_every_kind_of_text() {
 fn purge_leaves_nothing_after_pages_were_rearranged() {
     let dir = data_dir();
     let store = Store::open(dir.path()).expect("opens");
-    let world = seed(&store);
+    // There are letters for so many canaries and no more.
+    let world = seed_first(&store);
     let mut live: Vec<(ContentId, Canary)> = Vec::new();
     let mut gone: Vec<Canary> = Vec::new();
     for round in 0..7usize {
