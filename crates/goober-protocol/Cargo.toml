@@ -17,6 +17,7 @@ zeroize = "1.9.2"
 [dev-dependencies]
 # Their limits and lists become constants beside the types.
 goober-files = { path = "../goober-files" }
+goober-tasks = { path = "../goober-tasks" }
 goober-text = { path = "../goober-text" }
 ts-rs = "=12.0.1"
 

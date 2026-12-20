@@ -20,6 +20,7 @@ use goober_chat::AgentId;
 use goober_chat::burst::Burst;
 use goober_chat::call::Refusal;
 use goober_chat::money::MicroUsd;
+use goober_chat::provider::StopReason;
 use goober_chat::spend::{Approval, AskReason, Ledger};
 use goober_protocol::chat::{Burst as WireBurst, ContinueBurst};
 use goober_protocol::workspace::Versioned;
@@ -30,8 +31,8 @@ use super::history::{self, Place};
 use super::till::{Belongs, Held, How, Order, Stop, whole};
 use super::turn::{Turn, note};
 use super::{Chat, ChatError, lock, look_up, messages};
-use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
+use crate::services::{tasks, threads};
 
 /// How long the engine waits for replies to be stored when it shuts down.
 const GOODBYE: Duration = Duration::from_secs(2);
@@ -266,6 +267,12 @@ impl Chat {
                     }
                     return match done.how {
                         How::Stopped(by) => Next::Stop(by),
+                        How::Done(StopReason::EndTurn) => {
+                            // The message is stored by now, whatever comes of
+                            // this.
+                            tasks::collect(&self.inner.database, turn.message.clone()).await;
+                            Next::GoOn
+                        }
                         _ => Next::GoOn,
                     };
                 }

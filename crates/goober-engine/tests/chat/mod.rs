@@ -118,7 +118,7 @@ struct Indexed {
     message: String,
 }
 
-fn add_methods(context: &Context, registry: &mut Registry) {
+pub fn add_methods(context: &Context, registry: &mut Registry) {
     on_store(context, registry, "test.query", |store, params: Query| {
         store.read(|r| {
             r.query(&params.sql, [], |row| {

@@ -12,8 +12,8 @@ use std::process::Command;
 use std::sync::Arc;
 
 use common::{
-    Engine, PLAY_THE_ENGINE, data_dir, is_of_the_chat, is_of_the_removal, is_of_the_worktrees,
-    temp_dir,
+    Engine, PLAY_THE_ENGINE, data_dir, is_of_the_chat, is_of_the_removal, is_of_the_tasks,
+    is_of_the_worktrees, temp_dir,
 };
 use delivery::Follower;
 use goober_engine::{describe_protocol, run_with};
@@ -431,6 +431,7 @@ fn workspace_nothing_logged() {
     let others = ["engine.", "events.", "terminal.", "files."];
     let all = methods().into_iter();
     let all: BTreeSet<_> = all
+        .filter(|it| !is_of_the_tasks(it))
         .filter(|it| !others.iter().any(|other| it.starts_with(other)))
         .filter(|it| !is_of_the_chat(it) && !is_of_the_worktrees(it) && !is_of_the_removal(it))
         .collect();

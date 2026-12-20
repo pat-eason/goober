@@ -27,6 +27,8 @@ use crate::services::workspace::{Rows, participants};
 pub enum DraftPurpose {
     Recap,
     Handoff,
+    /// Comparing the list of tasks with the conversation.
+    Tasks,
 }
 
 impl DraftPurpose {
@@ -34,6 +36,7 @@ impl DraftPurpose {
         match self {
             Self::Recap => "recap",
             Self::Handoff => "handoff",
+            Self::Tasks => "tasks",
         }
     }
 }
@@ -45,7 +48,8 @@ pub struct Draft {
     /// Who writes it. None takes the one that spoke last, because the provider
     /// still has the conversation in its cache for that one.
     pub agent: Option<Id>,
-    /// What to write. A fixed text of Goober's, shown as from the app.
+    /// What to write. A text of Goober's, shown as from the app. What somebody
+    /// else wrote stands in it as a quote.
     pub instruction: String,
     /// The amount that the user has seen for this, from [`Chat::draft_prices`].
     /// If it can cost more by now it is not sent.
@@ -232,11 +236,11 @@ impl Chat {
     /// Who would write a draft about this conversation, and the most it can cost
     /// for each of these instructions. That is what a draft would set aside, by
     /// the same calculation. None when nobody can write one. Sends nothing.
-    pub async fn draft_prices(
+    pub async fn draft_prices<T: AsRef<str>, const N: usize>(
         &self,
         place: Place,
-        instructions: [&'static str; 2],
-    ) -> Result<Option<(Id, [Option<u64>; 2])>, ChatError> {
+        instructions: [T; N],
+    ) -> Result<Option<(Id, [Option<u64>; N])>, ChatError> {
         let session = place.session.clone();
         let found = self
             .read(move |r| {
@@ -251,7 +255,8 @@ impl Chat {
             return Ok(None);
         };
         let amounts = instructions.map(|instruction| {
-            let request = view.render.clone().draft(view.model.clone(), instruction);
+            let render = view.render.clone();
+            let request = render.draft(view.model.clone(), instruction.as_ref());
             let known = self.known(&session, &agent, &request);
             let quote = quote(view.provider, &request, &prices, known.as_ref());
             quote.reserve.map(MicroUsd::get)

@@ -144,7 +144,10 @@ fn purge_render() {
         let purged = app.value("message.purge", json!({"id": message}));
         assert_eq!(
             purged,
-            json!({"finished": true, "blocked_by": null, "copies": []})
+            json!({
+                "finished": true, "blocked_by": null, "copies": [],
+                "tasks": {"suggestions": 0, "kept": 0},
+            })
         );
     }
     assert_eq!(

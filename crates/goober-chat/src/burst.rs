@@ -178,6 +178,7 @@ mod tests {
                 persona: "Helps.".to_owned(),
                 user: Handle::new("pat").expect("valid"),
                 about_user: String::new(),
+                suggest_tasks: false,
             };
             let request = render(&viewer, &entries).request("model");
             let key = goober_secrets::Secret::new("unused".to_owned());

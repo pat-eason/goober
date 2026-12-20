@@ -44,6 +44,7 @@ use goober_store::{
 };
 
 use super::chat::{Chat, Draft, DraftPurpose, Place, Shown, changed_since, merges, stored_message};
+use super::tasks;
 use super::threads::{find, find_all, is_closed, parse, session_state, title_id};
 use super::workspace::{Rows, WorkspaceError, create_session, participants, versioned};
 use crate::connection::AppOrigin;
@@ -97,10 +98,10 @@ fn seq_of(draft: &str) -> Option<u64> {
 }
 
 /// Where the result of a thread goes.
-struct Route {
-    into: Place,
+pub(super) struct Route {
+    pub into: Place,
     /// The line it branched from is over.
-    rerouted: bool,
+    pub rerouted: bool,
 }
 
 /// What a thread leaves in another line or session, beside its text.
@@ -270,6 +271,7 @@ pub(super) fn discard(tx: &mut WriteTx<'_>, actor: Actor, id: &Id) -> Result<(),
                 .data("outcome", over.as_str())
                 .row(is_over(id, over, None)),
         )?;
+        tasks::thread_let_go(tx, actor, id)?;
     }
     Ok(())
 }
@@ -371,7 +373,7 @@ fn is_writing(db: &impl Rows, line: &Place) -> Result<bool, StoreError> {
 }
 
 /// The nearest line above a thread that is not over.
-fn route(db: &impl Rows, thread: &Id) -> Result<Route, MergeError> {
+pub(super) fn route(db: &impl Rows, thread: &Id) -> Result<Route, MergeError> {
     let found = db.one(
         "WITH RECURSIVE up (session_id, id, steps) AS (
            SELECT session_id, parent_thread_id, 0 FROM thread WHERE id = ?1
