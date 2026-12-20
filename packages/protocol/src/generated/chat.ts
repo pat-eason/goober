@@ -40,6 +40,10 @@ export type ChatPurge = {
    * still there.
    */
   copies: Array<TextCopy>;
+  /**
+   * What became of the tasks that were made from it.
+   */
+  tasks: TasksPurged;
 };
 
 export type ContextSize = {
@@ -301,7 +305,8 @@ export type ProviderTest = {
 export type PurgeText = {
   id: string;
   /**
-   * Delete the messages in [`ChatPurge::copies`] as well, wherever they are.
+   * Delete the messages and the tasks in [`ChatPurge::copies`] as well,
+   * wherever they are.
    */
   copies?: boolean;
 };
@@ -415,17 +420,33 @@ export type SpendLimits = {
 };
 
 /**
+ * Suggestions go with the message that they were made from. What the user
+ * accepted stays, and is one of the copies.
+ */
+export type TasksPurged = {
+  /**
+   * Suggestions that waited for the user and are gone now.
+   */
+  suggestions: number;
+  /**
+   * Tasks that are still there with what they say.
+   */
+  kept: number;
+};
+
+/**
  * A text that was made from a conversation.
  */
 export type TextCopy = {
   /**
    * The kind of message, such as `merge` or `handoff`, or `brief` for the
    * instructions of a coding run. `thread` when a message was deleted that
-   * showed a whole thread: what was said is still in there.
+   * showed a whole thread: what was said is still in there. `task` for one
+   * that the user accepted, or that an agent wrote that had read it.
    */
   kind: string;
   /**
-   * The message, the coding run or the thread.
+   * The message, the coding run, the thread or the task.
    */
   id: string;
   session_id: string | null;

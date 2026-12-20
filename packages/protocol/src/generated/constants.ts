@@ -104,6 +104,15 @@ export const FILE_LIMITS = {
   watches: 2,
 } as const;
 
+/** The same for tasks. `live` is how many there can be to do, `waiting` how many suggestions. */
+export const TASK_LIMITS = {
+  title: 200,
+  details: 2000,
+  doneWhen: 1000,
+  live: 60,
+  waiting: 30,
+} as const;
+
 /** From the first character to the second, with both, as code points. */
 export type CharacterRange = readonly [first: number, last: number];
 
