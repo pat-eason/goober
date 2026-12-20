@@ -2,7 +2,9 @@
 
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
+import { ColorGuard } from "../../src/renderer/terminal/emulator/color-guard.ts";
 import {
+  type BenchApi,
   type Cell,
   ENDED,
   type FromPane,
@@ -11,7 +13,13 @@ import {
   type ToPane,
   type Variant,
 } from "../shared.ts";
-import { ColorGuard } from "./color-guard.ts";
+import { cellsOf, checkPicture, nextPaint } from "./picture.ts";
+
+declare global {
+  interface Window {
+    bench: BenchApi;
+  }
+}
 
 /** Bytes the engine may send ahead of what xterm.js has parsed. */
 const CREDIT_WINDOW = 512 * 1024;
@@ -172,131 +180,17 @@ export class Pane {
     else this.#send({ credit });
   }
 
-  /**
-   * When the next drawing of `row` (any row if left out) is on screen.
-   *
-   * xterm.js draws inside an animation frame and reports it right after the
-   * draw calls. That frame is shown at the earliest when the next one begins,
-   * so the start of the next frame is the time returned.
-   */
   nextPaint(row?: number): Promise<number> {
-    return new Promise((resolve) => {
-      const rendered = this.term.onRender(({ start, end }) => {
-        if (row !== undefined && (row < start || row > end)) return;
-        rendered.dispose();
-        requestAnimationFrame(() => resolve(performance.now()));
-      });
-    });
+    return nextPaint(this.term, row);
   }
 
-  /**
-   * Draw everything again and look at the picture: how many characters should
-   * be visible, and how many of those are not there. Cells that were parsed
-   * prove nothing about that. A pane that does not draw misses all of them.
-   */
-  async checkPicture(): Promise<{ visible: number; missing: number }> {
-    const picture = await this.#picture();
-    const { cols, rows } = this.term;
-    let visible = 0;
-    let missing = 0;
-    for (const [y, row] of this.cells().entries())
-      for (const [x, [text, color]] of row.entries()) {
-        if (text.trim() === "" || !isBright(color)) continue;
-        visible += 1;
-        if (!picture || !hasInk(picture, x / cols, y / rows, cols, rows))
-          missing += 1;
-      }
-    return { visible, missing };
+  checkPicture(): Promise<{ visible: number; missing: number }> {
+    return checkPicture(this.term);
   }
 
-  #picture(): Promise<ImageData | undefined> {
-    const canvases = this.term.element?.querySelectorAll("canvas") ?? [];
-    // The one that is not 2D is drawn with WebGL.
-    const canvas = [...canvases].find((c) => c.getContext("2d") === null);
-    return new Promise((resolve) => {
-      if (!canvas) return resolve(undefined);
-      const { width, height } = canvas;
-      const timer = setTimeout(() => {
-        rendered.dispose();
-        resolve(undefined);
-      }, 2000);
-      const last = this.term.rows - 1;
-      const rendered = this.term.onRender(({ start, end }) => {
-        if (start > 0 || end < last) return;
-        rendered.dispose();
-        clearTimeout(timer);
-        // The picture is only there until this frame ends.
-        const copy = new OffscreenCanvas(width, height).getContext("2d");
-        copy?.drawImage(canvas, 0, 0);
-        resolve(copy?.getImageData(0, 0, width, height));
-      });
-      this.term.refresh(0, last);
-    });
-  }
-
-  /** The visible screen, in the form the engine uses. */
   cells(): Cell[][] {
-    const buffer = this.term.buffer.active;
-    const rows: Cell[][] = [];
-    for (let y = 0; y < this.term.rows; y++) {
-      const line = buffer.getLine(buffer.baseY + y);
-      if (!line) throw new Error(`no line ${y}`);
-      const row: Cell[] = [];
-      for (let x = 0; x < this.term.cols; x++) {
-        const cell = line.getCell(x);
-        if (!cell) throw new Error(`no cell ${x}`);
-        const color = (isDefault: boolean, isRgb: boolean, value: number) => {
-          if (isDefault) return null;
-          return isRgb ? `#${value.toString(16).padStart(6, "0")}` : value;
-        };
-        const set = [
-          cell.isBold(),
-          cell.isDim(),
-          cell.isItalic(),
-          cell.isUnderline(),
-          cell.isInverse(),
-          cell.isInvisible(),
-          cell.isStrikethrough(),
-        ];
-        row.push([
-          cell.getChars() || (cell.getWidth() === 0 ? "" : " "),
-          color(cell.isFgDefault(), cell.isFgRGB(), cell.getFgColor()),
-          color(cell.isBgDefault(), cell.isBgRGB(), cell.getBgColor()),
-          set.reduce((bits, on, bit) => bits | ((on ? 1 : 0) << bit), 0),
-        ]);
-      }
-      rows.push(row);
-    }
-    return rows;
+    return cellsOf(this.term);
   }
-}
-
-/** Bright enough on black to be found in the picture. */
-function isBright(color: Cell[1]): boolean {
-  if (typeof color !== "string") return color === null;
-  const value = Number.parseInt(color.slice(1), 16);
-  return Math.max(value >> 16, (value >> 8) & 0xff, value & 0xff) >= 96;
-}
-
-/** Whether any pixel of one cell is not black. `left` and `top` are shares. */
-function hasInk(
-  { data, width, height }: ImageData,
-  left: number,
-  top: number,
-  cols: number,
-  rows: number,
-): boolean {
-  const x0 = Math.round(left * width);
-  const y0 = Math.round(top * height);
-  const x1 = Math.round(left * width + width / cols);
-  const y1 = Math.round(top * height + height / rows);
-  for (let y = y0; y < y1; y++)
-    for (let x = x0; x < x1; x++) {
-      const at = 4 * (y * width + x);
-      const [red = 0, green = 0, blue = 0] = data.subarray(at, at + 3);
-      if (Math.max(red, green, blue) > 12) return true;
-    }
-  return false;
 }
 
 /**

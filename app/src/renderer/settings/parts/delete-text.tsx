@@ -7,7 +7,7 @@ import { Button, Problem, useAction } from "./parts.tsx";
 
 /** What no deletion reaches. Said every time before there is no way back. */
 export const OUT_OF_REACH =
-  "It can't reach Time Machine backups, or text already sent to a provider.";
+  "It can't reach Time Machine backups, snapshots of the disk, or text already sent to a provider. A backup that Goober made of its own database goes as well, and with it the way back to the version before.";
 
 /**
  * Whether a deletion is done. The engine goes on by itself when it isn't, and

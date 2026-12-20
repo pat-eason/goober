@@ -39,5 +39,9 @@ gate_fail_if_output "a release build has the scripted provider" \
   "$(printf '%s\n' "$names" | grep -i 'FakeProvider\|FakeStream' | head -5 || true)"
 gate_fail_if_output "a release build has the methods of the scripted provider" \
   "$(strings - "$engine" | grep -E 'fake\.(script|more|requests|today)' | head -5 || true)"
+# Builds for tests have a folder that stands for the Trash instead.
+if [ "$(strings - "$engine" | grep -c 'trashItemAtURL:resultingItemURL:error:' || true)" -eq 0 ]; then
+  gate_fail "a release build does not use the user's Trash"
+fi
 
 gate_done

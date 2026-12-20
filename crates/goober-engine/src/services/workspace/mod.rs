@@ -53,7 +53,8 @@ pub use error::WorkspaceError;
 pub use participants::{Participant, Participants, participants};
 pub use provision::{NewProject, Pending, PlannedWorktree, Provisioner, Worktree};
 pub use rows::Rows;
-pub(super) use rows::{Window, text, versioned};
+pub(super) use rows::{Window, same, text, versioned};
+pub(super) use sessions::create as create_session;
 pub(super) use words::short;
 
 pub(super) use purge::outcome as purge_outcome;

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place, store_message};
+use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place, Shown, store_message};
 use goober_engine::threads::{BranchPoint, NewThread, fork_thread};
 use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
@@ -168,6 +168,8 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 purpose,
                 agent: None,
                 instruction: "Sum up this conversation.".to_owned(),
+                // These tests are about something else than the price.
+                shown: Shown(Some(u64::MAX)),
             };
             let done = chat.draft(draft).await.map_err(ErrorBody::from)?;
             Ok::<_, ErrorBody>(json!({
@@ -570,6 +572,72 @@ pub trait Talk: App {
         lines_of(&self.page_in(session, thread))
     }
 
+    /// A room in which something has been said already, and the ids of that: the
+    /// user's message and the answer.
+    fn started(&mut self, agents: &[&str]) -> (Room, Vec<String>) {
+        let room = self.room(agents);
+        self.no_limits();
+        self.run("events.subscribe", json!({"since_seq": 0}));
+        let said = self.talk(&room.session, None, "Hello.", &["Hello to you."]);
+        (room, said)
+    }
+
+    /// Say something and wait until everybody has answered. Returns the ids of
+    /// what is new.
+    fn talk(
+        &mut self,
+        session: &str,
+        thread: Option<&str>,
+        text: &str,
+        replies: &[&str],
+    ) -> Vec<String> {
+        self.replies(replies);
+        let said = match thread {
+            Some(thread) => self.say_in(session, thread, text),
+            None => self.say(session, text),
+        };
+        self.until("burst.finished");
+        let page = match thread {
+            Some(thread) => self.page_in(session, thread),
+            None => self.page(session),
+        };
+        let all = page["messages"].as_array().expect("a list").iter();
+        all.map(id).skip_while(|id| *id != said).collect()
+    }
+
+    /// What the agent that spoke last would be shown in a line, as `role: text`.
+    /// Asks for a draft, which changes nothing there, and leaves out what that
+    /// adds.
+    fn view(&mut self, session: &str, thread: Option<&str>) -> Vec<String> {
+        self.replies(&["-"]);
+        let draft = json!({"session": session, "thread": thread, "purpose": "recap"});
+        self.run("test.draft", draft);
+        let request = self.requests("openai").pop().expect("a request");
+        let blocks = request["blocks"].as_array().expect("a list").iter();
+        let text = |block: &Value, field: &str| block[field].as_str().expect("a text").to_owned();
+        let blocks = blocks.map(|it| format!("{}: {}", text(it, "role"), text(it, "text")));
+        let mut blocks: Vec<_> = blocks.collect();
+        let last = blocks.pop().expect("the instruction");
+        assert!(last.contains("Sum up this conversation."), "{last}");
+        blocks
+    }
+
+    /// End a thread the way the user would who agrees with what the preview
+    /// says. The mode is in `how`. Answers with the result, or with the code of
+    /// the refusal.
+    fn merge(&mut self, thread: &str, mut how: Value) -> Result<Value, String> {
+        let shown = self.try_run("thread.merge.preview", json!({"id": thread}))?;
+        if how["mode"] != "handoff" {
+            how["into_thread_id"] = shown["value"]["into"]["id"].clone();
+        }
+        let params = json!({"id": thread, "seq": shown["seq"], "how": how});
+        let merged = self.try_run("thread.merge.confirm", params)?;
+        Ok(merged["value"].clone())
+    }
+
+    /// The answer, or the code of the refusal.
+    fn try_run(&mut self, method: &str, params: Value) -> Result<Value, String>;
+
     /// One number from the database.
     fn number(&mut self, sql: &str) -> u64 {
         let rows = self.query(sql);
@@ -584,6 +652,14 @@ impl Talk for Follower {
 
     fn run(&mut self, method: &str, params: Value) -> Value {
         self.call(method, params)
+    }
+
+    fn try_run(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let answer = self.ask(method, params);
+        match answer["error"]["code"].as_str() {
+            Some(code) => Err(code.to_owned()),
+            None => Ok(answer["result"].clone()),
+        }
     }
 }
 

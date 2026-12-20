@@ -42,8 +42,9 @@ pub(super) struct Traffic {
     lines: HashMap<Place, Line>,
     /// Conversations that a draft is being made from, and how many.
     pub drafting: HashMap<Place, usize>,
-    /// Sessions that text is being purged in, and how many times at once.
-    pub purging: HashMap<Id, usize>,
+    /// Sessions that text is being purged in, and how many times at once. None
+    /// stands for a purge that can reach into every session.
+    pub purging: HashMap<Option<Id>, usize>,
     /// The engine is shutting down, so nothing new begins.
     closed: bool,
 }
@@ -254,6 +255,7 @@ impl Chat {
                 burst: Some(spent),
                 known: known.as_ref(),
                 approval: Option::take(&mut approval),
+                shown: None,
             };
             let held = match self.inner.till.call(order, &mut turn, stop.clone()).await {
                 Ok(done) => {
@@ -507,8 +509,8 @@ impl Asking {
             Held::NoKey => plain("no_key"),
             Held::Keys(code) => plain(code),
             Held::NoProvider => plain("provider_unavailable"),
-            // These two are not asked about.
-            Held::Stopped | Held::Store(_) => plain("internal"),
+            // These are not asked about.
+            Held::Dearer(_) | Held::Stopped | Held::Store(_) => plain("internal"),
         }
     }
 

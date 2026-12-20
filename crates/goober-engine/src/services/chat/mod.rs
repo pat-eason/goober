@@ -12,6 +12,8 @@
 //! - `till` is the only way to a provider, and keeps the books.
 //! - `drafts` asks an agent for a text that is not part of the conversation.
 //! - `messages` reads all of it back, and `purge` deletes it.
+//! - `merges` reads what came out of threads. Ending a thread is the business of
+//!   [`thread_merge`](super::thread_merge).
 //!
 //! A conversation is the main line of a session or a thread in it, and all of
 //! this is the same for both. `history` knows what a thread begins with, and
@@ -31,7 +33,7 @@ use std::time::Duration;
 use goober_chat::provider::ProviderRequest;
 use goober_chat::tokens::{KnownPrefix, KnownPrefixes};
 use goober_protocol::chat::{
-    ContinueBurst, ListMessages, ModelName, SendMessage, SetLimits, SetPrice,
+    ContinueBurst, ListMessages, ModelName, PurgeText, SendMessage, SetLimits, SetPrice,
 };
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::ById;
@@ -50,6 +52,7 @@ mod drafts;
 #[cfg(feature = "test-providers")]
 mod fake;
 mod history;
+pub(super) mod merges;
 mod messages;
 mod names;
 mod providers;
@@ -63,8 +66,10 @@ mod threads_tests;
 mod till;
 mod turn;
 
-pub use drafts::{Draft, DraftPurpose, Drafted};
+pub use drafts::{Draft, DraftPurpose, Drafted, Shown};
 pub use history::Place;
+pub(super) use history::changed_since;
+pub(super) use messages::stored as stored_message;
 pub use send::{NewMessage, store_message};
 pub(crate) use settings::{BURST_ASK, DAILY_STOP};
 
@@ -174,11 +179,11 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
         it.send_message(USER, NewMessage::from_user(p)?).await
     });
     on.add("session.send_waiting", |it, p: ById| async move { it.send_waiting(p.id).await });
-    on.add("session.purge", |it, p: ById| async move { it.purge_session(USER, p.id).await });
+    on.add("session.purge", |it, p: PurgeText| async move { it.purge_session(USER, p.id, p.copies).await });
 
     on.add("message.list", |it, p: ListMessages| async move { it.messages(p).await });
     on.add("message.get", |it, p: ById| async move { it.message(p.id).await });
-    on.add("message.purge", |it, p: ById| async move { it.purge_message(USER, p.id).await });
+    on.add("message.purge", |it, p: PurgeText| async move { it.purge_message(USER, p.id, p.copies).await });
 
     on.add("burst.get", |it, p: ById| async move { it.burst(p.id).await });
     on.add("burst.stop", |it, p: ById| async move { it.stop(USER, p.id).await });

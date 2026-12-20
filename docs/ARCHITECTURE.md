@@ -97,6 +97,12 @@ The root is `Goober/workspaces` in the home folder for the live data directory,
 - `services/project_workspace` has the list of repositories, runs the user's
   setup command, and notices folders that went away. It implements the
   `Provisioner` that `project.create` asks for a worktree.
+- `services/project_workspace_removal` tells what is in a workspace, moves it to
+  the Trash, and gets it back. The table at the top of it says what an engine
+  leaves at each step, and what the next one does.
+- `goober-trash` moves a folder to the Trash and does nothing else. The engine is
+  given a `Trash` when it starts, as it is given a place for secrets. Only
+  `main.rs` names the user's own, and only for release builds.
 - One change to a repository happens at a time, with a lock for each repository.
   No transaction of the database is open while git runs.
 - Neither knows about terminals, agents or the chat. Whether something runs in a
@@ -159,6 +165,12 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   from, up to the branch, in one query at any depth. So the view of a thread
   starts with the same blocks as that of its parent, and a provider's cache of
   them serves both. Each line has its own queue and its own burst.
+- **Merges** add one message to the line that the thread branched from, and end
+  the thread, in one transaction. No message is changed or moved, so what agents
+  saw before stays the beginning of what they see. A recap is the text of that
+  message. A thread that comes back as a whole is not copied: the message refers
+  to it, and it is read again for each view. What the header says was stored when
+  the thread ended, with the version of its words, so it never changes either.
 - **Turn taking.** An agent replies when mentioned; with no mention the
   session's lead agent replies. Agent-to-agent replies are capped per message.
 - **Spend limits** are user settings: an amount to ask before continuing, and a
@@ -236,6 +248,7 @@ numbers for these and for commands, purges and making the index again.
 | `crates/goober-chat` | Chat providers and context assembly |
 | `crates/goober-agents` | Coding-agent adapters |
 | `crates/goober-worktree` | Git repositories, worktrees and copied files |
+| `crates/goober-trash` | Moving a folder to the Trash |
 | `crates/goober-engine` | The engine binary |
 | `crates/goober-hook` | The hook binary |
 | `app/` | Electron app |

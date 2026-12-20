@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use ts_rs::TS;
 
+use crate::thread_merge::MergeNotice;
 use crate::workspace::StoredText;
 
 /// The most a client may send here.
@@ -50,7 +51,8 @@ pub struct Message {
     pub thread_id: Option<String>,
     /// The burst it started, or belongs to.
     pub burst_id: Option<String>,
-    /// `chat`, `system` for one from the app, and others.
+    /// `chat`, `review`, `system` for one from the app, `merge` for what came out
+    /// of a thread, or `handoff` for a note that a session starts with.
     pub kind: String,
     /// `user`, `agent`, `assistant` or `system`.
     pub author: String,
@@ -80,6 +82,8 @@ pub struct Message {
     /// Where it stands: messages are read in this order. Null while it waits for
     /// its turn.
     pub place: Option<u64>,
+    /// For the kinds `merge` and `handoff`: which thread it came out of.
+    pub merge: Option<MergeNotice>,
 }
 
 /// Why a reply ended early, or did not come.
@@ -357,6 +361,18 @@ pub struct ProviderProblem {
 
 // Deleting --------------------------------------------------------------------
 
+/// Parameters of `message.purge` and `session.purge`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct PurgeText {
+    pub id: String,
+    /// Delete the messages in [`ChatPurge::copies`] as well, wherever they are.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub copies: bool,
+}
+
 /// The answer of `message.purge` and `session.purge`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
@@ -375,10 +391,11 @@ pub struct ChatPurge {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct TextCopy {
-    /// The kind of message, such as `recap`, `merge` or `handoff`, or `brief`
-    /// for the instructions of a coding run.
+    /// The kind of message, such as `merge` or `handoff`, or `brief` for the
+    /// instructions of a coding run. `thread` when a message was deleted that
+    /// showed a whole thread: what was said is still in there.
     pub kind: String,
-    /// The message, or the coding run.
+    /// The message, the coding run or the thread.
     pub id: String,
     pub session_id: Option<String>,
 }

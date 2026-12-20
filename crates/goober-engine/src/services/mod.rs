@@ -2,16 +2,18 @@
 
 use std::path::Path;
 
-use crate::Secrets;
 use crate::database::Database;
 use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
+use crate::{Secrets, TrashCan};
 
 use chat::Chat;
 use project_workspace::ProjectWorkspaces;
+use project_workspace_removal::Removal;
 use search::Search;
 use settings::Settings;
 use terminal::Terminals;
+use thread_merge::ThreadMerges;
 use threads::Threads;
 use workspace::Workspace;
 
@@ -19,10 +21,12 @@ pub mod chat;
 mod engine;
 mod events;
 pub mod project_workspace;
+pub mod project_workspace_removal;
 pub mod project_workspace_runner;
 pub mod search;
 pub mod settings;
 pub mod terminal;
+pub mod thread_merge;
 pub mod threads;
 pub mod workspace;
 
@@ -37,16 +41,24 @@ pub struct Context {
     pub chat: Chat,
     pub search: Search,
     pub project_workspaces: ProjectWorkspaces,
+    pub removal: Removal,
     pub settings: Settings,
     pub threads: Threads,
+    pub thread_merges: ThreadMerges,
 }
 
 impl Context {
-    pub(crate) fn new(database: Database, secrets: Secrets, data_dir: &Path) -> Self {
+    pub(crate) fn new(
+        database: Database,
+        secrets: Secrets,
+        trash: TrashCan,
+        data_dir: &Path,
+    ) -> Self {
         let subscriptions = Subscriptions::new(database.clone());
         let workspace = Workspace::new(database.clone(), data_dir);
         let chat = Chat::new(database.clone(), subscriptions.clone(), secrets.clone());
         let threads = Threads::new(database.clone());
+        let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
         Self {
             terminals: Terminals::new(database.clone(), data_dir),
             search: Search::new(
@@ -56,9 +68,11 @@ impl Context {
                 threads.clone(),
             ),
             workspace,
-            chat,
             threads,
-            project_workspaces: ProjectWorkspaces::new(database.clone(), data_dir),
+            thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
+            chat,
+            removal: Removal::new(project_workspaces.clone(), trash),
+            project_workspaces,
             settings: Settings::new(database.clone()),
             subscriptions,
             database,
@@ -76,8 +90,10 @@ pub(crate) fn all(context: &Context) -> Registry {
     chat::register(&mut registry, &context.chat);
     search::register(&mut registry, context);
     threads::register(&mut registry, &context.threads);
+    thread_merge::register(&mut registry, &context.thread_merges);
     terminal::register(&mut registry, context);
     settings::register(&mut registry, &context.settings);
     project_workspace::register(&mut registry, &context.project_workspaces);
+    project_workspace_removal::register(&mut registry, &context.removal);
     registry
 }

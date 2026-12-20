@@ -102,7 +102,7 @@ pub(super) fn ids(row: &Row<'_>, column: usize) -> rusqlite::Result<Vec<String>>
 }
 
 /// Whether setting this text would change nothing.
-pub(super) fn same(now: Option<&StoredText>, new: Option<&str>) -> bool {
+pub(in crate::services) fn same(now: Option<&StoredText>, new: Option<&str>) -> bool {
     match (now, new) {
         (None, None) => true,
         (Some(StoredText::Text(now)), Some(new)) => now == new,

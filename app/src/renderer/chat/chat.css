@@ -1,0 +1,715 @@
+/* A conversation. The track beside it is the session, and each message is a stop
+   on it. The stop of one that waits or is on its way is only drawn in dots. */
+
+/* It fills the screen, and only what was said scrolls. */
+.screen:has(.session) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.screen:has(.session) main {
+  gap: 0;
+  height: 100%;
+}
+
+.session,
+.talk {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.session-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.session-header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-5);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+  font-size: var(--text-interface);
+}
+
+.session-who {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-who li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.session-who :is(.name, .note) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-who .avatar {
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  font-size: var(--text-small);
+}
+
+.session-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.session-cost,
+.today .code {
+  color: var(--color-ink-soft);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What was said ----------------------------------------------------------------- */
+
+.log-frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Inside of it, because it reaches to the edges of the panel. */
+.log:focus-visible {
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.log-content {
+  position: relative;
+  display: flow-root;
+  min-height: 100%;
+  padding-block: var(--space-5);
+  padding-inline: 66px var(--space-5);
+}
+
+.log-content::before {
+  position: absolute;
+  inset-block: 34px 0;
+  inset-inline-start: 31px;
+  width: 3px;
+  background: var(--color-track);
+  content: "";
+}
+
+.log-content:not(:has(.chunk))::before {
+  display: none;
+}
+
+.merge > * + * {
+  margin-block-start: var(--space-2);
+}
+
+.log-earlier,
+.log-empty {
+  padding-block-end: var(--space-5);
+}
+
+.to-end {
+  position: absolute;
+  inset-block-end: var(--space-3);
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.to-end .button {
+  pointer-events: auto;
+}
+
+.message {
+  position: relative;
+  max-width: 660px;
+  padding-block-end: calc(var(--space-5) - 2px);
+  overflow-wrap: anywhere;
+}
+
+/* The stop on the track. */
+.message::before {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-start: -40px;
+  width: 13px;
+  height: 13px;
+  background: var(--color-panel);
+  border: 3px solid var(--color-track);
+  border-radius: 50%;
+  content: "";
+}
+
+.message:focus-visible {
+  outline-offset: 6px;
+  border-radius: var(--radius-inner);
+}
+
+.message > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.message > header h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.message .note {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.message-actions {
+  display: flex;
+  gap: var(--space-1);
+  margin-block: calc(-1 * var(--space-2));
+  margin-inline-start: auto;
+}
+
+/* There for whoever points at the message or is in it with the keyboard. Until
+   then it cannot be reached, or Tab would stop at each of them. */
+.message :is(.message-actions, .message-time) {
+  visibility: hidden;
+}
+
+.message:is(:hover, :focus-within) :is(.message-actions, .message-time),
+.message-waiting .message-actions {
+  visibility: visible;
+}
+
+.message-actions .button {
+  min-height: 28px;
+  padding-inline: 7px;
+}
+
+.message-cost {
+  margin-block-start: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.message > .card {
+  margin-block-start: var(--space-3);
+}
+
+/* The app says something in between. It is no stop. */
+.message-note {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.message-note::before {
+  inset-block-start: 4px;
+  inset-inline-start: -36px;
+  width: 5px;
+  height: 5px;
+  background: var(--color-track);
+  border: 0;
+}
+
+.message:is(.message-waiting, .message-unsent)::before {
+  border-style: dotted;
+}
+
+.as-written {
+  font-size: var(--text-reading);
+  white-space: pre-wrap;
+}
+
+.message:is(.message-waiting, .message-unsent) .as-written {
+  color: var(--color-ink-soft);
+}
+
+.end {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  font-size: var(--text-interface);
+}
+
+.end p {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  color: var(--color-ink-soft);
+}
+
+.end p[data-failed] {
+  color: var(--color-error);
+}
+
+.end .icon {
+  width: var(--size-icon-small);
+  height: calc(var(--text-interface) * var(--line-body));
+}
+
+.end .buttons:empty {
+  display: none;
+}
+
+/* Text ----------------------------------------------------------------------------- */
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-reading);
+  line-height: 1.55;
+}
+
+.text :is(h3, h4, h5, h6, ul, ol, blockquote, figure, hr) {
+  margin: 0;
+}
+
+.text :is(h3, h4, h5, h6) {
+  margin-block-start: var(--space-2);
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+}
+
+.text :is([data-level="1"], [data-level="2"]) {
+  font-size: calc(var(--text-reading) * 1.15);
+}
+
+.text strong {
+  font-weight: var(--weight-strong);
+}
+
+.text :is(ul, ol) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-inline-start: 1.6em;
+}
+
+.text li > * + * {
+  margin-block-start: var(--space-1);
+}
+
+.text li[data-ticked] {
+  list-style: none;
+}
+
+.tick {
+  display: inline-flex;
+  float: inline-start;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  margin-block: 0.27em;
+  margin-inline: -1.45em 0;
+  border: var(--edge) solid var(--color-ink-soft);
+  border-radius: 3px;
+  font-size: var(--text-small);
+  line-height: 1;
+}
+
+.text blockquote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-4);
+  border-inline-start: 3px solid var(--color-card-edge-strong);
+  color: var(--color-ink-soft);
+}
+
+.text hr {
+  width: 100%;
+  border: 0;
+  border-block-start: var(--edge) solid var(--color-card-edge-strong);
+}
+
+.text :not(pre) > code {
+  padding: 1px 5px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-panel-edge);
+  border-radius: 4px;
+}
+
+.code-block {
+  overflow: clip;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-panel-edge);
+  border-radius: var(--radius-card);
+}
+
+.code-block figcaption {
+  padding: var(--space-1) var(--space-4) 0;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.code-block pre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-code-plain);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+.table {
+  overflow-x: auto;
+  border: var(--edge) solid var(--color-panel-edge);
+  border-radius: var(--radius-card);
+}
+
+.table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-body);
+}
+
+.table :is(th, td) {
+  min-width: 8ch;
+  padding: var(--space-2) var(--space-3);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table th {
+  border-block-start: 0;
+  color: var(--color-ink-soft);
+  font-weight: var(--weight-medium);
+}
+
+.table [data-align="center"] {
+  text-align: center;
+}
+
+.table [data-align="end"] {
+  text-align: end;
+}
+
+.mention {
+  color: var(--color-track);
+  font-weight: var(--weight-medium);
+}
+
+/* Not a colour alone: it has a frame and says which character it is. */
+.hidden-character {
+  margin-inline: 1px;
+  padding-inline: 3px;
+  border: var(--edge) solid var(--color-error);
+  border-radius: 3px;
+  color: var(--color-error);
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+  unicode-bidi: isolate;
+}
+
+.link {
+  color: var(--color-track);
+  text-underline-offset: 3px;
+}
+
+.address {
+  color: var(--color-ink-soft);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  unicode-bidi: isolate;
+}
+
+.link-target > .code {
+  font-size: var(--text-small);
+}
+
+.link-target {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+}
+
+.always {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* The end of the screen: what is going on, and the field --------------------------- */
+
+.talk-end {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: 60%;
+  margin: 0 14px 14px;
+  overflow-y: auto;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-panel);
+}
+
+.talk-end:has(textarea:focus-visible) {
+  outline: var(--edge-focus) solid var(--color-track);
+  outline-offset: calc(-1 * var(--edge));
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: 9px 10px 9px 15px;
+  border-block-end: var(--edge) solid var(--color-well-edge);
+  font-size: var(--text-interface);
+  overflow-wrap: anywhere;
+}
+
+.bar > p,
+.bar-text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.bar > p,
+.bar-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bar-title {
+  font-weight: var(--weight-strong);
+}
+
+.bar-text .soft {
+  padding-inline-start: 20px;
+}
+
+.bar .problem {
+  flex-basis: 100%;
+}
+
+/* Waiting on the user. It has a shape of its own, and the words beside it. */
+.bar-waiting {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--color-waiting);
+  border-radius: 50%;
+}
+
+.bar-track {
+  flex: none;
+  width: 14px;
+  border-block-start: 3px solid var(--color-track);
+}
+
+.talk-closed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  padding: 13px 15px;
+}
+
+.talk-closed p {
+  flex: 1 1 260px;
+}
+
+.composer {
+  position: relative;
+}
+
+.composer form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 13px 10px 10px 15px;
+}
+
+/* It is as high as what is in it, up to a part of the window. */
+.composer textarea {
+  width: 100%;
+  min-height: calc(2 * var(--text-reading) * 1.5);
+  max-height: 30vh;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: var(--text-reading);
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+
+/* The frame around it shows that it has the keyboard. */
+.composer textarea:focus-visible {
+  outline: none;
+}
+
+.composer textarea::placeholder {
+  color: var(--color-ink-soft);
+  opacity: 1;
+}
+
+.composer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.composer-note {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.composer-row .button {
+  min-width: var(--size-control);
+  padding-inline: 9px;
+}
+
+.composer-row .button-main[data-empty] {
+  background: var(--color-control);
+  border-color: var(--color-card-edge-strong);
+  color: var(--color-ink-soft);
+}
+
+.mentions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 30vh;
+  margin: -5px 0 var(--space-1) -7px;
+  padding: var(--space-1);
+  overflow-y: auto;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+}
+
+.mention-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 3px 8px;
+  border-radius: var(--radius-inner);
+  cursor: pointer;
+}
+
+.mention-option .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mention-option:is([aria-selected="true"], :hover) {
+  background: var(--color-raised);
+}
+
+/* What today costs, in the status bar of every screen. */
+.today {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 4px;
+  text-decoration: none;
+}
+
+.today:hover .soft {
+  color: var(--color-ink);
+}
+
+.meter {
+  width: 52px;
+  height: 5px;
+  overflow: clip;
+  background: var(--color-meter-rest);
+  border-radius: 3px;
+  appearance: none;
+}
+
+.meter::-webkit-meter-inner-element,
+.meter::-webkit-meter-bar {
+  height: 100%;
+  background: var(--color-meter-rest);
+  border: 0;
+  border-radius: 0;
+}
+
+.meter::-webkit-meter-optimum-value {
+  background: var(--color-meter);
+}
+
+@media (width < 860px) {
+  .log-content {
+    padding-inline: 44px var(--space-4);
+  }
+
+  .log-content::before {
+    inset-inline-start: 18px;
+  }
+
+  .message::before {
+    inset-inline-start: -31px;
+  }
+
+  .message-note::before {
+    inset-inline-start: -27px;
+  }
+
+  .session-header {
+    padding-inline: var(--space-4);
+  }
+
+  .talk-end {
+    margin: 0 8px 8px;
+  }
+}
+
+/* Very little height: what was said keeps some of it. */
+@media (height < 520px) {
+  .composer textarea {
+    min-height: calc(var(--text-reading) * 1.5);
+  }
+}

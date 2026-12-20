@@ -74,7 +74,7 @@ fn auth_right_token() {
                 "agent", "burst", "channel", "engine", "events", "fake", "limits",
                 "links", "message", "price", "profile", "project", "provider",
                 "repository", "search", "secrets", "session", "settings", "terminal",
-                "thread", "usage", "workspace",
+                "thread", "usage", "workspace", "worktree",
             ],
             "scopes": ["all"],
         }

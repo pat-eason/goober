@@ -27,6 +27,19 @@ const SENTENCES: Record<string, string> = {
   project_not_found: "This project isn't there any more.",
   session_not_found: "This session isn't there any more.",
 
+  // Conversations.
+  message_not_found: "This message isn't there any more.",
+  burst_not_found: "This is over already.",
+  message_empty: "There is nothing in it yet.",
+  session_closed: "This session is closed. Open it again first.",
+  nobody_to_answer:
+    "Every agent here is archived, so nobody can answer. Bring one back, or start a new session.",
+  question_answered: "This question has been answered already.",
+  session_busy:
+    "An agent is writing here, and is shown this. Wait until it is done, or stop it, and try again.",
+  profile_text:
+    "This is what you say about yourself. You can delete it in Settings, under You.",
+
   // Names and texts.
   name_empty: "It needs a name.",
   name_characters:

@@ -239,7 +239,7 @@ impl Planned {
 impl ProjectWorkspaces {
     /// Something is left of a worktree that was not made, and nobody can be sure
     /// that it is safe to remove. Say so.
-    async fn keep_rest(&self, workspace: &Id, failure: &tree::Failure) {
+    pub(in crate::services) async fn keep_rest(&self, workspace: &Id, failure: &tree::Failure) {
         let (left, id) = (failure.left, workspace.clone());
         let why = Why::from(failure.why.code);
         tracing::warn!(%workspace, why = why.code, "a workspace was not made, and some is left");

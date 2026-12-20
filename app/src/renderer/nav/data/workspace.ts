@@ -31,6 +31,7 @@ import type {
   UpdateProject,
 } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
+import type { Delivery } from "../../../preload/api.ts";
 import { call, follow } from "../../shell/engine.ts";
 import { type Kind, Mirror, type MirrorState, type Of } from "./mirror.ts";
 
@@ -187,7 +188,23 @@ type KindName = keyof typeof KINDS;
 type State = MirrorState<typeof KINDS>;
 export type Things = State["things"];
 
-const mirror = new Mirror(KINDS, follow);
+const listeners = new Set<(message: Delivery) => void>();
+
+/**
+ * Hear everything that the mirror hears, after it. There is one subscription for
+ * the whole page: the mirror begins it, and begins it again after a
+ * `resync_required`. See `Delivery`.
+ */
+export function listen(listener: (message: Delivery) => void): void {
+  listeners.add(listener);
+}
+
+const mirror = new Mirror(KINDS, (since, handler) =>
+  follow(since, (message) => {
+    handler(message);
+    for (const listener of listeners) listener(message);
+  }),
+);
 window.goober.onStatus(({ state }) => {
   if (state === "connected") mirror.connected();
 });
@@ -525,6 +542,24 @@ export const setSetting = <K extends Key>(
     async () => {
       const { seq, value: done } = await call("settings.set", { key, value });
       return { seq, value: done.values[key] as SettingValue };
+    },
+  );
+
+const SITES = "links.allowed_sites";
+
+/**
+ * Whether links to this site open without a question. `host` is the `hostname`
+ * of an address. Does not show before it is stored, as with the limits.
+ */
+export const setSiteAllowed = (host: string, allowed: boolean): Promise<void> =>
+  mirror.change(
+    "settings",
+    SITES,
+    (now) => now,
+    async () => {
+      const method = allowed ? "links.allow_site" : "links.remove_site";
+      const { seq, value } = await call(method, { host });
+      return { seq, value: value.values[SITES] as SettingValue };
     },
   );
 

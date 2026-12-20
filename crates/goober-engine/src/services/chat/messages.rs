@@ -9,9 +9,9 @@ use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 
-use super::{Chat, ChatError, Place, lock, send};
+use super::{Chat, ChatError, Place, history, lock, merges, send};
 use crate::services::threads;
-use crate::services::workspace::Rows;
+use crate::services::workspace::{Rows, participants};
 
 /// How much text goes into one answer, unless a single message has more. JSON
 /// can make it several times as long, and a frame holds 4 MiB.
@@ -87,7 +87,28 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         via_assistant: row.get::<_, Option<String>>(18)?.is_some(),
         created_at: row.get(19)?,
         place: number(20)?.map(i64::unsigned_abs),
+        // See `with_notices`.
+        merge: None,
     })
+}
+
+/// Say of the messages that came out of a thread what they are. They are all in
+/// this session.
+fn with_notices(db: &impl Rows, session: &Id, messages: &mut [Message]) -> Result<(), StoreError> {
+    let ids = messages.iter().filter(|it| merges::may_be_merge(&it.kind));
+    let ids: Vec<_> = ids.map(|it| it.id.clone()).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let Some(all) = participants(db, session)? else {
+        return Ok(());
+    };
+    let names = history::names(db, &all)?;
+    let mut found = merges::read(db, &names, &ids, false)?;
+    for message in messages {
+        message.merge = found.remove(&message.id).map(merges::Found::notice);
+    }
+    Ok(())
 }
 
 /// The last event that `db` can see. Read beside the answer that it goes with.
@@ -103,15 +124,21 @@ pub(super) fn no_message() -> ChatError {
 }
 
 /// One message as the database has it.
-pub(super) fn stored(db: &impl Rows, id: &Id) -> Result<Versioned<Message>, ChatError> {
+pub(in crate::services) fn stored(
+    db: &impl Rows,
+    id: &Id,
+) -> Result<Versioned<Message>, ChatError> {
     let sql = format!(
         "{MESSAGE} JOIN session AS s ON s.id = m.session_id
          WHERE m.id = ?1 AND s.kind = 'chat'"
     );
     let value = db.one(&sql, [id.as_str()], message)?;
+    let mut value = value.ok_or_else(no_message)?;
+    let session = Id::parse(&value.session_id)?;
+    with_notices(db, &session, std::slice::from_mut(&mut value))?;
     Ok(Versioned {
         seq: newest(db)?,
-        value: value.ok_or_else(no_message)?,
+        value,
     })
 }
 
@@ -311,7 +338,8 @@ fn page(
            WHERE number = 1 OR size <= ?5)
          ORDER BY m.placed_seq, m.created_seq"
     );
-    let messages = db.rows(&sql, (session, thread, before, limit, PAGE_BYTES), message)?;
+    let mut messages = db.rows(&sql, (session, thread, before, limit, PAGE_BYTES), message)?;
+    with_notices(db, &line.session, &mut messages)?;
     let first = messages.first().and_then(|message| message.place);
     let earlier = match first {
         Some(first) => db.one(

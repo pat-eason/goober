@@ -536,7 +536,8 @@ out, it is the repository's `default_base_ref`, and without one the branch that
 is checked out. Expressions such as `main~1` are refused.
 
 The worktree goes to `<root>/<repository>/<project>` on the new branch
-`goober/<project>`, or the one that `branch` names. Folders get the letters,
+`goober/<project>`, or the one that `branch` names. Branches below
+`goober/rescued/` are made when a workspace with commits on no branch goes. Folders get the letters,
 digits, `-` and `_` of a name, in lower case.
 
 ### From `creating` to `ready`
@@ -589,9 +590,81 @@ workspace `missing`. When the same folder is back, the workspace is what it was.
 Nobody looks in between, so ask before you tell the user that a folder is gone,
 and after a drive was attached.
 
+A folder that is back while git has lost its record of it stays `missing`.
+[`workspace.recover`](#getting-a-workspace-back) makes it work again.
+
 A terminal starts only in a workspace that is `ready`, and in no folder inside
 one that is not. To go on without a setup that keeps failing, use
-`workspace.setup_retry` with `setup: "skip"`.
+`workspace.setup_retry` with `setup: "skip"`. The message of
+`workspace_not_ready` says that too.
+
+### Removing a workspace
+
+The types are in `project_workspace_removal.ts`. The `id` in `worktree.*` is that
+of a separate build worktree.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `workspace.report`, `worktree.report` | `ById` | `WorkspaceReport` |
+| `workspace.remove`, `worktree.remove` | `RemoveWorkspace` | `WorkspaceRemoval` |
+| `workspace.recover` | `RecoverWorkspace` | `WorkspaceRecovery` |
+| `workspace.restore_from_trash` | `ById` | `WorkspaceRecovery` |
+| `workspace.forget` | `ById` | `WorkspaceForgotten` |
+| `workspace.delete_merged_branch` | `ById` | `Empty` |
+
+1. Ask for `workspace.report` and show all of it. A group with `checked: false`
+   is one that could not be looked at, or not completely.
+2. When the user agrees, send `workspace.remove` with the `seen` of that report.
+   Never send one that the user has not seen.
+3. Look at `outcome`:
+
+| `outcome` | Meaning |
+|---|---|
+| `trashed` | The folder is in the Trash. The branch and the project stay |
+| `workspace_has_work` | There was no `seen`, and there is something to show. Nothing was moved |
+| `workspace_changed` | The `seen` was for another state. Nothing was moved. Show the new `report` |
+| `unlinked` | The project uses a folder that Goober did not make. That is forgotten, and the project is closed |
+
+The state is `removing` from when Goober looks at the folder for the last time
+until it has gone. No terminal starts in it then, and no coding agent may. An
+engine that starts finds out what became of those that are still `removing`.
+
+Moving a folder can take a while in a large repository, because git looks at every
+file before. The answer comes when it is over. It goes on when the client has
+gone.
+
+### Getting a workspace back
+
+`workspace.recover` is for one that is `trashed` or `missing`:
+
+| `outcome` | Meaning |
+|---|---|
+| `returned` | The folder was there, and worked |
+| `reattached` | The folder was there, and git knows it again. Its files are as they were. `branch_moved`: the branch has other commits than when it went |
+| `recreated` | There was no folder. A new one has the last commit of the branch, and lacks `recovered_lost`. With `setup`, wait for the setup as for a new project |
+
+`workspace.restore_from_trash` puts the folder back first and then does the same.
+It knows the place from when the folder went, and does not look for it elsewhere.
+Use `workspace.recover` after the user has put a folder back by hand.
+
+`workspace.forget` gives a workspace up and closes its project. Its files stay.
+There is no way back, except making a new project.
+
+`workspace.delete_merged_branch` is for after the folder is gone. It deletes the
+branch if all its commits are in the branch or tag that it was made from.
+
+| Event | State | `data` |
+|---|---|---|
+| `workspace.removing` | `removing` | `was`, the state before |
+| `workspace.kept` | the state before | `code`. It was not moved, or not recovered |
+| `workspace.trashed` | `trashed` | `rescued`: a branch was made for commits on none. `place_known` |
+| `workspace.recovering` | `creating` | A new folder is being made |
+| `workspace.recovered` | the state before. For a new folder `ready`, or `creating` until its setup begins | `recreated` |
+| `workspace.forgotten` | `forgotten` | |
+| `workspace.branch_deleted` | | |
+
+For a build worktree they begin with `worktree.`, and the entity is the
+`build_worktree`.
 
 ### The folder for worktrees
 
@@ -621,6 +694,13 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `copy_path_outside`, `copy_symlink`, `copy_not_regular`, `copy_not_found`, `copy_not_ignored`, `copy_too_large`, `copy_too_many`, `copy_twice`, `copy_failed` | The message says which entry by its number |
 | `setup_running`, `setup_not_failed`, `setup_not_defined`, `workspace_is_folder`, `workspace_busy`, `project_closed` | Nothing can be tried again or cancelled now |
 | `repository_removed` | The files of the workspace are gone, and so is its repository |
+| `workspace_in_use` | The message says what runs in it |
+| `workspace_not_ours`, `workspace_not_recognized`, `workspace_locked`, `workspace_has_nested_worktree`, `workspace_has_other_project` | It is not moved, whatever the user says. See [Removing a workspace](SECURITY.md#removing-a-workspace) |
+| `workspace_missing`, `workspace_trashed`, `workspace_not_trashed`, `workspace_forgotten`, `workspace_unreadable` | The folder is not where this needs it |
+| `trash_failed`, `folder_changed`, `commits_not_kept` | Nothing was moved |
+| `workspace_unfinished_work` | Git's record has a rebase, a merge or submodules, so the folder has to be put back |
+| `trash_place_unknown`, `not_in_trash`, `trash_not_allowed`, `not_restored`, `reattach_unavailable` | The message says what the user can do by hand |
+| `branch_not_found`, `branch_checked_out`, `branch_not_merged`, `branch_moved` | The branch stays, or is gone already |
 | `setup_log_not_read`, `setup_log_not_deleted` | `project.purge` gives the second one, and has purged nothing |
 | `engine_stopping` | The engine is ending, and starts nothing any more |
 
@@ -772,7 +852,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `message.get` | `ById` | `Versioned<Message>` |
 | `burst.get`, `burst.stop` | `ById` | `Versioned<Burst>` |
 | `burst.continue` | `ContinueBurst` | `Versioned<Burst>` |
-| `message.purge`, `session.purge` | `ById` | `Versioned<ChatPurge>` |
+| `message.purge`, `session.purge` | `PurgeText` | `Versioned<ChatPurge>` |
 | `limits.get` | | `SpendLimits` |
 | `limits.set` | `SetLimits` | `SpendLimits` |
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
@@ -831,12 +911,16 @@ types are in `threads.ts`.
 |---|---|---|
 | `thread.fork` | `ForkThread` | `Versioned<Thread>` |
 | `thread.get`, `thread.park`, `thread.reopen` | `ById` | `Versioned<Thread>` |
+| `thread.rename` | `RenameThread` | `Versioned<Thread>` |
 | `thread.list`, `thread.list_open` | `ListThreads` | `Page<Thread>` |
+
+What ends a thread is under [The end of a thread](#the-end-of-a-thread).
 
 | Event | When |
 |---|---|
 | `thread.forked` | `data` has the `session_id`, the `parent_thread_id` and the `fork_message_id` |
-| `thread.parked`, `thread.reopened` | `data` has the `session_id` |
+| `thread.parked`, `thread.reopened`, `thread.renamed` | `data` has the `session_id` |
+| `thread.merged`, `thread.handed_off`, `thread.discarded` | It is over |
 
 `session.send_message` and `message.list` take a `thread_id`. All else about
 messages, bursts, questions, limits and costs is the same in a thread as in the
@@ -874,6 +958,75 @@ end: replies are written, and a question can be answered. Stop it with
 What waited has its turn when the user says something new in the thread, or with
 `session.send_waiting`, which leaves parked threads alone. Threads that branched
 from a parked one are not parked, and new ones can branch from it.
+
+**A new title** can be given at any time, also to a thread that is over. An empty
+one removes it. `thread.renamed` has the ids of both titles and no text. Where a
+thread came back before, agents go on seeing the title it had then.
+
+### The end of a thread
+
+A thread ends in one of four ways. Its result comes back to the line it branched
+from, as a **recap** or as a whole (**full**). Or it goes on in a session of its
+own, which starts with a note (**handoff**). Or the user lets it go. The types
+are in `thread_merge.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `thread.merge.preview` | `ById` | `Versioned<MergePreview>` |
+| `thread.merge.draft` | `DraftMerge` | `Versioned<MergeDraft>` |
+| `thread.merge.confirm` | `ConfirmMerge` | `Versioned<Merged>` |
+| `thread.discard` | `ById` | `Versioned<Thread>` |
+
+**First the preview.** It says where the result goes, which threads stay behind,
+how much bringing back everything adds, and the most that a draft can cost. It
+changes nothing and sends nothing.
+
+**Where it goes.** One step up: to the line that the thread branched from. To get
+from deeper down to the main line takes a merge for each step. If that line is a
+thread that is over, it goes to the nearest one above that is not, or to the main
+line; `rerouted` is true then, and the agents are told. A parked thread is not
+over. Threads that branched from the one that ends stay open and as they were.
+
+**A draft** is asked for with `thread.merge.draft`, for a recap or a note. The
+agent that spoke last writes it, with everything it saw in the thread. It counts
+toward the limit of the day, like a reply, but nobody is asked about it:
+`shown_micro_usd` is the amount from the preview that the user has seen. If it can
+cost more by now, the answer is `price_changed` and nothing is sent. The text
+comes back in the answer and is stored nowhere. Agents never see it. The user can
+change it, throw it away, or write their own without a draft.
+
+**Confirming** is what ends the thread. Send the `seq` of what the user saw: that
+of the draft if there was one, or else that of the preview. If something in the
+thread was said or deleted since, the answer is `merge_stale` and nothing has
+happened. The same goes for `into_thread_id`, where the user was told it goes, and
+`merge_target_changed`. A `draft_id` is as old as its draft, whatever the `seq`
+is, because a draft can repeat what was deleted since. Leave it out only when the
+text is not made from one. Nobody may be writing in the thread or where it goes.
+Everything happens in one transaction: either the message is there and the thread
+is over, or neither.
+
+The result is one message of the kind `merge`, or `handoff` in the new session.
+Nothing else changes, and no agent is asked anything by it. Agents are shown it
+as a message from Goober with a few lines on top, which say what it is, where the
+thread branched, and that its text is quoted. The same lines are in
+`merge.notice` of the message. They are made from what is stored, by no model,
+and never change afterwards. So the client has nothing to make up.
+
+With `full` the `body` of the message is empty. What it stands for are the
+messages of the thread, from `message.list` with `merge.thread_id`. Agents are
+shown them in one block, each with its author.
+
+A handoff makes a session in the same project, with the agents that are not
+archived. Its title is what the user gave, or none.
+
+**Letting it go** with `thread.discard` leaves its messages where they are.
+
+| Event | `data` |
+|---|---|
+| `thread.merged`, `thread.handed_off` | `session_id`; `mode`; `outcome`, the status of the thread; `message_id` of the result, with `into_session_id` and `into_thread_id`; `draft_edited`, which is null when there was no draft or the engine was started again since; `header_version`; and what the lines on top are made from |
+| `thread.discarded` | `session_id` and `outcome` |
+
+The message has no event of its own.
 
 ### A reply as it is written
 
@@ -1004,14 +1157,26 @@ the `note` `profile` the answer is `profile_text`.
 
 A message cannot be deleted while somebody is writing who is shown it. That is
 while there is a burst, running or waiting, or a draft in the line that it is in,
-or in a thread that begins with it, at any depth. What goes on elsewhere in the
-session is no obstacle, and a message that waits for its turn can always be
-deleted. `session.purge` has to wait for everything in the session. The answer is
-`session_busy` then.
+in a thread that begins with it, at any depth, or in a line where such a thread
+came back as a whole. What goes on elsewhere in the session is no obstacle, and a
+message that waits for its turn can always be deleted. `session.purge` has to wait
+for everything in the session. The answer is `session_busy` then.
 
-`copies` lists texts that were made from what is gone and can repeat it: recaps,
-merges and notes from the threads that had it, and instructions of coding runs.
-They are still there. `finished` and `blocked_by` mean the same as when
+A thread that came back as a whole is not a copy. What is deleted in the thread is
+gone where it came back to, and everywhere that came back to since.
+
+`copies` lists texts that were made from what is gone and can repeat it: recaps
+and notes from the threads that had it, what was made from those in turn, in other
+sessions too, and instructions of coding runs. They are still there. Say so to the
+user, and offer to delete them as well: with `copies` set to true in the request
+all the messages among them go at the same time, or nothing does. That waits until
+nobody is writing who is shown one of them. Instructions of coding runs stay, and
+are listed.
+
+Deleting a message that stands for a whole thread takes it out of that line. The
+thread still has its messages and is listed with the kind `thread`.
+
+`finished` and `blocked_by` mean the same as when
 [a project is purged](#purging-a-project). A purge reaches no text that was sent
 to a provider.
 
@@ -1021,20 +1186,25 @@ to a provider.
 |---|---|
 | `message_not_found`, `burst_not_found`, `session_not_found` | There is none with this id, or it is not an id |
 | `message_empty`, `text_too_long` | |
-| `session_closed` | Nothing can be sent in it, and no thread can branch |
+| `session_closed` | Nothing can be sent in it, no thread can branch, and what a thread there can still do is be let go |
 | `thread_not_found` | This session has none with this id |
 | `thread_parked`, `thread_closed` | Nothing can be sent in it. Only a parked one can be opened again |
 | `thread_depth_limit` | The parent is as deep as a thread can be |
 | `branch_point_not_in_thread` | The message was not written in the parent named, or in the main line if none was |
 | `branch_point_not_ready` | The message waits for its turn, or it or a reply before it is still being written |
 | `branch_point_empty` | The reply ended before its first word. Branch from the message before it |
+| `thread_empty` | Nothing was said in the thread. It can only be let go |
+| `thread_busy`, `merge_target_busy` | An agent is writing in the thread that is to end, or where its result goes |
+| `merge_stale`, `merge_target_changed` | It is not what the user was shown any more. Ask for a new preview |
+| `price_changed` | The draft can cost more than the user was shown |
 | `nobody_to_answer` | Every agent that could is archived |
 | `limits_not_set` | The user has to choose both limits first |
 | `question_answered` | The question is not open any more |
 | `session_busy`, `profile_text` | See [Deleting text](#deleting-text) |
 | `amount_too_large` | A limit or price above a million dollars |
 | `provider_unknown`, `model_invalid` | |
-| `price_unknown`, `daily_stop`, `no_key`, `provider_unavailable`, and the codes of the Keychain | `provider.test` only, for which nobody is asked |
+| `context_full` | The conversation is longer than the model can read, so it can write no draft |
+| `price_unknown`, `daily_stop`, `no_key`, `provider_unavailable`, and the codes of the Keychain | `provider.test` and `thread.merge.draft` only, for which nobody is asked |
 
 ### An engine for tests
 

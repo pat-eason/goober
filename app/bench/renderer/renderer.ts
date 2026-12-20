@@ -1,7 +1,7 @@
 // Runs one scenario and reports. The order is fixed: mount, flood, then start
 // the streams and measure frames, memory and typing under that load.
 
-import type { BenchApi, Fixture, RunPlan } from "../shared.ts";
+import type { Fixture, RunPlan } from "../shared.ts";
 import { epoch, round, sleep } from "../shared.ts";
 import {
   ContextCounter,
@@ -19,12 +19,6 @@ import {
   QUERIES,
   QUERY_COUNT,
 } from "./pane.ts";
-
-declare global {
-  interface Window {
-    bench: BenchApi;
-  }
-}
 
 const MAX_PANES = 8;
 const { bench } = window;

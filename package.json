@@ -27,6 +27,9 @@
   "pnpm": {
     "overrides": {
       "electron-winstaller": "-"
+    },
+    "patchedDependencies": {
+      "@xterm/addon-webgl@0.19.0": "patches/@xterm__addon-webgl@0.19.0.patch"
     }
   }
 }

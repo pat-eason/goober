@@ -22,9 +22,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::common::{Engine, PATIENCE, play_the_engine, temp_dir};
+use crate::common::{Engine, PATIENCE, play_the_engine_with, temp_dir};
 use crate::delivery::Follower;
 use crate::workspace::{self, App, id};
+
+pub mod removal;
 
 /// Not a test. [`Scene`] runs this binary again with only this in it.
 #[test]
@@ -35,9 +37,10 @@ fn engine_process() {
         // would otherwise want the terminal that these tests were started in.
         let _ = nix::unistd::setsid();
     }
-    play_the_engine(|context, registry| {
+    play_the_engine_with(removal::trash, |context, registry| {
         workspace::add_methods(context, registry);
         add_methods(context, registry);
+        removal::add_methods(context, registry);
     });
 }
 
@@ -378,12 +381,14 @@ pub fn path(project: &Value) -> PathBuf {
 }
 
 /// Files of the engine's own: the database with everything beside it, and the
-/// logs. Not the worktrees, which are in the same place during development.
+/// logs. Not the worktrees and the Trash, which are in the same place during
+/// development.
 pub fn files_with(engine: &Engine, canaries: &[&workspace::Canary]) -> Vec<String> {
     let mut found = Vec::new();
     for entry in fs::read_dir(engine.data_dir()).expect("lists") {
         let path = entry.expect("an entry").path();
-        if path.is_dir() && !path.ends_with("workspaces") {
+        let is_the_users = path.ends_with("workspaces") || path.ends_with("trash");
+        if path.is_dir() && !is_the_users {
             found.extend(workspace::files_with(&path, canaries));
         } else if path.is_file() {
             let bytes = fs::read(&path).expect("reads");
