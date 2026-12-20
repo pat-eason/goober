@@ -51,9 +51,10 @@ pub(crate) mod words;
 
 pub use error::WorkspaceError;
 pub use participants::{Participant, Participants, participants};
+pub(super) use projects::find as find_project;
 pub use provision::{NewProject, Pending, PlannedWorktree, Provisioner, Worktree};
 pub use rows::Rows;
-pub(super) use rows::{Window, same, text, versioned};
+pub(super) use rows::{Window, same, some_text, text, versioned};
 pub(super) use sessions::create as create_session;
 pub(super) use words::short;
 

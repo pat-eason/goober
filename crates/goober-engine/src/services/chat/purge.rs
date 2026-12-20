@@ -14,6 +14,9 @@
 //! same time. Instructions of coding runs are only listed: they are the record
 //! of what a program was told to do.
 //!
+//! So it is with tasks. A suggestion goes with the message that it was made
+//! from. A task that the user accepted is listed, and goes with the copies.
+//!
 //! While a reply is being written, the conversation it belongs to is on its way
 //! to a provider, and will be again for the next reply of the same burst. So
 //! the purge of a message is refused while there is a burst or a draft in a
@@ -25,14 +28,15 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use goober_protocol::chat::{ChatPurge, TextCopy};
+use goober_protocol::chat::{ChatPurge, TasksPurged, TextCopy};
 use goober_protocol::workspace::Versioned;
-use goober_store::{Actor, ContentId, Id, NewEvent, PurgeOutcome, RowChange, Value, WriteTx};
+use goober_store::{Actor, ContentId, Id, NewEvent, PurgeOutcome, Row, RowChange, Value, WriteTx};
 
 use super::drafts::{Counted, busy};
 use super::history::{self, A_MESSAGE, A_SESSION, Place, reach};
 use super::messages::{check_session, newest, no_message};
 use super::{Chat, ChatError, lock, send};
+use crate::services::tasks::{Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted};
 use crate::services::workspace::Rows;
 
 /// The text of messages, also in parts. What the user says about themselves is
@@ -95,6 +99,14 @@ impl Gone {
         match self {
             Self::Message { id, .. } => (A_MESSAGE, id),
             Self::Session(id) => (A_SESSION, id),
+        }
+    }
+
+    /// For the tasks that were made from it.
+    fn origin(&self) -> Origin {
+        match self {
+            Self::Message { id, .. } => Origin::Message(id.clone()),
+            Self::Session(id) => Origin::Session(id.clone()),
         }
     }
 
@@ -199,11 +211,11 @@ impl Chat {
         let chat = self.clone();
         let done = self
             .write(move |tx| {
-                let copies = purge(tx, &chat, actor, &gone, with_copies)?;
-                Ok((newest(tx)?, copies))
+                let left = purge(tx, &chat, actor, &gone, with_copies)?;
+                Ok((newest(tx)?, left))
             })
             .await?;
-        let (seq, copies) = done.value;
+        let (seq, (copies, tasks)) = done.value;
         // Fingerprints of prompts that will not come again.
         lock(&self.inner.known).retain(|(of, _), _| !with_copies && *of != session);
         let blocked_by = match done.purge {
@@ -221,19 +233,21 @@ impl Chat {
                 finished: blocked_by.is_none(),
                 blocked_by,
                 copies,
+                tasks,
             },
         })
     }
 }
 
-/// All of it in one transaction. Returns what can still repeat the text.
+/// All of it in one transaction. Returns what can still repeat the text, and what
+/// became of the tasks.
 fn purge(
     tx: &mut WriteTx<'_>,
     chat: &Chat,
     actor: Actor,
     gone: &Gone,
     with_copies: bool,
-) -> Result<Vec<TextCopy>, ChatError> {
+) -> Result<(Vec<TextCopy>, TasksPurged), ChatError> {
     let (seed, of) = gone.seed();
     if let Gone::Session(session) = gone {
         check_session(tx, session)?;
@@ -256,15 +270,40 @@ fn purge(
             tx.append(message_purged(actor, &Id::parse(&copy.id)?, &line))?;
         }
     }
+    // Suggestions that nobody wanted go with the message. Tasks stay, unless
+    // the user wants the copies gone too.
+    let origin = gone.origin();
+    let waiting = counts_of(tx, &origin)?.waiting;
+    let mut tasks = never_accepted(tx, &origin)?;
+    if with_copies {
+        for copy in unplaced(tx, &reach(seed, TASK_COPIES), of)? {
+            tasks.push(Id::parse(&copy.id)?);
+        }
+        tasks.sort();
+        tasks.dedup();
+    }
+    texts.extend(forget(tx, actor, &tasks)?);
     tx.purge(actor, &texts)?;
 
     let left = copies(tx, gone)?.into_iter().map(|(copy, _)| copy);
     let mut left: Vec<_> = left.collect();
-    left.extend(listed(tx, &reach(seed, BRIEFS), of)?.into_iter().map(only));
-    if let Gone::Message { id, .. } = gone {
-        left.extend(listed(tx, WHOLE_THREAD, id)?.into_iter().map(only));
+    let kept = unplaced(tx, &reach(seed, TASK_COPIES), of)?;
+    let purged = TasksPurged {
+        suggestions: waiting,
+        kept: u32::try_from(kept.len()).unwrap_or(u32::MAX),
+    };
+    left.extend(kept);
+    let mut briefs = unplaced(tx, &reach(seed, BRIEFS), of)?;
+    for brief in unplaced(tx, &reach(seed, TASK_BRIEFS), of)? {
+        if !briefs.contains(&brief) {
+            briefs.push(brief);
+        }
     }
-    Ok(left)
+    left.extend(briefs);
+    if let Gone::Message { id, .. } = gone {
+        left.extend(unplaced(tx, WHOLE_THREAD, id)?);
+    }
+    Ok((left, purged))
 }
 
 /// The conversations that somebody is writing in.
@@ -306,12 +345,7 @@ fn copies(db: &impl Rows, gone: &Gone) -> Result<Vec<(TextCopy, Place)>, ChatErr
 
 fn listed(db: &impl Rows, sql: &str, of: &Id) -> Result<Vec<(TextCopy, Place)>, ChatError> {
     let rows = db.rows(sql, [of.as_str()], |row| {
-        let copy = TextCopy {
-            kind: row.get(0)?,
-            id: row.get(1)?,
-            session_id: row.get(2)?,
-        };
-        Ok((copy, row.get::<_, Option<String>>(3)?))
+        Ok((copy(row)?, row.get::<_, Option<String>>(3)?))
     })?;
     let rows = rows.into_iter().map(|(copy, thread)| {
         let session = copy.session_id.as_deref().unwrap_or_default();
@@ -321,6 +355,15 @@ fn listed(db: &impl Rows, sql: &str, of: &Id) -> Result<Vec<(TextCopy, Place)>, 
     rows.collect()
 }
 
-fn only((copy, _): (TextCopy, Place)) -> TextCopy {
-    copy
+/// The same for what is in no line, or where it does not matter in which.
+fn unplaced(db: &impl Rows, sql: &str, of: &Id) -> Result<Vec<TextCopy>, ChatError> {
+    Ok(db.rows(sql, [of.as_str()], copy)?)
+}
+
+fn copy(row: &Row<'_>) -> rusqlite::Result<TextCopy> {
+    Ok(TextCopy {
+        kind: row.get(0)?,
+        id: row.get(1)?,
+        session_id: row.get(2)?,
+    })
 }

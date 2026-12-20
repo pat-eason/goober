@@ -3,6 +3,8 @@
 //! The address of a link can carry what an agent has read to whoever owns the
 //! site. So only the user adds one, with a click of their own, and it stands
 //! for exactly that host.
+//! What runs on this Mac is never one of them: opening an address there can make a
+//! program do something, so that asks each time.
 //!
 //! One site at a time, and not the whole list: two windows that each add one
 //! must not undo each other's.
@@ -13,7 +15,7 @@ use goober_store::{Actor, WriteTx};
 use serde_json::json;
 
 use super::{ALLOWED_SITES, Settings, SettingsError, changed, current, known, set_own, versioned};
-use crate::settings_registry::is_host;
+use crate::settings_registry::{is_host, is_this_mac};
 
 impl Settings {
     pub async fn allow_site(
@@ -22,10 +24,10 @@ impl Settings {
         params: AllowedSite,
     ) -> Result<Versioned<SettingsChanged>, SettingsError> {
         let AllowedSite { host } = params;
-        if !is_host(&host) {
+        if !is_host(&host) || is_this_mac(&host) {
             return Err(SettingsError::refused(
                 "host_invalid",
-                "host: the name of one host in small letters, without a port or a path",
+                "host: the name of one host in small letters, without a port or a path, and not this Mac",
             ));
         }
         let done = self.write(move |tx| {
@@ -57,6 +59,8 @@ fn change(
 ) -> Result<Versioned<SettingsChanged>, SettingsError> {
     let now = current(tx, ALLOWED_SITES)?;
     let mut hosts: Vec<String> = serde_json::from_value(now).unwrap_or_default();
+    // From before this was a rule.
+    hosts.retain(|host| !is_this_mac(host));
     edit(&mut hosts);
     set_own(tx, actor, ALLOWED_SITES, &json!(hosts))?;
     let changed = changed(tx, [known(ALLOWED_SITES)?], None)?;

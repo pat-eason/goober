@@ -28,6 +28,8 @@ use Use::{Body, Never, Title};
 const PLACE: &str = "where something is on the drive";
 const REVIEW: &str = "a review of files quotes what is in them";
 const ASSISTANT: &str = "what the assistant was asked and what it found";
+/// Suggestions that nobody has accepted are among them, and every old version.
+const TASK: &str = "a project's list shows its tasks, and they are not found elsewhere yet";
 
 /// Each text column: its table, its name, and what it is used for.
 #[rustfmt::skip]
@@ -74,6 +76,9 @@ pub const TEXTS: &[(&str, &str, Use)] = &[
     ("setting", "value_content_id", Never("the app finds its settings by itself")),
     ("setting_change", "new_content_id", Never("the app finds its settings by itself")),
     ("setting_change", "old_content_id", Never("the app finds its settings by itself")),
+    ("task_version", "acceptance_content_id", Never(TASK)),
+    ("task_version", "details_content_id", Never(TASK)),
+    ("task_version", "title_content_id", Never(TASK)),
     ("terminal", "cwd_content_id", Never(PLACE)),
     ("thread", "title_content_id", Title(Thread)),
     ("workspace", "base_ref_content_id", Never(PLACE)),

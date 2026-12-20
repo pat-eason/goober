@@ -29,6 +29,7 @@ pub fn viewer(name: &str) -> Viewer {
         persona: format!("You are {name}, who grows vegetables."),
         user: handle("pat"),
         about_user: "I have a small garden.".to_owned(),
+        suggest_tasks: false,
     }
 }
 

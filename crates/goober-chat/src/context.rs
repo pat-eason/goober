@@ -17,6 +17,7 @@
 use crate::names::{APP, AgentId, Handle};
 use crate::provider::ProviderRequest;
 use crate::speaker::{app_tag, end_line, escape, tag, tagged};
+use crate::tasks_prompt::TASKS_LINE;
 use crate::thread_merge::Merge;
 
 /// Stands for a message whose text was purged.
@@ -95,6 +96,8 @@ pub struct Viewer {
     /// What the user wrote about themselves, as it was when the session was
     /// created. A later change is an [`Entry::ProfileEdit`].
     pub about_user: String,
+    /// Ask it to suggest tasks. See [`crate::tasks_prompt`].
+    pub suggest_tasks: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -184,9 +187,9 @@ fn from_others(tag: &str, text: &str) -> Block {
 }
 
 /// The persona, then what the user says about themselves, then how to read the
-/// conversation.
+/// conversation, and how to suggest tasks.
 fn instructions(viewer: &Viewer) -> Vec<String> {
-    let mut parts = Vec::with_capacity(3);
+    let mut parts = Vec::with_capacity(4);
     if !viewer.persona.trim().is_empty() {
         parts.push(viewer.persona.clone());
     }
@@ -206,6 +209,9 @@ fn instructions(viewer: &Viewer) -> Vec<String> {
          without a tag. To ask another participant for a reply, write @ and their name.",
         me = viewer.handle.as_str()
     ));
+    if viewer.suggest_tasks {
+        parts.push(TASKS_LINE.to_owned());
+    }
     parts
 }
 

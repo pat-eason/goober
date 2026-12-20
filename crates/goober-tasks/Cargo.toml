@@ -1,0 +1,15 @@
+[package]
+name = "goober-tasks"
+description = "What a suggestion of a task looks like, and how much of it is taken"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# It knows no engine, no chat, no terminal and no coding agent.
+[dependencies]
+goober-text = { path = "../goober-text", features = ["alike"] }
+
+[lints]
+workspace = true

@@ -9,7 +9,11 @@ import type {
   MessagePortMain,
   WebContents,
 } from "electron";
-import { externalAddress } from "../preload/address.ts";
+import {
+  externalAddress,
+  FROM_TERMINAL,
+  localAddress,
+} from "../preload/address.ts";
 import { appError, CHANNEL } from "../preload/api.ts";
 import { ORIGIN } from "./bundle.ts";
 import type { Link } from "./engine/link.ts";
@@ -129,8 +133,8 @@ export class Pages {
       else
         endView(outlet, refusal(appError("bad_request", "that is not an id")));
     });
-    ipc.on(CHANNEL.openLink, (event, address) =>
-      this.#openLink(event, address),
+    ipc.on(CHANNEL.openLink, (event, address, from) =>
+      this.#openLink(event, address, from),
     );
     ipc.on(CHANNEL.watchStatus, (event) => {
       const page = this.#sender(event);
@@ -229,11 +233,18 @@ export class Pages {
    * user has clicked a link, and checks that it was the user. Here it counts
    * whether there was a click or a key at all, which no page can pretend, and
    * each is good for one link.
+   *
+   * Where the link was is what the page says. It is only believed while the page
+   * shows a terminal, and then it is enough for something on this Mac. See "What
+   * is left to a page that was taken over" in docs/SECURITY.md.
    */
-  #openLink(event: IpcMainEvent, address: unknown): void {
+  #openLink(event: IpcMainEvent, address: unknown, from: unknown): void {
     const page = this.#sender(event);
     if (page === undefined || typeof address !== "string") return;
-    const external = externalAddress(address);
+    const isPrinted = from === FROM_TERMINAL && page.outlets.terminal.size > 0;
+    const external =
+      externalAddress(address) ??
+      (isPrinted ? localAddress(address) : undefined);
     if (external !== undefined && page.takeInput())
       this.#openExternal(external);
   }

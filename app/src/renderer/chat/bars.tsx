@@ -6,7 +6,7 @@ import { type MouseEvent, useEffect, useState } from "react";
 import { plainName } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { placeOf } from "../nav/places.ts";
-import { showDollars } from "../settings/money.ts";
+import { roundDollars, showDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -18,7 +18,7 @@ import { providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
 import type { Participant } from "./composer.tsx";
-import type { Conversation } from "./data/conversation.ts";
+import type { Conversation, Line } from "./data/conversation.ts";
 
 const names = new Intl.ListFormat("en");
 const nameOf = ({ agent }: Participant) => plainName(agent.name);
@@ -89,7 +89,17 @@ interface Asked {
 }
 
 const money = (micro: number | null) =>
-  micro === null ? "an unknown amount" : showDollars(micro);
+  micro === null ? "an unknown amount" : roundDollars(micro);
+
+/** All the digits of what is rounded in the question. Undefined without any. */
+function exactly(question: Question): string | undefined {
+  const { reserve_micro_usd: reserve, spent_micro_usd: spent } = question;
+  const all = [
+    reserve !== null && `${showDollars(reserve)} at most for this reply`,
+    spent !== null && `${showDollars(spent)} so far`,
+  ].filter((each) => each !== false);
+  return all.length > 0 ? `Exactly ${names.format(all)}.` : undefined;
+}
 
 function wordsFor(question: Question, who: Participant | undefined): Asked {
   const name = who ? nameOf(who) : "An agent";
@@ -97,7 +107,10 @@ function wordsFor(question: Question, who: Participant | undefined): Asked {
   const [reserve, spent, limit] = [
     money(question.reserve_micro_usd),
     money(question.spent_micro_usd),
-    money(question.limit_micro_usd),
+    // The user has chosen it, so it is as it was typed.
+    question.limit_micro_usd === null
+      ? "your limit"
+      : showDollars(question.limit_micro_usd),
   ];
   const limits = {
     href: addressOf("settings", "limits"),
@@ -169,6 +182,7 @@ export function Asking({
   who: Participant | undefined;
 }) {
   const { title, text, yes, link } = wordsFor(question, who);
+  const exact = exactly(question);
   const { busy, problem, run } = useAction();
   useEffect(() => announce(`${title} ${text}`), [title, text]);
   const answer = async () => {
@@ -187,12 +201,13 @@ export function Asking({
   };
   return (
     <div className="bar" data-bar="question" data-code={question.code}>
-      <div className="bar-text">
+      <div className="bar-text" title={exact}>
         <p className="bar-title">
           <span className="bar-waiting" aria-hidden="true" />
           <span>{title}</span>
         </p>
         <p className="soft">{text}</p>
+        {exact !== undefined && <p className="soft exact">{exact}</p>}
       </div>
       <div className="buttons">
         {/* What has to come first is the main thing to do. */}
@@ -221,14 +236,14 @@ export function Asking({
 const A_MOMENT = 1_500;
 
 /**
- * Messages that nobody works on: the engine ended before their turn, and does
- * not spend money by itself when it starts.
+ * Messages that nobody works on: the engine ended before their turn, or their
+ * thread was parked. Neither sends anything by itself when it goes on.
  */
 export function LeftWaiting({
-  session,
+  line: { session, thread },
   waiting,
 }: {
-  session: string;
+  line: Line;
   waiting: readonly Message[];
 }) {
   const [sure, setSure] = useState(false);
@@ -246,7 +261,10 @@ export function LeftWaiting({
         <span>
           {length === 1 ? "A message is" : `${length} messages are`} still
           waiting, because Goober's engine ended before{" "}
-          {length === 1 ? "its" : "their"} turn.
+          {length === 1 ? "its" : "their"} turn
+          {thread === undefined
+            ? "."
+            : ", or the thread was parked. Sending them also sends what is left waiting elsewhere in this session."}
         </span>
       </p>
       <div className="buttons">

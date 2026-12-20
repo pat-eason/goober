@@ -40,6 +40,31 @@ const SENTENCES: Record<string, string> = {
   profile_text:
     "This is what you say about yourself. You can delete it in Settings, under You.",
 
+  // Threads.
+  thread_not_found: "This thread isn't there any more.",
+  thread_parked: "This thread is parked. Pick it up first.",
+  thread_closed: "This thread is over, so nothing more can be done with it.",
+  thread_depth_limit:
+    "This thread is as deep as threads go. Branch from one further up.",
+  branch_point_empty:
+    "This reply ended before its first word, so nothing can begin there. Branch from the message before it.",
+  branch_point_not_in_thread:
+    "This was said in another thread. Branch from it there.",
+  branch_point_not_ready:
+    "Something up to this message is still being written or waits for its turn. Try again once that is done.",
+  thread_empty:
+    "Nothing has been said in this thread, so there is nothing to bring back. You can let it go.",
+  thread_busy:
+    "An agent is writing in this thread. Wait until it is done, or stop it, and try again.",
+  merge_target_busy:
+    "An agent is writing where this goes. Wait until it is done, or stop it, and try again.",
+  merge_target_changed:
+    "This would go somewhere else by now. Look again before you go on.",
+  merge_stale:
+    "Something in this thread has changed since you looked. Look again before you go on.",
+  price_changed:
+    "By now this can cost more than you were shown, so nothing was sent. Look at the price again.",
+
   // Names and texts.
   name_empty: "It needs a name.",
   name_characters:

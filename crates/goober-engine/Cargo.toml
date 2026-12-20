@@ -26,7 +26,8 @@ goober-pty = { path = "../goober-pty" }
 goober-search = { path = "../goober-search" }
 goober-secrets = { path = "../goober-secrets" }
 goober-store = { path = "../goober-store" }
-goober-text = { path = "../goober-text" }
+goober-tasks = { path = "../goober-tasks" }
+goober-text = { path = "../goober-text", features = ["alike"] }
 goober-trash = { path = "../goober-trash" }
 goober-worktree = { path = "../goober-worktree" }
 libc = "0.2.191"

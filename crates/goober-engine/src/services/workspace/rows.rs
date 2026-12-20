@@ -142,7 +142,7 @@ impl Window {
     }
 
     /// The same the other way round, starting before this one.
-    pub(super) fn before(&self) -> i64 {
+    pub(in crate::services) fn before(&self) -> i64 {
         self.after.unwrap_or(i64::MAX)
     }
 

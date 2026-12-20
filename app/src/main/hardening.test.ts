@@ -1,6 +1,6 @@
 import type { Session, WebContents } from "electron";
 import { expect, test } from "vitest";
-import { externalAddress } from "../preload/address.ts";
+import { externalAddress, localAddress } from "../preload/address.ts";
 import { CRASHED_PAGE, START_PAGE } from "./bundle.ts";
 import { confine, HARDENED, inspectionSwitch, lockDown } from "./hardening.ts";
 
@@ -43,6 +43,53 @@ test("only a plain https address goes to the browser", () => {
   );
   for (const address of REFUSED)
     expect(externalAddress(address), address).toBeUndefined();
+});
+
+test("http is only for this Mac, whatever an address looks like", () => {
+  for (const [address, means] of [
+    ["http://localhost:3000/a?b=1", "http://localhost:3000/a?b=1"],
+    ["HTTP://LOCALHOST", "http://localhost/"],
+    ["http://app.localhost:8080", "http://app.localhost:8080/"],
+    ["http://127.0.0.1:5173", "http://127.0.0.1:5173/"],
+    ["http://127.255.0.9", "http://127.255.0.9/"],
+    ["http://[::1]:3000", "http://[::1]:3000/"],
+    ["http://[0:0:0:0:0:0:0:1]", "http://[::1]/"],
+    // Other spellings are what they mean.
+    ["http://2130706433", "http://127.0.0.1/"],
+    ["http://0x7f.1", "http://127.0.0.1/"],
+    ["http://0177.0.0.1", "http://127.0.0.1/"],
+    ["http://127\u{3002}0\u{3002}0\u{3002}1", "http://127.0.0.1/"],
+    ["http://app\u{ff0e}localhost", "http://app.localhost/"],
+  ] as const)
+    expect(localAddress(address), address).toBe(means);
+  for (const address of [
+    "http://localhost.evil.example",
+    "http://localhost@evil.example",
+    "http://localhost:80@evil.example",
+    "http://name@localhost",
+    "http://:word@localhost",
+    "http://127.0.0.1.nip.io",
+    "http://evillocalhost",
+    "http://localhost\u{3002}evil.example",
+    "http://l\u{43e}calhost",
+    "http://.localhost",
+    "http://localhost.",
+    "http://0.0.0.0",
+    "http://0",
+    "http://128.0.0.1",
+    "http://10.0.0.1",
+    "http://169.254.169.254",
+    "http://[::]",
+    "http://[::ffff:127.0.0.1]",
+    "http://example.com",
+    "https://localhost",
+    "ws://localhost",
+    "file://localhost/etc/hosts",
+    `http://localhost/${"x".repeat(3_000)}`,
+  ])
+    expect(localAddress(address), address).toBeUndefined();
+  // Nothing but https goes anywhere from any other place.
+  expect(externalAddress("http://localhost:3000")).toBeUndefined();
 });
 
 test("a page cannot go anywhere, whatever it tries", () => {

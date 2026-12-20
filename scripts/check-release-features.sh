@@ -30,6 +30,10 @@ if [ ! -f "$engine" ]; then
   gate_done
 fi
 
+# The bytes of the file, not what `strings` makes of them: its versions differ in
+# which parts of a program they look into.
+says() { LC_ALL=C grep -a -o -E "$1" "$engine" | head -5 || true; }
+
 names=$(nm "$engine" 2>/dev/null || true)
 # Counted rather than `grep -q`, which would close the pipe on its first find.
 if [ "$(printf '%s\n' "$names" | grep -c 'ChatProvider\|Anthropic' || true)" -eq 0 ]; then
@@ -38,9 +42,9 @@ fi
 gate_fail_if_output "a release build has the scripted provider" \
   "$(printf '%s\n' "$names" | grep -i 'FakeProvider\|FakeStream' | head -5 || true)"
 gate_fail_if_output "a release build has the methods of the scripted provider" \
-  "$(strings - "$engine" | grep -E 'fake\.(script|more|requests|today)' | head -5 || true)"
+  "$(says 'fake\.(script|more|requests|today)')"
 # Builds for tests have a folder that stands for the Trash instead.
-if [ "$(strings - "$engine" | grep -c 'trashItemAtURL:resultingItemURL:error:' || true)" -eq 0 ]; then
+if [ -z "$(says 'trashItemAtURL:resultingItemURL:error:')" ]; then
   gate_fail "a release build does not use the user's Trash"
 fi
 

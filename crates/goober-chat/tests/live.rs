@@ -69,6 +69,7 @@ impl<'a> Session<'a> {
                 persona: "You answer briefly.".to_owned(),
                 user: handle("pat"),
                 about_user: String::new(),
+                suggest_tasks: false,
             },
         }
     }

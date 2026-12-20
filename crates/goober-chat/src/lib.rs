@@ -81,6 +81,7 @@ pub mod prices;
 pub mod provider;
 pub mod speaker;
 pub mod spend;
+pub mod tasks_prompt;
 #[cfg(test)]
 mod testing;
 pub mod thread_merge;

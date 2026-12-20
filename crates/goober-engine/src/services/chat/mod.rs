@@ -71,6 +71,7 @@ pub use history::Place;
 pub(super) use history::changed_since;
 pub(super) use messages::stored as stored_message;
 pub use send::{NewMessage, store_message};
+pub(super) use settings::prices as model_prices;
 pub(crate) use settings::{BURST_ASK, DAILY_STOP};
 
 use runner::Traffic;

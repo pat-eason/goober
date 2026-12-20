@@ -37,13 +37,25 @@ pub fn temp_dir() -> TempDir {
 pub fn is_of_the_chat(method: &str) -> bool {
     let (service, verb) = method.split_once('.').expect("service.verb");
     match service {
+        _ if is_of_the_tasks(method) => false,
         "burst" | "fake" | "limits" | "message" | "price" | "provider" | "thread" | "usage" => true,
         "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
         _ => false,
     }
 }
 
-/// The methods about repositories and worktrees have a test like that as well.
+/// The methods about tasks have a test like that as well.
+pub fn is_of_the_tasks(method: &str) -> bool {
+    let others = [
+        "fake.tasks",
+        "project.set_tasks_suggest",
+        "project.tasks_suggest_price",
+        "thread.restore",
+    ];
+    method.starts_with("tasks.") || others.contains(&method)
+}
+
+/// So have those about repositories and worktrees.
 pub fn is_of_the_worktrees(method: &str) -> bool {
     let is_one = method.starts_with("repository.") || method.starts_with("workspace.");
     is_one && !is_of_the_removal(method)

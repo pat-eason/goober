@@ -11,6 +11,7 @@ use goober_store::{ContentId, Id, StoreError};
 
 use super::merges;
 use super::names::Names;
+use crate::services::tasks;
 use crate::services::workspace::{Participant, Participants, Rows, participants};
 
 /// Where a conversation goes on: the main line of a session, or a thread in it.
@@ -199,6 +200,7 @@ pub(super) fn view(db: &impl Rows, place: &Place, agent: &Id) -> Result<Option<V
         // With the text about them, as both were when the session started.
         user: names.user(started.unwrap_or(0)),
         about_user: text(all.profile.as_ref().map(|(_, text)| text)),
+        suggest_tasks: tasks::is_on(db, &all.project)?,
     };
     let said = said(db, place, &names)?;
     Ok(Some(View {

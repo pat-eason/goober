@@ -118,11 +118,20 @@ Goober compares the whole name of the site. The assistant and other tools cannot
 change that list.
 
 **What the user is still writing** is kept in the memory of the app and in no
-file: drafts, and messages that the engine has not confirmed. It is there again
+file: drafts, messages that the engine has not confirmed, and the recap or note of a
+thread that has not come back yet. It is there again
 when the window was closed or has crashed, for as long as the app runs. A draft is
 deleted when it is sent, when the field is emptied, when the text of its session
 is deleted, and when the app quits. A message whose answer was lost is looked for
 in the conversation and is not sent again unless the user says so.
+A recap or note is deleted when its thread ends and with the text of its session.
+
+**What comes back from a thread** can repeat anything that was said in it. It goes
+nowhere before the user has confirmed it as it stands in the field, where characters
+that nobody sees are named beside it. If the thread has changed since, the engine
+refuses it and the user is asked again. In the conversation it is plain text in a
+frame that only a message marked by the engine has, below the words that the engine
+puts above it. An agent that writes the same words has its name above them.
 
 **Where pages come from.** `app://goober/` serves a fixed list of files that is
 read once, when the app starts. A request looks up a name in that list and never
@@ -139,6 +148,30 @@ decides whether it was the user, out of the page's reach: an event that a script
 made up does not count. The main process also wants to have seen a click or a key
 in that window within five seconds, and each is good for one link. `window.open`
 opens nothing.
+
+**Something on this Mac.** A server for development prints `http://localhost:3000`.
+Such an address opens from a terminal, and from nowhere else: what an agent writes
+in the chat stays `https` only. It has to be `http`, without a name or password,
+and its host `localhost`, a name that ends in `.localhost`, a number in
+127.0.0.0/8 or `[::1]`. That is decided in the main process, after the address was
+read as a browser reads it. So `2130706433` and `0x7f.1` are `127.0.0.1`, and
+`localhost.evil.example`, `localhost@evil.example` and `127.0.0.1.nip.io` are
+none of these. `0.0.0.0` is not either. The question comes each time, with the
+whole address, and says that it runs on this Mac. Such a host is never on the list
+of sites that open without one: the engine does not take it.
+
+What this does not hold:
+
+- Opening such an address can make the program that answers there do something.
+  Nothing of that can be seen beforehand, and any program on the Mac can be the
+  one that answers.
+- A program in the terminal printed the address. It can print any port and path.
+- What answers can send the browser on to another site. Goober sees only the first
+  address.
+- That a name ending in `.localhost` stays on the Mac is for the browser to keep.
+- Where a link was is what the page says. The main process believes it only while
+  that page shows a terminal. What a page that was taken over gains by that is
+  said further down.
 
 **The network.** The app never uses it. Everything outside goes through the
 engine. Five levels keep a page that was taken over from doing otherwise, because
@@ -163,6 +196,9 @@ What is left to a page that was taken over:
 
 - It can put a link where the user is about to click, and the address can carry
   data.
+- With a terminal open it can say that a link was in there, and leave out the
+  question. A click then opens an address of its choice on this Mac. It gains
+  little by that: it can type the same into the terminal, see the next point.
 - It is the app as far as the engine can tell. It can do all that the app can,
   and that includes typing into a terminal, whose programs can use the network.
 
@@ -195,8 +231,9 @@ engine opens it.
 
 ## Purging a project
 
-Purging a project removes what it is called and where it is, not what was said
-in its sessions.
+Purging a project removes what it is called and where it is, and its list of
+tasks with every version and every suggestion. It does not remove what was said in
+its sessions, nor the instructions of coding runs. Both can repeat a task.
 
 ## The search index
 
@@ -219,6 +256,40 @@ in its sessions.
 
 Purging a channel removes its name and purpose, not its projects or what was
 said in them.
+
+## Tasks
+
+A list of tasks is read by people, and later by a coding tool that can run
+commands. Agents, files and web pages can all have a hand in what is suggested for
+it. [TASKS.md](TASKS.md) says how the list works.
+
+- **A suggestion is text until you click.** An agent can write a list of
+  suggestions at the end of a message. That stores them beside the list and does
+  nothing else. You accept them one at a time, and only in the version that you
+  have seen. There is no way to accept several at once.
+- **Nothing else changes the list.** Adding, changing, ordering, dropping and
+  marking as done take a connection of the app's own. An agent cannot do it by
+  writing something, the assistant and outside tools have no way to, and the check
+  of the list that you can ask an agent for gives suggestions and changes no task.
+- **"Done" is what you say.** Goober does not know what a coding tool has done, and
+  no part of it sets that.
+- **One strict form.** A list counts only at the end of a reply that came to its
+  end by itself, outside of code and quotes, and once in a message. A line that is
+  not in the form is left out as a whole and never cut or repaired. At most 10
+  suggestions of a message are taken, 10 of an agent can wait, and 30 in a project.
+  What you have skipped does not come back.
+- **What it cannot stop:** an agent that was misled by a page and writes a clean
+  list itself. That is a suggestion under the agent's name. Read all of it before
+  you accept it, also the part that says when it is done.
+- **What you see is what there is.** Characters that nobody sees are written out,
+  as `<U+202E>`. Titles that are the same, or look alike with a letter of another
+  script, are pointed out.
+- **Agents are not shown the list**, except for the one that checks it when you
+  ask.
+- **Deleting.** With a message or a session go the suggestions that were made from
+  it and that you never accepted. A task that you accepted stays and is named in
+  the answer, as are the instructions of every coding run that was asked for it.
+  You can have the tasks deleted too. Deletion reaches every version of a task.
 
 ## Settings
 
@@ -539,8 +610,9 @@ draws it and does nothing else that it asks for. This is how it keeps I7.
   Command and Up Arrow leaves the terminal.
 - **Links.** Clicking one shows its whole address, whatever the text in the
   terminal says, with a host in other scripts spelled out. It opens from there,
-  through the same checks as every other link. `http` addresses are shown to be
-  copied, and all other schemes are no links. In a program that follows the mouse
+  through the same checks as every other link. `http` opens only for something
+  that runs on this Mac, see below. Other `http` addresses are shown to be copied,
+  and all other schemes are no links. In a program that follows the mouse
   a link takes the Command key as well, and then the program does not get the
   click.
 - **Titles and bells.** A title that a program gives itself is cut, cleaned of

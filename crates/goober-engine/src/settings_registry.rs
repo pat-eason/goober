@@ -372,7 +372,9 @@ impl Spec {
                 let hosts = value.as_array().ok_or_else(|| wrong_type("a list"))?;
                 let hosts: Option<Vec<&str>> = hosts.iter().map(Json::as_str).collect();
                 let hosts = hosts.ok_or_else(|| wrong_type("a list of texts"))?;
-                if hosts.len() > most || !hosts.iter().all(|host| is_host(host)) {
+                if hosts.len() > most
+                    || !hosts.iter().all(|host| is_host(host) && !is_this_mac(host))
+                {
                     return Err(out_of_range(format!("at most {most} host names")));
                 }
                 let json = json!(hosts);
@@ -404,6 +406,17 @@ pub(crate) fn is_host(text: &str) -> bool {
             && !label.ends_with('-')
     };
     text.len() <= 253 && text.split('.').all(label)
+}
+
+/// Whether a host is this Mac. Names and numbers are compared with those that a
+/// browser makes out of an address, which have one spelling, so others need no
+/// attention here: they stand for no site.
+pub(crate) fn is_this_mac(host: &str) -> bool {
+    let number = || {
+        host.parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|it| it.is_loopback())
+    };
+    host == "localhost" || host.ends_with(".localhost") || number()
 }
 
 /// A colour. There is no other way to one than three numbers, so whatever comes

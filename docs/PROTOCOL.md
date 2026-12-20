@@ -437,7 +437,8 @@ What was sent to a provider before is out of reach.
 is called and where it is: its names and purpose, the names, paths and branches
 of its workspace and build worktrees, the folders its terminals and coding runs
 worked in, the review comments on its files, and the titles of threads that a
-review opened. That includes texts that have been replaced since. A setup that
+review opened. Its list of tasks goes too, with every version and suggestion.
+That includes texts that have been replaced since. A setup that
 still runs in its worktree is ended first, and the log of it deleted.
 
 What was written in its sessions stays, with their titles, and so do the
@@ -898,7 +899,9 @@ is what is shown. The user may keep one that falls short. The assistant gets
 without asking. Compare them with the `hostname` of the link's `URL`, letter for
 letter: `example.com` does not stand for `docs.example.com`, and a port makes no
 difference. A name is in small letters and without a port, a path or a wildcard,
-and one in another script has the form that starts with `xn--`.
+and one in another script has the form that starts with `xn--`. `localhost`, names
+that end in `.localhost` and 127.0.0.0/8 are refused with `host_invalid`: what runs
+on this Mac asks each time.
 
 ### Errors of the settings
 
@@ -1096,11 +1099,20 @@ A handoff makes a session in the same project, with the agents that are not
 archived. Its title is what the user gave, or none.
 
 **Letting it go** with `thread.discard` leaves its messages where they are.
+Suggestions of tasks that came from it are skipped, and open tasks are set aside.
+
+**Taking that back** is `thread.restore`, with a `ById`. It answers with a
+`Versioned<RestoredThread>`. The thread is open as it was before, and agents are
+shown the same. Tasks that were set aside are back, and what was skipped stays
+skipped. If the line that it branched from is over by now, `into` and `rerouted`
+say where its result goes instead. `thread_not_discarded` is the answer for every
+other thread: one that came back or was handed off has left something elsewhere.
 
 | Event | `data` |
 |---|---|
 | `thread.merged`, `thread.handed_off` | `session_id`; `mode`; `outcome`, the status of the thread; `message_id` of the result, with `into_session_id` and `into_thread_id`; `draft_edited`, which is null when there was no draft or the engine was started again since; `header_version`; and what the lines on top are made from |
 | `thread.discarded` | `session_id` and `outcome` |
+| `thread.restored` | `session_id` |
 
 The message has no event of its own.
 
@@ -1249,6 +1261,11 @@ all the messages among them go at the same time, or nothing does. That waits unt
 nobody is writing who is shown one of them. Instructions of coding runs stay, and
 are listed.
 
+Suggestions of [tasks](#tasks) go with the message that they were made from. A
+task that the user accepted stays and is listed with the kind `task`. With
+`copies` it loses its text too, and is dropped if it was open. `tasks` has both
+numbers. Ask `tasks.counts` for them before, to tell the user.
+
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.
 
@@ -1280,7 +1297,7 @@ to a provider.
 | `amount_too_large` | A limit or price above a million dollars |
 | `provider_unknown`, `model_invalid` | |
 | `context_full` | The conversation is longer than the model can read, so it can write no draft |
-| `price_unknown`, `daily_stop`, `no_key`, `provider_unavailable`, and the codes of the Keychain | `provider.test` and `thread.merge.draft` only, for which nobody is asked |
+| `price_unknown`, `daily_stop`, `no_key`, `provider_unavailable`, and the codes of the Keychain | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
 
 ### An engine for tests
 
@@ -1301,6 +1318,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
 | `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
+| `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
 
 `provider` is `anthropic` if it is left out. A reply has these fields, all of them
 optional:
@@ -1320,6 +1338,86 @@ with it. With an `error` and no text the request is refused; with text, the repl
 breaks off after it. An error's `code` is one from [the table](#how-a-reply-ends),
 and `rejected` and `provider_failed` take a `status`. The user still has to choose limits and store a key, which
 can be anything.
+
+## Tasks
+
+The list of tasks that a project keeps while people and agents plan. The types are
+in `tasks.ts`, and [TASKS.md](TASKS.md) says what a task is and how agents suggest
+one.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `tasks.list` | `ById`, the project | `Versioned<TaskList>` |
+| `tasks.past` | `ListPastTasks` | `Page<Task>` |
+| `tasks.get` | `ById` | `Versioned<Task>` |
+| `tasks.versions` | `ListTaskVersions` | `Page<TaskVersion>` |
+| `tasks.blocks` | `ListTaskBlocks` | `Page<TaskBlock>` |
+| `tasks.counts` | `CountTasks` | `Versioned<TaskCounts>` |
+| `tasks.add` | `AddTask` | `Versioned<Task>` |
+| `tasks.edit` | `EditTask` | `Versioned<Task>` |
+| `tasks.accept` | `AcceptSuggestion` | `Versioned<Task>` |
+| `tasks.drop`, `tasks.mark_done` | `TaskAt` | `Versioned<Task>` |
+| `tasks.restore` | `ById` | `Versioned<Task>` |
+| `tasks.reorder` | `ReorderTask` | `Versioned<Task>` |
+| `tasks.set_deps` | `SetTaskDeps` | `Versioned<Task>` |
+| `tasks.check.preview` | `PreviewTaskCheck` | `Versioned<TaskCheckPreview>` |
+| `tasks.check` | `CheckTasks` | `Versioned<TaskCheck>` |
+| `project.set_tasks_suggest` | `SetTasksSuggest` | `Versioned<Project>` |
+| `project.tasks_suggest_price` | `ById` | `Versioned<TasksSuggestPrice>` |
+
+**Pass the `revision` that the user has seen.** A text can have changed since it
+was drawn. Then nothing is done, and the answer is `task_changed`, or
+`suggestion_stale` for `tasks.accept`. For a suggestion with a `target` send
+`replaces_revision` as well, the revision of that task as it was shown beside the
+suggestion. Show both texts in full before you offer to accept. There is no method
+that accepts several.
+
+`tasks.accept` answers with the task that there is now. For a `replace` and a
+`drop` that is the target, not the suggestion.
+
+Every text is ready to be shown: characters that nobody sees are written out, and
+`has_hidden` says that there were some. Show it as plain text. Put the same text in
+an editor, and what the user saves is what they saw.
+
+**Suggestions of a message.** `tasks.blocks` says for each message with a list what
+became of it. `skipped` lines were not in the form, for `over` there was no room,
+and `repeated` ones the project has or had. They are stored before the event
+`burst.finished`.
+
+**The check.** Show who would do it and the amount of `tasks.check.preview`, and
+send that amount with `tasks.check`. It answers when the agent is done. With
+`complete` false nothing was taken.
+
+**The setting.** Show the amount of `project.tasks_suggest_price` before you change
+it, whether it is turned on or off. `micro_usd` is null when a model has no price.
+
+| Event | About | When |
+|---|---|---|
+| `task.added`, `task.suggested` | task | There is a new one |
+| `task.edited`, `task.replaced` | task | It has another text, or is open again |
+| `task.accepted` | task | The user accepted the suggestion. `data.target_id` is the task that it is for, if there is one |
+| `task.dropped` | task | Dropped, or skipped with `data.skipped` |
+| `task.set_aside`, `task.restored` | task | Its thread was let go, and it or the thread is back |
+| `task.marked_done`, `task.deps_set`, `task.purged` | task | |
+| `task.reordered` | task | It was moved. Others can have moved with it |
+| `tasks.collected` | message | Its list was read. Read `tasks.blocks` again |
+| `project.tasks_suggest_set` | project | |
+
+`data.project_id` is in all of them but the last. When one comes, read
+`tasks.list` again.
+
+### Errors of the tasks
+
+| Code | When |
+|---|---|
+| `task_not_found` | There is none with this id, or not in this project's list |
+| `task_changed` | It has another text than the user has seen |
+| `task_wrong_state` | Nothing like that can be done to it in its state |
+| `task_limit` | There are as many to do as there can be, `TASK_LIMITS.live` |
+| `suggestion_stale` | The suggestion or its target is not what the user has seen, or is over |
+| `order_breaks_dependency` | A task would stand before one that it comes after. The message has the number of the other one |
+| `check_stale` | Something was deleted while the agent wrote, so its answer was not taken |
+| `thread_not_discarded` | Only a thread that was let go can be restored |
 
 ## Terminals
 

@@ -37,6 +37,7 @@ const names = new Intl.ListFormat("en");
 export function Composer({
   line,
   label,
+  hint,
   participants,
   lead,
   send,
@@ -48,6 +49,8 @@ export function Composer({
   line: Line;
   /** "Message Payment step". */
   label: string;
+  /** In the empty field, instead of the label. */
+  hint?: string | undefined;
   participants: readonly Participant[];
   lead: Participant | undefined;
   /** False when nothing was taken, and the text stays. */
@@ -109,7 +112,7 @@ export function Composer({
           aria-label={label}
           aria-describedby={note}
           aria-invalid={tooLong || undefined}
-          placeholder={`${label}. Use @ to ask somebody.`}
+          placeholder={`${hint ?? label}. Use @ to ask somebody.`}
           value={text}
           onChange={({ target }) => write(target.value)}
           onKeyDown={keyDown}

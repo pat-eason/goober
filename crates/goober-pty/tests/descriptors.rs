@@ -2,10 +2,12 @@
 //! because descriptors belong to the whole process.
 
 use std::fs;
+use std::os::fd::BorrowedFd;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use goober_pty::raise_nofile;
+use rustix::io::FdFlags;
 
 #[path = "../src/testing.rs"]
 mod testing;
@@ -35,6 +37,24 @@ fn settles_at(expected: usize) {
     }
 }
 
+/// Marks what this process was itself started with as not to be passed on. A
+/// build runner may leave files of its own open in every program it starts, and
+/// the launcher of these tests closes none of them. The engine's does:
+/// `goober-engine/src/spawn.rs`.
+#[allow(unsafe_code)]
+fn keep_what_the_runner_left_open() {
+    for entry in fs::read_dir("/dev/fd").expect("/dev/fd") {
+        let name = entry.expect("an entry").file_name();
+        let fd: i32 = name.to_str().expect("a number").parse().expect("a number");
+        if fd > 2 {
+            // SAFETY: the test has not opened anything yet and closes nothing
+            // here, so the number names the same file until the flag is set.
+            let file = unsafe { BorrowedFd::borrow_raw(fd) };
+            let _ = rustix::io::fcntl_setfd(file, FdFlags::CLOEXEC);
+        }
+    }
+}
+
 /// What a program started by this process, but not on a terminal, inherits.
 fn inherited() -> Vec<u8> {
     let listing = Command::new("/bin/ls").arg("/dev/fd").output();
@@ -44,6 +64,7 @@ fn inherited() -> Vec<u8> {
 #[test]
 fn every_descriptor_is_accounted_for() {
     raise_nofile().expect("raise the limit");
+    keep_what_the_runner_left_open();
     let before = open();
     let inherited_before = inherited();
 

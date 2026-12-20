@@ -392,6 +392,14 @@ expect_fail "goober-files depends on another part" "$r" $G
 r=$(tree_repo ''); manifest "$r" goober-files ''
 (cd "$r" && cargo generate-lockfile --offline --quiet)
 expect_pass "goober-files by itself" "$r" $G
+TASKS=crates/goober-engine/src/services/tasks
+seed_fail "tasks use terminals" $G $TASKS/mod.rs 'use super::terminal::Terminals;'
+seed_fail "tasks use coding agents" $G $TASKS/edit.rs 'use goober_agents::Adapter;'
+seed_fail "the crate of tasks uses terminals" $G crates/goober-tasks/src/lib.rs 'use goober_pty::Terminal;'
+r=$(tree_repo ''); manifest "$r" goober-tasks "[dependencies]
+$PTY"
+(cd "$r" && cargo generate-lockfile --offline --quiet)
+expect_fail "goober-tasks depends on another part" "$r" $G
 
 # --- check-hidden-characters -------------------------------------------------
 G=check-hidden-characters
@@ -476,17 +484,18 @@ seed_pass "goober-chat has them" $G crates/goober-chat/src/x.rs 'pub struct Anth
 # --- check-release-features -------------------------------------------------
 G=check-release-features
 engine_with() { # engine_with NAMES...: the path of something with these symbols
-  local d name code= trash
-  unset trash
+  local d name code= says='trashItemAtURL:resultingItemURL:error:'
   d=$(mktemp -d "$work/e.XXXXXX")
   for name in "$@"; do
     case $name in
-      no_trash) trash='' ;;
+      no_trash) says= ;;
+      fake.*) says="$says $name" ;;
       *) code="$code void $name(void) {}" ;;
     esac
   done
-  code="$code ${trash-const char *it = \"trashItemAtURL:resultingItemURL:error:\";}"
   printf '%s\n' "$code" | cc -x c -c - -o "$d/engine.o"
+  # Behind the program, so that no compiler decides where it goes.
+  printf '\0%s\0' "$says" >>"$d/engine.o"
   echo "$d/engine.o"
 }
 look_into() { # look_into NAME passes|fails ENGINE
@@ -500,6 +509,7 @@ look_into() { # look_into NAME passes|fails ENGINE
 }
 look_into "an engine with real providers" passes "$(engine_with Anthropic)"
 look_into "an engine with the scripted one" fails "$(engine_with Anthropic FakeProvider)"
+look_into "an engine that answers fake.script" fails "$(engine_with Anthropic fake.script)"
 look_into "an engine without a provider" fails "$(engine_with something_else)"
 look_into "an engine with another Trash" fails "$(engine_with Anthropic no_trash)"
 look_into "no engine" fails "$work/none"
@@ -673,6 +683,17 @@ let handoff = all.agents.len();'
 seed_pass "other services may" $G $SERVICES/x.rs 'use super::terminal::Terminals;'
 r=$(new_repo); put "$r" Cargo.toml '[workspace]'; put "$r" $SERVICES/mod.rs 'mod chat;'
 expect_fail "the files have other names now" "$r" $G
+UI=app/src/renderer
+seed_fail "m2_standalone_ui_violation" $G $UI/threads/seed.ts "import '../terminal/pane'"
+seed_fail "the handoff screen" $G $UI/chat/seed.tsx 'import { Handoff } from "../handoff/dialog.tsx";'
+seed_fail "over several lines, from further down" $G $UI/threads/merge/seed.ts 'import {
+  pane,
+} from "../../terminal/pane.tsx";'
+seed_fail "loaded later" $G $UI/chat/text/seed.ts 'const pane = await import(`../../terminal/pane.tsx`);'
+seed_fail "one file of that name" $G $UI/threads/seed.ts 'import "../handoff.ts";'
+seed_fail "its style" $G $UI/threads/seed.css '@import "../terminal/terminal.css";'
+seed_pass "a thread that is handed off" $G $UI/threads/seed.ts 'const mode = "handoff"; // ../terminal/pane.tsx'
+seed_pass "other screens may" $G $UI/nav/seed.ts 'import { pane } from "../terminal/pane.tsx";'
 
 # --- check-install-scripts --------------------------------------------------
 G=check-install-scripts

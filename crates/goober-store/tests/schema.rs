@@ -324,6 +324,163 @@ fn review_constraints() {
 }
 
 #[test]
+fn tasks_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let (project, other) = (id("project"), id("folder project"));
+    let (session, sage, reply) = (id("session"), id("sage"), id("reply"));
+    // A task and its first version, in one go as the store does it.
+    let version = format!(
+        "INSERT INTO task_version (id, task_id, revision, title_content_id, source_kind, agent_id,
+           source_message_id, session_id, created_seq)
+         VALUES ('v-' || 'n', 'n', 1, 'text', 'message', {sage}, {reply}, {session}, 1)"
+    );
+    let task = format!(
+        "BEGIN; INSERT INTO task (id, project_id, number, session_id, state, added_by, agent_id,
+           position, current_revision, suggestion_kind, replaces_task_id, replaces_revision,
+           accepted_seq, done_seq, created_seq, updated_seq)
+         VALUES ('n', {project}, 9, {session}, 'suggested', 'agent', {sage}, 9, 1, 'add', NULL,
+           NULL, NULL, NULL, 1, 1);
+         {version}; COMMIT"
+    );
+    let refused = |why: &str, sql: &str| {
+        refused(&db, why, sql);
+        if !db.is_autocommit() {
+            db.execute_batch("ROLLBACK").expect("goes back");
+        }
+    };
+    let last = "NULL, 1, 1)";
+    for (part, wrong) in [
+        ("'suggested'", "'waiting'"),
+        ("'agent'", "'mcp'"),
+        ("'add'", "'move'"),
+        ("'add'", "NULL"),
+        ("9, {session}", "0, {session}"),
+        // A suggestion is not on the list, and nothing is on it without a yes.
+        ("'suggested'", "'open'"),
+        ("'suggested'", "'asked'"),
+        ("NULL, NULL, 1, 1)", "5, NULL, 1, 1)"),
+        (last, "5, 1, 1)"),
+        // To change a task, it has to say which one and in which version.
+        ("'add'", "'replace'"),
+        ("'add'", "'drop'"),
+    ] {
+        let part = part.replace("{session}", &session);
+        let wrong = wrong.replace("{session}", &session);
+        refused("CHECK", &with(&task, &part, &wrong));
+    }
+    let later = id("later task");
+    let names = |revision: &str| {
+        let sql = with(
+            &task,
+            "'add', NULL,\n           NULL",
+            &format!("'replace', {later}, {revision}"),
+        );
+        with(&sql, "'agent'", "'draft'")
+    };
+    refused("CHECK", &names("NULL"));
+    // An agent in a conversation has not been shown the list.
+    refused("CHECK", &with(&names("1"), "'draft'", "'agent'"));
+    refused(
+        "a task replaces one of its project",
+        &names("1")
+            .replace(&project, &other)
+            .replacen(&session, "NULL", 1),
+    );
+    refused(
+        "a task comes from a session of its project",
+        &with(&task, &project, &other),
+    );
+    refused("UNIQUE", &with(&task, " 9, ", " 1, "));
+    refused("FOREIGN KEY", &with(&task, &version, ""));
+    for (part, wrong) in [
+        ("'message'", "NULL"),
+        ("'message'", "'web'"),
+        ("'message'", "'user'"),
+        ("'message'", "'draft'"),
+        (&*reply, "NULL"),
+        ("1, 'text'", "0, 'text'"),
+    ] {
+        let why = if wrong == "NULL" && part == "'message'" {
+            "NOT NULL"
+        } else {
+            "CHECK"
+        };
+        refused(why, &with(&task, &version, &with(&version, part, wrong)));
+    }
+    accepted(&db, &task);
+    accepted(
+        &db,
+        &names("1").replace("'n'", "'m'").replace(" 9, ", " 10, "),
+    );
+
+    let set = |what: &str| format!("UPDATE task SET {what} WHERE id = 'n'");
+    for fixed in [
+        "number = 12",
+        "added_by = 'draft'",
+        "thread_id = 'x'",
+        "suggestion_kind = 'drop'",
+    ] {
+        refused("where a task came from never changes", &set(fixed));
+    }
+    refused("CHECK", &set("state = 'open'"));
+    refused("CHECK", &set("state = 'done', accepted_seq = 5"));
+    accepted(
+        &db,
+        &set("state = 'open', accepted_seq = 5, set_aside_seq = 6"),
+    );
+    refused("CHECK", &set("state = 'asked'"));
+    accepted(
+        &db,
+        &set("state = 'done', set_aside_seq = NULL, done_seq = 7"),
+    );
+    // What replaces a task is never one.
+    refused(
+        "CHECK",
+        "UPDATE task SET state = 'open', accepted_seq = 5 WHERE id = 'm'",
+    );
+    refused(
+        "a version of a task is never changed",
+        "UPDATE task_version SET title_content_id = 'x'",
+    );
+
+    let after = |one: &str, two: &str| format!("INSERT INTO task_dep VALUES ({one}, {two})");
+    let first = id("task");
+    refused("tasks in a circle", &after("'n'", "'n'"));
+    accepted(&db, &after("'n'", &later));
+    // The later task comes after the first one already.
+    refused("tasks in a circle", &after(&first, &later));
+    refused("tasks in a circle", &after(&first, "'n'"));
+    refused("FOREIGN KEY", "DELETE FROM task WHERE id = 'n'");
+    let elsewhere = with(&task, &project, &other).replace("'n'", "'o'");
+    accepted(&db, &elsewhere.replacen(&session, "NULL", 1));
+    refused("tasks of two projects", &after("'o'", "'n'"));
+    refused(
+        "remove it and add another",
+        "UPDATE task_dep SET task_id = 'o'",
+    );
+
+    let asked = |task: &str, revision: u32| {
+        format!(
+            "INSERT INTO task_asked VALUES ({}, {task}, {revision}, 1)",
+            id("run")
+        )
+    };
+    refused("a run is asked for tasks of its project", &asked("'o'", 1));
+    refused("FOREIGN KEY", &asked(&later, 2));
+    refused("UNIQUE", &asked(&first, 1));
+    accepted(&db, &asked(&later, 1));
+    refused(
+        "what a run was asked never changes",
+        "UPDATE task_asked SET revision = 1",
+    );
+    refused(
+        "CHECK",
+        &format!("UPDATE project SET tasks_suggest = 2 WHERE id = {project}"),
+    );
+}
+
+#[test]
 fn identifiers_schema() {
     let (_dir, _store, world, db) = seeded();
     for table in ["channel", "project"] {

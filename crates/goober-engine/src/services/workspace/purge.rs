@@ -10,7 +10,8 @@
 //! and build worktrees, the folders its runs and terminals worked in, the
 //! comments on its files, and the titles of the threads that reviews opened,
 //! which are made from a branch name. Texts that were replaced by newer ones
-//! count as well.
+//! count as well. Its list of tasks goes too, with everything that was ever on
+//! it.
 //!
 //! What people and agents wrote in its sessions stays. Somebody who wants to
 //! forget where a project was has not asked for that, it cannot be undone, and
@@ -175,7 +176,19 @@ struct Source {
 
 /// A terminal or run that belongs to nobody here, but worked in a folder of the
 /// project, knows its path too.
-const SOURCES: [Source; 8] = [
+const SOURCES: [Source; 9] = [
+    Source {
+        // What the tasks say and ever said, with the suggestions.
+        table: "task_version",
+        of_project: "
+            SELECT v.id FROM task_version AS v JOIN task AS t ON t.id = v.task_id
+            WHERE t.project_id = ?1",
+        columns: &[
+            "title_content_id",
+            "details_content_id",
+            "acceptance_content_id",
+        ],
+    },
     Source {
         table: "project",
         of_project: "SELECT ?1",
