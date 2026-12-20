@@ -48,6 +48,10 @@ pub struct Script {
     pub keys: Option<Value>,
     /// How long the token endpoint waits before it answers.
     pub token_delay: Duration,
+    /// What a code begins with, before its number.
+    pub code_prefix: String,
+    /// The token endpoint refuses, repeating the whole request in its error.
+    pub echo_request: bool,
 }
 
 impl Default for Script {
@@ -67,6 +71,8 @@ impl Default for Script {
             token_redirect: false,
             keys: None,
             token_delay: Duration::ZERO,
+            code_prefix: "stub-code-".to_owned(),
+            echo_request: false,
         }
     }
 }
@@ -86,6 +92,8 @@ struct Shared {
     key_requests: usize,
     /// Every form that reached the token endpoint.
     forms: Vec<BTreeMap<String, String>>,
+    /// Every id token that it gave out.
+    id_tokens: Vec<String>,
     next_code: u64,
 }
 
@@ -160,6 +168,11 @@ impl Stub {
         lock(&self.shared).forms.clone()
     }
 
+    /// The id tokens that the token endpoint gave out.
+    pub fn id_tokens(&self) -> Vec<String> {
+        lock(&self.shared).id_tokens.clone()
+    }
+
     /// Play the user who says yes in the browser: check the authorize address
     /// as the server would, and give the path and query of the callback.
     pub fn approve(&self, address: &str) -> Result<Callback, String> {
@@ -174,7 +187,7 @@ impl Stub {
             false => query["client_id"].clone(),
         };
         shared.next_code += 1;
-        let code = format!("stub-code-{}", shared.next_code);
+        let code = format!("{}{}", shared.script.code_prefix, shared.next_code);
         shared.codes.insert(
             code.clone(),
             Grant {
@@ -391,6 +404,11 @@ fn token(
     if let Some((status, body)) = script.token_answer {
         return (status, String::new(), body);
     }
+    if script.echo_request {
+        let repeated = String::from_utf8_lossy(body).into_owned();
+        let body = json!({"error": repeated, "error_description": repeated, "error_uri": repeated});
+        return (400, String::new(), body.to_string());
+    }
     let invalid = (
         400,
         String::new(),
@@ -435,10 +453,12 @@ fn token(
         }
     }
     let header = script.header.clone().unwrap_or_else(|| signer.header());
+    let id_token = signer.sign(&header, &claims);
+    lock(shared).id_tokens.push(id_token.clone());
     let tokens = json!({
         "access_token": script.access_token,
         "refresh_token": script.refresh_token,
-        "id_token": signer.sign(&header, &claims),
+        "id_token": id_token,
         "token_type": "Bearer",
         "expires_in": 3600,
         "scope": script.scope,

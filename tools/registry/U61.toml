@@ -1,0 +1,47 @@
+# What a tool may do with the sign-in with ChatGPT. schema.md explains the
+# fields. The texts in `does` are shown to people.
+
+[[entry]]
+method = "chatgpt.sign_in_cancel"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Stops a sign-in with ChatGPT that waits for the browser."
+screen = "settings/keys"
+field = "chatgpt"
+reason = "secret"
+withheld = "Only you sign in to your ChatGPT account. An outside tool learns nothing about it."
+
+[[entry]]
+method = "chatgpt.sign_in_notice"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows what OpenAI may do with what your agents read, and how usage is paid, before you sign in with ChatGPT."
+screen = "settings/keys"
+field = "chatgpt"
+reason = "secret"
+withheld = "It is the first step of your sign-in, which only you take. An outside tool learns nothing about it."
+
+[[entry]]
+method = "chatgpt.sign_in_start"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Opens the browser so that you can sign in with your ChatGPT account."
+screen = "settings/keys"
+field = "chatgpt"
+reason = "secret"
+withheld = "Only you sign in to your ChatGPT account. The address for the browser stays in the app and is never given to a tool."
+note = "The app calls it from its main process after your click, never a page. The answer holds values of the sign-in."
+
+[[entry]]
+method = "chatgpt.sign_in_state"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows whether you are signed in with ChatGPT, and as whom."
+screen = "settings/keys"
+field = "chatgpt"
+reason = "secret"
+withheld = "Which account you use is yours to know. An outside tool learns nothing about it."

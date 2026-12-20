@@ -551,6 +551,7 @@ dependencies = [
  "getrandom 0.4.4",
  "goober-agents",
  "goober-chat",
+ "goober-chatgpt-auth",
  "goober-engine",
  "goober-files",
  "goober-hook",
@@ -574,6 +575,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "url",
  "zeroize",
 ]
 

@@ -23,6 +23,7 @@ use workspace::Workspace;
 
 pub mod agents;
 pub mod chat;
+mod chatgpt_auth;
 mod engine;
 mod events;
 pub mod files;
@@ -112,6 +113,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     events::register(&mut registry, &context.subscriptions);
     workspace::register(&mut registry, context);
     chat::register(&mut registry, &context.chat);
+    chatgpt_auth::register(&mut registry, context);
     search::register(&mut registry, context);
     threads::register(&mut registry, &context.threads);
     thread_merge::register(&mut registry, &context.thread_merges);

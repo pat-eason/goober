@@ -145,14 +145,16 @@ impl Arrived {
         }
 
         let client = http::client(endpoints.https_only())?;
-        let mut form = url::form_urlencoded::Serializer::new(String::new());
-        form.append_pair("grant_type", "authorization_code")
-            .append_pair("client_id", &client_id)
-            .append_pair("code", code.expose())
-            .append_pair("code_verifier", attempt.verifier.expose())
-            .append_pair("redirect_uri", &pkce::redirect_uri(port))
-            .append_pair("resource", RESOURCE);
-        let form = Zeroizing::new(form.finish());
+        let form = Zeroizing::new(
+            url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("grant_type", "authorization_code")
+                .append_pair("client_id", &client_id)
+                .append_pair("code", code.expose())
+                .append_pair("code_verifier", attempt.verifier.expose())
+                .append_pair("redirect_uri", &pkce::redirect_uri(port))
+                .append_pair("resource", RESOURCE)
+                .finish(),
+        );
         drop(code);
         let answer = http::post_form(&client, endpoints.token(), form).await?;
         if !answer.status.is_success() {
