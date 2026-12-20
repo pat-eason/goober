@@ -145,9 +145,12 @@ const SENTENCES: Record<string, string> = {
   // Making a worktree and setting it up.
   workspace_not_found: "This workspace isn't there any more.",
   workspace_missing: "The folder of this workspace isn't where it was.",
-  workspace_incomplete: "Git didn't finish making this workspace.",
+  workspace_incomplete:
+    "Git didn't finish making this workspace, so files can be missing. Move it to the Trash, and then make it again from its branch.",
   workspace_busy:
     "Goober is still busy with the files of this project. Try again in a moment.",
+  workspace_not_ready:
+    "The folder of this project can't be used right now. The page of the project says why.",
   workspace_is_folder:
     "This project works in a folder of yours, so there is nothing to set up.",
   worktree_not_made: "Git couldn't make the workspace.",
@@ -171,7 +174,67 @@ const SENTENCES: Record<string, string> = {
   engine_stopping:
     "Goober's engine is ending and starts nothing new. Try again in a moment.",
 
+  // How a setup ends.
+  setup_command_failed: "The command didn't work.",
+  setup_cancelled: "It was stopped before it was done.",
+  setup_timed_out:
+    "It took longer than a setup may, so Goober stopped it. Settings, Workspaces has the time.",
+  engine_stopped: "Goober's engine ended before it was done.",
+  setup_not_started: "Goober couldn't start the command.",
+  setup_log_not_written:
+    "Goober couldn't write down what the command prints, so it didn't run it.",
+  setup_interrupted: "Something went wrong in Goober in the middle of it.",
+
+  // Moving a workspace to the Trash. Nothing was moved.
+  workspace_in_use:
+    "Something that Goober started still works in this folder: a terminal, a coding session, the setup, or an agent that is writing a reply. End it first.",
+  workspace_not_ours: "Goober didn't make this folder, so it doesn't move it.",
+  workspace_not_recognized:
+    "What is in this place now isn't the workspace that Goober made, or git has lost track of it. Get the workspace back first, or forget the project and move the folder yourself.",
+  workspace_locked:
+    "Somebody locked this workspace with git worktree lock. Unlock it with git worktree unlock first.",
+  workspace_has_nested_worktree:
+    "Another git worktree is inside this folder, or a repository that has worktrees elsewhere. Moving the folder would break them, so move those away first.",
+  workspace_has_other_project:
+    "The folder of another project, or a repository from Goober's list, is inside this folder. Move that away first.",
+  workspace_trashed: "The folder is in the Trash already.",
+  workspace_unreadable:
+    "The drive with this folder doesn't answer. Attach it, and try again.",
+  trash_failed:
+    "macOS couldn't move the folder to the Trash. It is where it was, and nothing in it has changed.",
+  commits_not_kept:
+    "There are commits here that are on no branch, and git couldn't make one for them. So the folder stays where it is.",
+
+  // Getting one back.
+  workspace_not_trashed: "The folder isn't in the Trash.",
+  trash_place_unknown:
+    "Goober doesn't know where in the Trash the folder is. Drag it back to where it was, and choose Recover.",
+  not_in_trash:
+    "The folder isn't in the Trash any more. If you put it back yourself, choose Recover. If it was deleted, Recover makes a new one from the branch.",
+  trash_not_allowed:
+    "macOS doesn't let Goober into the Trash. Drag the folder back to where it was, and choose Recover.",
+  not_restored:
+    "The folder couldn't be put back, so it is still in the Trash. Drag it to where it was, and choose Recover.",
+  reattach_unavailable:
+    "Git can't take this folder back as it is. Nothing in it has changed. Move it somewhere else, choose Recover for a new one from the branch, and copy over what you need.",
+  workspace_unfinished_work:
+    "Git is in the middle of a rebase or a merge here, or has submodules of it. Put the folder back to go on with that. A new one would lose it.",
+
+  record_not_cleared:
+    "Git still has a record of the old folder, and couldn't let go of it.",
+
+  // The branch of a workspace that is gone.
+  branch_not_found:
+    "The branch of this workspace isn't in the repository any more.",
+  branch_checked_out:
+    "The branch is checked out somewhere else. Switch to another one there first.",
+  branch_not_merged:
+    "The branch has commits that are nowhere else, so it stays.",
+  branch_moved: "The branch has new commits since a moment ago, so it stays.",
+
   // Files that are copied into a worktree.
+  copy_not_ignored_in_workspace:
+    "On this branch git doesn't ignore the file, so a commit could include it. Take it off the list, or add it to .gitignore on the branch.",
   copy_path_outside: "This isn't a file inside the repository.",
   copy_symlink:
     "This file is a link, or lies behind one, and Goober doesn't copy those.",
@@ -248,7 +311,8 @@ const SENTENCES: Record<string, string> = {
   redirected:
     "The provider's address led somewhere else, and Goober doesn't follow.",
   unreachable: "Goober couldn't reach the provider. Are you online?",
-  interrupted: "The connection to the provider broke off. Try again.",
+  // Also when something with a workspace was stopped half way.
+  interrupted: "It broke off in the middle. Look how it is now, and try again.",
   timed_out: "The provider took too long to answer. Try again.",
   bad_response: "The provider's answer made no sense to Goober.",
   bad_key: "The key has characters in it that can't be sent. Replace it.",
@@ -257,6 +321,8 @@ const SENTENCES: Record<string, string> = {
 
   // Why a deletion isn't finished.
   database_in_use: "something is still reading Goober's files",
+  search_index_not_clean:
+    "some of its words are still being taken out of the search index",
   backup_not_deleted: "a backup that Goober made can't be deleted",
   database_write_failed: "Goober can't write to its files",
 };

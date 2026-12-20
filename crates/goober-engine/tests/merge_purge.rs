@@ -125,9 +125,13 @@ fn merge_purge_with_copies() {
     let mut app = Follower::enter(&engine);
     let trail = leave_a_trail(&mut app);
     let session = trail.room.session.as_str();
-    for message in trail.copies.iter().chain([&trail.said]) {
-        app.call("test.index", json!({"message": message}));
-    }
+    let mine = trail.copies.iter().chain([&trail.said]);
+    let mine = mine.map(|message| format!("'{message}'"));
+    let indexed = format!(
+        "SELECT count(*) FROM search_doc WHERE ref_id IN ({})",
+        mine.collect::<Vec<_>>().join(", ")
+    );
+    assert_eq!(app.number(&indexed), trail.copies.len() as u64 + 1);
     // A thread that never had it, and what came of that.
     let hello = id(&app.page(session)["messages"][1]);
     let beside = app.fork(session, None, &hello);
@@ -141,7 +145,7 @@ fn merge_purge_with_copies() {
         (&json!(true), &json!([]))
     );
     assert_eq!(files_with(&engine.data_dir(), &[&trail.text]), [""; 0]);
-    assert_eq!(app.number("SELECT count(*) FROM search_doc"), 0);
+    assert_eq!(app.number(&indexed), 0);
     // Each of them says so to whoever follows its session.
     let mut told = Vec::new();
     while told.len() < 4 {

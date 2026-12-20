@@ -5,6 +5,7 @@
 // To add a section, describe it in a file of its own and name it here.
 
 import { go } from "../shell/routes.ts";
+import { workspaces } from "../workspaces/settings.tsx";
 import { keys } from "./keys.tsx";
 import { limits } from "./limits.tsx";
 import { links } from "./links.tsx";
@@ -20,6 +21,7 @@ export const SECTIONS: readonly [Section, ...Section[]] = [
   keys,
   limits,
   tools,
+  workspaces,
   links,
 ];
 
@@ -51,7 +53,5 @@ export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
   "look.": "choosing how Goober looks",
   "assistant.": "the assistant",
   "mcp.enabled": "connecting other tools",
-  workspaces_root: "repositories and their worktrees",
-  "workspaces.setup_minutes": "repositories and their worktrees",
   "onboarding.": "the first run",
 };

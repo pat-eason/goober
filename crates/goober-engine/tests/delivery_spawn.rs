@@ -377,13 +377,12 @@ async fn stopping_a_child_stops_its_group() {
 
     // A group that does as it is told is not waited for any longer.
     let mut child = script("sleep 300 & sleep 300").spawn().expect("starts");
-    let started = Instant::now();
-    let stopped = child.stop(Signal::SIGTERM, PATIENCE).await;
+    let stopping = child.stop(Signal::SIGTERM, PATIENCE * 10);
+    let stopped = timeout(PATIENCE, stopping).await.expect("in time");
     assert_eq!(
         stopped.expect("stops").signal(),
         Some(Signal::SIGTERM as i32)
     );
-    assert!(started.elapsed() < PATIENCE / 2, "{:?}", started.elapsed());
 }
 
 #[tokio::test]

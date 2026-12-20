@@ -126,10 +126,9 @@ fn purge_render() {
         answer.0
     );
     assert_eq!(app.number(&sql), 2);
-    for message in [&asked, &replied] {
-        app.call("test.index", json!({"message": message}));
-    }
-    assert_eq!(app.number("SELECT count(*) FROM search_doc"), 2);
+    let indexed =
+        format!("SELECT count(*) FROM search_doc WHERE ref_id IN ('{asked}', '{replied}')");
+    assert_eq!(app.number(&indexed), 2);
 
     // While a question is open there is a burst too.
     app.limits(json!(0), json!("off"));
@@ -154,7 +153,7 @@ fn purge_render() {
         files_with(&engine.data_dir(), &[&question, &answer]),
         [""; 0]
     );
-    assert_eq!(app.number("SELECT count(*) FROM search_doc"), 0);
+    assert_eq!(app.number(&indexed), 0);
     assert_eq!(
         app.lines(&room.session)[..2],
         ["user: purged", "agent: purged"]

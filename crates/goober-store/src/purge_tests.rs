@@ -106,8 +106,8 @@ fn purge_in_steps(scene: &Scene) -> Vec<(&'static str, TempDir)> {
         }),
         at("after the last step", &|| {
             run(|writer, _| {
-                let outcome = writer.finish_purges();
-                assert_eq!(outcome, PurgeOutcome::Finished);
+                assert!(words::is_clean(&writer.db)?);
+                assert_eq!(writer.finish_files(), PurgeOutcome::Finished);
                 Ok(())
             });
         }),

@@ -16,6 +16,7 @@ pub mod handshake;
 pub mod message;
 pub mod project_workspace;
 pub mod project_workspace_removal;
+pub mod search;
 pub mod settings;
 pub mod tasks;
 pub mod terminal;

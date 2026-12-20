@@ -199,6 +199,23 @@ Purging a project removes what it is called and where it is, and its list of
 tasks with every version and every suggestion. It does not remove what was said in
 its sessions, nor the instructions of coding runs. Both can repeat a task.
 
+## The search index
+
+- The index is a copy of some texts, once as it was indexed and once taken apart
+  into words. A purge reaches both like the texts themselves: they are gone from
+  every file when the purge is finished. Making the index again cannot bring one
+  back. If the index is damaged, a purge empties all of it.
+- Never indexed are API keys, terminal output, what is in files, the paths of
+  ignored files, setup commands, comments on files, personas, the text about the
+  user, and the assistant's conversation with everything its tools returned. The
+  list is `crates/goober-search/src/catalog.rs`, and a text that is not on it
+  fails the tests.
+- What somebody searches for is turned into words before it gets to the database,
+  and is in no log, no event and no error.
+- A name that was replaced, or a file of a workspace that went to the Trash, is
+  not found any more at once. Some of its words can stay in the database file
+  until the next purge of anything.
+
 ## Purging a channel
 
 Purging a channel removes its name and purpose, not its projects or what was
@@ -338,6 +355,11 @@ a workspace setup command is a string the user typed into the app, once per repo
 - While it runs, the command is
   visible in the process list
   to every user of the Mac. Do not put secrets in it.
+- The app shows all of the command before it is saved and beside every button
+  that runs it, and marks characters that nobody would see. If it was changed in
+  another window in between, nothing runs, and the app shows the new one.
+- The app shows what it prints as text. Sequences for a terminal are taken out, so
+  it can't set a title, reach the clipboard or make a link.
 - What it prints can hold secrets too. It goes to a file that only you can read,
   `logs/workspace-setup/` in the data directory, at most 1 MiB, and to nothing
   else. The file is kept until the next attempt begins, the workspace is removed

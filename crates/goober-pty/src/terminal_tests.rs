@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, test_kill_process};
+use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
 use crate::PtyError;
 use crate::pty::{End, Pty};
@@ -15,7 +15,9 @@ use crate::stream::{HIGH_WATERMARK, OutputStream, Received};
 use crate::terminal::{ATTACH_HISTORY, ExitStatus, Terminal};
 use crate::testing;
 
-pub(crate) const LONG: Duration = Duration::from_secs(20);
+/// Only to notice what hangs. A busy machine can take most of a minute for a
+/// megabyte of output.
+pub(crate) const LONG: Duration = Duration::from_secs(180);
 
 pub(crate) fn spawn(argv: &[&str]) -> Terminal {
     testing::spawn(argv).expect("spawn")
@@ -301,12 +303,15 @@ fn dropping_a_terminal_ends_its_program() {
 
 #[test]
 fn a_background_child_does_not_keep_the_terminal_open() {
+    let (_dir, path) = fixture("pid", b"");
     let terminal = spawn(&["sh"]);
-    terminal.write_input(b"sleep 3 &\rexit\r").expect("input");
-    assert_eq!(
-        terminal.wait(Duration::from_secs(2)),
-        Some(ExitStatus::Code(0))
-    );
+    let input = format!("sleep 600 & echo $! >'{path}'; exit\r");
+    terminal.write_input(input.as_bytes()).expect("input");
+    assert_eq!(terminal.wait(LONG), Some(ExitStatus::Code(0)));
+    let child = std::fs::read_to_string(path).expect("read the pid");
+    let child = Pid::from_raw(child.trim().parse().expect("a pid")).expect("a pid");
+    // Which also says that it was still there all the time.
+    kill_process(child, Signal::KILL).expect("still runs");
 }
 
 /// Closing must not type anything: a newline can accept a prompt.

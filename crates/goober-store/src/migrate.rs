@@ -374,7 +374,7 @@ mod tests {
         ];
         let dir = outside.path().join("data");
         let watch = Watch::start(&dir, &[&COPY, &DATABASE]);
-        let store = first_store(&dir);
+        let store = crate::Store::open(&dir).expect("opens");
         let world = seed_first(&store);
         // A copy for the purge to find, and then one that a migration takes.
         let files = Files::open(&dir).expect("opens");
@@ -385,7 +385,13 @@ mod tests {
         assert_eq!(outcome.expect("purges"), crate::PurgeOutcome::Finished);
         assert!(!files.backup().exists());
         store.close().expect("closes");
-        drop(open(&files, &[FIRST, SECOND]).expect("migrates"));
+        let next = Migration {
+            version: latest(MIGRATIONS) + 1,
+            ..SECOND
+        };
+        let all = MIGRATIONS.iter().map(|it| Migration { ..*it });
+        let all: Vec<Migration> = all.chain([next]).collect();
+        drop(open(&files, &all).expect("migrates"));
         assert!(files.backup().exists());
 
         let seen = watch.assert_private();

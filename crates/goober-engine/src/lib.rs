@@ -44,7 +44,7 @@ pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
     Context, chat, files, project_workspace, project_workspace_removal, project_workspace_runner,
-    settings, tasks, terminal, threads, workspace,
+    search, settings, tasks, terminal, threads, workspace,
 };
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
@@ -141,6 +141,7 @@ pub fn run_with(
         // Before anybody can look at what the last engine left.
         context.chat.recover().await?;
         context.project_workspaces.recover().await?;
+        context.search.check();
         context.removal.recover_all();
         serve(&run_dir, listener, registry, &context, detached).await
     });

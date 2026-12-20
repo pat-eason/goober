@@ -12,6 +12,7 @@ use crate::files::FileLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
 use crate::project_workspace::WorkspaceLimits;
+use crate::search::SearchLimits;
 use crate::terminal::TerminalLimits;
 use crate::threads::ThreadLimits;
 use crate::workspace::{Color, Icon, Limits};
@@ -66,6 +67,14 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let search = [
+        ("text", SearchLimits::TEXT),
+        ("terms", SearchLimits::TERMS),
+        ("hits", SearchLimits::HITS as usize),
+        ("usualHits", SearchLimits::USUAL_HITS as usize),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let files = [
         ("bytes", limits::FILE_BYTES),
         ("lines", limits::LINES as u64),
@@ -117,6 +126,8 @@ fn export_bindings_constants() {
          export const WORKSPACE_LIMITS = {{ {workspace_limits} }} as const;\n\n\
          /** The most that terminals take. Sizes of text are in bytes, as UTF-8. */\n\
          export const TERMINAL_LIMITS = {{ {terminals} }} as const;\n\n\
+         /** What a search looks at and gives. `hits` is for each kind. */\n\
+         export const SEARCH_LIMITS = {{ {search} }} as const;\n\n\
          /** The most that is shown of a file or a folder, and the workspaces that can be watched at once. */\n\
          export const FILE_LIMITS = {{ {files} }} as const;\n\n\
          /** The same for tasks. `live` is how many there can be to do, `waiting` how many suggestions. */\n\

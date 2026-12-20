@@ -11,6 +11,7 @@ use chat::Chat;
 use files::Files;
 use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
+use search::Search;
 use settings::Settings;
 use tasks::Tasks;
 use terminal::Terminals;
@@ -25,6 +26,7 @@ pub mod files;
 pub mod project_workspace;
 pub mod project_workspace_removal;
 pub mod project_workspace_runner;
+pub mod search;
 pub mod settings;
 pub mod tasks;
 pub mod terminal;
@@ -42,6 +44,7 @@ pub struct Context {
     pub terminals: Terminals,
     pub workspace: Workspace,
     pub chat: Chat,
+    pub search: Search,
     pub files: Files,
     pub project_workspaces: ProjectWorkspaces,
     pub removal: Removal,
@@ -59,11 +62,20 @@ impl Context {
         data_dir: &Path,
     ) -> Self {
         let subscriptions = Subscriptions::new(database.clone());
+        let workspace = Workspace::new(database.clone(), data_dir);
         let chat = Chat::new(database.clone(), subscriptions.clone(), secrets.clone());
+        let threads = Threads::new(database.clone());
         let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
         Self {
             terminals: Terminals::new(database.clone(), data_dir),
-            workspace: Workspace::new(database.clone(), data_dir),
+            search: Search::new(
+                database.clone(),
+                workspace.clone(),
+                chat.clone(),
+                threads.clone(),
+            ),
+            workspace,
+            threads,
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
             tasks: Tasks::new(database.clone(), chat.clone()),
             chat,
@@ -71,7 +83,6 @@ impl Context {
             removal: Removal::new(project_workspaces.clone(), trash),
             project_workspaces,
             settings: Settings::new(database.clone()),
-            threads: Threads::new(database.clone()),
             subscriptions,
             database,
             secrets,
@@ -86,6 +97,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     events::register(&mut registry, &context.subscriptions);
     workspace::register(&mut registry, context);
     chat::register(&mut registry, &context.chat);
+    search::register(&mut registry, context);
     threads::register(&mut registry, &context.threads);
     thread_merge::register(&mut registry, &context.thread_merges);
     thread_restore::register(&mut registry, &context.database);

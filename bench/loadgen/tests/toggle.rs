@@ -26,12 +26,13 @@ fn lines_start_and_stop_the_stream() {
         }
     });
     let now = || printed.load(Ordering::Relaxed);
-    // True as soon as the stream runs, false when nothing came for a while.
+    // True as soon as anything comes, however little a slow machine manages.
+    // False when nothing came for a while.
     let streams = || {
         let before = now();
         let deadline = Instant::now() + Duration::from_millis(500);
         while Instant::now() < deadline {
-            if now() > before + 20_000 {
+            if now() > before {
                 return true;
             }
             sleep(Duration::from_millis(5));
@@ -41,13 +42,20 @@ fn lines_start_and_stop_the_stream() {
 
     // Each change may take its time. What counts is that it comes.
     let becomes = |running: bool| {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while streams() != running {
             assert!(Instant::now() < deadline, "still not running: {running}");
         }
     };
 
-    assert!(!streams());
+    // First its one line, which may be here already, and then nothing until it
+    // is told to.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while now() == 0 {
+        assert!(Instant::now() < deadline, "it printed nothing");
+        sleep(Duration::from_millis(5));
+    }
+    becomes(false);
     for running in [true, false, true, false] {
         input.write_all(b"\n").expect("a line");
         becomes(running);

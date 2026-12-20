@@ -529,6 +529,7 @@ dependencies = [
  "goober-paths",
  "goober-protocol",
  "goober-pty",
+ "goober-search",
  "goober-secrets",
  "goober-store",
  "goober-tasks",
@@ -592,6 +593,18 @@ dependencies = [
  "alacritty_terminal",
  "nix",
  "rustix",
+ "tempfile",
+]
+
+[[package]]
+name = "goober-search"
+version = "0.0.0"
+dependencies = [
+ "goober-protocol",
+ "goober-store",
+ "goober-text",
+ "rusqlite",
+ "serde_json",
  "tempfile",
 ]
 

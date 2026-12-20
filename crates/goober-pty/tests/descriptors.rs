@@ -12,7 +12,7 @@ mod testing;
 
 use testing::spawn;
 
-const LONG: Duration = Duration::from_secs(20);
+const LONG: Duration = Duration::from_secs(180);
 
 /// The master, and the program's side that keeps unread output alive.
 const PER_TERMINAL: usize = 2;

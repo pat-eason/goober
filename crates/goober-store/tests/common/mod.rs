@@ -200,7 +200,7 @@ pub fn seed_chat(store: &Store, world: World) -> World {
     play(store, 4, world, chat)
 }
 
-/// What came with version 3.
+/// What came with version 4.
 pub fn seed_tasks(store: &Store, world: World) -> World {
     play(store, 7, world, tasks)
 }
