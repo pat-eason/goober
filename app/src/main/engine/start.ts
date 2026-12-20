@@ -14,7 +14,8 @@ const ALREADY_RUNNING = 75;
 const MAX_COMPLAINT = 4_096;
 
 /**
- * What the engine gets of the app's environment, beside its data directory.
+ * What the engine gets of the app's environment. See the files in `variant` for
+ * what else it gets.
  *
  * The app may have been started from a shell that exports API keys, and the
  * engine passes nothing on that it does not have. Programs in terminals still
@@ -42,12 +43,8 @@ const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 export function engineEnvironment(
   own: NodeJS.ProcessEnv,
-  dataDir: string,
 ): Record<string, string> {
-  const env: Record<string, string> = {
-    PATH: SYSTEM_PATH,
-    GOOBER_DATA_DIR: dataDir,
-  };
+  const env: Record<string, string> = { PATH: SYSTEM_PATH };
   for (const name of PASSED_ON) {
     const value = own[name];
     if (value !== undefined) env[name] = value;
@@ -56,21 +53,21 @@ export function engineEnvironment(
 }
 
 /**
- * The engine that this app may start. A packaged app has one, inside itself. A
- * development build has to be told, by absolute path. Neither searches `PATH`,
- * where anybody could have put a program of that name.
+ * The engine inside a packaged app, the only one that it starts. `PATH` is never
+ * searched, where anybody could have put a program of that name.
  */
-export function findEngine(from: {
-  packaged: boolean;
-  resources: string;
-  env: NodeJS.ProcessEnv;
-}): string {
-  const named = from.env[ENV_ENGINE];
-  const path = from.packaged
-    ? join(from.resources, "bin", "goober-engine")
-    : named;
+export const ownEngine = (resources: string): string =>
+  startable(join(resources, "bin", "goober-engine"));
+
+/** A development build has to be told, by absolute path. */
+export function namedEngine(env: NodeJS.ProcessEnv): string {
+  const path = env[ENV_ENGINE];
   if (!path) throw new Error(`set ${ENV_ENGINE} to the engine to use`);
   if (!isAbsolute(path)) throw new Error(`${ENV_ENGINE} must be absolute`);
+  return startable(path);
+}
+
+function startable(path: string): string {
   if (!isProgram(path))
     throw new Error(
       `engine_missing: there is no engine that can be started at ${path}`,

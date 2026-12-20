@@ -10,7 +10,8 @@ worktree and terminal, and watch it from one place. A Rust engine owns
 terminals, sessions, storage and secrets in a background process; an Electron
 app is the UI. Everything runs on your machine, and there is no telemetry.
 
-**Status: early.** You can't install it yet. What works in a development build:
+**Status: early.** There is nothing to download yet, but you can
+[build and install it yourself](docs/INSTALL.md). What works so far:
 channels, projects and agents; chat with several agents, with spending limits;
 and terminals. Threads, search and a git worktree for each project are in the
 engine, and their screens are being built. Handing a plan to a coding CLI comes
@@ -20,6 +21,7 @@ after that. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 - [Website and manual](https://pat-eason.github.io/goober-web/), describing
   version one as it is designed
+- [Installing, updating and removing it](docs/INSTALL.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security model](docs/SECURITY.md)
 - [Roadmap](docs/ROADMAP.md)
