@@ -23,6 +23,7 @@ use tokio::sync::watch;
 use tracing::level_filters::LevelFilter;
 
 mod auth;
+pub mod bound;
 mod connection;
 mod daemon;
 mod database;
@@ -141,6 +142,7 @@ pub fn run_with(
         // Before anybody can look at what the last engine left.
         context.chat.recover().await?;
         context.project_workspaces.recover().await?;
+        context.tasks.recover().await?;
         context.search.check();
         context.removal.recover_all();
         serve(&run_dir, listener, registry, &context, detached).await

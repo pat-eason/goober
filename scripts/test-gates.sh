@@ -441,6 +441,17 @@ seed_pass "the name of a provider is no provider" $G $OTHER 'let id = ProviderId
 use goober_chat::call::{ContextUse, Refusal};'
 seed_pass "goober-chat has them" $G crates/goober-chat/src/x.rs 'pub struct Anthropic(Http);'
 
+# --- check-bound-action -----------------------------------------------------
+G=check-bound-action
+BOUND=crates/goober-engine/src/bound.rs
+seed_fail "a service says that a preview is stale" $G $OTHER 'WorkspaceError::refused("preview_stale", "no")'
+seed_fail "a service says that a card is stale" $G $OTHER 'let code = "card_stale";'
+seed_fail "the tasks compare by themselves" $G $TASKS/confirm/x.rs 'Err(refuse("tasks_changed"))'
+seed_fail "another crate does" $G crates/goober-mcp/src/x.rs 'const STALE: &str = "card_stale";'
+seed_fail "nothing makes the codes any more" $G $TASKS/confirm/mod.rs 'fn x() {}'
+seed_pass "bound.rs makes them" $G $BOUND 'let all = ["preview_stale", "card_stale", "tasks_changed"];'
+seed_pass "a comment names one" $G $OTHER '// The answer is "tasks_changed" then.'
+
 # --- check-release-features -------------------------------------------------
 G=check-release-features
 engine_with() { # engine_with NAMES...: the path of something with these symbols

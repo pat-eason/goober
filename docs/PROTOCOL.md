@@ -1359,6 +1359,10 @@ one.
 | `tasks.set_deps` | `SetTaskDeps` | `Versioned<Task>` |
 | `tasks.check.preview` | `PreviewTaskCheck` | `Versioned<TaskCheckPreview>` |
 | `tasks.check` | `CheckTasks` | `Versioned<TaskCheck>` |
+| `tasks.review` | `ReviewTasks` | `Versioned<TaskReview>` |
+| `tasks.leave_out` | `LeaveOutTask` | `Versioned<TaskReview>`, another one |
+| `tasks.confirm` | `ConfirmTasks` | `Versioned<TasksConfirmed>` |
+| `tasks.of_run` | `ById`, the run | `Versioned<RunTasks>` |
 | `project.set_tasks_suggest` | `SetTasksSuggest` | `Versioned<Project>` |
 | `project.tasks_suggest_price` | `ById` | `Versioned<TasksSuggestPrice>` |
 
@@ -1388,8 +1392,28 @@ send that amount with `tasks.check`. It answers when the agent is done. With
 **The setting.** Show the amount of `project.tasks_suggest_price` before you change
 it, whether it is turned on or off. `micro_usd` is null when a model has no price.
 
+**Before a build.** The types are in `tasks_confirm.ts`.
+
+1. `tasks.review` says what is in the build, in which order, and what is not, for
+   the `tool` that is to be started. Show which one that is. `text` is what the coding tool gets of it, to the letter. With a `problem` there
+   is none, and it cannot be confirmed.
+2. `tasks.leave_out` leaves one out, or puts it back. Go on with the review in the
+   answer. The one before is over.
+3. `tasks.confirm` takes the ids of the tasks that were shown to the last line, as
+   `items_seen`. Send an id only when that is true. The answer has `outcome`:
+   `confirmed`, with the `confirmation_id` for the start, or `tasks_changed`, with
+   another review whose `changes` say what is different. Tasks that are `seen` have
+   the text that the user has read already.
+
+`tasks.of_run` has what a run was started with. `kickoff` is null for one that was
+not started from the list. `start` is `unknown` when the engine ended at the moment
+of the start. `text` is null when it cannot be told to the letter.
+
 | Event | About | When |
 |---|---|---|
+| `task.asked` | task | A coding tool was started with it, `data.coding_run_id` |
+| `tasks.confirmed`, `tasks.confirmation_void` | confirmation | The second one has `data.code`: `not_started`, `start_unknown`, `replaced`, `over` or `engine_restarted` |
+| `tasks.kickoff`, `tasks.asked`, `tasks.not_asked` | coding run | It is about to start, its program runs, it did not start |
 | `task.added`, `task.suggested` | task | There is a new one |
 | `task.edited`, `task.replaced` | task | It has another text, or is open again |
 | `task.accepted` | task | The user accepted the suggestion. `data.target_id` is the task that it is for, if there is one |
@@ -1415,6 +1439,14 @@ it, whether it is turned on or off. `micro_usd` is null when a model has no pric
 | `order_breaks_dependency` | A task would stand before one that it comes after. The message has the number of the other one |
 | `check_stale` | Something was deleted while the agent wrote, so its answer was not taken |
 | `thread_not_discarded` | Only a thread that was let go can be restored |
+| `tasks_not_seen` | `items_seen` is not exactly what the review has |
+| `no_tasks`, `too_many_tasks`, `task_text_deleted`, `handoff_too_large` | The `problem` of a review, and why it cannot be confirmed. The last one is also about a background that is too long |
+| `preview_over` | The review or the confirmation was used, took too long, or is from before the engine started. Show it again |
+| `tasks_changed` | At the start: the tasks or the coding tool are not what was confirmed |
+| `tool_unknown` | There is no coding tool with this id |
+| `tasks_open` | A start without tasks, and there are some |
+| `confirmation_not_found` | There is none with this id in this project |
+| `coding_run_not_found` | |
 
 ## Terminals
 

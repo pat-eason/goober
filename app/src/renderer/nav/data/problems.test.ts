@@ -33,6 +33,18 @@ const LATER = [
   "task_not_found",
   "task_wrong_state",
   "thread_not_discarded",
+  // Confirming tasks, and starting a build with them.
+  "coding_run_not_found",
+  "confirmation_not_found",
+  "handoff_too_large",
+  "no_tasks",
+  "preview_over",
+  "task_text_deleted",
+  "tasks_changed",
+  "tasks_not_seen",
+  "tasks_open",
+  "too_many_tasks",
+  "tool_unknown",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",

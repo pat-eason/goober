@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::bound::Previews;
 use crate::database::Database;
 use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
@@ -40,6 +41,8 @@ pub mod workspace;
 pub struct Context {
     pub database: Database,
     pub subscriptions: Subscriptions,
+    /// What the user is being shown before it is done. One for all services.
+    pub previews: Previews,
     pub secrets: Secrets,
     pub terminals: Terminals,
     pub workspace: Workspace,
@@ -66,6 +69,7 @@ impl Context {
         let chat = Chat::new(database.clone(), subscriptions.clone(), secrets.clone());
         let threads = Threads::new(database.clone());
         let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
+        let previews = Previews::default();
         Self {
             terminals: Terminals::new(database.clone(), data_dir),
             search: Search::new(
@@ -77,7 +81,8 @@ impl Context {
             workspace,
             threads,
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
-            tasks: Tasks::new(database.clone(), chat.clone()),
+            tasks: Tasks::new(database.clone(), chat.clone(), previews.clone()),
+            previews,
             chat,
             files: Files::new(database.clone(), subscriptions.clone()),
             removal: Removal::new(project_workspaces.clone(), trash),

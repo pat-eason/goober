@@ -311,6 +311,37 @@ it. [TASKS.md](TASKS.md) says how the list works.
   the answer, as are the instructions of every coding run that was asked for it.
   You can have the tasks deleted too. Deletion reaches every version of a task.
 
+## Starting a build with tasks
+
+What you confirm is given to a program that can run commands.
+[TASKS.md](TASKS.md#from-the-list-to-a-build) has the steps.
+
+- **What you confirmed is what is sent.** The text is made again from what is in the
+  database when you confirm and once more when the build starts, and compared to the
+  byte with what you were shown. If an agent, another window or you have changed
+  anything in between, nothing starts.
+- **Once.** A confirmation starts one build. Two windows at the same moment get one
+  run. A start that fails, 30 minutes, a newer confirmation and the end of the
+  engine all end it. That it was used is written down in the same transaction as the
+  run, so a crash does not bring it back.
+- **Only you.** Reviewing, confirming and starting take a connection of the app's
+  own. No method takes "all", and each task that was shown has to be named.
+- **What cannot be checked:** that every task was on your screen to its last line.
+  The page says so, and the engine only checks that it names each of them.
+- **For one coding tool.** What you confirm is for the tool that you were shown. A
+  text with `@path` in it cannot make a tool read that file unseen: either the tool is
+  kept from that, or each `@` is written out. That is also done for a tool of which
+  Goober does not know.
+- **Nothing poses as Goober.** All that people, agents and models wrote stands in
+  blocks that it cannot end, between fixed lines that say whose text it is. That
+  keeps the parts apart. It does not make a text harmless: a task that asks for
+  something bad, and that you confirm, is asked for. Read them.
+- **"Asked for" is not "done".** A task is asked for once the program runs. When
+  Goober does not know whether it did, it says that.
+- **One place compares.** The module `bound.rs` is used for everything that you see
+  before it is done, and a check in the build fails if another part decides by
+  itself that something has changed.
+
 ## Settings
 
 - Text that the assistant reads can tell it to change a setting. What it may

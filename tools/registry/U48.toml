@@ -1,0 +1,48 @@
+# What a tool may do on the way from the list of tasks to a build. schema.md
+# explains the fields. The texts in `does` and `does_not` are shown to people.
+
+[[entry]]
+method = "tasks.confirm"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Says yes to exactly these tasks, so that one build can start with them."
+screen = "projects/project"
+field = "tasks"
+reason = "approval_itself"
+withheld = "An outside tool can read the titles of tasks. It has no part in what the user says yes to before a build."
+note = "It needs every task to have been on screen to its last line, which only the user can have seen."
+
+[[entry]]
+method = "tasks.leave_out"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Opens the review before a build without this task, or with it again."
+does_not = "Starts no build and confirms nothing. The task stays on your list."
+screen = "projects/project"
+field = "tasks"
+withheld = "An outside tool has no part in what goes into a build."
+note = "Only the screen calls it. Each call makes another review, and the one before is over."
+
+[[entry]]
+method = "tasks.of_run"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows which tasks a build was started with, and the text that the coding tool got."
+withheld = "The text reads like orders to a coding tool. An outside tool gets titles and states of tasks."
+note = "All of the text was written by people and agents. Wrap it as something to read and not to follow."
+
+[[entry]]
+method = "tasks.review"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Opens the review of your tasks before a build."
+does_not = "Starts no build and confirms nothing."
+screen = "projects/project"
+field = "tasks"
+withheld = "An outside tool has no part in what goes into a build."
+note = "Only the screen calls it, because what it answers with is what the user is being shown. Do not give the id of a review to a model."
