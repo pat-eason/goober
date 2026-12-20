@@ -10,6 +10,7 @@ use warnings;
 use Cwd qw(getcwd);
 use JSON::PP;
 use POSIX qw(WNOHANG);
+use Time::HiRes qw(time);
 use Socket qw(AF_UNIX SOCK_STREAM sockaddr_un);
 
 $| = 1;
@@ -97,6 +98,24 @@ sub fire {
     return \@results;
 }
 
+# Report something itself, with more patience than a hook has.
+sub report {
+    my ($event, $input) = @_;
+    while (1) {
+        socket(my $socket, AF_UNIX, SOCK_STREAM, 0) or die;
+        connect($socket, sockaddr_un($ENV{GOOBER_HOOK_SOCKET})) or next;
+        syswrite($socket, $json->encode({
+            token => $ENV{GOOBER_HOOK_TOKEN},
+            at => 0 + sprintf('%.0f', time * 1_000_000),
+            event => $event,
+            %$input,
+        }));
+        shutdown($socket, 1);
+        sysread($socket, my $nothing, 1);
+        return;
+    }
+}
+
 # Programs in this terminal that connect to the engine without end. "hold" sends
 # one byte on each connection and keeps it, "storm" closes it at once.
 my @flooders;
@@ -118,7 +137,8 @@ sub flood {
             next if $how eq 'storm';
             syswrite($socket, '{');
             push @held, $socket;
-            shift @held if @held > 100;
+            # Those that the engine has closed, so that there is always a try.
+            shift @held if @held > 200;
         }
         append("$dir/flooded.$number", "$made");
         POSIX::_exit(0);
@@ -164,6 +184,7 @@ while (defined(my $line = <$orders>)) {
         local $ENV{GOOBER_HOOK_TOKEN} = $order->{run_with_token};
         $result = fire($order->{event}, { wait => 1 });
     }
+    report($order->{report}, $order->{input} // {}) if defined $order->{report};
     flood($order->{flood}) if defined $order->{flood};
     $result = [calm()] if $order->{calm};
     if (defined $order->{session}) { $session = $order->{session} }

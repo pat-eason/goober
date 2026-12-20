@@ -37,7 +37,7 @@ pub const DEADLINE: Duration = Duration::from_millis(800);
 const INPUT: Duration = Duration::from_millis(400);
 
 /// How long to try to reach the engine.
-const CONNECT: Duration = Duration::from_millis(300);
+const CONNECT: Duration = Duration::from_millis(600);
 
 const _: () = assert!(DEADLINE.as_millis() < 1000 && INPUT.as_millis() < DEADLINE.as_millis());
 
@@ -86,13 +86,15 @@ pub fn run<R: Read + Send + 'static>(
 }
 
 /// The system refuses a connection when there is no engine, and also when too
-/// many others wait to be let in. So it is worth trying again for a while.
+/// many others wait to be let in. So it is worth trying again for a while, and
+/// without sleeping: a program that floods the socket doesn't sleep either, and
+/// takes each place that gets free in the meantime.
 fn connect(socket: &std::ffi::OsStr) -> io::Result<UnixStream> {
     let end = Instant::now() + CONNECT;
     loop {
         match UnixStream::connect(socket) {
             Err(err) if err.kind() == io::ErrorKind::ConnectionRefused && Instant::now() < end => {
-                thread::sleep(Duration::from_micros(200));
+                thread::yield_now();
             }
             done => return done,
         }

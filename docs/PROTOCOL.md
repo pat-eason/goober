@@ -1693,7 +1693,8 @@ run that is `parked`, `ended` or `lost`. With a `prompt` it also takes one that 
 
 `can_resume` is false when the engine is not certain which conversation it was.
 It is certain when the tool reported an id for the folder of the run, and that is
-the id that Goober chose, or the tool's own process reported it, as after `/clear`.
+the id that Goober chose, or a process that the tool itself has started reported
+it, as a hook does after `/clear`.
 
 ### What reports are
 
@@ -1710,8 +1711,8 @@ the user wrote, what the agent wrote and where the transcript is stay behind.
 
 The run is that of the terminal whose token the report has, and the process that
 reports has to descend from the program in that terminal. That is found out before
-anything is read. At most 32 connections and 200 reports a second are taken from
-one run, and those beyond are closed at once. The system refuses a connection
+anything is read. At most 256 connections at once, and 200 in a second, are
+taken from one run, and those beyond are closed at once. The system refuses a connection
 while too many wait to be let in, so `goober-hook` tries again for a moment.
 
 ### Errors

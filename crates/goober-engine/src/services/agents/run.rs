@@ -28,13 +28,14 @@ use super::{Agents, files};
 /// Reports that wait for the run to look at them. The hooks wait with them.
 const WAITING: usize = 64;
 
-/// How many hooks of one run can be connected at once. A tool that has used
-/// many tools side by side runs a hook for each, and each is gone in
-/// milliseconds. Those beyond are turned away, and only this run loses them.
-const CONNECTIONS: usize = 32;
+/// How many hooks of one run can be connected at once. Far more than a tool uses
+/// tools side by side, with a hook for each: the one that says that the turn is
+/// over can be behind them all, and must not be turned away. And few enough that
+/// a run cannot use up what the engine may have open.
+const CONNECTIONS: usize = 256;
 
-/// How many reports of one run are taken in a second. A tool that does its work
-/// sends a few. A program that has the token could send any number.
+/// How many connections of one run are taken in a second. A tool that does its
+/// work makes a few, one for each report.
 const PER_SECOND: u32 = 200;
 
 /// The live message about what a run asks.
@@ -69,7 +70,8 @@ pub(super) struct Live {
     session: String,
     inbox: mpsc::Sender<Message>,
     shown: Mutex<CodingRunLive>,
-    reports: Mutex<(Instant, u32)>,
+    /// When a second began, and the connections since.
+    recent: Mutex<(Instant, u32)>,
     connections: Arc<Semaphore>,
     /// Its end is in the database.
     over: watch::Sender<bool>,
@@ -90,7 +92,7 @@ impl Live {
             session,
             inbox,
             shown: Mutex::default(),
-            reports: Mutex::new((Instant::now(), 0)),
+            recent: Mutex::new((Instant::now(), 0)),
             connections: Arc::new(Semaphore::new(CONNECTIONS)),
             over: watch::Sender::new(false),
         };
@@ -101,19 +103,20 @@ impl Live {
         lock(&self.shown).clone()
     }
 
-    /// One of the connections that a run may have at the same time.
+    /// A place for one more connection. None when this run has too many, at the
+    /// same time or in this second.
     pub(super) fn place(&self) -> Option<OwnedSemaphorePermit> {
-        Arc::clone(&self.connections).try_acquire_owned().ok()
-    }
-
-    /// Whether another report is taken in this second.
-    pub(super) fn may_report(&self) -> bool {
-        let mut reports = lock(&self.reports);
-        if reports.0.elapsed() >= Duration::from_secs(1) {
-            *reports = (Instant::now(), 0);
+        {
+            let mut recent = lock(&self.recent);
+            if recent.0.elapsed() >= Duration::from_secs(1) {
+                *recent = (Instant::now(), 0);
+            }
+            if recent.1 == PER_SECOND {
+                return None;
+            }
+            recent.1 += 1;
         }
-        reports.1 += 1;
-        reports.1 <= PER_SECOND
+        Arc::clone(&self.connections).try_acquire_owned().ok()
     }
 
     /// Fails when its program has ended.
@@ -382,24 +385,26 @@ mod tests {
     fn each_run_has_its_own_connections() {
         let live = || Live::new(Id::new(), Id::new(), String::new(), String::new()).0;
         let (one, other) = (live(), live());
-        let mut held: Vec<_> = (0..1000).filter_map(|_| one.place()).collect();
+        let next_second = || *lock(&one.recent) = (Instant::now(), 0);
+        let place = || {
+            next_second();
+            one.place()
+        };
+        let mut held: Vec<_> = (0..1000).filter_map(|_| place()).collect();
         assert_eq!(held.len(), CONNECTIONS);
         assert!(other.place().is_some());
         held.pop();
-        assert!(one.place().is_some(), "one was closed");
-    }
+        assert!(place().is_some(), "one was closed");
+        held.clear();
 
-    #[test]
-    fn reports_are_counted_by_the_second() {
-        let (live, _messages) = Live::new(Id::new(), Id::new(), String::new(), String::new());
-        let hour = Duration::from_secs(3600);
         // As long as this second lasts, however slow the machine is.
-        let later = Instant::now() + hour;
-        lock(&live.reports).0 = later;
-        let taken = (0..1000).filter(|_| live.may_report()).count();
+        let hour = Duration::from_secs(3600);
+        *lock(&one.recent) = (Instant::now() + hour, 0);
+        let taken = (0..1000).filter(|_| one.place().is_some()).count();
         assert_eq!(taken, PER_SECOND as usize);
+        assert!(other.place().is_some());
         let before = Instant::now().checked_sub(Duration::from_secs(2));
-        lock(&live.reports).0 = before.expect("the machine has run for longer");
-        assert!(live.may_report(), "the next second");
+        lock(&one.recent).0 = before.expect("the machine has run for longer");
+        assert!(one.place().is_some(), "the next second");
     }
 }

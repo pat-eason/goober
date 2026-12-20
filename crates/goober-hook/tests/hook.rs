@@ -156,6 +156,28 @@ fn the_engine_is_slow() {
     is_silent(child, "never accepted");
 }
 
+/// So many others wait to be let in that the system refuses the next one.
+#[test]
+fn the_queue_is_full() {
+    let (_dir, path, listener) = listener();
+    let mut waiting = Vec::new();
+    while let Ok(connection) = UnixStream::connect(&path) {
+        waiting.push(connection);
+        assert!(waiting.len() < 100_000, "the queue has an end");
+    }
+    let mut child = hook(&["Stop"], Some(&path));
+    feed(&mut child, b"{}");
+    // Long enough to be refused, and not long enough to give up.
+    thread::sleep(Duration::from_millis(50));
+    for _ in &waiting {
+        drop(accepted(&listener));
+    }
+    let mut connection = accepted(&listener);
+    assert_eq!(received(&mut connection).event, "Stop");
+    drop(connection);
+    is_silent(child, "a full queue");
+}
+
 /// Input that never ends, with the engine there.
 #[test]
 fn the_input_does_not_end() {

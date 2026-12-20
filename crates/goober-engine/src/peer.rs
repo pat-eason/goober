@@ -128,22 +128,26 @@ impl Gatekeeper {
         Ok(Peer { pid, started })
     }
 
-    /// The peer of `socket` and all its ancestors, itself first. For the socket
-    /// of hooks, which only descendants of the engine have a use for.
-    pub(crate) fn lineage(
-        &self,
-        socket: &impl AsFd,
-        accepted: Ticks,
-        processes: &impl Processes,
-    ) -> Result<Vec<i32>, Refusal> {
+    /// The number of the process at the other end of `socket`, if it is of this
+    /// user. Only [`lineage`] says more about it.
+    pub(crate) fn pid(&self, socket: &impl AsFd) -> Result<i32, Refusal> {
         let user = getsockopt(socket, sockopt::LocalPeerCred).or(Err(Refusal::Unidentified))?;
         if user.uid() != self.uid {
             return Err(Refusal::ForeignUser);
         }
-        let pid = getsockopt(socket, sockopt::LocalPeerPid).or(Err(Refusal::Unidentified))?;
-        let (_, chain) = identify(pid, accepted, processes)?;
-        Ok(chain)
+        getsockopt(socket, sockopt::LocalPeerPid).or(Err(Refusal::Unidentified))
     }
+}
+
+/// A process that connected before `accepted`, and all its ancestors, itself
+/// first. For the socket of hooks, which only descendants of the engine have a
+/// use for.
+pub(crate) fn lineage(
+    pid: i32,
+    accepted: Ticks,
+    processes: &impl Processes,
+) -> Result<Vec<i32>, Refusal> {
+    identify(pid, accepted, processes).map(|(_, chain)| chain)
 }
 
 /// When a process started, and the process with its ancestors.

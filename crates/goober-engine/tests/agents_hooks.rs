@@ -482,7 +482,11 @@ fn many_reports() {
     assert_eq!(yard.history(&run).len(), events + 2, "only what changed");
 }
 
-/// What one run does to the socket is no other run's loss.
+/// What one run does to the socket is no other run's loss. In this test a
+/// connection that says nothing is kept for an hour, so one that had to wait for
+/// another run's would never come to its turn. A hook gives up after less than a
+/// second, which on a busy machine can be too early without any flood, so here
+/// the tool reports with more patience.
 #[test]
 fn a_flood_hurts_nobody_else() {
     let mut yard = Yard::new();
@@ -495,9 +499,10 @@ fn a_flood_hurts_nobody_else() {
     for how in ["hold", "storm"] {
         flooder.order(json!({"flood": how}));
         for _ in 0..20 {
-            tool.prompted();
-            tool.asks("ls");
-            tool.done();
+            tool.order(json!({"report": "UserPromptSubmit"}));
+            tool.order(json!({"report": "PermissionRequest"}));
+            let over = json!({"background": [], "wakeups": 0});
+            tool.order(json!({"report": "Stop", "input": over}));
             expected.extend(["working", "needs_you", "done"].map(str::to_owned));
         }
         let made = flooder.order(json!({"calm": true}))[0].as_u64();

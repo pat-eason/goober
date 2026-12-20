@@ -598,8 +598,9 @@ How the invariants hold for coding tools. The details are in
   terminal. Nothing that the report says about itself counts.
 - **What a report can do.** It changes the state of its own run, says what that
   run asks, and says which conversation it is in. The last is believed only for
-  the run's own folder, and only from the tool's own process or for the id that
-  Goober chose.
+  the run's own folder, and only from a process that the tool itself has started
+  or for the id that Goober chose. A command that the tool runs is started by it
+  as well, so it can name another conversation of that folder.
 - **What is kept.** What a run asks is in memory while it asks, and in no log,
   event or file. What kind of step it did last is in memory while it runs. A
   brief and the folder are text that a purge removes.
