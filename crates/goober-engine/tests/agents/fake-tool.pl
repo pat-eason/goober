@@ -10,6 +10,7 @@ use warnings;
 use Cwd qw(getcwd);
 use JSON::PP;
 use POSIX qw(WNOHANG);
+use Socket qw(AF_UNIX SOCK_STREAM sockaddr_un);
 
 $| = 1;
 my $home = $ENV{HOME};
@@ -96,6 +97,45 @@ sub fire {
     return \@results;
 }
 
+# Programs in this terminal that connect to the engine without end. "hold" sends
+# one byte on each connection and keeps it, "storm" closes it at once.
+my @flooders;
+
+sub flood {
+    my ($how) = @_;
+    for my $number (1 .. 4) {
+        my $child = fork // die;
+        if ($child) { push @flooders, $child; next }
+        my $made = 0;
+        my @held;
+        my $over = 0;
+        $SIG{TERM} = sub { $over = 1 };
+        $SIG{PIPE} = 'IGNORE';
+        while (!$over) {
+            socket(my $socket, AF_UNIX, SOCK_STREAM, 0) or next;
+            connect($socket, sockaddr_un($ENV{GOOBER_HOOK_SOCKET})) or next;
+            $made++;
+            next if $how eq 'storm';
+            syswrite($socket, '{');
+            push @held, $socket;
+            shift @held if @held > 100;
+        }
+        append("$dir/flooded.$number", "$made");
+        POSIX::_exit(0);
+    }
+}
+
+# Ends them, and says how many connections there were.
+sub calm {
+    kill TERM => @flooders;
+    waitpid($_, 0) for @flooders;
+    my $made = 0;
+    $made += read_all("$dir/flooded.$_") // 0 for 1 .. @flooders;
+    unlink glob("$dir/flooded.*");
+    @flooders = ();
+    return $made;
+}
+
 POSIX::mkfifo("$dir/orders", 0600) or die;
 open(my $orders, '+<', "$dir/orders") or die;
 
@@ -124,6 +164,8 @@ while (defined(my $line = <$orders>)) {
         local $ENV{GOOBER_HOOK_TOKEN} = $order->{run_with_token};
         $result = fire($order->{event}, { wait => 1 });
     }
+    flood($order->{flood}) if defined $order->{flood};
+    $result = [calm()] if $order->{calm};
     if (defined $order->{session}) { $session = $order->{session} }
     if (defined $order->{print}) { print $order->{print} }
     append("$dir/done", $json->encode({ result => $result }) . "\n");

@@ -581,7 +581,8 @@ How the invariants hold for coding tools. The details are in
   the run's own folder, and only from the tool's own process or for the id that
   Goober chose.
 - **What is kept.** What a run asks is in memory while it asks, and in no log,
-  event or file. What kind of step it did last is in memory while it runs. A brief and the folder are text that a purge removes.
+  event or file. What kind of step it did last is in memory while it runs. A
+  brief and the folder are text that a purge removes.
 - **The wrong side of the token.** Everything that runs in the terminal of a run
   has its token. Such a program can say that this run is done when it is not. It
   cannot speak for another run, and nothing starts or ends because of a report.

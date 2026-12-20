@@ -1709,8 +1709,10 @@ command, the file, the address or the question: one line of 500 characters. What
 the user wrote, what the agent wrote and where the transcript is stay behind.
 
 The run is that of the terminal whose token the report has, and the process that
-reports has to descend from the program in that terminal. At most 200 reports a
-second are taken from one run.
+reports has to descend from the program in that terminal. That is found out before
+anything is read. At most 32 connections and 200 reports a second are taken from
+one run, and those beyond are closed at once. The system refuses a connection
+while too many wait to be let in, so `goober-hook` tries again for a moment.
 
 ### Errors
 
@@ -1719,7 +1721,7 @@ second are taken from one run.
 | `coding_run_not_found` | |
 | `coding_tool_not_found` | Neither the shell nor the setting leads to it |
 | `coding_tool_silent` | It did not say its version, within 20 seconds |
-| `claude_too_old` | Goober needs 2.1.335, for the hook that tells of an interrupted turn |
+| `coding_tool_too_old` | Goober needs Claude Code 2.1.335, for the hook that tells of an interrupted turn |
 | `coding_tool_unknown`, `coding_tool_path_invalid` | |
 | `project_not_found`, `project_closed`, `session_not_found` | |
 | `workspace_not_ready` | |

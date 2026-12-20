@@ -482,6 +482,38 @@ fn many_reports() {
     assert_eq!(yard.history(&run).len(), events + 2, "only what changed");
 }
 
+/// What one run does to the socket is no other run's loss.
+#[test]
+fn a_flood_hurts_nobody_else() {
+    let mut yard = Yard::new();
+    let (other, _) = yard.another("shed");
+    let (bad, mut flooder) = yard.start(json!({}));
+    let (good, mut tool) = yard.start(json!({"project_id": other}));
+    yard.until(&bad, "idle");
+    yard.until(&good, "idle");
+    let mut expected = yard.history(&good);
+    for how in ["hold", "storm"] {
+        flooder.order(json!({"flood": how}));
+        for _ in 0..20 {
+            tool.prompted();
+            tool.asks("ls");
+            tool.done();
+            expected.extend(["working", "needs_you", "done"].map(str::to_owned));
+        }
+        let made = flooder.order(json!({"calm": true}))[0].as_u64();
+        let history = wait_for("the last report is stored", || {
+            let history = yard.history(&good);
+            (history.len() >= expected.len() || yard.get(&good)["state"] == "done")
+                .then_some(history)
+        });
+        assert_eq!(history, expected, "{how}, with {made:?} connections");
+        assert!(made > Some(100), "{how}: {made:?} are no flood");
+    }
+    // Once it is over, the run that did it can report again.
+    flooder.prompted();
+    yard.until(&bad, "working");
+}
+
 /// The engine holds still for a while, and the tool notices nothing.
 #[test]
 fn the_engine_does_not_answer() {

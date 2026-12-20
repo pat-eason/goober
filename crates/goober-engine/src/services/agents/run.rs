@@ -17,7 +17,7 @@ use goober_protocol::agents::{
 };
 use goober_store::{Actor, Id};
 use serde_json::json;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::process::Kernel;
@@ -27,6 +27,11 @@ use super::{Agents, files};
 
 /// Reports that wait for the run to look at them. The hooks wait with them.
 const WAITING: usize = 64;
+
+/// How many hooks of one run can be connected at once. A tool that has used
+/// many tools side by side runs a hook for each, and each is gone in
+/// milliseconds. Those beyond are turned away, and only this run loses them.
+const CONNECTIONS: usize = 32;
 
 /// How many reports of one run are taken in a second. A tool that does its work
 /// sends a few. A program that has the token could send any number.
@@ -65,6 +70,7 @@ pub(super) struct Live {
     inbox: mpsc::Sender<Message>,
     shown: Mutex<CodingRunLive>,
     reports: Mutex<(Instant, u32)>,
+    connections: Arc<Semaphore>,
     /// Its end is in the database.
     over: watch::Sender<bool>,
 }
@@ -85,6 +91,7 @@ impl Live {
             inbox,
             shown: Mutex::default(),
             reports: Mutex::new((Instant::now(), 0)),
+            connections: Arc::new(Semaphore::new(CONNECTIONS)),
             over: watch::Sender::new(false),
         };
         (Arc::new(live), messages)
@@ -92,6 +99,11 @@ impl Live {
 
     pub(super) fn shown(&self) -> CodingRunLive {
         lock(&self.shown).clone()
+    }
+
+    /// One of the connections that a run may have at the same time.
+    pub(super) fn place(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.connections).try_acquire_owned().ok()
     }
 
     /// Whether another report is taken in this second.
@@ -365,6 +377,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_run_has_its_own_connections() {
+        let live = || Live::new(Id::new(), Id::new(), String::new(), String::new()).0;
+        let (one, other) = (live(), live());
+        let mut held: Vec<_> = (0..1000).filter_map(|_| one.place()).collect();
+        assert_eq!(held.len(), CONNECTIONS);
+        assert!(other.place().is_some());
+        held.pop();
+        assert!(one.place().is_some(), "one was closed");
+    }
 
     #[test]
     fn reports_are_counted_by_the_second() {

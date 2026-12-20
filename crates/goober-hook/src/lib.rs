@@ -36,6 +36,9 @@ pub const DEADLINE: Duration = Duration::from_millis(800);
 /// without it.
 const INPUT: Duration = Duration::from_millis(400);
 
+/// How long to try to reach the engine.
+const CONNECT: Duration = Duration::from_millis(300);
+
 const _: () = assert!(DEADLINE.as_millis() < 1000 && INPUT.as_millis() < DEADLINE.as_millis());
 
 /// Report `event`, with what stands in `input`, and return in time.
@@ -82,10 +85,24 @@ pub fn run<R: Read + Send + 'static>(
     }
 }
 
+/// The system refuses a connection when there is no engine, and also when too
+/// many others wait to be let in. So it is worth trying again for a while.
+fn connect(socket: &std::ffi::OsStr) -> io::Result<UnixStream> {
+    let end = Instant::now() + CONNECT;
+    loop {
+        match UnixStream::connect(socket) {
+            Err(err) if err.kind() == io::ErrorKind::ConnectionRefused && Instant::now() < end => {
+                thread::sleep(Duration::from_micros(200));
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Send a report and wait until the engine has taken it. The tool goes on when
 /// this program ends, so what happens next is also reported next.
 fn send(report: &Report, socket: &std::ffi::OsStr) -> io::Result<()> {
-    let mut connection = UnixStream::connect(socket)?;
+    let mut connection = connect(socket)?;
     connection.write_all(&serde_json::to_vec(report)?)?;
     connection.shutdown(Shutdown::Write)?;
     // Nothing is ever sent back. It ends when the engine closes it.

@@ -20,18 +20,22 @@ use goober_agents::Report;
 use goober_hook::report::REPORT_BYTES;
 use tokio::io::AsyncReadExt;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{Semaphore, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use tokio::time::{sleep, timeout};
 
 use crate::peer::Gatekeeper;
 use crate::process::{Kernel, Ticks};
 
 use super::Agents;
-use super::run::Message;
+use super::run::{Live, Message};
 
-/// Reports that are being read at once. The hooks of hundreds of runs take turns
-/// with this.
-const AT_ONCE: usize = 64;
+/// Somebody who may report something about a run.
+struct Visitor {
+    run: Arc<Live>,
+    /// The tool itself started the hook, and not something that runs in it.
+    by_the_tool: bool,
+    _place: OwnedSemaphorePermit,
+}
 
 /// How long a hook may take to say what it has to say. It ends sooner itself.
 const READ: Duration = Duration::from_secs(1);
@@ -44,13 +48,8 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(250);
 impl Agents {
     /// Take reports until the engine ends.
     pub(crate) async fn listen(self, listener: UnixListener) {
-        let places = Arc::new(Semaphore::new(AT_ONCE));
         let gatekeeper = Gatekeeper::this_process();
         loop {
-            // Nothing closes this semaphore.
-            let Ok(place) = Arc::clone(&places).acquire_owned().await else {
-                return;
-            };
             let connection = match listener.accept().await {
                 Ok((connection, _)) => connection,
                 Err(err) => {
@@ -59,33 +58,53 @@ impl Agents {
                     continue;
                 }
             };
-            let at = Ticks::now();
+            // Here and not in a task of its own. It takes microseconds, and a
+            // program that connects without end would fill the engine with tasks.
+            let visitor = match self.admit(&connection, gatekeeper) {
+                Ok(visitor) => visitor,
+                Err(why) => {
+                    tracing::debug!(why, "a hook was turned away");
+                    continue;
+                }
+            };
             let service = self.clone();
             tokio::spawn(async move {
-                let _place = place;
-                match service.take_report(connection, at, gatekeeper).await {
-                    Ok(()) => {}
-                    Err(why) => tracing::debug!(why, "a report was turned away"),
+                if let Err(why) = service.take_report(connection, visitor).await {
+                    tracing::debug!(why, "a report was turned away");
                 }
             });
         }
+    }
+
+    /// Find out from which run a connection comes, before anything is read from
+    /// it. One that comes from none, or from one that has too many already, is
+    /// closed at once, so nobody can take the places of another run.
+    fn admit(
+        &self,
+        connection: &UnixStream,
+        gatekeeper: Gatekeeper,
+    ) -> Result<Visitor, &'static str> {
+        let lineage = gatekeeper.lineage(connection, Ticks::now(), &Kernel);
+        let lineage = lineage.map_err(|refusal| refusal.code())?;
+        let program = self.inner.terminals.program_among(&lineage);
+        let (terminal, program) = program.ok_or("from_elsewhere")?;
+        // Who runs in a terminal without a coding run has nothing to say.
+        let run = self.run_in(&terminal).ok_or("no_coding_run")?;
+        let place = run.place().ok_or("too_many_connections")?;
+        Ok(Visitor {
+            run,
+            by_the_tool: lineage.get(1) == Some(&program),
+            _place: place,
+        })
     }
 
     /// The connection is closed when this returns, and the hook waits for that.
     async fn take_report(
         &self,
         mut connection: UnixStream,
-        at: Ticks,
-        gatekeeper: Gatekeeper,
+        visitor: Visitor,
     ) -> Result<(), &'static str> {
-        // Before anything is read, while the process is sure to be there.
-        let lineage = gatekeeper.lineage(&connection, at, &Kernel);
-        let lineage = lineage.map_err(|refusal| refusal.code())?;
-        // So nothing else can take the places of those that may report.
-        if !self.is_in_a_run(&lineage) {
-            return Err("from_elsewhere");
-        }
-
+        let run = &visitor.run;
         let mut bytes = Vec::new();
         // One more, to know that it is too much.
         let mut limited = (&mut connection).take(REPORT_BYTES as u64 + 1);
@@ -98,17 +117,11 @@ impl Agents {
         // What is wrong with it is not said: it can have text of the user's.
         let mut report: Report = serde_json::from_slice(&bytes).map_err(|_| "not_a_report")?;
 
-        let terminals = &self.inner.terminals;
-        let terminal = terminals.hook_terminal(&report.token);
-        let terminal = terminal.ok_or("no_such_token")?;
+        let terminal = self.inner.terminals.hook_terminal(&report.token);
         report.token.clear();
-        let program = terminals.look(terminal.as_str()).ok_or("terminal_gone")?;
-        let program = program.pid as i32;
-        if !lineage.contains(&program) {
+        if terminal.ok_or("no_such_token")? != run.terminal {
             return Err("from_another_run");
         }
-        // Who runs in a terminal without a coding run has nothing to say.
-        let run = self.run_in(&terminal).ok_or("no_coding_run")?;
         if !run.may_report() {
             return Err("too_many");
         }
@@ -117,7 +130,7 @@ impl Agents {
         let (taken, taking) = oneshot::channel();
         let message = Message::Report {
             report: Box::new(report),
-            by_the_tool: lineage.get(1) == Some(&program),
+            by_the_tool: visitor.by_the_tool,
             taken,
         };
         let told = async {
@@ -131,20 +144,6 @@ impl Agents {
             Ok(Err(())) => Err("run_ended"),
             Err(_) => Err("run_too_slow"),
         }
-    }
-
-    /// Whether the program of any run is among these processes.
-    fn is_in_a_run(&self, lineage: &[i32]) -> bool {
-        let terminals: Vec<_> = {
-            let runs = super::lock(&self.inner.runs);
-            runs.live.values().map(|it| it.terminal.clone()).collect()
-        };
-        let looks = terminals
-            .iter()
-            .filter_map(|it| self.inner.terminals.look(it.as_str()));
-        looks
-            .map(|it| it.pid as i32)
-            .any(|pid| lineage.contains(&pid))
     }
 }
 
