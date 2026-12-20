@@ -323,6 +323,7 @@ and answers are the types in `workspace.ts`.
 | `session.create`, `session.rename` | `CreateSession`, `RenameSession` | `Versioned<Session>` |
 | `session.get`, `session.close`, `session.archive`, `session.reopen` | `ById` | `Versioned<Session>` |
 | `session.list` | `ListSessions` | `Page<Session>` |
+| `session.add_agent` | `AddSessionAgent` | `Versioned<SessionAgentAdded>` |
 | `secrets.set` | `SetSecret` | `Empty` |
 | `secrets.exists` | `SecretName` | `SecretExists` |
 | `secrets.delete` | `SecretName` | `SecretDeleted` |
@@ -406,6 +407,30 @@ reopening and purging it leave them as they are. An agent that is archived keeps
 its place in the list, is in no new session, and is back once it is restored. An
 agent can be in the channel and in this list as well. Sessions that exist keep
 the agents they have.
+
+### Adding an agent to a session
+
+`session.add_agent` adds one agent to an open session, after those it has. The
+types are in `chat.ts`. It asks the agent nothing. The next time the agent is
+asked, in the main line or in a thread, it is shown everything that was said
+there so far, like the others.
+
+`provider_changed` in the answer is not null when that sends the session to a
+provider that has had none of it yet: replies, recaps and drafts all count. It
+names the agent's `provider` and those that came `before`. The app says so before
+the agent is asked. It is null when nothing of the session has gone to any
+provider yet. The composer's notice of who is asked through another provider
+stays as it is, for each line.
+
+It is refused with `agent_in_session`, `agent_archived`, `too_many_agents` (16
+in all), `session_closed`, and `session_busy` while agents answer anywhere in the
+session, because one of them could ask the new agent before the user was told.
+The assistant's own conversation is no session here. Only the app's own
+connection can call it.
+
+| Event | When |
+|---|---|
+| `session.agent_added` | `data` has the `agent_id`, the `project_id`, and whether the provider is new to the session in `provider_changed` |
 
 ### Ways back
 
@@ -967,6 +992,18 @@ wait for each other, and neither do threads.
 | `message.purged`, `session.purged` | message, session | Text was deleted |
 | `setting.changed`, `price.set` | setting, model | A limit or a price is another one |
 
+**Sending again.** The app gives each message a `client_id` of its own choosing,
+such as a UUID. Sent again with the same one in the same session, the message is
+not stored again and nothing is started: the answer is the message that was
+stored, as it is now, with the same `id`. So a message whose answer was lost, in
+a connection that broke, a crash or a stop of the engine, can be sent once more
+and is stored, answered and paid for once. One that the engine had stored but not
+begun when it stopped waits after the next start, like every waiting message,
+for `session.send_waiting` or the next message there. The same `client_id` with
+another text or in another thread is refused with `client_id_reused`, and one
+that is not an id with `client_id_invalid`. Without a `client_id` every call
+stores a message.
+
 Those about a message or a burst have its session in `data.session_id` and its
 thread in `data.thread_id`, which is null for the main line. Events of the kinds
 `call.*` and `spend.*` are the engine's books.
@@ -1476,6 +1513,18 @@ The events are `terminal.started`, `terminal.exited` (with `exit_code`, or the
 name of the `signal`) and `terminal.lost`. `terminal.not_started` takes back a
 `terminal.started` whose program could not be started. None of them says what was
 started or where.
+
+Once the program runs and the terminal can be attached to, a live message says
+so, after `terminal.started` and once for each terminal:
+
+```json
+{ "push": "live", "kind": "terminal.screen_ready", "payload": { "id": "..." } }
+```
+
+It has the id and nothing else, so nothing of what the terminal shows. A window
+that did not start the terminal can wait for it instead of trying to attach too
+early. One that attaches without waiting, such as the one that started it, has
+lost nothing: the snapshot has everything from the start.
 
 While the connection that last used a terminal is open, every other connection
 gets `terminal_in_use` for everything but `get` and `list`.
