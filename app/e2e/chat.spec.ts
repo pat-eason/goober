@@ -1294,6 +1294,7 @@ test("reading: the view goes along with the end, and only with the end", async (
     await toEnd.click();
     await expect.poll(left).toBe(0);
     await log.focus();
+    await still();
     const down = page.keyboard.press(key);
     await ws.more({ text: ["\n\na piece", "\n\nand one"], open: true });
     await down;

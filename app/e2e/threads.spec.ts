@@ -588,9 +588,13 @@ test("threads_keyboard_a11y: all of it without a mouse, at every size", async ({
   ).toBeInViewport();
   const log = thread(page).locator(".log");
   await log.focus();
-  await page.keyboard.press("Home");
-  // It scrolls there over several frames.
-  await expect.poll(() => log.evaluate((it) => it.scrollTop)).toBe(0);
+  // It scrolls there over several frames. A move of the app that is not drawn
+  // yet can take the place of the first one.
+  await expect(async () => {
+    await page.keyboard.press("Home");
+    const top = () => log.evaluate((it) => it.scrollTop);
+    await expect.poll(top, { timeout: 5_000 }).toBe(0);
+  }).toPass();
   const down = thread(page).getByRole("button", { name: "Go to the end" });
   await down.focus();
   await page.keyboard.press("Enter");
