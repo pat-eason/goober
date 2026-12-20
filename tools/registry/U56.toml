@@ -791,7 +791,7 @@ undo = "settings.set"
 per_setting = true
 does = "Takes back a change of a setting."
 does_not = "Takes back nothing that was changed again since."
-note = "The engine does not look yet at what a tool may do with the setting when it takes a change back. It has to before a tool gets this."
+note = "The engine takes an undo only from the user so far. Before a tool gets this, it has to look at what the tool may do with that setting, as it does for a change."
 
 [[entry]]
 method = "settings.undo_all"
