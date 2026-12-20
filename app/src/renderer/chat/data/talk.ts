@@ -53,11 +53,12 @@ const lockOf = (page: string) => `goober.page/${page}`;
 void navigator.locks.request(lockOf(page), () => new Promise(() => {}));
 
 export const outbox = new Outbox(page, localStorage, {
-  send: ({ session, thread }, text) =>
+  send: ({ session, thread }, text, client) =>
     call("session.send_message", {
       session_id: session,
       ...threadOf({ session, thread }),
       text,
+      client_id: client,
     }),
   async recent({ session, thread }) {
     const { messages, waiting } = await call("message.list", {
