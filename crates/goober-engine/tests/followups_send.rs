@@ -191,13 +191,14 @@ fn send_idempotent_after_a_lost_answer() {
     assert_eq!(spent(&mut app, &room.session), REPLY_COST);
 }
 
-/// Two connections send the same id at the same moment. Both are told of the
+/// Three connections send the same id at the same moment. All are told of the
 /// same message, and one reply is written and paid for.
 #[test]
 fn send_idempotent_at_once() {
     let engine = start();
     let mut app = Follower::enter(&engine);
     let mut other = Follower::enter(&engine);
+    let mut third = Follower::enter(&engine);
     let room = app.room(&["ana"]);
     app.no_limits();
     app.subscribe(0);
@@ -207,12 +208,12 @@ fn send_idempotent_at_once() {
         let client = format!("at-once-{round}");
         let text = format!("Round {round}.");
         let params = send(&room.session, &text, &client);
-        // Both requests are on their way before either is answered, and the same
-        // connection also sends it twice in a row.
+        // All three are on their way before any is answered. Answers on one
+        // connection can come in any order, so each has its own.
         let a = app.send("session.send_message", params.clone());
         let b = other.send("session.send_message", params.clone());
-        let c = app.send("session.send_message", params);
-        let answers = [app.answer(a), other.answer(b), app.answer(c)];
+        let c = third.send("session.send_message", params);
+        let answers = [app.answer(a), other.answer(b), third.answer(c)];
         let ids: Vec<_> = answers
             .iter()
             .map(|answer| id(&answer["result"]["value"]))
