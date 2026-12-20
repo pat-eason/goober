@@ -340,3 +340,52 @@ fn send_idempotent_while_stopping() {
     let calls = "SELECT count(*) FROM usage_event";
     assert!(app.number(calls) <= 1);
 }
+
+/// A message that waited behind a reply when the engine crashed waits after
+/// the next start. Sent again, it is told of, and still waits for the user.
+#[test]
+fn send_idempotent_leaves_waiting_alone() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = app.room(&["ana"]);
+    app.no_limits();
+    app.subscribe(0);
+    app.script("openai", json!([{"text": ["Still writing"], "open": true}]));
+    app.say(&room.session, "First.");
+    app.until_text("Still writing");
+    let client = "behind-a-reply";
+    let waiting = app.value(
+        "session.send_message",
+        send(&room.session, "Second.", client),
+    );
+    assert_eq!(waiting["state"], "queued");
+    drop(app);
+
+    let engine = crash_and_restart(engine);
+    let mut app = Follower::enter(&engine);
+    app.run(
+        "secrets.set",
+        json!({"provider": "openai", "key": "fake-key"}),
+    );
+    from_now(&mut app);
+    app.replies(&["Must wait for the user."]);
+    let again = app.value(
+        "session.send_message",
+        send(&room.session, "Second.", client),
+    );
+    assert_eq!(id(&again), id(&waiting));
+    assert_eq!(again["state"], "queued");
+    // A turn that it began would show by now. On a slow machine this can only
+    // miss one, never see one that is not there.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let page = app.page(&room.session);
+    assert_eq!(page["waiting"][0]["id"], json!(id(&waiting)));
+    assert_eq!(page["burst"], Value::Null);
+    assert_eq!(app.requests("openai").len(), 0);
+
+    // The user decides, and it has its turn once.
+    app.run("session.send_waiting", json!({"id": room.session}));
+    app.until("burst.finished");
+    assert_eq!(app.requests("openai").len(), 1);
+    assert_eq!(stored(&mut app, &room.session, client), 1);
+}
