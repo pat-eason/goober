@@ -42,6 +42,7 @@ fn export_bindings_constants() {
         ("microUsd", ChatLimits::MICRO_USD),
         ("rate", ChatLimits::RATE),
         ("page", u64::from(ChatLimits::PAGE)),
+        ("clientId", ChatLimits::CLIENT_ID as u64),
         ("threadDepth", ThreadLimits::DEPTH.into()),
     ]
     .map(|(name, value)| format!("{name}: {value}"))
