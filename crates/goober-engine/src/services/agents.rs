@@ -189,6 +189,13 @@ impl Agents {
         lock(&self.inner.tools).1 = limits;
     }
 
+    /// For tests, which have to know whether a hook got through: how many reports
+    /// of a run have counted, and how many connections of its hooks are still
+    /// being looked at. None when its program does not run.
+    pub fn reports(&self, run: &str) -> Option<(u64, usize)> {
+        Some(self.live(run)?.reports())
+    }
+
     /// For tests, whose engine is not beside the program that hooks run.
     pub fn set_hook_program(&self, path: PathBuf) {
         lock(&self.inner.tools).0 = path;

@@ -105,6 +105,12 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         async { Ok::<_, ErrorBody>(seen) }
     });
     let agents = context.agents.clone();
+    registry.method("test.reports", move |_: AppOrigin, params: ById| {
+        let counted = agents.reports(&params.id);
+        let counted = counted.map(|(taken, open)| json!({"taken": taken, "open": open}));
+        async { Ok::<_, ErrorBody>(counted) }
+    });
+    let agents = context.agents.clone();
     registry.method("test.agents", move |_: AppOrigin, times: AgentTimes| {
         agents.set_hook_program(times.hook);
         agents.set_limits(agents::Limits {

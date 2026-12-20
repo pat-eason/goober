@@ -7,6 +7,7 @@
 //! the state of a run whose program runs.
 
 use std::future::pending;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -73,6 +74,8 @@ pub(super) struct Live {
     /// When a second began, and the connections since.
     recent: Mutex<(Instant, u32)>,
     connections: Arc<Semaphore>,
+    /// How many reports have counted.
+    taken: AtomicU64,
     /// Its end is in the database.
     over: watch::Sender<bool>,
 }
@@ -93,6 +96,7 @@ impl Live {
             inbox,
             shown: Mutex::default(),
             recent: Mutex::new((Instant::now(), 0)),
+            taken: AtomicU64::new(0),
             connections: Arc::new(Semaphore::new(CONNECTIONS)),
             over: watch::Sender::new(false),
         };
@@ -101,6 +105,15 @@ impl Live {
 
     pub(super) fn shown(&self) -> CodingRunLive {
         lock(&self.shown).clone()
+    }
+
+    /// How many reports have counted, and how many connections are still being
+    /// looked at.
+    pub(super) fn reports(&self) -> (u64, usize) {
+        // In this order: a report counts before its connection is let go. So when
+        // none is open, all that were open have counted by now.
+        let open = CONNECTIONS - self.connections.available_permits();
+        (self.taken.load(Ordering::SeqCst), open)
     }
 
     /// A place for one more connection. None when this run has too many, at the
@@ -186,6 +199,7 @@ impl Agents {
                                 status.report(event, report.at, begun.elapsed());
                             }
                             lock(&live.shown).reported_at = Some(now());
+                            live.taken.fetch_add(1, Ordering::SeqCst);
                         }
                     }
                     Some(Message::Park(answer)) => {
