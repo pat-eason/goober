@@ -130,7 +130,14 @@ const isScripted =
 const mentions =
   /FakeProvider|FakeStream/i.test(symbols) ||
   /fake\.(script|more|requests|today)/.test(texts);
-// Without these the two lines above would see nothing.
+// It only says where it would work, for a user who doesn't exist. Nothing is
+// opened or made.
+const { stdout: place } = spawnSync(engine, ["--print-data-dir"], {
+  env: { HOME: "/made-up" },
+  encoding: "utf8",
+});
+must(place.startsWith("/made-up/Library/"), "the engine doesn't start");
+// Without these the lines above would see nothing.
 must(/ChatProvider/.test(symbols), "the engine has no names to look at");
 if (isTest) must(isScripted, "the engine has no scripted providers");
 else must(!mentions, "the engine has scripted providers");
