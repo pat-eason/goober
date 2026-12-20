@@ -56,12 +56,26 @@ elif [ -f crates/goober-engine/src/services/files.rs ]; then
   gate_fail "crates/goober-files is missing"
 fi
 
-# --- Chat, threads, and the projects and sessions they are in ----------------
+# --- Tasks -------------------------------------------------------------------
+
+# What reads suggestions out of text needs to know about text and nothing else.
+if [ -f crates/goober-tasks/Cargo.toml ]; then
+  if ! tree=$(cargo tree --locked -p goober-tasks --all-features --target all 2>&1); then
+    gate_fail "cargo tree failed" "$tree"
+    gate_done
+  fi
+  gate_fail_if_output "goober-tasks depends on more than goober-text" \
+    "$(printf '%s\n' "$tree" | grep -E '(^|[^A-Za-z0-9_-])goober-[a-z]+ v[0-9]' | grep -vE 'goober-(tasks|text) v' || true)"
+elif [ -d crates/goober-engine/src/services/tasks ]; then
+  gate_fail "crates/goober-tasks is missing"
+fi
+
+# --- Chat, threads, tasks, and the projects and sessions they are in ---------
 
 services='crates/goober-engine/src/services'
-talk="^($services/(chat|threads|thread_[a-z_]+|workspace)(\.rs|/.*\.rs)|crates/goober-chat/src/.*\.rs)\$"
+talk="^($services/(chat|tasks|threads|thread_[a-z_]+|workspace)(\.rs|/.*\.rs)|crates/goober-(chat|tasks)/src/.*\.rs)\$"
 # In these files `super` is where all services are.
-roots="^$services/((chat|threads|thread_[a-z_]+|workspace)\.rs|(chat|workspace)/mod\.rs):"
+roots="^$services/((chat|threads|thread_[a-z_]+|workspace)\.rs|(chat|tasks|workspace)/mod\.rs):"
 # The service that the session service calls `agents` is another one: it has the
 # agents that people chat with. So only a path counts here, and not the word.
 others='(terminals?|agents|handoff)([^A-Za-z0-9_]|$)'

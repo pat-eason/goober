@@ -506,6 +506,7 @@ name = "goober-chat"
 version = "0.0.0"
 dependencies = [
  "goober-secrets",
+ "goober-tasks",
  "goober-text",
  "reqwest",
  "serde",

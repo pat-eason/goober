@@ -26,6 +26,8 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# What becomes of the suggestions that agents write.
+goober-tasks = { path = "../goober-tasks" }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 # Sends what the HTTP client writes to the `log` crate to the same place as
 # `tracing`, so the test that looks for the key sees both.
