@@ -134,7 +134,6 @@ pub fn run_with(
     let mut registry = services::all(&context);
     extend(&context, &mut registry);
     context.project_workspaces.serve(&context.workspace);
-    context.agents.recover();
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -142,6 +141,7 @@ pub fn run_with(
     let served = runtime.block_on(async {
         // Before anybody can look at what the last engine left.
         context.chat.recover().await?;
+        context.agents.recover().await;
         context.project_workspaces.recover().await?;
         context.removal.recover_all();
         hooks.set_nonblocking(true)?;

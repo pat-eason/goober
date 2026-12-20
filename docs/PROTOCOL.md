@@ -1537,7 +1537,8 @@ and no other run may be at work in it.
 There is an event for each change, `coding_run.<state>`, with `was`, `reason`,
 `running` and `wakeups`. `coding_run.session` says that only `can_resume` can
 have changed, and `coding_run.not_started` takes back a `coding_run.starting`
-whose program could not be started: the run is gone, or parked as before.
+whose program was not started: the run is gone, or parked as before. When the
+engine died in between, that comes at its next start.
 
 What a run asks is in `live.question` and in the live message
 `coding_run.question`, which comes when there is a question and when there is none

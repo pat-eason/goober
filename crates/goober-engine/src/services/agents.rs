@@ -52,14 +52,17 @@ use super::terminal::{Owner, Place, Start, Terminals};
 use super::workspace::WorkspaceError;
 use super::workspace::folders::Folder;
 
+mod errand;
 mod files;
 mod hooks;
 mod rows;
 mod run;
 mod tool;
 
+pub use errand::{Entered, Errand};
 use rows::NewRun;
 use run::{Live, Message};
+pub use tool::Found;
 
 /// Longer than the terminals give a program to end.
 const SHUT_DOWN: Duration = Duration::from_secs(9);
@@ -100,6 +103,8 @@ struct Inner {
     /// What may be changed for a test: the program that hooks run, and times.
     tools: Mutex<(PathBuf, Limits)>,
     runs: Mutex<Runs>,
+    /// See [`Agents::set_recovery`].
+    recovery: Mutex<Option<Arc<dyn Errand>>>,
 }
 
 #[derive(Default)]
@@ -115,8 +120,11 @@ pub struct StartRun {
     pub project: String,
     /// The session that it comes from.
     pub session: Option<String>,
-    /// What it should do. See [`goober_agents::prompt`] for what becomes of it.
+    /// What it should do, as the user wrote it. It is stored. It is also the text
+    /// for the tool (see [`goober_agents::prompt`]), unless there is an errand.
     pub brief: Option<String>,
+    /// What it is started for. Gives the text for the tool.
+    pub errand: Option<Box<dyn Errand>>,
     /// A folder inside of the project's workspace or of one of its build
     /// worktrees. None for the workspace.
     pub folder: Option<String>,
@@ -168,6 +176,7 @@ impl Agents {
                 files: data_dir.join(files::DIR),
                 tools: Mutex::new((hook, Limits::default())),
                 runs: Mutex::default(),
+                recovery: Mutex::default(),
             }),
         }
     }
@@ -187,8 +196,9 @@ impl Agents {
     }
 
     /// For the engine to call once, before anything can start.
-    pub(crate) fn recover(&self) {
+    pub(crate) async fn recover(&self) {
         files::clear(&self.inner.files);
+        self.take_back_unstarted().await;
     }
 
     /// Wait until the end of each run is in the database. The terminals end the
@@ -282,7 +292,12 @@ impl Agents {
         origin: &AppOrigin,
         start: StartRun,
     ) -> Result<Versioned<CodingRun>, WorkspaceError> {
-        let argument = argument("brief", start.brief.as_deref())?;
+        let errand: Option<Arc<dyn Errand>> = start.errand.map(Arc::from);
+        // That of an errand is made later, in the transaction.
+        let given = match errand {
+            None => argument("brief", start.brief.as_deref())?,
+            Some(_) => None,
+        };
         let folder = match start.folder {
             Some(folder) => Some(real_folder(folder).await?),
             None => None,
@@ -311,12 +326,25 @@ impl Agents {
             brief: start.brief,
         };
         let project = start.project.clone();
+        let (id, for_it) = (run.clone(), errand.clone());
         let entered = self.write(move |tx| {
             let (project, folder) = rows::settle(tx, &project, folder.as_deref(), None)?;
             rows::enter(tx, new, &project, &folder)?;
-            Ok(folder)
+            let text = match for_it {
+                None => given,
+                Some(errand) => {
+                    let entered = Entered {
+                        run: &id,
+                        project: &project,
+                        folder: &folder,
+                        tool: &tool,
+                    };
+                    argument("errand", errand.enter(tx, &entered)?.as_deref())?
+                }
+            };
+            Ok((folder, text, tool))
         });
-        let folder = entered.await?;
+        let (folder, argument, tool) = entered.await?;
         let program = Program {
             run: run.clone(),
             folder,
@@ -329,12 +357,11 @@ impl Agents {
             rows: start.rows,
         };
         if let Err(err) = self.run_program(origin, program, None).await {
-            let id = run.clone();
-            let back = self.write(move |tx| Ok(rows::take_back(tx, &id)?));
-            if let Err(err) = back.await {
-                tracing::error!(%run, %err, "could not take a coding run back");
-            }
+            self.take_back(&run, errand).await;
             return Err(err);
+        }
+        if let Some(errand) = errand {
+            self.tell_started(&run, errand).await;
         }
         self.get(run.to_string()).await
     }
@@ -649,6 +676,7 @@ impl From<StartCodingRun> for StartRun {
             project: params.project_id,
             session: params.session_id,
             brief: params.brief,
+            errand: None,
             folder: params.folder,
             cols: params.cols,
             rows: params.rows,

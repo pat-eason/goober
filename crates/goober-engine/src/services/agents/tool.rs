@@ -36,10 +36,12 @@ const NOT_FOUND: [i32; 2] = [127, 126];
 const OUTPUT: usize = 64 * 1024;
 
 /// A tool that was found.
-pub(super) struct Found {
+pub struct Found {
+    /// As it is stored, such as `claude`.
+    pub name: &'static str,
+    pub version: Version,
     /// What to start it as.
     pub(super) program: String,
-    version: Version,
     at_path: bool,
 }
 
@@ -64,6 +66,7 @@ impl Agents {
         let name = self.inner.adapter.program();
         if let Some(version) = self.ask_version(name).await? {
             return Ok(Found {
+                name: self.inner.adapter.name(),
                 program: name.to_owned(),
                 version,
                 at_path: false,
@@ -75,6 +78,7 @@ impl Agents {
             && let Some(version) = self.ask_version(path).await?
         {
             return Ok(Found {
+                name: self.inner.adapter.name(),
                 program: path.to_owned(),
                 version,
                 at_path: true,

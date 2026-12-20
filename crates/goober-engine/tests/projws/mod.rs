@@ -27,6 +27,7 @@ use crate::common::{Engine, PATIENCE, play_the_engine_with, temp_dir};
 use crate::delivery::Follower;
 use crate::workspace::{self, App, id};
 
+mod errand;
 pub mod files;
 pub mod removal;
 
@@ -43,6 +44,7 @@ fn engine_process() {
         workspace::add_methods(context, registry);
         add_methods(context, registry);
         removal::add_methods(context, registry);
+        errand::add_methods(context, registry);
     });
 }
 

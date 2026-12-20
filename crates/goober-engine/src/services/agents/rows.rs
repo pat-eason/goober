@@ -3,11 +3,11 @@
 
 use goober_protocol::agents::{CodingRun, ListCodingRuns};
 use goober_protocol::workspace::{Limits, Page, ProjectState, StoredText, Versioned};
-use goober_store::{
-    Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx,
-};
+use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
 
 use crate::services::workspace::{Rows, WorkspaceError, versioned};
+
+use super::errand::Errand;
 
 /// Those in which no program runs.
 pub(super) const OVER: [&str; 3] = ["parked", "ended", "lost"];
@@ -236,7 +236,14 @@ pub(super) fn enter(
 }
 
 /// Undo [`enter`] for a program that could not be started.
-pub(super) fn take_back(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), StoreError> {
+pub(super) fn take_back(
+    tx: &mut WriteTx<'_>,
+    id: &Id,
+    errand: Option<&dyn Errand>,
+) -> Result<(), WorkspaceError> {
+    if let Some(errand) = errand {
+        errand.not_started(tx, id)?;
+    }
     let texts = tx.query(
         "SELECT cwd_content_id, brief_content_id FROM coding_run WHERE id = ?1",
         [id.as_str()],
@@ -254,6 +261,31 @@ pub(super) fn take_back(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), StoreError>
     )?;
     tx.purge(Actor::System, &texts)?;
     Ok(())
+}
+
+/// End a run that could not be taken back.
+pub(super) fn give_up(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceError> {
+    let ended = Change {
+        state: Some("ended"),
+        ..Change::default()
+    };
+    change(tx, id, Actor::System, ended).map(drop)
+}
+
+/// Runs that the last engine has entered, and for which it did not get as far as
+/// a terminal.
+pub(super) fn unstarted(db: &impl Rows) -> Result<Vec<Id>, WorkspaceError> {
+    let ids: Vec<String> = db.rows(
+        "SELECT id FROM coding_run AS r WHERE state = 'lost' AND tool_session_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM terminal AS t WHERE t.coding_run_id = r.id)
+         ORDER BY created_seq",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(ids
+        .iter()
+        .map(|id| Id::parse(id))
+        .collect::<Result<_, _>>()?)
 }
 
 /// Something about a run that has changed.

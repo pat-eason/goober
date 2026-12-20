@@ -209,7 +209,7 @@ pub struct Tool {
 }
 
 impl Tool {
-    fn of(home: &Path, run: &Value) -> Self {
+    pub fn of(home: &Path, run: &Value) -> Self {
         let terminal = run["terminal_id"].as_str().expect("a terminal").to_owned();
         let dir = home.join("tools").join(&terminal);
         let call = wait_for("the tool starts", || fs::read(dir.join("call")).ok());
