@@ -210,6 +210,22 @@ test("thread_switch: each line keeps its draft and its place", async ({
       const top = first?.getBoundingClientRect().top ?? 0;
       return `${first?.textContent} at ${Math.round(top - edge)}`;
     });
+  /** Where it is once scrolling has stopped. A slow machine is still on its way. */
+  const settled = async (line: Locator) => {
+    let last = "";
+    await expect
+      .poll(
+        async () => {
+          const now = await seen(line);
+          const same = now === last;
+          last = now;
+          return same;
+        },
+        { intervals: [250] },
+      )
+      .toBe(true);
+    return last;
+  };
   const places: string[] = [];
   for (const { at, line, draft } of lines) {
     await open(ws, ...at);
@@ -219,7 +235,7 @@ test("thread_switch: each line keeps its draft and its place", async ({
     await expect(
       line.getByRole("button", { name: "Go to the end" }),
     ).toBeVisible();
-    places.push(await seen(line));
+    places.push(await settled(line));
   }
   // The main line was there all along, beside the threads.
   expect(await seen(main(page))).toBe(places[0]);
@@ -236,7 +252,7 @@ test("thread_switch: each line keeps its draft and its place", async ({
   const narrow: string[] = [];
   for (const { at, line } of lines) {
     await open(ws, ...at);
-    narrow.push(await seen(line));
+    narrow.push(await settled(line));
   }
   for (const [at, { at: address, line, draft }] of lines.entries()) {
     await open(ws, ...address);
