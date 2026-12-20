@@ -48,10 +48,40 @@ pub enum Event {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolUse {
     pub tool: Option<String>,
+    pub step: Step,
     /// In an agent that the session started.
     pub in_subagent: bool,
     /// It goes on in the background.
     pub goes_on: bool,
+}
+
+/// What kind of thing a session did, in Goober's words. Not with what.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Step {
+    /// It ran a command.
+    Ran,
+    /// It changed or made a file.
+    Edited,
+    Read,
+    /// It looked for something in the project.
+    Searched,
+    /// It read or searched the web.
+    Web,
+    #[default]
+    Other,
+}
+
+impl Step {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ran => "command",
+            Self::Edited => "edit",
+            Self::Read => "read",
+            Self::Searched => "search",
+            Self::Web => "web",
+            Self::Other => "other",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

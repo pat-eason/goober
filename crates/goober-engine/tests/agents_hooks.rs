@@ -14,7 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 
 use agents::Yard;
-use common::hello;
+use common::{hello, wait_for};
 use goober_engine::describe_protocol;
 use goober_hook::Report;
 use projws::files_with;
@@ -308,6 +308,57 @@ fn hook_payload_no_content() {
     std::fs::write(yard.home().join("version"), version).expect("writes");
     assert_eq!(yard.start_refused(json!({})), "coding_tool_silent");
     assert_eq!(files_with(&yard.scene.engine, &all), Vec::<String>::new());
+}
+
+/// What a run did last is known while it runs, and only of what kind it was.
+#[test]
+fn the_last_step() {
+    let canary = Canary::new();
+    let mut yard = Yard::new();
+    yard.scene.app.subscribe(0);
+    let (run, mut tool) = yard.start(json!({}));
+    let idle = yard.until(&run, "idle");
+    assert_eq!(idle["live"]["last_step"], Value::Null);
+    tool.prompted();
+    for (name, event, kind) in [
+        ("Read", "PostToolUse", "read"),
+        ("Bash", "PostToolUseFailure", "command"),
+        ("mcp__a__b", "PostToolUse", "other"),
+        ("Edit", "PostToolUse", "edit"),
+    ] {
+        let input = json!({"command": canary.0, "file_path": canary.0});
+        tool.fire(event, json!({"tool_name": name, "tool_input": input}));
+        let live = yard.get(&run)["live"].take();
+        assert_eq!(live["last_step"]["kind"], kind, "{name}");
+        assert!(live["last_step"]["at"].as_i64() > Some(1_700_000_000_000));
+        assert!(!canary.is_in(live.to_string().as_bytes()));
+    }
+    wait_for("the app is told of the last one", || {
+        let told = yard.scene.app.pushed_so_far();
+        let mut steps = told.iter().filter(|it| it["kind"] == "coding_run.step");
+        assert!(!canary.is_in(json!(told).to_string().as_bytes()));
+        steps
+            .any(|it| it["payload"]["id"] == run && it["payload"]["step"]["kind"] == "edit")
+            .then_some(())
+    });
+    // It is still the last after the turn, whatever came of that.
+    tool.fire("StopFailure", json!({"error": "rate_limit"}));
+    let failed = yard.until(&run, "errored");
+    assert_eq!(failed["live"]["last_step"]["kind"], "edit");
+    let resumes = json!({"notification_type": "quota_auto_resume_fired"});
+    tool.fire("Notification", resumes);
+    yard.until(&run, "working");
+    let events = "SELECT count(*) FROM events WHERE payload LIKE '%edit%'";
+    assert_eq!(yard.scene.app.query(events), [["0"]]);
+
+    // Nobody knows it after the engine, and the next program has done nothing.
+    let mut yard = yard.next_engine(true);
+    assert_eq!(yard.get(&run)["live"], Value::Null);
+    let mut tool = yard.resume(&run, json!({}));
+    let idle = yard.until(&run, "idle");
+    assert_eq!(idle["live"]["last_step"], Value::Null);
+    tool.order(json!({"exit": 0}));
+    assert_eq!(yard.until(&run, "ended")["live"], Value::Null);
 }
 
 /// Every method of coding runs, when it works and when it does not: no brief,

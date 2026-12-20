@@ -11,8 +11,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use goober_agents::status::{Busy, Details, Reason, Signs, State, Status};
-use goober_agents::{Report, is_session_id};
-use goober_protocol::agents::{CodingQuestion, CodingQuestionChanged, CodingRunLive};
+use goober_agents::{Report, Step, is_session_id};
+use goober_protocol::agents::{
+    CodingQuestion, CodingQuestionChanged, CodingRunLive, CodingStep, CodingStepDone,
+};
 use goober_store::{Actor, Id};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -32,6 +34,9 @@ const PER_SECOND: u32 = 200;
 
 /// The live message about what a run asks.
 const QUESTION: &str = "coding_run.question";
+
+/// The one about what a run did last.
+const STEP: &str = "coding_run.step";
 
 pub(super) enum Message {
     Report {
@@ -136,6 +141,7 @@ impl Agents {
         let mut session = known;
         let mut stored = stored(&status, session.clone());
         let mut parking = false;
+        let mut told_step = None;
 
         let terminals = &self.inner.terminals;
         let terminal = live.terminal.as_str();
@@ -184,6 +190,11 @@ impl Agents {
                         };
                         status.look(signs, begun.elapsed());
                     }
+                    let last = status.details().last_step;
+                    if let Some(step) = last.filter(|_| last != told_step) {
+                        self.tell_step(&live, step);
+                    }
+                    told_step = last;
                 }
             }
             self.show(&live, &status.details());
@@ -232,6 +243,7 @@ impl Agents {
             shown.reason = details.reason.map(|it| it.as_str().to_owned());
             shown.running = count(details.running);
             shown.wakeups = count(details.wakeups);
+            shown.last_step = details.last_step.map(step);
             let changed = shown.question != question;
             shown.question.clone_from(&question);
             changed
@@ -244,6 +256,16 @@ impl Agents {
             // It is far smaller than a frame may be.
             let _ = self.inner.subscriptions.live(QUESTION, json!(told));
         }
+    }
+
+    /// Tell the app what a run did. Not for each step: there can be many in a
+    /// second, and nobody reads that fast.
+    fn tell_step(&self, live: &Live, done: (Step, u64)) {
+        let told = CodingStepDone {
+            id: live.run.to_string(),
+            step: step(done),
+        };
+        let _ = self.inner.subscriptions.live(STEP, json!(told));
     }
 
     async fn store(
@@ -298,6 +320,14 @@ impl Live {
         let id = report.session.as_deref().filter(|id| is_session_id(id))?;
         let here = report.folder.as_deref() == Some(self.folder.as_str());
         (here && (id == self.session || by_the_tool)).then(|| id.to_owned())
+    }
+}
+
+fn step((step, at): (Step, u64)) -> CodingStep {
+    CodingStep {
+        kind: step.as_str().to_owned(),
+        // From microseconds.
+        at: i64::try_from(at / 1000).unwrap_or(i64::MAX),
     }
 }
 

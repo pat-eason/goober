@@ -1572,8 +1572,18 @@ any more. It is in no event and not kept. A client that connects later reads it
 from `coding_run.get`. The text is the agent's and can mislead: show it as text
 and as theirs. It can be missing, and it can be cut, which it says.
 
-The tool does not report what a run costs, so nobody can say it yet. `usage_event`
-has nothing about coding runs.
+What a run did last is in `live.last_step` and in the live message
+`coding_run.step`, which comes at most once a second: the kind of step, such as
+`command` or `edit`, and when. Not which command or file. It is kept in the same
+way, so it is gone when the run has ended or the engine has.
+
+A turn that failed because the account is out of usage is `errored`, like any
+other failure. The tool gives hooks the same word for it as for a busy server, and
+no time. Its terminal says more. It may go on by itself later, and the run is
+`working` again then.
+
+Goober does not know what a run costs. Hooks are not told. `usage_event` has
+nothing about coding runs.
 
 ### Parking and resuming
 

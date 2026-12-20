@@ -77,6 +77,44 @@ pub struct CodingRunLive {
     pub wakeups: u32,
     /// When it last reported something. Milliseconds since 1970, UTC.
     pub reported_at: Option<i64>,
+    /// What it did last. Null when it has done nothing yet.
+    pub last_step: Option<CodingStep>,
+}
+
+/// Something that a run did, without saying with what.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "agents.ts"))]
+pub struct CodingStep {
+    #[cfg_attr(test, ts(as = "CodingStepKind"))]
+    pub kind: String,
+    /// When it was done. Milliseconds since 1970, UTC.
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "agents.ts"))]
+pub enum CodingStepKind {
+    /// It ran a command.
+    #[serde(rename = "command")]
+    Ran,
+    /// It changed or made a file.
+    Edit,
+    Read,
+    /// It looked for something in the project.
+    Search,
+    /// It read or searched the web.
+    Web,
+    Other,
+}
+
+/// The payload of the live message `coding_run.step`. It is sent at most once a
+/// second for each run, with the step that was the last one by then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "agents.ts"))]
+pub struct CodingStepDone {
+    pub id: String,
+    pub step: CodingStep,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

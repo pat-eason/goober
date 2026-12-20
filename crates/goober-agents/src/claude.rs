@@ -1,7 +1,7 @@
 //! Claude Code, from Anthropic.
 //!
 //! Everything here is from its documentation at code.claude.com/docs, read in
-//! December 2026 when 2.1.348 was the newest version: the hooks reference, the
+//! December 2026 up to version 2.1.353: the hooks, tools and errors references, the
 //! command line reference, and the list of environment variables.
 //!
 //! What is not used, and why:
@@ -17,7 +17,7 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::{
-    Asks, Background, CodingAgentAdapter, Event, Launch, Report, Session, ToolUse, Version,
+    Asks, Background, CodingAgentAdapter, Event, Launch, Report, Session, Step, ToolUse, Version,
 };
 
 /// What hooks are for. The second says whether the tool goes on without waiting
@@ -140,6 +140,7 @@ impl CodingAgentAdapter for Claude {
             "UserPromptSubmit" => Event::Prompted,
             "PostToolUse" | "PostToolUseFailure" => Event::ToolUsed(ToolUse {
                 tool: report.tool.clone(),
+                step: step(report.tool.as_deref().unwrap_or_default()),
                 in_subagent: report.in_subagent,
                 goes_on: report.in_background,
             }),
@@ -153,6 +154,8 @@ impl CodingAgentAdapter for Claude {
                     Event::StillAsks
                 }
                 "elicitation_response" | "elicitation_complete" => Event::Answered,
+                // It had run out of usage and goes on by itself.
+                "quota_auto_resume_fired" => Event::Prompted,
                 // Such as `idle_prompt`, which says nothing new.
                 _ => return None,
             },
@@ -169,6 +172,19 @@ impl CodingAgentAdapter for Claude {
 
     fn begins_session(&self, report: &Report) -> bool {
         report.event == "SessionStart"
+    }
+}
+
+/// The names are from the tools reference. One that is not known, such as that
+/// of an MCP server's, says nothing about what it does.
+fn step(tool: &str) -> Step {
+    match tool {
+        "Bash" | "PowerShell" | "Monitor" | "REPL" => Step::Ran,
+        "Edit" | "Write" | "NotebookEdit" => Step::Edited,
+        "Read" => Step::Read,
+        "Glob" | "Grep" | "LSP" => Step::Searched,
+        "WebFetch" | "WebSearch" => Step::Web,
+        _ => Step::Other,
     }
 }
 
@@ -229,6 +245,7 @@ mod tests {
             bash,
             ToolUse {
                 tool: Some("Bash".to_owned()),
+                step: Step::Ran,
                 in_subagent: false,
                 goes_on: true
             }
@@ -288,6 +305,43 @@ mod tests {
         assert_eq!(event("SessionEnd", json!({"reason": "other"})), None);
         for other in ["PreToolUse", "SubagentStop", "SomethingNew", ""] {
             assert_eq!(event(other, json!({})), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn steps_are_told_in_goobers_words() {
+        for (tool, word) in [
+            ("Bash", "command"),
+            ("Write", "edit"),
+            ("NotebookEdit", "edit"),
+            ("Read", "read"),
+            ("Grep", "search"),
+            ("WebFetch", "web"),
+            ("mcp__files__read", "other"),
+            ("SomethingNew", "other"),
+        ] {
+            for name in ["PostToolUse", "PostToolUseFailure"] {
+                let Some(Event::ToolUsed(used)) = event(name, json!({"tool_name": tool})) else {
+                    panic!("{tool}");
+                };
+                assert_eq!(used.step.as_str(), word, "{tool}");
+            }
+        }
+    }
+
+    /// The documentation gives `rate_limit` for an account that is out of usage
+    /// and for a server that is busy, and no field with the time of the reset.
+    #[test]
+    fn out_of_usage_looks_like_other_failures() {
+        for error in ["rate_limit", "billing_error", "server_error"] {
+            let failed = event("StopFailure", json!({"error": error}));
+            assert_eq!(failed, Some(Event::TurnFailed), "{error}");
+        }
+        let goes_on = json!({"notification_type": "quota_auto_resume_fired"});
+        assert_eq!(event("Notification", goes_on), Some(Event::Prompted));
+        for waits in ["quota_auto_resume_stale", "quota_auto_resume_disabled"] {
+            let input = json!({"notification_type": waits});
+            assert_eq!(event("Notification", input), None, "{waits}");
         }
     }
 

@@ -26,7 +26,7 @@
 
 use std::time::Duration;
 
-use crate::{Asks, Background, Event, Question, ToolUse};
+use crate::{Asks, Background, Event, Question, Step, ToolUse};
 
 /// How long the table waits. Shorter only in tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +141,8 @@ pub struct Details {
     /// Things that run beside the session, as far as is known.
     pub running: usize,
     pub wakeups: usize,
+    /// What it did last, and when the hook for that began.
+    pub last_step: Option<(Step, u64)>,
 }
 
 /// One run, from the start of its program.
@@ -161,6 +163,7 @@ pub struct Status {
     told: bool,
     /// When the hook began that last told of a beginning or an end.
     turn_at: u64,
+    last_step: Option<(Step, u64)>,
     /// When this state began, and when there was the last sign of work.
     since: Duration,
     sign: Duration,
@@ -184,6 +187,7 @@ impl Status {
             sent_off: 0,
             told: false,
             turn_at: 0,
+            last_step: None,
             since: now,
             sign: now,
             output: 0,
@@ -203,6 +207,7 @@ impl Status {
             tool: asks.and_then(|it| it.tool.clone()),
             running: running + self.sent_off,
             wakeups: self.background.wakeups,
+            last_step: self.last_step,
         }
     }
 
@@ -224,10 +229,17 @@ impl Status {
     /// The tool reported this, with a hook that began at `at`.
     pub fn report(&mut self, event: Event, at: u64, now: Duration) {
         self.sign = now;
-        // It comes from before the turn that this is about. No hook runs for
-        // longer than this: one that seems to have was not late, but the clock
-        // of the machine was set back.
-        if at < self.turn_at && self.turn_at - at < LATE {
+        // No hook runs for longer than this: one that seems to have was not
+        // late, but the clock of the machine was set back.
+        let late = |than: u64| at < than && than - at < LATE;
+        // Also when it comes after the end of its turn. It has happened.
+        if let Event::ToolUsed(used) = &event
+            && !self.last_step.is_some_and(|(_, last)| late(last))
+        {
+            self.last_step = Some((used.step, at));
+        }
+        // It comes from before the turn that this is about.
+        if late(self.turn_at) {
             if let Event::ToolUsed(used) = event {
                 // What was said at the end of a turn has it already.
                 self.sent_off += usize::from(used.goes_on && !self.told);
@@ -469,7 +481,7 @@ mod tests {
         Event::ToolUsed(ToolUse {
             tool: Some(tool.to_owned()),
             in_subagent: true,
-            goes_on: false,
+            ..ToolUse::default()
         })
     }
 
@@ -688,6 +700,45 @@ mod tests {
             run.status.report(server.clone(), late, run.now);
             assert_eq!(run.status.may_park(), may);
         }
+    }
+
+    #[test]
+    fn the_last_step() {
+        let step = |step| {
+            Event::ToolUsed(ToolUse {
+                step,
+                ..ToolUse::default()
+            })
+        };
+        let last = |run: &Run| run.status.details().last_step.map(|(step, _)| step);
+        let mut run = Run::after(&WORKING);
+        assert_eq!(last(&run), None);
+        run.on(step(Step::Edited));
+        let edited = run.at;
+        run.on(step(Step::Ran));
+        assert_eq!(run.status.details().last_step, Some((Step::Ran, run.at)));
+        // One that was overtaken is not the last.
+        run.status.report(step(Step::Read), edited + 500, run.now);
+        assert_eq!(last(&run), Some(Step::Ran));
+        // One that comes after its turn is, and changes no state.
+        let late = run.at + 500;
+        run.on(ended(Some(0), 0, 0));
+        run.status.report(step(Step::Web), late, run.now);
+        assert_eq!(last(&run), Some(Step::Web));
+        assert_eq!(run.status.state(), State::Done);
+        // Nothing but another step takes its place.
+        for event in [Event::Prompted, Event::TurnFailed, Event::Started] {
+            run.on(event);
+            assert_eq!(last(&run), Some(Step::Web));
+        }
+        run.at = 0;
+        run.on(step(Step::Searched));
+        assert_eq!(last(&run), Some(Step::Web), "by a few seconds");
+        run.at = 3_600_000_000;
+        run.on(step(Step::Read));
+        run.at = 0;
+        run.on(step(Step::Searched));
+        assert_eq!(last(&run), Some(Step::Searched), "the clock was set back");
     }
 
     /// Otherwise nothing would count until it is as late again as it was.

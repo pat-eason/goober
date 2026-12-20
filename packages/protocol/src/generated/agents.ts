@@ -100,6 +100,10 @@ export type CodingRunLive = {
    * When it last reported something. Milliseconds since 1970, UTC.
    */
   reported_at: number | null;
+  /**
+   * What it did last. Null when it has done nothing yet.
+   */
+  last_step: CodingStep | null;
 };
 
 export type CodingRunReason =
@@ -117,6 +121,26 @@ export type CodingRunState =
   | "ended"
   | "lost"
   | "unknown";
+
+/**
+ * Something that a run did, without saying with what.
+ */
+export type CodingStep = {
+  kind: CodingStepKind;
+  /**
+   * When it was done. Milliseconds since 1970, UTC.
+   */
+  at: number;
+};
+
+/**
+ * The payload of the live message `coding_run.step`. It is sent at most once a
+ * second for each run, with the step that was the last one by then.
+ */
+export type CodingStepDone = { id: string; step: CodingStep };
+
+export type CodingStepKind =
+  "command" | "edit" | "read" | "search" | "web" | "other";
 
 /**
  * The answer of `coding_tool.check`.
