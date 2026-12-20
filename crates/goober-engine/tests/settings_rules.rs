@@ -41,8 +41,9 @@ const CARD: [&str; 5] = [
     "tools.warn_above",
 ];
 
-const USER_ONLY: [&str; 15] = [
+const USER_ONLY: [&str; 16] = [
     "tools.claude.path",
+    "tools.codex.path",
     "assistant.tier.look",
     "assistant.tier.chat",
     "assistant.tier.make",
@@ -105,7 +106,7 @@ fn another(key: &str) -> Value {
         | "assistant.tier.make"
         | "assistant.tier.tidy" => json!("off"),
         "assistant.shortcut.app" | "assistant.shortcut.global" => json!("Cmd+K"),
-        "workspaces_root" | "tools.claude.path" => json!("/somewhere"),
+        "workspaces_root" | "tools.claude.path" | "tools.codex.path" => json!("/somewhere"),
         "workspaces.setup_minutes" => json!(45),
         "links.allowed_sites" => json!(["example.com"]),
         "litellm.address" => json!("http://localhost:4000"),

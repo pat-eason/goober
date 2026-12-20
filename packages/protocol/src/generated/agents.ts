@@ -65,6 +65,12 @@ export type CodingRun = {
    */
   can_resume: boolean;
   /**
+   * Its tool reported another conversation after the one that the run is
+   * bound to, so Goober is not certain which one is the run's. It goes on
+   * with the first one only without a text.
+   */
+  session_changed: boolean;
+  /**
    * Milliseconds since 1970, UTC.
    */
   created_at: number;
@@ -107,7 +113,7 @@ export type CodingRunLive = {
 };
 
 export type CodingRunReason =
-  "not_reported" | "question" | "silent" | "stopped";
+  "not_reported" | "question" | "silent" | "stopped" | "untracked";
 
 export type CodingRunState =
   | "starting"
@@ -177,6 +183,33 @@ export type ListCodingRuns = {
    * At most and by default `Limits::PAGE`.
    */
   limit?: number;
+};
+
+/**
+ * Parameters of `coding_tool.project_settings`.
+ */
+export type ProjectToolSettings = {
+  tool: string;
+  project_id: string;
+  /**
+   * The folder that a run would work in: one inside of the project's
+   * workspace or of one of its build worktrees. Left out, it is the
+   * workspace.
+   */
+  folder?: string;
+};
+
+/**
+ * The answer of `coding_tool.project_settings`.
+ */
+export type ProjectToolSettingsFound = {
+  /**
+   * Folders of the tool's own settings that it would read for a run there,
+   * such as `.codex`, from the outermost in. Goober has opened none of them,
+   * and judges nothing in them. Empty when there are none, or the tool has no
+   * such folder.
+   */
+  folders: Array<string>;
 };
 
 /**

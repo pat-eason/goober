@@ -98,6 +98,10 @@ pub enum Reason {
     Silent,
     /// Unknown: the program is stopped.
     Stopped,
+    /// Starting: nothing has reported for a while, from a tool that says nothing
+    /// before its first turn and whose hooks may not be trusted. Goober only
+    /// knows that the program is running.
+    Untracked,
 }
 
 impl Reason {
@@ -107,6 +111,7 @@ impl Reason {
             Self::Question => "question",
             Self::Silent => "silent",
             Self::Stopped => "stopped",
+            Self::Untracked => "untracked",
         }
     }
 }
@@ -170,9 +175,20 @@ pub struct Status {
     since: Duration,
     sign: Duration,
     output: u64,
+    /// Silence at the start says nothing: see [`Status::quiet_start`].
+    quiet_start: bool,
 }
 
 impl Status {
+    /// For a tool whose first report comes with its first turn, and whose hooks
+    /// the user may not have trusted. A start without a report is then no
+    /// question: the run stays starting, with [`Reason::Untracked`].
+    #[must_use]
+    pub fn quiet_start(mut self) -> Self {
+        self.quiet_start = true;
+        self
+    }
+
     /// `now` counts from any moment that stays the same, here and below.
     pub fn new(waits: Waits, now: Duration) -> Self {
         Self {
@@ -193,6 +209,7 @@ impl Status {
             since: now,
             sign: now,
             output: 0,
+            quiet_start: false,
         }
     }
 
@@ -389,8 +406,12 @@ impl Status {
         } else if self.state == State::Starting
             && now.saturating_sub(self.since) >= self.waits.start
         {
-            self.go(State::NeedsYou, now);
-            self.reason = Some(Reason::NotReported);
+            if self.quiet_start {
+                self.reason = Some(Reason::Untracked);
+            } else {
+                self.go(State::NeedsYou, now);
+                self.reason = Some(Reason::NotReported);
+            }
         } else if self.state == State::Working && now.saturating_sub(self.sign) >= self.waits.sign {
             self.go(State::Unknown, now);
             self.reason = Some(Reason::Silent);
@@ -637,6 +658,30 @@ mod tests {
         other.types();
         assert_eq!(other.wait(10, false), State::NeedsYou);
         assert_eq!(other.on(Event::Started), State::Idle, "it clears this too");
+    }
+
+    /// A tool that reports nothing before its first turn, maybe never: only that
+    /// its program runs is known, and that is no question.
+    #[test]
+    fn a_quiet_start_is_only_running() {
+        let mut run = Run::new();
+        run.status = run.status.quiet_start();
+        assert_eq!(run.wait(9, true), State::Starting);
+        assert_eq!(run.reason(), None);
+        assert_eq!(run.wait(1, true), State::Starting);
+        assert_eq!(run.reason(), Some(Reason::Untracked));
+        // Whatever the user types, and however long.
+        assert_eq!(run.types(), State::Starting);
+        assert_eq!(run.wait(3600, true), State::Starting);
+        assert_eq!(run.wait(3600, false), State::Starting);
+        assert_eq!(run.reason(), Some(Reason::Untracked));
+        assert_eq!(run.look(true), State::Unknown, "a stopped program");
+        assert_eq!(run.look(false), State::Starting);
+        assert!(run.status.may_park().is_err());
+        // Once its hooks report, it is like any other.
+        assert_eq!(run.on(Event::Started), State::Idle);
+        assert_eq!(run.reason(), None);
+        assert_eq!(run.on(Event::Prompted), State::Working);
     }
 
     #[test]

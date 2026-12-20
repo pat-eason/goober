@@ -1,0 +1,13 @@
+# What a tool may do with Codex as a coding tool. schema.md explains the fields.
+# The texts in `does` and `does_not` are shown to people.
+
+[[entry]]
+method = "coding_tool.project_settings"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says whether a project has settings of its own for your coding tool, such as a .codex folder, which can add hooks."
+does_not = "Opens no file in them, and judges nothing in them."
+withheld = "It has folders on this Mac, and says what a repository brings with it."
+note = "Leave out the folders: say only that the project has such settings, and that the user decides in the coding tool whether to trust them."

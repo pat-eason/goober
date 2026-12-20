@@ -34,9 +34,10 @@ use std::time::Duration;
 
 pub use goober_agents::status::Waits;
 use goober_agents::status::{Busy, State};
-use goober_agents::{Claude, CodingAgentAdapter, Launch, Session, is_session_id, prompt};
+use goober_agents::{Launch, Session, is_session_id, prompt};
 use goober_protocol::agents::{
-    CheckCodingTool, CodingRun, ListCodingRuns, ResumeCodingRun, SetCodingToolPath, StartCodingRun,
+    CheckCodingTool, CodingRun, ListCodingRuns, ProjectToolSettings, ResumeCodingRun,
+    SetCodingToolPath, StartCodingRun,
 };
 use goober_protocol::message::{Empty, ErrorBody, ErrorCode};
 use goober_protocol::workspace::{ById, Page, StoredText, Versioned};
@@ -55,6 +56,7 @@ use super::workspace::folders::Folder;
 mod errand;
 mod files;
 mod hooks;
+mod project;
 mod rows;
 mod run;
 mod tool;
@@ -100,7 +102,6 @@ struct Inner {
     database: Database,
     terminals: Terminals,
     subscriptions: Subscriptions,
-    adapter: Box<dyn CodingAgentAdapter>,
     /// Where the settings of runs are.
     files: PathBuf,
     /// What may be changed for a test: the program that hooks run, and times.
@@ -152,7 +153,9 @@ struct Program {
     run: Id,
     folder: String,
     project: String,
-    session: String,
+    /// The conversation: the one that it goes on with, or the id that Goober
+    /// gives a new one when the tool takes one.
+    session: Option<String>,
     resumes: bool,
     argument: Option<prompt::Argument>,
     tool: tool::Found,
@@ -175,7 +178,6 @@ impl Agents {
                 database,
                 terminals,
                 subscriptions,
-                adapter: Box::new(Claude),
                 files: data_dir.join(files::DIR),
                 tools: Mutex::new((hook, Limits::default())),
                 runs: Mutex::default(),
@@ -303,9 +305,12 @@ impl Agents {
         start: StartRun,
     ) -> Result<Versioned<CodingRun>, WorkspaceError> {
         let errand: Option<Arc<dyn Errand>> = start.errand.map(Arc::from);
+        let project = start.project.clone();
+        let adapter = self.read(move |r| tool::chosen(r, &project)).await?;
+        let guard = adapter.guard();
         // That of an errand is made later, in the transaction.
         let given = match errand {
-            None => argument("brief", start.brief.as_deref())?,
+            None => argument("brief", start.brief.as_deref(), guard)?,
             Some(_) => None,
         };
         let folder = match start.folder {
@@ -316,10 +321,14 @@ impl Agents {
         let (project, at) = (start.project.clone(), folder.clone());
         let settled = self.read(move |r| rows::settle(r, &project, at.as_deref(), None));
         settled.await?;
-        let tool = self.find_tool().await?;
+        let tool = self.find_tool(adapter).await?;
 
         // Everything that can fail comes before the run is in the database.
-        let (run, conversation) = (Id::new(), new_session_id()?);
+        let run = Id::new();
+        let conversation = match adapter.names_sessions() {
+            true => Some(new_session_id()?),
+            false => None,
+        };
         let session = match &start.session {
             Some(session) => Some(Id::parse(session).map_err(|_| {
                 refused(
@@ -332,7 +341,7 @@ impl Agents {
         let new = NewRun {
             id: run.clone(),
             session,
-            tool: self.inner.adapter.name(),
+            tool: adapter.name(),
             brief: start.brief,
         };
         let project = start.project.clone();
@@ -349,7 +358,7 @@ impl Agents {
                         folder: &folder,
                         tool: &tool,
                     };
-                    argument("errand", errand.enter(tx, &entered)?.as_deref())?
+                    argument("errand", errand.enter(tx, &entered)?.as_deref(), guard)?
                 }
             };
             Ok((folder, text, tool))
@@ -385,46 +394,54 @@ impl Agents {
         known: Option<String>,
     ) -> Result<(), WorkspaceError> {
         let inner = &self.inner;
+        let adapter = program.tool.adapter;
         let hook = lock(&inner.tools).0.clone();
         let (dir, terminal) = (inner.files.clone(), Id::new());
-        let (settings, id) = (inner.adapter.settings(&hook), terminal.clone());
+        let (settings, id) = (adapter.settings(&hook), terminal.clone());
+        let checked = hook.clone();
         let written = tokio::task::spawn_blocking(move || {
             // Without it the run would have no state, so it is an error now and
-            // not a mystery later.
-            if !hook.is_file() {
+            // not a mystery later. A tool can get its path as text.
+            if !checked.is_absolute() || checked.to_str().is_none() || !checked.is_file() {
                 return Err("the program for hooks is missing");
             }
-            files::write(&dir, &id, &settings).map_err(|_| "the settings could not be written")
+            let Some(settings) = settings else {
+                return Ok(None);
+            };
+            let written = files::write(&dir, &id, &settings);
+            written
+                .map(Some)
+                .map_err(|_| "the settings could not be written")
         });
         let written = written.await.unwrap_or(Err("interrupted"));
         let settings = written.map_err(|why| internal(&why))?;
 
         let launch = Launch {
             program: &program.tool.program,
-            settings: &settings,
-            session: if program.resumes {
-                Session::Resume(&program.session)
-            } else {
-                Session::New(&program.session)
+            hook: &hook,
+            settings: settings.as_deref(),
+            session: match &program.session {
+                Some(id) if program.resumes => Session::Resume(id),
+                session => Session::New(session.as_deref()),
             },
             prompt: program.argument.as_ref(),
         };
         let start = Start {
             id: terminal.clone(),
-            argv: inner.adapter.launch(&launch),
+            argv: adapter.launch(&launch),
             place: Place::Folder {
                 path: program.folder.clone(),
                 project: Some(program.project),
             },
             owner: Owner::CodingRun(program.run.clone()),
             inherit: Vec::new(),
-            env: inner.adapter.variables(&launch),
+            env: adapter.variables(&launch),
             cols: program.cols,
             rows: program.rows,
         };
         // Before the program, whose first hook can be faster than the answer.
         let run = program.run;
-        let (live, messages) = Live::new(run, terminal, program.folder, program.session);
+        let (live, messages) = Live::new(run, terminal, program.folder, program.session, adapter);
         let key = live.run.to_string();
         lock(&inner.runs).live.insert(key, Arc::clone(&live));
         match inner.terminals.start(origin, start).await {
@@ -515,11 +532,13 @@ impl Agents {
         origin: &AppOrigin,
         params: ResumeCodingRun,
     ) -> Result<Versioned<CodingRun>, WorkspaceError> {
-        let argument = argument("prompt", params.prompt.as_deref())?;
         let id = params.id;
         let _turn = self.turn(&id)?;
         let key = id.clone();
         let found = self.read(move |r| rows::find(r, &key)).await?;
+        // The tool that it was started with, whatever the project says now.
+        let adapter = tool::adapter(&found.run.tool)?;
+        let argument = argument("prompt", params.prompt.as_deref(), adapter.guard())?;
         let runs = !rows::OVER.contains(&found.run.state.as_str());
         if runs {
             let waits = [State::Done, State::Idle].map(State::as_str);
@@ -530,17 +549,24 @@ impl Agents {
                 ));
             }
         }
-        let session = found.session.filter(|it| is_session_id(it));
-        let session = session.ok_or_else(|| {
+        let unverified = || {
             WorkspaceError::refused(
                 "session_id_unverified",
                 format!(
                     "Goober is not certain which conversation this run was in; {} can list them in \
                      a terminal",
-                    self.inner.adapter.title()
+                    adapter.title()
                 ),
             )
-        })?;
+        };
+        let session = found.session.filter(|it| is_session_id(it));
+        let session = session.ok_or_else(unverified)?;
+        // Another conversation was reported after the first one, so which is the
+        // real one is not certain: no text goes to either. Without text the user
+        // sees which one it is.
+        if found.run.session_changed && argument.is_some() {
+            return Err(unverified());
+        }
         let StoredText::Text(folder) = found.run.folder else {
             return Err(refused(
                 "folder_not_found",
@@ -552,7 +578,7 @@ impl Agents {
         self.read(move |r| rows::settle(r, &of, Some(&at), Some(&itself)))
             .await?;
         // Everything that can be wrong is looked at before the run is ended.
-        let tool = self.find_tool().await?;
+        let tool = self.find_tool(adapter).await?;
         if runs {
             self.park_now(origin, &id).await?;
         }
@@ -574,7 +600,7 @@ impl Agents {
             run: run.clone(),
             folder,
             project,
-            session: session.clone(),
+            session: Some(session.clone()),
             resumes: true,
             argument,
             tool,
@@ -601,12 +627,15 @@ async fn to_its_end<T: Send + 'static>(
     done.unwrap_or_else(|_| Err(internal(&"a coding run failed in the middle of something")))
 }
 
+/// The text for the tool, written out as its guard says. The card that asks the
+/// user shows what this makes, from the same text.
 fn argument(
     field: &'static str,
     text: Option<&str>,
+    guard: prompt::Guard,
 ) -> Result<Option<prompt::Argument>, WorkspaceError> {
     let Some(text) = text else { return Ok(None) };
-    prompt::argument(text).map(Some).map_err(|why| {
+    prompt::argument_for(text, guard).map(Some).map_err(|why| {
         let code = match why {
             prompt::Refused::Empty => "prompt_empty",
             prompt::Refused::TooLong => "prompt_too_long",
@@ -709,6 +738,7 @@ pub(super) fn register(registry: &mut Registry, service: &Agents) {
     on.add("coding_run.resume", |it, origin, p: ResumeCodingRun| async move { it.resume(origin, p).await });
     on.add("coding_tool.check", |it, _, p: CheckCodingTool| async move { it.check_tool(p).await });
     on.add("coding_tool.set_path", |it, origin, p: SetCodingToolPath| async move { it.set_tool_path(&origin, p).await });
+    on.add("coding_tool.project_settings", |it, _, p: ProjectToolSettings| async move { it.project_settings(p).await });
 }
 
 struct Methods<'a> {

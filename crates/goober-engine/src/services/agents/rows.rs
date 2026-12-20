@@ -17,7 +17,7 @@ const RUN: &str = "
     SELECT r.id, r.project_id, r.session_id, r.tool, c.body, r.state,
       (SELECT t.id FROM terminal AS t WHERE t.coding_run_id = r.id
        ORDER BY t.created_seq DESC LIMIT 1),
-      r.tool_session_id, made.ts, changed.ts, r.created_seq
+      r.tool_session_id, made.ts, changed.ts, r.created_seq, r.tool_session_changed
     FROM coding_run AS r
       JOIN events AS made ON made.seq = r.created_seq
       JOIN events AS changed ON changed.seq = r.updated_seq
@@ -43,6 +43,7 @@ fn found(row: &Row<'_>) -> rusqlite::Result<Found> {
             state: row.get(5)?,
             terminal_id: row.get(6)?,
             can_resume: session.is_some(),
+            session_changed: row.get::<_, Option<i64>>(11)?.is_some(),
             created_at: row.get(8)?,
             changed_at: row.get(9)?,
             live: None,
@@ -294,6 +295,9 @@ pub(super) struct Change {
     pub(super) state: Option<&'static str>,
     /// Some(None) when nobody knows any more which conversation it is.
     pub(super) session: Option<Option<String>>,
+    /// Another conversation was reported after the one that it is bound to. It
+    /// stays so.
+    pub(super) session_changed: bool,
     pub(super) reason: Option<&'static str>,
     pub(super) running: usize,
     pub(super) wakeups: usize,
@@ -328,12 +332,19 @@ pub(super) fn change(
         let session = session.as_deref().map(Value::token).transpose()?;
         set.push(("tool_session_id", session.into()));
     }
+    if change.session_changed {
+        set.push(("tool_session_changed", 1_i64.into()));
+    }
     let was = super::known_state(&now);
     let event = NewEvent::new(actor, kind, "coding_run", id)
         .data("was", was)
         .data("reason", change.reason)
         .data("running", count(change.running))
         .data("wakeups", count(change.wakeups));
+    let event = match change.session_changed {
+        true => event.data("session_changed", true),
+        false => event,
+    };
     let row = RowChange::update("coding_run", [("id", id.into())], set);
     tx.append(event.row(row))?;
     Ok(true)

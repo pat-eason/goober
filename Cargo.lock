@@ -504,6 +504,7 @@ dependencies = [
  "goober-hook",
  "goober-text",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

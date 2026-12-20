@@ -27,6 +27,10 @@ pub struct CodingRun {
     pub terminal_id: Option<String>,
     /// Whether Goober knows which conversation it was, so that it can go on.
     pub can_resume: bool,
+    /// Its tool reported another conversation after the one that the run is
+    /// bound to, so Goober is not certain which one is the run's. It goes on
+    /// with the first one only without a text.
+    pub session_changed: bool,
     /// Milliseconds since 1970, UTC.
     pub created_at: i64,
     /// When it got into its state.
@@ -130,6 +134,10 @@ pub enum CodingRunReason {
     Silent,
     /// `unknown`: its program was stopped, for example with Ctrl-Z.
     Stopped,
+    /// `starting`: nothing has reported for a while, from a tool that reports
+    /// nothing before its first turn, and only once the user has trusted
+    /// Goober's hook. Goober only knows that the program is running.
+    Untracked,
 }
 
 /// What a run asks the user. The text is from an agent, and can have been
@@ -230,6 +238,31 @@ pub struct ListCodingRuns {
     pub after: Option<u64>,
     /// At most and by default `Limits::PAGE`.
     pub limit: Option<u32>,
+}
+
+/// Parameters of `coding_tool.project_settings`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "agents.ts", optional_fields))]
+pub struct ProjectToolSettings {
+    pub tool: String,
+    pub project_id: String,
+    /// The folder that a run would work in: one inside of the project's
+    /// workspace or of one of its build worktrees. Left out, it is the
+    /// workspace.
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
+/// The answer of `coding_tool.project_settings`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "agents.ts"))]
+pub struct ProjectToolSettingsFound {
+    /// Folders of the tool's own settings that it would read for a run there,
+    /// such as `.codex`, from the outermost in. Goober has opened none of them,
+    /// and judges nothing in them. Empty when there are none, or the tool has no
+    /// such folder.
+    pub folders: Vec<String>,
 }
 
 /// Parameters of `coding_tool.check`.
