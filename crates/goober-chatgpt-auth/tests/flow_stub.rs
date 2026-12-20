@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use goober_chatgpt_auth::testing::{Script, Stub};
+use goober_chatgpt_auth::stub::{Script, Stub};
 use goober_chatgpt_auth::{ACCOUNT, Account, AuthError, HOST_ID, Known, Window, known};
 use goober_secrets::{MemoryStore, SecretStore};
 use serde_json::json;
@@ -139,7 +139,7 @@ async fn chatgpt_identity_checked_through_the_flow() {
     .await;
     assert_eq!(none.code(), "id_token_algorithm");
     let foreign = fails(Script {
-        keys: Some(goober_chatgpt_auth::testing::Signer::new("stub-key-1").key_set()),
+        keys: Some(goober_chatgpt_auth::stub::Signer::new("stub-key-1").key_set()),
         ..Script::default()
     })
     .await;

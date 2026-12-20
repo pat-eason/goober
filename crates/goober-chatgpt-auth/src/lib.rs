@@ -22,7 +22,7 @@ mod listener;
 mod pkce;
 mod record;
 #[cfg(any(test, feature = "stub"))]
-pub mod testing;
+pub mod stub;
 
 #[cfg(any(test, feature = "stub"))]
 pub use addresses::STUB_MARK;

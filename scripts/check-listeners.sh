@@ -5,7 +5,8 @@
 # socket, a UDP socket, an address of the Internet family or an HTTP server
 # appears in crates/*/src outside that file, and when that file binds anything
 # but 127.0.0.1 and port 0, or more than once. Tests are exempt: blocks under
-# #[cfg(test)] and files named *_tests.rs or testing.rs.
+# #[cfg(test)], files named *_tests.rs or testing.rs, and the stub servers named
+# below.
 # Usage: check-listeners.sh [repo-root]
 set -euo pipefail
 . "$(dirname "$0")/lib/gate.sh"
@@ -13,17 +14,23 @@ gate_init "${1:-}"
 
 scope='^crates/[^/]+/src/.*\.rs$'
 place=crates/goober-chatgpt-auth/src/listener.rs
-# Files that only tests compile, each named with the line that makes it so.
-# A file whose `#[cfg(test)]` goes away is no longer exempt.
-tests_only='crates/goober-chat/src/provider/stub.rs'
-for file in $tests_only; do
-  parent=$(dirname "$file")/mod.rs
+# Stub servers that only builds for tests compile: the file, the file that
+# declares it, and the line before its `mod` that makes it so. A file whose line
+# goes away is no longer exempt. The feature `stub` is never on in a release
+# build: scripts/check-release-features.sh.
+tests_only='crates/goober-chat/src/provider/stub.rs|crates/goober-chat/src/provider/mod.rs|#[cfg(test)]
+crates/goober-chatgpt-auth/src/stub.rs|crates/goober-chatgpt-auth/src/lib.rs|#[cfg(any(test, feature = "stub"))]'
+exempt="^($place"
+while IFS='|' read -r file parent gate; do
   name=$(basename "$file" .rs)
-  if [ -f "$file" ] && ! grep -B1 -x "mod $name;" "$parent" 2>/dev/null | grep -qx '#\[cfg(test)\]'; then
-    gate_fail "$file is exempt as a file of tests, and $parent does not compile it for tests only"
+  if [ -f "$file" ] && ! grep -B1 -xE "(pub )?mod $name;" "$parent" 2>/dev/null | grep -qxF "$gate"; then
+    gate_fail "$file is exempt as a stub for tests, and $parent does not compile it for tests only"
   fi
-done
-exempt="^($place|$(printf '%s' "$tests_only" | tr ' ' '|'))\$"
+  exempt="$exempt|$file"
+done <<EOF
+$tests_only
+EOF
+exempt="$exempt)\$"
 
 # A listener, a socket that could be one, or what it is made from.
 sockets='(TcpListener|TcpSocket|UdpSocket|SockaddrIn6?([^A-Za-z0-9_]|$)|sockaddr_in6?([^A-Za-z0-9_]|$)|SockAddr::|AF_INET6?([^A-Za-z0-9_]|$)|AddressFamily::Inet6?([^A-Za-z0-9_]|$)|Domain::IPV[46]|socket2::)'

@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 use common::{Engine, play_the_engine, temp_dir, wait_for};
-use goober_chatgpt_auth::testing::{Script, Stub};
+use goober_chatgpt_auth::stub::{Script, Stub};
 use goober_chatgpt_auth::{ACCOUNT, HOST_ID};
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::{Empty, ErrorBody};
@@ -262,18 +262,10 @@ fn chatgpt_sign_in_needs_the_notice() {
 
 #[test]
 fn chatgpt_class3_start() {
-    let registry = include_str!("../../../tools/registry/U61.toml");
-    let entries: Vec<&str> = registry.split("[[entry]]").skip(1).collect();
-    assert_eq!(entries.len(), 4);
-    for entry in entries {
-        assert!(entry.contains("\nclass = 3\n"), "{entry}");
-        assert!(entry.contains("\nreason = \"secret\"\n"), "{entry}");
-        assert!(
-            entry.contains("mcp_look = false, mcp_change = false"),
-            "{entry}"
-        );
-    }
-    // An outside tool's connection is not let in at all.
+    // That the methods are class 3, for the user only, is for
+    // scripts/check-tool-registry.sh to say: only goober-tools reads the
+    // registry, and the check holds every `chatgpt.sign_*` method to class 3.
+    // Here: an outside tool's connection is not let in at all.
     let engine = start();
     let mut client = engine.connect();
     let mut hello = common::hello(&engine.token());

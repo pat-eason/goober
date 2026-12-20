@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use goober_chatgpt_auth::testing::{Script, Stub, send_raw};
+use goober_chatgpt_auth::stub::{Script, Stub, send_raw};
 use goober_chatgpt_auth::{MAX_OPEN, MAX_REQUEST, NOT_FOUND, PAGE, READ_TIME, Window};
 use goober_secrets::MemoryStore;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
