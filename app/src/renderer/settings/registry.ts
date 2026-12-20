@@ -49,6 +49,7 @@ export const SETTINGS_REGISTRY: readonly Setting[] = SECTIONS.flatMap(
  */
 export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
   "look.": "choosing how Goober looks",
+  "tools.claude.path": "starting coding sessions",
   "assistant.": "the assistant",
   "mcp.enabled": "connecting other tools",
   workspaces_root: "repositories and their worktrees",
