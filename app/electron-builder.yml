@@ -1,0 +1,63 @@
+# The app that people use. scripts/package.sh runs this, and changes the name,
+# the id and where it goes for the variant that tests start.
+appId: app.goober.desktop
+productName: Goober
+copyright: Copyright 2026 The Goober contributors
+directories:
+  app: dist/package/app
+  output: ../dist
+  buildResources: build
+files:
+  - "**/*"
+asar: true
+npmRebuild: false
+# Nothing is uploaded, and the app looks for no updates.
+publish: null
+# The app speaks English, so it takes no other language of Electron's along.
+electronLanguages:
+  - en
+extraResources:
+  - from: dist/package/resources
+    to: .
+afterPack: build/after-pack.cjs
+# Switches inside Electron's own program. They are set before it is signed, and
+# scripts/check-bundle.sh reads them from the result.
+electronFuses:
+  # ELECTRON_RUN_AS_NODE would make the app run any script.
+  runAsNode: false
+  # NODE_OPTIONS could load one.
+  enableNodeOptionsEnvironmentVariable: false
+  # --inspect would let another program in.
+  enableNodeCliInspectArguments: false
+  # The app's own code is in app.asar, and nowhere else. It has to be the one
+  # that the app was built with.
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+  # The app has no cookies, and this would make a key for them in the Keychain.
+  enableCookieEncryption: false
+  # The app has a scheme of its own and opens no file: address.
+  grantFileProtocolExtraPrivileges: false
+  loadBrowserProcessSpecificV8Snapshot: false
+mac:
+  target:
+    - target: dir
+      arch: arm64
+  category: public.app-category.developer-tools
+  # Signed, as every program on Apple silicon has to be, but by nobody.
+  identity: "-"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # These are signed before. They need none of the entitlements.
+  signIgnore:
+    - /Contents/Resources/bin/
+  icon: null
+  # The app asks for none of these. macOS can hold it responsible for a program
+  # in one of its terminals, and then shows one of these sentences.
+  extendInfo:
+    NSMicrophoneUsageDescription: A program that you started in Goober wants to use the microphone.
+    NSCameraUsageDescription: A program that you started in Goober wants to use the camera.
+    NSAudioCaptureUsageDescription: A program that you started in Goober wants to record the sound of this Mac.
+    NSBluetoothAlwaysUsageDescription: A program that you started in Goober wants to use Bluetooth.
+    NSBluetoothPeripheralUsageDescription: A program that you started in Goober wants to use Bluetooth.

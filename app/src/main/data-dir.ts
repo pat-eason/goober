@@ -10,27 +10,24 @@ export const ENV_DATA_DIR = "GOOBER_DATA_DIR";
 /**
  * A development build has to be told where to work, and refuses everything in
  * the user's Library. The live directory is in there, so this is stricter than
- * the engine and needs no second copy of the real path.
+ * the engine and needs no second copy of the real path. The same goes for the
+ * packaged app that tests start.
  *
- * A packaged app takes the variable too. Without it, it asks its engine.
+ * The app that people use has no such choice. It asks its engine.
  */
 export function resolveDataDir(from: {
   env: NodeJS.ProcessEnv;
-  packaged: boolean;
   homes: readonly string[];
-  askEngine: () => string;
 }): string {
-  const chosen = from.env[ENV_DATA_DIR];
-  if (!chosen && !from.packaged)
+  const dir = from.env[ENV_DATA_DIR];
+  if (!dir)
     throw new Error(
       `data_dir_required: set ${ENV_DATA_DIR} to a temporary directory`,
     );
-  const dir = chosen || from.askEngine();
   if (!isAbsolute(dir))
     throw new Error(
       `data_dir_not_absolute: ${ENV_DATA_DIR} must be an absolute path`,
     );
-  if (from.packaged) return dir;
   if (from.homes.length === 0) throw new Error("home_unset: there is no home");
   for (const home of from.homes)
     if (isInside(dir, join(home, "Library")))
