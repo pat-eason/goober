@@ -508,6 +508,7 @@ test("threads_keyboard_a11y: all of it without a mouse, at every size", async ({
   await expect(row(/Refunds/)).toHaveAttribute("aria-selected", "true");
 
   // From message to message, and off from one of them.
+  await expect(messages(thread(page))).toHaveCount(2);
   await thread(page).locator(".log").focus();
   await page.keyboard.press("Enter");
   await expect(messages(thread(page)).last()).toBeFocused();
