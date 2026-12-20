@@ -2,439 +2,664 @@
   "documents_100000": {
     "commands_with_index": {
       "event_without_text": {
-        "max_ms": 270.515,
-        "p50_ms": 0.066,
-        "p95_ms": 0.157,
-        "p99_ms": 4.264,
+        "max_ms": 265.39,
+        "p50_ms": 0.06,
+        "p95_ms": 0.124,
+        "p99_ms": 4.359,
         "samples": 20000
       },
-      "events_per_second": 2444.0,
+      "events_per_second": 4000.0,
       "message": {
-        "max_ms": 237.559,
-        "p50_ms": 0.266,
-        "p95_ms": 4.579,
-        "p99_ms": 25.349,
+        "max_ms": 203.471,
+        "p50_ms": 0.299,
+        "p95_ms": 5.268,
+        "p99_ms": 36.725,
         "samples": 1000
       },
       "message_of_4096_characters": {
-        "max_ms": 32.791,
-        "p50_ms": 0.506,
-        "p95_ms": 26.598,
-        "p99_ms": 29.666,
+        "max_ms": 317.274,
+        "p50_ms": 0.608,
+        "p95_ms": 27.298,
+        "p99_ms": 98.217,
         "samples": 200
       },
       "rename": {
-        "max_ms": 212.565,
-        "p50_ms": 0.246,
-        "p95_ms": 7.177,
-        "p99_ms": 33.606,
+        "max_ms": 189.253,
+        "p50_ms": 0.771,
+        "p95_ms": 10.931,
+        "p99_ms": 40.379,
         "samples": 500
       }
     },
     "commands_without_index": {
       "event_without_text": {
-        "max_ms": 295.278,
-        "p50_ms": 0.057,
-        "p95_ms": 0.136,
-        "p99_ms": 5.763,
+        "max_ms": 28.322,
+        "p50_ms": 0.035,
+        "p95_ms": 0.059,
+        "p99_ms": 3.887,
         "samples": 20000
       },
-      "events_per_second": 1549.0,
+      "events_per_second": 6530.0,
       "message": {
-        "max_ms": 63.861,
-        "p50_ms": 0.158,
-        "p95_ms": 0.515,
-        "p99_ms": 15.495,
+        "max_ms": 83.682,
+        "p50_ms": 0.117,
+        "p95_ms": 0.477,
+        "p99_ms": 16.316,
         "samples": 1000
       },
       "message_of_4096_characters": {
-        "max_ms": 291.408,
-        "p50_ms": 0.151,
-        "p95_ms": 1.1,
-        "p99_ms": 19.256,
+        "max_ms": 25.386,
+        "p50_ms": 0.121,
+        "p95_ms": 0.28,
+        "p99_ms": 21.404,
         "samples": 200
       },
       "rename": {
-        "max_ms": 17.904,
-        "p50_ms": 0.081,
-        "p95_ms": 0.315,
-        "p99_ms": 4.959,
+        "max_ms": 19.772,
+        "p50_ms": 0.062,
+        "p95_ms": 0.405,
+        "p99_ms": 5.092,
         "samples": 500
       }
     },
     "documents": 100000,
-    "index_mb": 79.4,
-    "index_times_text": 3.22,
+    "index_mb": 108.5,
+    "index_times_text": 4.4,
     "load_averages": [
-      "10.58 8.23 8.40",
-      "5.43 7.18 7.98"
+      "23.48 46.33 57.59",
+      "39.93 45.04 55.80"
     ],
     "memory": {
-      "after_queries_mb": 11.3,
-      "after_rebuild_mb": 11.1,
-      "before_mb": 27.5
+      "after_queries_mb": 53.0,
+      "after_rebuild_mb": 61.0,
+      "before_mb": 49.8
     },
-    "messages_filled_per_second": 6405.0,
+    "messages_filled_per_second": 4300.0,
     "of_files": 30000,
+    "purge_after_that": {
+      "finished_after": {
+        "max_ms": 10649.875,
+        "p50_ms": 10649.875,
+        "p95_ms": 10649.875,
+        "p99_ms": 10649.875,
+        "samples": 1
+      },
+      "longest_wait_of_others": {
+        "max_ms": 133.277,
+        "p50_ms": 133.277,
+        "p95_ms": 133.277,
+        "p99_ms": 133.277,
+        "samples": 1
+      }
+    },
+    "purge_of_333_messages": {
+      "finished_after": {
+        "max_ms": 2485.604,
+        "p50_ms": 1955.574,
+        "p95_ms": 2485.604,
+        "p99_ms": 2485.604,
+        "samples": 3
+      },
+      "longest_wait_of_others": {
+        "max_ms": 284.725,
+        "p50_ms": 52.866,
+        "p95_ms": 284.725,
+        "p99_ms": 284.725,
+        "samples": 3
+      }
+    },
     "purge_of_one_message": {
-      "max_ms": 2890.298,
-      "p50_ms": 537.393,
-      "p95_ms": 2890.298,
-      "p99_ms": 2890.298,
-      "samples": 5
+      "of_15_to_60_words": {
+        "finished_after": {
+          "max_ms": 172.022,
+          "p50_ms": 39.551,
+          "p95_ms": 104.851,
+          "p99_ms": 172.022,
+          "samples": 60
+        },
+        "longest_wait_of_others": {
+          "max_ms": 171.787,
+          "p50_ms": 38.916,
+          "p95_ms": 105.098,
+          "p99_ms": 171.787,
+          "samples": 60
+        }
+      },
+      "of_200_to_600_words": {
+        "finished_after": {
+          "max_ms": 227.355,
+          "p50_ms": 58.514,
+          "p95_ms": 225.103,
+          "p99_ms": 227.355,
+          "samples": 30
+        },
+        "longest_wait_of_others": {
+          "max_ms": 226.731,
+          "p50_ms": 57.405,
+          "p95_ms": 224.985,
+          "p99_ms": 226.731,
+          "samples": 30
+        }
+      },
+      "of_nothing": {
+        "finished_after": {
+          "max_ms": 2835.115,
+          "p50_ms": 20.315,
+          "p95_ms": 192.959,
+          "p99_ms": 2835.115,
+          "samples": 60
+        },
+        "longest_wait_of_others": {
+          "max_ms": 2834.795,
+          "p50_ms": 20.053,
+          "p95_ms": 192.182,
+          "p99_ms": 2834.795,
+          "samples": 60
+        }
+      }
     },
     "queries": {
       "letters_2_to_4": {
         "2": {
           "documents_found_mean": 31558,
-          "max_ms": 41.696,
-          "p50_ms": 17.124,
-          "p95_ms": 34.885,
-          "p99_ms": 37.961,
+          "max_ms": 109.148,
+          "p50_ms": 17.686,
+          "p95_ms": 35.305,
+          "p99_ms": 62.303,
           "samples": 200
         },
         "3": {
           "documents_found_mean": 11209,
-          "max_ms": 36.64,
-          "p50_ms": 4.743,
-          "p95_ms": 30.912,
-          "p99_ms": 32.248,
+          "max_ms": 41.024,
+          "p50_ms": 4.78,
+          "p95_ms": 29.068,
+          "p99_ms": 35.356,
           "samples": 200
         },
         "4": {
           "documents_found_mean": 10099,
-          "max_ms": 35.711,
-          "p50_ms": 2.846,
-          "p95_ms": 27.032,
-          "p99_ms": 32.28,
+          "max_ms": 47.298,
+          "p50_ms": 3.782,
+          "p95_ms": 33.264,
+          "p99_ms": 46.427,
           "samples": 200
         }
       },
       "one_letter": {
         "documents_found_mean": 69290,
-        "max_ms": 80.285,
-        "p50_ms": 47.763,
-        "p95_ms": 76.486,
-        "p99_ms": 80.285,
+        "max_ms": 79.935,
+        "p50_ms": 48.378,
+        "p95_ms": 74.894,
+        "p99_ms": 79.935,
         "samples": 60
       },
       "two_words": {
         "documents_found_mean": 385,
-        "max_ms": 16.597,
-        "p50_ms": 0.303,
-        "p95_ms": 3.377,
-        "p99_ms": 12.145,
+        "max_ms": 17.383,
+        "p50_ms": 0.331,
+        "p95_ms": 3.48,
+        "p99_ms": 12.746,
         "samples": 200
       }
     },
     "rebuild": {
-      "check_at_start_ms": 45.49,
-      "index_mb_after": 93.2,
-      "longest_step_ms": 350.695,
-      "seconds": 46.7,
-      "seconds_at_work": 34.6,
-      "seconds_at_work_when_nothing_is_wrong": 2.5,
+      "check_at_start_ms": 44.564,
+      "index_mb_after": 116.1,
+      "longest_step_ms": 166.82,
+      "seconds": 17.9,
+      "seconds_at_work": 13.5,
+      "seconds_at_work_when_nothing_is_wrong": 2.2,
       "write_beside_it": {
-        "max_ms": 354.368,
-        "p50_ms": 5.349,
-        "p95_ms": 51.729,
-        "p99_ms": 114.415,
-        "samples": 2166
+        "max_ms": 421.846,
+        "p50_ms": 2.126,
+        "p95_ms": 43.454,
+        "p99_ms": 55.184,
+        "samples": 1044
       }
     },
     "text_mb": 24.6,
-    "workspace_with_files_to_trash_ms": 423.696
+    "workspace_with_files_to_trash_ms": 66.66
   },
   "documents_200000": {
     "commands_with_index": {
       "event_without_text": {
-        "max_ms": 84.953,
-        "p50_ms": 0.051,
-        "p95_ms": 0.084,
-        "p99_ms": 4.168,
+        "max_ms": 2068.739,
+        "p50_ms": 0.074,
+        "p95_ms": 0.236,
+        "p99_ms": 6.251,
         "samples": 20000
       },
-      "events_per_second": 5588.0,
+      "events_per_second": 1262.0,
       "message": {
-        "max_ms": 40.882,
-        "p50_ms": 0.238,
-        "p95_ms": 4.538,
-        "p99_ms": 25.769,
+        "max_ms": 376.589,
+        "p50_ms": 0.497,
+        "p95_ms": 9.656,
+        "p99_ms": 85.12,
         "samples": 1000
       },
       "message_of_4096_characters": {
-        "max_ms": 31.149,
-        "p50_ms": 0.457,
-        "p95_ms": 26.053,
-        "p99_ms": 29.371,
+        "max_ms": 235.161,
+        "p50_ms": 0.732,
+        "p95_ms": 45.953,
+        "p99_ms": 150.124,
         "samples": 200
       },
       "rename": {
-        "max_ms": 30.669,
-        "p50_ms": 0.185,
-        "p95_ms": 4.321,
-        "p99_ms": 28.006,
+        "max_ms": 162.273,
+        "p50_ms": 0.92,
+        "p95_ms": 17.202,
+        "p99_ms": 101.275,
         "samples": 500
       }
     },
     "commands_without_index": {
       "event_without_text": {
-        "max_ms": 22.036,
-        "p50_ms": 0.034,
-        "p95_ms": 0.056,
-        "p99_ms": 3.968,
+        "max_ms": 3655.481,
+        "p50_ms": 0.054,
+        "p95_ms": 0.225,
+        "p99_ms": 5.999,
         "samples": 20000
       },
-      "events_per_second": 6458.0,
+      "events_per_second": 1086.0,
       "message": {
-        "max_ms": 121.121,
-        "p50_ms": 0.184,
-        "p95_ms": 0.454,
-        "p99_ms": 14.759,
+        "max_ms": 287.439,
+        "p50_ms": 0.233,
+        "p95_ms": 2.962,
+        "p99_ms": 31.588,
         "samples": 1000
       },
       "message_of_4096_characters": {
-        "max_ms": 18.971,
-        "p50_ms": 0.12,
-        "p95_ms": 0.337,
-        "p99_ms": 16.403,
+        "max_ms": 67.589,
+        "p50_ms": 0.159,
+        "p95_ms": 1.548,
+        "p99_ms": 20.945,
         "samples": 200
       },
       "rename": {
-        "max_ms": 17.508,
-        "p50_ms": 0.065,
-        "p95_ms": 0.328,
-        "p99_ms": 4.714,
+        "max_ms": 99.471,
+        "p50_ms": 0.099,
+        "p95_ms": 0.479,
+        "p99_ms": 12.849,
         "samples": 500
       }
     },
     "documents": 200000,
-    "index_mb": 157.0,
-    "index_times_text": 3.2,
+    "index_mb": 214.9,
+    "index_times_text": 4.38,
     "load_averages": [
-      "4.42 6.23 9.00",
-      "6.91 6.71 8.67"
+      "63.19 78.89 69.26",
+      "23.48 46.33 57.59"
     ],
     "memory": {
-      "after_queries_mb": 37.0,
-      "after_rebuild_mb": 25.4,
-      "before_mb": 3.2
+      "after_queries_mb": 55.2,
+      "after_rebuild_mb": 34.4,
+      "before_mb": 3.5
     },
-    "messages_filled_per_second": 6580.0,
+    "messages_filled_per_second": 1791.0,
     "of_files": 60000,
+    "purge_after_that": {
+      "finished_after": {
+        "max_ms": 71611.205,
+        "p50_ms": 71611.205,
+        "p95_ms": 71611.205,
+        "p99_ms": 71611.205,
+        "samples": 1
+      },
+      "longest_wait_of_others": {
+        "max_ms": 6079.277,
+        "p50_ms": 6079.277,
+        "p95_ms": 6079.277,
+        "p99_ms": 6079.277,
+        "samples": 1
+      }
+    },
+    "purge_of_333_messages": {
+      "finished_after": {
+        "max_ms": 7546.126,
+        "p50_ms": 3182.173,
+        "p95_ms": 7546.126,
+        "p99_ms": 7546.126,
+        "samples": 3
+      },
+      "longest_wait_of_others": {
+        "max_ms": 592.361,
+        "p50_ms": 396.507,
+        "p95_ms": 592.361,
+        "p99_ms": 592.361,
+        "samples": 3
+      }
+    },
     "purge_of_one_message": {
-      "max_ms": 7696.968,
-      "p50_ms": 971.64,
-      "p95_ms": 7696.968,
-      "p99_ms": 7696.968,
-      "samples": 5
+      "of_15_to_60_words": {
+        "finished_after": {
+          "max_ms": 76.661,
+          "p50_ms": 36.147,
+          "p95_ms": 69.026,
+          "p99_ms": 76.661,
+          "samples": 60
+        },
+        "longest_wait_of_others": {
+          "max_ms": 76.715,
+          "p50_ms": 35.553,
+          "p95_ms": 68.424,
+          "p99_ms": 76.715,
+          "samples": 60
+        }
+      },
+      "of_200_to_600_words": {
+        "finished_after": {
+          "max_ms": 98.136,
+          "p50_ms": 68.863,
+          "p95_ms": 91.751,
+          "p99_ms": 98.136,
+          "samples": 30
+        },
+        "longest_wait_of_others": {
+          "max_ms": 97.425,
+          "p50_ms": 68.718,
+          "p95_ms": 91.793,
+          "p99_ms": 97.425,
+          "samples": 30
+        }
+      },
+      "of_nothing": {
+        "finished_after": {
+          "max_ms": 265.008,
+          "p50_ms": 21.57,
+          "p95_ms": 195.986,
+          "p99_ms": 265.008,
+          "samples": 60
+        },
+        "longest_wait_of_others": {
+          "max_ms": 264.126,
+          "p50_ms": 21.419,
+          "p95_ms": 196.111,
+          "p99_ms": 264.126,
+          "samples": 60
+        }
+      }
     },
     "queries": {
       "letters_2_to_4": {
         "2": {
           "documents_found_mean": 63117,
-          "max_ms": 68.886,
-          "p50_ms": 30.953,
-          "p95_ms": 63.976,
-          "p99_ms": 65.913,
+          "max_ms": 96.532,
+          "p50_ms": 34.136,
+          "p95_ms": 71.539,
+          "p99_ms": 79.582,
           "samples": 200
         },
         "3": {
           "documents_found_mean": 22408,
-          "max_ms": 59.962,
-          "p50_ms": 7.472,
-          "p95_ms": 54.355,
-          "p99_ms": 59.64,
+          "max_ms": 104.635,
+          "p50_ms": 9.699,
+          "p95_ms": 65.301,
+          "p99_ms": 85.541,
           "samples": 200
         },
         "4": {
           "documents_found_mean": 20196,
-          "max_ms": 65.94,
-          "p50_ms": 4.884,
-          "p95_ms": 54.876,
-          "p99_ms": 60.153,
+          "max_ms": 71.213,
+          "p50_ms": 6.072,
+          "p95_ms": 60.523,
+          "p99_ms": 65.398,
           "samples": 200
         }
       },
       "one_letter": {
         "documents_found_mean": 138708,
-        "max_ms": 152.767,
-        "p50_ms": 93.27,
-        "p95_ms": 145.786,
-        "p99_ms": 152.767,
+        "max_ms": 169.902,
+        "p50_ms": 98.609,
+        "p95_ms": 154.098,
+        "p99_ms": 169.902,
         "samples": 60
       },
       "two_words": {
         "documents_found_mean": 769,
-        "max_ms": 33.286,
+        "max_ms": 33.345,
         "p50_ms": 0.313,
-        "p95_ms": 6.088,
-        "p99_ms": 24.555,
+        "p95_ms": 7.396,
+        "p99_ms": 24.491,
         "samples": 200
       }
     },
     "rebuild": {
-      "check_at_start_ms": 84.401,
-      "index_mb_after": 163.4,
-      "longest_step_ms": 281.56,
-      "seconds": 104.8,
-      "seconds_at_work": 77.8,
-      "seconds_at_work_when_nothing_is_wrong": 4.4,
+      "check_at_start_ms": 95.263,
+      "index_mb_after": 229.0,
+      "longest_step_ms": 7573.875,
+      "seconds": 134.9,
+      "seconds_at_work": 104.0,
+      "seconds_at_work_when_nothing_is_wrong": 4.1,
       "write_beside_it": {
-        "max_ms": 284.873,
-        "p50_ms": 5.153,
-        "p95_ms": 66.452,
-        "p99_ms": 131.876,
-        "samples": 4495
+        "max_ms": 7564.552,
+        "p50_ms": 0.786,
+        "p95_ms": 100.132,
+        "p99_ms": 374.298,
+        "samples": 4155
       }
     },
     "text_mb": 49.0,
-    "workspace_with_files_to_trash_ms": 418.069
+    "workspace_with_files_to_trash_ms": 405.922
   },
   "documents_500000": {
     "commands_with_index": {
       "event_without_text": {
-        "max_ms": 116.356,
-        "p50_ms": 0.054,
-        "p95_ms": 0.099,
-        "p99_ms": 4.269,
+        "max_ms": 2154.479,
+        "p50_ms": 0.061,
+        "p95_ms": 0.123,
+        "p99_ms": 4.344,
         "samples": 20000
       },
-      "events_per_second": 4996.0,
+      "events_per_second": 2629.0,
       "message": {
-        "max_ms": 33.754,
-        "p50_ms": 0.209,
-        "p95_ms": 4.511,
-        "p99_ms": 29.873,
+        "max_ms": 322.959,
+        "p50_ms": 0.328,
+        "p95_ms": 6.425,
+        "p99_ms": 43.742,
         "samples": 1000
       },
       "message_of_4096_characters": {
-        "max_ms": 35.727,
-        "p50_ms": 0.466,
-        "p95_ms": 29.167,
-        "p99_ms": 31.694,
+        "max_ms": 349.401,
+        "p50_ms": 0.686,
+        "p95_ms": 44.161,
+        "p99_ms": 62.112,
         "samples": 200
       },
       "rename": {
-        "max_ms": 53.976,
-        "p50_ms": 0.191,
-        "p95_ms": 5.108,
-        "p99_ms": 35.623,
+        "max_ms": 460.161,
+        "p50_ms": 0.869,
+        "p95_ms": 14.004,
+        "p99_ms": 52.082,
         "samples": 500
       }
     },
     "commands_without_index": {
       "event_without_text": {
-        "max_ms": 162.811,
-        "p50_ms": 0.048,
-        "p95_ms": 0.108,
-        "p99_ms": 4.023,
+        "max_ms": 3493.929,
+        "p50_ms": 0.056,
+        "p95_ms": 0.258,
+        "p99_ms": 5.204,
         "samples": 20000
       },
-      "events_per_second": 4724.0,
+      "events_per_second": 1014.0,
       "message": {
-        "max_ms": 111.668,
-        "p50_ms": 0.229,
-        "p95_ms": 0.67,
-        "p99_ms": 16.375,
+        "max_ms": 349.198,
+        "p50_ms": 1.682,
+        "p95_ms": 5.572,
+        "p99_ms": 146.325,
         "samples": 1000
       },
       "message_of_4096_characters": {
-        "max_ms": 19.373,
-        "p50_ms": 0.252,
-        "p95_ms": 0.534,
-        "p99_ms": 17.857,
+        "max_ms": 301.844,
+        "p50_ms": 0.359,
+        "p95_ms": 2.422,
+        "p99_ms": 79.069,
         "samples": 200
       },
       "rename": {
-        "max_ms": 19.323,
-        "p50_ms": 0.17,
-        "p95_ms": 0.539,
-        "p99_ms": 8.433,
+        "max_ms": 174.617,
+        "p50_ms": 0.218,
+        "p95_ms": 4.968,
+        "p99_ms": 15.639,
         "samples": 500
       }
     },
     "documents": 500000,
-    "index_mb": 391.6,
-    "index_times_text": 3.18,
+    "index_mb": 537.5,
+    "index_times_text": 4.36,
     "load_averages": [
-      "6.91 6.71 8.67",
-      "10.58 8.23 8.40"
+      "39.93 45.04 55.80",
+      "7.43 21.62 39.78"
     ],
     "memory": {
-      "after_queries_mb": 51.4,
-      "after_rebuild_mb": 29.0,
-      "before_mb": 22.6
+      "after_queries_mb": 98.8,
+      "after_rebuild_mb": 73.4,
+      "before_mb": 33.9
     },
-    "messages_filled_per_second": 4446.0,
+    "messages_filled_per_second": 2838.0,
     "of_files": 150000,
+    "purge_after_that": {
+      "finished_after": {
+        "max_ms": 29498.593,
+        "p50_ms": 29498.593,
+        "p95_ms": 29498.593,
+        "p99_ms": 29498.593,
+        "samples": 1
+      },
+      "longest_wait_of_others": {
+        "max_ms": 171.557,
+        "p50_ms": 171.557,
+        "p95_ms": 171.557,
+        "p99_ms": 171.557,
+        "samples": 1
+      }
+    },
+    "purge_of_333_messages": {
+      "finished_after": {
+        "max_ms": 5097.805,
+        "p50_ms": 2458.152,
+        "p95_ms": 5097.805,
+        "p99_ms": 5097.805,
+        "samples": 3
+      },
+      "longest_wait_of_others": {
+        "max_ms": 390.121,
+        "p50_ms": 159.824,
+        "p95_ms": 390.121,
+        "p99_ms": 390.121,
+        "samples": 3
+      }
+    },
     "purge_of_one_message": {
-      "max_ms": 18550.048,
-      "p50_ms": 3399.829,
-      "p95_ms": 18550.048,
-      "p99_ms": 18550.048,
-      "samples": 5
+      "of_15_to_60_words": {
+        "finished_after": {
+          "max_ms": 266.813,
+          "p50_ms": 44.97,
+          "p95_ms": 109.898,
+          "p99_ms": 266.813,
+          "samples": 60
+        },
+        "longest_wait_of_others": {
+          "max_ms": 266.14,
+          "p50_ms": 44.15,
+          "p95_ms": 109.383,
+          "p99_ms": 266.14,
+          "samples": 60
+        }
+      },
+      "of_200_to_600_words": {
+        "finished_after": {
+          "max_ms": 229.064,
+          "p50_ms": 81.816,
+          "p95_ms": 219.991,
+          "p99_ms": 229.064,
+          "samples": 30
+        },
+        "longest_wait_of_others": {
+          "max_ms": 228.302,
+          "p50_ms": 81.654,
+          "p95_ms": 219.768,
+          "p99_ms": 228.302,
+          "samples": 30
+        }
+      },
+      "of_nothing": {
+        "finished_after": {
+          "max_ms": 75.011,
+          "p50_ms": 26.104,
+          "p95_ms": 40.612,
+          "p99_ms": 75.011,
+          "samples": 60
+        },
+        "longest_wait_of_others": {
+          "max_ms": 73.427,
+          "p50_ms": 25.481,
+          "p95_ms": 41.118,
+          "p99_ms": 73.427,
+          "samples": 60
+        }
+      }
     },
     "queries": {
       "letters_2_to_4": {
         "2": {
           "documents_found_mean": 158079,
-          "max_ms": 182.373,
-          "p50_ms": 78.742,
-          "p95_ms": 161.465,
-          "p99_ms": 174.481,
+          "max_ms": 204.144,
+          "p50_ms": 83.135,
+          "p95_ms": 167.732,
+          "p99_ms": 192.268,
           "samples": 200
         },
         "3": {
           "documents_found_mean": 56113,
-          "max_ms": 150.063,
-          "p50_ms": 16.997,
-          "p95_ms": 138.019,
-          "p99_ms": 148.027,
+          "max_ms": 220.852,
+          "p50_ms": 25.632,
+          "p95_ms": 146.921,
+          "p99_ms": 169.583,
           "samples": 200
         },
         "4": {
           "documents_found_mean": 50560,
-          "max_ms": 150.2,
-          "p50_ms": 11.102,
-          "p95_ms": 136.125,
-          "p99_ms": 147.276,
+          "max_ms": 170.118,
+          "p50_ms": 13.571,
+          "p95_ms": 136.307,
+          "p99_ms": 158.662,
           "samples": 200
         }
       },
       "one_letter": {
         "documents_found_mean": 346933,
-        "max_ms": 436.983,
-        "p50_ms": 233.493,
-        "p95_ms": 375.862,
-        "p99_ms": 436.983,
+        "max_ms": 395.907,
+        "p50_ms": 235.092,
+        "p95_ms": 381.084,
+        "p99_ms": 395.907,
         "samples": 60
       },
       "two_words": {
         "documents_found_mean": 1930,
-        "max_ms": 90.924,
-        "p50_ms": 0.409,
-        "p95_ms": 14.429,
-        "p99_ms": 59.711,
+        "max_ms": 85.525,
+        "p50_ms": 0.499,
+        "p95_ms": 16.743,
+        "p99_ms": 59.755,
         "samples": 200
       }
     },
     "rebuild": {
-      "check_at_start_ms": 279.161,
-      "index_mb_after": 501.6,
-      "longest_step_ms": 1916.225,
-      "seconds": 364.3,
-      "seconds_at_work": 276.1,
-      "seconds_at_work_when_nothing_is_wrong": 21.6,
+      "check_at_start_ms": 250.029,
+      "index_mb_after": 563.4,
+      "longest_step_ms": 2943.948,
+      "seconds": 210.2,
+      "seconds_at_work": 159.7,
+      "seconds_at_work_when_nothing_is_wrong": 10.3,
       "write_beside_it": {
-        "max_ms": 2206.377,
-        "p50_ms": 3.814,
-        "p95_ms": 102.353,
-        "p99_ms": 263.436,
-        "samples": 13719
+        "max_ms": 2977.282,
+        "p50_ms": 1.266,
+        "p95_ms": 65.685,
+        "p99_ms": 301.206,
+        "samples": 8045
       }
     },
     "text_mb": 123.2,
-    "workspace_with_files_to_trash_ms": 401.699
+    "workspace_with_files_to_trash_ms": 88.178
   }
 }
