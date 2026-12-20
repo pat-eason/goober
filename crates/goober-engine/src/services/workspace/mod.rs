@@ -173,7 +173,7 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("session.close", |it, p: ById| async move { it.close_session(USER, p.id).await });
     on.add("session.archive", |it, p: ById| async move { it.archive_session(USER, p.id).await });
     on.add("session.reopen", |it, p: ById| async move { it.reopen_session(USER, p.id).await });
-    on.from_app("session.add_agent", |it, origin, p: AddSessionAgent| async move { it.add_session_agent(&origin, USER, p).await });
+    on.add_with_origin("session.add_agent", |it, origin, p: AddSessionAgent| async move { it.add_session_agent(&origin, USER, p).await });
 
     // Not about the database, so they are no commands of `Workspace`.
     let keys = context.secrets.clone();
@@ -206,7 +206,7 @@ impl Methods<'_> {
     }
 
     /// For a command that takes the proof that the app asked for it.
-    fn from_app<P, R, F, Fut>(&mut self, name: &'static str, job: F)
+    fn add_with_origin<P, R, F, Fut>(&mut self, name: &'static str, job: F)
     where
         P: serde::de::DeserializeOwned + Send + 'static,
         R: serde::Serialize,

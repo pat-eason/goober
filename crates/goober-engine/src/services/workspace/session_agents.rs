@@ -72,7 +72,7 @@ fn add(
 
     let before = providers_so_far(tx, &session)?;
     let provider_changed = (!before.is_empty() && !before.contains(&provider))
-        .then(|| ProviderChanged { provider, before });
+        .then_some(ProviderChanged { provider, before });
 
     let position = tx.one(
         "SELECT coalesce(max(position) + 1, 0) FROM session_agent WHERE session_id = ?1",
