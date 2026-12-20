@@ -1,0 +1,67 @@
+# What a tool may do with the methods about LiteLLM. schema.md explains the
+# fields. Where conversations go, the key for it and which models may be used are
+# for the user only. So a tool can lead there, and ask what the proxy has.
+
+[[entry]]
+method = "litellm.check"
+class = 1
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says whether an address can be used for LiteLLM, and if not, why."
+withheld = "Where models come from is for all of Goober and not for a project."
+note = "It asks nobody and changes nothing. A good answer is no yes to the address: only the user enters one."
+
+[[entry]]
+method = "litellm.get"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows where your LiteLLM is, and whether there is a key for it."
+screen = "settings/keys"
+field = "litellm.address"
+reason = "secret"
+withheld = "An outside tool has nothing to do with keys, not even with whether there is one."
+
+[[entry]]
+method = "litellm.list_models"
+class = 2
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Asks your LiteLLM which models it has, which also shows if your key works."
+does_not = "Costs nothing, sends nothing you wrote, and chooses no model."
+withheld = "Where models come from is for all of Goober and not for a project."
+note = "The names come from the proxy. They can only have letters, digits and a few signs, but whoever runs it picked them."
+
+[[entry]]
+method = "litellm.remove"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Makes Goober forget where your LiteLLM is, and deletes the key for it."
+screen = "settings/keys"
+field = "litellm.auth"
+reason = "secret"
+withheld = "An outside tool has nothing to do with keys, not even with whether there is one."
+
+[[entry]]
+method = "litellm.set"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Sets where your LiteLLM is, together with the key for that address."
+screen = "settings/keys"
+field = "litellm.address"
+reason = "secret"
+withheld = "Whoever could change the address could send every conversation somewhere else."
+
+[[entry]]
+method = "litellm.set_models"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Chooses which models of your LiteLLM agents may use."
+screen = "settings/keys"
+field = "litellm.models"
+reason = "spend_lever"
+withheld = "Which models there are is for all of Goober and not for a project."

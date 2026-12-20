@@ -44,7 +44,7 @@ pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
     Context, chat, files, project_workspace, project_workspace_removal, project_workspace_runner,
-    search, settings, tasks, terminal, threads, workspace,
+    providers_litellm, search, settings, tasks, terminal, threads, workspace,
 };
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;

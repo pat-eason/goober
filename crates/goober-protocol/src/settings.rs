@@ -32,6 +32,8 @@ pub enum SettingGroup {
     Mcp,
     Workspaces,
     Links,
+    /// Where models come from, apart from keys.
+    Models,
     Limits,
     Onboarding,
 }
@@ -81,6 +83,11 @@ pub enum SettingType {
     Model,
     /// A list of host names. Empty by default.
     Hosts {
+        /// The most there can be.
+        most: usize,
+    },
+    /// A list of a provider's own ids of models. Empty by default.
+    Models {
         /// The most there can be.
         most: usize,
     },

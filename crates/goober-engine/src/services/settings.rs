@@ -257,10 +257,17 @@ pub fn set_own(
 ) -> Result<Option<Id>, SettingsError> {
     let spec = find(key).filter(|spec| spec.is_user_only() && !spec.is_elsewhere());
     let spec = spec.expect("a user_only setting of this service");
+    check_owner(actor)?;
+    write(tx, actor, spec, new_value(spec, value)?, &[])
+}
+
+/// What [`set_own`] asks about the actor, for a method that does something else
+/// before it.
+pub fn check_owner(actor: Actor) -> Result<(), SettingsError> {
     if actor != Actor::User {
         return Err(user_only());
     }
-    write(tx, actor, spec, new_value(spec, value)?, &[])
+    Ok(())
 }
 
 // Who may ----------------------------------------------------------------------

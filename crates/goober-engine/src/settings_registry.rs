@@ -20,7 +20,7 @@
 //! meaning or its type therefore needs a new key, and the old one is not used
 //! again.
 
-use goober_chat::provider::ProviderId;
+use goober_chat::provider::{Address, ProviderId};
 use goober_protocol::settings::{SettingGroup, SettingInfo, SettingType, ToolAccess};
 use goober_protocol::workspace::{CodingTool, Color, Limits};
 use goober_store::Value;
@@ -145,8 +145,18 @@ pub const OWN_PALETTE: &str = "own";
 
 pub(crate) const ALLOWED_SITES: &str = "links.allowed_sites";
 
+/// Where the user's LiteLLM proxy is.
+pub(crate) const LITELLM_ADDRESS: &str = "litellm.address";
+/// What the user has said about a key for that address.
+pub(crate) const LITELLM_AUTH: &str = "litellm.auth";
+pub(crate) const LITELLM_MODELS: &str = "litellm.models";
+/// There is a key, and it is kept under a name that comes from the address.
+pub(crate) const AUTH_KEPT: &str = "kept";
+pub(crate) const AUTH_NOT_NEEDED: &str = "not_needed";
+
 use SettingGroup::{
-    Assistant, Home, Limits as Spending, Links, Look, Mcp, Notify, Onboarding, Tools, Workspaces,
+    Assistant, Home, Limits as Spending, Links, Look, Mcp, Models, Notify, Onboarding, Tools,
+    Workspaces,
 };
 
 #[rustfmt::skip]
@@ -206,6 +216,14 @@ pub const SETTINGS: &[Spec] = &[
     // write this could send what an agent knows to a site of their own.
     Spec::new(ALLOWED_SITES, Links, SettingType::Hosts { most: 200 }).user_only(),
 
+    // Whoever could write the first one could send every conversation to a place
+    // of their own, and with the last one to a dearer model. The first two change
+    // together, so that nothing is sent to an address that the user has said
+    // nothing about: see services/providers_litellm.rs.
+    Spec::new(LITELLM_ADDRESS, Models, line(Address::LONGEST, None)).user_only(),
+    Spec::new(LITELLM_AUTH, Models, name(&["undecided", AUTH_KEPT, AUTH_NOT_NEEDED], "undecided")).user_only(),
+    Spec::new(LITELLM_MODELS, Models, SettingType::Models { most: 200 }).user_only(),
+
     // Only so that they are in the list. The chat keeps these, and nobody but
     // the chat reads or writes them.
     Spec::new(chat::BURST_ASK, Spending, SettingType::Limit).user_only(),
@@ -260,7 +278,7 @@ impl Spec {
     pub fn is_written(&self) -> bool {
         matches!(
             self.kind,
-            SettingType::Text { .. } | SettingType::Hosts { .. }
+            SettingType::Text { .. } | SettingType::Hosts { .. } | SettingType::Models { .. }
         )
     }
 
@@ -269,7 +287,9 @@ impl Spec {
     pub(crate) fn read(&self, value: Json, text: String) -> Json {
         match self.kind {
             SettingType::Text { .. } => Json::String(text),
-            SettingType::Hosts { .. } => serde_json::from_str(&text).unwrap_or_default(),
+            SettingType::Hosts { .. } | SettingType::Models { .. } => {
+                serde_json::from_str(&text).unwrap_or_default()
+            }
             // SQLite has no type for true and false.
             SettingType::Switch { .. } => match value.as_i64() {
                 Some(0) => json!(false),
@@ -303,7 +323,7 @@ impl Spec {
             SettingType::Number { default, .. } => json!(default),
             SettingType::Name { default, .. } | SettingType::Color { default } => json!(default),
             SettingType::Text { default, .. } => json!(default),
-            SettingType::Hosts { .. } => json!([]),
+            SettingType::Hosts { .. } | SettingType::Models { .. } => json!([]),
             SettingType::Model | SettingType::Limit => Json::Null,
         }
     }
@@ -366,10 +386,20 @@ impl Spec {
                 let text = text.unwrap_or_default();
                 Ok(Checked::Written(json!(text), text))
             }
+            SettingType::Models { most } => {
+                let models = texts(value)?;
+                let good = |(at, model): (usize, &&str)| {
+                    words::model(model).is_ok() && !models[..at].contains(model)
+                };
+                if models.len() > most || !models.iter().enumerate().all(good) {
+                    return Err(out_of_range(format!("at most {most} models, each once")));
+                }
+                let json = json!(models);
+                let text = json.to_string();
+                Ok(Checked::Written(json, text))
+            }
             SettingType::Hosts { most } => {
-                let hosts = value.as_array().ok_or_else(|| wrong_type("a list"))?;
-                let hosts: Option<Vec<&str>> = hosts.iter().map(Json::as_str).collect();
-                let hosts = hosts.ok_or_else(|| wrong_type("a list of texts"))?;
+                let hosts = texts(value)?;
                 if hosts.len() > most
                     || !hosts.iter().all(|host| is_host(host) && !is_this_mac(host))
                 {
@@ -382,6 +412,12 @@ impl Spec {
             SettingType::Limit => Err(wrong_type("set with limits.set")),
         }
     }
+}
+
+fn texts(value: &Json) -> Result<Vec<&str>, WorkspaceError> {
+    let list = value.as_array().ok_or_else(|| wrong_type("a list"))?;
+    let texts: Option<Vec<&str>> = list.iter().map(Json::as_str).collect();
+    texts.ok_or_else(|| wrong_type("a list of texts"))
 }
 
 fn wrong_type(what: &str) -> WorkspaceError {

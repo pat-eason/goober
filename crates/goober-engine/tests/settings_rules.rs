@@ -41,7 +41,7 @@ const CARD: [&str; 5] = [
     "tools.warn_above",
 ];
 
-const USER_ONLY: [&str; 11] = [
+const USER_ONLY: [&str; 14] = [
     "assistant.tier.look",
     "assistant.tier.chat",
     "assistant.tier.make",
@@ -51,6 +51,9 @@ const USER_ONLY: [&str; 11] = [
     "mcp.enabled",
     "workspaces_root",
     "links.allowed_sites",
+    "litellm.address",
+    "litellm.auth",
+    "litellm.models",
     "limits.burst_ask",
     "limits.daily_stop",
 ];
@@ -104,6 +107,9 @@ fn another(key: &str) -> Value {
         "workspaces_root" => json!("/somewhere"),
         "workspaces.setup_minutes" => json!(45),
         "links.allowed_sites" => json!(["example.com"]),
+        "litellm.address" => json!("http://localhost:4000"),
+        "litellm.auth" => json!("not_needed"),
+        "litellm.models" => json!(["coder-large"]),
         "limits.burst_ask" | "limits.daily_stop" => json!(5),
         "look.home_animate" | "notify.need" | "notify.done" | "notify.limit" => json!(false),
         "notify.sound" | "mcp.enabled" | "onboarding.done" | "onboarding.tour_seen" => json!(true),

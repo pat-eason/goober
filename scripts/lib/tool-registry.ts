@@ -59,6 +59,8 @@ export const ONLY_THE_APP: readonly string[] = [
 /** Methods that only the user calls, whatever an entry says. */
 const ONLY_THE_USER: readonly RegExp[] = [
   /^(secrets|limits|links|mcp)\./,
+  // Where conversations go, with which key, and to which models.
+  /^litellm\.(get|set|set_models|remove)$/,
   /^price\.set$/,
   // It spends past what the user allowed. The inbox has a card of its own.
   /^burst\.continue$/,

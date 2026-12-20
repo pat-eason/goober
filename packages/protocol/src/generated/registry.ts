@@ -335,6 +335,34 @@ export const SETTINGS = {
     user_only: true,
     undoable: false,
   },
+  "litellm.address": {
+    group: "models",
+    type: "text",
+    most: 500,
+    lines: false,
+    empty: false,
+    default: null,
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "litellm.auth": {
+    group: "models",
+    type: "name",
+    names: ["undecided", "kept", "not_needed"],
+    default: "undecided",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "litellm.models": {
+    group: "models",
+    type: "models",
+    most: 200,
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
   "limits.burst_ask": {
     group: "limits",
     type: "limit",
@@ -430,6 +458,9 @@ export interface SettingValues {
   workspaces_root: string | null;
   "workspaces.setup_minutes": number;
   "links.allowed_sites": string[];
+  "litellm.address": string | null;
+  "litellm.auth": "undecided" | "kept" | "not_needed";
+  "litellm.models": string[];
   "onboarding.done": boolean;
   "onboarding.tour_seen": boolean;
 }

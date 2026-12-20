@@ -476,7 +476,9 @@ a project.
 ### API keys
 
 A key is stored under the name of its provider. There is no method that gives one
-back. `secrets.exists` only says whether there is one.
+back. `secrets.exists` only says whether there is one. The key of a LiteLLM proxy
+belongs to an address and not to a provider, so these three refuse it with
+`key_has_an_address`: see [LiteLLM](#litellm).
 
 ### Errors
 
@@ -842,6 +844,9 @@ about one setting, whose key is the `entity_id`.
 | `workspaces_root` | one line, up to 1023 characters | none | no | yes | no |
 | `workspaces.setup_minutes` | 1 to 1440 | `30` | no | no | yes |
 | `links.allowed_sites` | up to 200 host names | `[]` | no | yes | no |
+| `litellm.address` | one line, up to 500 characters | none | no | yes | no |
+| `litellm.auth` | undecided, kept, not_needed | `"undecided"` | no | yes | no |
+| `litellm.models` | up to 200 ids of models | `[]` | no | yes | no |
 | `limits.burst_ask` | see `limits.get` | none | no | yes | no |
 | `limits.daily_stop` | see `limits.get` | none | no | yes | no |
 | `onboarding.done` | on or off | `false` | no | no | no |
@@ -850,8 +855,9 @@ about one setting, whose key is the `entity_id`.
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
 it belongs to has a method of its own for it. So far those are `limits.set`,
-`links.allow_site`, `links.remove_site` and `workspace.set_root`. The others come
-with the services that use them.
+`links.allow_site`, `links.remove_site`, `workspace.set_root`, and `litellm.set`,
+`litellm.set_models` and `litellm.remove`. The others come with the services that
+use them.
 
 A value of another version of Goober that does not fit this list counts as if
 nobody had chosen one, and a key that is not in it is ignored. Neither is an
@@ -914,6 +920,51 @@ on this Mac asks each time.
 | `setting_not_text` | There is nothing to purge in it |
 | `host_invalid` | See [Sites](#sites-that-open-without-a-question) |
 | `setting_not_for_tools`, `setting_needs_card`, `setting_too_many_changes`, `setting_contrast` | Only for the assistant and tools outside of Goober |
+
+## LiteLLM
+
+A proxy that the user runs, as the provider `litellm`. The parameters and answers
+are the types in `litellm.ts`. [LITELLM.md](LITELLM.md) is for the people who use
+it, and has what Goober sends.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `litellm.check` | `CheckAddress` | `LiteLlmAddress` |
+| `litellm.get` | | `LiteLlmSetup` |
+| `litellm.set` | `SetLiteLlm` | `LiteLlmSetup` |
+| `litellm.remove` | | `LiteLlmSetup` |
+| `litellm.list_models` | | `LiteLlmModels` |
+| `litellm.set_models` | `SetLiteLlmModels` | `Versioned<SettingsChanged>` |
+
+**The address and the key go in together.** `litellm.set` takes an address with
+`key` or with `no_key: true`, and refuses it with `key_undecided` otherwise, also
+when the address was used before. The key of the address before is deleted. So
+there is never an address that the user has said nothing about, and going back to
+an old one asks for its key again. `litellm.check` says what is wrong with an
+address, or how Goober writes it, and neither stores nor sends anything.
+
+**Only chosen models.** A request for a model that is not in `litellm.models` is
+not sent. Moving to another address changes neither that list nor the prices.
+`litellm.list_models` asks the proxy what it has. It costs nothing, and shows
+whether the proxy takes the key. A name that could be no id of a model here is left
+out and counted.
+
+**Each request decides for itself.** It reads the address, what the user said about
+a key, and the models in one go, and takes the key that belongs to that address. A
+change counts from the next request on. One that is on its way stays where it was
+sent.
+
+| Code | When |
+|---|---|
+| `address_scheme` | It does not begin with `http://` or `https://` |
+| `address_not_encrypted` | `http` to another host than `localhost`, `127.0.0.1` and `[::1]` |
+| `address_credentials` | There is a name or a password in it |
+| `address_unspecified` | `0.0.0.0` or `[::]`, where a server listens and nobody connects to |
+| `address_invalid` | Anything else that is not one host with a port and a path, in its plain spelling |
+| `key_undecided` | Neither a key nor `no_key`, or both |
+| `key_invalid`, and the codes of the Keychain | As for [other keys](#errors) |
+| `model_invalid`, `setting_out_of_range` | One of the models could be none, or one is there twice or there are more than 200 |
+| `no_address`, `no_key`, `model_not_chosen` | Nothing was sent: there is no address, no word about a key for it, or the user has not chosen the model |
 
 ## The chat
 
@@ -1196,7 +1247,8 @@ one with `price.set`.
 
 `cost.basis` says what an amount is: `measured`; `estimated`, when the provider
 did not report everything and the amount is the most it can have been; or
-`unknown`, without an amount.
+`unknown`, without an amount. What a LiteLLM proxy reports is `estimated` as well
+when it is more than the request could have used, and then no tokens are stored.
 
 A day begins when the date where the user is becomes later than it ever was. When
 the clock is set back or the user travels west, the day goes on. A date that was
@@ -1214,6 +1266,7 @@ When a request is held back, the burst is `waiting` and has a `question`:
 | `daily_stop` | The limit is raised, or the next day comes |
 | `price_unknown` | Somebody enters a price, or both limits are turned off |
 | `no_key` | A key is stored. A key that the provider refuses is `auth`, see above |
+| `no_address`, `model_not_chosen` | The user enters an address for LiteLLM, or chooses the agent's model there |
 | `keychain_denied`, `keychain`, `secret_store_failed` and others | The Keychain has to give the key |
 | `provider_unavailable` | The engine could not set up a connection. Its log says more |
 
@@ -1294,13 +1347,15 @@ to a provider.
 | `amount_too_large` | A limit or price above a million dollars |
 | `provider_unknown`, `model_invalid` | |
 | `context_full` | The conversation is longer than the model can read, so it can write no draft |
-| `price_unknown`, `daily_stop`, `no_key`, `provider_unavailable`, and the codes of the Keychain | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
+| `price_unknown`, `daily_stop`, `no_key`, `no_address`, `model_not_chosen`, `provider_unavailable`, and the codes of the Keychain | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
 
 ### An engine for tests
 
 `cargo build -p goober-engine --features test-providers` makes an engine for
-end-to-end tests. It has no real providers at all, keeps API keys in memory until
-it ends, and names `fake` among its capabilities. Everything else is the same. A
+end-to-end tests. It has none of the three companies, keeps API keys in memory until
+it ends, and names `fake` among its capabilities. A LiteLLM proxy it asks for real,
+but only on this Mac, so a test brings a stand-in of its own. Everything else is the
+same. A
 release build has none of this, which `scripts/check-release-features.sh` makes
 sure of.
 

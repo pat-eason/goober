@@ -44,6 +44,11 @@ pub fn is_of_the_chat(method: &str) -> bool {
     }
 }
 
+/// The methods about LiteLLM have one in `litellm_keys.rs`.
+pub fn is_of_litellm(method: &str) -> bool {
+    method.starts_with("litellm.")
+}
+
 /// The methods about tasks have a test like that as well.
 pub fn is_of_the_tasks(method: &str) -> bool {
     let others = [
@@ -319,8 +324,8 @@ impl Client {
     /// When this would make the real program use the Keychain of whoever runs
     /// the tests. Only an engine from [`Engine::played_by`] gets such requests.
     pub fn send_bytes(&mut self, bytes: &[u8]) {
-        let method = b"\"secrets.";
-        let about_keys = bytes.windows(method.len()).any(|part| part == method);
+        let has = |method: &[u8]| bytes.windows(method.len()).any(|part| part == method);
+        let about_keys = has(b"\"secrets.") || has(b"\"litellm.");
         assert!(
             self.may_send_keys || !about_keys,
             "this engine uses the Keychain"

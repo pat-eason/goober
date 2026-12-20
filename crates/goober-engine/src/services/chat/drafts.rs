@@ -4,14 +4,15 @@
 //! The text of a draft is given to whoever asked and stored nowhere. It becomes
 //! part of something only when the user confirms it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use goober_chat::call::{ContextUse, Refusal, quote};
 use goober_chat::context::{Block, Render, Role};
 use goober_chat::money::MicroUsd;
-use goober_chat::provider::StopReason;
+use goober_chat::provider::{ModelList, StopReason};
 use goober_protocol::chat::{ModelName, ProviderProblem, ProviderTest};
+use goober_protocol::litellm::LiteLlmModels;
 use goober_store::Id;
 
 use super::history::{self, Place, View};
@@ -20,7 +21,7 @@ use super::till::{Belongs, Errand, Held, How, Job, Order, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
 use crate::services::threads;
-use crate::services::workspace::{Rows, participants};
+use crate::services::workspace::{Rows, participants, words};
 
 /// What a draft is for. Says what it is called in the books.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -296,6 +297,31 @@ impl Chat {
         })
     }
 
+    /// What the user's LiteLLM proxy says it has. Its words are not passed on as
+    /// they are: what could be no id of a model is only counted.
+    pub async fn list_proxy_models(&self) -> Result<LiteLlmModels, ChatError> {
+        let (address, found) = self.inner.till.proxy_models().await.map_err(refused)?;
+        let (list, trouble) = match found {
+            Ok(list) => (list, None),
+            Err(err) => (ModelList::default(), Some(problem(err))),
+        };
+        let mut left_out = list.left_out;
+        let mut seen = HashSet::new();
+        let mut models = list.names;
+        models.retain(|name| {
+            let good = words::model(name).is_ok();
+            left_out += usize::from(!good);
+            // A name can be there for each place that serves it.
+            good && seen.insert(name.clone())
+        });
+        Ok(LiteLlmModels {
+            address: address.as_str().to_owned(),
+            models,
+            left_out: u64::try_from(left_out).unwrap_or(u64::MAX),
+            problem: trouble,
+        })
+    }
+
     async fn collect(&self, order: Order<'_>) -> Result<(String, How), ChatError> {
         let mut text = Collect::default();
         // Nobody stops it: kept so that it is not taken for an abandoned one.
@@ -356,6 +382,11 @@ fn refused(held: Held) -> ChatError {
             ChatError::refused(refusal.code(), message)
         }
         Held::NoKey => ChatError::refused("no_key", "there is no API key for this provider"),
+        Held::NoAddress => ChatError::refused("no_address", "there is no address for LiteLLM"),
+        Held::NotChosen => ChatError::refused(
+            "model_not_chosen",
+            "the user has not chosen this model of LiteLLM",
+        ),
         Held::Keys(code) => {
             ChatError::refused(code, "the place where keys are kept did not allow this")
         }

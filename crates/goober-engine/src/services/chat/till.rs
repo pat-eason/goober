@@ -35,13 +35,23 @@
 //! A clock that was far ahead is the one odd case: its date would keep the next
 //! day from coming. Once it is put right, the day takes the right date, and
 //! keeps what was spent in it.
+//!
+//! # Where a request goes
+//!
+//! A company has one address for everybody. A LiteLLM proxy is where the user
+//! said, and they can say something else at any moment. So each request takes one
+//! [`Route`], read in one go: the address, and under which name its key is kept.
+//! That name is made from that address. Nothing is read a second time, so no key
+//! and no text can end up at an address that came in between.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use goober_chat::call::{Call, ContextUse, CostBasis, Refusal, Settlement, Terms};
 use goober_chat::money::MicroUsd;
-use goober_chat::provider::{Chunk, ProviderError, ProviderId, ProviderRequest, StopReason};
+use goober_chat::provider::{
+    Address, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest, StopReason,
+};
 use goober_chat::spend::{Approval, Ledger};
 use goober_chat::tokens::KnownPrefix;
 use goober_protocol::chat::UsageToday;
@@ -53,10 +63,11 @@ use tokio::time::Instant;
 
 use super::clock::Clock;
 use super::drafts::Shown;
-use super::providers::Providers;
+use super::providers::{Providers, Proxy};
 use super::{look_up, settings};
 use crate::Secrets;
 use crate::database::Database;
+use crate::services::providers_litellm::{Auth, chosen};
 use crate::services::workspace::Rows;
 
 /// How often a reply is saved while it is being written. If the engine dies,
@@ -106,8 +117,12 @@ pub(super) enum How {
 #[derive(Debug)]
 pub(super) enum Held {
     Refused(Refusal),
-    /// There is no key for the provider.
+    /// There is no key for the provider, or for the address of the proxy.
     NoKey,
+    /// The user has entered no address for the proxy.
+    NoAddress,
+    /// The user has not chosen this model of the proxy.
+    NotChosen,
     /// The place where keys are kept did not give one, with its code.
     Keys(&'static str),
     /// The engine could not set up its side of the connection.
@@ -179,10 +194,58 @@ pub(super) struct Done {
     pub known: Option<KnownPrefix>,
 }
 
+/// Where one request goes, and what it brings along. Made once and never looked
+/// up again.
+struct Route {
+    /// Of the user's proxy. None for a company.
+    proxy: Option<Address>,
+    key: KeyFor,
+}
+
+enum KeyFor {
+    /// What it is called where keys are kept.
+    Named(String),
+    /// The user said that the proxy at this address needs none.
+    Nobody,
+}
+
+impl Route {
+    /// `model` is None for a request that is about no model. The second error is
+    /// why nothing may be sent.
+    fn read(
+        db: &impl Rows,
+        id: ProviderId,
+        model: Option<&str>,
+    ) -> Result<Result<Self, Held>, StoreError> {
+        if id != ProviderId::LiteLlm {
+            return Ok(Ok(Self {
+                proxy: None,
+                key: KeyFor::Named(id.as_str().to_owned()),
+            }));
+        }
+        let Some(chosen) = chosen(db)? else {
+            return Ok(Err(Held::NoAddress));
+        };
+        if model.is_some_and(|model| !chosen.models.iter().any(|it| it == model)) {
+            return Ok(Err(Held::NotChosen));
+        }
+        let key = match chosen.auth {
+            Auth::Undecided => return Ok(Err(Held::NoKey)),
+            Auth::Kept => KeyFor::Named(chosen.key_name()),
+            Auth::NotNeeded => KeyFor::Nobody,
+        };
+        Ok(Ok(Self {
+            proxy: Some(chosen.address),
+            key,
+        }))
+    }
+}
+
 pub(super) struct Till {
     database: Database,
     secrets: Secrets,
     providers: Providers,
+    proxy: Proxy,
     clock: std::sync::RwLock<Arc<dyn Clock>>,
     /// None until it is first needed. Held while a day begins, so that two
     /// requests cannot begin it twice.
@@ -202,6 +265,7 @@ impl Till {
             database,
             secrets,
             providers: Providers::default(),
+            proxy: Proxy::default(),
             clock: std::sync::RwLock::new(clock),
             day: Mutex::new(None),
         }
@@ -239,9 +303,10 @@ impl Till {
         } = order;
         let model = request.model().to_owned();
         let token = Value::token(&model)?;
-        let (limits, prices) = look_up(&self.database, move |r| {
+        let (limits, prices, route) = look_up(&self.database, move |r| {
             let prices = settings::prices(r, id, &model)?;
-            Ok((settings::limits(r)?, prices))
+            let route = Route::read(r, id, Some(&model))?;
+            Ok((settings::limits(r)?, prices, route))
         })
         .await?;
         // Also refused by `admit`, but that is after a new day has begun, and
@@ -249,7 +314,12 @@ impl Till {
         if !settings::chosen(&limits) {
             return Err(Held::Refused(Refusal::LimitsNotSet));
         }
-        let provider = self.providers.get(id).ok_or(Held::NoProvider)?;
+        let route = route?;
+        let provider: Option<Arc<dyn ChatProvider>> = match &route.proxy {
+            Some(address) => self.proxy.at(address).map(|it| it as _),
+            None => self.providers.get(id),
+        };
+        let provider = provider.ok_or(Held::NoProvider)?;
         let day = self.today().await?;
         let terms = Terms {
             prices: &prices,
@@ -267,7 +337,7 @@ impl Till {
         let key = tokio::select! {
             biased;
             _ = stop.asked() => return Err(Held::Stopped),
-            key = self.key(id) => key?,
+            key = self.key(route.key) => key?,
         };
 
         let row = Id::new();
@@ -331,10 +401,36 @@ impl Till {
         done.map(drop)
     }
 
+    /// Ask the user's proxy which models it has. It costs nothing, so it is in no
+    /// book, but like everything else it is not sent before the limits are
+    /// chosen. Gives the address that was asked as well.
+    pub(super) async fn proxy_models(
+        &self,
+    ) -> Result<(Address, Result<ModelList, ProviderError>), Held> {
+        let (limits, route) = look_up(&self.database, |r| {
+            let route = Route::read(r, ProviderId::LiteLlm, None)?;
+            Ok((settings::limits(r)?, route))
+        })
+        .await?;
+        if !settings::chosen(&limits) {
+            return Err(Held::Refused(Refusal::LimitsNotSet));
+        }
+        let Route { proxy, key } = route?;
+        let address = proxy.ok_or(Held::NoAddress)?;
+        let proxy = self.proxy.at(&address).ok_or(Held::NoProvider)?;
+        let key = self.key(key).await?;
+        Ok((address, proxy.models(&key).await))
+    }
+
     /// The Keychain may ask the user something, so this can take any time.
-    async fn key(&self, provider: ProviderId) -> Result<Secret, Held> {
+    async fn key(&self, wanted: KeyFor) -> Result<Secret, Held> {
+        let name = match wanted {
+            KeyFor::Named(name) => name,
+            // An empty one stands for none.
+            KeyFor::Nobody => return Ok(Secret::new(String::new())),
+        };
         let secrets = Arc::clone(&self.secrets);
-        let found = tokio::task::spawn_blocking(move || secrets.get(provider.as_str())).await;
+        let found = tokio::task::spawn_blocking(move || secrets.get(&name)).await;
         match found {
             Ok(Ok(Some(key))) => Ok(key),
             Ok(Ok(None)) => Err(Held::NoKey),

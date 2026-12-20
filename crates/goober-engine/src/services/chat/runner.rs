@@ -514,6 +514,8 @@ impl Asking {
             },
             Held::Refused(refusal) => plain(refusal.code()),
             Held::NoKey => plain("no_key"),
+            Held::NoAddress => plain("no_address"),
+            Held::NotChosen => plain("model_not_chosen"),
             Held::Keys(code) => plain(code),
             Held::NoProvider => plain("provider_unavailable"),
             // These are not asked about.
