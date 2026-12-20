@@ -5,6 +5,8 @@
 // something or name a link. It is not shown in a terminal, because nobody can
 // type into it. So all of that is taken out, and what is left is text.
 
+import { unhidden } from "../shell/hidden.ts";
+
 /**
  * Sequences for a terminal. First those to the window: titles, the clipboard,
  * links. They end with a bell or `ESC \`, and one without an end takes no more
@@ -18,10 +20,6 @@ const SEQUENCES = [
   // biome-ignore lint/suspicious/noControlCharactersInRegex: made of those.
   /\x1b[ -/]*[0-~]?/g,
 ];
-
-/** What nobody would see, or what reorders the text around it. */
-const HIDDEN =
-  /[[\p{Cc}--[\t\n]]\p{Bidi_Control}\u{200B}\u{2060}-\u{2064}\u{FEFF}\u{E0000}-\u{E007F}]/gv;
 
 /** A line that was written over, such as a progress bar, as it was at the end. */
 function lastOf(line: string): string {
@@ -45,16 +43,10 @@ export function plainLog(text: string): string {
     (text, each) => text.replaceAll(each, ""),
     text,
   );
-  return plain
-    .replaceAll("\r\n", "\n")
-    .split("\n")
-    .map((line) => withoutTakenBack(lastOf(line)))
-    .join("\n")
-    .replace(
-      HIDDEN,
-      (each) =>
-        `[U+${(each.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`,
-    );
+  const lines = plain.replaceAll("\r\n", "\n").split("\n");
+  return unhidden(
+    lines.map((line) => withoutTakenBack(lastOf(line))).join("\n"),
+  );
 }
 
 /** The last lines, and how many come before them. */

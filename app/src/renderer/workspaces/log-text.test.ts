@@ -21,8 +21,8 @@ test.each([
   ["a progress bar", "10%\r50%\r100%\ndone", "100%\ndone"],
   ["a bar that was cleared", "50%\r\nnext", "50%\nnext"],
   ["a spinner", "|\b/\b-\bok", "ok"],
-  ["what reorders text", "a\u{202e}b", "a[U+202E]b"],
-  ["what is not seen", "a\u{200b}b\u{0}", "a[U+200B]b[U+0000]"],
+  ["what reorders text", "a\u{202e}b", "a<U+202E>b"],
+  ["what is not seen", "a\u{200b}b\u{0}", "a<U+200B>b<U+0000>"],
 ])("%s", (_, printed, shown) => {
   expect(plainLog(printed)).toBe(shown);
 });

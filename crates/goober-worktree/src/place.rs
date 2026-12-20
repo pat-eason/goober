@@ -11,33 +11,18 @@ use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{
-    AtFlags, CWD, Mode, OFlags, RenameFlags, Stat, fstat, getpath, mkdirat, open, openat,
-    renameat_with, statat, unlinkat,
+    AtFlags, CWD, Mode, OFlags, RenameFlags, fstat, getpath, mkdirat, open, openat, renameat_with,
+    statat, unlinkat,
 };
 use rustix::io::Errno;
 
 use crate::error::{Refused, cannot_write};
 
-/// For a directory that is opened to work in.
-pub(crate) const DIRECTORY: OFlags = OFlags::RDONLY
-    .union(OFlags::DIRECTORY)
-    .union(OFlags::NOFOLLOW)
-    .union(OFlags::NONBLOCK)
-    .union(OFlags::CLOEXEC);
-
-/// For a whole path that must not have a link anywhere in it. macOS does not
-/// take both flags at once.
-pub(crate) const NO_LINKS: OFlags = DIRECTORY
-    .difference(OFlags::NOFOLLOW)
-    .union(OFlags::NOFOLLOW_ANY);
+pub(crate) use goober_files::open::{DIRECTORY, NO_LINKS, id};
+use goober_files::open::{leads_to, open_folder};
 
 /// Nobody else may look into what Goober makes.
 pub(crate) const PRIVATE: Mode = Mode::RWXU;
-
-/// A file or directory, whatever it is called.
-pub(crate) fn id(stat: &Stat) -> (i32, u64) {
-    (stat.st_dev, stat.st_ino)
-}
 
 /// The one path that macOS gives for a directory: without links, and spelled
 /// the way the drive spells it. None when there is no such directory, or its
@@ -50,7 +35,7 @@ pub fn real_path(path: &Path) -> Option<PathBuf> {
 /// Open a directory by the path that is stored for it. None when it is gone, and
 /// when there is a link anywhere on the way: a stored path has none.
 pub fn open_stored(path: &Path) -> Option<OwnedFd> {
-    open(path, NO_LINKS, Mode::empty()).ok()
+    open_folder(path).ok()
 }
 
 /// Where an open directory is now.
@@ -269,9 +254,7 @@ impl Directory {
 
     /// Whether the path still leads to it, and through no link.
     pub(crate) fn is_in_place(&self) -> bool {
-        let found = open(&self.path, NO_LINKS, Mode::empty());
-        let found = found.and_then(|it| fstat(&it));
-        found.is_ok_and(|stat| id(&stat) == self.id)
+        leads_to(&self.path, self.id)
     }
 
     /// Remove it, if it is still empty. Returns whether it is gone. The system

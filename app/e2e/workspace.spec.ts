@@ -145,7 +145,7 @@ test("folder_dialog: the main process asks, and the page gets the chosen path", 
   const odd = await ws.folder("a‮b");
   await ws.folderDialog(odd);
   await again.click();
-  await expect(page.locator(".path")).toContainText("a[U+202E]b");
+  await expect(page.locator(".path")).toContainText("a<U+202E>b");
   // There is nothing else in the page that reads the disk.
   const names = await page.evaluate(() => Object.keys(window.goober).sort());
   expect(names).toEqual([

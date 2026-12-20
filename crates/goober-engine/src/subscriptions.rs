@@ -113,18 +113,45 @@ impl Subscriptions {
     /// before every later one, so it can refer to them. A client that is too
     /// slow for it has to fetch the state again, as with events.
     pub fn live(&self, kind: &str, payload: Value) -> Result<(), FrameError> {
+        self.live_to(|_| true, kind, payload)
+    }
+
+    /// The same for some of them. `to` is asked for each connection.
+    pub(crate) fn live_to(
+        &self,
+        to: impl Fn(u64) -> bool,
+        kind: &str,
+        payload: Value,
+    ) -> Result<(), FrameError> {
         let frame: Arc<[u8]> = push_frame(&Push::Live {
             kind: kind.to_owned(),
             payload,
         })?
         .into();
         let after = self.database.committed();
-        for outlet in lock(&self.connections).values() {
+        let connections = lock(&self.connections);
+        for (_, outlet) in connections.iter().filter(|(id, _)| to(**id)) {
             if let Some(subscription) = &mut outlet.lock().subscription {
                 subscription.push(after, Arc::clone(&frame));
                 outlet.changed.notify_one();
             }
         }
+        Ok(())
+    }
+
+    /// Whether the connection that `origin` came in on gets live messages now.
+    pub(crate) fn is_subscribed(&self, origin: &AppOrigin) -> Result<bool, ErrorBody> {
+        Ok(self.outlet(origin)?.lock().subscription.is_some())
+    }
+
+    /// Have something done when the connection that `origin` came in on has
+    /// ended, and all of its requests with it. It must not wait.
+    pub(crate) fn at_end(
+        &self,
+        origin: &AppOrigin,
+        job: impl FnOnce() + Send + 'static,
+    ) -> Result<(), ErrorBody> {
+        self.outlet(origin)?.lock().at_end.push(Box::new(job));
         Ok(())
     }
 
@@ -167,6 +194,8 @@ impl Outlet {
 struct State {
     subscription: Option<Subscription>,
     last_id: u64,
+    /// See [`Subscriptions::at_end`].
+    at_end: Vec<Box<dyn FnOnce() + Send>>,
 }
 
 struct Subscription {
@@ -353,7 +382,12 @@ impl Feed {
 
 impl Drop for Feed {
     fn drop(&mut self) {
+        // In this order, so that nothing is added after these are taken.
         lock(&self.subscriptions.connections).remove(&self.connection);
+        let jobs = std::mem::take(&mut self.outlet.lock().at_end);
+        for job in jobs {
+            job();
+        }
     }
 }
 

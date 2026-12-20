@@ -3,7 +3,7 @@
 // that is loaded. All of it can come from somebody who wants to mislead.
 
 import { createContext, memo, type ReactNode, useContext } from "react";
-import { parts } from "./hidden.ts";
+import { parts } from "../../shell/hidden.ts";
 import { type Inline, type Link, textOf } from "./inline.ts";
 import { Address } from "./link.tsx";
 import type { Block, Cell } from "./markdown.ts";

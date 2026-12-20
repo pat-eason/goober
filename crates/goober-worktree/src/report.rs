@@ -20,19 +20,19 @@
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
-use std::fs;
-use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use goober_files::Root;
+use goober_files::open::open_git_file;
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, openat, statat};
 use sha2::{Digest, Sha256};
 
 use crate::error::Refused;
 use crate::git::{About, Git, Takes};
 use crate::linked::{Linked, is_missing};
-use crate::place::{NO_LINKS, open_stored, path_of};
+use crate::place::{NO_LINKS, path_of};
 use crate::record::{clean, line_of};
 use crate::repository::{Repository, UNREADABLE, is_id, part};
 
@@ -634,9 +634,8 @@ fn has_anything(folder: &OwnedFd, path: &str) -> bool {
 }
 
 fn names_a_record(folder: &OwnedFd) -> bool {
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = openat(folder, ".git", flags, Mode::empty());
-    let line = file.ok().and_then(|it| line_of(it.into()));
+    let file = open_git_file(folder).ok();
+    let line = file.and_then(|it| line_of(it.into()));
     let Some(target) = line.as_deref().and_then(|it| it.strip_prefix("gitdir: ")) else {
         return false;
     };
@@ -648,23 +647,12 @@ fn names_a_record(folder: &OwnedFd) -> bool {
 
 /// Those of `files` that are the same in both checkouts.
 fn copied_files(main: &Path, folder: &OwnedFd, files: &[String]) -> HashSet<Vec<u8>> {
-    let Some(main) = open_stored(main) else {
+    let (Ok(main), Ok(folder)) = (Root::open(main), Root::of(folder)) else {
         return HashSet::new();
     };
-    let read = |from: &OwnedFd, name: &str| {
-        let flags = OFlags::RDONLY | OFlags::NOFOLLOW_ANY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        let file = openat(from, name, flags, Mode::empty()).ok()?;
-        let file = fs::File::from(file);
-        let about = file.metadata().ok()?;
-        if !about.is_file() || about.len() > COPIED {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        file.take(COPIED).read_to_end(&mut bytes).ok()?;
-        Some(bytes)
-    };
+    let read = |from: &Root, name: &str| from.open_file(name).ok()?.bytes(COPIED).ok()?;
     let same = files.iter().filter(|name| {
-        let there = read(folder, name);
+        let there = read(&folder, name);
         there.is_some() && there == read(&main, name)
     });
     same.map(|name| name.as_bytes().to_vec()).collect()

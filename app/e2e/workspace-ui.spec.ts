@@ -682,7 +682,7 @@ test("setup_text_user_entered: what is stored is what was typed, and nothing els
   const odd = "echo safe\u{202e}\u{200b}; rm x";
   await command(page).fill(odd);
   await expect(page.getByRole("status")).toContainText([
-    "echo safe[U+202E][U+200B]; rm x",
+    "echo safe<U+202E><U+200B>; rm x",
   ]);
   await button(page, "Save setup").click();
   await expect(page.getByRole("alert")).toContainText(
@@ -756,7 +756,7 @@ test("a setup can print anything, and it is only text here", async ({ ws }) => {
   await ws.open("projects", "project", project.id);
   await button(page, "Show the log").click();
   await expect(log(page).locator("pre")).toHaveText(
-    "click\nred \n<img src=x onerror=alert(1)><b>bold</b>\na[U+202E]b\n100%\n",
+    "click\nred \n<img src=x onerror=alert(1)><b>bold</b>\na<U+202E>b\n100%\n",
     { useInnerText: true },
   );
   await expect(log(page).locator("a, img, b")).toHaveCount(0);

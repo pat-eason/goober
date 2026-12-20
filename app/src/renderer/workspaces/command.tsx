@@ -2,11 +2,10 @@
 // it. It is the one text that Goober runs in a shell, so nobody may be shown
 // less than what runs.
 
-import { marked } from "../identifiers/names.tsx";
+import { unhidden } from "../shell/hidden.ts";
 
 /** A line break and a tab are what they look like. Anything else is marked. */
-export const markedCommand = (command: string): string =>
-  command.replace(/[^\n\t]+/g, marked);
+export const markedCommand = (command: string): string => unhidden(command);
 
 /** It is never cut: a long one wraps and makes the page longer. */
 export function Command({ of, label }: { of: string; label: string }) {
