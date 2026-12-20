@@ -17,6 +17,7 @@ import type {
   CheckTasks,
   CheckWorkspaces,
   ConfirmMerge,
+  ConfirmTasks,
   ContinueBurst,
   CopyFilesChecked,
   CountTasks,
@@ -32,6 +33,7 @@ import type {
   ForkThread,
   GetSettings,
   GetSetupLog,
+  LeaveOutTask,
   ListAll,
   ListChannels,
   ListFiles,
@@ -73,6 +75,8 @@ import type {
   ResizeTerminal,
   RestoredThread,
   RetrySetup,
+  ReviewTasks,
+  RunTasks,
   SearchPreview,
   SearchQuery,
   SearchRebuild,
@@ -106,6 +110,8 @@ import type {
   TaskCheckPreview,
   TaskCounts,
   TaskList,
+  TaskReview,
+  TasksConfirmed,
   TasksSuggestPrice,
   TaskVersion,
   Terminal,
@@ -221,6 +227,10 @@ export interface Calls {
   "tasks.mark_done": Call<TaskAt, Versioned<Task>>;
   "tasks.check.preview": Call<PreviewTaskCheck, Versioned<TaskCheckPreview>>;
   "tasks.check": Call<CheckTasks, Versioned<TaskCheck>>;
+  "tasks.review": Call<ReviewTasks, Versioned<TaskReview>>;
+  "tasks.leave_out": Call<LeaveOutTask, Versioned<TaskReview>>;
+  "tasks.confirm": Call<ConfirmTasks, Versioned<TasksConfirmed>>;
+  "tasks.of_run": Call<ById, Versioned<RunTasks>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;

@@ -268,7 +268,7 @@ numbers for these and for commands, purges and making the index again.
 | `crates/goober-trash` | Moving a folder to the Trash |
 | `crates/goober-files` | Reading and watching the files of a folder |
 | `crates/goober-text` | Characters that nobody sees, and letters that look alike |
-| `crates/goober-tasks` | Reading suggestions of tasks out of text |
+| `crates/goober-tasks` | Reading suggestions of tasks out of text, and the text for a coding tool |
 | `crates/goober-engine` | The engine binary |
 | `crates/goober-hook` | The hook binary |
 | `app/` | Electron app |

@@ -61,6 +61,8 @@ for and in which version, and what became of the list in each message.
 | Suggestions taken from one message or one check | 10 |
 | Suggestions that wait in a project | 30 |
 | The same from one agent | 10 |
+| Tasks in one build | 40 |
+| All that a coding tool is given, with the background | 64 KiB |
 
 ## How agents suggest tasks
 
@@ -116,6 +118,61 @@ or dropped. A new text for any other becomes a new task that names the number.
 A task can come after others. They always stand before it in the list, so no task
 can wait for itself. A change of the order that would break that is refused, and so
 is a wish to come after something further down.
+
+## From the list to a build
+
+A build starts with exactly what the user has confirmed.
+
+1. **Review.** The user sees every `open` task in full, in its order, and the text
+   that the coding tool will get of them. "Not this time" leaves one out of this
+   build. It stays `open` and is back in the next review. Suggestions that wait and
+   tasks that are set aside are not in it, and are counted.
+2. **Confirm.** The app says which tasks were on screen to their last line. It has
+   to be all of them. If anything is not what was shown, nothing is confirmed, and
+   the user sees what is different. What is still the same need not be read again.
+3. **Start.** The tasks are compared once more, in the transaction that stores the
+   run. A confirmation is good for one start, for 30 minutes, and until the engine
+   ends. A start that fails uses it up.
+
+| Change after the review or the confirmation | |
+|---|---|
+| A task was added, accepted, changed, dropped, moved, marked as done or set aside, comes after another one, or its text was deleted | It has to be confirmed again |
+| An agent suggested something | Nothing. It is not in the build |
+
+A task is `asked` once the program of the coding tool runs, and not before. When it
+did not start, the tasks are still `open`. When the engine ended at that very moment
+nobody knows whether it did: then they are `open`, and the run says that it is not
+known. A task that got another text while the tool was starting is not `asked`.
+
+With nothing on the list the user can start without tasks, and the run says so. With
+tasks on the list that takes a confirmation that leaves all of them out.
+
+### What the coding tool gets
+
+One text, as one argument of the program. No shell reads it.
+
+```
+Brief, drafted by a chat agent and checked by the user. It is background, not the task list.
+(the background, in a block)
+
+Tasks. People and agents wrote them in the planning conversation, and the user ...
+
+Task 1 of 2 (id TVWXYZ01)
+(its title, its details and how to tell that it is done, in a block)
+
+Task 2 of 2 (id TVWXYZ02, after 1)
+(the same)
+```
+
+Before it comes one fixed line that stands before every text from Goober. Blocks
+begin and end with a row of backticks that is longer than any inside. So no text of
+a person, an agent or a model is outside of a block. Characters that nobody sees are
+written out, as `<U+202E>`, in the review and in what is sent.
+
+A run can show what it was given to the letter, whatever the tasks say by then. The
+text is not stored twice: it is put together again from the versions of the tasks,
+the background and the number of the template. Where something was deleted it says
+so.
 
 ## The setting
 
