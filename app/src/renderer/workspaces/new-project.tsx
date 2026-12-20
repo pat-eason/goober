@@ -3,7 +3,7 @@
 // follows what is typed.
 
 import type { ChatChannel, CreateProject, Setup } from "@goober/protocol";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   FolderPath,
   marked,
@@ -11,12 +11,13 @@ import {
   written,
 } from "../identifiers/names.tsx";
 import { useAnswer } from "../nav/data/answer.ts";
-import { explainCode, Refusal } from "../nav/data/problems.ts";
+import { explain, explainCode, Refusal } from "../nav/data/problems.ts";
 import { createProject, useAll } from "../nav/data/workspace.ts";
 import { FolderIcon } from "../nav/icons.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { CreateForm } from "../settings/parts/form.tsx";
+import { toast } from "../settings/parts/messages.ts";
 import {
   Button,
   ButtonLink,
@@ -301,6 +302,15 @@ function FromRepository({
   const [chosen, setBase] = useState<string>();
   const [typed, setTyped] = useState<SetupText>();
   const [run, setRun] = useState<Setup>("run");
+  /** The engine answers once git is done, which takes long in a large one. */
+  const [making, setMaking] = useState(false);
+  const there = useRef(false);
+  useEffect(() => {
+    there.current = true;
+    return () => {
+      there.current = false;
+    };
+  }, []);
 
   const known = refs.state === "answered" ? refs.value : undefined;
   const base =
@@ -320,9 +330,12 @@ function FromRepository({
       ? `${root.value.path}/${group}/${folder}`
       : undefined;
   const taken =
-    path !== undefined &&
-    [...projects.values()].some(({ workspace }) =>
-      workspace.kind === "worktree" ? written(workspace.path) === path : false,
+    folder !== undefined &&
+    [...projects.values()].some(
+      ({ workspace: { repository_id, path, state } }) =>
+        repository_id === id &&
+        state !== "forgotten" &&
+        written(path).endsWith(`/${group}/${folder}`),
     );
   const branchTaken =
     branch !== undefined && known?.names.includes(`refs/heads/${branch}`);
@@ -339,7 +352,12 @@ function FromRepository({
     if (now === undefined || stored === undefined)
       throw new Refusal("Goober is still asking for the setup. Try again.");
     if (base === "")
-      throw new Refusal("Choose what the branch starts from.", "base_ref");
+      throw new Refusal(
+        refs.state === "asking"
+          ? "Goober is still looking at the repository. Try again in a moment."
+          : "Choose what the branch starts from.",
+        "base_ref",
+      );
     const shown = { command: now.command, files: filesIn(now.files) };
     if (typed !== undefined && !sameSetup(typed, stored)) {
       await saveSetup(id, shown);
@@ -353,9 +371,20 @@ function FromRepository({
       ...common.texts,
       workspace: { kind: "worktree", repository_id: id, base_ref: base, setup },
     };
-    const project = await createProject(params);
-    noteAttempt(project, setup);
-    common.done(project);
+    setMaking(true);
+    try {
+      const project = await createProject(params);
+      noteAttempt(project, setup);
+      // Whoever has gone somewhere else stays there.
+      if (there.current) common.done(project);
+      else toast({ text: `Goober has made ${name.trim()}.` });
+    } catch (error) {
+      if (!there.current)
+        toast({ text: `${name.trim()} was not made. ${explain(error)}` });
+      throw error;
+    } finally {
+      setMaking(false);
+    }
   };
 
   return (
@@ -440,6 +469,12 @@ function FromRepository({
       />
       <aside className="made" aria-label="What Goober will make">
         <h2>What Goober will make</h2>
+        {making && (
+          <p role="status">
+            Goober is making the branch and its folder. You can leave this page.
+            It carries on.
+          </p>
+        )}
         <BranchTrack
           from={base === "" ? undefined : shortRef(base)}
           branch={branch ?? branchName("…")}

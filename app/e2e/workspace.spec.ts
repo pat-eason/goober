@@ -58,10 +58,11 @@ test("settings_flow: an agent, a channel, a project in a folder and a session", 
   await ws.folderDialog(folder);
   await tree(page).getByRole("link", { name: "New project" }).click();
   await expect(heading(page)).toHaveText("New project");
+  await page.getByRole("radio", { name: "A folder" }).check();
   await page.getByLabel("Name", { exact: true }).fill("checkout");
   await page.getByRole("button", { name: "Choose folder" }).click();
   await expect(page.locator(".path")).toHaveText(folder);
-  await page.getByRole("button", { name: "Add project" }).click();
+  await page.getByRole("button", { name: "Create project" }).click();
   await expect(heading(page)).toHaveText("checkout");
   const project = await idIn(page);
   expect(await ws.call("project.get", { id: project })).toMatchObject({
@@ -100,8 +101,9 @@ test("folder_dialog: the main process asks, and the page gets the chosen path", 
   expect(await asked()).toEqual([]);
 
   await ws.open("projects", "new-project");
+  await page.getByRole("radio", { name: "A folder" }).check();
   await page.getByLabel("Name", { exact: true }).fill("checkout");
-  await page.getByRole("button", { name: "Add project" }).click();
+  await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("alert")).toContainText("Choose a folder first");
   const choose = page.getByRole("button", { name: "Choose folder" });
   await expect(choose).toBeFocused();
@@ -131,7 +133,7 @@ test("folder_dialog: the main process asks, and the page gets the chosen path", 
     await ws.folderDialog(path);
     await again.click();
     await expect(page.locator(".path")).toHaveText(path);
-    await page.getByRole("button", { name: "Add project" }).click();
+    await page.getByRole("button", { name: "Create project" }).click();
     await expect(page.getByRole("alert")).toContainText(why);
     await expect(again).toBeFocused();
   }
@@ -245,9 +247,10 @@ test("identifiers_ui: the next colour and icon, and another one everywhere at on
       .click();
     await expect(heading(page)).toHaveText("New project");
     await page.getByLabel("Name", { exact: true }).fill(`project-${name}`);
+    await page.getByRole("radio", { name: "A folder" }).check();
     await page.getByRole("button", { name: "Choose folder" }).click();
     await expect(page.locator(".path")).toBeVisible();
-    await page.getByRole("button", { name: "Add project" }).click();
+    await page.getByRole("button", { name: "Create project" }).click();
     await expect(heading(page)).toHaveText(`project-${name}`);
     made.project.push(await idIn(page));
   }
@@ -1117,9 +1120,10 @@ test("new_project: each thing that is refused is said at its own field", async (
   await ws.folderDialog(inside);
   const { page } = ws;
   await ws.open("projects", "new-project");
+  await page.getByRole("radio", { name: "A folder" }).check();
   await page.getByRole("button", { name: "Choose folder" }).click();
   await expect(page.locator(".path")).toHaveText(inside);
-  await page.getByRole("button", { name: "Add project" }).click();
+  await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("alert")).toHaveText("It needs a name.");
   await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
   await page.getByLabel("Name", { exact: true }).fill("inner");

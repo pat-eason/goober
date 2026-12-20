@@ -15,6 +15,10 @@ export const NOT_ISOLATED =
 export const ABOUT_SETUP =
   "Runs once in the new workspace through your shell. Only what you type here. Do not put secrets in it. A command such as an install runs the repository's own scripts.";
 
+/** Before a folder goes to the Trash, and before it comes back. */
+export const NOT_STAGED =
+  "Which changes were staged in git is lost when the folder goes to the Trash and comes back. The changes themselves are not.";
+
 export const counted = (count: number, one: string, many: string): string =>
   `${count.toLocaleString("en")} ${count === 1 ? one : many}`;
 

@@ -12,6 +12,7 @@ import { Dialog } from "./dialog.tsx";
 import { tell } from "./outcomes.tsx";
 import { RunChoice } from "./run-choice.tsx";
 import { useSetup } from "./setup-editor.tsx";
+import { NOT_STAGED } from "./words.ts";
 
 const list = new Intl.ListFormat("en");
 
@@ -43,7 +44,7 @@ export function RecoverDialog({
             <dt>If you have put the folder back</dt>
             <dd>
               Goober takes it as it is, with your changes and your ignored
-              files.
+              files. {NOT_STAGED}
             </dd>
             <dt>If it isn't there</dt>
             <dd>

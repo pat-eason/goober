@@ -1,9 +1,11 @@
 // For tests of screens: an app with the engine whose providers are scripted, a
 // way to put things into that engine, and what is the same for every screen.
 
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { MessagePage } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import { EngineClient } from "../../scripts/lib/engine-client.ts";
@@ -32,7 +34,9 @@ export class Workspace {
   }
 
   async launch(): Promise<void> {
-    await this.goober.launch({ engine: TEST_ENGINE });
+    // A shell that every Mac has. Its home is empty, so it reads nobody's files.
+    const env = { SHELL: "/bin/zsh" };
+    await this.goober.launch({ engine: TEST_ENGINE, env });
     await this.goober.connected();
   }
 
@@ -211,6 +215,31 @@ export class Workspace {
         () => (globalThis as unknown as { asked: object[] }).asked,
       );
   }
+}
+
+/** Run git in a folder, with nothing of the settings of whoever runs the tests. */
+export async function git(folder: string, ...args: string[]): Promise<string> {
+  const env = {
+    PATH: "/usr/bin:/bin",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+  const who = ["-c", "user.name=Robin", "-c", "user.email=robin@example.com"];
+  const all = ["-C", folder, ...who, ...args];
+  const { stdout } = await promisify(execFile)("git", all, { env });
+  return stdout.trim();
+}
+
+/** A checkout with one commit, and a file that git ignores. Goober has it not. */
+export async function checkout(ws: Workspace, name: string): Promise<string> {
+  const folder = await ws.folder(name);
+  await git(folder, "init", "-q", "-b", "main");
+  await writeFile(join(folder, ".gitignore"), ".env\nnode_modules/\n");
+  await writeFile(join(folder, "page.txt"), "one\n");
+  await writeFile(join(folder, ".env"), "PORT=1\n");
+  await git(folder, "add", ".gitignore", "page.txt");
+  await git(folder, "commit", "-q", "-m", "First");
+  return folder;
 }
 
 const axe = createRequire(import.meta.url).resolve("axe-core/axe.min.js");

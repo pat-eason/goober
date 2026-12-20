@@ -24,7 +24,7 @@ import {
   type Line,
   wordsOf,
 } from "./report.ts";
-import { counted } from "./words.ts";
+import { counted, NOT_STAGED } from "./words.ts";
 
 /** A button that asks, and the dialog it opens. */
 export function RemoveButton({ project }: { project: Project }) {
@@ -150,7 +150,7 @@ export function RemoveDialog({
           {worktree ? (
             <p>
               Moves the folder to the Trash. Nothing is deleted. Put it back to
-              restore it.
+              restore it. <span className="note">{NOT_STAGED}</span>
             </p>
           ) : (
             <p>
@@ -164,9 +164,8 @@ export function RemoveDialog({
               Looking at what is in the folder.
             </p>
           )}
-          {look.state === "failed" && (
-            <Stopped project={project} error={look.error} />
-          )}
+          {worktree && <Running project={project} />}
+          {look.state === "failed" && <Stopped error={look.error} />}
           {look.state === "seen" && (
             <>
               {look.changed && <Changed changes={look.changed} />}
@@ -194,7 +193,7 @@ export function RemoveDialog({
                 </p>
               )}
               {groups.length > 0 && !stuck && (
-                <label className="tick">
+                <label className="looked">
                   <input
                     type="checkbox"
                     checked={ticked}
@@ -207,7 +206,7 @@ export function RemoveDialog({
               )}
             </>
           )}
-          {failed && <Stopped project={project} error={failed.error} />}
+          {failed && <Stopped error={failed.error} />}
           {busy && (
             <p className="note" role="status">
               Goober looks at every file once more, and then moves the folder.
@@ -239,36 +238,40 @@ export function RemoveDialog({
   );
 }
 
-/** Why it can't go. When something runs in it, what that is and where. */
-function Stopped({ project, error }: { project: Project; error: unknown }) {
-  const inUse = hasCode(error, "workspace_in_use");
-  const terminals = [...useTerminals().values()].filter(
-    ({ project_id, state }) => project_id === project.id && state === "running",
-  );
-  if (!inUse) return <Problem>{explain(error)}</Problem>;
-  // The engine has seen which of them it is, and only it can.
-  const what = error instanceof Error ? error.message : "";
+/** Why it can't go. When something works in it, the engine says what. */
+function Stopped({ error }: { error: unknown }) {
+  const said = error instanceof Error ? error.message : "";
   return (
-    <div className="stack">
-      <Problem>
-        {what === ""
-          ? explain(error)
-          : `${what.charAt(0).toUpperCase()}${what.slice(1)}.`}
-      </Problem>
-      {terminals.length > 0 && (
-        <div className="buttons">
-          <ButtonLink href={terminalsAddress(project.id)}>
-            Open {counted(terminals.length, "terminal", "terminals")}
-          </ButtonLink>
-        </div>
-      )}
+    <Problem>
+      {hasCode(error, "workspace_in_use") && said !== ""
+        ? `${said.charAt(0).toUpperCase()}${said.slice(1)}.`
+        : explain(error)}
+    </Problem>
+  );
+}
+
+/** Said before the user looks at everything, because it would be for nothing. */
+function Running({ project }: { project: Project }) {
+  const open = [...useTerminals().values()].filter(
+    ({ project_id, state }) => project_id === project.id && state === "running",
+  ).length;
+  if (open === 0) return null;
+  return (
+    <div className="workspace-warning" role="status">
+      <p>
+        {counted(open, "terminal is", "terminals are")} open in this project. As
+        long as one works in this folder, it can't be moved.
+      </p>
+      <ButtonLink href={terminalsAddress(project.id)}>
+        {open === 1 ? "Open the terminal" : "Open the terminals"}
+      </ButtonLink>
     </div>
   );
 }
 
 function Changed({ changes }: { changes: readonly Change[] }) {
   return (
-    <div className="changed-since" role="alert">
+    <div className="workspace-warning" role="alert">
       <p className="about-name">
         The folder has changed since you looked, so nothing was moved.
       </p>
