@@ -177,7 +177,7 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     let mut on = Methods { registry, chat: chat.clone() };
 
     on.add("session.send_message", |it, p: SendMessage| async move {
-        it.send_message(USER, NewMessage::from_user(p)?).await
+        it.send_from_user(USER, p).await
     });
     on.add("session.send_waiting", |it, p: ById| async move { it.send_waiting(p.id).await });
     on.add("session.purge", |it, p: PurgeText| async move { it.purge_session(USER, p.id, p.copies).await });

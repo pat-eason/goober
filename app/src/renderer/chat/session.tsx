@@ -1,7 +1,7 @@
 // The screen of a session: who takes part, what it has cost, and its main line.
 
-import type { Project, Session } from "@goober/protocol";
-import type { ReactNode } from "react";
+import { LIMITS, type Project, type Session } from "@goober/protocol";
+import { type ReactNode, useRef, useState } from "react";
 import { Avatar } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { setSessionState, useAll } from "../nav/data/workspace.ts";
@@ -11,12 +11,14 @@ import { useLimitsFirst } from "../settings/limits-first.ts";
 import {
   Button,
   ButtonLink,
+  PlusIcon,
   Problem,
   useAction,
 } from "../settings/parts/parts.tsx";
 import { Talk, type TalkProps } from "./conversation.tsx";
 import { SessionCost } from "./cost.tsx";
 import { useConversation, useShown } from "./data/talk.ts";
+import { type Joined, JoinedNotice, JoinForm } from "./join.tsx";
 
 interface SessionProps
   extends Pick<TalkProps, "actions" | "below" | "bar" | "buttons"> {
@@ -39,6 +41,7 @@ export function SessionScreen({
   tools,
   aside,
   besides = false,
+  bar,
   ...extras
 }: SessionProps) {
   const { id, title, state } = session;
@@ -46,6 +49,17 @@ export function SessionScreen({
   // Whoever opens it wants to talk to somebody. A closed one is only to read.
   useLimitsFirst(isOpen);
   const { burst } = useShown(useConversation({ session: id }));
+  const [adding, setAdding] = useState<string>();
+  const [joined, setJoined] = useState<Joined>();
+  const room = isOpen && session.agents.length < LIMITS.agents;
+  const addButton = useRef<HTMLButtonElement>(null);
+  const closeForm = () => {
+    setAdding(undefined);
+    // The form had the focus. Give it back to the button that opened it.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) addButton.current?.focus();
+    });
+  };
   return (
     <div className="session">
       <header className="session-header">
@@ -53,6 +67,12 @@ export function SessionScreen({
           <Name of={title} none="Untitled session" />
         </h1>
         <Who session={session} />
+        {room && adding !== id && (
+          <Button ref={addButton} weight="quiet" onClick={() => setAdding(id)}>
+            <PlusIcon />
+            Add agent
+          </Button>
+        )}
         <div className="session-end">
           {tools}
           <SessionCost session={id} writing={burst?.state === "running"} />
@@ -66,9 +86,23 @@ export function SessionScreen({
           </ButtonLink>
         </div>
       </header>
+      {room && adding === id && (
+        <JoinForm session={session} close={closeForm} joined={setJoined} />
+      )}
       <div className="session-body" data-besides={besides || undefined}>
         <Talk
           {...extras}
+          bar={
+            <>
+              {joined?.session === id && (
+                <JoinedNotice
+                  joined={joined}
+                  dismiss={() => setJoined(undefined)}
+                />
+              )}
+              {bar}
+            </>
+          }
           session={session}
           project={project}
           name={plainName(title, "this session")}

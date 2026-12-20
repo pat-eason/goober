@@ -102,6 +102,16 @@ pub struct TerminalScreen {
     pub finishing: bool,
 }
 
+/// The payload of the live message `terminal.screen_ready`: the terminal can be
+/// attached to now. It is sent once, when its program has started. It names the
+/// terminal and holds nothing else, so nothing of what it shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "terminal.ts"))]
+pub struct TerminalScreenReady {
+    pub id: String,
+}
+
 /// Parameters of `terminal.list`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]

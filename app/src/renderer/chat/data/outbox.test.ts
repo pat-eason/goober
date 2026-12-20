@@ -25,7 +25,19 @@ const THREAD = { session: "s", thread: "t" };
 let shelf: Shelves;
 let stored: Message[];
 /** What happens to the next requests: each a word, and the default is "ok". */
-let fate: ("ok" | "refuse" | "lose" | "lose but store" | "never")[];
+let fate: (
+  | "ok"
+  | "refuse"
+  | "lose"
+  | "lose but store"
+  // Stored with a time that the clock of this page does not go by.
+  | "lose but store long ago"
+  | "never"
+)[];
+/** What the engine stored for each `client_id`. */
+let byClient: Map<string, Message>;
+/** Every `client_id` that came, in order. */
+let clients: string[];
 let pages: Set<string>;
 let reachable: boolean;
 
@@ -38,13 +50,19 @@ const message = (text: string, created_at = Date.now()): Message =>
   }) as Message;
 
 const post: Post = {
-  async send(_line, text) {
+  async send(_line, text, client) {
+    clients.push(client);
     const what = fate.shift() ?? "ok";
     if (what === "never") return new Promise(() => {});
     if (what === "refuse") throw { code: "nobody_to_answer" };
     if (what === "lose") throw { code: "connection_lost" };
-    stored.push(message(text));
-    if (what === "lose but store") throw { code: "connection_lost" };
+    // As the engine does it: the same id is the same message.
+    const known = byClient.get(client);
+    if (known) return { seq: 1, value: known };
+    const long = what === "lose but store long ago";
+    stored.push(message(text, long ? Date.now() - 600_000 : Date.now()));
+    byClient.set(client, stored.at(-1) as Message);
+    if (what.startsWith("lose but store")) throw { code: "connection_lost" };
     return { seq: 1, value: stored.at(-1) as Message };
   },
   async recent() {
@@ -60,6 +78,8 @@ beforeEach(() => {
   shelf = new Shelves();
   stored = [];
   fate = [];
+  byClient = new Map();
+  clients = [];
   pages = new Set(["one", "two"]);
   reachable = true;
 });
@@ -161,6 +181,25 @@ test("a lost message is said to be lost, and never goes out by itself", async ()
   expect(texts()).toEqual(["yes"]);
   await outbox.again(LINE, outbox.unsent(LINE)[0]?.key as string);
   expect(texts()).toEqual(["yes", "yes"]);
+});
+
+test("a message goes with its own key, and with the same one again", async () => {
+  const outbox = new Outbox("one", shelf, post);
+  // The engine has it, but its time is not one that the look believes.
+  fate = ["lose but store long ago"];
+  await outbox.send(LINE, "once");
+  await outbox.look(LINE);
+  const [unsent] = outbox.unsent(LINE);
+  expect(unsent).toMatchObject({ state: "failed" });
+  await outbox.again(LINE, unsent?.key as string);
+  // Sent again with the same key, it is the message the engine had.
+  expect(clients).toEqual([unsent?.key, unsent?.key]);
+  expect(texts()).toEqual(["once"]);
+  expect(outbox.unsent(LINE)).toEqual([]);
+  // Another message has another key.
+  await outbox.send(LINE, "once");
+  expect(new Set(clients).size).toBe(2);
+  expect(texts()).toEqual(["once", "once"]);
 });
 
 test("one that arrived after somebody looked is not sent again", async () => {

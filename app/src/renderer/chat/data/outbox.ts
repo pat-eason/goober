@@ -12,7 +12,9 @@
 // connection is lost before the answer, nobody knows whether the engine has the
 // message. Then the engine is asked what it has, and it counts as sent if it is
 // there. It is never sent a second time without the user, and then only after
-// another look.
+// another look. Each one goes with its key as the engine's `client_id`, so even
+// a look that missed it cannot make two of it: sent again, the engine answers
+// with the one it has.
 
 import type { Message, Versioned } from "@goober/protocol";
 import { keyOf, type Line } from "./conversation.ts";
@@ -38,7 +40,11 @@ export interface Unsent {
 
 /** What sending needs to know of the rest of the app. */
 export interface Post {
-  send(line: Line, text: string): Promise<Versioned<Message>>;
+  /**
+   * `client` is the message's own key. Sent again with it, the engine stores
+   * nothing new and answers with the message it has.
+   */
+  send(line: Line, text: string, client: string): Promise<Versioned<Message>>;
   /** The user's newest messages in this line, waiting ones too. */
   recent(line: Line): Promise<readonly Message[]>;
   /** The code of an error, and undefined for one without. */
@@ -164,7 +170,7 @@ export class Outbox {
     const unsent = this.#find(line, key);
     if (unsent?.state !== "sending") return;
     try {
-      const answer = await this.#post.send(line, unsent.text);
+      const answer = await this.#post.send(line, unsent.text, unsent.key);
       this.#post.sent(line, answer);
       this.discard(line, key);
     } catch (error) {

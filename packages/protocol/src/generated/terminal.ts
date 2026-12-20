@@ -161,3 +161,10 @@ export type TerminalScreen = {
    */
   finishing: boolean;
 };
+
+/**
+ * The payload of the live message `terminal.screen_ready`: the terminal can be
+ * attached to now. It is sent once, when its program has started. It names the
+ * terminal and holds nothing else, so nothing of what it shows.
+ */
+export type TerminalScreenReady = { id: string };
