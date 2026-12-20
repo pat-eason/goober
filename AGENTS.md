@@ -34,6 +34,7 @@ stays empty, so fetch the binary with the command above.
 These hold for all code. The full text is in [docs/SECURITY.md](docs/SECURITY.md).
 
 - I1 Unix socket only; local auth; no TCP.
+- I1's one exception: the ChatGPT sign-in listens on 127.0.0.1 for one callback, only in `crates/goober-chatgpt-auth/src/listener.rs` (`scripts/check-listeners.sh`).
 - I2 No secrets in the database, logs, events, protocol, argv or child
   environments (one named per-terminal hook token exception).
 - I3 No text from agents, files, web pages, terminals or tickets becomes a
