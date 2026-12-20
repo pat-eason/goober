@@ -9,16 +9,30 @@ import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
 import { useAmount, useToday } from "./data/talk.ts";
 
-/** Of one reply, to the last digit that the engine has. */
+/**
+ * A cost at a glance. All of its digits are there for whoever points at it, and
+ * beside it once the keyboard is in the message.
+ */
+export function Amount({ micro }: { micro: number }) {
+  const [short, exact] = [roundDollars(micro), showDollars(micro)];
+  if (short === exact) return <span className="amount">{short}</span>;
+  return (
+    <span className="amount" title={`Exactly ${exact}`}>
+      {short}
+      <span className="exact">, exactly {exact}</span>
+    </span>
+  );
+}
+
+/** Of one reply. */
 export function ReplyCost({ cost }: { cost: Cost }) {
   const { micro_usd, basis } = cost;
   if (micro_usd === null)
     return <span title="Goober has no price for this model">Cost unknown</span>;
-  return basis === "measured" ? (
-    <span>{showDollars(micro_usd)}</span>
-  ) : (
+  if (basis === "measured") return <Amount micro={micro_usd} />;
+  return (
     <span title="The provider did not say everything that it used">
-      At most {showDollars(micro_usd)}
+      At most <Amount micro={micro_usd} />
     </span>
   );
 }

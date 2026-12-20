@@ -1,0 +1,542 @@
+/* Threads beside the main line of a session. A thread is a branch that leaves the
+   track, and the map draws all of them as one tree. */
+
+.threads {
+  display: flex;
+  flex: 0 0 clamp(340px, 38%, 460px);
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-inline-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.threads-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+}
+
+/* The same column for what was said, with the track nearer to the edge. */
+.threads .log-content {
+  --log-inset: 44px;
+  --log-track: 19.5px;
+  padding-inline-end: var(--space-4);
+}
+
+.threads .as-written,
+.threads .text {
+  font-size: var(--text-body);
+}
+
+.threads .talk-end {
+  margin: 0 10px 10px;
+  max-height: 75%;
+}
+
+.to-threads {
+  display: none;
+}
+
+/* The map --------------------------------------------------------------------- */
+
+.thread-map {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  /* What is left beside the title, the field and some of what was said. */
+  max-height: clamp(
+    78px *
+    var(--text-scale),
+    100% -
+    200px -
+    290px *
+    var(--text-scale),
+    40%
+  );
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+}
+
+.thread-map h2 {
+  flex: none;
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+.thread-map [role="tree"] {
+  min-height: 0;
+  padding: 0 var(--space-2) var(--space-2);
+  overflow-y: auto;
+}
+
+.map-row {
+  --lane: 17px;
+  display: flex;
+  align-items: center;
+  min-height: calc(32px * var(--text-scale));
+  padding-inline: var(--space-2) var(--space-3);
+  border-radius: var(--radius-inner);
+  font-size: var(--text-interface);
+  text-decoration: none;
+}
+
+.map-row:hover,
+.map-row[aria-current] {
+  background: var(--color-raised);
+}
+
+.map-row[aria-current] {
+  font-weight: var(--weight-strong);
+}
+
+.map-row:focus-visible {
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.map-row[data-over] {
+  color: var(--color-ink-soft);
+}
+
+.map-row .name,
+.branch .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-row .name {
+  margin-inline-start: 5px;
+}
+
+.map-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-3);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+}
+
+.map-state:is([data-doing="asking"], [data-doing="writing"]) {
+  color: var(--color-ink);
+}
+
+/* Each level above has a lane. A line goes down in it for as long as another
+   thread of that level comes below. */
+.lane,
+.map-dot {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  width: 17px;
+}
+
+.lane[data-passes]::before,
+.map-dot[data-goes-on]::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 7px;
+  border-inline-start: 2.5px solid var(--color-track);
+  content: "";
+}
+
+.map-dot[data-goes-on]::after {
+  inset-block-start: calc(50% + 5px);
+}
+
+/* From the line above to the stop of this one. */
+.lane[data-turns]::after {
+  position: absolute;
+  inset-block: 0 calc(50% - 1.25px);
+  inset-inline: 7px -3px;
+  border: 0 solid var(--color-track);
+  border-inline-start-width: 2.5px;
+  border-block-end-width: 2.5px;
+  border-end-start-radius: 12px;
+  content: "";
+}
+
+.lane:is([data-turns="parked"], [data-turns="over"])::after {
+  border-color: var(--color-branch);
+}
+
+.map-dot::before {
+  position: absolute;
+  inset-block-start: calc(50% - 6px);
+  inset-inline-start: 2.25px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2.5px solid var(--color-track);
+  border-radius: 50%;
+  content: "";
+}
+
+.map-dot:is([data-look="parked"], [data-look="over"])::before {
+  border-color: var(--color-branch);
+}
+
+.map-dot[data-look="over"]::before {
+  background: var(--color-branch);
+}
+
+.map-row[aria-current] .map-dot::before {
+  background: var(--color-ink);
+}
+
+/* A thread that is open --------------------------------------------------------- */
+
+/* What was said keeps some room, whatever is around it. With very large text all
+   of it together scrolls. */
+.thread {
+  display: flex;
+  flex: 1 0 0px;
+  flex-direction: column;
+  min-height: min-content;
+}
+
+.thread > .talk,
+.thread :is(.log-frame, .log) {
+  flex: 1 1 0px;
+}
+
+.thread .log-frame {
+  min-height: min(200px, 24vh);
+}
+
+.thread-header {
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+}
+
+.thread-path,
+.thread-path ol,
+.thread-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.thread-path {
+  gap: var(--space-1);
+  margin-inline-start: -8px;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.thread-path .button,
+.thread-title .button {
+  flex: none;
+  min-height: 28px;
+  padding-inline: 7px;
+}
+
+.thread-path ol {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thread-path li {
+  flex: 0 1 auto;
+  min-width: 5ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-path li:not(:first-child)::before {
+  margin-inline: var(--space-2);
+  content: "/" / "";
+}
+
+.thread-path a {
+  border-radius: 3px;
+  text-decoration: none;
+}
+
+.thread-path a:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+}
+
+.thread-title {
+  gap: var(--space-2);
+  margin-block: var(--space-1);
+}
+
+.thread-title h2 {
+  min-width: 0;
+  font-size: calc(17px * var(--text-scale));
+  font-weight: var(--weight-strong);
+  line-height: var(--line-tight);
+  overflow-wrap: anywhere;
+}
+
+.thread-title .field {
+  flex: 1;
+}
+
+.thread-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-block-start: var(--edge) solid var(--color-well-edge);
+}
+
+/* What it begins with ----------------------------------------------------------- */
+
+.begins {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-end: var(--space-4);
+}
+
+.begins ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.begins details[open] > ol {
+  margin-block-start: var(--space-2);
+}
+
+.begins summary {
+  width: fit-content;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.begins-with {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) var(--space-3);
+  border: var(--edge) solid var(--color-panel-edge);
+  border-radius: var(--radius-card);
+  text-decoration: none;
+}
+
+.begins-with:hover {
+  background: var(--color-raised);
+}
+
+.begins-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* Below a message: threads that begin with it ------------------------------------ */
+
+.branches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.branches > li {
+  position: relative;
+}
+
+/* Out of the track and to the thread. */
+.branches > li:nth-child(n)::before {
+  position: absolute;
+  inset-block: calc(-1 * var(--space-4)) 50%;
+  inset-inline: calc(-1 * var(--log-reach)) 100%;
+  border: 0 solid var(--color-branch);
+  border-inline-start-width: 2.5px;
+  border-block-end-width: 2.5px;
+  border-end-start-radius: 18px;
+  content: "";
+}
+
+.branches > li:has([data-status="open"])::before {
+  border-color: var(--color-track);
+}
+
+.branch {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: var(--space-1) var(--space-3);
+  background: var(--color-panel);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-card);
+  font-size: var(--text-interface);
+  text-decoration: none;
+}
+
+.branch:hover {
+  background: var(--color-raised);
+}
+
+/* One of the two at a time. The main line stays where it is behind the other,
+   so nothing in it moves, and nobody can get to it. */
+@container session (width < 860px) {
+  .to-threads {
+    display: contents;
+  }
+
+  .session-body > .threads {
+    display: none;
+  }
+
+  .session-body[data-besides] > .talk {
+    visibility: hidden;
+  }
+
+  .session-body[data-besides] > .threads {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    background: var(--color-panel);
+    border: 0;
+  }
+
+  .thread-map {
+    max-height: none;
+    border: 0;
+  }
+
+  /* A link in the header leads to it, and the way back is above the thread. */
+  .threads:has(> .thread) > .thread-map {
+    display: none;
+  }
+}
+
+/* How a thread ends, in the place of its field ------------------------------------- */
+
+.ending {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 14px;
+}
+
+.ending:focus-visible {
+  outline: none;
+}
+
+.ending h3 {
+  margin: 0;
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.modes {
+  display: flex;
+  padding: 3px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+}
+
+.modes label {
+  position: relative;
+  flex: 1 1 auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  text-align: center;
+  cursor: pointer;
+}
+
+.modes label:has(:checked) {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.modes label:has(:focus-visible) {
+  outline: var(--edge-focus) solid var(--color-track);
+}
+
+/* It is there and takes the click and the keys. What is seen is its label. */
+.modes input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ending textarea {
+  max-height: 34vh;
+  field-sizing: content;
+}
+
+.facts-before {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-small);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.facts-before li,
+.notice {
+  padding: 9px 11px;
+  background: var(--color-well);
+  border-radius: var(--radius-card);
+}
+
+/* The way on is in sight, however long the text is. */
+.ending > .buttons:last-child {
+  position: sticky;
+  inset-block-end: 0;
+  margin-block-end: -14px;
+  padding-block: var(--space-2) 14px;
+  background: var(--color-card);
+}
+
+/* The form is long, and says in words what the map shows. */
+.threads:has(.ending) > .thread-map {
+  max-height: calc(100px * var(--text-scale));
+}
+
+.thread:has(.ending) .log-frame {
+  min-height: 90px;
+}
+
+/* Something to look at before going on. The words say so as well. */
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-inline-start: 3px solid var(--color-waiting);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+[data-lets-go] {
+  margin-inline-start: auto;
+}
+
+/* With very large text it is the whole panel that scrolls. */
+.thread:has(.ending) .talk-end {
+  min-height: calc(260px * var(--text-scale));
+}

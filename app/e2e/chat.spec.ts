@@ -54,6 +54,12 @@ function inDollars(micro: number): string {
   return `$${whole}.${rest.replace(/0{1,4}$/, "")}`;
 }
 
+/** The same with two digits that count, rounded up. Only for less than $1. */
+function atAGlance(micro: number): string {
+  const step = 10 ** Math.max(0, String(micro).length - 2);
+  return inDollars(Math.ceil(micro / step) * step);
+}
+
 /** Files below a folder that have a text in them. */
 async function filesWith(folder: string, text: string): Promise<string[]> {
   const found: string[] = [];
@@ -404,8 +410,9 @@ test("agent_links_ask: a link shows where it leads, and asks", async ({
   ]);
   const dialog = page.getByRole("dialog");
   await links.first().click();
-  await expect(dialog).toContainText(evil);
-  await expect(dialog.locator("strong")).toHaveText("evil.example");
+  await expect(dialog).toContainText("Open evil.example?");
+  await expect(dialog.getByLabel("Address")).toHaveValue(evil);
+  await expect(dialog).toContainText("An agent can have put something");
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   expect(await violations(page)).toEqual([]);
   expect(await opened()).toEqual([]);
@@ -500,10 +507,27 @@ test("cost: each reply shows what the books say, and says when nobody knows", as
   const books = ledger();
   expect(books).toHaveLength(3);
   expect(new Set(books.map(({ cost }) => cost)).size).toBe(3);
-  for (const { id, cost } of books)
-    await expect(
-      page.locator(`[data-message="${id}"] .message-cost`),
-    ).toHaveText(inDollars(cost as number));
+  let rounded = 0;
+  for (const { id, cost } of books) {
+    const message = page.locator(`[data-message="${id}"]`);
+    const amount = message.locator(".message-cost .amount");
+    await expect(amount).toHaveText(atAGlance(cost as number), {
+      useInnerText: true,
+    });
+    // Every digit for whoever asks, with the mouse or with the keyboard.
+    const exact = inDollars(cost as number);
+    if (exact === atAGlance(cost as number)) continue;
+    rounded++;
+    await expect(amount).toHaveAttribute("title", `Exactly ${exact}`);
+    await page.locator(".log").press("Enter");
+    while (!(await message.evaluate((it) => it === document.activeElement)))
+      await page.keyboard.press("ArrowUp");
+    await expect(amount).toHaveText(
+      `${atAGlance(cost as number)}, exactly ${exact}`,
+      { useInnerText: true },
+    );
+  }
+  expect(rounded).toBe(2);
   const total = books.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
   await expect(page.locator(".session-cost")).toHaveAttribute(
     "title",
@@ -558,7 +582,11 @@ test("continue_prompt: a person says yes, once, to the amount that is shown", as
   await expect(question).toContainText(/Continue\? The reply from .*Margo/);
   const { burst } = await ws.call("message.list", { session_id: session });
   const reserve = burst?.question?.reserve_micro_usd as number;
-  await expect(question).toContainText(`costs ${inDollars(reserve)} at most`);
+  await expect(question).toContainText(`costs ${atAGlance(reserve)} at most`);
+  await expect(question.locator(".bar-text")).toHaveAttribute(
+    "title",
+    new RegExp(`Exactly \\${inDollars(reserve)} at most for this reply`),
+  );
   await expect(question).toContainText("passes $0.0001");
   // Nothing has the keyboard that would say yes to a key that is still down.
   await expect(field(page)).toBeFocused();
@@ -1231,7 +1259,14 @@ test("reading: the view goes along with the end, and only with the end", async (
         Math.round((first?.getBoundingClientRect().top ?? 0) - edge),
       ];
     });
-  const before = await seen();
+  /** Scrolling goes on for several frames. */
+  const still = () =>
+    expect(async () => {
+      const now = await seen();
+      await page.evaluate(() => new Promise((done) => setTimeout(done, 150)));
+      expect(await seen()).toEqual(now);
+    }).toPass();
+  let before = await seen();
   await ws.more({ text: ["\n\nMore\n\n", long], open: true });
   await expect(messages(page).last()).toContainText("More");
   expect(await seen()).toEqual(before);
@@ -1239,6 +1274,42 @@ test("reading: the view goes along with the end, and only with the end", async (
   await ws.quiet(session);
   await expect(messages(page).last()).toHaveAttribute("data-state", "complete");
   expect(await seen()).toEqual(before);
+
+  // The first step up counts, however small. The next piece does not undo it.
+  await toEnd.click();
+  await expect.poll(left).toBe(0);
+  await ws.script([{ text: ["Once more"], open: true }]);
+  await send(page, "And again");
+  await expect(messages(page).last()).toContainText("Once more");
+  await expect.poll(left).toBe(0);
+  await log.evaluate((log) => {
+    log.scrollTop -= 4;
+  });
+  await expect(toEnd).toBeVisible();
+  await ws.more({ text: ["\n\nand more"], open: true });
+  await expect(messages(page).last()).toContainText("and more");
+  expect(await left()).toBeGreaterThan(4);
+  // Nor does it stop a movement that has only begun.
+  for (const key of ["Home", "PageUp"]) {
+    await toEnd.click();
+    await expect.poll(left).toBe(0);
+    await log.focus();
+    await still();
+    const down = page.keyboard.press(key);
+    await ws.more({ text: ["\n\na piece", "\n\nand one"], open: true });
+    await down;
+    await expect(toEnd).toBeVisible();
+    await still();
+    // How far it got is for the browser, which can end it when the text grows.
+    expect(await left()).toBeGreaterThan(8);
+  }
+  await ws.more({ text: ["."] });
+  await ws.quiet(session);
+  await log.hover();
+  await page.mouse.wheel(0, -900);
+  await expect.poll(left).toBeGreaterThan(500);
+  await still();
+  before = await seen();
 
   // Going somewhere else and back leads to the same place.
   await ws.open("agents");

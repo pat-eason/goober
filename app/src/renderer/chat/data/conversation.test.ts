@@ -235,6 +235,31 @@ test("a thread asks for its own messages", async () => {
   thread.close();
 });
 
+test("it loads as far up as a message is", async () => {
+  for (let i = 1; i <= 700; i++) engine.say(`m${i}`);
+  // Asked for before the end is there.
+  const reached = talk.reach(130);
+  void talk.load();
+  expect(await reached).toBe(true);
+  expect(ids()).toContain("m130");
+  expect(ids()).not.toContain("m20");
+  // In large steps, and only as many as it takes.
+  expect(engine.asked).toEqual([
+    "list Infinity",
+    "list 641",
+    "list 441",
+    "list 241",
+  ]);
+  expect(await talk.reach(700)).toBe(true);
+  expect(engine.asked).toHaveLength(4);
+  engine.fails = true;
+  expect(await talk.reach(1)).toBe(false);
+  engine.fails = false;
+  expect(await talk.reach(1)).toBe(true);
+  // Before everything there is nothing.
+  expect(await talk.reach(0)).toBe(false);
+});
+
 test("a part that could not be had can be asked for again", async () => {
   for (let i = 1; i <= 70; i++) engine.say(`m${i}`);
   await talk.load();

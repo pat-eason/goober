@@ -30,11 +30,15 @@ import { useShown } from "./data/talk.ts";
 
 /** Nearer to the end than this is at the end, in pixels. */
 const AT_END = 8;
+/** How long to wait for a message that is far away, in frames. */
+const FRAMES = 120;
 /** How far beyond the visible part messages are in the page. */
 const MARGIN = "1200px 0px";
 
 export interface LogHandle {
   toEnd(): void;
+  /** Go to a message that the conversation has, with the keyboard. */
+  toMessage(id: string): Promise<void>;
   focus(): void;
 }
 
@@ -92,32 +96,84 @@ export function Log({
   const follows = useRef(conversation.position === undefined);
   const last = useRef(0);
   const [away, setAway] = useState(!follows.current);
+  const down = useRef<HTMLButtonElement>(null);
   const [nearness, setNearness] = useState<Nearness>();
 
+  // The way down goes once nobody needs it, and the keyboard may be on it.
+  const tellAway = useCallback((away: boolean) => {
+    if (!away && down.current?.contains(document.activeElement))
+      scroller.current?.focus({ preventScroll: true });
+    setAway(away);
+  }, []);
   const goDown = useCallback((box: HTMLElement) => {
     box.scrollTop = box.scrollHeight;
     last.current = box.scrollTop;
   }, []);
   // Asked after each scroll event and before the view goes along, because the
   // event can come after that. Then somebody who went up would be taken back.
-  const look = useCallback((box: HTMLElement) => {
-    const left = box.scrollHeight - box.clientHeight - box.scrollTop;
-    const up = box.scrollTop < last.current;
-    last.current = box.scrollTop;
-    // When it only got longer the user has gone nowhere.
-    if (left <= AT_END) follows.current = true;
-    else if (up) follows.current = false;
-    setAway(!follows.current);
-  }, []);
+  const look = useCallback(
+    (box: HTMLElement) => {
+      const left = box.scrollHeight - box.clientHeight - box.scrollTop;
+      const by = box.scrollTop - last.current;
+      last.current = box.scrollTop;
+      // An event can be late, and tell of a move that is known already. And when
+      // it only got longer the user has gone nowhere.
+      if (by === 0) return;
+      // The first step up counts, or the next piece of a reply takes it back.
+      // When it got shorter the browser goes up, and that leads to the very end.
+      if (by < 0 && left > 1) follows.current = false;
+      else if (left <= AT_END) follows.current = true;
+      tellAway(!follows.current);
+    },
+    [tellAway],
+  );
+  // A key or the wheel begins a movement that shows only frames later. Going
+  // along with the end before that would end it, so it counts right away.
+  const leave = () => {
+    const box = scroller.current;
+    if (!box || box.scrollTop <= 0) return;
+    follows.current = false;
+    tellAway(true);
+  };
   const toEnd = useCallback(() => {
     follows.current = true;
-    setAway(false);
+    tellAway(false);
     if (scroller.current) goDown(scroller.current);
-  }, [goDown]);
+  }, [goDown, tellAway]);
+  const toMessage = useCallback(
+    async (id: string) => {
+      const box = scroller.current;
+      const at = conversation
+        .shown()
+        .chunks.findIndex(({ ids }) => ids.includes(id));
+      if (!box || at < 0) return;
+      follows.current = false;
+      tellAway(true);
+      // Its part can be far away, and comes into the page once it is near.
+      for (let tries = 0; tries < FRAMES; tries++) {
+        const message = box.querySelector<HTMLElement>(
+          `[data-message="${CSS.escape(id)}"]`,
+        );
+        const target = message ?? box.querySelectorAll(".chunk")[at];
+        if (!target) return;
+        const top = target.getBoundingClientRect().top;
+        const edge = box.getBoundingClientRect().top;
+        // With some of what was said before it.
+        box.scrollTop += top - edge - box.clientHeight / 4;
+        last.current = box.scrollTop;
+        if (message) {
+          point(message);
+          return;
+        }
+        await new Promise(requestAnimationFrame);
+      }
+    },
+    [conversation, tellAway],
+  );
   useImperativeHandle(
     ref,
-    () => ({ toEnd, focus: () => scroller.current?.focus() }),
-    [toEnd],
+    () => ({ toEnd, toMessage, focus: () => scroller.current?.focus() }),
+    [toEnd, toMessage],
   );
 
   useLayoutEffect(() => {
@@ -162,7 +218,11 @@ export function Log({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, also by keys.
         tabIndex={0}
         onScroll={({ currentTarget }) => look(currentTarget)}
-        onKeyDown={step}
+        onKeyDown={(event) => {
+          step(event);
+          if (!event.defaultPrevented && goesUp(event)) leave();
+        }}
+        onWheel={({ deltaY }) => deltaY < 0 && leave()}
       >
         <Steady scroller={scroller} first={chunks[0]?.key} follows={follows}>
           <div className="log-content" ref={content}>
@@ -191,7 +251,9 @@ export function Log({
       </section>
       {away && (
         <div className="to-end">
-          <Button onClick={toEnd}>Go to the end</Button>
+          <Button ref={down} onClick={toEnd}>
+            Go to the end
+          </Button>
         </div>
       )}
     </div>
@@ -280,6 +342,18 @@ function Earlier({
   );
 }
 
+/**
+ * The keyboard goes to it, and it has a frame until the keyboard goes on. The
+ * browser draws none by itself for somebody who uses the mouse.
+ */
+function point(message: HTMLElement): void {
+  message.focus({ preventScroll: true });
+  message.dataset.pointed = "";
+  message.addEventListener("blur", () => delete message.dataset.pointed, {
+    once: true,
+  });
+}
+
 const messagesIn = (box: Element) =>
   box.querySelectorAll<HTMLElement>("[data-message]");
 
@@ -355,6 +429,12 @@ class Steady extends Component<{
     return this.props.children;
   }
 }
+
+/** Keys with which the browser scrolls up. */
+const goesUp = ({ key, shiftKey, target, currentTarget }: KeyboardEvent) =>
+  ["Home", "PageUp", "ArrowUp"].includes(key) ||
+  // On a button it is a click.
+  (key === " " && shiftKey && target === currentTarget);
 
 /**
  * From message to message with the arrows, once one of them has the keyboard.

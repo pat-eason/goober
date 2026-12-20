@@ -14,15 +14,16 @@
 // message, or one message, which also changes while it is being written. So a
 // piece of a reply makes nothing else draw itself again.
 
-import type {
-  Burst,
-  Event,
-  ListMessages,
-  Message,
-  MessageDelta,
-  MessagePage,
-  StoredText,
-  Versioned,
+import {
+  type Burst,
+  CHAT_LIMITS,
+  type Event,
+  type ListMessages,
+  type Message,
+  type MessageDelta,
+  type MessagePage,
+  type StoredText,
+  type Versioned,
 } from "@goober/protocol";
 import { type Block, Markdown } from "../text/markdown.ts";
 
@@ -321,13 +322,39 @@ export class Conversation {
     this.#show({ phase: "ready" });
   }
 
+  /**
+   * Load as much as it takes to have the message of this place here. False when
+   * that could not be done, because the line is gone or a part of it does not
+   * come.
+   */
+  async reach(place: number): Promise<boolean> {
+    for (;;) {
+      const { phase, earlier } = this.#shown;
+      if (phase === "gone" || this.#closed) return false;
+      const first = this.#placeOf(this.#chunks[0]?.ids[0]);
+      if (first !== undefined && first <= place) return true;
+      if (phase === "ready" && earlier !== "asking") {
+        if (this.#earlier === null) return false;
+        await this.loadEarlier(CHAT_LIMITS.page);
+        if (this.#shown.earlier === "failed") return false;
+      } else {
+        await new Promise<void>((resolve) => {
+          const stop = this.watch(() => {
+            stop();
+            resolve();
+          });
+        });
+      }
+    }
+  }
+
   /** The part before the first message here. */
-  async loadEarlier(): Promise<void> {
+  async loadEarlier(limit = NEXT_PAGE): Promise<void> {
     const before = this.#earlier;
     if (before === null || this.#shown.earlier === "asking") return;
     this.#show({ earlier: "asking" });
     try {
-      const page = await this.#source.list(this.#ask(NEXT_PAGE, before));
+      const page = await this.#source.list(this.#ask(limit, before));
       // Everything was replaced while it was on its way.
       if (this.#earlier !== before) return this.#show({ earlier: "idle" });
       this.#earlier = page.earlier;

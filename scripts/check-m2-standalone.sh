@@ -112,4 +112,11 @@ gate_fail_if_output "chat, threads or workspaces use terminals or coding agents"
   } | sort -u || true
 )"
 
+# The same for what is on the screen: no path in a string leads there, whether it
+# is imported, loaded later or used by a style sheet. The word alone is also the
+# name of a way in which threads end.
+gate_fail_if_output "the chat or the threads use terminals or coding agents on the screen" \
+  "$(gate_grep "-E" "[\"'\`][^\"'\`]*/(terminal|handoff)([./][^\"'\`]*)?[\"'\`]" \
+    '^app/src/renderer/(chat|threads)/.*\.(css|ts|tsx)$')"
+
 gate_done

@@ -21,7 +21,13 @@
   min-height: 0;
 }
 
+/* What is beside the main line asks how much room there is for both. */
+.session {
+  container: session / inline-size;
+}
+
 .session-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -110,13 +116,16 @@
   display: flow-root;
   min-height: 100%;
   padding-block: var(--space-5);
-  padding-inline: 66px var(--space-5);
+  --log-inset: 66px;
+  --log-track: 32.5px;
+  --log-reach: calc(var(--log-inset) - var(--log-track));
+  padding-inline: var(--log-inset) var(--space-5);
 }
 
 .log-content::before {
   position: absolute;
   inset-block: 34px 0;
-  inset-inline-start: 31px;
+  inset-inline-start: calc(var(--log-track) - 1.5px);
   width: 3px;
   background: var(--color-track);
   content: "";
@@ -126,8 +135,58 @@
   display: none;
 }
 
-.merge > * + * {
-  margin-block-start: var(--space-2);
+/* What came out of a thread leaves the track and comes back to it. */
+.merge {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+  padding: 11px 14px;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.merge::before {
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: calc(-1 * var(--log-reach) - 1.25px);
+  width: 22px;
+  border: 2.5px solid var(--color-branch);
+  border-inline-start: 0;
+  border-start-end-radius: 16px;
+  border-end-end-radius: 16px;
+  content: "";
+}
+
+.merge-title {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.merge-notice {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  white-space: pre-wrap;
+}
+
+.merge-text {
+  padding-inline-start: var(--space-4);
+  border-inline-start: 3px solid var(--color-card-edge-strong);
+}
+
+.merge-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.merge-end .button {
+  min-height: 28px;
+  margin-inline-start: -8px;
+  padding-inline: 8px;
 }
 
 .log-earlier,
@@ -159,16 +218,22 @@
 .message::before {
   position: absolute;
   inset-block-start: 5px;
-  inset-inline-start: -40px;
+  inset-inline-start: calc(-1 * var(--log-reach) - 6.5px);
   width: 13px;
   height: 13px;
+  box-sizing: border-box;
   background: var(--color-panel);
   border: 3px solid var(--color-track);
   border-radius: 50%;
   content: "";
 }
 
-.message:focus-visible {
+/* Pointed at from elsewhere, also for somebody who uses the mouse. */
+.message[data-pointed] {
+  outline: var(--edge-focus) solid var(--color-track);
+}
+
+.message:is(:focus-visible, [data-pointed]) {
   outline-offset: 6px;
   border-radius: var(--radius-inner);
 }
@@ -207,7 +272,8 @@
 
 .message:is(:hover, :focus-within) :is(.message-actions, .message-time),
 .message-waiting .message-actions {
-  visibility: visible;
+  /* And not `visible`: all of the conversation can be hidden behind a thread. */
+  visibility: inherit;
 }
 
 .message-actions .button {
@@ -218,6 +284,12 @@
 .message-cost {
   margin-block-start: var(--space-2);
   font-variant-numeric: tabular-nums;
+}
+
+/* All the digits, for whoever is in the message or the question with the
+   keyboard. With a mouse they are in the tooltip. */
+:not(:is(.message, .bar):is(:focus-visible, :has(:focus-visible)) *).exact {
+  display: none;
 }
 
 .message > .card {
@@ -232,7 +304,7 @@
 
 .message-note::before {
   inset-block-start: 4px;
-  inset-inline-start: -36px;
+  inset-inline-start: calc(-1 * var(--log-reach) - 2.5px);
   width: 5px;
   height: 5px;
   background: var(--color-track);
@@ -444,20 +516,6 @@
   font-family: var(--font-code);
   font-size: var(--text-small);
   unicode-bidi: isolate;
-}
-
-.link-target > .code {
-  font-size: var(--text-small);
-}
-
-.link-target {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-well);
-  border: var(--edge) solid var(--color-well-edge);
-  border-radius: var(--radius-card);
 }
 
 .always {
@@ -683,19 +741,9 @@
 
 @media (width < 860px) {
   .log-content {
-    padding-inline: 44px var(--space-4);
-  }
-
-  .log-content::before {
-    inset-inline-start: 18px;
-  }
-
-  .message::before {
-    inset-inline-start: -31px;
-  }
-
-  .message-note::before {
-    inset-inline-start: -27px;
+    --log-inset: 44px;
+    --log-track: 19.5px;
+    padding-inline-end: var(--space-4);
   }
 
   .session-header {

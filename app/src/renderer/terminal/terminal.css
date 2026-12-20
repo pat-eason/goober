@@ -87,23 +87,6 @@
   padding: 9px 11px;
 }
 
-.terminal-link {
-  display: flex;
-  flex-direction: column;
-  align-items: start;
-  gap: var(--space-2);
-}
-
-.terminal-link > .field {
-  align-self: stretch;
-}
-
-.terminal-link textarea {
-  font-family: var(--font-code);
-  font-size: var(--text-code);
-  overflow-wrap: anywhere;
-}
-
 /* The screen of terminals has no space around it. */
 .terminals {
   display: flex;
