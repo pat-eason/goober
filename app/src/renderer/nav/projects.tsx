@@ -2,13 +2,13 @@
 // without an address of one it shows all of them, also those that are archived
 // or closed.
 
-import { SessionScreen } from "../chat/session.tsx";
 import { Name } from "../identifiers/names.tsx";
 import { ChannelSettings } from "../settings/channel.tsx";
 import { ButtonLink, Empty, Page } from "../settings/parts/parts.tsx";
 import { ProjectSettings } from "../settings/project.tsx";
 import { SessionSettings } from "../settings/session.tsx";
 import type { Screen } from "../shell/screens.ts";
+import { SessionThreads } from "../threads/session.tsx";
 import { useOne } from "./data/workspace.ts";
 import { Everything } from "./everything.tsx";
 import { FolderIcon } from "./icons.tsx";
@@ -18,15 +18,24 @@ import { ProjectPage } from "./project.tsx";
 import { Ready } from "./ready.tsx";
 import { Trail } from "./trail.tsx";
 
+/** What a session shows beside its main line, which stays as it is meanwhile. */
+const BESIDE = ["thread", "threads"];
+
 function Projects({ rest }: { rest: readonly string[] }) {
+  const [kind, id, part = ""] = rest;
+  const isBeside = kind === "session" && BESIDE.includes(part);
   return (
     <Ready>
-      <Place key={rest.join("/")} rest={rest} />
+      <Place key={(isBeside ? [kind, id] : rest).join("/")} rest={rest} />
     </Ready>
   );
 }
 
-function Place({ rest: [kind, id = "", part] }: { rest: readonly string[] }) {
+function Place({
+  rest: [kind, id = "", part, thread],
+}: {
+  rest: readonly string[];
+}) {
   switch (kind) {
     case undefined:
       return <Everything />;
@@ -35,7 +44,7 @@ function Place({ rest: [kind, id = "", part] }: { rest: readonly string[] }) {
     case "project":
       return <OfProject id={id} settings={part === "settings"} />;
     case "session":
-      return <OfSession id={id} settings={part === "settings"} />;
+      return <OfSession id={id} part={part} thread={thread} />;
     case "new-channel":
       return <NewChannel />;
     case "new-project":
@@ -84,7 +93,15 @@ function OfProject({ id, settings }: { id: string; settings: boolean }) {
   );
 }
 
-function OfSession({ id, settings }: { id: string; settings: boolean }) {
+function OfSession({
+  id,
+  part,
+  thread,
+}: {
+  id: string;
+  part: string | undefined;
+  thread: string | undefined;
+}) {
   const session = useOne("sessions", id);
   const project = useOne("projects", session?.project_id ?? "");
   if (session === undefined || project === undefined)
@@ -93,7 +110,7 @@ function OfSession({ id, settings }: { id: string; settings: boolean }) {
   const trail = [
     { name: <Name of={project.name} />, href: placeOf.project(project.id) },
   ];
-  return settings ? (
+  return part === "settings" ? (
     <>
       <Trail
         parts={[...trail, { name: title, href: placeOf.session(id) }, SETTINGS]}
@@ -102,8 +119,21 @@ function OfSession({ id, settings }: { id: string; settings: boolean }) {
     </>
   ) : (
     <>
-      <Trail parts={[...trail, { name: title }]} />
-      <SessionScreen session={session} project={project} />
+      {/* Which thread is open is beside it, on the map and above the thread. */}
+      <Trail
+        parts={[
+          ...trail,
+          part === undefined
+            ? { name: title }
+            : { name: title, href: placeOf.session(id) },
+        ]}
+      />
+      <SessionThreads
+        session={session}
+        project={project}
+        at={part === "thread" ? thread : undefined}
+        map={part === "threads"}
+      />
     </>
   );
 }

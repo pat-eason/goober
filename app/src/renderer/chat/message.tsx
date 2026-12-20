@@ -26,7 +26,7 @@ const full = new Intl.DateTimeFormat("en", {
 
 /** What other parts of the app put beside and below a message. */
 export interface Extras {
-  /** Buttons, beside the one that deletes. */
+  /** Buttons, after the one that deletes. */
   actions?: ((message: Message) => ReactNode) | undefined;
   /** Below what it says, such as a thread that branches off there. */
   below?: ((message: Message) => ReactNode) | undefined;
@@ -82,7 +82,6 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           {time.format(message.created_at)}
         </span>
         <div className="message-actions">
-          {actions?.(message)}
           {!isStreaming && body !== null && body !== "purged" && (
             <Button
               weight="quiet"
@@ -98,6 +97,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
               What was made from it
             </Button>
           )}
+          {actions?.(message)}
         </div>
       </header>
       {body === "purged" ? (

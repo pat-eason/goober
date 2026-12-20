@@ -279,6 +279,8 @@ export async function expectReachable(page: Page): Promise<void> {
       const seen = each.checkVisibility({ visibilityProperty: true });
       if (each.matches(":disabled") || !seen) continue;
       if (reached === "true") continue;
+      // A tree is one stop, and the arrows lead from row to row.
+      if (each.matches('[role="treeitem"][tabindex="-1"]')) continue;
       if (each instanceof HTMLInputElement && each.type === "radio") {
         // One of its set is enough. It is the one that is chosen.
         if (!each.checked) continue;

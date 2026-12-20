@@ -18,7 +18,7 @@ import { providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
 import type { Participant } from "./composer.tsx";
-import type { Conversation } from "./data/conversation.ts";
+import type { Conversation, Line } from "./data/conversation.ts";
 
 const names = new Intl.ListFormat("en");
 const nameOf = ({ agent }: Participant) => plainName(agent.name);
@@ -236,14 +236,14 @@ export function Asking({
 const A_MOMENT = 1_500;
 
 /**
- * Messages that nobody works on: the engine ended before their turn, and does
- * not spend money by itself when it starts.
+ * Messages that nobody works on: the engine ended before their turn, or their
+ * thread was parked. Neither sends anything by itself when it goes on.
  */
 export function LeftWaiting({
-  session,
+  line: { session, thread },
   waiting,
 }: {
-  session: string;
+  line: Line;
   waiting: readonly Message[];
 }) {
   const [sure, setSure] = useState(false);
@@ -261,7 +261,10 @@ export function LeftWaiting({
         <span>
           {length === 1 ? "A message is" : `${length} messages are`} still
           waiting, because Goober's engine ended before{" "}
-          {length === 1 ? "its" : "their"} turn.
+          {length === 1 ? "its" : "their"} turn
+          {thread === undefined
+            ? "."
+            : ", or the thread was parked. Sending them also sends what is left waiting elsewhere in this session."}
         </span>
       </p>
       <div className="buttons">

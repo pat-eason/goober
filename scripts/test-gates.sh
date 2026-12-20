@@ -585,6 +585,17 @@ let handoff = all.agents.len();'
 seed_pass "other services may" $G $SERVICES/x.rs 'use super::terminal::Terminals;'
 r=$(new_repo); put "$r" Cargo.toml '[workspace]'; put "$r" $SERVICES/mod.rs 'mod chat;'
 expect_fail "the files have other names now" "$r" $G
+UI=app/src/renderer
+seed_fail "m2_standalone_ui_violation" $G $UI/threads/seed.ts "import '../terminal/pane'"
+seed_fail "the handoff screen" $G $UI/chat/seed.tsx 'import { Handoff } from "../handoff/dialog.tsx";'
+seed_fail "over several lines, from further down" $G $UI/threads/merge/seed.ts 'import {
+  pane,
+} from "../../terminal/pane.tsx";'
+seed_fail "loaded later" $G $UI/chat/text/seed.ts 'const pane = await import(`../../terminal/pane.tsx`);'
+seed_fail "one file of that name" $G $UI/threads/seed.ts 'import "../handoff.ts";'
+seed_fail "its style" $G $UI/threads/seed.css '@import "../terminal/terminal.css";'
+seed_pass "a thread that is handed off" $G $UI/threads/seed.ts 'const mode = "handoff"; // ../terminal/pane.tsx'
+seed_pass "other screens may" $G $UI/nav/seed.ts 'import { pane } from "../terminal/pane.tsx";'
 
 # --- check-install-scripts --------------------------------------------------
 G=check-install-scripts

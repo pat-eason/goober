@@ -30,11 +30,15 @@ import { useShown } from "./data/talk.ts";
 
 /** Nearer to the end than this is at the end, in pixels. */
 const AT_END = 8;
+/** How long to wait for a message that is far away, in frames. */
+const FRAMES = 120;
 /** How far beyond the visible part messages are in the page. */
 const MARGIN = "1200px 0px";
 
 export interface LogHandle {
   toEnd(): void;
+  /** Go to a message that the conversation has, with the keyboard. */
+  toMessage(id: string): Promise<void>;
   focus(): void;
 }
 
@@ -92,32 +96,72 @@ export function Log({
   const follows = useRef(conversation.position === undefined);
   const last = useRef(0);
   const [away, setAway] = useState(!follows.current);
+  const down = useRef<HTMLButtonElement>(null);
   const [nearness, setNearness] = useState<Nearness>();
 
+  // The way down goes once nobody needs it, and the keyboard may be on it.
+  const tellAway = useCallback((away: boolean) => {
+    if (!away && down.current?.contains(document.activeElement))
+      scroller.current?.focus({ preventScroll: true });
+    setAway(away);
+  }, []);
   const goDown = useCallback((box: HTMLElement) => {
     box.scrollTop = box.scrollHeight;
     last.current = box.scrollTop;
   }, []);
   // Asked after each scroll event and before the view goes along, because the
   // event can come after that. Then somebody who went up would be taken back.
-  const look = useCallback((box: HTMLElement) => {
-    const left = box.scrollHeight - box.clientHeight - box.scrollTop;
-    const up = box.scrollTop < last.current;
-    last.current = box.scrollTop;
-    // When it only got longer the user has gone nowhere.
-    if (left <= AT_END) follows.current = true;
-    else if (up) follows.current = false;
-    setAway(!follows.current);
-  }, []);
+  const look = useCallback(
+    (box: HTMLElement) => {
+      const left = box.scrollHeight - box.clientHeight - box.scrollTop;
+      const up = box.scrollTop < last.current;
+      last.current = box.scrollTop;
+      // When it only got longer the user has gone nowhere.
+      if (left <= AT_END) follows.current = true;
+      else if (up) follows.current = false;
+      tellAway(!follows.current);
+    },
+    [tellAway],
+  );
   const toEnd = useCallback(() => {
     follows.current = true;
-    setAway(false);
+    tellAway(false);
     if (scroller.current) goDown(scroller.current);
-  }, [goDown]);
+  }, [goDown, tellAway]);
+  const toMessage = useCallback(
+    async (id: string) => {
+      const box = scroller.current;
+      const at = conversation
+        .shown()
+        .chunks.findIndex(({ ids }) => ids.includes(id));
+      if (!box || at < 0) return;
+      follows.current = false;
+      tellAway(true);
+      // Its part can be far away, and comes into the page once it is near.
+      for (let tries = 0; tries < FRAMES; tries++) {
+        const message = box.querySelector<HTMLElement>(
+          `[data-message="${CSS.escape(id)}"]`,
+        );
+        const target = message ?? box.querySelectorAll(".chunk")[at];
+        if (!target) return;
+        const top = target.getBoundingClientRect().top;
+        const edge = box.getBoundingClientRect().top;
+        // With some of what was said before it.
+        box.scrollTop += top - edge - box.clientHeight / 4;
+        last.current = box.scrollTop;
+        if (message) {
+          point(message);
+          return;
+        }
+        await new Promise(requestAnimationFrame);
+      }
+    },
+    [conversation, tellAway],
+  );
   useImperativeHandle(
     ref,
-    () => ({ toEnd, focus: () => scroller.current?.focus() }),
-    [toEnd],
+    () => ({ toEnd, toMessage, focus: () => scroller.current?.focus() }),
+    [toEnd, toMessage],
   );
 
   useLayoutEffect(() => {
@@ -191,7 +235,9 @@ export function Log({
       </section>
       {away && (
         <div className="to-end">
-          <Button onClick={toEnd}>Go to the end</Button>
+          <Button ref={down} onClick={toEnd}>
+            Go to the end
+          </Button>
         </div>
       )}
     </div>
@@ -278,6 +324,18 @@ function Earlier({
       )}
     </div>
   );
+}
+
+/**
+ * The keyboard goes to it, and it has a frame until the keyboard goes on. The
+ * browser draws none by itself for somebody who uses the mouse.
+ */
+function point(message: HTMLElement): void {
+  message.focus({ preventScroll: true });
+  message.dataset.pointed = "";
+  message.addEventListener("blur", () => delete message.dataset.pointed, {
+    once: true,
+  });
 }
 
 const messagesIn = (box: Element) =>

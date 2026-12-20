@@ -3,9 +3,9 @@
 // follows the events along with the mirror, in nav/data/workspace.ts.
 
 import type { Event, MessageDelta, UsageToday } from "@goober/protocol";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
-import { listen } from "../../nav/data/workspace.ts";
+import { isFollowing, listen } from "../../nav/data/workspace.ts";
 import { forgetMessages } from "../../settings/parts/messages.ts";
 import { call, EngineError } from "../../shell/engine.ts";
 import {
@@ -20,7 +20,7 @@ import {
 import { Outbox, type Unsent } from "./outbox.ts";
 
 /** Conversations that stay up to date while nobody looks at them. */
-const KEPT = 4;
+const KEPT = 12;
 /** The user's newest messages, to look for one that may have arrived. */
 const RECENT = 50;
 
@@ -75,16 +75,10 @@ window.addEventListener("storage", ({ key }) => outbox.changed(key));
 /** The one used last is the last. */
 const conversations = new Map<string, Conversation>();
 const users = new Map<string, number>();
-/**
- * The subscription was taken on, so nothing is missed from now on. Only then is
- * the time to ask for what is there.
- */
-let joined = false;
 
 function receive(message: Delivery): void {
   switch (message.push) {
     case "subscribed":
-      joined = true;
       for (const conversation of conversations.values()) refresh(conversation);
       money.changed();
       break;
@@ -100,7 +94,6 @@ function receive(message: Delivery): void {
       }
       break;
     case "resync_required":
-      joined = false;
       for (const conversation of conversations.values()) conversation.reset();
       break;
   }
@@ -136,7 +129,7 @@ export function useConversation({ session, thread }: Line): Conversation {
     if (known) return known;
     const made = new Conversation({ session, thread }, source);
     conversations.set(key, made);
-    if (joined) refresh(made);
+    if (isFollowing()) refresh(made);
     return made;
   });
   useEffect(() => {
@@ -159,6 +152,44 @@ function tidy(): void {
     conversations.delete(key);
     users.delete(key);
   }
+}
+
+/** A message that a line has to show, wherever the reader is in it. */
+export interface Wanted {
+  id: string;
+  place: number;
+}
+
+const wanted = new Map<string, Wanted>();
+const wanting = new Set<() => void>();
+
+/**
+ * Go to a message of a line, with the keyboard, and load what is before it if
+ * need be. It happens as soon as the line is on the screen.
+ */
+export function showMessage(line: Line, message: Wanted): void {
+  wanted.set(keyOf(line), message);
+  for (const each of [...wanting]) each();
+}
+
+/** Calls `show` once for each message that this line has to show. */
+export function useWanted(line: Line, show: (message: Wanted) => void): void {
+  const latest = useRef(show);
+  latest.current = show;
+  const key = keyOf(line);
+  useEffect(() => {
+    const look = () => {
+      const message = wanted.get(key);
+      if (!message) return;
+      wanted.delete(key);
+      latest.current(message);
+    };
+    look();
+    wanting.add(look);
+    return () => {
+      wanting.delete(look);
+    };
+  }, [key]);
 }
 
 export const useShown = (conversation: Conversation): Shown =>
