@@ -22,7 +22,9 @@
 //! Reports can arrive in another order than they happened, because the tool does
 //! not wait for all of its hooks. So each has the time at which its hook began,
 //! and one from before the last beginning or end of a turn is too late to say
-//! anything.
+//! anything. Nor does a tool that was used say that work goes on, when its hook
+//! began in the first five seconds after a turn: on a busy machine the hook of
+//! the last tool can begin after the one for the end.
 
 use std::time::Duration;
 
@@ -238,8 +240,18 @@ impl Status {
         {
             self.last_step = Some((used.step, at));
         }
-        // It comes from before the turn that this is about.
-        if late(self.turn_at) {
+        // A hook that the tool does not wait for can even begin after the turn
+        // is over, though it is about something in it. A turn that has really
+        // begun says so first.
+        let between = matches!(
+            self.state,
+            State::Idle | State::Done | State::WorkingBackground | State::Errored
+        );
+        let straggles = matches!(event, Event::ToolUsed(_))
+            && between
+            && at.saturating_sub(self.turn_at) < LATE;
+        // Or it comes from before the turn that this is about.
+        if straggles || late(self.turn_at) {
             if let Event::ToolUsed(used) = event {
                 // What was said at the end of a turn has it already.
                 self.sent_off += usize::from(used.goes_on && !self.told);
@@ -543,9 +555,29 @@ mod tests {
         run.status.seen(run.now);
         assert_eq!(run.status.state(), State::Idle);
         run.status.seen(run.now);
+        run.at += LATE;
         assert_eq!(run.on(used("Bash")), State::Working, "from idle");
         run.on(ended(Some(0), 0, 0));
+        run.at += LATE;
         assert_eq!(run.on(used("Bash")), State::Working, "from done");
+    }
+
+    /// Its hook began after that for the end of the turn.
+    #[test]
+    fn the_last_tool_does_not_begin_another_turn() {
+        for end in [
+            ended(Some(0), 0, 0),
+            ended(Some(1), 0, 0),
+            Event::Interrupted,
+            Event::TurnFailed,
+        ] {
+            let mut run = Run::after(&WORKING);
+            let state = run.on(end);
+            assert_eq!(run.on(used("Read")), state);
+            assert_eq!(run.on(used_by_agent("Read")), state);
+            assert_eq!(run.on(Event::Prompted), State::Working);
+            assert_eq!(run.on(used("Read")), State::Working);
+        }
     }
 
     #[test]
@@ -574,6 +606,7 @@ mod tests {
         ] {
             let mut run = Run::after(&WORKING);
             run.on(before);
+            run.at += LATE;
             assert_eq!(run.on(used_by_agent("Read")), State::WorkingBackground);
             assert_eq!(run.on(asks("Bash", true)), State::NeedsYou);
             assert_eq!(run.types(), State::WorkingBackground, "back to what it was");

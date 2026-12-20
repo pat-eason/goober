@@ -468,16 +468,19 @@ fn methods_tell_nothing() {
 fn many_reports() {
     let mut yard = Yard::new();
     let (run, mut tool) = yard.start(json!({}));
-    tool.prompted();
+    // With more patience than a hook has, where one report has to count.
+    tool.order(json!({"report": "UserPromptSubmit"}));
     yard.until(&run, "working");
     let events = yard.history(&run).len();
     for _ in 0..60 {
         tool.tell(json!({"fire": "PostToolUse", "input": {"tool_name": "Read"}}));
     }
     // It ends while some of them are still on their way.
-    tool.done();
+    let over = json!({"background": [], "wakeups": 0});
+    tool.order(json!({"report": "Stop", "input": over}));
     yard.until(&run, "done");
-    tool.order(json!({"fire": "PostToolUse", "input": {"tool_name": "Read"}, "wait": true}));
+    // None of those that come now begins it again.
+    tool.order(json!({"report": "UserPromptSubmit"}));
     yard.until(&run, "working");
     assert_eq!(yard.history(&run).len(), events + 2, "only what changed");
 }
