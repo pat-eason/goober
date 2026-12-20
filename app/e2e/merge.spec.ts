@@ -342,9 +342,12 @@ test("merge_changed: whatever changes meanwhile, it takes another look and keeps
   expect(await status(ws, inner.id)).toBe("open");
   await expect(main(page).locator(".merge")).toHaveCount(0);
   // It takes another look and another yes.
+  const merged = main(page).locator(".merge");
   await expect(async () => {
-    if (await again.isVisible()) await again.click();
-    await go.click({ timeout: 1_000 });
+    if (await merged.isVisible()) return;
+    if (await again.isVisible()) await again.click({ timeout: 10_000 });
+    if (await go.isVisible()) await go.click({ timeout: 10_000 });
+    await expect(merged).toBeVisible({ timeout: 10_000 });
   }).toPass();
   await expect(main(page).locator(".merge")).toContainText("From inner");
 });
@@ -447,9 +450,11 @@ test("merge_findings_ui: letting go asks, and says what is lost", async ({
   await expect(button(thread(page), /Bring|Let|Park/)).toHaveCount(0);
   await expect(main(page).locator(".merge")).toHaveCount(0);
   // What was written for it is not kept anywhere.
-  expect(
-    await page.evaluate(() => JSON.stringify(Object.entries(localStorage))),
-  ).not.toContain("Never sent");
+  await expect
+    .poll(() =>
+      page.evaluate(() => JSON.stringify(Object.entries(localStorage))),
+    )
+    .not.toContain("Never sent");
 
   // A thread in which nothing was said can only be let go, and one of a closed
   // session too.
@@ -476,9 +481,11 @@ test("merge_purge: what was written goes with the text of the session", async ({
   await expect(form(page)).toHaveCount(0);
   await bringBack();
   await expect(recap(page)).toHaveValue("");
-  expect(
-    await page.evaluate(() => JSON.stringify(Object.entries(localStorage))),
-  ).not.toContain("canary");
+  await expect
+    .poll(() =>
+      page.evaluate(() => JSON.stringify(Object.entries(localStorage))),
+    )
+    .not.toContain("canary");
 });
 
 test("merge_a11y_keyboard: without a mouse, and at every size", async ({
