@@ -324,6 +324,91 @@ fn review_constraints() {
 }
 
 #[test]
+fn tasks_confirm_migration() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let (project, other, run) = (id("project"), id("folder project"), id("run"));
+    let confirm = |id: &str, project: &str| {
+        format!("INSERT INTO task_confirmation VALUES ('{id}', {project}, 'confirmed', NULL, 1, 1)")
+    };
+    accepted(&db, &confirm("c", &project));
+    accepted(&db, &confirm("o", &other));
+    let item = |of: &str, task: &str, revision: u32, place: u32| {
+        format!("INSERT INTO task_confirmation_item VALUES ('{of}', {task}, {revision}, {place})")
+    };
+    let (first, later) = (id("task"), id("later task"));
+    refused(
+        &db,
+        "a confirmation has tasks of its project",
+        &item("o", &first, 1, 1),
+    );
+    refused(&db, "FOREIGN KEY", &item("c", &first, 9, 1));
+    refused(&db, "CHECK", &item("c", &first, 1, 0));
+    accepted(&db, &item("c", &first, 1, 1));
+    refused(&db, "UNIQUE", &item("c", &later, 1, 1));
+    accepted(&db, &item("c", &later, 1, 2));
+    let left_out = |of: &str, task: &str| {
+        format!("INSERT INTO task_confirmation_left_out VALUES ('{of}', {task}, 1)")
+    };
+    let why = "a confirmation leaves out other tasks of its project";
+    refused(&db, why, &left_out("c", &first));
+    refused(&db, why, &left_out("o", &first));
+    let after =
+        |after: &str| format!("INSERT INTO task_confirmation_after VALUES ('c', {later}, {after})");
+    refused(&db, "FOREIGN KEY", &after(&id("suggestion")));
+    accepted(&db, &after(&first));
+    for table in [
+        "item SET revision",
+        "after SET task_id",
+        "left_out SET revision",
+    ] {
+        let sql = format!("UPDATE task_confirmation_{table} = 1");
+        refused(&db, "what was confirmed never changes", &sql);
+    }
+
+    // A run has one kickoff, and that has a confirmation that is used, or none.
+    let kickoff = |run: &str, confirmation: &str, skipped: u8| {
+        format!("INSERT INTO task_kickoff VALUES ({run}, {confirmation}, {skipped}, 1, NULL, 1)")
+    };
+    let another = format!(
+        "INSERT INTO coding_run (id, project_id, tool, cwd_content_id, state, created_seq,
+           updated_seq) VALUES ('r', {project}, 'x', 'text', 'starting', 1, 1)"
+    );
+    accepted(&db, &another);
+    let why = "a run starts with a confirmation of its project";
+    refused(&db, why, &kickoff("'r'", "'c'", 0));
+    let set = |id: &str, set: &str| format!("UPDATE task_confirmation SET {set} WHERE id = '{id}'");
+    refused(&db, "CHECK", &set("c", "state = 'void'"));
+    accepted(&db, &set("c", "state = 'used'"));
+    accepted(&db, &set("o", "state = 'used'"));
+    refused(&db, why, &kickoff("'r'", "'o'", 0));
+    refused(&db, "CHECK", &kickoff("'r'", "'c'", 1));
+    refused(&db, "CHECK", &kickoff("'r'", "NULL", 0));
+    refused(&db, "UNIQUE", &kickoff(&run, "NULL", 1));
+    refused(&db, "UNIQUE", &kickoff("'r'", &id("confirmation"), 0));
+    accepted(&db, &kickoff("'r'", "'c'", 0));
+    refused(&db, "FOREIGN KEY", "DELETE FROM coding_run WHERE id = 'r'");
+    accepted(
+        &db,
+        "UPDATE task_kickoff SET started_seq = 5 WHERE coding_run_id = 'r'",
+    );
+    refused(
+        &db,
+        "a run is started once",
+        "UPDATE task_kickoff SET started_seq = 6",
+    );
+    // Used once, and never again after that.
+    for again in ["state = 'confirmed'", "state = 'used'"] {
+        refused(&db, "a confirmation is used once", &set("c", again));
+    }
+    accepted(&db, &set("c", "state = 'void', void_code = 'x'"));
+    for again in ["'confirmed'", "'used'"] {
+        let again = format!("state = {again}, void_code = NULL");
+        refused(&db, "a confirmation is used once", &set("c", &again));
+    }
+}
+
+#[test]
 fn tasks_schema() {
     let (_dir, _store, world, db) = seeded();
     let id = |name: &str| format!("'{}'", world.id(name));
@@ -462,7 +547,7 @@ fn tasks_schema() {
 
     let asked = |task: &str, revision: u32| {
         format!(
-            "INSERT INTO task_asked VALUES ({}, {task}, {revision}, 1)",
+            "INSERT INTO task_asked VALUES ({}, {task}, {revision}, 1, NULL)",
             id("run")
         )
     };
