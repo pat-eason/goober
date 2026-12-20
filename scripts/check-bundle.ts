@@ -127,9 +127,12 @@ const symbols = run("/usr/bin/nm", engine);
 const texts = run("/usr/bin/strings", "-a", engine);
 const isScripted =
   /FakeProvider/.test(symbols) && /fake\.(script|more)/.test(texts);
-const mentions =
-  /FakeProvider|FakeStream/i.test(symbols) ||
-  /fake\.(script|more|requests|today)/.test(texts);
+// What a release build may have is known in one place.
+const features = run(
+  join(import.meta.dirname, "check-release-features.sh"),
+  join(import.meta.dirname, ".."),
+  engine,
+);
 // It only says where it would work, for a user who doesn't exist. Nothing is
 // opened or made.
 const { stdout: place } = spawnSync(engine, ["--print-data-dir"], {
@@ -140,14 +143,14 @@ must(place.startsWith("/made-up/Library/"), "the engine doesn't start");
 // Without these the lines above would see nothing.
 must(/ChatProvider/.test(symbols), "the engine has no names to look at");
 if (isTest) must(isScripted, "the engine has no scripted providers");
-else must(!mentions, "the engine has scripted providers");
+else must(features.includes("check-release-features: ok"), features);
 // The Keychain and the Trash of whoever runs it belong to the release only.
 must(
   /_SecItemCopyMatching/.test(symbols) !== isTest,
   "the Keychain is in the engine of the tests, or not in the real one",
 );
 must(
-  texts.includes("trashItemAtURL:resultingItemURL:error:") !== isTest,
+  features.includes("does not use the user's Trash") === isTest,
   "the Trash is in the engine of the tests, or not in the real one",
 );
 
