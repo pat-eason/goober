@@ -45,6 +45,7 @@ use goober_chat::provider::{Chunk, ProviderError, ProviderId, ProviderRequest, S
 use goober_chat::spend::{Approval, Ledger};
 use goober_chat::tokens::KnownPrefix;
 use goober_protocol::chat::UsageToday;
+use goober_protocol::search::AgentToday;
 use goober_secrets::Secret;
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use tokio::sync::{Mutex, watch};
@@ -430,20 +431,54 @@ impl Till {
         .await
     }
 
-    /// For showing. Begins no day.
-    pub(super) async fn usage_today(&self) -> Result<UsageToday, StoreError> {
+    /// Where the day began and what was spent in it, for showing. None when
+    /// nothing was asked for on this date. Begins no day.
+    async fn shown_day(&self) -> Result<Option<(i64, Ledger)>, StoreError> {
         let mut now = self.day.lock().await;
         if now.is_none() {
             *now = self.load().await?;
         }
-        let Some(day) = now.as_ref().filter(|day| self.date() <= day.day) else {
+        let day = now.as_ref().filter(|day| self.date() <= day.day);
+        Ok(day.map(|day| (day.start, day.ledger.clone())))
+    }
+
+    /// What one agent did today.
+    pub(super) async fn usage_today_of(&self, agent: Id) -> Result<AgentToday, StoreError> {
+        let Some((start, _)) = self.shown_day().await? else {
+            return Ok(AgentToday::default());
+        };
+        look_up(&self.database, move |r| {
+            let calls = r.rows(
+                "SELECT cost_micro_usd, purpose = 'reply' FROM usage_event
+                 WHERE seq > ?1 AND source = 'chat' AND agent_id = ?2",
+                (start, agent.as_str()),
+                |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, bool>(1)?)),
+            )?;
+            let mut today = AgentToday::default();
+            for (cost, is_reply) in calls {
+                today.replies += u64::from(is_reply);
+                match cost {
+                    Some(cost) => {
+                        today.cost_micro_usd =
+                            today.cost_micro_usd.saturating_add(cost.unsigned_abs());
+                    }
+                    None => today.unpriced += 1,
+                }
+            }
+            Ok(today)
+        })
+        .await
+    }
+
+    /// For showing.
+    pub(super) async fn usage_today(&self) -> Result<UsageToday, StoreError> {
+        let Some((start, ledger)) = self.shown_day().await? else {
             return Ok(UsageToday {
                 spent_micro_usd: 0,
                 reserved_micro_usd: 0,
                 unpriced: 0,
             });
         };
-        let start = day.start;
         let unpriced = self
             .database
             .run(move |store| {
@@ -459,8 +494,8 @@ impl Till {
             })
             .await?;
         Ok(UsageToday {
-            spent_micro_usd: day.ledger.spent().get(),
-            reserved_micro_usd: day.ledger.reserved().get(),
+            spent_micro_usd: ledger.spent().get(),
+            reserved_micro_usd: ledger.reserved().get(),
             unpriced,
         })
     }

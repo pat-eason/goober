@@ -188,26 +188,28 @@ async fn run(run: Run) -> Result<Finished, SpawnError> {
         mut stop,
         ..
     } = run;
+    let without_a_start = |end| {
+        Ok(Finished {
+            end,
+            output: Vec::new(),
+            errors: Vec::new(),
+        })
+    };
     tokio::select! {
         biased;
-        () = &mut stop => {
-            return Ok(Finished {
-                end: End::Stopped,
-                output: Vec::new(),
-                errors: Vec::new(),
-            });
-        }
+        () = &mut stop => return without_a_start(End::Stopped),
         () = std::future::ready(()) => {}
     }
     if !input.is_empty() {
         program = program.stdin(Stream::Pipe);
     }
-    // Starting can look at the directory, and a drive can take its time.
+    // Starting can look at the directory, and a drive can take its time. One
+    // that starts after all is killed, because nobody takes it.
     let starting = tokio::task::spawn_blocking(move || start(program, output));
-    let Ok(Ok(started)) = timeout(time, starting).await else {
-        return Err(SpawnError::Directory);
+    let Ok(started) = timeout(time, starting).await else {
+        return without_a_start(End::TimedOut);
     };
-    let (mut child, pipes, sink) = started?;
+    let (mut child, pipes, sink) = started.map_err(|_| SpawnError::Directory)??;
 
     let shared = Shared {
         sink: Arc::new(Mutex::new(sink)),

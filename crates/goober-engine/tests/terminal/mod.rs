@@ -420,6 +420,22 @@ impl App {
         self.call("test.look", json!({ "id": id }))
     }
 
+    /// How much a terminal has printed.
+    pub fn printed(&mut self, id: &str) -> u64 {
+        self.look(id)["output_bytes"].as_u64().expect("a number")
+    }
+
+    /// Wait until a terminal has printed more than `enough` bytes. However slowly,
+    /// as long as it goes on.
+    pub fn wait_for_output(&mut self, id: &str, enough: u64) {
+        let mut now = self.printed(id);
+        while now <= enough {
+            now = wait_for("more output", || {
+                Some(self.printed(id)).filter(|more| *more > now)
+            });
+        }
+    }
+
     /// Take in one frame.
     fn take(&mut self, kind: FrameKind, payload: &[u8]) {
         assert_eq!(kind, FrameKind::Output);

@@ -1,6 +1,7 @@
 //! One connection, from the handshake to the end.
 
 use std::future::poll_fn;
+use std::os::fd::AsFd;
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
@@ -277,7 +278,8 @@ async fn control(
     let (outbox, answers) = mpsc::channel(MAX_OUTBOX);
     // Declared first, so that it is there until the last request has ended.
     let feed = server.subscriptions.connect(id);
-    let seated = server.streams.connect(id, pid);
+    let socket = writer.as_ref().as_fd().try_clone_to_owned()?;
+    let seated = server.streams.connect(id, pid, socket);
     let mut requests = Requests {
         server,
         connection: id,

@@ -427,13 +427,15 @@ fn workspace_nothing_logged() {
     }
 
     // None was forgotten. `terminal_privacy.rs` does the same for terminals, and
-    // `files_private.rs` for files, and `agents_hooks.rs` for coding runs.
+    // `search_flow.rs` for the search, `files_private.rs` for files and
+    // `agents_hooks.rs` for coding runs.
     let others = [
         "coding_run.",
         "coding_tool.",
         "engine.",
         "events.",
         "files.",
+        "search.",
         "terminal.",
     ];
     let all = methods().into_iter();

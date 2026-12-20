@@ -16,7 +16,7 @@ use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
 use goober_protocol::threads::ThreadStatus;
 use goober_store::{
-    Actor, ContentKind, Id, NewEvent, RowChange, SearchDoc, Store, StoreError, Value as Stored,
+    Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as Stored,
 };
 use rusqlite::types::ValueRef;
 use serde::Deserialize;
@@ -113,12 +113,7 @@ struct Close {
     status: String,
 }
 
-#[derive(Deserialize)]
-struct Indexed {
-    message: String,
-}
-
-fn add_methods(context: &Context, registry: &mut Registry) {
+pub fn add_methods(context: &Context, registry: &mut Registry) {
     on_store(context, registry, "test.query", |store, params: Query| {
         store.read(|r| {
             r.query(&params.sql, [], |row| {
@@ -155,28 +150,6 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         let event = NewEvent::new(Actor::System, "test.closed", "thread", &thread).row(row);
         store.write(move |tx| tx.append(event))?;
         Ok(Value::Null)
-    });
-    on_store(context, registry, "test.index", |store, it: Indexed| {
-        let done = store.write(move |tx| {
-            let found = tx.query(
-                "SELECT c.id, c.body FROM message AS m
-                   JOIN content AS c ON c.id = m.body_content_id WHERE m.id = ?1",
-                [&it.message],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-            )?;
-            let (content, body) = found.into_iter().next().expect("has a text");
-            let content = goober_store::ContentId::parse(&content)?;
-            tx.index(&SearchDoc {
-                kind: "message",
-                ref_id: &it.message,
-                scope_id: None,
-                title_content_id: None,
-                title: "",
-                body_content_id: Some(&content),
-                body: &body,
-            })
-        });
-        done.map(|_| Value::Null)
     });
 
     let chat = context.chat.clone();
@@ -264,7 +237,7 @@ fn parse(id: &str) -> Id {
     Id::parse(id).expect("an id")
 }
 
-fn on_store<P: DeserializeOwned + Send + 'static>(
+pub fn on_store<P: DeserializeOwned + Send + 'static>(
     context: &Context,
     registry: &mut Registry,
     name: &'static str,

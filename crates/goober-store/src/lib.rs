@@ -69,6 +69,7 @@ mod purge;
 mod readers;
 mod recover;
 mod store;
+mod words;
 mod write;
 
 #[cfg(test)]

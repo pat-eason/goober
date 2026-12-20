@@ -9,6 +9,7 @@ export * from "./methods.js";
 export * from "./project_workspace.js";
 export * from "./project_workspace_removal.js";
 export * from "./registry.js";
+export * from "./search.js";
 export * from "./settings.js";
 export * from "./terminal.js";
 export * from "./thread_merge.js";

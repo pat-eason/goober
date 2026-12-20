@@ -114,7 +114,7 @@ struct Live {
     holder: Mutex<u64>,
     /// Counts input that can be an answer to a question.
     answers: watch::Sender<u64>,
-    /// Its end is in the database.
+    /// Its end is in the database, or could not be written down.
     recorded: watch::Sender<bool>,
     started: Instant,
     _place: OwnedSemaphorePermit,
@@ -481,6 +481,9 @@ impl Terminals {
                     "the stream connection is not being read",
                 ));
             };
+            // Not the terminal itself: a view that nobody reads must not keep one
+            // that was closed.
+            let recorded = live.recorded.subscribe();
             let making = tokio::task::spawn_blocking(move || live.terminal.attach());
             let Ok(attachment) = making.await else {
                 seat.close_view(number);
@@ -492,7 +495,7 @@ impl Terminals {
                 rows: snapshot.size.rows,
                 snapshot_bytes: u32::try_from(snapshot.vt.len()).unwrap_or(u32::MAX),
             };
-            seat.show(view, attachment, place);
+            seat.show(view, attachment, place, recorded);
             Ok(attached)
         })
     }

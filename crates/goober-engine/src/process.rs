@@ -1,7 +1,10 @@
 //! Facts about other processes, from the kernel.
 #![allow(unsafe_code)]
 
-use std::mem::{MaybeUninit, size_of};
+use std::collections::BTreeSet;
+use std::mem::{MaybeUninit, size_of, size_of_val};
+
+use nix::unistd::{Pid, getpgid, getsid};
 
 /// A moment on the kernel's monotonic clock, in its own ticks. Wall-clock time
 /// would do until someone, or a time server, sets the clock back.
@@ -34,21 +37,54 @@ const PROC_FLAG_INEXIT: u32 = 4;
 /// "Process debugging or suspension." From `sys/proc.h`.
 const SSTOP: u32 = 4;
 
+/// "The processes of this terminal". From `sys/proc_info.h` as well.
+const PROC_TTY_ONLY: u32 = 3;
+
 impl Kernel {
     /// Whether the process has finished and is not gone yet. On a terminal it
     /// stays like that until everything it printed has been read.
     pub(crate) fn is_exiting(&self, pid: i32) -> bool {
-        self.info(pid)
-            .is_some_and(|info| info.pbi_flags & PROC_FLAG_INEXIT != 0)
+        self.record(pid)
+            .is_some_and(|it| it.pbi_flags & PROC_FLAG_INEXIT != 0)
     }
 
     /// Whether a signal has stopped the process, such as that of Ctrl-Z. It does
     /// nothing until another one lets it go on.
     pub(crate) fn is_stopped(&self, pid: i32) -> bool {
-        self.info(pid).is_some_and(|info| info.pbi_status == SSTOP)
+        self.record(pid).is_some_and(|it| it.pbi_status == SSTOP)
     }
 
-    fn info(&self, pid: i32) -> Option<libc::proc_bsdinfo> {
+    /// The process groups in the session that `leader` leads on its terminal,
+    /// without its own. To a shell these are its jobs. What has left the
+    /// session, as a daemon does, is not among them. `leader` must not have been
+    /// reaped, or its number may stand for somebody else.
+    pub(crate) fn jobs(&self, leader: Pid) -> BTreeSet<Pid> {
+        let Some(record) = self.record(leader.as_raw()) else {
+            return BTreeSet::new();
+        };
+        let mut pids = vec![0_i32; 64];
+        loop {
+            let size = size_of_val(pids.as_slice()) as i32;
+            // SAFETY: the buffer is valid for writes of the `size` bytes passed.
+            let written = unsafe {
+                libc::proc_listpids(PROC_TTY_ONLY, record.e_tdev, pids.as_mut_ptr().cast(), size)
+            };
+            if written < size {
+                let found = usize::try_from(written).unwrap_or(0);
+                pids.truncate(found / size_of::<i32>());
+                break;
+            }
+            pids.resize(pids.len() * 2, 0);
+        }
+        let pids = pids.into_iter().map(|pid| Some(Pid::from_raw(pid)));
+        // Without a terminal the list can be of anybody. The session cannot.
+        pids.filter(|pid| getsid(*pid) == Ok(leader))
+            .filter_map(|pid| getpgid(pid).ok())
+            .filter(|group| *group != leader)
+            .collect()
+    }
+
+    fn record(&self, pid: i32) -> Option<libc::proc_bsdinfo> {
         let mut info = MaybeUninit::<libc::proc_bsdinfo>::uninit();
         let size = size_of::<libc::proc_bsdinfo>() as i32;
         // 1 asks for processes that are ending as well. Without it the kernel

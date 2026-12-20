@@ -44,7 +44,7 @@ pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
     Context, agents, chat, files, project_workspace, project_workspace_removal,
-    project_workspace_runner, settings, terminal, threads, workspace,
+    project_workspace_runner, search, settings, terminal, threads, workspace,
 };
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
@@ -143,6 +143,7 @@ pub fn run_with(
         context.chat.recover().await?;
         context.agents.recover().await;
         context.project_workspaces.recover().await?;
+        context.search.check();
         context.removal.recover_all();
         hooks.set_nonblocking(true)?;
         let hooks = UnixListener::from_std(hooks)?;
