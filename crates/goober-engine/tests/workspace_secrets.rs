@@ -325,6 +325,16 @@ fn workspace_nothing_logged() {
     ] {
         ask("session.create", bad);
     }
+    let lichen = app_agent(&mut ask, "lichen");
+    for params in [
+        json!({"session_id": session, "agent_id": lichen}),
+        json!({"session_id": session, "agent_id": lichen}),
+        json!({"session_id": session, "agent_id": word}),
+        json!({"session_id": word, "agent_id": lichen}),
+        json!({"session_id": session, "agent_id": lichen, word: word}),
+    ] {
+        ask("session.add_agent", params);
+    }
     for title in [&format!("{word} b"), &hidden, &long] {
         ask("session.rename", json!({"id": session, "title": title}));
     }

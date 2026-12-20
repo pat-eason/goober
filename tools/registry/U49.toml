@@ -1,0 +1,12 @@
+# What a tool may do with who takes part in a session. schema.md explains the
+# fields. The texts in `does` and `does_not` are shown to people.
+
+[[entry]]
+method = "session.add_agent"
+class = 2
+group = "make"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Adds this agent to the session. It can read everything said here so far, also when its provider has not seen any of it."
+does_not = "Asks the agent nothing and sends nothing. It answers when somebody mentions it."
+withheld = "It decides which provider reads a conversation, and an outside tool has no part in that."
+note = "The answer says when another provider gets to read the session. Say that on the card and after it, before the agent is asked anything."
