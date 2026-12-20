@@ -1,8 +1,13 @@
+import { HIDDEN_CLASS } from "../../shell/hidden.ts";
+
 /** Enough for a tab and its tooltip. */
 const LONGEST = 80;
 
 /** Controls, line ends, and what is not seen or reorders what is around it. */
-const NO_TEXT = /[\p{C}\p{Zl}\p{Zp}\p{Variation_Selector}]/gu;
+const NO_TEXT = new RegExp(
+  `[\\p{Cc}\\p{Cn}\\p{Co}\\p{Cs}${HIDDEN_CLASS}]`,
+  "gu",
+);
 
 /**
  * The title that a program gave itself. Whoever wrote the program's output

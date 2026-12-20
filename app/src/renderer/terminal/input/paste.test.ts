@@ -47,7 +47,9 @@ test("what nobody would see is pointed out, and stays", () => {
   const copied = "a\u{202e}b\u{200b}c\u{e0041}";
   const paste = inspectPaste(copied);
   expect(paste).toMatchObject({ text: copied, hidden: 3, ask: true });
-  expect(previewOf(paste).shown).toBe("a[U+202E]b[U+200B]c[U+E0041]");
+  expect(previewOf(paste).shown).toBe("a<U+202E>b<U+200B>c<U+E0041>");
+  // A blank that counts as a letter, and a joiner that joins nothing.
+  expect(inspectPaste("rm \u{3164}a\u{200d}b")).toMatchObject({ hidden: 2 });
 });
 
 test("the preview is the beginning, however much there is", () => {

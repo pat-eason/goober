@@ -426,8 +426,9 @@ fn workspace_nothing_logged() {
         ask(method, json!({"provider": "openai"}));
     }
 
-    // None was forgotten. `terminal_privacy.rs` does the same for terminals.
-    let others = ["engine.", "events.", "terminal."];
+    // None was forgotten. `terminal_privacy.rs` does the same for terminals, and
+    // `files_private.rs` for files.
+    let others = ["engine.", "events.", "terminal.", "files."];
     let all = methods().into_iter();
     let all: BTreeSet<_> = all
         .filter(|it| !others.iter().any(|other| it.starts_with(other)))

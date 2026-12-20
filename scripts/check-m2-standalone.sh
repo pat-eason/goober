@@ -38,6 +38,24 @@ elif [ -f Cargo.toml ]; then
   if [ -d crates/goober-engine/src/services ]; then gate_fail "crates/goober-worktree is missing"; fi
 fi
 
+# --- Reading files ------------------------------------------------------------
+
+# Whoever shows a file needs nothing of the rest, and git least of all: it runs
+# programs that a repository names.
+files='^crates/goober-engine/src/services/files(/.*)?\.rs$'
+gate_fail_if_output "the code that shows files uses terminals, agents or the chat" \
+  "$(gate_rust "$files" | without_strings | grep -E "$names" || true)"
+if [ -f crates/goober-files/Cargo.toml ]; then
+  if ! tree=$(cargo tree --locked -p goober-files --all-features --target all 2>&1); then
+    gate_fail "cargo tree failed" "$tree"
+    gate_done
+  fi
+  gate_fail_if_output "goober-files depends on another part of Goober" \
+    "$(printf '%s\n' "$tree" | grep -E '(^|[^A-Za-z0-9_-])goober-[a-z]+ v[0-9]' | grep -v '^goober-files v' || true)"
+elif [ -f crates/goober-engine/src/services/files.rs ]; then
+  gate_fail "crates/goober-files is missing"
+fi
+
 # --- Chat, threads, and the projects and sessions they are in ----------------
 
 services='crates/goober-engine/src/services'

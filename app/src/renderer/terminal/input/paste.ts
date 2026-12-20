@@ -4,12 +4,10 @@
 // can put a line break into it, which runs a command at once, or a sequence
 // that ends the paste early, so that the rest counts as typed.
 
+import { parts, unhidden } from "../../shell/hidden.ts";
+
 /** What a person types has none of these, so a program never gets them. */
 const CONTROLS = /[\p{Cc}--[\t\n\r]]/gv;
-
-/** Reorders the text around it, or takes no place, so nobody sees it. */
-const HIDDEN =
-  /[\p{Bidi_Control}\u{200B}\u{2060}-\u{2064}\u{FEFF}\u{E0000}-\u{E007F}]/gu;
 
 const LINE_END = /\r\n?|\n/g;
 
@@ -40,7 +38,8 @@ export function inspectPaste(copied: string): Paste {
     ends += 1;
     return "\r";
   });
-  const hidden = clean.match(HIDDEN)?.length ?? 0;
+  const unseen = parts(text, "\r\t").filter((it) => typeof it !== "string");
+  const hidden = unseen.length;
   return {
     text,
     // Nothing after the last line end is no line of its own.
@@ -55,13 +54,7 @@ export function inspectPaste(copied: string): Paste {
 export function previewOf({ text }: Paste): { shown: string; more: boolean } {
   const start = text.slice(0, PREVIEW_CHARACTERS);
   const shown = start.split("\r").slice(0, PREVIEW_LINES).join("\n");
-  return {
-    shown: shown.replace(
-      HIDDEN,
-      (each) => `[U+${(each.codePointAt(0) ?? 0).toString(16).toUpperCase()}]`,
-    ),
-    more: shown.length < text.length,
-  };
+  return { shown: unhidden(shown), more: shown.length < text.length };
 }
 
 /**

@@ -1,0 +1,27 @@
+//! How much there can be of anything.
+
+/// The largest file whose text is read, in bytes.
+pub const FILE_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Zero bytes are looked for in this much of the start of a file. Text has none.
+pub const BINARY_LOOK: usize = 8 * 1024;
+
+/// Lines of a file that are given back.
+pub const LINES: usize = 50_000;
+
+/// A line with more characters than this is pointed out.
+pub const LONG_LINE: usize = 5_000;
+
+/// Entries of a directory that are given back.
+pub const ENTRIES: usize = 5_000;
+
+/// Names of a directory that are looked at. Whatever comes after these is left
+/// out without having been compared with them.
+pub const NAMES: usize = 1_000_000;
+
+/// The longest path inside of a folder, in bytes. macOS takes no longer one.
+pub const PATH_BYTES: usize = 1023;
+
+/// Directories that are remembered as changed until somebody asks. With more,
+/// the answer is to look at everything again.
+pub const CHANGED: usize = 1_000;
