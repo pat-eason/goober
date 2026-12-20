@@ -8,7 +8,10 @@
 }
 
 /* The places for the key and the models, while there is nothing in them. */
-.page [data-setting-id]:empty:not(input) {
+:is(
+  [data-setting-id="litellm.auth"],
+  [data-setting-id="litellm.models"]
+):empty {
   display: none;
 }
 
