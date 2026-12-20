@@ -976,9 +976,12 @@ test("workspace_findings_ui: a project leaves a channel whose name is gone", asy
   expect(await violations(page)).toEqual([]);
   await move.getByRole("button", { name: "Move this project" }).click();
   await expect(move).toHaveCount(0);
-  expect((await ws.call("project.get", { id: project })).channel_id).toBe(
-    other,
-  );
+  // The page shows it before the engine has it.
+  await expect
+    .poll(
+      async () => (await ws.call("project.get", { id: project })).channel_id,
+    )
+    .toBe(other);
 });
 
 test("repositories: where they are changed, and how one leaves", async ({
