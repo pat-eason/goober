@@ -39,7 +39,7 @@ fn entered_and_then_started() {
     let start = params(&yard, json!({"text": "all the tasks\u{200b}"}));
     let run = yard.scene.app.value("test.start_for", start);
     assert_eq!(told(&mut yard), ["entered", "started"], "before the answer");
-    let tool = Tool::of(&yard.home(), &run);
+    let tool = Tool::of(&yard, &run);
     // What is stored is one thing and what is sent another.
     let sent = tool.argv()[4].clone();
     assert!(sent.ends_with("\n\nall the tasks<U+200B>"));
@@ -71,7 +71,7 @@ fn an_errand_without_a_text() {
     let mut yard = Yard::new();
     let start = params(&yard, json!({}));
     let run = yard.scene.app.value("test.start_for", start);
-    let tool = Tool::of(&yard.home(), &run);
+    let tool = Tool::of(&yard, &run);
     assert_eq!(tool.argv().len(), 4);
 }
 

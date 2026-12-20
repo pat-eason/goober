@@ -533,9 +533,12 @@ fn the_engine_does_not_answer() {
     let (run, mut tool) = yard.start(json!({}));
     yard.until(&run, "idle");
     // The hooks have to give up by themselves, and each of them ends well.
+    // Nobody can ask the engine whether they counted, so they are fired once.
     yard.scene.engine.signal(nix::sys::signal::Signal::SIGSTOP);
-    tool.prompted();
-    tool.asks("ls");
+    let prompt = json!({"fire": "UserPromptSubmit", "input": {}, "wait": true});
+    tool.fire_once(prompt);
+    let asks = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+    tool.fire_once(json!({"fire": "PermissionRequest", "input": asks, "wait": true}));
     yard.scene.engine.signal(nix::sys::signal::Signal::SIGCONT);
     // Afterwards it goes on as before.
     tool.prompted();

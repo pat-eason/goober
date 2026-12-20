@@ -11,10 +11,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::common::wait_for;
+use crate::common::{Client, PATIENCE, wait_for};
 use crate::projws::Scene;
 use crate::workspace::{App, folder_params, id};
 
@@ -22,11 +23,16 @@ const TOOL: &str = include_str!("fake-tool.pl");
 
 /// The real program that hooks run. It is another package, so cargo does not
 /// promise to have built it for these tests.
+///
+/// Several test programs can start at once and each wants it. A lock beside the
+/// build lets one build it and the others wait, and then they find it built.
 fn hook_program() -> &'static Path {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
     BUILT.get_or_init(|| {
         let this = std::env::current_exe().expect("this binary");
         let dir = this.ancestors().nth(2).expect("the directory of the build");
+        let lock = fs::File::create(dir.join("goober-hook.lock")).expect("makes the lock");
+        lock.lock().expect("waits for the other builds");
         let mut cargo = Command::new(env!("CARGO"));
         cargo
             .args(["build", "--quiet", "--offline", "--package", "goober-hook"])
@@ -36,9 +42,15 @@ fn hook_program() -> &'static Path {
         if dir.ends_with("release") {
             cargo.arg("--release");
         }
-        assert!(cargo.status().expect("runs cargo").success());
+        let built = cargo.output().expect("runs cargo");
+        assert!(
+            built.status.success(),
+            "cargo could not build goober-hook for the tests ({}):\n{}",
+            built.status,
+            String::from_utf8_lossy(&built.stderr)
+        );
         let program = dir.join("goober-hook");
-        assert!(program.is_file(), "it was built");
+        assert!(program.is_file(), "cargo built no {}", program.display());
         program
     })
 }
@@ -128,7 +140,7 @@ impl Yard {
     pub fn start(&mut self, more: Value) -> (String, Tool) {
         let params = self.params(more);
         let run = self.scene.app.value("coding_run.start", params);
-        (id(&run), Tool::of(&self.home(), &run))
+        (id(&run), Tool::of(self, &run))
     }
 
     pub fn start_refused(&mut self, more: Value) -> String {
@@ -139,7 +151,7 @@ impl Yard {
     pub fn resume(&mut self, run: &str, more: Value) -> Tool {
         let params = resume_params(run, more);
         let run = self.scene.app.value("coding_run.resume", params);
-        Tool::of(&self.home(), &run)
+        Tool::of(self, &run)
     }
 
     pub fn resume_refused(&mut self, run: &str, more: Value) -> String {
@@ -206,18 +218,52 @@ pub struct Tool {
     /// What it was started with, as it says.
     pub call: Value,
     ordered: usize,
+    /// Its run, and a connection to the engine that asks about it.
+    run: String,
+    engine: Client,
+}
+
+/// What the engine says about the reports of a run.
+struct Counted {
+    taken: u64,
+    open: u64,
 }
 
 impl Tool {
-    pub fn of(home: &Path, run: &Value) -> Self {
+    pub fn of(yard: &Yard, run: &Value) -> Self {
         let terminal = run["terminal_id"].as_str().expect("a terminal").to_owned();
-        let dir = home.join("tools").join(&terminal);
+        let dir = yard.home().join("tools").join(&terminal);
         let call = wait_for("the tool starts", || fs::read(dir.join("call")).ok());
         Self {
             dir,
             terminal,
             call: serde_json::from_slice(&call).expect("JSON"),
             ordered: 0,
+            run: id(run),
+            engine: yard.scene.engine.enter(),
+        }
+    }
+
+    /// None when its program has ended.
+    fn counted(&mut self) -> Option<Counted> {
+        let it = self.engine.call("test.reports", json!({"id": self.run}));
+        let number = |name: &str| it[name].as_u64();
+        Some(Counted {
+            taken: number("taken")?,
+            open: number("open")?,
+        })
+    }
+
+    /// Once the engine has looked at every connection of the run's hooks.
+    fn settled(&mut self) -> Option<u64> {
+        let started = Instant::now();
+        loop {
+            let counted = self.counted()?;
+            if counted.open == 0 {
+                return Some(counted.taken);
+            }
+            assert!(started.elapsed() < PATIENCE, "timed out: the engine reads");
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -266,8 +312,32 @@ impl Tool {
         self.fire_as(json!({"fire": event, "input": input, "wait": true}));
     }
 
-    /// Each hook has to end well and say nothing.
+    /// The same with another order, and until the report has counted.
+    ///
+    /// A hook gives up when it has not reached the engine within its time, which
+    /// on a busy machine can happen to any of them. Then the same event is fired
+    /// again, but only when it is certain that the first did not count: the hook
+    /// has ended, and the engine has nothing of its run open, so nothing of it
+    /// can count any more.
     pub fn fire_as(&mut self, order: Value) {
+        let started = Instant::now();
+        loop {
+            let Some(before) = self.settled() else {
+                // Its program has ended, so nothing counts.
+                return self.fire_once(order);
+            };
+            self.fire_once(order.clone());
+            match self.settled() {
+                Some(after) if after > before => return,
+                None => return,
+                Some(_) => {}
+            }
+            assert!(started.elapsed() < PATIENCE, "timed out: the report counts");
+        }
+    }
+
+    /// Fire once, whether the report counts or not.
+    pub fn fire_once(&mut self, order: Value) {
         let results = self.order(order);
         for result in results.as_array().expect("a list") {
             assert_eq!(*result, json!({"status": 0, "printed": ""}));
