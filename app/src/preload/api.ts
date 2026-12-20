@@ -126,6 +126,15 @@ export interface GooberApi {
    * engine to say.
    */
   chooseFolder(): Promise<string | null>;
+  /**
+   * Sign in with ChatGPT, with the ticket of `chatgpt.sign_in_notice`. Opens the
+   * browser only right after a click or a key. Says `waiting`, or a code such as
+   * `no_click` or one of the engine's; never the address it opened. Whether the
+   * sign-in worked is for `chatgpt.sign_in_state` to say.
+   */
+  chatgptSignIn(
+    ticket: string,
+  ): Promise<{ state: "waiting" } | { error: string }>;
   /** Told at once, and again whenever it changes. Returns a function that ends it. */
   onStatus(handler: (status: EngineStatus) => void): () => void;
 }
@@ -139,6 +148,7 @@ export const CHANNEL = {
   status: "goober:status",
   openLink: "goober:open-link",
   chooseFolder: "goober:choose-folder",
+  chatgptSignIn: "goober:chatgpt-sign-in",
 } as const;
 
 export const appError = (code: AppErrorCode, message: string): ErrorBody => ({
