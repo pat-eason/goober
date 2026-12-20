@@ -40,8 +40,10 @@ use crate::services::workspace::{Rows, versioned};
 
 mod kickoff;
 mod set;
+mod tools;
 
-pub use kickoff::{Asks, Kickoffs};
+pub use kickoff::{Asks, Handoff, Kickoffs};
+pub use tools::Tools;
 
 use set::{Set, differences};
 
@@ -61,22 +63,15 @@ impl Tasks {
         origin: AppOrigin,
         params: ReviewTasks,
     ) -> Result<Versioned<TaskReview>, TaskError> {
-        let previews = self.previews.clone();
+        let (previews, tools) = (self.previews.clone(), self.tools.clone());
         self.write(move |tx| {
             check_project_open(tx, &params.project_id)?;
+            let tool = tools.find(&params.tool)?;
             end_those_that_are_over(tx, &previews, &params.project_id)?;
             let last = Last::read(tx, &params.project_id)?;
             let before = last.came_to_nothing.then_some(&last.set);
-            let review = show(
-                tx,
-                &previews,
-                &origin,
-                &params.project_id,
-                &BTreeSet::new(),
-                before,
-                &last,
-            )?;
-            versioned(tx, review)
+            let set = Set::read(tx, &params.project_id, &tool, &BTreeSet::new())?;
+            versioned(tx, show(tx, &previews, &origin, set, before, &last)?)
         })
         .await
     }
@@ -104,7 +99,8 @@ impl Tasks {
                 false => left_out.remove(&params.task_id),
             };
             let last = Last::read(tx, project)?;
-            let review = show(tx, &previews, &origin, project, &left_out, None, &last)?;
+            let set = Set::read(tx, project, &old.set.tool, &left_out)?;
+            let review = show(tx, &previews, &origin, set, None, &last)?;
             // Whoever still has the old one on screen is told by this.
             let _ = old.instead.set(left_out);
             versioned(tx, review)
@@ -138,13 +134,11 @@ impl Tasks {
             let old = &shown.from;
             let project = &old.set.project;
             check_project_open(tx, project)?;
-            let left_out = old.instead.get();
-            let now = Set::read(tx, project, left_out.unwrap_or(&old.set.left_out))?;
+            let left_out = old.instead.get().unwrap_or(&old.set.left_out);
+            let now = Set::read(tx, project, &old.set.tool, left_out)?;
             if shown.check(&now.bytes()).is_err() {
                 let last = Last::read(tx, project)?;
-                let left_out = &now.left_out;
-                let before = Some(&old.set);
-                let review = show(tx, &previews, &origin, project, left_out, before, &last)?;
+                let review = show(tx, &previews, &origin, now, Some(&old.set), &last)?;
                 let changed = TasksConfirmed::TasksChanged(Box::new(review));
                 return versioned(tx, changed);
             }
@@ -153,6 +147,7 @@ impl Tasks {
             let answer = TaskConfirmation {
                 confirmation_id: id.to_string(),
                 project_id: project.clone(),
+                tool: now.tool.id.clone(),
                 tasks: super::suggest::count(now.items.len()),
                 left_out: super::suggest::count(now.left_out.len()),
                 expires_in_ms: life(),
@@ -195,19 +190,18 @@ fn refuse(problem: &'static str) -> TaskError {
     TaskError::refused(problem, message)
 }
 
-/// Show the tasks as they are now. `before` is what the user has seen of them, to
+/// Show the tasks, which were read just now. `before` is what the user has seen of them, to
 /// say what is different.
 fn show(
     db: &impl Rows,
     previews: &Previews,
     origin: &AppOrigin,
-    project: &str,
-    left_out: &BTreeSet<String>,
+    set: Set,
     before: Option<&Set>,
     last: &Last,
 ) -> Result<TaskReview, TaskError> {
-    let set = Set::read(db, project, left_out)?;
-    let all = list(db, project)?;
+    let (project, tool) = (set.project.clone(), set.tool.id.clone());
+    let all = list(db, &project)?;
     let numbers = all.tasks.iter().map(|task| (task.id.clone(), task.number));
     let numbers: HashMap<String, u32> = numbers.collect();
     let open = all.tasks.into_iter();
@@ -255,7 +249,8 @@ fn show(
     let id = previews.show(origin, Kind::TaskReview, bytes, reviewed);
     Ok(TaskReview {
         review_id: id.to_string(),
-        project_id: project.to_owned(),
+        project_id: project,
+        tool,
         tasks,
         left_out,
         set_aside,
@@ -271,19 +266,20 @@ fn show(
 struct Last {
     set: Set,
     left_out: HashMap<String, u32>,
-    /// Nothing was started with it, as far as anybody knows.
+    /// Nothing was started with it, as far as anybody knows. So what the user has
+    /// read of it need not be read again.
     came_to_nothing: bool,
 }
 
 impl Last {
     fn read(db: &impl Rows, project: &str) -> Result<Self, TaskError> {
         let last = db.one(
-            "SELECT id, state = 'void' FROM task_confirmation WHERE project_id = ?1
+            "SELECT id, state <> 'used' FROM task_confirmation WHERE project_id = ?1
              ORDER BY created_seq DESC LIMIT 1",
             [project],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
         )?;
-        let Some((id, void)) = last else {
+        let Some((id, came_to_nothing)) = last else {
             return Ok(Self {
                 set: Set::empty(project),
                 left_out: HashMap::new(),
@@ -298,7 +294,7 @@ impl Last {
         Ok(Self {
             set: Set::confirmed(db, project, &id)?,
             left_out: left_out.into_iter().collect(),
-            came_to_nothing: void,
+            came_to_nothing,
         })
     }
 

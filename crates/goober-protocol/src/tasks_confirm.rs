@@ -13,6 +13,9 @@ use crate::workspace::StoredText;
 #[cfg_attr(test, derive(TS), ts(export, export_to = "tasks_confirm.ts"))]
 pub struct ReviewTasks {
     pub project_id: String,
+    /// The id of the coding tool that is to be started, as coding runs have it.
+    /// What is confirmed is good for this one only.
+    pub tool: String,
 }
 
 /// What the user has to see before a build: the open tasks as they are now.
@@ -24,6 +27,8 @@ pub struct ReviewTasks {
 pub struct TaskReview {
     pub review_id: String,
     pub project_id: String,
+    /// Which coding tool it is for. Show its name.
+    pub tool: String,
     /// What is in the build, in the order in which it is sent.
     pub tasks: Vec<ReviewedTask>,
     /// "Not this time". They stay open.
@@ -55,9 +60,9 @@ pub struct ReviewedTask {
     pub after_left_out: Vec<u32>,
     /// Compared with the last time that the user confirmed something here.
     pub since_last: SinceLast,
-    /// The user has seen exactly this text in a review that came to nothing: it
-    /// was over, something else has changed, or the build did not start. It need
-    /// not be shown as new.
+    /// The user has seen exactly this text in a review with which nothing was
+    /// started: it was over, something else has changed, it was for another tool,
+    /// or the build did not start. It need not be shown as new.
     pub seen: bool,
 }
 
@@ -135,6 +140,7 @@ pub enum TasksConfirmed {
 pub struct TaskConfirmation {
     pub confirmation_id: String,
     pub project_id: String,
+    pub tool: String,
     pub tasks: u32,
     pub left_out: u32,
     pub expires_in_ms: u64,
@@ -157,8 +163,11 @@ pub struct RunKickoff {
     pub skipped: bool,
     /// What it was given, to the letter, with a placeholder for what was deleted
     /// since. Only the fixed first line is missing that stands before every text
-    /// of Goober's. Null when a later Goober has written it.
+    /// of Goober's. Null when it cannot be told to the letter: a later Goober has
+    /// written it, or there were `decisions` in it.
     pub text: Option<String>,
+    /// How many decisions it was given beside the tasks.
+    pub decisions: u32,
     /// Some of it was deleted.
     pub purged: bool,
     pub tasks: Vec<AskedTask>,

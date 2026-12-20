@@ -51,7 +51,14 @@ export type LeaveOutTask = {
 /**
  * Parameters of `tasks.review`.
  */
-export type ReviewTasks = { project_id: string };
+export type ReviewTasks = {
+  project_id: string;
+  /**
+   * The id of the coding tool that is to be started, as coding runs have it.
+   * What is confirmed is good for this one only.
+   */
+  tool: string;
+};
 
 export type ReviewedTask = {
   task: Task;
@@ -69,9 +76,9 @@ export type ReviewedTask = {
    */
   since_last: SinceLast;
   /**
-   * The user has seen exactly this text in a review that came to nothing: it
-   * was over, something else has changed, or the build did not start. It need
-   * not be shown as new.
+   * The user has seen exactly this text in a review with which nothing was
+   * started: it was over, something else has changed, it was for another tool,
+   * or the build did not start. It need not be shown as new.
    */
   seen: boolean;
 };
@@ -85,9 +92,14 @@ export type RunKickoff = {
   /**
    * What it was given, to the letter, with a placeholder for what was deleted
    * since. Only the fixed first line is missing that stands before every text
-   * of Goober's. Null when a later Goober has written it.
+   * of Goober's. Null when it cannot be told to the letter: a later Goober has
+   * written it, or there were `decisions` in it.
    */
   text: string | null;
+  /**
+   * How many decisions it was given beside the tasks.
+   */
+  decisions: number;
   /**
    * Some of it was deleted.
    */
@@ -126,6 +138,7 @@ export type TaskChangeKind =
 export type TaskConfirmation = {
   confirmation_id: string;
   project_id: string;
+  tool: string;
   tasks: number;
   left_out: number;
   expires_in_ms: number;
@@ -140,6 +153,10 @@ export type TaskConfirmation = {
 export type TaskReview = {
   review_id: string;
   project_id: string;
+  /**
+   * Which coding tool it is for. Show its name.
+   */
+  tool: string;
   /**
    * What is in the build, in the order in which it is sent.
    */

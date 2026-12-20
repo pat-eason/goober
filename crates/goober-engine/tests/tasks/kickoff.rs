@@ -3,17 +3,25 @@
 
 use std::process::Command;
 
-use goober_engine::tasks::{Asks, Kickoffs, TaskError};
+use goober_engine::tasks::{Asks, Handoff, Kickoffs, TaskError};
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
 use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, RowChange, Value as Stored};
 use goober_store::{Store, StoreError, WriteTx};
+use goober_tasks::envelope::{Answer, Decision, Mentions, Part};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-#[derive(Deserialize)]
+/// The tool that the tests start when they do not say which.
+pub const TOOL: &str = "a-tool";
+pub const OTHER_TOOL: &str = "other-tool";
+
+#[derive(Clone, Deserialize)]
 struct Start {
     project: String,
+    tool: Option<String>,
+    #[serde(default)]
+    decisions: Vec<Chosen>,
     /// Null for a start without tasks.
     confirmation: Option<String>,
     brief: Option<String>,
@@ -23,7 +31,45 @@ struct Start {
     fails: String,
 }
 
+/// A decision, with one answer when it is made.
+#[derive(Clone, Deserialize)]
+struct Chosen {
+    id: String,
+    question: String,
+    answers: Vec<String>,
+}
+
+impl Start {
+    fn tool(&self) -> &str {
+        self.tool.as_deref().unwrap_or(TOOL)
+    }
+
+    fn with<T>(&self, project: &Id, asks: &Asks, job: impl FnOnce(&Handoff<'_>) -> T) -> T {
+        let decisions = self.decisions.iter().map(|it| Decision {
+            id: &it.id,
+            question: Part::Text(&it.question),
+            answer: match &it.answers[..] {
+                [made] => Answer::Decided(Part::Text(made)),
+                open => Answer::Open(open.iter().map(|it| Part::Text(it)).collect()),
+            },
+        });
+        job(&Handoff {
+            project,
+            tool: self.tool(),
+            asks,
+            brief: self.brief.as_deref(),
+            decisions: &decisions.collect::<Vec<_>>(),
+        })
+    }
+}
+
 pub fn add_methods(context: &Context, registry: &mut Registry) {
+    // One that has no file mentions, and one of which that is not known.
+    context.tasks.tools().ask_by(|tool| match tool {
+        TOOL => Some(Mentions::Harmless),
+        OTHER_TOOL => Some(Mentions::WrittenOut),
+        _ => None,
+    });
     let (database, tasks) = (context.database.clone(), context.tasks.clone());
     registry.method("test.start", move |origin: AppOrigin, it: Start| {
         let database = database.clone();
@@ -35,10 +81,10 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 None => Asks::Nothing,
             };
             // What the user would be shown before.
-            let (of, what, brief) = (project.clone(), asks.clone(), it.brief.clone());
+            let (of, what, what_for) = (project.clone(), asks.clone(), it.clone());
             let on = kickoffs.clone();
             let shown = database
-                .run(move |store| store.read(|r| on.text(r, &of, &what, brief.as_deref())))
+                .run(move |store| store.read(|r| what_for.with(&of, &what, |it| on.text(r, it))))
                 .await?;
             if it.fails == "setup" {
                 let on = kickoffs.clone();
@@ -46,12 +92,12 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 database.run(job).await?;
                 return Ok(json!({"shown": shown, "run": null}));
             }
-            let (run, brief) = (Id::new(), it.brief.clone());
+            let (run, what_for) = (Id::new(), it.clone());
             let (new, on) = (run.clone(), kickoffs.clone());
             let job = move |store: &Store| {
                 store.write(move |tx| {
-                    enter(tx, &new, &project, brief.as_deref())?;
-                    on.enter(tx, &new, &project, &asks, brief.as_deref())
+                    enter(tx, &new, &project, &what_for)?;
+                    what_for.with(&project, &asks, |it| on.enter(tx, &new, it))
                 })
             };
             let text = database.run(job).await?.value;
@@ -133,20 +179,17 @@ struct RunIs {
     state: String,
 }
 
-fn enter(
-    tx: &mut WriteTx<'_>,
-    run: &Id,
-    project: &Id,
-    brief: Option<&str>,
-) -> Result<(), TaskError> {
+fn enter(tx: &mut WriteTx<'_>, run: &Id, project: &Id, it: &Start) -> Result<(), TaskError> {
     let cwd = tx.text(ContentKind::PATH, "/somewhere");
+    let brief = it.brief.as_deref();
     let brief = brief.map(|brief| tx.text(ContentKind::BRIEF, brief));
     let row = RowChange::insert(
         "coding_run",
         [("id", run.into())],
         [
             ("project_id", project.into()),
-            ("tool", "a-tool".into()),
+            // An adapter has its name in the source, as the store wants it.
+            ("tool", (&*it.tool().to_owned().leak()).into()),
             ("cwd_content_id", (&cwd).into()),
             ("brief_content_id", brief.as_ref().into()),
             ("state", "starting".into()),

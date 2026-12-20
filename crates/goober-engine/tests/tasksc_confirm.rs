@@ -9,6 +9,7 @@ mod workspace;
 use chat::{Room, Talk};
 use delivery::Follower;
 use serde_json::{Value, json};
+use tasks::kickoff::{OTHER_TOOL, TOOL};
 use tasks::{
     Build, Plan, crash_and_restart, first, ids, in_review, line, room, show, shown, start,
     with_list,
@@ -459,6 +460,68 @@ fn confirm_subset() {
         "review_id": with["review_id"], "task_id": tasks[0], "leave_out": true,
     });
     assert_eq!(app.code("tasks.leave_out", elsewhere), "task_not_found");
+}
+
+/// A yes is for one coding tool, whichever ones there are.
+#[test]
+fn confirm_binds_the_tool() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let project = room.project.as_str();
+    app.add(project, "Read @notes.md");
+    let review = |app: &mut Follower, tool: &str| {
+        app.value("tasks.review", json!({"project_id": project, "tool": tool}))
+    };
+    let begin = |app: &mut Follower, confirmation: &Value, tool: &str| {
+        let params = json!({
+            "project": project, "confirmation": confirmation, "tool": tool,
+            "brief": "As in @~/x.",
+        });
+        app.try_run("test.start", params)
+    };
+    let one = review(&mut app, TOOL);
+    assert_eq!(one["tool"], TOOL);
+    let left = app.leave_out(&one, &in_review(&one)[0], false);
+    assert_eq!(left["tool"], TOOL);
+    let confirmed = app.confirm(&left).expect("confirms");
+    assert_eq!(confirmed["tool"], TOOL);
+    let confirmation = &confirmed["confirmation_id"];
+    // Somebody has chosen another one since, and then this one again.
+    let begun = begin(&mut app, confirmation, OTHER_TOOL);
+    assert_eq!(begun, Err("tasks_changed".to_owned()));
+    let begun = begin(&mut app, confirmation, TOOL);
+    assert_eq!(begun, Err("preview_over".to_owned()));
+    assert_eq!(app.number("SELECT count(*) FROM coding_run"), 0);
+
+    // The tasks need not be read again for it. The text is the same but for what
+    // this tool could take for a file to read.
+    let other = review(&mut app, OTHER_TOOL);
+    assert_eq!(
+        (marks(&other), told(&other)),
+        (vec!["#1 same seen".to_owned()], vec![])
+    );
+    let (text, plain) = (other["text"].as_str(), one["text"].as_str());
+    let (text, plain) = (text.expect("a text"), plain.expect("a text"));
+    assert!(plain.contains("Read @notes.md"), "{plain}");
+    assert_eq!(text, plain.replace('@', "<U+0040>"));
+    let confirmed = app.confirm(&other).expect("confirms");
+    // Looking at it for the first one again does not end it.
+    assert_eq!(marks(&review(&mut app, TOOL)), ["#1 same seen"]);
+    let begun = begin(&mut app, &confirmed["confirmation_id"], OTHER_TOOL);
+    let begun = begun.expect("starts");
+    let got = begun["got"].as_str().expect("a text");
+    assert!(
+        got.contains("As in <U+0040>~/x.") && got.ends_with(text),
+        "{got}"
+    );
+    assert_eq!(app.of_run(&begun["run"])["text"], begun["got"]);
+
+    // Nothing is made for a tool that there is not.
+    let params = json!({"project_id": project, "tool": "x"});
+    assert_eq!(app.code("tasks.review", params), "tool_unknown");
+    let begun = begin(&mut app, &Value::Null, "x");
+    assert_eq!(begun, Err("tool_unknown".to_owned()));
 }
 
 /// What came from a thread that was let go is not in a build.

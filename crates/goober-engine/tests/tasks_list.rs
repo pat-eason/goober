@@ -325,7 +325,11 @@ fn tasks_events_ids_only() {
         ("thread.restore", json!({"id": word})),
         ("fake.tasks", json!({"fault": word})),
         ("fake.let_pass", json!({"minutes": word})),
-        ("tasks.review", json!({"project_id": word})),
+        ("tasks.review", json!({"project_id": word, "tool": word})),
+        (
+            "tasks.review",
+            json!({"project_id": project, "tool": format!("{word} x")}),
+        ),
         (
             "tasks.leave_out",
             json!({"review_id": word, "task_id": word, "leave_out": true}),

@@ -6,10 +6,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use goober_protocol::tasks_confirm::{TaskChange, TaskChangeKind};
 use goober_protocol::workspace::StoredText;
 use goober_store::StoreError;
-use goober_tasks::envelope::{self, Item, Part};
+use goober_tasks::envelope::{self, Form, Item, Mentions, Part};
 use goober_text::visible;
 use serde_json::json;
 
+use super::tools::Tool;
 use crate::services::tasks::TaskError;
 use crate::services::workspace::Rows;
 
@@ -29,6 +30,9 @@ pub(super) struct Entry {
 
 pub(super) struct Set {
     pub project: String,
+    /// The coding tool that they are for. At the start it has to be the same one.
+    /// It is not stored with a confirmation, because the run says which it was.
+    pub tool: Tool,
     pub items: Vec<Entry>,
     /// What the user left out, as far as it is still open.
     pub left_out: BTreeSet<String>,
@@ -82,19 +86,26 @@ impl Entry {
 
 impl Set {
     pub(super) fn empty(project: &str) -> Self {
-        Self::new(project, Vec::new(), BTreeMap::new())
+        Self::new(project, no_tool(), Vec::new(), BTreeMap::new())
     }
 
-    fn new(project: &str, items: Vec<Entry>, left_out_now: BTreeMap<String, u32>) -> Self {
+    fn new(
+        project: &str,
+        tool: Tool,
+        items: Vec<Entry>,
+        left_out_now: BTreeMap<String, u32>,
+    ) -> Self {
+        let form = Form::new(tool.mentions);
         let mut set = Self {
             project: project.to_owned(),
+            tool,
             items,
             left_out: left_out_now.keys().cloned().collect(),
             left_out_now,
             text: String::new(),
         };
         // This build knows its own template.
-        set.text = envelope::block(envelope::VERSION, &set.envelope_items()).unwrap_or_default();
+        set.text = envelope::block(form, &set.envelope_items()).unwrap_or_default();
         set
     }
 
@@ -103,6 +114,7 @@ impl Set {
     pub(super) fn read(
         db: &impl Rows,
         project: &str,
+        tool: &Tool,
         left_out: &BTreeSet<String>,
     ) -> Result<Self, TaskError> {
         let open = db.rows(
@@ -127,7 +139,7 @@ impl Set {
         )?;
         add_deps(&mut items, deps);
         let out = out.into_iter().map(|it| (it.id, it.revision)).collect();
-        Ok(Self::new(project, items, out))
+        Ok(Self::new(project, tool.clone(), items, out))
     }
 
     /// What was confirmed, as it was then. What was deleted since is missing.
@@ -155,7 +167,7 @@ impl Set {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         add_deps(&mut items, deps);
-        Ok(Self::new(project, items, BTreeMap::new()))
+        Ok(Self::new(project, no_tool(), items, BTreeMap::new()))
     }
 
     pub(super) fn envelope_items(&self) -> Vec<Item<'_>> {
@@ -181,7 +193,7 @@ impl Set {
         let items = self.items.iter();
         let items: Vec<_> = items.map(|it| (&it.id, it.revision, &it.after)).collect();
         // No text can look like the end of one part and the start of the next.
-        json!([self.project, items, self.left_out, self.text])
+        json!([self.project, self.tool.id, items, self.left_out, self.text])
             .to_string()
             .into_bytes()
     }
@@ -211,6 +223,14 @@ impl Set {
     pub(super) fn revision_of(&self, task: &str) -> Option<u32> {
         let item = self.items.iter().find(|it| it.id == task);
         item.map(|it| it.revision)
+    }
+}
+
+/// For a set that only says what was confirmed, and is compared with nothing.
+fn no_tool() -> Tool {
+    Tool {
+        id: String::new(),
+        mentions: Mentions::WrittenOut,
     }
 }
 

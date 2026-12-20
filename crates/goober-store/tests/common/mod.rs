@@ -847,6 +847,8 @@ fn confirmation(s: &mut Scene<'_, '_>) {
         ("confirmation_id", s.id("confirmation")),
         ("skipped", false.into()),
         ("template", 1i64.into()),
+        ("mentions_written_out", false.into()),
+        ("decisions", 0i64.into()),
         ("started_seq", Value::SEQ),
         CREATED,
     ];

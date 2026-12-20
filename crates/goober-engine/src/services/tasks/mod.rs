@@ -47,7 +47,7 @@ mod rows;
 mod setting;
 mod suggest;
 
-pub use confirm::{Asks, Kickoffs};
+pub use confirm::{Asks, Handoff, Kickoffs, Tools};
 pub(super) use follow::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, thread_back, thread_let_go,
 };
@@ -123,6 +123,7 @@ pub struct Tasks {
     database: Database,
     chat: Chat,
     previews: Previews,
+    tools: Tools,
 }
 
 impl Tasks {
@@ -131,6 +132,7 @@ impl Tasks {
             database,
             chat,
             previews,
+            tools: Tools::default(),
         }
     }
 

@@ -55,6 +55,10 @@ CREATE TABLE task_kickoff (
   skipped INTEGER NOT NULL CHECK (skipped IN (0, 1)),
   -- Which fixed lines stand around the texts.
   template INTEGER NOT NULL CHECK (template > 0),
+  -- Each `@` was written out, because the tool may take it for a file to read.
+  mentions_written_out INTEGER NOT NULL CHECK (mentions_written_out IN (0, 1)),
+  -- How many decisions the text had beside the tasks.
+  decisions INTEGER NOT NULL DEFAULT 0 CHECK (decisions >= 0),
   -- When the program had really started. NULL when nobody knows that it did.
   started_seq INTEGER,
   created_seq INTEGER NOT NULL,
@@ -97,5 +101,7 @@ WHEN OLD.started_seq IS NOT NULL
   OR OLD.confirmation_id IS NOT NEW.confirmation_id
   OR OLD.skipped IS NOT NEW.skipped
   OR OLD.template IS NOT NEW.template
+  OR OLD.mentions_written_out IS NOT NEW.mentions_written_out
+  OR OLD.decisions IS NOT NEW.decisions
   OR OLD.created_seq IS NOT NEW.created_seq
 BEGIN SELECT RAISE(ABORT, 'a run is started once'); END;

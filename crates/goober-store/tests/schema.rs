@@ -368,7 +368,9 @@ fn tasks_confirm_migration() {
 
     // A run has one kickoff, and that has a confirmation that is used, or none.
     let kickoff = |run: &str, confirmation: &str, skipped: u8| {
-        format!("INSERT INTO task_kickoff VALUES ({run}, {confirmation}, {skipped}, 1, NULL, 1)")
+        format!(
+            "INSERT INTO task_kickoff VALUES ({run}, {confirmation}, {skipped}, 1, 0, 0, NULL, 1)"
+        )
     };
     let another = format!(
         "INSERT INTO coding_run (id, project_id, tool, cwd_content_id, state, created_seq,

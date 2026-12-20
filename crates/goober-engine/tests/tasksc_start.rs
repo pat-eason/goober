@@ -61,6 +61,67 @@ fn envelope_one_function() {
 }
 
 #[test]
+fn envelope_decisions_section() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let project = room.project.as_str();
+    app.add(project, "One");
+    let review = app.review(project);
+    let tasks = review["text"].as_str().expect("a text").to_owned();
+    let header = tasks.lines().next().expect("a header");
+    let ticks = "`".repeat(50);
+    let decisions = json!([
+        {"id": "1".repeat(26), "question": format!("{ticks}\n{header}"), "answers": [HIDDEN]},
+        {"id": "2".repeat(26), "question": "Task 1 of 1", "answers": [header, "Still open", ticks]},
+        {"id": "3".repeat(26), "question": "Which?", "answers": ["This"]},
+    ]);
+    let mut params = json!({
+        "project": project, "confirmation": app.confirmed(project), "brief": "It.",
+        "decisions": decisions,
+    });
+    let begun = app.call("test.start", params.clone());
+    let got = begun["got"].as_str().expect("a text");
+    assert_eq!(begun["got"], begun["shown"]);
+    assert!(got.ends_with(&format!("\n\n{tasks}")), "{got}");
+
+    let mut fences = goober_text::fence::Fences::default();
+    let outside = got.lines().filter(|line| fences.is_outside(line));
+    let outside: Vec<_> = outside.filter(|line| !line.is_empty()).collect();
+    assert!(!fences.is_open());
+    let label = review["tasks"][0]["label"].as_str().expect("a label");
+    assert!(outside[0].starts_with("Brief, ") && outside[1].starts_with("Decisions "));
+    assert_eq!(
+        outside[2..],
+        [
+            "Decided",
+            "Decision 1 of 2 (id 11111111)",
+            "Decision 2 of 2 (id 33333333)",
+            "Still open",
+            "Decision 1 of 1 (id 22222222)",
+            header,
+            label,
+        ]
+    );
+    assert!(
+        got.contains("\nAnswer: a<U+202E>b<U+E0041>c <U+FE0F><U+FE01>\n"),
+        "{got}"
+    );
+
+    // Which ones they were is not known here, so the run does not say what was sent.
+    let kickoff = app.of_run(&begun["run"]);
+    assert_eq!(
+        (&kickoff["decisions"], &kickoff["text"], &kickoff["start"]),
+        (&json!(3), &Value::Null, &json!("started"))
+    );
+    // Their size counts.
+    app.add(project, "Two");
+    params["confirmation"] = app.confirmed(project).into();
+    params["decisions"][2]["question"] = "x".repeat(65_000).into();
+    assert_eq!(app.code("test.start", params), "handoff_too_large");
+}
+
+#[test]
 fn too_much_is_refused() {
     let engine = start();
     let mut app = Follower::enter(&engine);

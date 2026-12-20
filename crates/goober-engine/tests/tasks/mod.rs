@@ -15,7 +15,7 @@ use crate::common::{Engine, play_the_engine, temp_dir};
 use crate::delivery::Follower;
 use crate::workspace::id;
 
-mod kickoff;
+pub mod kickoff;
 
 /// Not a test. [`start`] runs this binary again with only this in it.
 #[test]
@@ -136,7 +136,8 @@ pub fn line(title: &str) -> String {
 /// From the list to a build.
 pub trait Build: Plan {
     fn review(&mut self, project: &str) -> Value {
-        self.value("tasks.review", json!({"project_id": project}))
+        let params = json!({"project_id": project, "tool": kickoff::TOOL});
+        self.value("tasks.review", params)
     }
 
     fn leave_out(&mut self, review: &Value, task: &str, leave_out: bool) -> Value {

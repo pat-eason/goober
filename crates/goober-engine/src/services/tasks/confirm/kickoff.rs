@@ -21,9 +21,10 @@ use goober_protocol::tasks::TaskState;
 use goober_protocol::tasks_confirm::{AskedTask, KickoffStart, RunKickoff, RunTasks};
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
-use goober_tasks::envelope::{self, Part};
+use goober_tasks::envelope::{self, Decision, Form, Mentions, Part};
 
 use super::set::Set;
+use super::tools::{Tool, Tools};
 use super::{refuse, void};
 use crate::bound::{Kind, Previews};
 use crate::connection::AppOrigin;
@@ -41,10 +42,25 @@ pub enum Asks {
     Nothing,
 }
 
+/// A build that is about to start.
+#[derive(Debug, Clone, Copy)]
+pub struct Handoff<'a> {
+    pub project: &'a Id,
+    /// The id of the coding tool, which has to be the one that the user has
+    /// confirmed the tasks for.
+    pub tool: &'a str,
+    pub asks: &'a Asks,
+    /// The background.
+    pub brief: Option<&'a str>,
+    /// What was decided while planning, and what was not yet.
+    pub decisions: &'a [Decision<'a>],
+}
+
 /// What is needed to start a build. Copies are the same.
 #[derive(Clone)]
 pub struct Kickoffs {
     pub(super) previews: Previews,
+    pub(super) tools: Tools,
 }
 
 impl Tasks {
@@ -53,7 +69,13 @@ impl Tasks {
     pub fn kickoffs(&self, _origin: &AppOrigin) -> Kickoffs {
         Kickoffs {
             previews: self.previews.clone(),
+            tools: self.tools.clone(),
         }
+    }
+
+    /// How to find out about coding tools. See [`Tools::ask_by`].
+    pub fn tools(&self) -> &Tools {
+        &self.tools
     }
 
     /// What a run was started with, as it was sent.
@@ -74,26 +96,30 @@ impl Kickoffs {
     /// The whole text for the coding tool, without the fixed first line. Fails
     /// when the confirmation cannot be used, or when there is too much.
     ///
-    /// `brief` is the background. No characters are hidden in what comes back, so
-    /// writing them out again changes nothing.
-    pub fn text(
+    /// No characters are hidden in what comes back, so writing them out again
+    /// changes nothing.
+    pub fn text(&self, db: &impl Rows, handoff: &Handoff<'_>) -> Result<String, TaskError> {
+        Ok(self.text_and_form(db, handoff)?.0)
+    }
+
+    fn text_and_form(
         &self,
         db: &impl Rows,
-        project: &Id,
-        asks: &Asks,
-        brief: Option<&str>,
-    ) -> Result<String, TaskError> {
+        handoff: &Handoff<'_>,
+    ) -> Result<(String, Form), TaskError> {
+        let project = handoff.project;
         check_project_open(db, project.as_str())?;
-        let set = match asks {
+        let tool = &self.tools.find(handoff.tool)?;
+        let set = match handoff.asks {
             Asks::Confirmed(id) => {
-                let (set, of) = self.confirmed(db, id)?;
+                let (set, of) = self.confirmed(db, id, Some(tool))?;
                 if of != *project {
                     return Err(no_confirmation());
                 }
                 set
             }
             Asks::Nothing => {
-                let set = Set::read(db, project.as_str(), &Default::default())?;
+                let set = Set::read(db, project.as_str(), tool, &Default::default())?;
                 if !set.items.is_empty() {
                     return Err(TaskError::refused(
                         "tasks_open",
@@ -103,20 +129,31 @@ impl Kickoffs {
                 set
             }
         };
-        let brief = brief.filter(|brief| !brief.trim().is_empty());
+        let brief = handoff.brief.filter(|brief| !brief.trim().is_empty());
         // Written out, a text only grows.
         let too_large = brief.is_some_and(|brief| brief.len() > envelope::BYTES);
         let items = set.envelope_items();
+        let form = Form::new(tool.mentions);
         let text = match too_large {
             true => None,
-            false => envelope::envelope(envelope::VERSION, brief.map(Part::Text), &items),
+            false => {
+                let brief = brief.map(Part::Text);
+                envelope::envelope(form, brief, handoff.decisions, &items)
+            }
         };
-        text.filter(|text| text.len() <= envelope::BYTES)
-            .ok_or_else(|| refuse("handoff_too_large"))
+        let text = text.filter(|text| text.len() <= envelope::BYTES);
+        let text = text.ok_or_else(|| refuse("handoff_too_large"))?;
+        Ok((text, form))
     }
 
     /// The tasks of a confirmation, if it can be used and they are what they were.
-    fn confirmed(&self, db: &impl Rows, id: &Id) -> Result<(Set, Id), TaskError> {
+    /// Without a `tool` it is only asked whether it can be used.
+    fn confirmed(
+        &self,
+        db: &impl Rows,
+        id: &Id,
+        tool: Option<&Tool>,
+    ) -> Result<(Set, Id), TaskError> {
         let row = db.one(
             "SELECT project_id, state FROM task_confirmation WHERE id = ?1",
             [id.as_str()],
@@ -130,7 +167,8 @@ impl Kickoffs {
         let shown = self
             .previews
             .look::<Set>(Kind::TaskConfirmation, id.as_str())?;
-        let now = Set::read(db, &project, &shown.from.left_out)?;
+        let tool = tool.unwrap_or(&shown.from.tool);
+        let now = Set::read(db, &project, tool, &shown.from.left_out)?;
         if let Err(changed) = shown.check(&now.bytes()) {
             // Also when somebody changes it back: the user has not seen that.
             self.previews.forget(id);
@@ -145,17 +183,15 @@ impl Kickoffs {
         &self,
         tx: &mut WriteTx<'_>,
         run: &Id,
-        project: &Id,
-        asks: &Asks,
-        brief: Option<&str>,
+        handoff: &Handoff<'_>,
     ) -> Result<String, TaskError> {
-        let text = self.text(tx, project, asks, brief)?;
-        let confirmation = match asks {
+        let (text, form) = self.text_and_form(tx, handoff)?;
+        let confirmation = match handoff.asks {
             Asks::Confirmed(id) => Some(id),
             Asks::Nothing => None,
         };
         let mut event = NewEvent::new(Actor::User, "tasks.kickoff", "coding_run", run)
-            .data("project_id", project)
+            .data("project_id", handoff.project)
             .data("confirmation_id", confirmation)
             .data("skipped", confirmation.is_none());
         if let Some(id) = confirmation {
@@ -169,7 +205,17 @@ impl Kickoffs {
             [
                 ("confirmation_id", confirmation.into()),
                 ("skipped", confirmation.is_none().into()),
-                ("template", i64::from(envelope::VERSION).into()),
+                ("template", i64::from(form.template).into()),
+                (
+                    "mentions_written_out",
+                    (form.mentions == Mentions::WrittenOut).into(),
+                ),
+                (
+                    "decisions",
+                    i64::try_from(handoff.decisions.len())
+                        .unwrap_or(i64::MAX)
+                        .into(),
+                ),
                 ("created_seq", Value::SEQ),
             ],
         );
@@ -317,8 +363,10 @@ fn waiting(db: &impl Rows, run: &Id) -> Result<Option<Waiting>, StoreError> {
 pub(super) fn is_still_so(db: &impl Rows, previews: &Previews, id: &Id) -> Result<bool, TaskError> {
     let kickoffs = Kickoffs {
         previews: previews.clone(),
+        // Nobody asks about another tool here.
+        tools: Tools::default(),
     };
-    match kickoffs.confirmed(db, id) {
+    match kickoffs.confirmed(db, id, None) {
         Ok(_) => Ok(true),
         Err(TaskError::Refused(_)) => Ok(false),
         Err(err) => Err(err),
@@ -345,7 +393,8 @@ pub(super) fn nobody_knows(tx: &mut WriteTx<'_>) -> Result<(), StoreError> {
 fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
     let found = db.one(
         "SELECT r.project_id, r.state, r.brief_content_id, c.body, k.confirmation_id, k.skipped,
-           k.template, k.started_seq IS NOT NULL, k.coding_run_id IS NOT NULL
+           k.template, k.started_seq IS NOT NULL, k.coding_run_id IS NOT NULL, k.decisions,
+           k.mentions_written_out
          FROM coding_run AS r
            LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id
            LEFT JOIN content AS c ON c.id = r.brief_content_id
@@ -358,8 +407,15 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
                 true => Some((
                     row.get::<_, Option<String>>(4)?,
                     row.get::<_, bool>(5)?,
-                    row.get::<_, u32>(6)?,
+                    Form {
+                        template: row.get(6)?,
+                        mentions: match row.get(10)? {
+                            true => Mentions::WrittenOut,
+                            false => Mentions::Harmless,
+                        },
+                    },
                     row.get::<_, bool>(7)?,
+                    row.get::<_, u32>(9)?,
                 )),
             };
             Ok((
@@ -372,7 +428,7 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
     )?;
     let (project, state, brief, facts) = found
         .ok_or_else(|| TaskError::refused("coding_run_not_found", "there is no such coding run"))?;
-    let Some((confirmation, skipped, template, started)) = facts else {
+    let Some((confirmation, skipped, form, started, decisions)) = facts else {
         return Ok(None);
     };
     let set = match &confirmation {
@@ -404,6 +460,12 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
         });
     }
     let items = set.envelope_items();
+    // Which decisions there were is not stored here. Without them it would not be
+    // what was sent, and nothing may say that it is.
+    let text = match decisions {
+        0 => envelope::envelope(form, brief, &[], &items),
+        _ => None,
+    };
     Ok(Some(RunKickoff {
         start: match (started, state.as_str()) {
             (true, _) => KickoffStart::Started,
@@ -411,7 +473,8 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
             (false, _) => KickoffStart::Unknown,
         },
         skipped,
-        text: envelope::envelope(template, brief, &items),
+        text,
+        decisions,
         purged: set.is_purged() || brief == Some(Part::Purged),
         tasks,
     }))
