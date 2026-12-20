@@ -366,7 +366,7 @@ mod fake {
     }
 
     pub(super) fn register(registry: &mut Registry, auth: ChatGptAuth) {
-        registry.method("fake.chatgpt_stub", move |_: AppOrigin, params: Stub| {
+        registry.method("fake_chatgpt.stub", move |_: AppOrigin, params: Stub| {
             let address = SocketAddr::from((Ipv4Addr::LOCALHOST, params.port));
             *lock(&auth.inner.endpoints) = Endpoints::stub(address);
             if let Some(ms) = params.window_ms {

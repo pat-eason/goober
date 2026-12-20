@@ -541,7 +541,7 @@ engine_with() { # engine_with NAMES...: the path of something with these symbols
   for name in "$@"; do
     case $name in
       no_trash) says= ;;
-      fake.* | *://*) says="$says $name" ;;
+      fake* | *://*) says="$says $name" ;;
       *) code="$code void $name(void) {}" ;;
     esac
   done
@@ -562,7 +562,7 @@ look_into() { # look_into NAME passes|fails ENGINE
 look_into "an engine with real providers" passes "$(engine_with Anthropic)"
 look_into "an engine with the scripted one" fails "$(engine_with Anthropic FakeProvider)"
 look_into "an engine that answers fake.script" fails "$(engine_with Anthropic fake.script)"
-look_into "an engine that answers fake.chatgpt_stub" fails "$(engine_with Anthropic fake.chatgpt_stub)"
+look_into "an engine that answers fake_chatgpt.stub" fails "$(engine_with Anthropic fake_chatgpt.stub)"
 look_into "an engine with a stub sign-in server" fails "$(engine_with Anthropic http://127.0.0.1:1/goober-chatgpt-auth-stub)"
 look_into "an engine with OpenAI's sign-in" passes "$(engine_with Anthropic https://auth.openai.com/api/accounts/oauth/token)"
 look_into "an engine without a provider" fails "$(engine_with something_else)"

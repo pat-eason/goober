@@ -42,7 +42,7 @@ fi
 gate_fail_if_output "a release build has the scripted provider" \
   "$(printf '%s\n' "$names" | grep -i 'FakeProvider\|FakeStream' | head -5 || true)"
 gate_fail_if_output "a release build has the methods of the scripted provider" \
-  "$(says 'fake\.(script|more|requests|today|chatgpt_stub)')"
+  "$(says 'fake\.(script|more|requests|today)|fake_chatgpt\.stub')"
 # The sign-in with ChatGPT goes to OpenAI's addresses only. A stub server's
 # addresses, and the method that switches to them, are for tests.
 gate_fail_if_output "a release build has the addresses of a stub sign-in server" \

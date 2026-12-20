@@ -73,7 +73,7 @@ fn begin(app: &mut App) -> (String, u16) {
 
 fn use_stub(app: &mut App, stub: &Stub, window_ms: Option<u64>) {
     let params = json!({"port": stub.address().port(), "window_ms": window_ms});
-    app.call("fake.chatgpt_stub", params);
+    app.call("fake_chatgpt.stub", params);
 }
 
 fn state(app: &mut App) -> Value {
@@ -385,6 +385,15 @@ fn chatgpt_token_only_in_keychain() {
         secrets.push(("nonce", query["nonce"].clone()));
         secrets.push(("code", forms[attempt]["code"].clone()));
         secrets.push(("verifier", forms[attempt]["code_verifier"].clone()));
+    }
+
+    // Every method of the sign-in was called here; `workspace_secrets.rs`
+    // leaves them to this test.
+    let described = goober_engine::describe_protocol();
+    let methods = described["methods"].as_array().expect("methods").iter();
+    let names = methods.filter_map(|it| it["name"].as_str());
+    for name in names.filter(|it| it.starts_with("chatgpt.") || it.starts_with("fake_chatgpt.")) {
+        assert!(app.called.contains(name), "{name} was not called");
     }
 
     // Not in the database, its WAL, the log at trace, or what a terminal got.
