@@ -87,7 +87,11 @@ function isLocal(address: string, packaged: boolean): boolean {
   );
 }
 
-/** Each of these lets another program look into the app or steer it. */
+/**
+ * Each of these lets another program look into the app or steer it, puts one in
+ * the place of a part of it, or switches off what keeps a page in. Whoever can
+ * give the app a switch can start programs anyway, but not as a part of Goober.
+ */
 const INSPECTION = [
   "remote-debugging-port",
   "remote-debugging-pipe",
@@ -97,6 +101,16 @@ const INSPECTION = [
   "inspect-brk",
   "inspect-port",
   "inspect-publish-uid",
+  "inspect-wait",
+  "wait-for-debugger",
+  "wait-for-debugger-children",
+  "gpu-launcher",
+  "renderer-cmd-prefix",
+  "utility-cmd-prefix",
+  "browser-subprocess-path",
+  "load-extension",
+  "no-sandbox",
+  "disable-web-security",
 ];
 
 /** The switch that a packaged app must not be started with, if there is one. */

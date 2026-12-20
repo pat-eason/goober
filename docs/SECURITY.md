@@ -229,7 +229,8 @@ engine opens it.
 - The fuses are set when the app is packaged, and read from the result by
   `scripts/check-bundle.sh`. The app is no Node, takes no `NODE_OPTIONS` and no
   `--inspect`, and loads only the `app.asar` that it was built with. It refuses to
-  start with any other switch that opens it to a debugger.
+  start with any other switch that opens it to a debugger, puts another program in
+  the place of one of its parts, or takes a page out of its sandbox.
 
 ### The packaged app
 
