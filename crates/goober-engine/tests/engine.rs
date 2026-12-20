@@ -295,6 +295,7 @@ fn perms() {
     assert_eq!(mode(&engine.data_dir()), 0o700);
     assert_eq!(mode(&run_dir), 0o700);
     assert_eq!(mode(&run_dir.join("engine.sock")), 0o600);
+    assert_eq!(mode(&run_dir.join("hook.sock")), 0o600);
     assert_eq!(mode(&run_dir.join("token")), 0o600);
     assert_eq!(mode(&run_dir.join("lock")), 0o600);
     let mut names: Vec<_> = fs::read_dir(&run_dir)
@@ -302,7 +303,7 @@ fn perms() {
         .map(|entry| entry.expect("entry").file_name())
         .collect();
     names.sort();
-    assert_eq!(names, ["engine.sock", "lock", "token"]);
+    assert_eq!(names, ["engine.sock", "hook.sock", "lock", "token"]);
 }
 
 #[test]

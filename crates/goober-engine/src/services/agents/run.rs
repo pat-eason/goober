@@ -331,3 +331,22 @@ fn now() -> i64 {
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_are_counted_by_the_second() {
+        let (live, _messages) = Live::new(Id::new(), Id::new(), String::new(), String::new());
+        let hour = Duration::from_secs(3600);
+        // As long as this second lasts, however slow the machine is.
+        let later = Instant::now() + hour;
+        lock(&live.reports).0 = later;
+        let taken = (0..1000).filter(|_| live.may_report()).count();
+        assert_eq!(taken, PER_SECOND as usize);
+        let before = Instant::now().checked_sub(Duration::from_secs(2));
+        lock(&live.reports).0 = before.expect("the machine has run for longer");
+        assert!(live.may_report(), "the next second");
+    }
+}
