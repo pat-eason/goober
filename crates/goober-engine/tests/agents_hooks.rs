@@ -517,9 +517,13 @@ fn a_flood_hurts_nobody_else() {
         assert_eq!(history, expected, "{how}, with {made:?} connections");
         assert!(made > Some(100), "{how}: {made:?} are no flood");
     }
-    // Once it is over, the run that did it can report again.
-    flooder.prompted();
-    yard.until(&bad, "working");
+    // Once it is over, the run that did it can report again. Not in the second
+    // in which it flooded, which can last until now on a slow machine, and with
+    // patience: a hook gives up before a busy machine has started it.
+    wait_for("the run that flooded can report again", || {
+        flooder.order(json!({"report": "UserPromptSubmit"}));
+        (yard.get(&bad)["state"] == "working").then_some(())
+    });
 }
 
 /// The engine holds still for a while, and the tool notices nothing.
