@@ -1,9 +1,10 @@
 //! The one way out to a provider.
 //!
-//! There are three addresses, and they are constants of this file. Nothing
-//! outside of it can name another one: the field that holds the address is
-//! private, and the constructor for a test server exists only when this crate
-//! itself is compiled for its own tests.
+//! Three addresses are constants of this file. The fourth, of a LiteLLM proxy,
+//! is the user's own and comes as an [`Address`], which only its rules can make.
+//! Nothing outside of this file can name another one: the field that holds the
+//! address is private, and the constructor for a test server exists only when
+//! this crate itself is compiled for its own tests.
 
 use std::collections::VecDeque;
 use std::collections::hash_map::RandomState;
@@ -15,13 +16,19 @@ use goober_secrets::Secret;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, Request, Response, StatusCode, redirect};
 use serde_json::Value;
+use tokio::time::{Instant, timeout_at};
 
+use super::address::{Address, NoLookup};
 use super::sse::Parser;
 use super::{Chunk, ProviderError, ProviderId};
 
 const ANTHROPIC: &str = "https://api.anthropic.com/v1/messages";
 const OPENAI: &str = "https://api.openai.com/v1/chat/completions";
 const FIREWORKS: &str = "https://api.fireworks.ai/inference/v1/chat/completions";
+
+/// What comes after the address of a proxy.
+const PROXY_CHAT: &str = "/v1/chat/completions";
+const PROXY_MODELS: &str = "/v1/models";
 
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 
@@ -49,6 +56,27 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest silence. A model can think for minutes before its first word.
 const READ_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// What one reply may take in all, whatever is in it. Somebody who keeps sending
+/// something that is no reply is never silent, and would hold up an agent for
+/// ever. No real reply comes near these.
+#[derive(Debug, Clone, Copy)]
+struct Most {
+    /// From the first attempt to the last byte.
+    time: Duration,
+    bytes: usize,
+}
+
+const MOST: Most = Most {
+    time: Duration::from_secs(30 * 60),
+    bytes: 16 << 20,
+};
+
+/// The same for a list of models.
+const MOST_OF_A_LIST: Most = Most {
+    time: Duration::from_secs(30),
+    bytes: 1 << 20,
+};
+
 /// The HTTP client could not be set up, for example because the system's
 /// certificates cannot be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,20 +103,48 @@ pub(super) struct Http {
     url: String,
     client: Client,
     retry: Retry,
+    most: Most,
+}
+
+/// A reply that has begun, and what is left for the rest of it.
+pub(super) struct Begun {
+    response: Response,
+    until: Instant,
+    room: usize,
 }
 
 impl Http {
+    /// To a company, at the address that it has for everybody.
     pub(super) fn new(id: ProviderId) -> Result<Self, SetupError> {
         let url = match id {
             ProviderId::Anthropic => ANTHROPIC,
             ProviderId::OpenAi => OPENAI,
             ProviderId::Fireworks => FIREWORKS,
+            // Has none that is the same for everybody.
+            ProviderId::LiteLlm => return Err(SetupError),
         };
         Ok(Self {
             id,
             url: url.to_owned(),
-            client: client(true, READ_TIMEOUT)?,
+            client: client(Names::OfTheWorld, true, READ_TIMEOUT)?,
             retry: RETRY,
+            most: MOST,
+        })
+    }
+
+    /// To the proxy at the user's own address.
+    pub(super) fn to_the_users(address: &Address) -> Result<Self, SetupError> {
+        let names = if address.is_on_this_mac() {
+            Names::OfThisMac
+        } else {
+            Names::OfTheWorld
+        };
+        Ok(Self {
+            id: ProviderId::LiteLlm,
+            url: address.as_str().to_owned() + PROXY_CHAT,
+            client: client(names, address.is_encrypted(), READ_TIMEOUT)?,
+            retry: RETRY,
+            most: MOST,
         })
     }
 
@@ -96,16 +152,30 @@ impl Http {
     #[cfg(test)]
     pub(super) fn stub(id: ProviderId, address: std::net::SocketAddr) -> Self {
         assert!(address.ip().is_loopback());
+        let read_timeout = Duration::from_secs(2);
         Self {
             id,
             url: format!("http://{address}/stub"),
-            client: client(false, Duration::from_secs(2)).expect("a client"),
-            retry: Retry {
-                times: RETRY.times,
-                first_wait: Duration::from_millis(10),
-                longest_wait: Duration::from_secs(2),
-            },
+            client: client(Names::OfThisMac, false, read_timeout).expect("a client"),
+            retry: RETRY,
+            most: MOST,
         }
+        .in_a_hurry()
+    }
+
+    /// Waits less before it tries again.
+    #[cfg(test)]
+    pub(super) fn in_a_hurry(mut self) -> Self {
+        self.retry.first_wait = Duration::from_millis(10);
+        self.retry.longest_wait = Duration::from_secs(2);
+        self
+    }
+
+    /// Puts up with less.
+    #[cfg(test)]
+    pub(super) fn at_most(mut self, time: Duration, bytes: usize) -> Self {
+        self.most = Most { time, bytes };
+        self
     }
 
     pub(super) fn id(&self) -> ProviderId {
@@ -115,12 +185,18 @@ impl Http {
     /// Returns once a reply begins. See
     /// [`ChatProvider::stream`](super::ChatProvider::stream) for what is sent
     /// again and what is not.
-    pub(super) async fn send(
-        &self,
-        body: Vec<u8>,
-        key: &Secret,
-    ) -> Result<Response, ProviderError> {
+    pub(super) async fn send(&self, body: Vec<u8>, key: &Secret) -> Result<Begun, ProviderError> {
         let request = self.request(body, key)?;
+        let until = Instant::now() + self.most.time;
+        let response = timeout_at(until, self.tries(request)).await;
+        Ok(Begun {
+            response: response.unwrap_or(Err(ProviderError::TimedOut))?,
+            until,
+            room: self.most.bytes,
+        })
+    }
+
+    async fn tries(&self, request: Request) -> Result<Response, ProviderError> {
         let mut tried = 0;
         loop {
             let copy = request.try_clone().ok_or(ProviderError::BadResponse)?;
@@ -151,13 +227,14 @@ impl Http {
     }
 
     fn request(&self, body: Vec<u8>, key: &Secret) -> Result<Request, ProviderError> {
-        let (name, value) = auth(self.id, key)?;
         let mut request = self
             .client
             .post(&self.url)
             .header(CONTENT_TYPE, "application/json")
-            .header(name, value)
             .body(body);
+        if let Some((name, value)) = auth(self.id, key)? {
+            request = request.header(name, value);
+        }
         if self.id == ProviderId::Anthropic {
             request = request.header("anthropic-version", ANTHROPIC_VERSION);
         }
@@ -173,12 +250,51 @@ impl Http {
         if response.status().is_success() {
             return Ok(response);
         }
-        Err(refusal(response).await)
+        Err(refusal(self.id, response).await)
+    }
+
+    /// The list of models that a proxy has, as it sent it. Asked for once and
+    /// read up to a size that no real one has.
+    pub(super) async fn list(&self, key: &Secret) -> Result<Vec<u8>, ProviderError> {
+        let base = self.url.strip_suffix(PROXY_CHAT);
+        let url = base.ok_or(ProviderError::BadResponse)?.to_owned() + PROXY_MODELS;
+        let mut request = self.client.get(url);
+        if let Some((name, value)) = auth(self.id, key)? {
+            request = request.header(name, value);
+        }
+        let request = request.build().map_err(|_| ProviderError::BadResponse)?;
+        let reading = async {
+            let mut response = self.attempt(request).await?;
+            let mut body = Vec::new();
+            while let Some(piece) = response.chunk().await.map_err(|err| broken(&err))? {
+                if body.len() + piece.len() > MOST_OF_A_LIST.bytes {
+                    return Err(ProviderError::BadResponse);
+                }
+                body.extend_from_slice(&piece);
+            }
+            Ok(body)
+        };
+        let done = tokio::time::timeout(MOST_OF_A_LIST.time, reading).await;
+        done.unwrap_or(Err(ProviderError::TimedOut))
     }
 }
 
-fn client(https_only: bool, read_timeout: Duration) -> Result<Client, SetupError> {
-    Client::builder()
+/// Who says where a name leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Names {
+    /// The system, for an address that a certificate has to prove.
+    OfTheWorld,
+    /// Nobody: see [`NoLookup`].
+    OfThisMac,
+}
+
+/// The only place in Goober that makes an HTTP client.
+fn client(names: Names, https_only: bool, read_timeout: Duration) -> Result<Client, SetupError> {
+    let mut builder = Client::builder();
+    if names == Names::OfThisMac {
+        builder = builder.dns_resolver(NoLookup);
+    }
+    builder
         .https_only(https_only)
         // Replies do not share a connection, so ending one early closes it.
         .http1_only()
@@ -201,15 +317,17 @@ fn client(https_only: bool, read_timeout: Duration) -> Result<Client, SetupError
 }
 
 /// The only place where the key is taken out of its wrapping. The header is
-/// marked, so that the HTTP client does not print it.
-fn auth(id: ProviderId, key: &Secret) -> Result<(HeaderName, HeaderValue), ProviderError> {
+/// marked, so that the HTTP client does not print it. None for a proxy that the
+/// user said needs no key.
+fn auth(id: ProviderId, key: &Secret) -> Result<Option<(HeaderName, HeaderValue)>, ProviderError> {
     let bad = |_| ProviderError::BadKey;
     let (name, mut value) = match id {
+        ProviderId::LiteLlm if key.expose().is_empty() => return Ok(None),
         ProviderId::Anthropic => (
             HeaderName::from_static("x-api-key"),
             HeaderValue::from_str(key.expose()).map_err(bad)?,
         ),
-        ProviderId::OpenAi | ProviderId::Fireworks => {
+        ProviderId::OpenAi | ProviderId::Fireworks | ProviderId::LiteLlm => {
             const SCHEME: &str = "Bearer ";
             let mut text = String::with_capacity(SCHEME.len() + key.expose().len());
             text.push_str(SCHEME);
@@ -222,7 +340,7 @@ fn auth(id: ProviderId, key: &Secret) -> Result<(HeaderName, HeaderValue), Provi
         }
     };
     value.set_sensitive(true);
-    Ok((name, value))
+    Ok(Some((name, value)))
 }
 
 /// The client's own error is dropped here. It names the address and the cause,
@@ -243,7 +361,7 @@ fn jitter(wait: Duration) -> Duration {
     wait + wait / 4 * u32::try_from(random % 100).unwrap_or(0) / 100
 }
 
-async fn refusal(mut response: Response) -> ProviderError {
+async fn refusal(id: ProviderId, mut response: Response) -> ProviderError {
     let status = response.status();
     let retry_after = response
         .headers()
@@ -265,7 +383,10 @@ async fn refusal(mut response: Response) -> ProviderError {
     let _ = tokio::time::timeout(ERROR_BODY_TIMEOUT, reading).await;
     let cause = serde_json::from_slice(&body)
         .ok()
-        .and_then(|body: Value| Cause::of(&body));
+        .and_then(|body: Value| match id {
+            ProviderId::LiteLlm => Cause::of_a_proxy(&body),
+            _ => Cause::of(&body),
+        });
     by_status(status, retry_after, cause)
 }
 
@@ -278,9 +399,29 @@ pub(super) enum Cause {
     Overloaded,
     RateLimited,
     Auth,
+    /// The model is unknown, or the key may not use it.
+    Model,
 }
 
 impl Cause {
+    /// LiteLLM has words of its own beside those that it passes on. They are in
+    /// `docs.litellm.ai/docs/proxy/error_reference` and `docs/exception_mapping`.
+    pub(super) fn of_a_proxy(body: &Value) -> Option<Self> {
+        let error = body.get("error")?;
+        let text = |name| error.get(name).and_then(Value::as_str).unwrap_or_default();
+        let kind = text("type");
+        if kind == "budget_exceeded" {
+            return Some(Self::Billing);
+        }
+        if text("message").contains("ContextWindowExceededError") {
+            return Some(Self::ContextFull);
+        }
+        if kind.ends_with("_model_access_denied") || text("param") == "model" {
+            return Some(Self::Model);
+        }
+        Self::of(body)
+    }
+
     /// Reads `{"error": {"type", "code", "message", "details"}}`, which all
     /// three providers use.
     pub(super) fn of(body: &Value) -> Option<Self> {
@@ -334,8 +475,8 @@ fn by_status(
         },
         // Also with 400 and 429, where waiting does not help.
         (400..=499, Some(Cause::Billing)) | (402 | 412, _) => ProviderError::Billing,
+        (400 | 403 | 404, Some(Cause::Model)) | (404, _) => ProviderError::ModelNotFound,
         (401 | 403, _) => ProviderError::Auth,
-        (404, _) => ProviderError::ModelNotFound,
         (408, _) => ProviderError::TimedOut,
         (413, _) | (400..=499, Some(Cause::ContextFull)) => ProviderError::ContextFull,
         (429, _) => ProviderError::RateLimited { retry_after },
@@ -355,7 +496,25 @@ pub(super) fn in_stream(body: &Value) -> ProviderError {
         Some(Cause::Overloaded) => ProviderError::Overloaded { retry_after: None },
         Some(Cause::RateLimited) => ProviderError::RateLimited { retry_after: None },
         Some(Cause::Auth) => ProviderError::Auth,
+        Some(Cause::Model) => ProviderError::ModelNotFound,
         None => ProviderError::Interrupted,
+    }
+}
+
+/// The same from a proxy. It has begun with a good status by then, so it writes
+/// the one it would have given into `error.code`, as a text.
+pub(super) fn in_stream_of_a_proxy(body: &Value) -> ProviderError {
+    let cause = Cause::of_a_proxy(body);
+    let code = body.pointer("/error/code");
+    let status = code
+        .and_then(Value::as_str)
+        .and_then(|code| code.parse().ok())
+        .or_else(|| code.and_then(Value::as_u64)?.try_into().ok())
+        .and_then(|code: u16| StatusCode::from_u16(code).ok())
+        .filter(|status| status.is_client_error() || status.is_server_error());
+    match status {
+        Some(status) => by_status(status, None, cause),
+        None => in_stream(body),
     }
 }
 
@@ -376,15 +535,20 @@ pub(super) trait Decoder: Send {
 pub(super) struct HttpStream {
     /// None once the last chunk is known. Dropping it closes the connection.
     response: Option<Response>,
+    until: Instant,
+    /// How many more bytes are taken.
+    room: usize,
     parser: Parser,
     decoder: Box<dyn Decoder>,
     ready: VecDeque<Chunk>,
 }
 
 impl HttpStream {
-    pub(super) fn new(response: Response, decoder: Box<dyn Decoder>) -> Self {
+    pub(super) fn new(begun: Begun, decoder: Box<dyn Decoder>) -> Self {
         Self {
-            response: Some(response),
+            response: Some(begun.response),
+            until: begun.until,
+            room: begun.room,
             parser: Parser::default(),
             decoder,
             ready: VecDeque::new(),
@@ -399,13 +563,18 @@ impl HttpStream {
                 return Some(chunk);
             }
             let response = self.response.as_mut()?;
-            match response.chunk().await {
-                Ok(Some(piece)) => self.read(&piece),
-                Ok(None) => {
+            match timeout_at(self.until, response.chunk()).await {
+                // The time is looked at as well because it is never up for
+                // somebody who always has something to send.
+                Ok(Ok(Some(piece))) if Instant::now() < self.until => self.read(&piece),
+                Ok(Ok(Some(_))) | Err(_) => {
+                    self.ready.push_back(Chunk::Error(ProviderError::TimedOut));
+                }
+                Ok(Ok(None)) => {
                     let end = self.decoder.end();
                     self.ready.push_back(end);
                 }
-                Err(err) => self.ready.push_back(Chunk::Error(match broken(&err) {
+                Ok(Err(err)) => self.ready.push_back(Chunk::Error(match broken(&err) {
                     // Too late for that: the request was sent.
                     ProviderError::Unreachable => ProviderError::Interrupted,
                     error => error,
@@ -420,7 +589,10 @@ impl HttpStream {
     }
 
     fn read(&mut self, piece: &[u8]) {
-        let Ok(events) = self.parser.push(piece) else {
+        let room = self.room.checked_sub(piece.len());
+        self.room = room.unwrap_or(0);
+        let events = room.and_then(|_| self.parser.push(piece).ok());
+        let Some(events) = events else {
             self.ready
                 .push_back(Chunk::Error(ProviderError::BadResponse));
             return;

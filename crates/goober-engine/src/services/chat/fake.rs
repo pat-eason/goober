@@ -36,7 +36,7 @@ struct Fake {
 impl Default for Providers {
     fn default() -> Self {
         Self {
-            all: ProviderId::ALL.map(|id| Fake {
+            all: ProviderId::COMPANIES.map(|id| Fake {
                 provider: Arc::new(FakeProvider::passing_for(id)),
                 open: Mutex::default(),
             }),
@@ -46,12 +46,12 @@ impl Default for Providers {
 
 impl Providers {
     pub(super) fn get(&self, id: ProviderId) -> Option<Arc<dyn ChatProvider>> {
-        Some(Arc::clone(&self.fake(id).provider) as _)
+        Some(Arc::clone(&self.fake(id)?.provider) as _)
     }
 
-    fn fake(&self, id: ProviderId) -> &Fake {
-        let found = self.all.iter().find(|fake| fake.provider.id() == id);
-        found.expect("there is one for each")
+    /// None for a proxy. Tests have a real one, on this machine.
+    fn fake(&self, id: ProviderId) -> Option<&Fake> {
+        self.all.iter().find(|fake| fake.provider.id() == id)
     }
 }
 
@@ -292,6 +292,7 @@ impl Clock for Today {
 impl Chat {
     fn fake(&self, provider: &str) -> Result<&Fake, ErrorBody> {
         let id = settings::provider(provider).map_err(ErrorBody::from)?;
-        Ok(self.inner.till.fakes().fake(id))
+        let fake = self.inner.till.fakes().fake(id);
+        fake.ok_or_else(|| unknown("provider"))
     }
 }

@@ -1,6 +1,7 @@
-// API keys. They go in and never come back: the engine only says whether there
-// is one, and the app asks only while a screen that needs to know is open,
-// because macOS can ask the user whether Goober may look.
+// Where the models of chat agents come from, and the keys for that. A key goes in
+// and never comes back: the engine only says whether there is one, and the app
+// asks only while a screen that needs to know is open, because macOS can ask the
+// user whether Goober may look.
 //
 // What is typed stays in its field and goes from there into the call. It is
 // never in the state of a component, and the field is replaced by a new, empty
@@ -12,14 +13,21 @@ import { plainName } from "../identifiers/names.tsx";
 import { useAnswer } from "../nav/data/answer.ts";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
+import { LiteLlmRow, litellmPage } from "../providers/litellm.tsx";
 import { call } from "../shell/engine.ts";
 import { chooseLimits, limitsChosen } from "./limits-first.ts";
 import { Confirm } from "./parts/confirm.tsx";
 import { announce } from "./parts/messages.ts";
-import { About, Button, Problem, useAction } from "./parts/parts.tsx";
+import {
+  About,
+  Button,
+  Section as Part,
+  Problem,
+  useAction,
+} from "./parts/parts.tsx";
 import { PriceForm } from "./price.tsx";
-import { PROVIDERS, type Provider, providerOptions } from "./providers.ts";
-import type { Section } from "./section.ts";
+import { COMPANIES, type Company, companyOptions } from "./providers.ts";
+import type { Control, Section } from "./section.ts";
 
 /** Whether there is a key for this provider. */
 export function useKey(provider: string) {
@@ -32,18 +40,19 @@ export function useKey(provider: string) {
 
 function Keys() {
   return (
-    <>
+    <Part title="Where chat agents get their models">
       <div className="rows">
-        {providerOptions.map(([provider]) => (
+        {companyOptions.map(([provider]) => (
           <KeyRow key={provider} provider={provider} />
         ))}
+        <LiteLlmRow />
       </div>
       <p className="note">
         Keys live in the Mac Keychain. Goober can use a key, but can't show it
         to you again. A test sends one short message and costs a fraction of a
         cent.
       </p>
-    </>
+    </Part>
   );
 }
 
@@ -59,8 +68,8 @@ function users(agents: readonly Agent[]): string {
 /** What a test came to. */
 type Tested = "works" | { problem: string } | { priceless: string };
 
-function KeyRow({ provider }: { provider: Provider }) {
-  const name = PROVIDERS[provider];
+function KeyRow({ provider }: { provider: Company }) {
+  const name = COMPANIES[provider];
   const { answer, again } = useKey(provider);
   const agents = [...useAll("agents").values()].filter(
     (agent) => agent.provider === provider && !agent.archived,
@@ -214,7 +223,7 @@ function KeyForm({
   saved,
   cancel,
 }: {
-  provider: Provider;
+  provider: Company;
   saved: () => void;
   cancel: () => void;
 }) {
@@ -247,7 +256,7 @@ function KeyForm({
         type="password"
         autoComplete="off"
         spellCheck={false}
-        aria-label={`${PROVIDERS[provider]} key`}
+        aria-label={`${COMPANIES[provider]} key`}
         aria-invalid={problem !== undefined || undefined}
         placeholder="Paste the key"
       />
@@ -268,15 +277,38 @@ function KeyForm({
 
 export const keys: Section = {
   id: "keys",
-  label: "API keys",
-  title: "API keys",
+  label: "Models and keys",
+  title: "Models and keys",
   lead: "For chat agents. Coding tools use their own sign-in.",
   apart: true,
-  controls: providerOptions.map(([provider, name]) => ({
-    id: `keys.${provider}`,
-    label: `${name} key`,
-    kind: "key",
-    synonyms: ["API key", "token", "secret", "provider", "account"],
-  })),
+  controls: [
+    ...companyOptions.map(
+      ([provider, name]): Control => ({
+        id: `keys.${provider}`,
+        label: `${name} key`,
+        kind: "key",
+        synonyms: ["API key", "token", "secret", "provider", "account"],
+      }),
+    ),
+    {
+      id: "litellm.address",
+      label: "LiteLLM address",
+      kind: "text",
+      synonyms: ["proxy", "gateway", "base URL", "server", "provider"],
+    },
+    {
+      id: "litellm.auth",
+      label: "LiteLLM key",
+      kind: "key",
+      synonyms: ["API key", "token", "secret", "proxy", "gateway"],
+    },
+    {
+      id: "litellm.models",
+      label: "Models from LiteLLM",
+      kind: "choice",
+      synonyms: ["price", "cost", "proxy", "gateway"],
+    },
+  ],
+  pages: [litellmPage],
   Component: Keys,
 };

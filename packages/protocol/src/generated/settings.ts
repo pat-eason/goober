@@ -112,6 +112,7 @@ export type SettingGroup =
   | "mcp"
   | "workspaces"
   | "links"
+  | "models"
   | "limits"
   | "onboarding";
 
@@ -156,6 +157,13 @@ export type SettingInfo = {
        */
       most: number;
     }
+  | {
+      type: "models";
+      /**
+       * The most there can be.
+       */
+      most: number;
+    }
   | { type: "limit" }
 );
 
@@ -186,6 +194,13 @@ export type SettingType =
   | { type: "model" }
   | {
       type: "hosts";
+      /**
+       * The most there can be.
+       */
+      most: number;
+    }
+  | {
+      type: "models";
       /**
        * The most there can be.
        */

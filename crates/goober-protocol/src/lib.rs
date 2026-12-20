@@ -13,6 +13,7 @@ pub mod files;
 pub mod frame;
 pub mod handoff;
 pub mod handshake;
+pub mod litellm;
 pub mod message;
 pub mod project_workspace;
 pub mod project_workspace_removal;

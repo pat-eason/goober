@@ -45,7 +45,7 @@ mod provision;
 pub(super) mod purge;
 mod purge_channel;
 pub(super) mod rows;
-mod secrets;
+pub(super) mod secrets;
 mod sessions;
 pub(crate) mod words;
 

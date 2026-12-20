@@ -13,6 +13,7 @@ import type {
   ChannelPurge,
   ChatChannel,
   ChatPurge,
+  CheckAddress,
   CheckCopyFiles,
   CheckTasks,
   CheckWorkspaces,
@@ -45,6 +46,9 @@ import type {
   ListTaskVersions,
   ListTerminals,
   ListThreads,
+  LiteLlmAddress,
+  LiteLlmModels,
+  LiteLlmSetup,
   MergeDraft,
   Merged,
   MergePreview,
@@ -88,6 +92,8 @@ import type {
   Session,
   SetChannelAgents,
   SetLimits,
+  SetLiteLlm,
+  SetLiteLlmModels,
   SetLook,
   SetPrice,
   SetProjectAgents,
@@ -187,6 +193,12 @@ export interface Calls {
   "settings.set": Call<SetSetting, Versioned<SettingsChanged>>;
   "links.allow_site": Call<AllowedSite, Versioned<SettingsChanged>>;
   "links.remove_site": Call<AllowedSite, Versioned<SettingsChanged>>;
+  "litellm.check": Call<CheckAddress, LiteLlmAddress>;
+  "litellm.get": Call<Empty, LiteLlmSetup>;
+  "litellm.set": Call<SetLiteLlm, LiteLlmSetup>;
+  "litellm.remove": Call<Empty, LiteLlmSetup>;
+  "litellm.list_models": Call<Empty, LiteLlmModels>;
+  "litellm.set_models": Call<SetLiteLlmModels, Versioned<SettingsChanged>>;
   "session.send_message": Call<SendMessage, Versioned<Message>>;
   "session.send_waiting": Call<ById, Empty>;
   "session.purge": Call<PurgeText, Versioned<ChatPurge>>;

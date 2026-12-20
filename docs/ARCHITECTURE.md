@@ -167,8 +167,9 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
 ## Chat
 
 - **Providers** implement a `ChatProvider` trait that streams text, usage and
-  errors. Version one targets Anthropic, OpenAI and an OpenAI-compatible
-  provider. Origins are compiled in; redirects are off.
+  errors. Version one targets Anthropic, OpenAI, an OpenAI-compatible provider,
+  and a LiteLLM proxy of the user's own. Origins are compiled in, except for that
+  of the proxy; redirects are off.
 - **Agents have no tools.** Text goes in and text comes out; nothing parses
   agent output into commands.
 - **Context assembly.** The transcript is append-only and each agent has a seen

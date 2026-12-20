@@ -11,7 +11,7 @@ use tracing_subscriber::fmt::MakeWriter;
 use super::*;
 use crate::context::render;
 use crate::provider::{
-    Answer, Anthropic, ChatProvider, Fireworks, OpenAi, ProviderRequest, StopReason, Stub,
+    Answer, Anthropic, ChatProvider, Fireworks, LiteLlm, OpenAi, ProviderRequest, StopReason, Stub,
 };
 use crate::testing::{agent, conversation, says, user, viewer};
 
@@ -47,11 +47,12 @@ pub(in crate::provider) fn text_of(chunks: &[Chunk]) -> String {
         .collect()
 }
 
-fn all(address: SocketAddr) -> [Box<dyn ChatProvider>; 3] {
+fn all(address: SocketAddr) -> [Box<dyn ChatProvider>; 4] {
     [
         Box::new(Anthropic::stub(address)),
         Box::new(OpenAi::stub(address)),
         Box::new(Fireworks::stub(address)),
+        Box::new(LiteLlm::stub(address)),
     ]
 }
 
@@ -72,7 +73,7 @@ fn good(id: ProviderId) -> &'static str {
             r#"data: {"type":"message_stop"}"#,
             "\n\n",
         ),
-        ProviderId::OpenAi | ProviderId::Fireworks => concat!(
+        ProviderId::OpenAi | ProviderId::Fireworks | ProviderId::LiteLlm => concat!(
             r#"data: {"choices":[{"delta":{"content":"beans"},"finish_reason":"stop"}]}"#,
             "\n\n",
             r#"data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":5}}"#,
@@ -92,7 +93,7 @@ async fn ask(
     let provider = providers
         .iter()
         .find(|p| p.id() == provider)
-        .expect("one of three");
+        .expect("one of them");
     let result = drain(provider.as_ref(), &request(), &key()).await;
     (result, stub.count())
 }
@@ -244,10 +245,11 @@ async fn origins_fixed() {
         let http = Http::new(id).expect("a client");
         assert_eq!((http.id(), http.url.as_str()), (id, url));
     }
+    assert!(Http::new(ProviderId::LiteLlm).is_err(), "it has no address");
 
     // Its client refuses anything but https.
     let stub = Stub::start(vec![Answer::status(200, "", "")]).await;
-    let sent = client(true, READ_TIMEOUT)
+    let sent = client(Names::OfTheWorld, true, READ_TIMEOUT)
         .expect("a client")
         .get(format!("http://{}/", stub.address))
         .send()
@@ -259,7 +261,9 @@ async fn origins_fixed() {
     // environment. Constructors that take an address are for tests only.
     let mut addresses = 0;
     for (name, text) in sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
-        if name.ends_with("_tests.rs") {
+        // The second has the rules for the address that a user types, and leads
+        // `localhost` to the one address it stands for.
+        if name.ends_with("_tests.rs") || name == "address.rs" {
             continue;
         }
         let code = text.split("#[cfg(test)]\nmod tests {").next().expect("one");
@@ -317,7 +321,7 @@ async fn no_tools() {
         }
     }
     let seen = stub.seen();
-    assert_eq!(seen.len(), 3 * 20 * 2);
+    assert_eq!(seen.len(), ProviderId::ALL.len() * 20 * 2);
     let allowed = [
         "max_completion_tokens",
         "max_tokens",
@@ -412,6 +416,7 @@ async fn no_key_in_logs() {
         (&seen[0], "x-api-key", KEY.to_owned()),
         (&seen[1], "authorization", format!("Bearer {KEY}")),
         (&seen[2], "authorization", format!("Bearer {KEY}")),
+        (&seen[3], "authorization", format!("Bearer {KEY}")),
     ] {
         assert_eq!(request.header(name), Some(value.as_str()));
         assert_eq!(request.head.matches(KEY).count(), 1);

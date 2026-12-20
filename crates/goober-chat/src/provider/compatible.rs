@@ -6,7 +6,7 @@ use goober_secrets::Secret;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::http::{Decoder, Http, HttpStream, SetupError, in_stream};
+use super::http::{Decoder, Http, HttpStream, SetupError, in_stream, in_stream_of_a_proxy};
 use super::{
     BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest, Source,
     StopReason, Usage,
@@ -79,9 +79,17 @@ impl ChatProvider for Fireworks {
     }
 }
 
-async fn stream(http: &Http, body: Vec<u8>, key: &Secret) -> Result<ChatStream, ProviderError> {
-    let response = http.send(body, key).await?;
-    let stream = HttpStream::new(response, Box::new(Events::default()));
+pub(super) async fn stream(
+    http: &Http,
+    body: Vec<u8>,
+    key: &Secret,
+) -> Result<ChatStream, ProviderError> {
+    let begun = http.send(body, key).await?;
+    let events = Events {
+        proxy: http.id() == ProviderId::LiteLlm,
+        ..Events::default()
+    };
+    let stream = HttpStream::new(begun, Box::new(events));
     Ok(ChatStream(Source::Http(Box::new(stream))))
 }
 
@@ -112,6 +120,19 @@ struct Message<'a> {
     content: &'a str,
 }
 
+/// What a proxy gets. Only fields that LiteLLM takes for every model: it refuses
+/// a request with one that the company behind the model does not know. So the
+/// longest reply has its old name, and there is nothing about tiers or storing.
+/// `docs.litellm.ai/docs/completion/input` has the list.
+#[derive(Serialize)]
+struct ProxyBody<'a> {
+    model: &'a str,
+    max_tokens: u32,
+    stream: bool,
+    stream_options: StreamOptions,
+    messages: Vec<Message<'a>>,
+}
+
 pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
     let openai = id == ProviderId::OpenAi;
     let system = request.system.join("\n\n");
@@ -131,6 +152,18 @@ pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
         },
         content: &block.text,
     }));
+    if id == ProviderId::LiteLlm {
+        let body = ProxyBody {
+            model: &request.model,
+            max_tokens: request.max_tokens,
+            stream: true,
+            stream_options: StreamOptions {
+                include_usage: true,
+            },
+            messages,
+        };
+        return serde_json::to_vec(&body).unwrap_or_default();
+    }
     let body = Body {
         model: &request.model,
         max_completion_tokens: request.max_tokens,
@@ -149,6 +182,7 @@ pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
 /// The state of one reply.
 #[derive(Default)]
 struct Events {
+    proxy: bool,
     stop: Option<StopReason>,
     refused: bool,
 }
@@ -156,7 +190,11 @@ struct Events {
 impl Decoder for Events {
     fn event(&mut self, event: &Value, out: &mut VecDeque<Chunk>) {
         if event.get("error").is_some_and(|error| !error.is_null()) {
-            out.push_back(Chunk::Error(in_stream(event)));
+            out.push_back(Chunk::Error(if self.proxy {
+                in_stream_of_a_proxy(event)
+            } else {
+                in_stream(event)
+            }));
             return;
         }
         if let Some(choice) = event.pointer("/choices/0") {
@@ -208,6 +246,8 @@ fn count(usage: &Value) -> Usage {
         .unwrap_or(0)
         .min(prompt);
     let written = at("/prompt_tokens_details/cache_write_tokens")
+        // What LiteLLM calls it, for Anthropic's models only.
+        .or_else(|| at("/cache_creation_input_tokens"))
         .unwrap_or(0)
         .min(prompt - read);
     Usage {

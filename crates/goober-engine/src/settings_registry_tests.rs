@@ -21,7 +21,7 @@ fn typescript(kind: &SettingType) -> String {
             None => "string | null".to_owned(),
         },
         SettingType::Model => "string | null".to_owned(),
-        SettingType::Hosts { .. } => "string[]".to_owned(),
+        SettingType::Hosts { .. } | SettingType::Models { .. } => "string[]".to_owned(),
         SettingType::Limit => unreachable!("not read here"),
     }
 }
@@ -68,6 +68,7 @@ fn row(spec: &Spec) -> String {
         }
         SettingType::Model => "`provider/model`".to_owned(),
         SettingType::Hosts { most } => format!("up to {most} host names"),
+        SettingType::Models { most } => format!("up to {most} ids of models"),
         SettingType::Limit => "see `limits.get`".to_owned(),
     };
     let default = match spec.default() {

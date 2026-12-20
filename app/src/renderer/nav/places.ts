@@ -35,6 +35,7 @@ export const placeOf = {
   agent: (id: string) => addressOf(AGENTS, id),
   newAgent: addressOf(AGENTS, "new"),
   keys: addressOf("settings", "keys"),
+  litellm: addressOf("settings", "keys", "litellm"),
 };
 
 export const goTo = (address: string): void => {

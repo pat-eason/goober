@@ -24,4 +24,4 @@ mod store;
 pub use keychain::KeychainStore;
 pub use keychain::{RELEASE_SERVICE, service_name};
 pub use secret::Secret;
-pub use store::{MemoryStore, SecretError, SecretStore};
+pub use store::{MemoryStore, SecretError, SecretStore, name_for_address};

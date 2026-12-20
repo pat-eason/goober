@@ -291,6 +291,21 @@ const SENTENCES: Record<string, string> = {
   key_invalid:
     "That doesn't look like a key. A key has no spaces or line breaks in it.",
   no_key: "There is no key for this provider yet.",
+  key_undecided: "Enter the key for this address, or say that it needs none.",
+  key_has_an_address: "The key for LiteLLM is entered with its address.",
+
+  // LiteLLM. Nothing was saved or sent.
+  address_scheme: "Start the address with http:// or https://.",
+  address_credentials:
+    "The address can't have a name or a password in it. The key has a field of its own.",
+  address_not_encrypted:
+    "http works only for an address on this Mac. For any other, use https.",
+  address_unspecified:
+    "0.0.0.0 is where LiteLLM listens, and not an address to go to. Use http://localhost with the same port.",
+  address_invalid:
+    "That isn't an address that Goober can use. It looks like http://localhost:4000.",
+  no_address: "Goober doesn't know where your LiteLLM is yet.",
+  model_not_chosen: "This model isn't one of those you use from LiteLLM.",
   keychain_denied: KEYCHAIN,
   keychain: KEYCHAIN,
   secret_store_failed: KEYCHAIN,

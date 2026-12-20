@@ -10,33 +10,47 @@ use serde::Deserialize;
 
 use crate::context::{Block, DEFAULT_MAX_TOKENS};
 
+mod address;
 mod anthropic;
 mod compatible;
 #[cfg(any(test, feature = "fake-provider"))]
 mod fake;
 mod http;
+mod litellm;
 mod sse;
 #[cfg(test)]
 mod stub;
 
+pub use address::{Address, AddressError};
 pub use anthropic::Anthropic;
 pub use compatible::{Fireworks, OpenAi};
 #[cfg(any(test, feature = "fake-provider"))]
 pub use fake::{FakeProvider, OpenReply, Seen};
+pub use litellm::{LiteLlm, ModelList};
 #[cfg(test)]
 pub(crate) use stub::{Answer, Stub};
 
-/// The companies Goober can talk to.
+/// Whom Goober can talk to: three companies, and a proxy of the user's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderId {
     Anthropic,
     OpenAi,
     Fireworks,
+    LiteLlm,
 }
 
 impl ProviderId {
-    pub const ALL: [Self; 3] = [Self::Anthropic, Self::OpenAi, Self::Fireworks];
+    pub const ALL: [Self; 4] = [
+        Self::Anthropic,
+        Self::OpenAi,
+        Self::Fireworks,
+        Self::LiteLlm,
+    ];
+
+    /// Those with an address that is the same for everybody, and prices that
+    /// can be looked up.
+    pub const COMPANIES: [Self; 3] = [Self::Anthropic, Self::OpenAi, Self::Fireworks];
 
     /// Stable name, as stored and as used in the price table.
     pub fn as_str(self) -> &'static str {
@@ -44,7 +58,15 @@ impl ProviderId {
             Self::Anthropic => "anthropic",
             Self::OpenAi => "openai",
             Self::Fireworks => "fireworks",
+            Self::LiteLlm => "litellm",
         }
+    }
+
+    /// Whether the tokens it reports are taken as they are. A proxy can report
+    /// anything, and a number that no request could reach would use up the
+    /// limit of the day for every other provider too.
+    pub(crate) fn counts_truly(self) -> bool {
+        self != Self::LiteLlm
     }
 
     pub fn from_name(name: &str) -> Option<Self> {

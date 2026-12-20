@@ -1,0 +1,306 @@
+//! A proxy on this machine, well behaved and not.
+
+use std::time::Duration;
+
+use serde_json::json;
+use tokio::net::TcpListener;
+
+use super::*;
+use crate::context::render;
+use crate::provider::http::tests::{drain, key, text_of};
+use crate::provider::{Answer, Chunk, StopReason, Stub, Usage};
+use crate::testing::{says, user, viewer};
+
+const REPLY: &str = concat!(
+    r#"data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Grow "}}]}"#,
+    "\n\n",
+    r#"data: {"choices":[{"index":0,"delta":{"content":"beans"}}]}"#,
+    "\n\n",
+    r#"data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#,
+    "\n\n",
+    r#"data: {"choices":[],"usage":{"prompt_tokens":40,"completion_tokens":7,"total_tokens":47}}"#,
+    "\n\ndata: [DONE]\n\n",
+);
+
+fn request(model: &str) -> ProviderRequest {
+    render(&viewer("ana"), &[says(user(), "Hello.")])
+        .request(model)
+        .max_tokens(99)
+}
+
+async fn error_of(answer: Answer) -> ProviderError {
+    let stub = Stub::start(vec![answer]).await;
+    let sent = drain(&LiteLlm::stub(stub.address), &request("a"), &key()).await;
+    sent.expect_err("refused")
+}
+
+#[tokio::test]
+async fn litellm_stream() {
+    let stub = Stub::start(vec![Answer::events(REPLY)]).await;
+    let proxy = LiteLlm::stub(stub.address);
+    for model in ["coder-large", "team/writer-small"] {
+        let chunks = drain(&proxy, &request(model), &key()).await;
+        let chunks = chunks.expect("a reply");
+        assert_eq!(text_of(&chunks), "Grow beans");
+        let usage = Usage {
+            input_tokens: Some(40),
+            cache_read_tokens: Some(0),
+            cache_write_tokens: Some(0),
+            output_tokens: Some(7),
+            regional: false,
+        };
+        assert_eq!(
+            chunks[chunks.len() - 2..],
+            [Chunk::Usage(usage), Chunk::Done(StopReason::EndTurn)]
+        );
+    }
+    let seen = stub.seen();
+    assert!(seen[0].head.starts_with("POST /v1/chat/completions HTTP"));
+    let system = request("a").system.join("\n\n");
+    assert_eq!(
+        seen[0].json(),
+        json!({
+            "model": "coder-large",
+            "max_tokens": 99,
+            "stream": true,
+            "stream_options": {"include_usage": true},
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": "[@pat]: Hello.\n"},
+            ],
+        })
+    );
+    assert_eq!(seen[1].json()["model"], "team/writer-small");
+
+    let limited = Answer::status(429, "retry-after: 3600\r\n", "{}");
+    let retry_after = Some(Duration::from_secs(3600));
+    let error = error_of(limited).await;
+    assert_eq!(error, ProviderError::RateLimited { retry_after });
+}
+
+/// With the words of LiteLLM's own list of errors.
+#[tokio::test]
+async fn litellm_errors() {
+    let error = |kind: &str, param: &str, code: &str, message: &str| {
+        json!({"error": {"type": kind, "param": param, "code": code, "message": message}})
+            .to_string()
+    };
+    let throttled = ProviderError::RateLimited { retry_after: None };
+    for (status, body, expected) in [
+        (
+            401,
+            error("token_not_found_in_db", "key", "401", "no"),
+            ProviderError::Auth,
+        ),
+        (
+            422,
+            error("budget_exceeded", "", "422", "Budget has been exceeded!"),
+            ProviderError::Billing,
+        ),
+        (
+            429,
+            error("budget_exceeded", "", "429", "Budget has been exceeded!"),
+            ProviderError::Billing,
+        ),
+        (
+            403,
+            error("key_model_access_denied", "model", "403", "no"),
+            ProviderError::ModelNotFound,
+        ),
+        (
+            400,
+            error(
+                "invalid_request_error",
+                "model",
+                "400",
+                "Invalid model name",
+            ),
+            ProviderError::ModelNotFound,
+        ),
+        (
+            400,
+            error(
+                "",
+                "",
+                "400",
+                "litellm.ContextWindowExceededError: OpenAIException - too long",
+            ),
+            ProviderError::ContextFull,
+        ),
+        (
+            400,
+            error("bad_request_error", "messages", "400", "no"),
+            ProviderError::Rejected { status: 400 },
+        ),
+        (
+            500,
+            error("internal_server_error", "", "500", "Connection error."),
+            ProviderError::Server { status: 500 },
+        ),
+    ] {
+        assert_eq!(
+            error_of(Answer::status(status, "", &body)).await,
+            expected,
+            "{body}"
+        );
+        // After the first word of a reply the status is in the code only.
+        let events = format!("data: {body}\n\n");
+        let stub = Stub::start(vec![Answer::events(&events)]).await;
+        let chunks = drain(&LiteLlm::stub(stub.address), &request("a"), &key()).await;
+        assert_eq!(chunks, Ok(vec![Chunk::Error(expected)]), "{body}");
+    }
+    let body = error("throttling_error", "", "429", "Rate limit exceeded for x");
+    assert_eq!(error_of(Answer::status(429, "", &body)).await, throttled);
+    // A code that is no status says nothing.
+    for code in [json!("200"), json!(7), json!(null), json!("x")] {
+        let events = format!("data: {}\n\n", json!({"error": {"code": code}}));
+        let stub = Stub::start(vec![Answer::events(&events)]).await;
+        let chunks = drain(&LiteLlm::stub(stub.address), &request("a"), &key()).await;
+        assert_eq!(chunks, Ok(vec![Chunk::Error(ProviderError::Interrupted)]));
+    }
+}
+
+#[tokio::test]
+async fn a_proxy_without_a_key_gets_no_header() {
+    let stub = Stub::start(vec![Answer::events(REPLY)]).await;
+    let proxy = LiteLlm::stub(stub.address);
+    let none = Secret::new(String::new());
+    drain(&proxy, &request("a"), &none).await.expect("a reply");
+    drain(&proxy, &request("a"), &key()).await.expect("a reply");
+    let seen = stub.seen();
+    assert_eq!(seen[0].header("authorization"), None);
+    assert!(!seen[0].head.to_ascii_lowercase().contains("bearer"));
+    assert!(seen[1].header("authorization").is_some());
+}
+
+/// `localhost` is 127.0.0.1, also where the system would say `::1` first and
+/// another program listens there.
+#[tokio::test]
+async fn litellm_loopback_literal() {
+    let (stub, other) = loop {
+        let stub = Stub::start(vec![Answer::events(REPLY)]).await;
+        // Somebody else on this machine can have the port there already.
+        if let Ok(other) = TcpListener::bind(("::1", stub.address.port())).await {
+            break (stub, other);
+        }
+    };
+    let port = stub.address.port();
+    let proxy = LiteLlm::at(&format!("http://localhost:{port}"));
+    let chunks = drain(&proxy, &request("a"), &key()).await;
+    assert_eq!(text_of(&chunks.expect("a reply")), "Grow beans");
+    assert_eq!(stub.count(), 1);
+    let nobody = tokio::time::timeout(Duration::from_millis(200), other.accept()).await;
+    assert!(nobody.is_err(), "somebody connected to ::1");
+
+    // Nor when nobody answers at 127.0.0.1.
+    let other = TcpListener::bind("[::1]:0").await.expect("binds");
+    let port = other.local_addr().expect("an address").port();
+    if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+        let proxy = LiteLlm::at(&format!("http://localhost:{port}")).in_a_hurry();
+        let sent = drain(&proxy, &request("a"), &key()).await;
+        assert_eq!(sent, Err(ProviderError::Unreachable));
+        let nobody = tokio::time::timeout(Duration::from_millis(200), other.accept()).await;
+        assert!(nobody.is_err(), "somebody connected to ::1");
+    }
+    // Who wants that one says so.
+    let proxy = LiteLlm::at(&format!("http://[::1]:{port}"));
+    let (request, key) = (request("a"), key());
+    tokio::select! {
+        _ = drain(&proxy, &request, &key) => panic!("nobody answers"),
+        connected = other.accept() => drop(connected.expect("a connection")),
+    }
+}
+
+#[tokio::test]
+async fn litellm_redirects_are_not_followed() {
+    let elsewhere = Stub::start(vec![Answer::events(REPLY)]).await;
+    let location = format!("location: http://{}/\r\n", elsewhere.address);
+    let stub = Stub::start(vec![Answer::status(307, &location, "")]).await;
+    let proxy = LiteLlm::stub(stub.address);
+    let redirected = ProviderError::Redirected { status: 307 };
+    let sent = drain(&proxy, &request("a"), &key()).await;
+    assert_eq!(sent, Err(redirected));
+    assert_eq!(proxy.models(&key()).await, Err(redirected));
+    assert_eq!((stub.count(), elsewhere.count()), (2, 0));
+}
+
+#[tokio::test]
+async fn litellm_models() {
+    let body = json!({"object": "list", "data": [
+        {"id": "coder-large", "object": "model", "created": 1, "owned_by": "openai"},
+        {"object": "model"},
+        {"id": 7},
+        {"id": "<b>bold</b>\u{202e}"},
+    ]});
+    let stub = Stub::start(vec![Answer::status(200, "", &body.to_string())]).await;
+    let found = LiteLlm::stub(stub.address).models(&key()).await;
+    let found = found.expect("a list");
+    // What the names may look like is for whoever uses them to say.
+    assert_eq!(found.names, ["coder-large", "<b>bold</b>\u{202e}"]);
+    assert_eq!(found.left_out, 2);
+    let seen = &stub.seen()[0];
+    assert!(
+        seen.head.starts_with("GET /v1/models HTTP"),
+        "{}",
+        seen.head
+    );
+    assert!(seen.header("authorization").is_some());
+
+    for nonsense in ["", "[]", "{}", r#"{"data":{}}"#, "<html>"] {
+        let stub = Stub::start(vec![Answer::status(200, "", nonsense)]).await;
+        let found = LiteLlm::stub(stub.address).models(&key()).await;
+        assert_eq!(found, Err(ProviderError::BadResponse), "{nonsense}");
+    }
+    // Asked once, whatever comes of it.
+    let stub = Stub::start(vec![Answer::status(429, "", "{}")]).await;
+    let found = LiteLlm::stub(stub.address).models(&key()).await;
+    assert!(found.is_err());
+    assert_eq!(stub.count(), 1);
+}
+
+#[tokio::test]
+async fn provider_hostile_answer_in_a_list() {
+    let many: Vec<_> = (0..5_000).map(|n| json!({"id": format!("m{n}")})).collect();
+    let body = json!({"data": many}).to_string();
+    let stub = Stub::start(vec![Answer::status(200, "", &body)]).await;
+    let found = LiteLlm::stub(stub.address).models(&key()).await;
+    let found = found.expect("a list");
+    assert_eq!(found.names.len(), LiteLlm::MOST_MODELS);
+    assert_eq!(found.left_out, 5_000 - LiteLlm::MOST_MODELS);
+
+    // It ends nowhere, and is given up after a mebibyte.
+    let mut pieces = vec![Answer::stream(r#"{"data":["#)];
+    pieces.extend(vec![br#"{"id":"again"},"#.repeat(4_096); 200]);
+    let stub = Stub::start(vec![Answer::Pieces(pieces)]).await;
+    let found = LiteLlm::stub(stub.address).models(&key()).await;
+    assert_eq!(found, Err(ProviderError::BadResponse));
+}
+
+/// Never silent, and never a reply.
+#[tokio::test]
+async fn provider_hostile_answer_without_an_end() {
+    let plenty = Duration::from_secs(3_600);
+    for noise in [": still here\n", "\n\n\n\n", "data: {}\n\n", "event: x\n\n"] {
+        let mut pieces = vec![Answer::stream("")];
+        pieces.extend(vec![noise.repeat(1_000).into_bytes(); 1_000]);
+        // By size.
+        let stub = Stub::start(vec![Answer::Pieces(pieces.clone())]).await;
+        let proxy = LiteLlm::stub(stub.address).at_most(plenty, 64 * 1024);
+        let chunks = drain(&proxy, &request("a"), &key()).await;
+        let too_much = Chunk::Error(ProviderError::BadResponse);
+        assert_eq!(chunks, Ok(vec![too_much]), "{noise:?}");
+        // By time.
+        let stub = Stub::start(vec![Answer::Pieces(pieces)]).await;
+        let proxy = LiteLlm::stub(stub.address).at_most(Duration::from_millis(60), usize::MAX);
+        match drain(&proxy, &request("a"), &key()).await {
+            Ok(chunks) => assert_eq!(chunks, [Chunk::Error(ProviderError::TimedOut)], "{noise:?}"),
+            // On a busy machine, before the reply had begun.
+            Err(error) => assert_eq!(error, ProviderError::TimedOut, "{noise:?}"),
+        }
+    }
+    // Not even a head.
+    let stub = Stub::start(vec![Answer::Hang(b"HTTP/1.1 200 OK\r\nx: ".to_vec())]).await;
+    let proxy = LiteLlm::stub(stub.address).at_most(Duration::from_millis(60), usize::MAX);
+    let sent = drain(&proxy, &request("a"), &key()).await;
+    assert_eq!(sent, Err(ProviderError::TimedOut));
+}

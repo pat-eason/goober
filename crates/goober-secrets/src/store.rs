@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::{error, fmt, io};
 
+use sha2::{Digest, Sha256};
+
 use crate::Secret;
 
 /// Why a secret could not be stored or read. Never says what it was.
@@ -71,6 +73,15 @@ pub trait SecretStore: Send + Sync {
 
     /// Remove a secret. False when there was none.
     fn delete(&self, name: &str) -> Result<bool, SecretError>;
+}
+
+/// The name of a secret that is good for one address and for no other, such as
+/// the key of a proxy that the user runs. Whoever has another address gets
+/// another name, and so never finds this secret.
+pub fn name_for_address(owner: &str, address: &str) -> String {
+    let digest = Sha256::digest(address.as_bytes());
+    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{owner}.{digest}")
 }
 
 /// Keeps secrets until it is dropped. For tests.
@@ -159,6 +170,22 @@ mod tests {
     #[test]
     fn memory_round_trip() {
         round_trip(&MemoryStore::new(), "example");
+    }
+
+    #[test]
+    fn each_address_has_a_name_of_its_own() {
+        let name = |address| name_for_address("proxy", address);
+        let first = name("http://localhost:4000");
+        assert!(first.starts_with("proxy.") && first.len() == "proxy.".len() + 64);
+        assert_eq!(first, name("http://localhost:4000"));
+        for other in [
+            "http://localhost:4001",
+            "https://localhost:4000",
+            "http://127.0.0.1:4000",
+            "http://localhost:4000/team",
+        ] {
+            assert_ne!(first, name(other), "{other}");
+        }
     }
 
     #[test]

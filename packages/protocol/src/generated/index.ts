@@ -4,6 +4,7 @@ export * from "./constants.js";
 export * from "./events.js";
 export * from "./files.js";
 export * from "./handshake.js";
+export * from "./litellm.js";
 export * from "./message.js";
 export * from "./methods.js";
 export * from "./project_workspace.js";

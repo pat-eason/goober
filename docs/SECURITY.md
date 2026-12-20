@@ -398,6 +398,48 @@ What you confirm is given to a program that can run commands.
   request. Its status and the time to wait are kept.
 - The scripted providers for tests are behind a build feature, and
   `scripts/check-release-features.sh` fails when a release build has them.
+- No reply takes more than 30 minutes or 16 MiB, whatever is in it.
+
+## LiteLLM
+
+A LiteLLM proxy is at an address that the user enters. That is the only address in
+Goober that is not a constant, and only this provider has one. The three companies
+keep theirs, and `https`.
+
+- **Which addresses.** `https` anywhere, and `http` only to `localhost`,
+  `127.0.0.1` and `[::1]`. No name or password in it, and no spelling that a browser
+  would make something else of. Redirects are not followed, and proxies from the
+  environment are not used. One function makes every HTTP client, and
+  `scripts/check-provider-calls.sh` fails when there is a second one.
+- **`localhost` is not looked up.** It is `127.0.0.1` and nothing else. macOS would
+  say `::1` first, where another program can listen on the same port.
+- **A key is good for one address.** It is kept under a name that is made from the
+  address, and deleted when the address changes. The function that sends requests
+  reads the address and looks for the key under that name, once for each request. So
+  a key for another address can't be found by mistake. `secrets.set`, which goes by
+  the provider, does not take it.
+- **Nothing goes to a new address before the user has decided about a key for it.**
+  There is no command that changes the address without that.
+- **For the user only:** the address, the key, and which models agents may use. The
+  assistant and outside tools can read none of it and change none of it.
+- **What the proxy says is not trusted.** Names that could be no model are left out.
+  A list is read up to 1 MiB and 1,000 names. Its words about an error are dropped.
+  Reported tokens that the request can't have used are not believed, so one answer
+  can't use up the limit of the day.
+- **A model without a price** costs an unknown amount and never nothing. While a
+  limit is on it is not asked.
+
+What this does not hold:
+
+- Any program on this Mac that answers at an `http` address gets your key and
+  messages. Another program can take the port while the proxy is not running, and in
+  some setups while it is. `http` has no proof of who answers. The screen says so.
+  Use a key with a limit of its own.
+- A proxy that reports too few tokens makes a spending limit worth less. Goober
+  can't tell.
+- The proxy sends everything on to companies that Goober doesn't know.
+- With `GOOBER_LOG=debug`, for which you have to start the engine by hand, the log
+  has the host of the address. The log that everybody has does not.
 
 ## Workspace isolation
 

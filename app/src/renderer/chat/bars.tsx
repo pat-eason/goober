@@ -6,6 +6,7 @@ import { type MouseEvent, useEffect, useState } from "react";
 import { plainName } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { placeOf } from "../nav/places.ts";
+import { nameWithPlace, usePlace } from "../providers/data.ts";
 import { roundDollars, showDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
@@ -14,7 +15,7 @@ import {
   Problem,
   useAction,
 } from "../settings/parts/parts.tsx";
-import { providerName } from "../settings/providers.ts";
+import { LITELLM, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
 import type { Participant } from "./composer.tsx";
@@ -101,6 +102,8 @@ function exactly(question: Question): string | undefined {
   return all.length > 0 ? `Exactly ${names.format(all)}.` : undefined;
 }
 
+const LITELLM_LINK = { href: placeOf.litellm, label: "Open LiteLLM" };
+
 function wordsFor(question: Question, who: Participant | undefined): Asked {
   const name = who ? nameOf(who) : "An agent";
   const { code, reason } = question;
@@ -140,13 +143,40 @@ function wordsFor(question: Question, who: Participant | undefined): Asked {
     case "price_unknown":
       return {
         title: `Goober doesn't know what ${name} costs.`,
-        text: "So it can't keep to your limits. Enter the price from the provider's website, or turn both limits off.",
+        text:
+          who?.agent.provider === LITELLM
+            ? "So it can't keep to your limits. Enter what you pay for the model, or turn both limits off."
+            : "So it can't keep to your limits. Enter the price from the provider's website, or turn both limits off.",
         yes: "Try again",
-        link: who
-          ? { href: placeOf.agent(who.id), label: "Enter the price" }
-          : limits,
+        link:
+          who?.agent.provider === LITELLM
+            ? { href: placeOf.litellm, label: "Enter the price" }
+            : who
+              ? { href: placeOf.agent(who.id), label: "Enter the price" }
+              : limits,
+      };
+    case "no_address":
+      return {
+        title: `${name} has nowhere to ask.`,
+        text: "Its model comes from LiteLLM, and there is no address for that. Enter one, and try again.",
+        yes: "Try again",
+        link: LITELLM_LINK,
+      };
+    case "model_not_chosen":
+      return {
+        title: `${name} can't use its model.`,
+        text: "It isn't one of the models you use from LiteLLM. Choose it there, or give this agent another one.",
+        yes: "Try again",
+        link: LITELLM_LINK,
       };
     case "no_key":
+      if (who?.agent.provider === LITELLM)
+        return {
+          title: `${name} has no key to answer with.`,
+          text: "There is none for the address of your LiteLLM. Enter it, or say that it needs none, and try again.",
+          yes: "Try again",
+          link: LITELLM_LINK,
+        };
       return {
         title: `${name} has no key to answer with.`,
         text: `Add a key for ${who ? providerName(who.agent.provider) : "its provider"}, and try again.`,
@@ -328,13 +358,17 @@ export function newProviders(
 
 export function ProviderNotice({ who }: { who: readonly Participant[] }) {
   const providers = [...new Set(who.map(({ agent }) => agent.provider))];
+  const place = usePlace();
+  const places = providers.map((each) => nameWithPlace(each, place));
   return (
     <div className="bar" data-bar="provider">
       <p>
         {names.format(who.map(nameOf))}{" "}
-        {who.length === 1 ? "answers" : "answer"} through{" "}
-        {names.format(providers.map(providerName))}. Everything said here so far
-        goes there too.
+        {who.length === 1 ? "answers" : "answer"} through {names.format(places)}
+        . Everything said here so far goes there too
+        {providers.includes(LITELLM)
+          ? ", and from LiteLLM to whichever company it asks."
+          : "."}
       </p>
     </div>
   );

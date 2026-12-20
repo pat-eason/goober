@@ -12,6 +12,9 @@ relying on it, and expect it may change before a public release.
   Goober's look must not imitate it. Refer to the tool generically, for example
   as a coding session or coding CLI, in names.
 - The same applies to other vendors' product names.
+- "LiteLLM" may name the place in the settings where a user sets up their own
+  proxy, and the provider in the code that talks to it. It must not be in Goober's
+  product name, app id, window title or package names.
 
 `scripts/check-naming.sh` enforces the code side of this rule and runs as part
 of `pnpm check`.

@@ -301,6 +301,8 @@ impl Reply<'_> {
     /// Ends the reply, closing the connection if it is still open, and puts its
     /// cost into the ledgers.
     pub fn finish(self) -> Settlement {
+        let trusted = self.call.provider.id().counts_truly();
+        let believed = trusted || is_possible(&self.call.request, &self.usage);
         let Call {
             request,
             price,
@@ -322,7 +324,12 @@ impl Reply<'_> {
                 known: None,
             };
         }
-        let usage = self.usage;
+        let usage = if believed {
+            self.usage
+        } else {
+            tracing::warn!("a proxy reported more tokens than the request can have used");
+            Usage::default()
+        };
         let measured = |price: &Price| price.of(&usage, usage.output_tokens?);
         let (cost, basis) = match &price {
             None => (None, CostBasis::Unknown),
@@ -349,6 +356,16 @@ impl Reply<'_> {
                 .map(|tokens| KnownPrefix::new(&request, tokens)),
         }
     }
+}
+
+/// Whether a request can have used this much: no more than one token for each
+/// byte of the prompt, and a reply no longer than the longest asked for.
+/// Measured without what was said about earlier prompts, so that a number that
+/// was too low once does not make the right one impossible later.
+fn is_possible(request: &ProviderRequest, usage: &Usage) -> bool {
+    let prompt = usage.prompt_tokens().unwrap_or(0);
+    let reply = usage.output_tokens.unwrap_or(0);
+    prompt <= estimate(request, None).at_most && reply <= u64::from(request.max_tokens)
 }
 
 #[cfg(test)]

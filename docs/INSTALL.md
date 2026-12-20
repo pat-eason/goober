@@ -84,7 +84,8 @@ Goober starts nothing when you log in, and leaves nothing in `/Library`.
 Throwing the app away keeps all of the above, so you can install it again and go
 on. To delete everything:
 
-1. In Goober, remove your API keys in Settings, API keys. Move every workspace
+1. In Goober, remove your keys in Settings, Models and keys. If you use LiteLLM,
+   open it there and choose "Stop using LiteLLM". Move every workspace
    that you don't need to the Trash, on the page of its project. Goober shows you
    what is in it that exists nowhere else, and tells git that it is gone.
 2. Quit Goober with Command Q.

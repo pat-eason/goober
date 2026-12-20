@@ -573,6 +573,28 @@ export const setSiteAllowed = (host: string, allowed: boolean): Promise<void> =>
     },
   );
 
+const LITELLM_MODELS = "litellm.models";
+
+/**
+ * Which models of the user's LiteLLM agents may use. The whole list goes to the
+ * engine, so `next` gets it when its turn has come. Does not show before it is
+ * stored, as with the limits.
+ */
+export const changeLiteLlmModels = (
+  next: (now: readonly string[]) => string[],
+): Promise<void> =>
+  mirror.change(
+    "settings",
+    LITELLM_MODELS,
+    (now) => now,
+    async () => {
+      const now = mirror.state().things.settings.get(LITELLM_MODELS);
+      const models = next((now ?? []) as readonly string[]);
+      const { seq, value } = await call("litellm.set_models", { models });
+      return { seq, value: value.values[LITELLM_MODELS] as SettingValue };
+    },
+  );
+
 /** Does not show before it is stored. Nobody should rely on a limit that isn't. */
 export const setLimits = (change: SetLimits): Promise<void> =>
   mirror.change(

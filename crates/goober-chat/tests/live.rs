@@ -9,6 +9,17 @@
 //! read -rs GOOBER_LIVE_FIREWORKS_KEY && export GOOBER_LIVE_FIREWORKS_KEY
 //! cargo test -p goober-chat -- --ignored live_
 //! ```
+//!
+//! `litellm_live` asks a LiteLLM proxy of your own, which has to run already.
+//! It needs no key if the proxy takes none, and costs what the model behind it
+//! costs:
+//!
+//! ```sh
+//! export GOOBER_LIVE_LITELLM_ADDRESS=http://localhost:4000
+//! export GOOBER_LIVE_LITELLM_MODEL=the-name-of-a-model
+//! read -rs GOOBER_LIVE_LITELLM_KEY && export GOOBER_LIVE_LITELLM_KEY
+//! cargo test -p goober-chat -- --ignored --nocapture litellm_live
+//! ```
 
 use std::hash::{BuildHasher, Hasher, RandomState};
 
@@ -16,7 +27,9 @@ use goober_chat::call::{Call, CostBasis, Settlement, Terms};
 use goober_chat::context::{Entry, Speaker, Viewer, render};
 use goober_chat::money::MicroUsd;
 use goober_chat::prices::Prices;
-use goober_chat::provider::{Anthropic, ChatProvider, Chunk, Fireworks, OpenAi, StopReason};
+use goober_chat::provider::{
+    Address, Anthropic, ChatProvider, Chunk, Fireworks, LiteLlm, OpenAi, StopReason,
+};
 use goober_chat::spend::{Ledger, Limit, Limits};
 use goober_chat::{AgentId, Handle};
 use goober_secrets::Secret;
@@ -145,6 +158,47 @@ async fn live_openai() {
     let provider = OpenAi::new().expect("a client");
     let session = Session::new(&provider, "gpt-6-luna", key("OPENAI"));
     session.ask(&conversation()).await;
+}
+
+/// One short prompt. Nobody knows what the model costs, so no limit can hold it:
+/// the reply is at most 2,048 tokens long.
+#[tokio::test]
+#[ignore = "needs a LiteLLM proxy that runs, and can cost money"]
+async fn litellm_live() {
+    let var = |name: &str| {
+        let name = format!("GOOBER_LIVE_LITELLM_{name}");
+        std::env::var(&name).unwrap_or_else(|_| panic!("{name} is not set"))
+    };
+    let address = Address::parse(&var("ADDRESS")).expect("an address");
+    let proxy = LiteLlm::new(&address).expect("a client");
+    let key = Secret::new(std::env::var("GOOBER_LIVE_LITELLM_KEY").unwrap_or_default());
+    let list = proxy.models(&key).await.expect("a list of models");
+    println!("{} models, {} left out", list.names.len(), list.left_out);
+
+    let viewer = Session::new(&proxy, "", Secret::new(String::new())).viewer;
+    let prompt = "Answer with the single word: beans";
+    let entries = [Entry::message(Speaker::User(handle("pat")), prompt)];
+    let request = render(&viewer, &entries)
+        .request(var("MODEL"))
+        .max_tokens(2_048);
+    let mut reply = proxy.stream(&request, &key).await.expect("a reply");
+    let (mut text, mut usage, mut pieces) = (String::new(), None, 0);
+    while let Some(chunk) = reply.next().await {
+        match chunk {
+            Chunk::Text(part) => {
+                text.push_str(&part);
+                pieces += 1;
+            }
+            Chunk::Usage(said) => usage = Some(said),
+            Chunk::Done(reason) => println!("{reason:?}"),
+            Chunk::Error(error) => panic!("{error}"),
+        }
+    }
+    println!("{pieces} pieces, {usage:?}");
+    assert!(text.to_lowercase().contains("beans"), "{text:?}");
+    let usage = usage.expect("the proxy reports usage with a stream");
+    assert!(usage.prompt_tokens().expect("reported") > 0);
+    assert!(usage.output_tokens.expect("reported") > 0);
 }
 
 #[tokio::test]

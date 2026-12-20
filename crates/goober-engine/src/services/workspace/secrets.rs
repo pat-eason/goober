@@ -6,7 +6,9 @@
 
 use goober_chat::provider::ProviderId;
 use goober_protocol::message::Empty;
-use goober_protocol::workspace::{Limits, SecretDeleted, SecretExists, SecretName, SetSecret};
+use goober_protocol::workspace::{
+    Limits, SecretDeleted, SecretExists, SecretName, SecretText, SetSecret,
+};
 use goober_secrets::{Secret, SecretError};
 
 use crate::Secrets;
@@ -16,9 +18,16 @@ use super::WorkspaceError;
 /// Store a key, replacing the one before.
 pub(super) async fn set(store: Secrets, params: SetSecret) -> Result<Empty, WorkspaceError> {
     let SetSecret { provider, key } = params;
+    let key = sendable(key)?;
+    let provider = known(&provider)?;
+    ask(move || store.set(provider.as_str(), &key)).await?;
+    Ok(Empty {})
+}
+
+/// A key as it can be stored and sent.
+pub(in crate::services) fn sendable(key: SecretText) -> Result<Secret, WorkspaceError> {
     // Moved, not copied. From here on every way out overwrites it.
     let key = Secret::new(key.into_inner());
-    let provider = known(&provider)?;
     // It becomes part of an HTTP header.
     let printable = key.expose().bytes().all(|it| it.is_ascii_graphic());
     if key.expose().is_empty() || key.expose().len() > Limits::SECRET_BYTES || !printable {
@@ -30,8 +39,7 @@ pub(super) async fn set(store: Secrets, params: SetSecret) -> Result<Empty, Work
             ),
         ));
     }
-    ask(move || store.set(provider.as_str(), &key)).await?;
-    Ok(Empty {})
+    Ok(key)
 }
 
 pub(super) async fn exists(
@@ -53,12 +61,22 @@ pub(super) async fn delete(
     Ok(SecretDeleted { deleted })
 }
 
+/// Only a company, whose address is always the same. The key of a proxy belongs
+/// to the address that it was entered for, and by the name of the provider alone
+/// nobody could say which one that is.
 fn known(provider: &str) -> Result<ProviderId, WorkspaceError> {
-    super::agents::provider(provider)
+    let provider = super::agents::provider(provider)?;
+    if !ProviderId::COMPANIES.contains(&provider) {
+        return Err(WorkspaceError::refused(
+            "key_has_an_address",
+            "provider: its key goes in together with its address, with litellm.set",
+        ));
+    }
+    Ok(provider)
 }
 
 /// The Keychain may ask the user something first, so this can take any time.
-async fn ask<T: Send + 'static>(
+pub(in crate::services) async fn ask<T: Send + 'static>(
     job: impl FnOnce() -> Result<T, SecretError> + Send + 'static,
 ) -> Result<T, WorkspaceError> {
     let failed = |code: &'static str| {
