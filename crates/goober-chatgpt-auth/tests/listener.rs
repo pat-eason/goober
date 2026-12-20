@@ -79,6 +79,24 @@ async fn chatgpt_listener_minimal() {
         let answer = ask(port, bytes.clone()).await;
         assert_eq!(answer, NOT_FOUND, "{:?}", String::from_utf8_lossy(&bytes));
     }
+    // A request that is never complete, from a sender that is done: bare line
+    // ends, or half of one.
+    for unfinished in [
+        format!("GET {right} HTTP/1.1\nHost: {host}\n\n"),
+        "GET /auth/call".to_owned(),
+    ] {
+        let mut stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connects");
+        stream
+            .write_all(unfinished.as_bytes())
+            .await
+            .expect("writes");
+        stream.shutdown().await.expect("half closes");
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer).await;
+        assert_eq!(answer, NOT_FOUND, "{unfinished:?}");
+    }
     let not_found = std::str::from_utf8(NOT_FOUND)
         .expect("text")
         .to_ascii_lowercase();

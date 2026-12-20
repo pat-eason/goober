@@ -115,7 +115,7 @@ async fn serve(
     // hold the code.
     let mut read = zeroize::Zeroizing::new(Vec::with_capacity(1024));
     let verdict = timeout(READ_TIME, async {
-        let mut chunk = [0_u8; 1024];
+        let mut chunk = zeroize::Zeroizing::new([0_u8; 1024]);
         loop {
             match callback::judge(&read, port, &state) {
                 Verdict::More => {}
@@ -123,6 +123,9 @@ async fn serve(
             }
             let room = MAX_REQUEST.saturating_sub(read.len()).min(chunk.len());
             match stream.read(&mut chunk[..room.max(1)]).await {
+                // The sender is done before its request was: the same 404 as
+                // for any other wrong one. Nothing sent, nothing answered.
+                Ok(0) if !read.is_empty() => return Verdict::NotFound,
                 Ok(0) | Err(_) => return Verdict::More,
                 Ok(n) => read.extend_from_slice(&chunk[..n]),
             }
