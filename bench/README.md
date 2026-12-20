@@ -95,7 +95,8 @@ the same commands on the same database. While the index is made again another
 thread writes a message every few milliseconds, and `write_beside_it` is how long
 each of these took. For a purge, `finished_after` is when its text is out of every
 file, and `longest_wait_of_others` the longest that one small write took
-meanwhile. `purge_after_that` comes right after a workspace went to the Trash and
+meanwhile. Every purge makes the drive empty its cache several times, and
+`of_nothing` is how long that alone takes. `purge_after_that` comes right after a workspace went to the Trash and
 waits for the words of its files, up to 20,000. Commands, purges and the rebuild wait for the drive, so other
 programs that write make them slower. `load_averages` are those before and after.
 

@@ -501,6 +501,9 @@ fn measure(documents: usize) -> Json {
     let (few_words, many_words) = (each(&short[1_000..], 60), each(&long, 30));
     let one_by_one = |ids: &[Id]| purge(&ids.chunks(1).collect::<Vec<_>>());
     let purge_of_one_message = json!({
+        // Nothing to delete: how long the drive takes to empty its cache, which
+        // every purge waits for.
+        "of_nothing": purge(&[&[]; 60]),
         "of_15_to_60_words": one_by_one(&few_words),
         "of_200_to_600_words": one_by_one(&many_words),
     });
