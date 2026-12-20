@@ -12,18 +12,20 @@ Built in six stages. Each one after the first ends in something you can run.
    (Rust engine, Electron UI) before anything depends on it. *Done:* the choice
    held. See the [decision](decisions/0001-stack.md) and the
    [numbers](../bench/RESULTS.md).
-2. **Talk.** *In progress:* the engine and its local storage are built, and chat
-   is next. Agents on more than one provider, streaming multi-agent chat, and
-   spend limits you set. Channels, projects and sessions, where a project can be
-   its own copy of a repository on its own git branch. Search over an index kept
-   on your Mac, settings for how everything looks, a first-run setup, message
-   text you can purge, and a local build you can install.
-3. **Branch.** Fork a context thread from any message, including one inside
+2. **Talk.** *In progress:* channels, projects, agents on more than one
+   provider, and the chat with the spending limits you set work in a development
+   build. Text you purge is gone for good. In the engine, with screens to come: a
+   project that is its own copy of a repository on its own git branch, and search
+   over an index kept on your Mac. Still to build: settings for how everything
+   looks, a first-run setup, and a local build you can install.
+3. **Branch.** *In progress:* the engine can do all of it, and the screens are
+   being built. Fork a context thread from any message, including one inside
    another thread. Park it, let it go, or bring it back as a recap, in full, or
    as a new session.
-4. **Hand off and watch.** Terminals, your own coding CLI started from a handoff
-   you have read, a basic Mission Control showing which sessions need you, and
-   macOS notifications.
+4. **Hand off and watch.** *In progress:* terminals are done. A list of tasks
+   that fills up while you plan, and that you check before a build starts. Your
+   own coding CLI started from a handoff you have read, a basic Mission Control
+   showing which sessions need you, and macOS notifications.
 5. **Review.** A read-only file browser for each project, the git diff, and
    comments on any line that go to the coding CLI or to a chat agent. A guided
    tour of the app on a sample project.
