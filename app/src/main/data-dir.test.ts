@@ -10,12 +10,10 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 const HOME = "/home/example";
 const LIVE = `${HOME}/Library/Application Support`;
 
-const resolve = (dir: string | undefined, packaged = false, home = HOME) =>
+const resolve = (dir: string | undefined, home = HOME) =>
   resolveDataDir({
     env: dir === undefined ? {} : { GOOBER_DATA_DIR: dir },
-    packaged,
     homes: [home],
-    askEngine: () => "/asked/the/engine",
   });
 
 let dir: string;
@@ -57,18 +55,12 @@ test("a link into the Library is refused, also before the directory exists", asy
   await symlink(join(dir, "home/Library/Some"), join(dir, "link"));
   const home = join(dir, "home");
   for (const path of ["link", "link/new", "link/new/deeper"])
-    expect(() => resolve(join(dir, path), false, home)).toThrow(
-      "data_dir_is_live",
-    );
-  expect(resolve(join(dir, "new"), false, home)).toBe(join(dir, "new"));
+    expect(() => resolve(join(dir, path), home)).toThrow("data_dir_is_live");
+  expect(resolve(join(dir, "new"), home)).toBe(join(dir, "new"));
 });
 
 test("every home counts, because HOME can be set to anything", () => {
-  const from = {
-    env: { GOOBER_DATA_DIR: LIVE },
-    packaged: false,
-    askEngine: () => "",
-  };
+  const from = { env: { GOOBER_DATA_DIR: LIVE } };
   expect(() => resolveDataDir({ ...from, homes: ["/tmp/x", HOME] })).toThrow(
     "data_dir_is_live",
   );
@@ -95,10 +87,4 @@ test("an engine that cannot say where the data is gets a clear answer", async ()
     );
   await rm(engine);
   expect(() => askEngine(engine, HOME)).toThrow("data_dir_unknown");
-});
-
-test("a packaged app asks its engine, unless it is told", () => {
-  expect(resolve(undefined, true)).toBe("/asked/the/engine");
-  expect(resolve("/tmp/x", true)).toBe("/tmp/x");
-  expect(() => resolve("tmp/x", true)).toThrow("data_dir_not_absolute");
 });

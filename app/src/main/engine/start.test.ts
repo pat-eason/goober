@@ -1,7 +1,12 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { engineEnvironment, findEngine, startEngine } from "./start.ts";
+import {
+  engineEnvironment,
+  namedEngine,
+  ownEngine,
+  startEngine,
+} from "./start.ts";
 import { tempDir } from "./testing/stub-engine.ts";
 
 // Only ends a test that has failed. Nothing here depends on speed.
@@ -33,22 +38,17 @@ test("the engine gets a chosen environment and none of the keys", () => {
     GOOBER_ENGINE_BIN: "/tmp/x",
     GOOBER_DATA_DIR: "/not/this/one",
   };
-  expect(engineEnvironment(own, "/data")).toEqual({
+  expect(engineEnvironment(own)).toEqual({
     HOME: "/home/example",
     SHELL: "/bin/zsh",
     PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
-    GOOBER_DATA_DIR: "/data",
   });
 });
 
 test("a development build starts the engine it is told to, by whole path", async () => {
   const path = await program("exit 0");
   const find = (name?: string) =>
-    findEngine({
-      packaged: false,
-      resources: dir,
-      env: { PATH: dir, ...(name && { GOOBER_ENGINE_BIN: name }) },
-    });
+    namedEngine({ PATH: dir, ...(name && { GOOBER_ENGINE_BIN: name }) });
   expect(find(path)).toBe(path);
   expect(() => find()).toThrow("set GOOBER_ENGINE_BIN");
   expect(() => find("engine")).toThrow("must be absolute");
@@ -57,17 +57,12 @@ test("a development build starts the engine it is told to, by whole path", async
   expect(() => find(path)).toThrow("engine_missing");
 });
 
-test("a packaged app starts its own engine, whatever it is told", async () => {
-  const other = await program("exit 0");
-  const from = {
-    packaged: true,
-    resources: join(dir, "Resources"),
-    env: { GOOBER_ENGINE_BIN: other },
-  };
-  expect(() => findEngine(from)).toThrow("engine_missing");
-  await mkdir(join(dir, "Resources/bin"), { recursive: true });
-  const own = await program("", join(dir, "Resources/bin/goober-engine"));
-  expect(findEngine(from)).toBe(own);
+test("a packaged app starts the engine inside itself", async () => {
+  const resources = join(dir, "Resources");
+  expect(() => ownEngine(resources)).toThrow("engine_missing");
+  await mkdir(join(resources, "bin"), { recursive: true });
+  const own = await program("", join(resources, "bin/goober-engine"));
+  expect(ownEngine(resources)).toBe(own);
 });
 
 test("starting passes one argument, that environment and nothing else", async () => {
@@ -75,7 +70,8 @@ test("starting passes one argument, that environment and nothing else", async ()
     'printf "%s\\n" "$#" "$@" "$KEY" "$GOOBER_DATA_DIR" >"$GOOBER_DATA_DIR/seen"; pwd >>"$GOOBER_DATA_DIR/seen"',
   );
   process.env.KEY = "canary";
-  const started = await startEngine(path, engineEnvironment(process.env, dir));
+  const env = { ...engineEnvironment(process.env), GOOBER_DATA_DIR: dir };
+  const started = await startEngine(path, env);
   delete process.env.KEY;
   expect(started).toEqual({ outcome: "started" });
   expect(await readFile(join(dir, "seen"), "utf8")).toBe(
