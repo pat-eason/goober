@@ -516,6 +516,7 @@ back. `secrets.exists` only says whether there is one.
 | `identifier_unknown` | Not one of `COLORS` or `ICONS` |
 | `coding_tool_unknown` | Not one of `CodingTool` |
 | `too_many_agents`, `agent_twice`, `agent_archived`, `agents_required`, `lead_not_in_agents` | About a list of agents |
+| `agent_in_session` | `session.add_agent`: the agent takes part already |
 | `channel_archived`, `channel_not_archived`, `project_closed`, `project_open` | It has to be in another state for this |
 | `channel_in_use` | It cannot be purged while an open project is in it |
 | `channel_purged` | It cannot be restored or get a name any more |
@@ -1316,6 +1317,8 @@ to a provider.
 |---|---|
 | `message_not_found`, `burst_not_found`, `session_not_found` | There is none with this id, or it is not an id |
 | `message_empty`, `text_too_long` | |
+| `client_id_invalid` | Not an id: see [Sending again](#from-a-message-to-the-last-reply) |
+| `client_id_reused` | Another message was sent with this `client_id`, with another text or in another thread |
 | `session_closed` | Nothing can be sent in it, no thread can branch, and what a thread there can still do is be let go |
 | `thread_not_found` | This session has none with this id |
 | `thread_parked`, `thread_closed` | Nothing can be sent in it. Only a parked one can be opened again |

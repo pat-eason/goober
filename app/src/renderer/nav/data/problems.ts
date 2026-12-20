@@ -31,6 +31,10 @@ const SENTENCES: Record<string, string> = {
   message_not_found: "This message isn't there any more.",
   burst_not_found: "This is over already.",
   message_empty: "There is nothing in it yet.",
+  // Neither comes from what the user did. The app gives each message its id.
+  client_id_invalid: "Goober's engine didn't take this message's id.",
+  client_id_reused:
+    "Another message was sent under this one's id, so it wasn't sent.",
   session_closed: "This session is closed. Open it again first.",
   nobody_to_answer:
     "Every agent here is archived, so nobody can answer. Bring one back, or start a new session.",
@@ -84,6 +88,7 @@ const SENTENCES: Record<string, string> = {
   too_many_agents: "That's more agents than can take part.",
   agent_twice: "One of the agents is in the list twice.",
   agent_archived: "One of the agents is archived. Bring it back first.",
+  agent_in_session: "This agent takes part here already.",
   agents_required:
     "Nobody would answer there. Add an agent to the channel or the project first.",
   lead_not_in_agents: "Whoever answers by default has to be in the channel.",

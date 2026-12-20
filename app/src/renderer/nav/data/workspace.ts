@@ -19,6 +19,7 @@ import type {
   Project,
   ProjectPurge,
   Session,
+  SessionAgentAdded,
   SetLimits,
   SetLook,
   SettingValues,
@@ -512,6 +513,27 @@ export async function createSession(params: CreateSession): Promise<string> {
   const answer = await call("session.create", params);
   mirror.put("sessions", answer.value.id, answer);
   return answer.value.id;
+}
+
+/**
+ * After those it has. The answer says whether a provider gets to read the
+ * session that has had none of it, which has to be said before the agent is
+ * asked anything.
+ */
+export async function addSessionAgent(
+  session: string,
+  agent: string,
+): Promise<SessionAgentAdded> {
+  await mirror.settled("sessions", session);
+  const answer = await call("session.add_agent", {
+    session_id: session,
+    agent_id: agent,
+  });
+  mirror.put("sessions", session, {
+    seq: answer.seq,
+    value: answer.value.session,
+  });
+  return answer.value;
 }
 
 /** An empty title takes it away. */

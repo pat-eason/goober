@@ -979,6 +979,64 @@ test("provider_notice: what was said goes to another provider, and that is said 
   await expect(notice).toHaveCount(0);
 });
 
+test("add_agent: one who joins later reads it all, and another provider is named first", async ({
+  ws,
+}) => {
+  const { margo, finch, project } = await ws.talk();
+  const { id: session } = await ws.call("session.create", {
+    project_id: project,
+    title: "Two of us",
+    agents: [margo],
+  });
+  const page = await open(ws, session);
+  const header = page.locator(".session-header");
+  await expect(header.getByRole("listitem")).toHaveCount(1);
+  await ws.script([{ text: ["Hello"] }]);
+  await send(page, "Hello");
+  await ws.quiet(session);
+
+  await header.getByRole("button", { name: "Add agent" }).click();
+  const form = page.getByRole("form", { name: "Add an agent to this session" });
+  const who = form.getByRole("combobox", { name: "Who joins" });
+  await expect(who).toBeFocused();
+  // A name is set apart, so that its direction cannot turn the rest around.
+  await expect(who.getByRole("option")).toHaveText([/^.?Finch.?, @finch$/]);
+  await form.getByRole("button", { name: "Add" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(header.getByRole("listitem")).toHaveCount(2);
+  // Said before Finch can answer, and Finch was asked nothing.
+  const joined = bar(page, "joined");
+  await expect(joined).toContainText(
+    /Finch.* answers through Fireworks, which has had nothing of this session yet\. .* Until now it went to Anthropic\./,
+  );
+  expect(await ws.requests()).toHaveLength(1);
+  expect((await ws.call("session.get", { id: session })).agents).toEqual([
+    margo,
+    finch,
+  ]);
+  // The composer says it too, for whoever is asked through Fireworks first.
+  await field(page).fill("And you, @finch?");
+  await expect(bar(page, "provider")).toContainText(
+    /answers through Fireworks/,
+  );
+  await ws.script([{ text: ["I read it all"] }], "fireworks");
+  await send(page, "And you, @finch?");
+  await ws.quiet(session);
+  await expect(messages(page).last()).toContainText("I read it all");
+  const asked = JSON.stringify(await ws.requests());
+  expect(asked).toContain("Hello");
+  await joined.getByRole("button", { name: "Got it" }).click();
+  await expect(joined).toHaveCount(0);
+
+  // With nobody left to add, the button says so.
+  await header.getByRole("button", { name: "Add agent" }).click();
+  await expect(
+    page.getByText("Every agent takes part here already."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(header.getByRole("button", { name: "Add agent" })).toBeFocused();
+});
+
 test("notes: what the app says in between is not from an agent", async ({
   ws,
 }) => {
@@ -1100,6 +1158,13 @@ test("sending: nothing is lost or sent twice when the engine goes away", async (
   await expect(messages(page).last()).toContainText("Got it");
   await expect(unsent).toHaveCount(0);
   expect(await mine()).toEqual(["Into the void"]);
+  // It went with an id of its own, so that sending it again stores it once.
+  const ids = execFileSync("sqlite3", [
+    "-readonly",
+    join(ws.goober.dir, "goober.db"),
+    "SELECT count(*) FROM message WHERE author = 'user' AND client_id IS NOT NULL",
+  ]);
+  expect(ids.toString().trim()).toBe("1");
 
   // One that the engine refuses can be changed.
   await ws.call("session.close", { id: session });
