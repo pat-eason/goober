@@ -10,10 +10,11 @@ worktree and terminal, and watch it from one place. A Rust engine owns
 terminals, sessions, storage and secrets in a background process; an Electron
 app is the UI. Everything runs on your machine, and there is no telemetry.
 
-**Status: early.** The repository currently holds the engine's protocol, local
-storage and key handling, the start of the terminal engine, the benchmarks, and
-the repository checks. There is nothing to install yet. See
-[docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: early.** You can't install it yet. What works in a development build:
+channels, projects and agents; chat with several agents, with spending limits;
+and terminals. Threads, search and a git worktree for each project are in the
+engine, and their screens are being built. Handing a plan to a coding CLI comes
+after that. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Documentation
 
