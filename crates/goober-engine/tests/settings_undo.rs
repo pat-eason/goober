@@ -483,6 +483,10 @@ fn sites_that_open_without_a_question() {
         "example.com:8443",
         "example.com/x",
         "https://example.com",
+        "localhost",
+        "app.localhost",
+        "127.0.0.1",
+        "127.1.2.3",
         "",
     ] {
         assert_eq!(

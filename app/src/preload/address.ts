@@ -16,3 +16,29 @@ export function externalAddress(address: string): string | undefined {
     return undefined;
   return url.href;
 }
+
+/** What a link has in `data-from` that a program in a terminal printed. */
+export const FROM_TERMINAL = "terminal";
+
+/**
+ * Whether a host is this Mac. Give it the `hostname` of a `URL` and nothing else:
+ * that has made one spelling out of all the others, such as `127.0.0.1` out of
+ * `2130706433`, `0x7f.1` or full-width digits. `0.0.0.0` is none of them, though
+ * a Mac takes it for one.
+ */
+export const isLoopback = (hostname: string): boolean =>
+  /^(?:[a-z0-9_-]+\.)*localhost$/.test(hostname) ||
+  /^127\.\d+\.\d+\.\d+$/.test(hostname) ||
+  hostname === "[::1]";
+
+/**
+ * The same for the address of something that runs on this Mac, without
+ * encryption, as servers for development do. Only for what a terminal printed.
+ */
+export function localAddress(address: string): string | undefined {
+  if (address.length > MAX_ADDRESS || !URL.canParse(address)) return undefined;
+  const url = new URL(address);
+  if (url.protocol !== "http:" || url.username || url.password)
+    return undefined;
+  return isLoopback(url.hostname) ? url.href : undefined;
+}

@@ -451,11 +451,12 @@ test("a link shows where it leads, and opens only from there", async ({
     "https://example.com/plain\\r\\n",
     link("https://evil.example/?x=1", "https://good.example/"),
     link("javascript:alert(1)", "a script that is no link"),
-    link("http://localhost:3000/", "a server of my own"),
+    link("http://localhost:3000/a?b=1", "a server of my own"),
+    link("http://localhost.evil.example/", "not a server of my own"),
   ].join("");
   const recorder = `stty raw -echo; printf '${lines}'; exec cat > "$HOME/got"`;
   await run(page, recorder);
-  await shows(page, /a server of my own/);
+  await shows(page, /not a server of my own/);
 
   await clickCell(page, 0, 10);
   await expect(dialog(page)).toContainText("Open example.com?");
@@ -476,7 +477,25 @@ test("a link shows where it leads, and opens only from there", async ({
 
   await clickCell(page, 2, 5);
   await expect(dialog(page)).toHaveCount(0);
-  await clickCell(page, 3, 5);
+  // Something on this Mac opens too, after a question each time.
+  for (const count of [2, 3]) {
+    // The emulator looks for links in each cell that the pointer comes to.
+    await clickCell(page, 5, 1);
+    await clickCell(page, 3, 5);
+    await expect(dialog(page)).toContainText("Open localhost:3000?");
+    await expect(dialog(page).locator("textarea")).toHaveValue(
+      "http://localhost:3000/a?b=1",
+    );
+    await expect(dialog(page)).toContainText("runs on this Mac");
+    await expect(dialog(page).getByRole("checkbox")).toHaveCount(0);
+    await dialog(page).getByRole("link").click();
+    await expect.poll(async () => (await opened()).length).toBe(count);
+    await expect(dialog(page)).toHaveCount(0);
+  }
+  expect((await opened()).at(-1)).toBe("http://localhost:3000/a?b=1");
+  // What only looks like it does not.
+  await clickCell(page, 4, 5);
+  await expect(dialog(page)).toContainText("Open localhost.evil.example?");
   await expect(dialog(page)).toContainText("opens only https");
   await expect(dialog(page).getByRole("link")).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -485,10 +504,11 @@ test("a link shows where it leads, and opens only from there", async ({
   // Without a mouse, all of them at once.
   await pane(page).getByRole("button", { name: /Links/ }).focus();
   await page.keyboard.press("Enter");
-  await expect(dialog(page).locator("textarea")).toHaveCount(4);
+  await expect(dialog(page).locator("textarea")).toHaveCount(5);
+  await expect(dialog(page).getByRole("link")).toHaveCount(4);
   expect(await violations(page)).toEqual([]);
   await page.keyboard.press("Escape");
-  expect(await opened()).toHaveLength(1);
+  expect(await opened()).toHaveLength(3);
   expect(await got(goober)).toBe("");
 });
 

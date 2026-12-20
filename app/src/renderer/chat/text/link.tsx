@@ -9,6 +9,7 @@ import {
   useContext,
   useState,
 } from "react";
+import { isLoopback } from "../../../preload/address.ts";
 import { explainUndone } from "../../nav/data/problems.ts";
 import { setSiteAllowed, useSetting } from "../../nav/data/workspace.ts";
 import { toast } from "../../settings/parts/messages.ts";
@@ -29,7 +30,9 @@ export function Address({
   const open = (event: MouseEvent) => {
     // The right button asks for a menu, and nothing opens.
     if (event.button === 2) return;
-    if (allowed?.includes(new URL(href).hostname)) return;
+    const { hostname } = new URL(href);
+    // What runs on this Mac asks each time, whatever the list says.
+    if (allowed?.includes(hostname) && !isLoopback(hostname)) return;
     event.preventDefault();
     ask(href);
   };
@@ -85,14 +88,16 @@ function Question({ href, close }: { href: string; close: () => void }) {
         The site learns everything that is in this address. An agent can have
         put something from your conversation into it.
       </p>
-      <label className="always">
-        <input
-          type="checkbox"
-          checked={always}
-          onChange={({ target }) => setAlways(target.checked)}
-        />
-        <span>Always open links to {hostname} without asking</span>
-      </label>
+      {!isLoopback(hostname) && (
+        <label className="always">
+          <input
+            type="checkbox"
+            checked={always}
+            onChange={({ target }) => setAlways(target.checked)}
+          />
+          <span>Always open links to {hostname} without asking</span>
+        </label>
+      )}
     </OpenLinks>
   );
 }

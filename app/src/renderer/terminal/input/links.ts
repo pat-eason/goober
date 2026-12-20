@@ -3,27 +3,28 @@
 // text in the terminal says (see settings/parts/open-links.tsx).
 
 import type { IBufferLine, IBufferRange, Terminal } from "@xterm/xterm";
+import { externalAddress, localAddress } from "../../../preload/address.ts";
 
 export interface Link {
   /** The whole address, with a host in other scripts spelled out. */
   address: string;
   host: string;
-  /** The app opens only what main/hardening.ts lets through. */
+  /** What main/ipc.ts lets through for a link from a terminal. */
   opens: boolean;
 }
 
-/** As in main/hardening.ts. */
+/** As in preload/address.ts. */
 const MAX_ADDRESS = 2_048;
 
 /** Undefined for everything that leads to no website. */
 export function readLink(address: string): Link | undefined {
   if (address.length > MAX_ADDRESS || !URL.canParse(address)) return undefined;
-  const { protocol, href, host, username, password } = new URL(address);
+  const { protocol, href, host } = new URL(address);
   if (protocol !== "https:" && protocol !== "http:") return undefined;
   return {
     address: href,
     host,
-    opens: protocol === "https:" && username === "" && password === "",
+    opens: (externalAddress(href) ?? localAddress(href)) !== undefined,
   };
 }
 

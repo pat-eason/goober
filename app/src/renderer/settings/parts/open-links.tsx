@@ -5,8 +5,12 @@ import {
   useId,
   useRef,
 } from "react";
+import { type FROM_TERMINAL, isLoopback } from "../../../preload/address.ts";
 import { keepFocus } from "./messages.ts";
 import { Button, ButtonLink, TextField } from "./parts.tsx";
+
+const ON_THIS_MAC =
+  "This opens something that runs on this Mac. Opening it is enough to make it do what the address says.";
 
 export interface Leading {
   /** The whole address, with a host in other scripts spelled out. */
@@ -28,11 +32,14 @@ export interface Leading {
  */
 export function OpenLinks({
   links,
+  from,
   children,
   opened,
   close,
 }: {
   links: readonly Leading[];
+  /** Where they are. The main process opens more for some places. */
+  from?: typeof FROM_TERMINAL;
   /** Who wrote them, and what to think of before opening one. */
   children?: ReactNode;
   /** One of them is being opened. */
@@ -64,6 +71,7 @@ export function OpenLinks({
       <ButtonLink
         weight={only ? "main" : "second"}
         href={address}
+        data-from={from}
         aria-label={`Open in your browser: ${host}`}
         onClick={leave}
       >
@@ -91,8 +99,10 @@ export function OpenLinks({
             onText={() => {}}
             note={
               link.opens
-                ? undefined
-                : "Goober opens only https addresses without a name in them. Copy this one if you trust it."
+                ? isLoopback(new URL(link.address).hostname)
+                  ? ON_THIS_MAC
+                  : undefined
+                : "Goober opens only https addresses, and http on this Mac, without a name in them. Copy this one if you trust it."
             }
           />
           {!only && open(link)}

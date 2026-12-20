@@ -4,6 +4,7 @@
 //   <TerminalPane id={terminal} shown name="Shell" />
 
 import { useEffect, useId, useRef, useState } from "react";
+import { FROM_TERMINAL } from "../../preload/address.ts";
 import { useSetting } from "../nav/data/workspace.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { OpenLinks } from "../settings/parts/open-links.tsx";
@@ -186,7 +187,12 @@ export function TerminalPane({
         />
       )}
       {question?.links && (
-        <OpenLinks key={question.number} links={question.links} close={close}>
+        <OpenLinks
+          key={question.number}
+          links={question.links}
+          from={FROM_TERMINAL}
+          close={close}
+        >
           {question.links.length > 0 && (
             <p>
               A program printed{" "}
