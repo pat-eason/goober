@@ -655,6 +655,151 @@ seed_fail "its style" $G $UI/threads/seed.css '@import "../terminal/terminal.css
 seed_pass "a thread that is handed off" $G $UI/threads/seed.ts 'const mode = "handoff"; // ../terminal/pane.tsx'
 seed_pass "other screens may" $G $UI/nav/seed.ts 'import { pane } from "../terminal/pane.tsx";'
 
+# --- check-tool-registry ----------------------------------------------------
+G=check-tool-registry
+NAMED='[[entry]]
+method = "project.rename"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "project.rename"
+does = "Gives this project another name."
+does_not = "Renames no folder."'
+MOVED='[[entry]]
+method = "project.move"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Moves this project to another channel."
+does_not = "Moves no folder."'
+LIMIT='[[entry]]
+method = "limits.set"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Changes how much may be spent."
+screen = "settings/limits"
+field = "limits.daily_stop"
+reason = "spend_lever"
+withheld = "The limits are for all of Goober."'
+DRAWN='[[app]]
+method = "terminal.attach"
+why = "Only a window can draw it."'
+LEFT='[[open]]
+method = "files.read"
+why = "A file can hold keys."'
+registry_repo() { # registry_repo ENTRIES [BACKLOG]: an engine with five methods
+  local r; r=$(new_repo)
+  put "$r" tools/registry/U1.toml "$1"
+  put "$r" tools/registry/BACKLOG.toml "${2-$LEFT}"
+  put "$r" methods.json '{"methods":[{"name":"files.read","origin":"app"},
+    {"name":"limits.set","origin":"app"},{"name":"project.move","origin":"app"},
+    {"name":"project.rename","origin":"app"},{"name":"terminal.attach","origin":"app"}]}'
+  echo "$r"
+}
+expect_registry() { # expect_registry passes|fails NAME REPO [WORDS THAT IT SAYS]
+  local does=passes
+  "$3/scripts/$G.sh" "$3" "$3/methods.json" >"$work/last.out" 2>&1 || does=fails
+  # It has to fail for the reason meant, and not because of a mistake in here.
+  if [ "$does" = "$1" ] && grep -qF -- "${4:-}" "$work/last.out"; then
+    passed=$((passed + 1)); echo "ok   $G: $2 $does"
+  else
+    failed=$((failed + 1)); echo "FAIL $G: $2 $does"; sed 's/^/       /' "$work/last.out"
+  fi
+}
+ALL="$NAMED
+$MOVED
+$LIMIT
+$DRAWN"
+expect_registry passes "a whole registry" "$(registry_repo "$ALL")" \
+  '1 in class 1, 1 in class 2, 1 in class 3, 1 only for the app, 1 in the backlog'
+expect_registry fails "a feature hidden as the app's own" "$(registry_repo "$NAMED
+$LIMIT
+$DRAWN
+${DRAWN/terminal.attach/project.move}")" 'project.move needs an entry: it is not one that only the app uses'
+expect_registry fails "the app's own offered to a tool" "$(registry_repo "$NAMED
+$MOVED
+$LIMIT
+${MOVED/project.move/terminal.attach}")" 'only the app uses terminal.attach'
+expect_registry fails "the app's own without a reason" "$(registry_repo "$NAMED
+$MOVED
+$LIMIT
+$(printf '%s\n' "$DRAWN" | grep -v '^why')")" 'why needs a text'
+expect_registry fails "the app's own that says who gets it" "$(registry_repo "$ALL
+class = 1")" 'class is no field of this'
+expect_registry fails "the app's own in the backlog" \
+  "$(registry_repo "$ALL" "$DRAWN")" '[[app]] does not belong here'
+expect_registry fails "registry_gate_walks_methods: a method without an entry" \
+  "$(registry_repo "$NAMED
+$LIMIT")" 'project.move has no entry'
+expect_registry fails "an entry without a method" "$(registry_repo "$ALL
+${MOVED/project.move/project.fly}")" 'the engine has no method project.fly'
+expect_registry fails "two entries for one method" "$(registry_repo "$ALL
+$MOVED")" 'project.move is at U1.toml:'
+expect_registry fails "an entry and the backlog" "$(registry_repo "$ALL" "$LEFT
+${LEFT/files.read/project.move}")" 'project.move is at U1.toml:'
+expect_registry fails "something new in the backlog" "$(registry_repo "$NAMED
+$LIMIT" "$LEFT
+${LEFT/files.read/project.move}")" 'project.move needs an entry'
+expect_registry fails "the backlog without a reason" \
+  "$(registry_repo "$ALL" "$(printf '%s\n' "$LEFT" | grep -v '^why')")" 'why needs a text'
+without() { # without FIELD: all entries, less the lines with this field
+  registry_repo "$(printf '%s\n' "$ALL" | grep -v "^$1 = ")"
+}
+expect_registry fails "class 3 without a reason" "$(without reason)" 'reason has to be one of'
+expect_registry fails "class 3 without a screen" "$(without screen)" 'class 3 needs a screen'
+expect_registry fails "class 3 without a field" "$(without field)" 'field has to name a place'
+expect_registry fails "a card without its text" "$(without does)" 'does needs a text'
+expect_registry fails "a card that does not say what stays" "$(without does_not)" 'does_not needs a text'
+expect_registry fails "class 1 without an undo" "$(without undo)" 'class 1 either reads or has an undo'
+expect_registry fails "nobody said who gets it" "$(without exposure)" 'exposure has to say'
+expect_registry fails "kept from somebody without a reason" "$(without withheld)" 'withheld needs a text'
+changed() { # changed FROM TO: all entries with another text in one place
+  registry_repo "${ALL/"$1"/$2}"
+}
+expect_registry fails "a fourth class" "$(changed 'class = 2' 'class = 4')" 'class has to be 1, 2 or 3'
+expect_registry fails "another group" "$(changed 'group = "tidy"' 'group = "misc"')" 'group has to be one of'
+expect_registry fails "another reason" "$(changed spend_lever because)" 'reason has to be one of'
+expect_registry fails "a limit by a click on a card" "$(registry_repo "$NAMED
+$MOVED
+${MOVED/project.move/limits.set}")" 'limits.set is for the user only'
+expect_registry fails "an undo that needs a click" \
+  "$(changed 'undo = "project.rename"' 'undo = "project.move"')" 'which is no method of class 1'
+expect_registry fails "a change for who may only look" \
+  "$(changed 'mcp_look = false' 'mcp_look = true')" 'mcp_look is only for what reads'
+expect_registry fails "something to call" "$(changed 'does_not = "Moves no folder."' 'does_not = "Moves no folder."
+handler = "project.move"')" 'handler is no field of an entry'
+expect_registry fails "a list of commands" "$(changed 'does_not = "Moves no folder."' 'does_not = "Moves no folder."
+run = ["project.move"]')" 'no form that the registry uses'
+expect_registry fails "a path of somebody" "$(changed "$NAMED" "# See $(printf '/Users/%s' someone)/notes.
+$NAMED")" "a path on somebody's Mac"
+expect_registry fails "a key" "$(changed "$NAMED" "# $(printf 'sk-%s' 0123456789)
+$NAMED")" 'looks like a key'
+expect_registry fails "a long text" "$(changed 'Moves no folder.' "Moves no folder$(printf ' and %.0s' $(seq 40)) more.")" \
+  'more than 140 characters'
+expect_registry fails "a dash" "$(changed 'Moves no folder.' "Moves nothing $(printf '\342\200\224') no folder.")" 'only plain ASCII'
+expect_registry fails "British spelling" "$(changed 'Moves no folder.' 'Changes no colour.')" 'not American spelling'
+expect_registry fails "a placeholder" "$(changed 'Moves no folder.' 'Moves no {folder}.')" 'signs that belong to code'
+r=$(registry_repo "$ALL"); put "$r" tools/registry/run.sh 'true'
+expect_registry fails "a program beside it" "$r" 'run.sh: only README.md'
+r=$(registry_repo "$ALL"); chmod +x "$r/tools/registry/U1.toml"
+expect_registry fails "a file that can be started" "$r" 'U1.toml: only README.md'
+r=$(registry_repo "$ALL"); mv "$r/tools/registry/U1.toml" "$r/U1.toml"
+ln -s ../../U1.toml "$r/tools/registry/U1.toml"
+expect_registry fails "a link" "$r" 'U1.toml: only README.md'
+r=$(registry_repo "$ALL"); put "$r" crates/goober-engine/src/x.rs 'let all = include_str!("../../../tools/registry/U1.toml");'
+expect_registry fails "the engine reads it" "$r" 'only goober-tools may read the registry'
+r=$(registry_repo "$ALL"); put "$r" crates/goober-tools/src/x.rs 'let all = include_str!("../../../tools/registry/U1.toml");'
+expect_registry passes "goober-tools describes it" "$r"
+r=$(registry_repo "$ALL"); rm -r "$r/tools"
+expect_registry fails "no registry" "$r" 'tools/registry is missing'
+r=$(registry_repo "$ALL"); rm "$r/tools/registry/BACKLOG.toml"
+expect_registry fails "no backlog" "$r" 'BACKLOG.toml is missing'
+r=$(registry_repo "$ALL"); put "$r" methods.json '{"methods":[]}'
+expect_registry fails "an engine that lists nothing" "$r" 'the engine listed no methods'
+r=$(new_repo); put "$r" Cargo.toml '[workspace]'; rm -r "$r/crates/goober-engine"
+expect_fail "no engine to ask" "$r" $G
+
 # --- check-install-scripts --------------------------------------------------
 G=check-install-scripts
 seed_fail "allowlist has an entry" $G pnpm-workspace.yaml 'onlyBuiltDependencies:

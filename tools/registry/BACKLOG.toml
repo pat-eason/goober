@@ -1,0 +1,24 @@
+# Methods whose answer is still open, each with the reason and with what is
+# proposed. No tool gets any of them. The security review of the assistant and
+# outside tools decides. Nothing new may be added: a new method gets an entry with
+# its unit. The list has to be empty before tools are made from the registry.
+
+# May the assistant read a text that can hold keys?
+
+[[open]]
+method = "files.read"
+why = "The engine hands out files such as .env without asking. Proposed: the assistant may read files, but never those that the engine marks as likely secrets. An outside tool reads none."
+
+[[open]]
+method = "workspace.setup_log"
+why = "A setup command can print keys, and the log keeps them as they came. Proposed: no tool gets the log, the assistant included."
+
+# May a click on a card allow a command that a tool wrote?
+
+[[open]]
+method = "repository.set_setup"
+why = "The command runs in every new worktree from then on. Proposed: class 2, with a card that shows all of the command. If the review says no it is class 3, and then no reason on the list fits."
+
+[[open]]
+method = "terminal.spawn"
+why = "It takes any command, folder and list of variables. Proposed: never a command that a tool wrote, whatever a card shows. A shell or a coding tool alone may need a method that takes less."
