@@ -38,6 +38,15 @@ const LATER = [
   "not_subscribed",
   "watch_failed",
   "watch_limit",
+  // Tasks, and opening a thread again that was let go.
+  "check_stale",
+  "order_breaks_dependency",
+  "suggestion_stale",
+  "task_changed",
+  "task_limit",
+  "task_not_found",
+  "task_wrong_state",
+  "thread_not_discarded",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",
@@ -73,12 +82,13 @@ test("every error that the protocol lists has words of its own", () => {
     codesUnder("### Errors of files"),
     codesUnder("### Errors of the settings"),
     codesUnder("### Errors of the chat"),
+    codesUnder("### Errors of the tasks"),
     codesUnder("### Errors of the search"),
     // What `provider.test` answers with. The others are ends of a reply.
     codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
   ];
   // So a change of the document cannot make this pass by finding nothing.
-  expect(found.map((codes) => codes.length > 4)).toEqual(Array(8).fill(true));
+  expect(found.map((codes) => codes.length > 4)).toEqual(Array(9).fill(true));
   const codes = found
     .flat()
     .concat([

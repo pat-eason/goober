@@ -13,6 +13,7 @@ use goober_chat::provider::{
     ChatProvider, Chunk, FakeProvider, OpenReply, ProviderError, ProviderId, StopReason, Usage,
 };
 use goober_protocol::message::{Empty, ErrorBody};
+use goober_store::Id;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -20,6 +21,7 @@ use super::clock::Clock;
 use super::{Chat, settings};
 use crate::connection::AppOrigin;
 use crate::registry::Registry;
+use crate::services::tasks::{Fault, collect, set_fault};
 
 pub(super) struct Providers {
     all: [Fake; 3],
@@ -250,6 +252,27 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
         it.inner.till.set_clock(Arc::new(params));
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
+    let it = chat.clone();
+    registry.method("fake.tasks", move |_: AppOrigin, params: Tasks| {
+        set_fault(params.fault);
+        let it = it.clone();
+        async move {
+            if let Some(message) = params.read.and_then(|id| Id::parse(&id).ok()) {
+                collect(&it.inner.database, message).await;
+            }
+            Ok::<_, ErrorBody>(Empty {})
+        }
+    });
+}
+
+/// Parameters of `fake.tasks`: what goes wrong from now on when suggestions are
+/// taken out of a message, and one to read now.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tasks {
+    fault: Fault,
+    #[serde(default)]
+    read: Option<String>,
 }
 
 /// Parameters of `fake.today`, and the clock that stands still there.

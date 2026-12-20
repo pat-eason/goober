@@ -2,7 +2,9 @@
 // belongs to which is in docs/PROTOCOL.md.
 
 import type {
+  AcceptSuggestion,
   AddRepository,
+  AddTask,
   Agent,
   AgentDetails,
   AllowedSite,
@@ -12,15 +14,18 @@ import type {
   ChatChannel,
   ChatPurge,
   CheckCopyFiles,
+  CheckTasks,
   CheckWorkspaces,
   ConfirmMerge,
   ContinueBurst,
   CopyFilesChecked,
+  CountTasks,
   CreateAgent,
   CreateChannel,
   CreateProject,
   CreateSession,
   DraftMerge,
+  EditTask,
   Empty,
   FileContent,
   FileList,
@@ -31,8 +36,11 @@ import type {
   ListChannels,
   ListFiles,
   ListMessages,
+  ListPastTasks,
   ListProjects,
   ListSessions,
+  ListTaskBlocks,
+  ListTaskVersions,
   ListTerminals,
   ListThreads,
   MergeDraft,
@@ -46,6 +54,7 @@ import type {
   MoveProject,
   Page,
   PreviewOf,
+  PreviewTaskCheck,
   Profile,
   Project,
   ProjectPurge,
@@ -57,10 +66,12 @@ import type {
   RenameProject,
   RenameSession,
   RenameThread,
+  ReorderTask,
   Repository,
   RepositoryDetails,
   RepositoryRefs,
   ResizeTerminal,
+  RestoredThread,
   RetrySetup,
   SearchPreview,
   SearchQuery,
@@ -79,6 +90,8 @@ import type {
   SetSecret,
   SetSetting,
   SetSetup,
+  SetTaskDeps,
+  SetTasksSuggest,
   SettingsChanged,
   SettingValues,
   SetupLog,
@@ -86,6 +99,15 @@ import type {
   SetWorkspacesRoot,
   SpawnTerminal,
   SpendLimits,
+  Task,
+  TaskAt,
+  TaskBlock,
+  TaskCheck,
+  TaskCheckPreview,
+  TaskCounts,
+  TaskList,
+  TasksSuggestPrice,
+  TaskVersion,
   Terminal,
   TerminalInput,
   TextPurge,
@@ -182,6 +204,25 @@ export interface Calls {
   "thread.merge.draft": Call<DraftMerge, Versioned<MergeDraft>>;
   "thread.merge.confirm": Call<ConfirmMerge, Versioned<Merged>>;
   "thread.discard": Call<ById, Versioned<Thread>>;
+  "thread.restore": Call<ById, Versioned<RestoredThread>>;
+  "tasks.list": Call<ById, Versioned<TaskList>>;
+  "tasks.past": Call<ListPastTasks, Page<Task>>;
+  "tasks.get": Call<ById, Versioned<Task>>;
+  "tasks.versions": Call<ListTaskVersions, Page<TaskVersion>>;
+  "tasks.blocks": Call<ListTaskBlocks, Page<TaskBlock>>;
+  "tasks.counts": Call<CountTasks, Versioned<TaskCounts>>;
+  "tasks.add": Call<AddTask, Versioned<Task>>;
+  "tasks.edit": Call<EditTask, Versioned<Task>>;
+  "tasks.accept": Call<AcceptSuggestion, Versioned<Task>>;
+  "tasks.drop": Call<TaskAt, Versioned<Task>>;
+  "tasks.restore": Call<ById, Versioned<Task>>;
+  "tasks.reorder": Call<ReorderTask, Versioned<Task>>;
+  "tasks.set_deps": Call<SetTaskDeps, Versioned<Task>>;
+  "tasks.mark_done": Call<TaskAt, Versioned<Task>>;
+  "tasks.check.preview": Call<PreviewTaskCheck, Versioned<TaskCheckPreview>>;
+  "tasks.check": Call<CheckTasks, Versioned<TaskCheck>>;
+  "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
+  "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;
   "limits.set": Call<SetLimits, SpendLimits>;
   "price.get": Call<ModelName, ModelPrice>;

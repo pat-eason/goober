@@ -213,7 +213,7 @@ fn to_wire(limits: &Limits) -> SpendLimits {
 }
 
 /// The price list as a request to this model needs it.
-pub(super) fn prices(
+pub(in crate::services) fn prices(
     db: &impl Rows,
     provider: ProviderId,
     model: &str,

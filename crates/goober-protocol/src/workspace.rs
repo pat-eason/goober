@@ -399,6 +399,9 @@ pub struct Project {
     /// The ids of the agents that are in this project beside those of its
     /// channel, in order. Some may be archived.
     pub agents: Vec<String>,
+    /// Whether its agents are asked to suggest tasks. See
+    /// `project.set_tasks_suggest`.
+    pub tasks_suggest: bool,
     pub workspace: Workspace,
 }
 
@@ -874,6 +877,7 @@ mod tests {
             coding_tool: Some("opencode".to_owned()),
             state: "closed".to_owned(),
             agents: ids(),
+            tasks_suggest: false,
             workspace: Workspace {
                 id: id(),
                 kind: "worktree".to_owned(),

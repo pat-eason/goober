@@ -13,6 +13,7 @@ use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
 use search::Search;
 use settings::Settings;
+use tasks::Tasks;
 use terminal::Terminals;
 use thread_merge::ThreadMerges;
 use threads::Threads;
@@ -27,8 +28,10 @@ pub mod project_workspace_removal;
 pub mod project_workspace_runner;
 pub mod search;
 pub mod settings;
+pub mod tasks;
 pub mod terminal;
 pub mod thread_merge;
+mod thread_restore;
 pub mod threads;
 pub mod workspace;
 
@@ -46,6 +49,7 @@ pub struct Context {
     pub project_workspaces: ProjectWorkspaces,
     pub removal: Removal,
     pub settings: Settings,
+    pub tasks: Tasks,
     pub threads: Threads,
     pub thread_merges: ThreadMerges,
 }
@@ -73,6 +77,7 @@ impl Context {
             workspace,
             threads,
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
+            tasks: Tasks::new(database.clone(), chat.clone()),
             chat,
             files: Files::new(database.clone(), subscriptions.clone()),
             removal: Removal::new(project_workspaces.clone(), trash),
@@ -95,6 +100,8 @@ pub(crate) fn all(context: &Context) -> Registry {
     search::register(&mut registry, context);
     threads::register(&mut registry, &context.threads);
     thread_merge::register(&mut registry, &context.thread_merges);
+    thread_restore::register(&mut registry, &context.database);
+    tasks::register(&mut registry, &context.tasks);
     terminal::register(&mut registry, context);
     settings::register(&mut registry, &context.settings);
     project_workspace::register(&mut registry, &context.project_workspaces);

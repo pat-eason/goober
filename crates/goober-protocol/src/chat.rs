@@ -367,7 +367,8 @@ pub struct ProviderProblem {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct PurgeText {
     pub id: String,
-    /// Delete the messages in [`ChatPurge::copies`] as well, wherever they are.
+    /// Delete the messages and the tasks in [`ChatPurge::copies`] as well,
+    /// wherever they are.
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub copies: bool,
@@ -385,6 +386,19 @@ pub struct ChatPurge {
     /// Texts that were made from what is gone now and can repeat it. They are
     /// still there.
     pub copies: Vec<TextCopy>,
+    /// What became of the tasks that were made from it.
+    pub tasks: TasksPurged,
+}
+
+/// Suggestions go with the message that they were made from. What the user
+/// accepted stays, and is one of the copies.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct TasksPurged {
+    /// Suggestions that waited for the user and are gone now.
+    pub suggestions: u32,
+    /// Tasks that are still there with what they say.
+    pub kept: u32,
 }
 
 /// A text that was made from a conversation.
@@ -393,9 +407,10 @@ pub struct ChatPurge {
 pub struct TextCopy {
     /// The kind of message, such as `merge` or `handoff`, or `brief` for the
     /// instructions of a coding run. `thread` when a message was deleted that
-    /// showed a whole thread: what was said is still in there.
+    /// showed a whole thread: what was said is still in there. `task` for one
+    /// that the user accepted, or that an agent wrote that had read it.
     pub kind: String,
-    /// The message, the coding run or the thread.
+    /// The message, the coding run, the thread or the task.
     pub id: String,
     pub session_id: Option<String>,
 }

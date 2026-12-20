@@ -352,6 +352,14 @@ expect_fail "goober-files depends on another part" "$r" $G
 r=$(tree_repo ''); manifest "$r" goober-files ''
 (cd "$r" && cargo generate-lockfile --offline --quiet)
 expect_pass "goober-files by itself" "$r" $G
+TASKS=crates/goober-engine/src/services/tasks
+seed_fail "tasks use terminals" $G $TASKS/mod.rs 'use super::terminal::Terminals;'
+seed_fail "tasks use coding agents" $G $TASKS/edit.rs 'use goober_agents::Adapter;'
+seed_fail "the crate of tasks uses terminals" $G crates/goober-tasks/src/lib.rs 'use goober_pty::Terminal;'
+r=$(tree_repo ''); manifest "$r" goober-tasks "[dependencies]
+$PTY"
+(cd "$r" && cargo generate-lockfile --offline --quiet)
+expect_fail "goober-tasks depends on another part" "$r" $G
 
 # --- check-hidden-characters -------------------------------------------------
 G=check-hidden-characters

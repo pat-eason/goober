@@ -331,6 +331,11 @@ export type Project = {
    * channel, in order. Some may be archived.
    */
   agents: Array<string>;
+  /**
+   * Whether its agents are asked to suggest tasks. See
+   * `project.set_tasks_suggest`.
+   */
+  tasks_suggest: boolean;
   workspace: Workspace;
 };
 

@@ -195,8 +195,9 @@ engine opens it.
 
 ## Purging a project
 
-Purging a project removes what it is called and where it is, not what was said
-in its sessions.
+Purging a project removes what it is called and where it is, and its list of
+tasks with every version and every suggestion. It does not remove what was said in
+its sessions, nor the instructions of coding runs. Both can repeat a task.
 
 ## The search index
 
@@ -219,6 +220,40 @@ in its sessions.
 
 Purging a channel removes its name and purpose, not its projects or what was
 said in them.
+
+## Tasks
+
+A list of tasks is read by people, and later by a coding tool that can run
+commands. Agents, files and web pages can all have a hand in what is suggested for
+it. [TASKS.md](TASKS.md) says how the list works.
+
+- **A suggestion is text until you click.** An agent can write a list of
+  suggestions at the end of a message. That stores them beside the list and does
+  nothing else. You accept them one at a time, and only in the version that you
+  have seen. There is no way to accept several at once.
+- **Nothing else changes the list.** Adding, changing, ordering, dropping and
+  marking as done take a connection of the app's own. An agent cannot do it by
+  writing something, the assistant and outside tools have no way to, and the check
+  of the list that you can ask an agent for gives suggestions and changes no task.
+- **"Done" is what you say.** Goober does not know what a coding tool has done, and
+  no part of it sets that.
+- **One strict form.** A list counts only at the end of a reply that came to its
+  end by itself, outside of code and quotes, and once in a message. A line that is
+  not in the form is left out as a whole and never cut or repaired. At most 10
+  suggestions of a message are taken, 10 of an agent can wait, and 30 in a project.
+  What you have skipped does not come back.
+- **What it cannot stop:** an agent that was misled by a page and writes a clean
+  list itself. That is a suggestion under the agent's name. Read all of it before
+  you accept it, also the part that says when it is done.
+- **What you see is what there is.** Characters that nobody sees are written out,
+  as `<U+202E>`. Titles that are the same, or look alike with a letter of another
+  script, are pointed out.
+- **Agents are not shown the list**, except for the one that checks it when you
+  ask.
+- **Deleting.** With a message or a session go the suggestions that were made from
+  it and that you never accepted. A task that you accepted stays and is named in
+  the answer, as are the instructions of every coding run that was asked for it.
+  You can have the tasks deleted too. Deletion reaches every version of a task.
 
 ## Settings
 

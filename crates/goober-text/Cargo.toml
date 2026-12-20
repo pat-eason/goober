@@ -7,8 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Every part of Goober can use this, so it uses nothing.
+[features]
+# Tables of letters that look alike, for who compares texts.
+alike = ["dep:unicode-normalization", "dep:unicode-security"]
+
+# Every part of Goober can use this, so by itself it uses nothing.
 [dependencies]
+unicode-normalization = { version = "0.1.26", default-features = false, features = ["std"], optional = true }
+unicode-security = { version = "0.1.3", default-features = false, optional = true }
 
 [lints]
 workspace = true

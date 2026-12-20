@@ -62,6 +62,11 @@ pub struct Price {
 }
 
 impl Price {
+    /// What it costs at most to read a prompt that is in nobody's cache.
+    pub fn reading(&self, provider: ProviderId, tokens: u64) -> MicroUsd {
+        self.reserve(provider, tokens, 0)
+    }
+
     /// Never less than what a request can cost: every input token at the
     /// dearest input rate, usually that of writing to the cache, and a reply of
     /// full length. `input_tokens` has to be an upper bound itself.

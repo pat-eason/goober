@@ -174,7 +174,8 @@ impl Scene<'_, '_> {
 /// Append the history and return where everything is.
 pub fn seed(store: &Store) -> World {
     let world = seed_first(store);
-    seed_chat(store, world)
+    let world = seed_chat(store, world);
+    seed_tasks(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -197,6 +198,11 @@ pub fn seed_first(store: &Store) -> World {
 /// What came with version 2.
 pub fn seed_chat(store: &Store, world: World) -> World {
     play(store, 4, world, chat)
+}
+
+/// What came with version 4.
+pub fn seed_tasks(store: &Store, world: World) -> World {
+    play(store, 7, world, tasks)
 }
 
 fn play(
@@ -683,6 +689,126 @@ fn chat(s: &mut Scene<'_, '_>) {
             PLACED,
         ],
     );
+}
+
+/// A task and what it says first, in one event.
+fn task(s: &mut Scene<'_, '_>, name: &'static str, version: &'static str, set: Vec<Set>) {
+    let (id, first) = (s.new_id(name), s.new_id(version));
+    let title = s.text(version, ContentKind("task"));
+    let is_users = set.contains(&("added_by", "user".into()));
+    let mut says = vec![
+        ("task_id", (&id).into()),
+        ("revision", 1i64.into()),
+        ("title_content_id", title),
+        CREATED,
+    ];
+    says.extend(if is_users {
+        vec![("source_kind", "user".into())]
+    } else {
+        vec![
+            ("source_kind", "message".into()),
+            ("source_message_id", s.id("reply")),
+            ("agent_id", s.id("sage")),
+            ("session_id", s.id("session")),
+        ]
+    });
+    let mut row = vec![
+        ("project_id", s.id("project")),
+        ("current_revision", 1i64.into()),
+        CREATED,
+        UPDATED,
+    ];
+    row.extend(set);
+    let event = NewEvent::new(Actor::User, "test.added", "task", &id)
+        .row(RowChange::insert("task", [("id", (&id).into())], row))
+        .row(RowChange::insert(
+            "task_version",
+            [("id", (&first).into())],
+            says,
+        ));
+    s.tx.append(event).expect("appends");
+}
+
+/// One that the user wrote, changed and gave to a run, and two suggestions.
+fn tasks(s: &mut Scene<'_, '_>) {
+    let listed = |number: i64| {
+        vec![
+            ("number", number.into()),
+            ("position", number.into()),
+            ("state", "open".into()),
+            ("added_by", "user".into()),
+            ("accepted_seq", Value::SEQ),
+        ]
+    };
+    task(s, "task", "task first title", listed(1));
+    task(s, "later task", "later task title", listed(2));
+    let title = s.text("task title", ContentKind("task"));
+    let details = s.text("task details", ContentKind("task"));
+    let done_when = s.text("task done when", ContentKind("task"));
+    let task_id = s.id("task");
+    s.add(
+        "second version",
+        "task_version",
+        vec![
+            ("task_id", task_id),
+            ("revision", 2i64.into()),
+            ("title_content_id", title),
+            ("details_content_id", details),
+            ("acceptance_content_id", done_when),
+            ("source_kind", "user".into()),
+            CREATED,
+        ],
+    );
+    let edited = vec![("current_revision", 2i64.into()), UPDATED];
+    s.update("task", "task", edited);
+    let key = vec![
+        ("task_id", s.id("later task")),
+        ("depends_on_task_id", s.id("task")),
+    ];
+    s.link("task_dep", key);
+    let asked = vec![
+        ("coding_run_id", s.id("run")),
+        ("task_id", s.id("task")),
+        ("revision", 2i64.into()),
+        CREATED,
+    ];
+    s.link("task_asked", asked);
+    s.update("task", "task", vec![("state", "asked".into()), UPDATED]);
+
+    let suggested = |s: &Scene<'_, '_>, number: i64, kind: &'static str| {
+        vec![
+            ("session_id", s.id("session")),
+            ("agent_id", s.id("sage")),
+            ("number", number.into()),
+            ("position", number.into()),
+            ("state", "suggested".into()),
+            ("suggestion_kind", kind.into()),
+        ]
+    };
+    let mut set = suggested(s, 3, "add");
+    set.push(("added_by", "agent".into()));
+    task(s, "suggestion", "suggestion title", set);
+    let mut set = suggested(s, 4, "replace");
+    set.extend([
+        ("added_by", "draft".into()),
+        ("replaces_task_id", s.id("later task")),
+        ("replaces_revision", 1i64.into()),
+    ]);
+    task(s, "replacement", "replacement title", set);
+    s.update(
+        "replacement",
+        "task",
+        vec![("state", "dropped".into()), UPDATED],
+    );
+    let block = vec![
+        ("message_id", s.id("reply")),
+        ("suggested", 2i64.into()),
+        ("repeated", 0i64.into()),
+        ("skipped", 1i64.into()),
+        ("over", 0i64.into()),
+        CREATED,
+    ];
+    s.link("task_block", block);
 }
 
 fn coding(s: &mut Scene<'_, '_>) {

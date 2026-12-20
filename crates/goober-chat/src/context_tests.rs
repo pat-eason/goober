@@ -91,6 +91,28 @@ fn render_golden() {
     );
 }
 
+/// One part more at the end of what the agent is told, the same for all of them,
+/// and nothing else changes.
+#[test]
+fn tasks_prompt_golden() {
+    let entries = [
+        says(user(), "What should I plant?"),
+        says(agent("ana"), "Beans."),
+        says(user(), "Then do it."),
+    ];
+    let without = named("ana", "You plan gardens.", "");
+    let with = Viewer {
+        suggest_tasks: true,
+        ..without.clone()
+    };
+    let shown = show(&render(&with, &entries).request("model"));
+    assert_eq!(shown, include_str!("../golden/with_tasks.txt"));
+    let (with, without) = (render(&with, &entries), render(&without, &entries));
+    let (last, rest) = with.system.split_last().expect("some parts");
+    assert_eq!((last.as_str(), rest), (TASKS_LINE, &without.system[..]));
+    assert_eq!(with.blocks, without.blocks);
+}
+
 #[test]
 fn render_prefix_stable() {
     let mut compared = 0;

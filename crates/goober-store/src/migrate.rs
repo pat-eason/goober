@@ -121,7 +121,7 @@ mod tests {
     use super::*;
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
-    use crate::history::{projections, seed_chat, seed_first};
+    use crate::history::{projections, seed_chat, seed_first, seed_tasks};
     use crate::testing::{data_dir, read_raw};
 
     const FIRST: Migration = Migration {
@@ -171,10 +171,15 @@ mod tests {
             let now = &migrated[table];
             assert_eq!(rows.len(), now.len(), "{table}");
             for row in rows {
-                // New columns come last, and an old row has nothing in them.
+                // New columns come last. An old row has nothing in them, or the
+                // default: every project is asked to suggest tasks.
+                let added = match table.as_str() {
+                    "project" => "|Integer(1)",
+                    _ => "",
+                };
                 let same = |new: &&String| {
                     let rest = new.strip_prefix(row.as_str());
-                    rest.is_some_and(|rest| rest.replace("|Null", "").is_empty())
+                    rest.is_some_and(|rest| rest.replace("|Null", "") == added)
                 };
                 assert!(now.iter().any(|new| same(&new)), "{table}: {row}");
             }
@@ -182,7 +187,8 @@ mod tests {
         store.rebuild_projections().expect("rebuilds");
         assert!(projections(dir.path()) == migrated);
 
-        seed_chat(&store, world);
+        let world = seed_chat(&store, world);
+        seed_tasks(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();

@@ -141,8 +141,8 @@ fn merge_purge_with_copies() {
 
     let purged = app.value("message.purge", json!({"id": trail.said, "copies": true}));
     assert_eq!(
-        purged,
-        json!({"finished": true, "blocked_by": null, "copies": []})
+        (&purged["finished"], &purged["copies"]),
+        (&json!(true), &json!([]))
     );
     assert_eq!(files_with(&engine.data_dir(), &[&trail.text]), [""; 0]);
     assert_eq!(app.number(&indexed), 0);
