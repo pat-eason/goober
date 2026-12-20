@@ -68,6 +68,12 @@ impl Shelf {
     fn of_parts(options: StoreOptions, parts: &[usize], then: impl Fn(&Self, usize)) -> Self {
         let dir = data_dir();
         let store = Store::open_with(dir.path(), options).expect("opens");
+        // Nothing here is about how long this machine takes.
+        let patient = store.run(|writer| {
+            writer.wait = Duration::from_secs(3600);
+            Ok::<_, StoreError>(())
+        });
+        patient.expect("runs");
         let mut shelf = Self {
             dir,
             store,

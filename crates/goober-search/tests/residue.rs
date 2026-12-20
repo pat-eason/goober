@@ -14,7 +14,8 @@ use common::{Desk, Dice, To, expected, postings, raw, read_raw, replace_files};
 use goober_protocol::search::SearchKind;
 use goober_search::{FileStep, Reason, Rebuild};
 use goober_store::{
-    Actor, ContentId, ContentKind, Id, NewEvent, PurgeOutcome, RowChange, StoreError, Value,
+    Actor, ContentId, ContentKind, Id, NewEvent, PurgeBlock, PurgeOutcome, RowChange, StoreError,
+    Value,
 };
 
 type Pair = [u8; 6];
@@ -104,6 +105,16 @@ fn messages(desk: &Desk, session: &Id, texts: Vec<String>) -> Vec<ContentId> {
     done.expect("writes").value
 }
 
+/// Until it says that it is finished. On a slow machine it can answer before
+/// that, and only `search_index_not_clean` may be the reason.
+fn purge(desk: &Desk, ids: &[ContentId]) {
+    let mut outcome = desk.store.purge(Actor::User, ids).expect("purges");
+    while outcome != PurgeOutcome::Finished {
+        assert_eq!(outcome, PurgeOutcome::NotFinished(PurgeBlock::Index));
+        outcome = desk.store.finish_purges().expect("goes on");
+    }
+}
+
 #[test]
 fn nothing_is_left_after_random_histories() {
     let (mut merging, mut rebuilding, mut many_at_once, mut checked) = (0, 0, 0, 0);
@@ -188,8 +199,7 @@ fn nothing_is_left_after_random_histories() {
                     let ids: Vec<_> = purged.iter().map(|(id, _)| id.clone()).collect();
                     many_at_once += usize::from(many > 20);
                     rebuilding += usize::from(rebuild.is_some());
-                    let outcome = desk.store.purge(Actor::User, &ids).expect("purges");
-                    assert_eq!(outcome, PurgeOutcome::Finished, "{when}");
+                    purge(&desk, &ids);
                     for (_, text) in &purged {
                         ledger.count(text, -1);
                     }
@@ -204,8 +214,7 @@ fn nothing_is_left_after_random_histories() {
         if let Some(rebuild) = rebuild {
             rebuild.finish(&desk.store).expect("makes the index again");
         }
-        let outcome = desk.store.purge(Actor::User, &[]).expect("purges");
-        assert_eq!(outcome, PurgeOutcome::Finished);
+        purge(&desk, &[]);
         for path in gone_paths.drain(..) {
             ledger.count_path(&path, -1);
         }
