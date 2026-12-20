@@ -52,6 +52,18 @@ const SENTENCES: Record<string, string> = {
     "This was said in another thread. Branch from it there.",
   branch_point_not_ready:
     "Something up to this message is still being written or waits for its turn. Try again once that is done.",
+  thread_empty:
+    "Nothing has been said in this thread, so there is nothing to bring back. You can let it go.",
+  thread_busy:
+    "An agent is writing in this thread. Wait until it is done, or stop it, and try again.",
+  merge_target_busy:
+    "An agent is writing where this goes. Wait until it is done, or stop it, and try again.",
+  merge_target_changed:
+    "This would go somewhere else by now. Look again before you go on.",
+  merge_stale:
+    "Something in this thread has changed since you looked. Look again before you go on.",
+  price_changed:
+    "By now this can cost more than you were shown, so nothing was sent. Look at the price again.",
 
   // Names and texts.
   name_empty: "It needs a name.",

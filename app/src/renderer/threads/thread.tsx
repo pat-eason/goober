@@ -4,6 +4,7 @@
 import type { Project, Session, Thread } from "@goober/protocol";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Talk, type TalkProps } from "../chat/conversation.tsx";
+import { useConversation, useShown } from "../chat/data/talk.ts";
 import { Name, written } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
 import {
@@ -24,6 +25,9 @@ import {
   type Threads,
   targetOf,
 } from "./data/tree.ts";
+import { useOpen } from "./merge/endings.ts";
+import { MergeForm } from "./merge/form.tsx";
+import { LetGo } from "./merge/let-go.tsx";
 import { nameOfLine, nameOfThread, ThreadName } from "./names.tsx";
 
 export function ThreadView({
@@ -48,7 +52,21 @@ export function ThreadView({
     () => new Set(beginnings.flatMap((each) => each?.answered ?? [])),
     [beginnings],
   );
-  const closed = whyClosed(thread, isOpen);
+  const [isEnding, setEnding] = useOpen(id);
+  const closeForm = () => {
+    setEnding(false);
+    // After the field, which takes the keyboard when it is back.
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>("[data-brings-back]")?.focus(),
+    );
+  };
+  const where = { session, threads, thread };
+  const isEndingNow = isEnding && isOpen && !isOver(status);
+  const closed = isEndingNow ? (
+    <MergeForm key={id} {...where} close={closeForm} />
+  ) : (
+    whyClosed(thread, isOpen)
+  );
   return (
     <section className="thread" aria-label={nameOfThread(threads, thread)}>
       <Header
@@ -76,7 +94,13 @@ export function ThreadView({
         answered={answered}
         closed={closed}
         foot={
-          status === "open" && isOpen ? <Actions thread={thread} /> : undefined
+          isOver(status) || isEndingNow ? undefined : (
+            <Actions
+              {...where}
+              isOpen={isOpen}
+              bringBack={() => setEnding(true)}
+            />
+          )
         }
         focus
       />
@@ -296,7 +320,6 @@ function Parked({ thread }: { thread: Thread }) {
       </p>
       <div className="buttons">
         <Button
-          weight="main"
           busy={busy}
           onClick={() => void run(() => setParked(thread, false))}
         >
@@ -308,19 +331,53 @@ function Parked({ thread }: { thread: Thread }) {
   );
 }
 
-/** Below the field. */
-function Actions({ thread }: { thread: Thread }) {
+/** Below the field, or below what is in its place. */
+function Actions({
+  session,
+  threads,
+  thread,
+  isOpen,
+  bringBack,
+}: {
+  session: Session;
+  threads: Threads;
+  thread: Thread;
+  isOpen: boolean;
+  bringBack: () => void;
+}) {
   const { busy, problem, run } = useAction("Not parked.");
+  const line = { session: session.id, thread: thread.id };
+  // Without anything said there is nothing to bring back.
+  const isEmpty = useShown(useConversation(line)).chunks.length === 0;
+  const [asking, setAsking] = useState(false);
   return (
     <div className="thread-actions">
-      <Button
-        weight="quiet"
-        busy={busy}
-        title="Put this aside. What is being written is written to its end."
-        onClick={() => void run(() => setParked(thread, true))}
-      >
-        Park it
+      {isOpen && !isEmpty && (
+        <Button weight="main" data-brings-back="" onClick={bringBack}>
+          Bring it back
+        </Button>
+      )}
+      {isOpen && thread.status === "open" && (
+        <Button
+          weight="quiet"
+          busy={busy}
+          title="Put this aside. What is being written is written to its end."
+          onClick={() => void run(() => setParked(thread, true))}
+        >
+          Park it
+        </Button>
+      )}
+      <Button weight="quiet" data-lets-go="" onClick={() => setAsking(true)}>
+        Let it go
       </Button>
+      {asking && (
+        <LetGo
+          session={session}
+          threads={threads}
+          thread={thread}
+          close={() => setAsking(false)}
+        />
+      )}
       {problem !== undefined && <Problem>{problem}</Problem>}
     </div>
   );

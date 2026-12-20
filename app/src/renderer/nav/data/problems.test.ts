@@ -11,13 +11,6 @@ const { EngineError } = await import("../../shell/engine.ts");
 
 /** Codes of methods that no screen calls yet. Whoever does takes them off. */
 const LATER = [
-  // How threads end.
-  "merge_stale",
-  "merge_target_busy",
-  "merge_target_changed",
-  "price_changed",
-  "thread_busy",
-  "thread_empty",
   // Removing a workspace and getting it back.
   "branch_checked_out",
   "branch_moved",

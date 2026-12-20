@@ -106,6 +106,10 @@
   transition: background-color var(--time-hover);
 }
 
+.button:disabled {
+  opacity: 0.5;
+}
+
 .button:is(.button-second, .button-quiet):hover {
   background: var(--color-raised);
 }

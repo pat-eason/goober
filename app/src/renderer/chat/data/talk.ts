@@ -2,7 +2,13 @@
 // were a moment ago, what was written and not sent yet, and what it costs. It
 // follows the events along with the mirror, in nav/data/workspace.ts.
 
-import type { Event, MessageDelta, UsageToday } from "@goober/protocol";
+import type {
+  Event,
+  Message,
+  MessageDelta,
+  UsageToday,
+  Versioned,
+} from "@goober/protocol";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
 import { isFollowing, listen } from "../../nav/data/workspace.ts";
@@ -66,7 +72,7 @@ export const outbox = new Outbox(page, localStorage, {
     const { held = [] } = await navigator.locks.query();
     return held.some(({ name }) => name === lockOf(page));
   },
-  sent: (line, answer) => conversations.get(keyOf(line))?.put(answer),
+  sent: (line, answer) => put(line, answer),
 });
 window.addEventListener("storage", ({ key }) => outbox.changed(key));
 
@@ -112,6 +118,11 @@ function about(event: Event): void {
     const line = lineOf(data);
     if (line) conversations.get(keyOf(line))?.receive(event);
   }
+}
+
+/** A message that came with an answer, before the event about it. */
+export function put(line: Line, answer: Versioned<Message>): void {
+  conversations.get(keyOf(line))?.put(answer);
 }
 
 function refresh(conversation: Conversation): void {

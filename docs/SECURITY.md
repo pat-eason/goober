@@ -118,11 +118,20 @@ Goober compares the whole name of the site. The assistant and other tools cannot
 change that list.
 
 **What the user is still writing** is kept in the memory of the app and in no
-file: drafts, and messages that the engine has not confirmed. It is there again
+file: drafts, messages that the engine has not confirmed, and the recap or note of a
+thread that has not come back yet. It is there again
 when the window was closed or has crashed, for as long as the app runs. A draft is
 deleted when it is sent, when the field is emptied, when the text of its session
 is deleted, and when the app quits. A message whose answer was lost is looked for
 in the conversation and is not sent again unless the user says so.
+A recap or note is deleted when its thread ends and with the text of its session.
+
+**What comes back from a thread** can repeat anything that was said in it. It goes
+nowhere before the user has confirmed it as it stands in the field, where characters
+that nobody sees are named beside it. If the thread has changed since, the engine
+refuses it and the user is asked again. In the conversation it is plain text in a
+frame that only a message marked by the engine has, below the words that the engine
+puts above it. An agent that writes the same words has its name above them.
 
 **Where pages come from.** `app://goober/` serves a fixed list of files that is
 read once, when the app starts. A request looks up a name in that list and never

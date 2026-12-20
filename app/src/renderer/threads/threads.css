@@ -423,3 +423,120 @@
     display: none;
   }
 }
+
+/* How a thread ends, in the place of its field ------------------------------------- */
+
+.ending {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 14px;
+}
+
+.ending:focus-visible {
+  outline: none;
+}
+
+.ending h3 {
+  margin: 0;
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.modes {
+  display: flex;
+  padding: 3px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+}
+
+.modes label {
+  position: relative;
+  flex: 1 1 auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  text-align: center;
+  cursor: pointer;
+}
+
+.modes label:has(:checked) {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.modes label:has(:focus-visible) {
+  outline: var(--edge-focus) solid var(--color-track);
+}
+
+/* It is there and takes the click and the keys. What is seen is its label. */
+.modes input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ending textarea {
+  max-height: 34vh;
+  field-sizing: content;
+}
+
+.facts-before {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-small);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.facts-before li,
+.notice {
+  padding: 9px 11px;
+  background: var(--color-well);
+  border-radius: var(--radius-card);
+}
+
+/* The way on is in sight, however long the text is. */
+.ending > .buttons:last-child {
+  position: sticky;
+  inset-block-end: 0;
+  margin-block-end: -14px;
+  padding-block: var(--space-2) 14px;
+  background: var(--color-card);
+}
+
+/* The form is long, and says in words what the map shows. */
+.threads:has(.ending) > .thread-map {
+  max-height: calc(100px * var(--text-scale));
+}
+
+.thread:has(.ending) .log-frame {
+  min-height: 90px;
+}
+
+/* Something to look at before going on. The words say so as well. */
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-inline-start: 3px solid var(--color-waiting);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+[data-lets-go] {
+  margin-inline-start: auto;
+}
+
+/* With very large text it is the whole panel that scrolls. */
+.thread:has(.ending) .talk-end {
+  min-height: calc(260px * var(--text-scale));
+}

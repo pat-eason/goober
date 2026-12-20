@@ -135,8 +135,58 @@
   display: none;
 }
 
-.merge > * + * {
-  margin-block-start: var(--space-2);
+/* What came out of a thread leaves the track and comes back to it. */
+.merge {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+  padding: 11px 14px;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.merge::before {
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: calc(-1 * var(--log-reach) - 1.25px);
+  width: 22px;
+  border: 2.5px solid var(--color-branch);
+  border-inline-start: 0;
+  border-start-end-radius: 16px;
+  border-end-end-radius: 16px;
+  content: "";
+}
+
+.merge-title {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.merge-notice {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  white-space: pre-wrap;
+}
+
+.merge-text {
+  padding-inline-start: var(--space-4);
+  border-inline-start: 3px solid var(--color-card-edge-strong);
+}
+
+.merge-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.merge-end .button {
+  min-height: 28px;
+  margin-inline-start: -8px;
+  padding-inline: 8px;
 }
 
 .log-earlier,
