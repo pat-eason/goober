@@ -24,9 +24,13 @@ impl Books {
     /// One dollar for a million tokens of input, two to cache them, five for
     /// the same of output.
     fn new() -> Self {
+        Self::of(ProviderId::Anthropic)
+    }
+
+    fn of(id: ProviderId) -> Self {
         let mut books = Self::unpriced();
         books.prices.set(
-            ProviderId::Anthropic,
+            id,
             MODEL,
             Rates {
                 input: rate("1"),
@@ -391,7 +395,64 @@ async fn context_limits() {
 /// knowing.
 #[tokio::test]
 async fn broken_replies_are_paid_for() {
-    let reserve = reserve();
+    paid_for_by(ProviderId::Anthropic, reserve()).await;
+    let books = Books::of(ProviderId::LiteLlm);
+    let proxy = FakeProvider::passing_for(ProviderId::LiteLlm);
+    let reserve = books.admit(&proxy, &OFF).expect("no limits").reserve();
+    paid_for_by(ProviderId::LiteLlm, reserve.expect("priced").get()).await;
+}
+
+/// What a proxy reports is only believed if the request can have used it.
+#[tokio::test]
+async fn provider_hostile_answer_about_tokens() {
+    let huge = 1_000_000_000_000_000_000;
+    let usage = |prompt, reply| Usage {
+        input_tokens: Some(prompt),
+        output_tokens: Some(reply),
+        ..FakeProvider::USAGE
+    };
+    let most = estimate(&request(), None).at_most;
+    for (id, usage, believed) in [
+        (ProviderId::LiteLlm, usage(100, 10), true),
+        (ProviderId::LiteLlm, usage(most, 4096), true),
+        (ProviderId::LiteLlm, usage(most + 1, 10), false),
+        (ProviderId::LiteLlm, usage(100, 4097), false),
+        (ProviderId::LiteLlm, usage(huge, huge), false),
+        (ProviderId::LiteLlm, usage(u64::MAX, u64::MAX), false),
+        // A company is believed, and the next request is asked about.
+        (ProviderId::Anthropic, usage(most + 1, 10), true),
+    ] {
+        let books = Books::of(id);
+        let provider = FakeProvider::passing_for(id);
+        provider.chunks(vec![Chunk::Usage(usage), Chunk::Done(StopReason::EndTurn)]);
+        let call = books.admit(&provider, &OFF).expect("sent");
+        let reserve = call.reserve().expect("priced");
+        let (_, settlement) = read(call.start(&books.key)).await;
+        if believed {
+            assert_eq!(settlement.basis, CostBasis::Measured, "{usage:?}");
+            assert_eq!(settlement.usage, usage);
+            assert!(settlement.known.is_some());
+        } else {
+            assert_eq!(settlement.basis, CostBasis::Estimated, "{usage:?}");
+            assert_eq!(settlement.cost, Some(reserve));
+            assert_eq!(settlement.usage, Usage::default());
+            assert!(settlement.known.is_none());
+        }
+        assert_eq!(books.day.spent(), settlement.cost.expect("priced"));
+    }
+
+    // Without a price nobody knows what it cost, whatever it says.
+    for usage in [usage(0, 0), usage(100, 10), usage(huge, huge)] {
+        let books = Books::unpriced();
+        let provider = FakeProvider::passing_for(ProviderId::LiteLlm);
+        provider.chunks(vec![Chunk::Usage(usage), Chunk::Done(StopReason::EndTurn)]);
+        let (_, settlement) = books.go(&provider, &OFF).await.expect("sent");
+        assert_eq!(settlement.cost, None);
+        assert_eq!(settlement.basis, CostBasis::Unknown);
+    }
+}
+
+async fn paid_for_by(id: ProviderId, reserve: u64) {
     let seen = Usage {
         output_tokens: None,
         ..FakeProvider::USAGE
@@ -426,8 +487,8 @@ async fn broken_replies_are_paid_for() {
             reserve,
         ),
     ] {
-        let books = Books::new();
-        let provider = FakeProvider::new();
+        let books = Books::of(id);
+        let provider = FakeProvider::passing_for(id);
         provider.chunks(chunks.clone());
         let (_, settlement) = books.go(&provider, &OFF).await.expect("sent");
         assert!(settlement.billed);

@@ -40,6 +40,8 @@ impl Rates {
             ProviderId::Anthropic => input.times(2, 1),
             ProviderId::OpenAi => input.times(5, 4),
             ProviderId::Fireworks => input,
+            // Any company can be behind it, so the dearest of them all.
+            ProviderId::LiteLlm => input.times(2, 1),
         };
         Self {
             input,
@@ -83,7 +85,8 @@ impl Price {
             ];
             let percent = match provider {
                 ProviderId::Anthropic => REGIONAL_PERCENT,
-                ProviderId::OpenAi | ProviderId::Fireworks => FULL_PERCENT,
+                // What somebody enters for a model of a proxy is all there is.
+                ProviderId::OpenAi | ProviderId::Fireworks | ProviderId::LiteLlm => FULL_PERCENT,
             };
             cost(&parts, percent)
         };
@@ -266,6 +269,8 @@ mod tests {
                 ProviderId::Anthropic => "https://platform.claude.com/",
                 ProviderId::OpenAi => "https://developers.openai.com/",
                 ProviderId::Fireworks => "https://docs.fireworks.ai/",
+                // What a proxy calls its models says nothing about a price.
+                ProviderId::LiteLlm => panic!("{id} can have no price of ours"),
             };
             assert!(row.source.starts_with(official), "{id}: {}", row.source);
             let date = row.as_of.as_bytes();
@@ -292,7 +297,7 @@ mod tests {
                 assert!(row.context.expect("known") > over, "{id}");
             }
         }
-        for provider in ProviderId::ALL {
+        for provider in ProviderId::COMPANIES {
             assert!(rows.iter().any(|row| row.provider == provider));
         }
         assert_eq!(Prices::built_in().models().count(), rows.len());
