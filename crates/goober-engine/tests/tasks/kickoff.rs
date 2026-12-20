@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 
 /// The tool that the tests start when they do not say which.
 pub const TOOL: &str = "a-tool";
+/// Gets the same text as that one.
+pub const TOOL_LIKE_IT: &str = "tool-like-it";
+/// Gets a text without file mentions.
 pub const OTHER_TOOL: &str = "other-tool";
 
 #[derive(Clone, Deserialize)]
@@ -66,7 +69,7 @@ impl Start {
 pub fn add_methods(context: &Context, registry: &mut Registry) {
     // One that has no file mentions, and one of which that is not known.
     context.tasks.tools().ask_by(|tool| match tool {
-        TOOL => Some(Mentions::Harmless),
+        TOOL | TOOL_LIKE_IT => Some(Mentions::Harmless),
         OTHER_TOOL => Some(Mentions::WrittenOut),
         _ => None,
     });

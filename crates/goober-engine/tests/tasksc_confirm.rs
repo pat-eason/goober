@@ -9,7 +9,7 @@ mod workspace;
 use chat::{Room, Talk};
 use delivery::Follower;
 use serde_json::{Value, json};
-use tasks::kickoff::{OTHER_TOOL, TOOL};
+use tasks::kickoff::{OTHER_TOOL, TOOL, TOOL_LIKE_IT};
 use tasks::{
     Build, Plan, crash_and_restart, first, ids, in_review, line, room, show, shown, start,
     with_list,
@@ -516,6 +516,14 @@ fn confirm_binds_the_tool() {
         "{got}"
     );
     assert_eq!(app.of_run(&begun["run"])["text"], begun["got"]);
+
+    // Also when the text would be the same for both.
+    app.add(project, "Two");
+    let confirmed = app.confirmed(project).into();
+    let begun = begin(&mut app, &confirmed, TOOL_LIKE_IT);
+    assert_eq!(begun, Err("tasks_changed".to_owned()));
+    let like_it = review(&mut app, TOOL_LIKE_IT);
+    assert_eq!(like_it["text"], review(&mut app, TOOL)["text"]);
 
     // Nothing is made for a tool that there is not.
     let params = json!({"project_id": project, "tool": "x"});
