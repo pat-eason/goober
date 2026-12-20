@@ -896,7 +896,9 @@ is what is shown. The user may keep one that falls short. The assistant gets
 without asking. Compare them with the `hostname` of the link's `URL`, letter for
 letter: `example.com` does not stand for `docs.example.com`, and a port makes no
 difference. A name is in small letters and without a port, a path or a wildcard,
-and one in another script has the form that starts with `xn--`.
+and one in another script has the form that starts with `xn--`. `localhost`, names
+that end in `.localhost` and 127.0.0.0/8 are refused with `host_invalid`: what runs
+on this Mac asks each time.
 
 ### Errors of the settings
 

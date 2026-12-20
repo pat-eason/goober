@@ -419,6 +419,36 @@ test("only an address that is for the browser gets there", () => {
   expect(opened).toEqual([]);
 });
 
+test("something on this Mac opens only for a page that shows a terminal and says so", () => {
+  const address = "http://localhost:3000/";
+  const ask = (address: unknown, from?: unknown) => {
+    click(page);
+    send(CHANNEL.openLink, [address, from]);
+  };
+  ask(address, "terminal");
+  expect(opened).toEqual([]);
+  const port = new FakePort();
+  send(CHANNEL.terminal, [{ terminal: "t", credit: 5 }], us(), [port]);
+  for (const from of [undefined, "chat", "Terminal", ["terminal"], true])
+    ask(address, from);
+  // Saying so helps no other address.
+  for (const other of [
+    "http://localhost.evil.example/",
+    "http://localhost@evil.example/",
+    "http://example.com/",
+    "file:///etc/hosts",
+  ])
+    ask(other, "terminal");
+  expect(opened).toEqual([]);
+  ask(address, "terminal");
+  // One click is one link here too.
+  send(CHANNEL.openLink, [address, "terminal"]);
+  expect(opened).toEqual([address]);
+  port.emit("close");
+  ask(address, "terminal");
+  expect(opened).toHaveLength(1);
+});
+
 test("the status goes to every page that asked, and names no process", () => {
   const other = admit();
   send(CHANNEL.watchStatus, []);

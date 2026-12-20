@@ -43,7 +43,7 @@ const ME = "user";
 const LIMITS = "limits";
 
 /** Every page of a list. The first one is the oldest. */
-async function pages<T extends { id: string }>(
+export async function pages<T extends { id: string }>(
   ask: (after: { after?: number }) => Promise<Page<T>>,
 ): Promise<{ seq: number; items: [string, T][] }> {
   const first = await ask({});
@@ -57,7 +57,7 @@ async function pages<T extends { id: string }>(
 }
 
 /** Undefined for one that is gone, which is an answer and not a failure. */
-async function unlessGone<T>(
+export async function unlessGone<T>(
   code: string,
   ask: Promise<{ seq: number; value: T }>,
 ): Promise<{ seq: number; value: T | undefined }> {
@@ -195,12 +195,22 @@ const listeners = new Set<(message: Delivery) => void>();
  * the whole page: the mirror begins it, and begins it again after a
  * `resync_required`. See `Delivery`.
  */
-export function listen(listener: (message: Delivery) => void): void {
+export function listen(listener: (message: Delivery) => void): () => void {
   listeners.add(listener);
+  return () => listeners.delete(listener);
 }
+
+let following = false;
+/**
+ * The subscription was taken on, so nothing is missed from now on. Only then is
+ * the time to ask for what is there. `listen` tells when it begins and ends.
+ */
+export const isFollowing = (): boolean => following;
 
 const mirror = new Mirror(KINDS, (since, handler) =>
   follow(since, (message) => {
+    if (message.push === "subscribed") following = true;
+    if (message.push === "resync_required") following = false;
     handler(message);
     for (const listener of listeners) listener(message);
   }),

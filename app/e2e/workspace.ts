@@ -274,6 +274,15 @@ export async function violations(page: Page): Promise<unknown[]> {
  * the screen that can be used. Radio buttons of one set share a stop.
  */
 export async function expectReachable(page: Page): Promise<void> {
+  // It comes with an answer of the engine, and must not come halfway.
+  await expect(page.locator(".today")).toBeVisible();
+  // Going around scrolls, and a button can come with that once Tab is past its
+  // place. It has to be there for whoever goes around again.
+  if ((await unreachable(page)).length > 0)
+    expect(await unreachable(page)).toEqual([]);
+}
+
+async function unreachable(page: Page): Promise<string[]> {
   await page.evaluate(() => {
     const top = document.createElement("button");
     top.id = "top";
@@ -308,6 +317,8 @@ export async function expectReachable(page: Page): Promise<void> {
       const seen = each.checkVisibility({ visibilityProperty: true });
       if (each.matches(":disabled") || !seen) continue;
       if (reached === "true") continue;
+      // A tree is one stop, and the arrows lead from row to row.
+      if (each.matches('[role="treeitem"][tabindex="-1"]')) continue;
       if (each instanceof HTMLInputElement && each.type === "radio") {
         // One of its set is enough. It is the one that is chosen.
         if (!each.checked) continue;
@@ -316,7 +327,7 @@ export async function expectReachable(page: Page): Promise<void> {
     }
     return missed;
   });
-  expect(left).toEqual([]);
+  return left;
 }
 
 export const test = base.extend<{ ws: Workspace }>({

@@ -26,6 +26,11 @@ interface SessionProps
   tools?: ReactNode;
   /** Beside the main line, such as a thread. It is a flex item. */
   aside?: ReactNode;
+  /**
+   * The aside has the user's attention. Where there is no room for both it is
+   * what is seen, and the main line keeps its place behind it.
+   */
+  besides?: boolean;
 }
 
 export function SessionScreen({
@@ -33,6 +38,7 @@ export function SessionScreen({
   project,
   tools,
   aside,
+  besides = false,
   ...extras
 }: SessionProps) {
   const { id, title, state } = session;
@@ -60,7 +66,7 @@ export function SessionScreen({
           </ButtonLink>
         </div>
       </header>
-      <div className="session-body">
+      <div className="session-body" data-besides={besides || undefined}>
         <Talk
           {...extras}
           session={session}
@@ -69,7 +75,7 @@ export function SessionScreen({
           closed={
             isOpen ? undefined : <Closed session={session} project={project} />
           }
-          focus
+          focus={!besides}
         />
         {aside}
       </div>
@@ -106,17 +112,17 @@ function Closed({ session, project }: { session: Session; project: Project }) {
   const { busy, problem, run } = useAction();
   if (project.state !== "open")
     return (
-      <>
+      <div className="talk-closed">
         <p className="soft">
           The project is closed, so nothing new can be said here.
         </p>
         <ButtonLink href={placeOf.projectSettings(project.id)}>
           Project settings
         </ButtonLink>
-      </>
+      </div>
     );
   return (
-    <>
+    <div className="talk-closed">
       <p className="soft">
         This session is closed. It can still be read, and it goes on when you
         open it again.
@@ -128,6 +134,6 @@ function Closed({ session, project }: { session: Session; project: Project }) {
         Open again
       </Button>
       {problem !== undefined && <Problem>{problem}</Problem>}
-    </>
+    </div>
   );
 }
