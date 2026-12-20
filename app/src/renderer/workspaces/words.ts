@@ -17,7 +17,7 @@ export const ABOUT_SETUP =
 
 /** Before a folder goes to the Trash, and before it comes back. */
 export const NOT_STAGED =
-  "Which changes were staged in git is lost when the folder goes to the Trash and comes back. The changes themselves are not.";
+  "When the folder goes to the Trash and comes back, git has forgotten which changes were staged. The changes themselves stay.";
 
 export const counted = (count: number, one: string, many: string): string =>
   `${count.toLocaleString("en")} ${count === 1 ? one : many}`;

@@ -3,7 +3,12 @@
 // folder lacks, and the branch that was made for commits on none. So it stays
 // until the user puts it away.
 
-import type { RecoveredLost, WorkspaceRecovery } from "@goober/protocol";
+import type {
+  Project,
+  RecoveredLost,
+  WorkspaceRecovery,
+  WorkspaceState,
+} from "@goober/protocol";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { marked } from "../identifiers/names.tsx";
@@ -28,6 +33,8 @@ const LOST: Readonly<Record<RecoveredLost, string>> = {
   untracked_files: "new files that git didn't know",
   ignored_files: "ignored files, such as .env and installed packages",
 };
+
+const GONE: readonly WorkspaceState[] = ["missing", "trashed", "forgotten"];
 
 const list = new Intl.ListFormat("en");
 
@@ -90,9 +97,18 @@ function words(outcome: Outcome): [title: string, rest: ReactNode] {
   }
 }
 
-export function OutcomeNote({ project }: { project: string }) {
+export function OutcomeNote({
+  project: {
+    id: project,
+    workspace: { state },
+  },
+}: {
+  project: Project;
+}) {
   const outcome = useOutcomes((all) => all[project]);
   if (outcome === undefined) return null;
+  // What is said about a folder that has gone again would only confuse.
+  if (outcome.did === "recovered" && GONE.includes(state)) return null;
   const [title, rest] = words(outcome);
   return (
     <section className="card" aria-label={title} data-outcome={outcome.did}>

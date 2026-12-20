@@ -39,10 +39,10 @@ export function WorkspacePanel({ project }: { project: Project }) {
   const attempt = useAttempts((all) => all[id]);
   useForgottenWhenLeft(project);
   const { state } = workspace;
-  if (!known) return <OutcomeNote project={id} />;
+  if (!known) return <OutcomeNote project={project} />;
   return (
     <>
-      <OutcomeNote project={id} />
+      <OutcomeNote project={project} />
       {(state === "creating" ||
         state === "setup_running" ||
         state === "setup_failed" ||

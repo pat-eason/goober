@@ -120,11 +120,18 @@ export function RemoveDialog({
       const result = await removeWorkspace(workspace.id, report.seen);
       switch (result.outcome) {
         case "trashed":
-          tell(id, {
-            did: "trashed",
-            place: result.trash_path,
-            rescued: result.rescued,
-          });
+          // The page of the project says where it is. This is for what it
+          // doesn't know, and takes away what was said about the folder before.
+          tell(
+            id,
+            result.trash_path === null || result.rescued !== null
+              ? {
+                  did: "trashed",
+                  place: result.trash_path,
+                  rescued: result.rescued,
+                }
+              : undefined,
+          );
           close();
           break;
         case "unlinked":

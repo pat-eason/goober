@@ -202,7 +202,7 @@ test("project_from_repository: whoever leaves while it is made stays where they 
     location.hash = "#/agents";
   });
   await expect(page.locator(".toast")).toContainText("has made Gift cards");
-  expect(await page.evaluate(() => location.hash)).toBe("#/agents");
+  await expect(heading(page)).toHaveText("Margo");
 });
 
 test("setup_cancel_retry_failed: stopped, failed with its log, and then with another command", async ({
@@ -340,9 +340,6 @@ test("remove_dialog_report: what is only there is seen first, and then it goes t
   await move.click();
   await expect(panel(page)).toHaveAttribute("data-workspace", "trashed");
   await expect(panel(page)).toContainText("In the Trash");
-  await expect(page.locator("[data-outcome]")).toContainText(
-    "Moved to the Trash",
-  );
   expect(existsSync(path)).toBe(false);
   const [trashed = "", ...more] = await inTrash(ws);
   expect(more).toEqual([]);
@@ -368,7 +365,7 @@ test("staged_state_line: both dialogs say that what was staged is lost, and it i
   ws,
 }) => {
   const line =
-    "Which changes were staged in git is lost when the folder goes to the Trash and comes back.";
+    "When the folder goes to the Trash and comes back, git has forgotten which changes were staged.";
   const made = await ready(ws);
   const project = await make(ws, made);
   const path = pathOf(project);
@@ -619,8 +616,16 @@ test("missing_recover_forget: from the Trash by hand, and when it isn't in there
   );
   expect(await readFile(join(path, "draft.txt"), "utf8")).toBe("new\n");
 
-  // Somebody empties the Trash. The branch is what is left.
+  // Somebody empties the Trash. The branch is what is left, and a commit that
+  // was on none got one.
+  await git(path, "checkout", "-q", "--detach");
+  await git(path, "commit", "-q", "--allow-empty", "-m", "Loose");
   await rm(await remove(), { recursive: true });
+  const rescued = `goober/rescued/${project.workspace.id}`;
+  await expect(page.locator("[data-outcome]")).toContainText(rescued);
+  expect(await git(made.checkout, "log", "-1", "--format=%s", rescued)).toBe(
+    "Loose",
+  );
   await button(page, "Put it back").click();
   await expect(panel(page).getByRole("alert")).toContainText(
     "isn't in the Trash any more",
