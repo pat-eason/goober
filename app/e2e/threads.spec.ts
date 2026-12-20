@@ -332,6 +332,22 @@ test("what it begins with leads there, and follows what is deleted", async ({
   await ws.call("message.purge", { id: said });
   await expect(begins).toContainText("was deleted for good");
   await expect(begins).not.toContainText("began");
+
+  // Also in one that was looked at before, and not while that happened.
+  const next = await talk(ws, session, "Another", "canary-in-a-beginning");
+  const other = await fork(ws, session, next, "Other");
+  await open(ws, session, "thread", other.id);
+  await expect(begins).toContainText("canary-in-a-beginning");
+  await open(ws, session);
+  await ws.call("message.purge", { id: next });
+  await expect(main(page)).not.toContainText("canary-in-a-beginning");
+  const pid = (await ws.goober.enginePid()) as number;
+  process.kill(pid, "SIGSTOP");
+  await open(ws, session, "thread", other.id);
+  await expect(thread(page)).toContainText("It begins with everything");
+  await expect(begins).toHaveCount(0);
+  process.kill(pid, "SIGCONT");
+  await expect(begins).toContainText("was deleted for good");
 });
 
 test("a thread tells who gets what was said before it", async ({ ws }) => {
