@@ -124,7 +124,7 @@ function SettingUp({
 }) {
   const { id, workspace } = project;
   const { state } = workspace;
-  const output = useSetupLog(workspace.id, state);
+  const output = useSetupLog(workspace);
   const stop = useAction();
   const progress = <SetupProgress project={project} output={output} />;
   if (state === "ready")
