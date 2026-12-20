@@ -10,6 +10,7 @@ import {
   Page,
   Section,
 } from "../settings/parts/parts.tsx";
+import { terminalsAddress } from "../terminal/screen.tsx";
 import { WorkspaceDetails } from "../workspaces/details.tsx";
 import { MoveProject } from "../workspaces/move-project.tsx";
 import { WorkspacePanel } from "../workspaces/workspace-panel.tsx";
@@ -43,9 +44,12 @@ export function ProjectPage({ project }: { project: Project }) {
             <SettingsIcon />
           </ButtonLink>
           {!closed && (
-            <ButtonLink weight="main" href={placeOf.newSession(id)}>
-              New session
-            </ButtonLink>
+            <>
+              <ButtonLink href={terminalsAddress(id)}>Terminals</ButtonLink>
+              <ButtonLink weight="main" href={placeOf.newSession(id)}>
+                New session
+              </ButtonLink>
+            </>
           )}
         </div>
       }

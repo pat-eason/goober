@@ -42,6 +42,7 @@ import {
   useDraft,
   useShown,
   useUnsent,
+  useWanted,
 } from "./data/talk.ts";
 import { Log, type LogHandle } from "./log.tsx";
 import { type Extras, MessageItem, UnsentItem, Waiting } from "./message.tsx";
@@ -65,6 +66,13 @@ export interface TalkProps extends Extras {
   bar?: ReactNode;
   /** Beside the button that mentions somebody. */
   buttons?: ReactNode;
+  /** Below the field, or below what is in its place. */
+  foot?: ReactNode;
+  /**
+   * Agents who have answered in what this line begins with. Whoever is asked
+   * here for the first time gets that as well.
+   */
+  answered?: ReadonlySet<string> | undefined;
   /** Take the keyboard when it opens. */
   focus?: boolean;
 }
@@ -103,6 +111,8 @@ function Open({
   begins,
   bar,
   buttons,
+  foot,
+  answered,
   focus = false,
   actions,
   below,
@@ -122,10 +132,21 @@ function Open({
   useSpoken(conversation);
 
   const isOpen = closed === undefined;
+  const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!focus) return;
     // After the frame around it, which gives the keyboard to the screen.
-    if (focus) queueMicrotask(() => (isOpen ? field : log).current?.focus());
+    queueMicrotask(() => {
+      if (isOpen) field.current?.focus();
+      // What is in the place of the field can have taken it.
+      else if (!end.current?.contains(document.activeElement))
+        log.current?.focus();
+    });
   }, [focus, isOpen]);
+  useWanted(line, async ({ id, place }) => {
+    if (await conversation.reach(place)) await log.current?.toMessage(id);
+    else toast({ text: "Goober can't show this message right now." });
+  });
 
   const send = useCallback(
     (text: string): boolean => {
@@ -182,7 +203,7 @@ function Open({
             item={item}
             begins={begins}
           >
-            {phase === "ready" && isEmpty && unsent.length === 0 && !begins && (
+            {phase === "ready" && isEmpty && unsent.length === 0 && (
               <p className="soft log-empty">
                 Nothing has been said here yet.
                 {isOpen &&
@@ -207,11 +228,11 @@ function Open({
               <UnsentItem key={each.key} line={line} unsent={each} />
             ))}
           </Log>
-          <div className="talk-end">
+          <div className="talk-end" ref={end}>
             <Going conversation={conversation} participants={all} lead={lead} />
             {bar}
             {isOpen && waiting.length > 0 && !burst && (
-              <LeftWaiting session={session.id} waiting={waiting} />
+              <LeftWaiting line={line} waiting={waiting} />
             )}
             {isOpen && (
               <Notices
@@ -219,6 +240,7 @@ function Open({
                 conversation={conversation}
                 participants={all}
                 lead={lead}
+                before={answered}
                 project={project.id}
               />
             )}
@@ -227,6 +249,8 @@ function Open({
                 ref={field}
                 line={line}
                 label={`Message ${name}`}
+                // A title can be a question, and then it reads badly in one.
+                hint={thread === undefined ? undefined : "Reply in this thread"}
                 participants={all}
                 lead={lead}
                 send={send}
@@ -234,8 +258,9 @@ function Open({
                 buttons={buttons}
               />
             ) : (
-              <div className="talk-closed">{closed}</div>
+              closed
             )}
+            {foot}
           </div>
         </div>
       </LinkQuestion>
@@ -294,23 +319,27 @@ function Going({
   );
 }
 
+const NOBODY: ReadonlySet<string> = new Set();
+
 /** What is good to know before the next message goes out. */
 function Notices({
   line,
   conversation,
   participants,
   lead,
+  before = NOBODY,
   project,
 }: {
   line: Line;
   conversation: Conversation;
   participants: readonly Participant[];
   lead: Participant | undefined;
+  before: ReadonlySet<string> | undefined;
   project: string;
 }) {
   useShown(conversation);
   const text = useDraft(line);
-  const answered = new Set<string>();
+  const answered = new Set(before);
   let full: Message | undefined;
   for (const message of conversation.messages()) {
     if (message.agent_id === null || message.body === null) continue;

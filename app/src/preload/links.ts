@@ -22,6 +22,6 @@ export function openLinksOutside(): void {
       if (link.origin === window.location.origin || event.button === 2) return;
       event.preventDefault();
       if (event.isTrusted && navigator.userActivation.isActive)
-        ipcRenderer.send(CHANNEL.openLink, link.href);
+        ipcRenderer.send(CHANNEL.openLink, link.href, link.dataset.from);
     });
 }

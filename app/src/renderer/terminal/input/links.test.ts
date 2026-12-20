@@ -1,6 +1,6 @@
 import { Terminal } from "@xterm/xterm";
 import { expect, test } from "vitest";
-import { externalAddress } from "../../../preload/address.ts";
+import { externalAddress, localAddress } from "../../../preload/address.ts";
 import { findAddresses, linksAt, linksOnScreen, readLink } from "./links.ts";
 
 const found = (text: string) =>
@@ -25,6 +25,8 @@ test("only what the main process lets through opens", () => {
   for (const address of [
     "https://example.com/",
     "http://localhost:3000/",
+    "http://localhost.evil.example/",
+    "http://name@localhost/",
     "https://user@example.com/",
     "https://user:word@example.com/",
     `https://example.com/${"a".repeat(2_100)}`,
@@ -35,7 +37,7 @@ test("only what the main process lets through opens", () => {
   ])
     expect([address, readLink(address)?.opens ?? false]).toEqual([
       address,
-      externalAddress(address) !== undefined,
+      (externalAddress(address) ?? localAddress(address)) !== undefined,
     ]);
 });
 

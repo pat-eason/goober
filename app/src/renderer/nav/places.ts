@@ -13,6 +13,17 @@ export const placeOf = {
   projectSettings: (id: string) =>
     addressOf(PROJECTS, "project", id, "settings"),
   session: (id: string) => addressOf(PROJECTS, "session", id),
+  /** All the threads of a session, where they don't fit beside it. */
+  threads: (session: string) =>
+    addressOf(PROJECTS, "session", session, "threads"),
+  /** Without a thread it is the main line. */
+  thread: (session: string, thread?: string) =>
+    addressOf(
+      PROJECTS,
+      "session",
+      session,
+      ...(thread === undefined ? [] : ["thread", thread]),
+    ),
   sessionSettings: (id: string) =>
     addressOf(PROJECTS, "session", id, "settings"),
   newChannel: addressOf(PROJECTS, "new-channel"),
