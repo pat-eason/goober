@@ -149,6 +149,9 @@ pub trait CodingAgentAdapter: Send + Sync {
     /// As it is stored.
     fn name(&self) -> &'static str;
 
+    /// What its maker calls it. For messages to the user.
+    fn title(&self) -> &'static str;
+
     /// What to run when the user has not said anything else.
     fn program(&self) -> &'static str;
 

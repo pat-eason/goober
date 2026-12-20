@@ -59,6 +59,10 @@ impl CodingAgentAdapter for Claude {
         "claude"
     }
 
+    fn title(&self) -> &'static str {
+        "Claude Code"
+    }
+
     fn program(&self) -> &'static str {
         "claude"
     }

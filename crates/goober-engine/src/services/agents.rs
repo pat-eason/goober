@@ -522,10 +522,13 @@ impl Agents {
         }
         let session = found.session.filter(|it| is_session_id(it));
         let session = session.ok_or_else(|| {
-            refused(
+            WorkspaceError::refused(
                 "session_id_unverified",
-                "Goober is not certain which conversation this run was in; `claude --resume` in a \
-                 terminal lists them",
+                format!(
+                    "Goober is not certain which conversation this run was in; {} can list them in \
+                     a terminal",
+                    self.inner.adapter.title()
+                ),
             )
         })?;
         let StoredText::Text(folder) = found.run.folder else {

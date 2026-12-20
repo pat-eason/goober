@@ -49,13 +49,12 @@ impl Agents {
     /// Find the tool, in a version that has everything Goober uses.
     pub(super) async fn find_tool(&self) -> Result<Found, WorkspaceError> {
         let found = self.look_for_tool().await?;
-        if found.version < self.inner.adapter.oldest() {
+        let (title, oldest) = (self.inner.adapter.title(), self.inner.adapter.oldest());
+        if found.version < oldest {
             return Err(WorkspaceError::refused(
-                "claude_too_old",
+                "coding_tool_too_old",
                 format!(
-                    "this Claude Code is too old for Goober, which needs {} or newer; `claude \
-                     update` updates it",
-                    self.inner.adapter.oldest()
+                    "this {title} is too old for Goober, which needs {oldest} or newer; update it"
                 ),
             ));
         }
@@ -84,10 +83,13 @@ impl Agents {
                 at_path: true,
             });
         }
-        Err(refused(
+        Err(WorkspaceError::refused(
             "coding_tool_not_found",
-            "your login shell does not find Claude Code; install it, or set the path to it in \
-             the settings",
+            format!(
+                "your login shell does not find {}; install it, or set the path to it in the \
+                 settings",
+                self.inner.adapter.title()
+            ),
         ))
     }
 
@@ -100,10 +102,14 @@ impl Agents {
             .map(str::to_owned)
             .collect();
         let silent = || {
-            refused(
+            WorkspaceError::refused(
                 "coding_tool_silent",
-                "Claude Code was found, and did not say which version it is; try `claude \
-                 --version` in a terminal",
+                format!(
+                    "{} was found, and did not say which version it is; try `{} {}` in a terminal",
+                    adapter.title(),
+                    adapter.program(),
+                    adapter.version_args().join(" ")
+                ),
             )
         };
         let ready = tokio::task::spawn_blocking(move || {

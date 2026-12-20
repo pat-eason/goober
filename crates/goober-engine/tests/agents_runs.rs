@@ -512,8 +512,8 @@ fn versions_are_looked_at_each_time() {
     yard.park(&run);
     let version = yard.home().join("version");
     for (says, code) in [
-        ("2.1.334 (Claude Code)\n", "claude_too_old"),
-        ("2.0.999 (Claude Code)\n", "claude_too_old"),
+        ("2.1.334 (Claude Code)\n", "coding_tool_too_old"),
+        ("2.0.999 (Claude Code)\n", "coding_tool_too_old"),
         ("something else\n", "coding_tool_silent"),
         ("", "coding_tool_silent"),
     ] {
