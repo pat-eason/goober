@@ -181,7 +181,7 @@ impl Kickoffs {
     /// given. One that has another text by now, or is off the list, stays what it
     /// is. Again, or for a run without a kickoff, it does nothing.
     pub fn started(&self, tx: &mut WriteTx<'_>, run: &Id) -> Result<(), TaskError> {
-        let Some(kickoff) = waiting(tx, run)? else {
+        let Some(kickoff) = waiting(tx, run)?.filter(|it| it.used) else {
             return Ok(());
         };
         let set = [("started_seq", Value::SEQ)];
@@ -234,18 +234,21 @@ impl Kickoffs {
     /// The program did not start. The tasks are what they were, and have to be
     /// confirmed again. To be called before the run is taken out of the database,
     /// if it is.
-    pub fn not_started(&self, tx: &mut WriteTx<'_>, run: &Id) -> Result<(), TaskError> {
+    ///
+    /// Takes no [`Kickoffs`], because an engine that starts finds out about the
+    /// runs of the last one, and then there is nobody who asks.
+    pub fn not_started(tx: &mut WriteTx<'_>, run: &Id) -> Result<(), TaskError> {
         let Some(kickoff) = waiting(tx, run)? else {
             return Ok(());
         };
         let row = RowChange::delete("task_kickoff", [("coding_run_id", run.into())]);
         let event = NewEvent::new(Actor::System, "tasks.not_asked", "coding_run", run);
         tx.append(event.data("project_id", &kickoff.project).row(row))?;
-        if let Some(id) = &kickoff.confirmation {
-            self.previews.forget(id);
-            void(tx, id, &kickoff.project, "not_started")?;
+        match &kickoff.confirmation {
+            // It can be void already, when the engine has ended in the meantime.
+            Some(id) if kickoff.used => Ok(void(tx, id, &kickoff.project, "not_started")?),
+            _ => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -280,22 +283,31 @@ fn no_confirmation() -> TaskError {
 struct Waiting {
     project: Id,
     confirmation: Option<Id>,
+    /// The confirmation, if there is one, was not made void since.
+    used: bool,
 }
 
 fn waiting(db: &impl Rows, run: &Id) -> Result<Option<Waiting>, StoreError> {
     let found = db.one(
-        "SELECT r.project_id, k.confirmation_id FROM task_kickoff AS k
+        "SELECT r.project_id, k.confirmation_id, coalesce(c.state, 'used') = 'used'
+         FROM task_kickoff AS k
            JOIN coding_run AS r ON r.id = k.coding_run_id
            LEFT JOIN task_confirmation AS c ON c.id = k.confirmation_id
-         WHERE k.coding_run_id = ?1 AND k.started_seq IS NULL
-           AND coalesce(c.state, 'used') = 'used'",
+         WHERE k.coding_run_id = ?1 AND k.started_seq IS NULL",
         [run.as_str()],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get(2)?,
+            ))
+        },
     )?;
-    let found = found.map(|(project, confirmation)| {
+    let found = found.map(|(project, confirmation, used)| {
         Ok(Waiting {
             project: Id::parse(&project)?,
             confirmation: confirmation.as_deref().map(Id::parse).transpose()?,
+            used,
         })
     });
     found.transpose()

@@ -140,7 +140,7 @@ impl Tasks {
             check_project_open(tx, project)?;
             let left_out = old.instead.get();
             let now = Set::read(tx, project, left_out.unwrap_or(&old.set.left_out))?;
-            if left_out.is_some() || shown.check(&now.bytes()).is_err() {
+            if shown.check(&now.bytes()).is_err() {
                 let last = Last::read(tx, project)?;
                 let left_out = &now.left_out;
                 let before = Some(&old.set);

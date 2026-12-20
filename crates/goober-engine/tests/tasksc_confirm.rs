@@ -461,6 +461,34 @@ fn confirm_subset() {
     assert_eq!(app.code("tasks.leave_out", elsewhere), "task_not_found");
 }
 
+/// What came from a thread that was let go is not in a build.
+#[test]
+fn set_aside_is_not_in_it() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let (project, session) = (room.project.as_str(), room.session.as_str());
+    app.add(project, "One");
+    let said = app.says(session, None, "Let us see.");
+    let thread = app.fork(session, None, &said);
+    app.says(session, Some(&thread), &with_list(&[&line("Two")]));
+    let found = first(&mut app, project);
+    let two = id(&app.accept(&found).expect("accepts"));
+    let after = json!({"task_id": two, "after": [id(&app.list(project)["tasks"][0])]});
+    app.value("tasks.set_deps", after);
+    let (review, confirmation) = (app.review(project), app.confirmed(project));
+    app.value("thread.discard", json!({"id": thread}));
+    let begun = app.begin(project, Some(&confirmation));
+    assert_eq!(begun, Err("tasks_changed".to_owned()));
+    let again = app.confirm(&review).expect("an answer");
+    assert_eq!(told(&again), [(2, "removed".to_owned())]);
+    assert_eq!(shown(&again["set_aside"]), ["#2 Two (open)"]);
+    assert_eq!(again["left_out"], json!([]));
+    assert!(!again["text"].as_str().expect("a text").contains("Two"));
+    app.value("thread.restore", json!({"id": thread}));
+    assert_eq!(in_review(&app.review(project)).len(), 2);
+}
+
 /// The marks of a review, as `#number since_last seen`.
 fn marks(review: &Value) -> Vec<String> {
     let tasks = review["tasks"].as_array().expect("a list").iter();

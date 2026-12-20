@@ -3,11 +3,11 @@
 
 use std::process::Command;
 
-use goober_engine::tasks::{Asks, TaskError};
+use goober_engine::tasks::{Asks, Kickoffs, TaskError};
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
 use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, RowChange, Value as Stored};
-use goober_store::{Store, WriteTx};
+use goober_store::{Store, StoreError, WriteTx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -69,7 +69,7 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 store.write(move |tx| match worked {
                     true => kickoffs.started(tx, &id),
                     false => {
-                        kickoffs.not_started(tx, &id)?;
+                        Kickoffs::not_started(tx, &id)?;
                         take_back(tx, &id)
                     }
                 })
@@ -91,6 +91,16 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
             database.run(job).await?;
             Ok::<Value, ErrorBody>(json!({}))
         }
+    });
+    // What an engine does that finds a run without a terminal.
+    crate::chat::on_store(context, registry, "test.take_back", |store, it: Started| {
+        let run = Id::parse(&it.run)?;
+        let back = store.write(move |tx| {
+            Kickoffs::not_started(tx, &run)?;
+            take_back(tx, &run)
+        });
+        back.map_err(|err| StoreError::Invalid(err.to_string()))?;
+        Ok(json!({}))
     });
     crate::chat::on_store(context, registry, "test.purge_text", |store, it: Texts| {
         let ids: Result<Vec<_>, _> = it.ids.iter().map(|id| ContentId::parse(id)).collect();

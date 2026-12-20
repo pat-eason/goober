@@ -156,6 +156,16 @@ fn asked_not_done() {
         assert_eq!(refused, Err("preview_over".to_owned()));
         let review = app.review(project);
         assert_eq!(review["tasks"][1]["seen"], true);
+        // Too late to say anything about it, except that it did not start.
+        app.call("test.started", json!({"run": begun["run"]}));
+        nothing(&mut app);
+        assert_eq!(app.of_run(&begun["run"])["start"], "unknown");
+        if fails == "entered" {
+            app.call("test.take_back", json!({"run": begun["run"]}));
+            let params = json!({"id": begun["run"]});
+            assert_eq!(app.code("tasks.of_run", params), "coding_run_not_found");
+            nothing(&mut app);
+        }
     }
 
     // Asked for, whatever the coding tool says then.
@@ -187,6 +197,26 @@ fn asked_not_done() {
         .collect();
     assert_eq!(given, ["\"One\" 1 \"open\"", "\"Two\" 1 \"done\""]);
     assert_eq!(app.call("test.rebuild", json!({})), true);
+}
+
+/// The background of a run that may have begun can repeat what is deleted.
+#[test]
+fn purge_lists_what_may_have_begun() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let project = room.project.as_str();
+    let message = app.says(&room.session, None, &with_list(&["One | | done when: x"]));
+    let found = first(&mut app, project);
+    app.accept(&found).expect("accepts");
+    let confirmation = app.confirmed(project);
+    let begun = app.begin_with(project, Some(&confirmation), Some("It."), "entered");
+    let run = begun.expect("comes back")["run"].clone();
+    let purged = app.value("message.purge", json!({"id": message, "copies": false}));
+    let copies = purged["copies"].as_array().expect("a list").iter();
+    let briefs: Vec<_> = copies.filter(|it| it["kind"] == "brief").collect();
+    assert_eq!(briefs.len(), 1, "{purged}");
+    assert_eq!(briefs[0]["id"], run);
 }
 
 /// An edit that arrives after the run was stored, and before its program runs. The
