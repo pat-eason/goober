@@ -7,5 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# It starts for every step of a coding session, so it has to be small. Nothing
+# of the engine is in it: scripts/check-hook.sh makes sure of that.
+[dependencies]
+goober-text = { path = "../goober-text" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+tempfile = "3.27"
+
 [lints]
 workspace = true
