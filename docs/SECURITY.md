@@ -226,8 +226,28 @@ engine opens it.
 - `shell.openExternal` gets addresses that come from content, which Electron
   warns about. That is what a link is. Its scheme and form are checked, and that
   the user has clicked.
-- The fuses are set when the app is packaged, which no build does yet. A packaged
-  app already refuses to start with a switch that opens it to a debugger.
+- The fuses are set when the app is packaged, and read from the result by
+  `scripts/check-bundle.sh`. The app is no Node, takes no `NODE_OPTIONS` and no
+  `--inspect`, and loads only the `app.asar` that it was built with. It refuses to
+  start with any other switch that opens it to a debugger, puts another program in
+  the place of one of its parts, or takes a page out of its sandbox.
+
+### The packaged app
+
+**No variable of the environment changes it.** The app for people has no code that
+reads where the data is, which engine to take or how to show its window from the
+environment. A build for working on Goober has that code in a file of its own, see
+`app/src/main/variant`. The engine itself still follows `GOOBER_DATA_DIR` when
+somebody starts it by hand, and the app never passes that on.
+
+**Nobody has signed it.** The signature shows that the app was not changed since it
+was built, and says nothing about who built it. Because of that it needs an
+entitlement that lets it load libraries without a common signature. A program that
+can write to the app can also sign it again. Keep it in Applications.
+
+**The engine of the version before** is ended only after the user has agreed, and
+with a signal that lets it finish. The app finds it by the lock of the data
+directory, never by name.
 
 ## Purging a project
 

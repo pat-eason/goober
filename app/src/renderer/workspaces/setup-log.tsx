@@ -2,7 +2,7 @@
 // event for output, so the log is asked for again while the setup runs. It is
 // never put into an event, a message or anything that is stored.
 
-import type { SetupFailure, WorkspaceState } from "@goober/protocol";
+import type { Project, SetupFailure } from "@goober/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { explain } from "../nav/data/problems.ts";
 import { Button, Problem } from "../settings/parts/parts.tsx";
@@ -30,13 +30,19 @@ const NOTHING: SetupOutput = {
   problem: undefined,
 };
 
-/** All of the log of a workspace, for as long as it is on the screen. */
-export function useSetupLog(id: string, state: WorkspaceState): SetupOutput {
+/**
+ * All of the log of a workspace, for as long as it is on the screen.
+ *
+ * It is read from the start whenever the engine says something about the
+ * workspace, and not only for another state: an attempt can fail so fast that
+ * this window sees one failure after the other and nothing in between.
+ */
+export function useSetupLog(workspace: Project["workspace"]): SetupOutput {
   const [output, setOutput] = useState(NOTHING);
   const connected = useEngineStatus().state === "connected";
-  // A state is another attempt, or the end of one, so it is read from the start.
   useEffect(() => {
     if (!connected) return;
+    const { id, state } = workspace;
     let wanted = true;
     let timer: ReturnType<typeof setTimeout>;
     let text = "";
@@ -63,7 +69,7 @@ export function useSetupLog(id: string, state: WorkspaceState): SetupOutput {
       wanted = false;
       clearTimeout(timer);
     };
-  }, [id, state, connected]);
+  }, [workspace, connected]);
   return output;
 }
 

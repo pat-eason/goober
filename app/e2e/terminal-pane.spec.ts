@@ -13,14 +13,18 @@ import { expect, type Goober, STAGE, test } from "./goober.ts";
 const ESC = "\x1b";
 
 /** Nobody's own start-up files are run. They are empty in this home. */
-async function start(goober: Goober): Promise<Page> {
+async function start(goober: Goober, switches?: string[]): Promise<Page> {
   for (const name of [".zshenv", ".zprofile", ".zshrc", ".zlogin"])
     await writeFile(join(goober.dir, "home", name), "");
-  return launch(goober);
+  return launch(goober, switches);
 }
 
-async function launch(goober: Goober): Promise<Page> {
-  const page = await goober.launch({ app: STAGE, env: { SHELL: "/bin/zsh" } });
+async function launch(goober: Goober, switches: string[] = []): Promise<Page> {
+  const page = await goober.launch({
+    app: STAGE,
+    env: { SHELL: "/bin/zsh" },
+    switches,
+  });
   await connected(page);
   return page;
 }
@@ -422,7 +426,10 @@ test("a program that prints without end waits for the pane", async ({
 test("new colours that come slowly and never end do not pile up", async ({
   goober,
 }) => {
-  const page = await start(goober);
+  // A letter has four times as many pixels on a fine display as on another one,
+  // where a minute of them doesn't reach the limit.
+  const page = await start(goober, ["--force-device-scale-factor=2"]);
+  expect(await page.evaluate(() => devicePixelRatio)).toBe(2);
   const pane = await show(page, "");
   const { most_pixels, activations, renewals, pixels } = await page.evaluate(
     async (pane) => ({

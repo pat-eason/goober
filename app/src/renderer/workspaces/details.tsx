@@ -109,6 +109,6 @@ function SetupFacts({
 }
 
 function Log({ project: { workspace } }: { project: Project }) {
-  const output = useSetupLog(workspace.id, workspace.state);
+  const output = useSetupLog(workspace);
   return <LogView output={output} running={false} />;
 }

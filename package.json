@@ -16,6 +16,9 @@
     "test:gates": "scripts/test-gates.sh",
     "gen:protocol": "scripts/gen-protocol.sh",
     "bench:all": "node bench/shell/all.ts",
+    "package": "scripts/package.sh",
+    "package:soak": "scripts/package.sh --soak",
+    "package:test": "scripts/test-package.sh",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm gates && pnpm test:gates"
   },
   "devDependencies": {

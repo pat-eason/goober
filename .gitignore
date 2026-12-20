@@ -1,6 +1,7 @@
 target/
 node_modules/
 dist/
+dist-soak/
 .playwright-mcp/
 .tools/
 .env

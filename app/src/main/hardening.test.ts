@@ -197,6 +197,9 @@ test("the switches that open a packaged app up are found", () => {
     "remote-debugging-pipe",
     "inspect",
     "inspect-brk",
+    // This one starts a program of its own and calls it a part of the app.
+    "gpu-launcher",
+    "no-sandbox",
   ])
     expect(started("lang", name)).toBe(name);
 });

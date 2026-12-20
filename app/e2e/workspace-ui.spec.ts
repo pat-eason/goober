@@ -262,6 +262,41 @@ test("setup_cancel_retry_failed: stopped, failed with its log, and then with ano
   expect(await stateOf(ws, id)).toBe("ready");
 });
 
+test("setup_fails_twice: two failures without anything seen in between are told apart", async ({
+  ws,
+}) => {
+  const made = await ready(ws, { setup_command: "echo first; (exit 3)" });
+  const { page } = ws;
+  await ws.open("projects", "new-project", made.channel);
+  await nameIt(page, "Gift cards");
+  await known(page, "echo first; (exit 3)");
+  await button(page, "Create project").click();
+  const reason = panel(page).getByRole("alert");
+  await expect(reason).toContainText("It ended with code 3.");
+  const project = await ws.call("project.get", { id: await projectIn(page) });
+  const { id, repository_id } = project.workspace;
+  await ws.call("repository.set_setup", {
+    id: repository_id ?? "",
+    setup_command: "echo second; (exit 4)",
+    copy_files: [],
+  });
+
+  // The window is busy until the next attempt is over.
+  const busy = page.evaluate(() => {
+    const end = performance.now() + 4_000;
+    while (performance.now() < end);
+  });
+  const begun = await ws.goober.call("workspace.setup_retry", {
+    id,
+    setup: "run",
+  });
+  expect(begun).toHaveProperty("result");
+  await busy;
+  await expect(reason).toContainText("It ended with code 4.");
+  await expect(log(page)).toContainText("second");
+  await expect(log(page)).not.toContainText("first");
+});
+
 test("folder_label: a project in a folder says that it isn't isolated", async ({
   ws,
 }) => {

@@ -49,7 +49,11 @@ These hold for all code. The full text is in [docs/SECURITY.md](docs/SECURITY.md
 - **Shared paths.** Besides its own crate or package, a change may touch
   lockfiles, root manifests, `scripts/**`, the engine service registry (one
   line), the protocol crate root (one line per domain), generated protocol
-  types, and new numbered migrations. Nothing else.
+  types, new numbered migrations, and `tools/registry/U<n>.toml`, one file per
+  unit. Nothing else.
+- **Tool registry.** Every new engine method gets an entry in the unit's
+  `tools/registry/U<n>.toml`, which says what the assistant and outside tools may
+  do with it. See [tools/registry/README.md](tools/registry/README.md).
 - **Data directory.** Every engine, test and script uses `GOOBER_DATA_DIR` set
   to a fresh short temporary directory. Debug builds exit if it is unset or
   points at the real directory. Only `goober-paths` names the real directory.
