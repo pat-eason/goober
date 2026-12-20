@@ -832,6 +832,7 @@ about one setting, whose key is the `entity_id`.
 | `tools.build_with` | claude, codex, opencode, pi | `"claude"` | card | no | yes |
 | `tools.warn_above` | 1 to 99 | `6` | card | no | yes |
 | `tools.claude.path` | one line, up to 1023 characters | none | no | yes | no |
+| `tools.codex.path` | one line, up to 1023 characters | none | no | yes | no |
 | `assistant.name` | one line, up to 100 characters | `"Goober"` | no | no | yes |
 | `assistant.character` | peanut, station_cat, night_owl, engine, robot | `"peanut"` | no | no | yes |
 | `assistant.color` | rose, lilac, periwinkle, sky, mint, sage, sand, grey | `"sand"` | no | no | yes |
@@ -1683,8 +1684,10 @@ have ended and were not closed included, and 400 views for a connection.
 
 ## Coding runs
 
-A coding tool of the user's, at work in a project. The only one so far is Claude
-Code. The types are in `agents.ts`.
+A coding tool of the user's, at work in a project: Claude Code (`claude`) or
+Codex (`codex`). A new run uses the project's `coding_tool`, or else the setting
+`tools.build_with`; a run that goes on keeps its `tool`. The types are in
+`agents.ts`. What Goober relies on in Codex is in [CODEX.md](CODEX.md).
 
 | Method | Parameters | Answers with |
 |---|---|---|
@@ -1696,6 +1699,7 @@ Code. The types are in `agents.ts`.
 | `coding_run.resume` | `ResumeCodingRun` | `Versioned<CodingRun>`, in a new terminal |
 | `coding_tool.check` | `CheckCodingTool` | `CodingToolChecked` |
 | `coding_tool.set_path` | `SetCodingToolPath` | `Empty` |
+| `coding_tool.project_settings` | `ProjectToolSettings` | `ProjectToolSettingsFound`: the tool's own settings folders, such as `.codex`, that a run in that folder would read. None is opened |
 
 A run has a terminal, `terminal_id`, with which everything in
 [Terminals](#terminals) works. Typing is done there. Ending it there ends the run.
@@ -1703,13 +1707,21 @@ A run has a terminal, `terminal_id`, with which everything in
 ### Starting one
 
 The engine asks the tool for its version first, each time, through the user's
-login shell. When that shell does not find it, the path in the setting
-`tools.claude.path` is tried. Then it starts
+login shell, and Codex also for its `--help`. When that shell does not find it,
+the path in the setting `tools.claude.path` or `tools.codex.path` is tried. Then
+it starts
 
 ```
 claude --settings <file> --session-id <id> [<text>]
 claude --settings <file> --resume <id> [<text>]
+codex --no-daemon -c hooks={…} [-- <text>]
+codex resume --no-daemon -c hooks={…} -- <id> [<text>]
 ```
+
+For Codex the hooks are in the `-c` value, one command for each event, and the
+same string on every launch. Codex runs them only once the user has trusted them
+in `/hooks`. In a text for Codex, `@` and `$` are written out wherever they stand,
+and `/` and `!` where they begin a line.
 
 - The file is the engine's own, for this one terminal. It has hooks in it and
   nothing else. The tool adds them to those that the user has.
@@ -1732,6 +1744,7 @@ and no other run may be at work in it.
 | State | It begins when | `live.reason` |
 |---|---|---|
 | `starting` | The program was started | |
+| | Codex, after ten seconds without a report: its first comes with the first turn, and only once its hooks are trusted. Goober only knows that the program is running | `untracked` |
 | `idle` | A session started, the user interrupted a turn, or they looked at a run that was `done` | |
 | `working` | It got something to do, used a tool, or the user pressed a key that can be an answer | |
 | `needs_you` | It asks for a permission or an answer | `question` |
@@ -1783,9 +1796,16 @@ It is certain when the tool reported an id for the folder of the run, and that i
 the id that Goober chose, or a process that the tool itself has started reported
 it, as a hook does after `/clear`.
 
+Codex takes no id from Goober. A Codex run is in the first conversation that a
+`SessionStart` reports for its folder. When a later one reports another id,
+`session_changed` is true from then on, and a resume with a `prompt` is refused
+with `session_id_unverified`; without one it goes on with the first. A Codex run
+never says what goes on after a turn, so it is not parked
+(`run_background_unknown`): close its terminal, and resume it from `ended`.
+
 ### What reports are
 
-The hooks run `goober-hook <event>`. It reads what the tool gives to a hook and
+The hooks run `goober-hook <event>`, or `goober-hook --tool codex <event>`. It reads what the tool gives to a hook and
 sends one JSON object of at most 64 KiB to `hook.sock`, without a frame: `Report`
 in `crates/goober-hook`. The engine closes the connection when the report counts.
 It never answers.
@@ -1809,7 +1829,8 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `coding_run_not_found` | |
 | `coding_tool_not_found` | Neither the shell nor the setting leads to it |
 | `coding_tool_silent` | It did not say its version, within 20 seconds |
-| `coding_tool_too_old` | Goober needs Claude Code 2.1.335, for the hook that tells of an interrupted turn |
+| `coding_tool_too_old` | Goober needs Claude Code 2.1.335, for the hook that tells of an interrupted turn, and Codex 0.179.0 |
+| `codex_version_unsupported` | Its `--help` does not list `--no-daemon`, or a prompt after the options. Nothing was started |
 | `coding_tool_unknown`, `coding_tool_path_invalid` | |
 | `project_not_found`, `project_closed`, `session_not_found` | |
 | `workspace_not_ready` | |
@@ -1820,7 +1841,7 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `run_has_background_work` | Parking would end something that goes on, or keep it from waking up |
 | `run_background_unknown` | It did not say whether anything goes on |
 | `run_not_running` | There is no program to park |
-| `session_id_unverified` | `can_resume` is false |
+| `session_id_unverified` | `can_resume` is false, or `session_changed` is true and there is a `prompt` |
 
 Starting a terminal can fail as well, with the codes of [terminals](#terminals).
 
