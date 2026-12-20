@@ -246,8 +246,8 @@ test("identifiers_ui: the next colour and icon, and another one everywhere at on
       .getByRole("link", { name: "New project" })
       .click();
     await expect(heading(page)).toHaveText("New project");
-    await page.getByLabel("Name", { exact: true }).fill(`project-${name}`);
     await page.getByRole("radio", { name: "A folder" }).check();
+    await page.getByLabel("Name", { exact: true }).fill(`project-${name}`);
     await page.getByRole("button", { name: "Choose folder" }).click();
     await expect(page.locator(".path")).toBeVisible();
     await page.getByRole("button", { name: "Create project" }).click();

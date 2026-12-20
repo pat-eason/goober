@@ -170,20 +170,18 @@ interface Common {
 
 type ProblemOf = (field: string) => string | undefined;
 
-function NameAndChannel({
-  texts,
-  channels,
-  setName,
-  setChannel,
-  problem,
-  note,
-  wrong,
-}: Common & {
-  problem: ProblemOf;
-  note: string;
+// These two are called and not drawn as components: the form has to hear about
+// every field that says its own problem while it draws the fields.
+
+function nameAndChannel(
+  { texts, channels, setName, setChannel }: Common,
+  problem: ProblemOf,
+  note: string,
   /** What is wrong with the name, before anything is sent. */
-  wrong?: string | undefined;
-}) {
+  wrong?: string,
+) {
+  // The branch is named after it, so that is what has to change for both.
+  const refused = [problem("name"), problem("branch")].find(Boolean);
   return (
     <div className="two">
       <TextField
@@ -191,7 +189,7 @@ function NameAndChannel({
         value={texts.name}
         onText={setName}
         note={note}
-        problem={wrong ?? problem("name")}
+        problem={wrong ?? refused}
       />
       <Choice
         label="Channel"
@@ -204,11 +202,7 @@ function NameAndChannel({
   );
 }
 
-const Purpose = ({
-  texts,
-  setPurpose,
-  problem,
-}: Common & { problem: ProblemOf }) => (
+const purpose = ({ texts, setPurpose }: Common, problem: ProblemOf) => (
   <TextField
     label="What it's for. Agents here read this."
     lines={2}
@@ -255,12 +249,12 @@ function InFolder(common: Common) {
                 </div>
                 {about !== undefined && <Problem>{about}</Problem>}
               </fieldset>
-              <NameAndChannel
-                {...common}
-                problem={problem}
-                note="Shown in the sidebar. The folder keeps its name."
-              />
-              <Purpose {...common} problem={problem} />
+              {nameAndChannel(
+                common,
+                problem,
+                "Shown in the sidebar. The folder keeps its name.",
+              )}
+              {purpose(common, problem)}
             </>
           );
         }}
@@ -411,18 +405,13 @@ function FromRepository({
                 done={setRepository}
               />
             </div>
-            <NameAndChannel
-              {...common}
-              problem={problem}
-              wrong={wrong}
-              note={
-                branch === undefined
-                  ? "The branch and the folder are named after it."
-                  : `Branch ${branch}`
-              }
-            />
-            {problem("branch") !== undefined && (
-              <Problem>{problem("branch")}</Problem>
+            {nameAndChannel(
+              common,
+              problem,
+              branch === undefined
+                ? "The branch and the folder are named after it."
+                : `Branch ${branch}`,
+              wrong,
             )}
             <BaseField
               label="Start from"
@@ -463,7 +452,7 @@ function FromRepository({
                 />
               </section>
             )}
-            <Purpose {...common} problem={problem} />
+            {purpose(common, problem)}
           </>
         )}
       />

@@ -5,7 +5,7 @@
 // question, whatever the box looked like a moment before.
 
 import type { Project, ReportGroup, WorkspaceReport } from "@goober/protocol";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { marked, plainName, written } from "../identifiers/names.tsx";
 import { explain, hasCode } from "../nav/data/problems.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
@@ -26,16 +26,33 @@ import {
 } from "./report.ts";
 import { counted, NOT_STAGED } from "./words.ts";
 
-/** A button that asks, and the dialog it opens. */
-export function RemoveButton({ project }: { project: Project }) {
+/** In these the folder is there, and nothing is being done with it. */
+const canGo = ({ workspace: { path, state } }: Project): boolean =>
+  path !== "purged" && (state === "ready" || state === "setup_failed");
+
+/**
+ * A button that asks, and the dialog it opens. Nothing when the folder can't go.
+ * The engine says that it is going while it looks at it for the last time, and
+ * the dialog has to be there when it finds something new.
+ */
+export function RemoveButton({
+  project,
+  around,
+}: {
+  project: Project;
+  around: (button: ReactNode) => ReactNode;
+}) {
   const [asking, setAsking] = useState(false);
+  if (!asking && !canGo(project)) return null;
   return (
     <>
-      <Button onClick={() => setAsking(true)}>
-        {project.workspace.kind === "worktree"
-          ? "Move workspace to the Trash"
-          : "Let go of this folder"}
-      </Button>
+      {around(
+        <Button onClick={() => setAsking(true)}>
+          {project.workspace.kind === "worktree"
+            ? "Move workspace to the Trash"
+            : "Let go of this folder"}
+        </Button>,
+      )}
       {asking && (
         <RemoveDialog project={project} closed={() => setAsking(false)} />
       )}

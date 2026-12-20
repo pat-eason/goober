@@ -14,10 +14,6 @@ import { BranchTrack } from "./track.tsx";
 import { NOT_A_SANDBOX, NOT_ISOLATED } from "./words.ts";
 import "./workspaces.css";
 
-/** In these the folder is there, and nothing is being done with it. */
-export const canGo = ({ workspace: { path, state } }: Project): boolean =>
-  path !== "purged" && (state === "ready" || state === "setup_failed");
-
 export function WorkspaceDetails({ project }: { project: Project }) {
   const { workspace } = project;
   const { kind, path, branch, state } = workspace;
@@ -66,11 +62,10 @@ export function WorkspaceDetails({ project }: { project: Project }) {
       {state === "ready" && !followed && repository?.removed === false && (
         <SetupFacts project={project} repository={repository.id} />
       )}
-      {canGo(project) && (
-        <div className="buttons">
-          <RemoveButton project={project} />
-        </div>
-      )}
+      <RemoveButton
+        project={project}
+        around={(button) => <div className="buttons">{button}</div>}
+      />
     </Section>
   );
 }

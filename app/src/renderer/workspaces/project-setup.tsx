@@ -5,7 +5,6 @@ import type { Project } from "@goober/protocol";
 import { plainName } from "../identifiers/names.tsx";
 import { About, Row, Section } from "../settings/parts/parts.tsx";
 import { useRepository } from "./data.ts";
-import { canGo } from "./details.tsx";
 import { RemoveButton } from "./remove-dialog.tsx";
 import { SetupEditor } from "./setup-editor.tsx";
 import "./workspaces.css";
@@ -28,20 +27,23 @@ export function WorkspaceSetup({ project }: { project: Project }) {
 }
 
 export function RemoveRow({ project }: { project: Project }) {
-  if (!canGo(project)) return null;
   const worktree = project.workspace.kind === "worktree";
+  const about = (
+    <About
+      name={
+        worktree ? "Move the workspace to the Trash" : "Let go of the folder"
+      }
+      note={
+        worktree
+          ? "Nothing is deleted. The branch and every session stay, and you can put it back."
+          : "Every file stays as it is. Only Goober's link to the folder goes, and the project closes."
+      }
+    />
+  );
   return (
-    <Row end={<RemoveButton project={project} />}>
-      <About
-        name={
-          worktree ? "Move the workspace to the Trash" : "Let go of the folder"
-        }
-        note={
-          worktree
-            ? "Nothing is deleted. The branch and every session stay, and you can put it back."
-            : "Every file stays as it is. Only Goober's link to the folder goes, and the project closes."
-        }
-      />
-    </Row>
+    <RemoveButton
+      project={project}
+      around={(button) => <Row end={button}>{about}</Row>}
+    />
   );
 }

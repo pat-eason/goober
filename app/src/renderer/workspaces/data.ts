@@ -237,6 +237,18 @@ export const removeWorkspace = (
   seen: string,
 ): Promise<WorkspaceRemoval> => call("workspace.remove", { id, seen });
 
+/**
+ * The engine has one code for a place that is taken, and where a project is made
+ * that is about its name. Here it is about what lies where the folder was.
+ */
+async function intoPlace<T>(asked: Promise<T>, words: string): Promise<T> {
+  try {
+    return await asked;
+  } catch (error) {
+    throw hasCode(error, "path_exists") ? new Refusal(words) : error;
+  }
+}
+
 /** `setup` is for a new folder, if it comes to that. */
 export async function recoverWorkspace(
   { id, workspace }: Project,
@@ -245,7 +257,10 @@ export async function recoverWorkspace(
   noteAttempt(id, setup);
   let how: WorkspaceRecovery | undefined;
   try {
-    how = await call("workspace.recover", { id: workspace.id, setup });
+    how = await intoPlace(
+      call("workspace.recover", { id: workspace.id, setup }),
+      "Something else is where the folder was. Move that away, and try again.",
+    );
     return how;
   } finally {
     // A folder that was there is not set up again.
@@ -254,7 +269,10 @@ export async function recoverWorkspace(
 }
 
 export const restoreFromTrash = (id: string): Promise<WorkspaceRecovery> =>
-  call("workspace.restore_from_trash", { id });
+  intoPlace(
+    call("workspace.restore_from_trash", { id }),
+    "There is something where the folder was. If you have put the folder back yourself, choose Recover. If not, move that away first.",
+  );
 
 export const forgetWorkspace = async (id: string): Promise<string | null> =>
   (await call("workspace.forget", { id })).rescued;

@@ -10,7 +10,6 @@ import {
   Page,
   Section,
 } from "../settings/parts/parts.tsx";
-import { terminalsAddress } from "../terminal/screen.tsx";
 import { WorkspaceDetails } from "../workspaces/details.tsx";
 import { MoveProject } from "../workspaces/move-project.tsx";
 import { WorkspacePanel } from "../workspaces/workspace-panel.tsx";
@@ -22,7 +21,7 @@ import { placeOf } from "./places.ts";
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 
 export function ProjectPage({ project }: { project: Project }) {
-  const { id, name, purpose, color, icon, workspace } = project;
+  const { id, name, purpose, color, icon } = project;
   const closed = project.state === "closed";
   const all = newestFirst(useAll("sessions").values()).filter(
     ({ project_id }) => project_id === id,
@@ -43,9 +42,6 @@ export function ProjectPage({ project }: { project: Project }) {
           >
             <SettingsIcon />
           </ButtonLink>
-          {!closed && workspace.state === "ready" && (
-            <ButtonLink href={terminalsAddress(id)}>Terminals</ButtonLink>
-          )}
           {!closed && (
             <ButtonLink weight="main" href={placeOf.newSession(id)}>
               New session

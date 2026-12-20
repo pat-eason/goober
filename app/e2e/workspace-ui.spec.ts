@@ -188,6 +188,23 @@ test("project_from_repository: from a folder on the drive to a workspace that is
   );
 });
 
+test("project_from_repository: whoever leaves while it is made stays where they go", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const { page } = ws;
+  await ws.open("projects", "new-project", made.channel);
+  await nameIt(page, "Gift cards");
+  await known(page, "");
+  // In one go, so that git can't be faster.
+  await button(page, "Create project").evaluate((create: HTMLElement) => {
+    create.click();
+    location.hash = "#/agents";
+  });
+  await expect(page.locator(".toast")).toContainText("has made Gift cards");
+  expect(await page.evaluate(() => location.hash)).toBe("#/agents");
+});
+
 test("setup_cancel_retry_failed: stopped, failed with its log, and then with another command", async ({
   ws,
 }) => {
@@ -589,7 +606,7 @@ test("missing_recover_forget: from the Trash by hand, and when it isn't in there
   await rename(await remove(), path);
   await button(page, "Put it back").click();
   await expect(panel(page).getByRole("alert")).toContainText(
-    "isn't in the Trash any more",
+    "If you have put the folder back yourself, choose Recover",
   );
   await button(page, "Recover").click();
   await expect(dialog(page)).toContainText(
@@ -604,6 +621,10 @@ test("missing_recover_forget: from the Trash by hand, and when it isn't in there
 
   // Somebody empties the Trash. The branch is what is left.
   await rm(await remove(), { recursive: true });
+  await button(page, "Put it back").click();
+  await expect(panel(page).getByRole("alert")).toContainText(
+    "isn't in the Trash any more",
+  );
   await button(page, "Recover").click();
   await dialog(page).getByRole("button", { name: "Recover" }).click();
   await expect(page.locator("[data-outcome]")).toContainText(
@@ -850,6 +871,8 @@ test("workspaces_a11y_tokens: every screen, and everything by keyboard", async (
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(panel(page)).toHaveAttribute("data-workspace", "trashed");
+  // As long as it is there, nothing behind it can be reached.
+  await expect(dialog(page)).toHaveCount(0);
   expect(await violations(page)).toEqual([]);
   await expectReachable(page);
   await button(page, "Put it back").focus();
@@ -900,16 +923,12 @@ test("workspace_findings_ui: use it anyway, and a terminal opens there", async (
   expect(await ws.goober.call("terminal.spawn", spawn)).toMatchObject({
     error: { code: "workspace_not_ready" },
   });
-  await expect(
-    page.getByRole("link", { name: "Terminals" }).and(page.locator(".button")),
-  ).toHaveCount(0);
   await button(page, "Use it anyway").click();
   await expect(panel(page)).toHaveAttribute("data-workspace", "ready");
   await expect(panel(page).locator(".stops")).toContainText("You left it out");
-  await page
-    .locator(".page-header")
-    .getByRole("link", { name: "Terminals" })
-    .click();
+  await page.evaluate((id) => {
+    location.hash = `#/terminals/${id}`;
+  }, project.id);
   await page.locator(".tab-open").click();
   await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.locator(".terminal-pane:visible")).toBeVisible();
