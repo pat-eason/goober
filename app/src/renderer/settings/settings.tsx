@@ -1,6 +1,6 @@
 // The frame of the settings. What is in them comes from registry.ts.
 
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { SettingsIcon } from "../nav/icons.tsx";
 import { Ready } from "../nav/ready.tsx";
 import { addressOf, useRoute } from "../shell/routes.ts";
@@ -9,6 +9,7 @@ import { Slot } from "../shell/slots.tsx";
 import { focusAfterOpening } from "./parts/messages.ts";
 import { Page } from "./parts/parts.tsx";
 import { SECTIONS } from "./registry.ts";
+import type { Section } from "./section.ts";
 import "./settings.css";
 
 const sectionAt = (id: string | undefined) =>
@@ -41,9 +42,39 @@ export function SettingsNav() {
   );
 }
 
+/** The page of a section that the address leads to, if it is one. */
+const pageAt = ({ pages }: Section, id: string | undefined) =>
+  pages?.find((page) => id === page.id || id?.startsWith(`${page.id}.`));
+
 function Settings({ rest }: { rest: readonly string[] }) {
-  const { id, title, lead, Component } = sectionAt(rest[0]);
+  const section = sectionAt(rest[0]);
   const wanted = rest[1];
+  const page = pageAt(section, wanted);
+  if (page)
+    return (
+      <Frame key={page.id} title={page.title} lead={page.lead} wanted={wanted}>
+        <page.Component />
+      </Frame>
+    );
+  const { id, title, lead, Component } = section;
+  return (
+    <Frame key={id} title={title} lead={lead} wanted={wanted}>
+      <Component rest={rest.slice(1)} />
+    </Frame>
+  );
+}
+
+function Frame({
+  title,
+  lead,
+  wanted,
+  children,
+}: {
+  title: string;
+  lead: string;
+  wanted: string | undefined;
+  children: ReactNode;
+}) {
   return (
     <>
       <Slot name="crumbs">Settings</Slot>
@@ -51,9 +82,9 @@ function Settings({ rest }: { rest: readonly string[] }) {
       <div className="settings-nav-place">
         <SettingsNav />
       </div>
-      <Page key={id} title={title} lead={lead}>
+      <Page title={title} lead={lead}>
         <Ready>
-          <Component rest={rest.slice(1)} />
+          {children}
           <Opened setting={wanted} />
         </Ready>
       </Page>

@@ -46,7 +46,14 @@ await loaded.promise;
 
 /** The ids of the controls that a section draws. */
 function controlsIn(section: (typeof SECTIONS)[number]): string[] {
-  const html = renderToStaticMarkup(<section.Component rest={[]} />);
+  const html = renderToStaticMarkup(
+    <>
+      <section.Component rest={[]} />
+      {section.pages?.map((page) => (
+        <page.Component key={page.id} />
+      ))}
+    </>,
+  );
   return [...html.matchAll(/data-setting-id="([^"]*)"/g)].map(
     ([, id = ""]) => id,
   );

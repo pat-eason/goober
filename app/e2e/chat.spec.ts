@@ -648,7 +648,7 @@ test("questions: what has to change first has a way there", async ({ ws }) => {
   await send(page, "Without a key");
   await expect(question).toContainText("has no key to answer with");
   await question.getByRole("link", { name: "Add a key" }).click();
-  await expect(page.locator("main h1")).toHaveText("API keys");
+  await expect(page.locator("main h1")).toHaveText("Models and keys");
   await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await page.goBack();
   await ws.call("limits.set", { daily_stop: { micro_usd: 1 } });
@@ -1039,7 +1039,7 @@ test("ends: each bad end says why and what can be done", async ({ ws }) => {
   const end = messages(page).last().locator(".end");
   const alone = { some: "The reply broke off.", none: "could not answer." };
   for (const [reply, words, way] of [
-    [{ error: { code: "auth" } }, "refused this key", "API keys"],
+    [{ error: { code: "auth" } }, "refused this key", "Models and keys"],
     [{ error: { code: "model_not_found" } }, "this model", "Change the model"],
     [{ error: { code: "provider_failed", status: 503 } }, "(503)", "Ask"],
     [{ error: { code: "unreachable" } }, "Are you online", "Ask"],

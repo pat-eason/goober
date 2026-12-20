@@ -1,0 +1,100 @@
+/* The page about LiteLLM. */
+.input[data-setting-id="litellm.address"],
+.add-model > .input,
+.note .code,
+.models .code {
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+}
+
+/* The places for the key and the models, while there is nothing in them. */
+.page [data-setting-id]:empty:not(input) {
+  display: none;
+}
+
+.where-it-goes {
+  padding-block-start: var(--space-4);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.litellm-key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.litellm-key-row > .problem {
+  flex-basis: 100%;
+}
+
+.models {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.models > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+/* Its words end where the rows do. */
+.models .button-quiet {
+  margin-inline-end: calc(-1 * var(--space-3));
+}
+
+.models .about-name {
+  overflow-wrap: anywhere;
+}
+
+/* Below the name of its model, beside the box. */
+.price-fields {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block-end: var(--space-2);
+  padding-inline-start: 30px;
+}
+
+.price-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.price-line > .field {
+  width: calc(190px * var(--text-scale));
+  max-width: 100%;
+}
+
+.price-line > .button {
+  min-height: calc(var(--size-control) + 2px);
+}
+
+.add-model {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block-start: 12px;
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.add-model > .input {
+  flex: 1 1 220px;
+  width: auto;
+}
+
+.add-model > .problem {
+  flex-basis: 100%;
+}
+
+.how-it-pays {
+  padding: 10px 8px 11px 14px;
+}

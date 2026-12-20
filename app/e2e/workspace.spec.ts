@@ -28,8 +28,10 @@ test("settings_flow: an agent, a channel, a project in a folder and a session", 
   await expect(heading(page)).toBeFocused();
   await page.getByLabel("Name", { exact: true }).fill("Finch");
   await page.getByLabel("Handle").fill("finch");
-  await page.getByLabel("Provider").selectOption("fireworks");
-  await page.getByLabel("Model").fill("accounts/fireworks/models/any");
+  await page.getByLabel("Where its model comes from").selectOption("fireworks");
+  await page
+    .getByLabel("Model", { exact: true })
+    .fill("accounts/fireworks/models/any");
   await page.getByLabel("Personality").fill("Looks for what we will regret.");
   await page.getByRole("button", { name: "Add agent" }).click();
   await expect(heading(page)).toHaveText("Finch");
@@ -164,7 +166,8 @@ test("duplicate_handle: it says who has it, and nothing is made", async ({
   const { page } = ws;
   await ws.open("agents", "new");
   await page.getByLabel("Name", { exact: true }).fill("Another");
-  await page.getByLabel("Model").fill("claude-opus-5-5");
+  const model = page.getByLabel("Model", { exact: true });
+  await model.fill("claude-opus-5-5");
   const handle = page.getByLabel("Handle");
   const problem = page.getByRole("alert");
   const add = page.getByRole("button", { name: "Add agent" });
@@ -174,7 +177,7 @@ test("duplicate_handle: it says who has it, and nothing is made", async ({
   await expect(handle).toBeFocused();
   await expect(handle).toHaveAttribute("aria-invalid", "true");
   // Everything else that was typed is still there.
-  await expect(page.getByLabel("Model")).toHaveValue("claude-opus-5-5");
+  await expect(model).toHaveValue("claude-opus-5-5");
   await handle.fill("goober");
   await add.click();
   await expect(problem).toContainText("Goober speaks under this handle");
@@ -743,6 +746,7 @@ test("narrow: a small window and large text leave nothing out", async ({
   const screens = await everyScreen(ws);
   for (const section of ["you", "notifications", "keys", "limits", "tools"])
     screens.push(["settings", section]);
+  screens.push(["settings", "keys", "litellm"]);
   const sizes = [
     { width: 860, height: 600, scale: 1 },
     { width: 480, height: 400, scale: 1 },
@@ -768,8 +772,11 @@ test("narrow: a small window and large text leave nothing out", async ({
   }
   // Without a sidebar the sections and the projects are in the screen itself.
   await ws.open("settings", "you");
-  await page.getByRole("main").getByRole("link", { name: "API keys" }).click();
-  await expect(heading(page)).toHaveText("API keys");
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: "Models and keys" })
+    .click();
+  await expect(heading(page)).toHaveText("Models and keys");
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByRole("main").getByRole("link", { name: "checkout" }).click();
   await expect(heading(page)).toHaveText("checkout");
@@ -1066,8 +1073,8 @@ test("model: another provider is saved together with a model of its own", async 
   const { margo } = await ws.onboard();
   const { page } = ws;
   await ws.open("agents", margo);
-  const provider = page.getByLabel("Provider");
-  const model = page.getByLabel("Model");
+  const provider = page.getByLabel("Where its model comes from");
+  const model = page.getByLabel("Model", { exact: true });
   const stored = async () => {
     const { agent } = await ws.call("agent.get", { id: margo });
     return [agent.provider, agent.model];

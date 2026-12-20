@@ -23,6 +23,17 @@ export type Control = Described &
     | { kind: "text" | "number" | "choice" | "amount" | "key" }
   );
 
+/**
+ * A page that a section leads to. Its address is the id of the section and its
+ * own, or the id of a control that begins with its own and a dot.
+ */
+export interface SubPage {
+  id: string;
+  title: string;
+  lead: string;
+  Component: ComponentType;
+}
+
 /** A page of the settings. registry.ts has the list. */
 export interface Section {
   /** In its address, so it stays the same from version to version. */
@@ -33,7 +44,9 @@ export interface Section {
   lead: string;
   /** There is a gap above it in the list. */
   apart?: boolean;
+  /** Those of its pages too. */
   controls: readonly Control[];
+  pages?: readonly SubPage[];
   /** `rest` is what follows the id in the address. */
   Component: ComponentType<{ rest: readonly string[] }>;
   /** A few words at the end of its line in the list. */

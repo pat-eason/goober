@@ -3,8 +3,11 @@
 import type { Message } from "@goober/protocol";
 import { type ReactNode, useEffect, useState } from "react";
 import { explainCode } from "../nav/data/problems.ts";
+import { useOne } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
+import { explainLiteLlm } from "../providers/data.ts";
 import { Button, ButtonLink } from "../settings/parts/parts.tsx";
+import { LITELLM } from "../settings/providers.ts";
 import { StoppedIcon } from "../shell/icons.tsx";
 
 /** What can be done about it, as far as the app can do something. */
@@ -20,11 +23,15 @@ const BUSY: Partial<Record<string, string>> = {
   overloaded: "The provider is overloaded.",
 };
 
-/** `name` is who was writing. `some` is whether there is any of it. */
+/**
+ * `name` is who was writing. `some` is whether there is any of it. `proxied` is
+ * for one whose model comes from the user's own LiteLLM.
+ */
 function wordsFor(
   { end, short_reason }: Message,
   name: string,
   some: boolean,
+  proxied: boolean,
 ): Words | undefined {
   const { code, status } = end ?? {};
   switch (code) {
@@ -75,9 +82,11 @@ function wordsFor(
   const said =
     code === "interrupted"
       ? "The provider hung up."
-      : when || explainCode(code);
+      : when || (proxied ? explainLiteLlm(code) : explainCode(code));
+  // What is wrong with a proxy is in its own page, the address like the key.
+  const there = proxied && ["unreachable", "redirected"].includes(code);
   const way: Way[] =
-    code === "auth" || code === "bad_key"
+    there || code === "auth" || code === "bad_key"
       ? ["key"]
       : code === "model_not_found"
         ? ["agent"]
@@ -99,7 +108,9 @@ export function EndNote({
   /** Say something to this agent. Undefined when nothing can be sent now. */
   ask: ((text: string) => void) | undefined;
 }) {
-  const words = wordsFor(message, name, some);
+  const agent = useOne("agents", message.agent_id ?? "");
+  const proxied = agent?.provider === LITELLM;
+  const words = wordsFor(message, name, some, proxied);
   if (words === undefined) return null;
   const retryAt = message.end?.retry_at ?? null;
   const shown: ReactNode[] = words.ways.map((way) => {
@@ -121,9 +132,13 @@ export function EndNote({
           )
         );
       case "key":
-        return (
+        return proxied ? (
+          <ButtonLink key={way} href={placeOf.litellm}>
+            Open LiteLLM
+          </ButtonLink>
+        ) : (
           <ButtonLink key={way} href={placeOf.keys}>
-            API keys
+            Models and keys
           </ButtonLink>
         );
       case "agent":

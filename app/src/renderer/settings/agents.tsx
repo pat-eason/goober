@@ -19,6 +19,12 @@ import {
 } from "../nav/data/workspace.ts";
 import { AGENTS, goTo, placeOf } from "../nav/places.ts";
 import { Ready } from "../nav/ready.tsx";
+import { HowItPays, PickModel, SavedModel } from "../providers/agent.tsx";
+import {
+  nameWithPlace,
+  usePlace,
+  useProviderOptions,
+} from "../providers/data.ts";
 import { Icon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
@@ -39,7 +45,7 @@ import {
 } from "./parts/parts.tsx";
 import { SavedChoice, SavedText, Toggle } from "./parts/saved.tsx";
 import { PriceCard } from "./price.tsx";
-import { type Provider, providerName, providerOptions } from "./providers.ts";
+import { LITELLM, type Provider, providerName } from "./providers.ts";
 import "./settings.css";
 
 const NEW = "new";
@@ -163,6 +169,7 @@ async function unlessTaken<T>(
   }
 }
 
+const PROVIDER_LABEL = "Where its model comes from";
 const MODEL_NOTE = "The provider's own id of the model.";
 
 function NewAgent({ agents }: { agents: AgentMap }) {
@@ -171,6 +178,7 @@ function NewAgent({ agents }: { agents: AgentMap }) {
   const [provider, setProvider] = useState<Provider>("anthropic");
   const [model, setModel] = useState("");
   const [persona, setPersona] = useState("");
+  const providerOptions = useProviderOptions();
   const create = () =>
     unlessTaken(agents, handle, async () => {
       const params = { name, handle, provider, model: model.trim(), persona };
@@ -198,19 +206,31 @@ function NewAgent({ agents }: { agents: AgentMap }) {
                 problem={problem("handle")}
               />
               <Choice
-                label="Provider"
+                label={PROVIDER_LABEL}
                 value={provider}
                 options={providerOptions}
-                onChoose={setProvider}
+                onChoose={(next) => {
+                  setProvider(next);
+                  // An id of one means nothing to the other.
+                  if ([provider, next].includes(LITELLM)) setModel("");
+                }}
                 problem={problem("provider")}
               />
-              <TextField
-                label="Model"
-                note={MODEL_NOTE}
-                value={model}
-                onText={setModel}
-                problem={problem("model")}
-              />
+              {provider === LITELLM ? (
+                <PickModel
+                  value={model}
+                  onChoose={setModel}
+                  problem={problem("model")}
+                />
+              ) : (
+                <TextField
+                  label="Model"
+                  note={MODEL_NOTE}
+                  value={model}
+                  onText={setModel}
+                  problem={problem("model")}
+                />
+              )}
             </div>
             <TextField
               label="Personality"
@@ -263,12 +283,18 @@ function AgentPage({ id, agents }: { id: string; agents: AgentMap }) {
         />
         <Model agent={agent} />
       </div>
-      <KeyCard provider={agent.provider} />
-      <PriceCard
-        key={`${agent.provider}/${agent.model}`}
-        provider={agent.provider}
-        model={agent.model}
-      />
+      {agent.provider === LITELLM ? (
+        <HowItPays name={plainName(name)} model={agent.model} />
+      ) : (
+        <>
+          <KeyCard provider={agent.provider} />
+          <PriceCard
+            key={`${agent.provider}/${agent.model}`}
+            provider={agent.provider}
+            model={agent.model}
+          />
+        </>
+      )}
       <div className="stack">
         <SavedText
           label="Personality"
@@ -321,31 +347,47 @@ function AgentPage({ id, agents }: { id: string; agents: AgentMap }) {
  */
 function Model({ agent: { id, provider, model } }: { agent: AgentEntry }) {
   const [next, setNext] = useState<Provider>();
+  const place = usePlace();
+  const options = useProviderOptions();
+  const value = next === undefined ? model : "";
+  const save = async (text: string) => {
+    const model = text.trim();
+    await updateAgent({ id, ...(next && { provider: next }), model });
+    setNext(undefined);
+  };
   return (
     <>
       <SavedChoice
-        label="Provider"
+        label={PROVIDER_LABEL}
         value={next ?? (provider as Provider)}
-        options={providerOptions}
+        options={options}
         save={async (chosen) =>
           setNext(chosen === provider ? undefined : chosen)
         }
       />
-      <SavedText
-        key={next}
-        label="Model"
-        note={
-          next === undefined
-            ? MODEL_NOTE
-            : `Enter a model of ${providerName(next)}. Until then nothing changes.`
-        }
-        value={next === undefined ? model : ""}
-        save={async (text) => {
-          const model = text.trim();
-          await updateAgent({ id, ...(next && { provider: next }), model });
-          setNext(undefined);
-        }}
-      />
+      {(next ?? provider) === LITELLM ? (
+        <SavedModel
+          key={next}
+          value={value}
+          save={save}
+          note={
+            next &&
+            `Pick a model of ${nameWithPlace(next, place)}. Until then nothing changes.`
+          }
+        />
+      ) : (
+        <SavedText
+          key={next}
+          label="Model"
+          note={
+            next === undefined
+              ? MODEL_NOTE
+              : `Enter a model of ${providerName(next)}. Until then nothing changes.`
+          }
+          value={value}
+          save={save}
+        />
+      )}
     </>
   );
 }
@@ -363,7 +405,7 @@ function KeyCard({ provider }: { provider: string }) {
           : `Goober has no ${name} key yet, so this agent can't answer`}
       </span>
       <ButtonLink href={placeOf.keys}>
-        {answer.value ? "API keys" : "Add key"}
+        {answer.value ? "Models and keys" : "Add key"}
       </ButtonLink>
     </div>
   );
