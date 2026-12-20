@@ -1,0 +1,1231 @@
+# What a tool may do with the methods that the engine had when the registry
+# began. schema.md explains the fields. The texts in `does` and `does_not` are
+# shown to people.
+
+# Agents ----------------------------------------
+
+[[entry]]
+method = "agent.archive"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Puts this agent into the archive. It is in no new session and answers nobody."
+does_not = "Deletes nothing. What it wrote stays, and you can bring it back."
+withheld = "Agents are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "agent.create"
+class = 2
+group = "make"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Makes a new agent with the model and the persona shown here."
+does_not = "Sends nothing and puts it into no channel."
+withheld = "Agents are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "agent.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows one agent with its model and its persona."
+withheld = "A persona is the user's own text. Names, handles and models are in agent.list."
+
+[[entry]]
+method = "agent.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists your agents with their names, handles, and models."
+
+[[entry]]
+method = "agent.purge_persona"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Deletes the persona of an agent for good, with every earlier version."
+screen = "agents"
+field = "delete-persona"
+reason = "irreversible_bulk"
+withheld = "Agents are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "agent.restore"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Brings this agent back from the archive, so it can answer again."
+does_not = "Sends nothing now."
+withheld = "Agents are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "agent.update"
+class = 2
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Changes the name, handle, model, or persona of this agent. Its next replies go by that."
+does_not = "Sends nothing now and changes nothing that it wrote before."
+withheld = "Agents are not part of a project that an outside tool was given."
+
+# Replies that are being written ----------------
+
+[[entry]]
+method = "burst.continue"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Answers the question whether the next reply may be sent, and for how much."
+screen = "projects/session"
+field = "question"
+reason = "spend_lever"
+note = "A yes lifts a limit for one request, so no tool gets this method. A card in the decision inbox can ask the same question with a method of its own."
+
+[[entry]]
+method = "burst.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows whether agents are replying, and what a reply waits for."
+withheld = "It says what was spent and what the limit is. An outside tool learns no amounts."
+note = "Leave the amount of the limit out of what the assistant reads. The same goes for the burst in message.list and search.preview."
+
+[[entry]]
+method = "burst.stop"
+class = 2
+group = "chat"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Ends the reply that is being written and asks no other agent."
+does_not = "Deletes nothing. What was written so far stays, and what it cost is spent."
+
+# Channels --------------------------------------
+
+[[entry]]
+method = "channel.archive"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Hides this channel and its projects from the lists."
+does_not = "Deletes nothing and ends nothing that runs. You can bring it back."
+
+[[entry]]
+method = "channel.create"
+class = 2
+group = "make"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Makes a new channel with the agents shown here."
+does_not = "Sends nothing and makes no project."
+withheld = "A new channel is not part of what an outside tool was given."
+
+[[entry]]
+method = "channel.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows one channel with its purpose and its agents."
+
+[[entry]]
+method = "channel.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists your channels."
+note = "An outside tool gets only those with a project that it was given."
+
+[[entry]]
+method = "channel.purge"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Deletes the name and the purpose of an archived channel for good."
+screen = "projects/channel"
+field = "delete-channel"
+reason = "irreversible_bulk"
+withheld = "A channel can have projects that an outside tool was not given."
+
+[[entry]]
+method = "channel.restore"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Shows this channel and its projects in the lists again."
+does_not = "Starts nothing and sends nothing."
+
+[[entry]]
+method = "channel.set_agents"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Changes which agents are in this channel and which one leads."
+does_not = "Changes no session that exists. New ones start with these agents."
+withheld = "It decides who answers in every project of the channel, also in those that an outside tool was not given."
+
+[[entry]]
+method = "channel.set_look"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "channel.set_look"
+does = "Gives this channel another color or icon."
+does_not = "Changes nothing else."
+
+[[entry]]
+method = "channel.update"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "channel.update"
+does = "Changes the name or the purpose of this channel."
+does_not = "Tells no agent. The name from before can be put back."
+
+# The app's own connection ----------------------
+
+[[entry]]
+method = "engine.ping"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Checks that the engine answers."
+withheld = "Part of the app's own connection. A tool that gets an answer to anything knows the same."
+
+[[entry]]
+method = "events.subscribe"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Follows everything that changes."
+withheld = "It is for a screen that stays up to date. It tells of every project and goes on without end, so nothing could filter or count it."
+
+[[entry]]
+method = "events.unsubscribe"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Stops following what changes."
+withheld = "It belongs to events.subscribe, which no tool gets."
+
+# Files of a workspace --------------------------
+
+[[entry]]
+method = "files.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists what is in a folder of a workspace."
+withheld = "Names say what is private, such as key files that git ignores."
+
+[[entry]]
+method = "files.unwatch"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Stops watching the files of a workspace."
+withheld = "It belongs to files.watch, which no tool gets."
+
+[[entry]]
+method = "files.watch"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Tells the screen when files of a workspace change."
+withheld = "It is for the workspace on screen. Only two can be watched, so a tool would take one from the user."
+
+# Limits, prices and what was spent -------------
+
+[[entry]]
+method = "limits.get"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows how much Goober may spend before it asks or stops."
+screen = "settings/limits"
+field = "limits.burst_ask"
+reason = "spend_lever"
+withheld = "The limits are for all of Goober and not for a project."
+note = "The amounts never reach a model, so this is a place to go and not an answer."
+
+[[entry]]
+method = "limits.set"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Changes how much Goober may spend before it asks or stops."
+screen = "settings/limits"
+field = "limits.burst_ask"
+reason = "spend_lever"
+withheld = "The limits are for all of Goober and not for a project."
+
+[[entry]]
+method = "price.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows what a model costs."
+withheld = "An outside tool learns no amounts."
+
+[[entry]]
+method = "price.set"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Enters what a model costs. Goober counts with it when it keeps to your limits."
+screen = "settings/limits"
+field = "price"
+reason = "spend_lever"
+withheld = "Prices are for all of Goober and not for a project."
+
+[[entry]]
+method = "usage.session"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows what a session has cost so far."
+withheld = "An outside tool learns no amounts."
+
+[[entry]]
+method = "usage.today"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows what Goober has spent today."
+withheld = "An outside tool learns no amounts."
+
+# Sites that open without a question ------------
+
+[[entry]]
+method = "links.allow_site"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Lets links to a site open without a question."
+screen = "settings/links"
+field = "links.allowed_sites"
+reason = "self_escalation"
+withheld = "The question guards against links that agents and tools write, so none of them has a say."
+
+[[entry]]
+method = "links.remove_site"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Makes Goober ask again before it opens links to a site."
+screen = "settings/links"
+field = "links.allowed_sites"
+reason = "self_escalation"
+withheld = "The question guards against links that agents and tools write, so none of them has a say."
+
+# Messages --------------------------------------
+
+[[entry]]
+method = "message.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows one message."
+withheld = "An outside tool reads the end of a conversation, cut short, with message.list. This gives any message whole."
+
+[[entry]]
+method = "message.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows the last messages of a session or a thread."
+note = "For an outside tool only the last few, each cut short, without what they cost and without the burst."
+
+[[entry]]
+method = "message.purge"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Deletes what a message says, for good."
+screen = "projects/session"
+field = "delete-message"
+reason = "irreversible_bulk"
+
+# You -------------------------------------------
+
+[[entry]]
+method = "profile.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows your name and what you tell agents about yourself."
+withheld = "It is about the person and not about a project."
+
+[[entry]]
+method = "profile.purge_about"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Deletes what you tell agents about yourself, for good."
+screen = "settings/you"
+field = "profile.about"
+reason = "irreversible_bulk"
+withheld = "It is about the person and not about a project."
+
+[[entry]]
+method = "profile.update"
+class = 2
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Changes your name or what you tell agents about yourself. Agents in your sessions are told."
+does_not = "Sends nothing now. They are told with their next reply."
+withheld = "It is about the person and not about a project."
+
+# Projects --------------------------------------
+
+[[entry]]
+method = "project.close"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Closes this project."
+does_not = "Deletes nothing and ends no program. Its folder stays, and you can open it again while the folder is there."
+
+[[entry]]
+method = "project.create"
+class = 2
+group = "make"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Makes a new project, with a worktree of its own or in a folder you choose, and runs the setup command if it is shown here."
+does_not = "Sends nothing to an agent and starts no build."
+withheld = "A new project is not part of what an outside tool was given, and making one can run a setup command."
+note = "No tool passes a folder on. For a project in a folder the dialog of the Mac opens after the click."
+
+[[entry]]
+method = "project.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows one project with its agents and its workspace."
+note = "Without the place of its folder for an outside tool, because that names the user."
+
+[[entry]]
+method = "project.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists your projects."
+note = "Without the places of their folders for an outside tool, because those name the user."
+
+[[entry]]
+method = "project.move"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Moves this project to another channel. New sessions start with the agents of that channel."
+does_not = "Moves no folder and changes no session that exists."
+
+[[entry]]
+method = "project.purge"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Deletes the names, the places, and the tasks of a closed project for good."
+screen = "projects/project"
+field = "delete-project"
+reason = "irreversible_bulk"
+
+[[entry]]
+method = "project.rename"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "project.rename"
+does = "Gives this project another name."
+does_not = "Renames no folder and no branch. The name from before can be put back."
+
+[[entry]]
+method = "project.reopen"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Opens this project again."
+does_not = "Starts nothing and sends nothing."
+
+[[entry]]
+method = "project.set_agents"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Changes which agents this project has beside those of its channel."
+does_not = "Changes no session that exists. New ones start with these agents."
+
+[[entry]]
+method = "project.set_look"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "project.set_look"
+does = "Gives this project another color or icon."
+does_not = "Changes nothing else."
+
+[[entry]]
+method = "project.set_tasks_suggest"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Turns suggestions of tasks on or off. Agents read their open conversations once more, which costs money."
+does_not = "Changes no task and no suggestion that is there."
+
+[[entry]]
+method = "project.tasks_suggest_price"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows about what it costs to turn suggestions of tasks on or off."
+withheld = "An outside tool learns no amounts. The card shows this one to the user."
+
+[[entry]]
+method = "project.update"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Changes the name or the purpose of this project, or the coding tool that builds it."
+does_not = "Starts no build and changes none that runs."
+note = "Only the coding tool makes this class 2. For a new name alone there is project.rename, which is class 1."
+
+# API keys --------------------------------------
+
+[[entry]]
+method = "provider.test"
+class = 2
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Sends a short request to the provider to see if your key works. It costs a little."
+does_not = "Shows the key to nobody and sends nothing you wrote."
+withheld = "Keys are for all of Goober and not for a project."
+
+[[entry]]
+method = "secrets.delete"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Deletes your key for a provider."
+screen = "settings/keys"
+field = "delete-key"
+reason = "secret"
+withheld = "An outside tool has nothing to do with keys, not even with whether there is one."
+
+[[entry]]
+method = "secrets.exists"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows for which providers you have a key."
+screen = "settings/keys"
+field = "key"
+reason = "secret"
+withheld = "An outside tool has nothing to do with keys, not even with whether there is one."
+
+[[entry]]
+method = "secrets.set"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Stores your key for a provider in the Keychain."
+screen = "settings/keys"
+field = "key"
+reason = "secret"
+withheld = "An outside tool has nothing to do with keys, not even with whether there is one."
+
+# Repositories ----------------------------------
+
+[[entry]]
+method = "repository.add"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Adds a repository. You choose its folder in the dialog of your Mac."
+screen = "settings/workspaces"
+field = "add-repository"
+reason = "native_dialog"
+withheld = "Repositories are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "repository.check_copy_files"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Checks whether files can be copied into new worktrees."
+withheld = "The answer says whether a file exists in the main checkout, also one that git ignores."
+
+[[entry]]
+method = "repository.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows one repository with its setup command and the files that are copied."
+withheld = "It has a place on this Mac and the setup command, which can hold anything the user typed."
+
+[[entry]]
+method = "repository.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists your repositories."
+withheld = "It has places on this Mac, also of repositories that no shared project uses."
+
+[[entry]]
+method = "repository.refs"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the branches and tags that a worktree can start from."
+withheld = "Repositories are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "repository.remove"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Takes a repository out of Goober and deletes its setup command and its list of files for good."
+screen = "settings/workspaces"
+field = "remove-repository"
+reason = "irreversible_bulk"
+withheld = "Repositories are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "repository.update"
+class = 2
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Changes what Goober calls this repository, or where new worktrees start."
+does_not = "Changes nothing in the repository and in no worktree that exists."
+withheld = "Repositories are not part of a project that an outside tool was given."
+
+# Searching -------------------------------------
+
+[[entry]]
+method = "search.preview"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows a little of something that was found."
+withheld = "It can have a persona, an amount and a whole message, which an outside tool does not get."
+
+[[entry]]
+method = "search.query"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Finds sessions, messages, projects, channels, agents, and files by their words."
+note = "For an outside tool without files, and with parts of messages that are as short as those of message.list."
+
+[[entry]]
+method = "search.rebuild"
+class = 2
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Makes the search index again. Until it is done, a search can miss something."
+does_not = "Deletes none of your texts and sends nothing."
+withheld = "The index is for all of Goober and not for a project."
+
+# Sessions --------------------------------------
+
+[[entry]]
+method = "session.archive"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Puts this session into the archive. Nothing can be sent in it then."
+does_not = "Deletes nothing. You can open it again."
+
+[[entry]]
+method = "session.close"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Closes this session. Nothing can be sent in it then."
+does_not = "Deletes nothing. You can open it again."
+
+[[entry]]
+method = "session.create"
+class = 2
+group = "make"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Starts a new session in this project with the agents shown here."
+does_not = "Sends nothing. The first message is yours."
+
+[[entry]]
+method = "session.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows one session with its title and its agents."
+
+[[entry]]
+method = "session.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists your sessions."
+
+[[entry]]
+method = "session.purge"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Deletes everything that was said in a session and its threads, for good."
+screen = "projects/session"
+field = "delete-session"
+reason = "irreversible_bulk"
+
+[[entry]]
+method = "session.rename"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "session.rename"
+does = "Gives this session another title."
+does_not = "Tells no agent. The title from before can be put back."
+
+[[entry]]
+method = "session.reopen"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Opens this session again, so messages can be sent in it."
+does_not = "Sends nothing."
+
+[[entry]]
+method = "session.send_message"
+class = 2
+group = "chat"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Sends this text in your name. Agents answer it, which costs money."
+does_not = "Sends nothing but the text you see, and nothing to another session."
+withheld = "Agents would read what an outside tool wrote as the user's own words."
+
+[[entry]]
+method = "session.send_waiting"
+class = 2
+group = "chat"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Sends your messages that wait in this session. Agents answer them, which costs money."
+does_not = "Sends nothing in threads that you put aside."
+
+# Settings --------------------------------------
+
+[[entry]]
+method = "settings.check_palette"
+class = 1
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+reads = true
+does = "Works out a palette from two colors and says what could not be read in it."
+withheld = "It is only of use before a change of the look, and looking things up changes nothing."
+
+[[entry]]
+method = "settings.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows how Goober is set."
+note = "Nobody gets a setting that is for the user only. An outside tool gets the look and nothing else."
+
+[[entry]]
+method = "settings.purge"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Deletes a text in the settings for good, with every earlier version."
+screen = "settings"
+field = "delete-text"
+reason = "irreversible_bulk"
+withheld = "Those texts are for all of Goober and not for a project."
+
+[[entry]]
+method = "settings.reset"
+class = 1
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "settings.undo"
+per_setting = true
+does = "Puts a group of settings back to how Goober came."
+does_not = "Changes no limit, no key, and nothing about what tools may do."
+
+[[entry]]
+method = "settings.set"
+class = 1
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "settings.undo"
+per_setting = true
+does = "Changes a setting."
+does_not = "Changes no limit, no key, and nothing about what tools may do."
+
+[[entry]]
+method = "settings.undo"
+class = 1
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "settings.set"
+per_setting = true
+does = "Takes back a change of a setting."
+does_not = "Takes back nothing that was changed again since."
+note = "The engine does not look yet at what a tool may do with the setting when it takes a change back. It has to before a tool gets this."
+
+[[entry]]
+method = "settings.undo_all"
+class = 1
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+undo = "settings.set"
+does = "Takes back what the assistant changed because of one message of yours."
+does_not = "Takes back nothing that was changed again since."
+withheld = "It takes back what the assistant did, and an outside tool changes nothing at once."
+
+# Tasks -----------------------------------------
+
+[[entry]]
+method = "tasks.accept"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Accepts one suggestion, which adds, changes, or drops a task on your list."
+does_not = "Starts no build and accepts no other suggestion."
+screen = "projects/project"
+field = "tasks"
+
+[[entry]]
+method = "tasks.add"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Opens your tasks with a new one as a suggestion. Accept it there."
+does_not = "Starts no build. Without your click it stays a suggestion."
+screen = "projects/project"
+field = "tasks"
+note = "A tool can only suggest. This method itself puts a task on the list, so only the click on the screen calls it."
+
+[[entry]]
+method = "tasks.blocks"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows which suggestions came out of the messages of a session."
+withheld = "An outside tool gets the list of tasks and not how it came about."
+
+[[entry]]
+method = "tasks.check"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Lets an agent compare your tasks with this conversation, for up to the amount shown."
+does_not = "Changes no task. What comes of it are suggestions."
+
+[[entry]]
+method = "tasks.check.preview"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows which agent would compare your tasks with a conversation, and what that costs."
+withheld = "An outside tool learns no amounts. The card shows this one to the user."
+
+[[entry]]
+method = "tasks.counts"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Counts the tasks that came out of a message, a session, or a thread."
+withheld = "It is for the question before something is deleted, which only the user answers."
+
+[[entry]]
+method = "tasks.drop"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Takes this task off your list, or skips this suggestion."
+does_not = "Ends no build. You can put a task back."
+screen = "projects/project"
+field = "tasks"
+
+[[entry]]
+method = "tasks.edit"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Gives this task another text. If it was done, it is open again."
+does_not = "Starts no build and tells no agent."
+screen = "projects/project"
+field = "tasks"
+
+[[entry]]
+method = "tasks.get"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows one task with its details."
+withheld = "An outside tool gets titles and states. Details read like orders to a coding tool, and nobody may have checked them."
+
+[[entry]]
+method = "tasks.list"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists the tasks of a project."
+note = "For an outside tool number, title and state, and only how many suggestions there are. Say that the user has not asked for this work."
+
+[[entry]]
+method = "tasks.mark_done"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Marks this task as done. Nobody but you says so."
+does_not = "Checks nothing. Goober does not know what was built."
+screen = "projects/project"
+field = "tasks"
+
+[[entry]]
+method = "tasks.past"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the tasks that are done or dropped."
+withheld = "An outside tool gets what there is to do and not what the user decided against."
+
+[[entry]]
+method = "tasks.reorder"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Moves this task to another place in your list."
+does_not = "Changes no text and starts no build."
+screen = "projects/project"
+field = "tasks"
+
+[[entry]]
+method = "tasks.restore"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Puts this task back on your list."
+does_not = "Starts no build."
+screen = "projects/project"
+field = "tasks"
+
+[[entry]]
+method = "tasks.set_deps"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Changes which tasks this one comes after."
+does_not = "Changes no text and starts no build."
+screen = "projects/project"
+field = "tasks"
+
+[[entry]]
+method = "tasks.versions"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows what a task said before."
+withheld = "An outside tool gets titles and states as they are now."
+
+# Terminals -------------------------------------
+
+[[entry]]
+method = "terminal.close"
+class = 2
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Ends the program in this terminal and closes it. What it printed is gone."
+does_not = "Changes no file. What the program has written stays."
+withheld = "An outside tool does not learn which terminals there are."
+
+[[entry]]
+method = "terminal.get"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows whether the program in a terminal still runs. Not what it printed."
+withheld = "It has a folder on this Mac, and a terminal can belong to no project."
+
+[[entry]]
+method = "terminal.input"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Types into a terminal. Only you do that, because it can also answer what a coding tool asks."
+screen = "terminals"
+field = "terminal"
+reason = "permission_dialog"
+withheld = "An outside tool does not learn which terminals there are."
+
+[[entry]]
+method = "terminal.kill"
+class = 2
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Ends the program in this terminal."
+does_not = "Changes no file. What it printed stays until you close the terminal."
+withheld = "An outside tool does not learn which terminals there are."
+
+[[entry]]
+method = "terminal.list"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists your terminals and whether they still run. Not what they printed."
+withheld = "It has folders on this Mac, and a terminal can belong to no project."
+
+# Threads ---------------------------------------
+
+[[entry]]
+method = "thread.discard"
+class = 2
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Lets this thread go. Its open tasks are set aside and its suggestions skipped."
+does_not = "Deletes no message. You can take it back, but skipped suggestions stay skipped."
+
+[[entry]]
+method = "thread.fork"
+class = 2
+group = "chat"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Opens a side conversation that begins with everything up to this message."
+does_not = "Sends nothing and asks no agent."
+
+[[entry]]
+method = "thread.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows one thread with its title and whether it is over."
+
+[[entry]]
+method = "thread.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists all threads of a session."
+
+[[entry]]
+method = "thread.list_open"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists the threads of a session that are not over."
+
+[[entry]]
+method = "thread.merge.confirm"
+class = 2
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Ends this thread and puts the text you see where it branched off, or into a new session."
+does_not = "Asks no agent. Threads that branched from this one stay open."
+withheld = "Agents would read what an outside tool wrote as something the user confirmed."
+
+[[entry]]
+method = "thread.merge.draft"
+class = 2
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Lets an agent write a recap or a note of this thread, for up to the amount shown."
+does_not = "Ends nothing and stores nothing. You can change the text or throw it away."
+withheld = "The draft is for the question that ends a thread, which an outside tool cannot prepare."
+
+[[entry]]
+method = "thread.merge.preview"
+class = 1
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows where the result of a thread would go, and what a draft of it costs."
+withheld = "An outside tool learns no amounts, and it cannot end a thread."
+
+[[entry]]
+method = "thread.park"
+class = 2
+group = "chat"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Puts this thread aside. Nothing can be sent in it, and what waits there goes on waiting."
+does_not = "Deletes nothing and ends no reply that is being written."
+
+[[entry]]
+method = "thread.rename"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "thread.rename"
+does = "Gives this thread another title."
+does_not = "Tells no agent. The title from before can be put back."
+
+[[entry]]
+method = "thread.reopen"
+class = 2
+group = "chat"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Opens this thread again, so messages can be sent in it."
+does_not = "Sends nothing. What waited there goes on waiting."
+
+[[entry]]
+method = "thread.restore"
+class = 2
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Takes back that you let this thread go. Tasks that were set aside are on your list again."
+does_not = "Sends nothing. Suggestions that were skipped stay skipped."
+
+# Workspaces ------------------------------------
+
+[[entry]]
+method = "workspace.check"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Looks whether the folders of your workspaces are still there."
+withheld = "It looks at all workspaces, also those that an outside tool was not given."
+
+[[entry]]
+method = "workspace.delete_merged_branch"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Deletes the branch of a workspace that is gone. Only a branch that is merged can go."
+screen = "projects/project"
+field = "delete-branch"
+reason = "irreversible_bulk"
+
+[[entry]]
+method = "workspace.forget"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Gives a workspace up for good and closes its project. Its files stay."
+screen = "projects/project"
+field = "forget-workspace"
+reason = "irreversible_bulk"
+
+[[entry]]
+method = "workspace.recover"
+class = 2
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Makes this workspace work again, in its old folder or a new one, and runs the setup command if it is shown here."
+does_not = "Brings back no work that was never committed, if the old folder is gone."
+withheld = "It changes folders on this Mac, and the answer says what was lost."
+
+[[entry]]
+method = "workspace.remove"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Moves the folder of this workspace to the Trash. The card lists the work in it that exists nowhere else."
+does_not = "Deletes nothing for good. The branch and the project stay."
+withheld = "What would go are names of files and commits, and an outside tool does not get them."
+note = "For a folder that Goober did not make, this method gives the workspace up for good. Then a tool has to go the way of workspace.forget, which is class 3."
+
+[[entry]]
+method = "workspace.report"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the work in a workspace that exists nowhere else."
+withheld = "It has names of files, also of those that git ignores, and what commits say."
+
+[[entry]]
+method = "workspace.restore_from_trash"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Puts the folder of this workspace back from the Trash."
+does_not = "Changes no file in it and runs nothing."
+withheld = "It moves a folder on this Mac, and an outside tool does not learn what is in the Trash."
+
+[[entry]]
+method = "workspace.root"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows where new worktrees go."
+withheld = "It is a place on this Mac, and it can name the user."
+
+[[entry]]
+method = "workspace.set_root"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Changes where new worktrees go. You choose the folder in the dialog of your Mac."
+screen = "settings/workspaces"
+field = "workspaces_root"
+reason = "native_dialog"
+withheld = "The place is for all projects, also for those that an outside tool was not given."
+
+[[entry]]
+method = "workspace.setup_cancel"
+class = 2
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Ends the setup that runs in this workspace."
+does_not = "Takes nothing back that the setup has done so far."
+
+[[entry]]
+method = "workspace.setup_retry"
+class = 2
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Sets this workspace up again and runs the setup command that the card shows."
+does_not = "Copies over no file that is there already."
+
+[[entry]]
+method = "worktree.remove"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Moves the folder of this build to the Trash. The card lists the work in it that exists nowhere else."
+does_not = "Deletes nothing for good. The branch stays."
+withheld = "What would go are names of files and commits, and an outside tool does not get them."
+
+[[entry]]
+method = "worktree.report"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the work in the folder of a build that exists nowhere else."
+withheld = "It has names of files, also of those that git ignores, and what commits say."
