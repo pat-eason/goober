@@ -211,8 +211,8 @@ repeats what the client sent, because that can be a secret.
 they are `engine.ping`, which does nothing, the two that follow the event log,
 those of [the workspace](#the-workspace), of
 [repositories and worktrees](#repositories-and-worktrees), of
-[the settings](#the-settings), of [the chat](#the-chat) and of
-[terminals](#terminals).
+[the settings](#the-settings), of [the chat](#the-chat), of
+[terminals](#terminals) and for [searching](#searching).
 
 Two requests that are on their way at once can be carried out in either order.
 So wait for the answer before you send something that depends on it.
@@ -445,6 +445,16 @@ name. `kept` says how much there is.
 While `finished` is false the purge is not done: nothing shows the text any more,
 but a file still holds some of it, and `blocked_by` says why. The engine keeps
 trying. Ask again to learn whether it is done.
+
+| `blocked_by` | What is in the way |
+|---|---|
+| `database_in_use` | Another program is reading the database |
+| `search_index_not_clean` | Words are still being taken out of the search index. That goes on by itself, also after a start |
+| `backup_not_deleted` | The copy from before the last migration cannot be deleted |
+| `database_write_failed` | Writing failed, for example on a full disk |
+
+The answer comes when the purge is done or stuck, and after about ten seconds in
+any case. Other requests go on meanwhile.
 
 ### Purging a channel
 
@@ -1482,6 +1492,115 @@ have ended and were not closed included, and 400 views for a connection.
 | `input_too_large`, `input_stalled` | `input_stalled`: the program has read nothing for five seconds. Part of the input may have arrived, and everything that was waiting behind it was dropped |
 | `no_stream`, `stream_stalled` | There is no stream connection, or it is not being read |
 | `view_number_used` | The number is not larger than every one before it |
+
+## Searching
+
+Finding things by the words in them. The types are in `search.ts`. Everything
+comes from an index in the engine's own database.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `search.query` | `SearchQuery` | `SearchResults` |
+| `search.preview` | `PreviewOf` | `Versioned<SearchPreview>` |
+| `search.rebuild` | | `SearchRebuild` |
+
+### What can be found
+
+| Kind | By its title | Also by |
+|---|---|---|
+| `session`, `thread` | Title | |
+| `message` | | The first 4,096 characters of what it says |
+| `project`, `channel` | Name | Purpose |
+| `agent` | Name | Handle |
+| `file` | Name of the file | Its path, and the words its name is made of: `step` finds `PaymentStep.tsx` |
+
+Messages are those of people and agents, recaps, merges, notes and reviews. The
+app's own notices cannot be found, nor the assistant's conversation. Neither can
+anything else: no key, setup command, terminal output, content of a file,
+comment on a file, persona or text about the user. `catalog.rs` in
+`goober-search` has the whole list. Settings are the app's own business.
+
+A change can be found as soon as the command that made it has answered. A reply
+can be found when it is complete.
+
+Files are those that git tracks or would offer to track, at most 20,000 for a
+workspace. They are known once a workspace was looked at, and go when it is
+moved to the Trash, forgotten or purged. No service lists them yet.
+
+### What to type
+
+Each word has to be there, and the last one may be the beginning of a word. So
+`step pay` finds `Payment step`, and `pay step` does not, because `pay` is no
+word in it. Case and accents make no difference. Nothing has a special meaning,
+quotes and operators included. Signs between letters separate words, so `fix-it`
+finds what has the word `fix` and right after it one that begins with `it`.
+
+At most eight words are looked for, and the first 256 characters are looked at.
+More than that is ignored. A text without a letter or digit finds nothing. That
+includes emoji.
+
+Chinese, Japanese, Thai, Lao, Khmer and Burmese are written without spaces, and
+what is typed is found wherever these characters follow each other. Two things do
+not work as somebody who writes them would expect. A Korean word is found by how
+it begins, and only as the last word when a particle follows it. And in scripts
+with vowel signs, such as Thai and Hindi, the signs are ignored, so that words
+that differ only in these are the same.
+
+Send the next search when the answer to the one before has come. The engine does
+two at a time, and what waits for its turn is not dropped when there is a newer
+one.
+
+### What comes back
+
+Results are in groups by kind, the best first in each, and the group with the
+best result of all first. `total` says how many there are beside those in `hits`.
+
+1. First comes what has exactly this title, or for an agent this handle.
+2. Then what has all the words in its title.
+3. Then the rest.
+
+Within each of these the better match is first, and of two that are as good the
+newer one. The same search gives the same order again.
+
+`marks` say which letters match, counted as JavaScript counts the `length` of a
+string. They go around whole characters, with the accents that belong to them.
+Text in a result is what somebody wrote. It can hold markup and characters that
+hide or reorder text, so show it as text and mark those.
+
+What is archived or closed is found like everything else, and `state` says so.
+What is purged is not found. If a project has lost its name and not its purpose,
+it can be found by that and its `title` is null. A title that goes with a
+message, in `session_title`, can be `"purged"`.
+
+A `scope` narrows a search to one channel or project. Agents are in neither.
+
+`search.preview` shows a little of one result. It is put together from what
+`session.get`, `message.list` and the others answer. `seq` belongs to the thing
+itself. What goes with it can be newer.
+
+### Making the index again
+
+The engine compares the index with the database when it starts, and completes it
+in the background if something is missing. Everything else is found meanwhile.
+`search.rebuild` throws the index away and fills it again, the newest things
+first. The engine does the same without being asked when the index turns out to be
+damaged. Until it is done, a search finds only what is in the index by then.
+
+Both go on beside everything else, and `rebuilding` is true in the answers
+meanwhile. The events are `search.rebuild_started`, with the `reason`, and
+`search.rebuilt`, with the number of `documents`. They are about the entity
+`search_index`.
+
+The list of a workspace's files is in no other place and stays where it is. Files
+that were added while the index was damaged come when the workspace is looked at
+again.
+
+### Errors of the search
+
+| Code | When |
+|---|---|
+| `channel_not_found`, `project_not_found` | For a `scope`, also when it is not an id |
+| `session_not_found`, `thread_not_found`, `message_not_found`, `project_not_found`, `channel_not_found`, `agent_not_found`, `file_not_found` | For a preview: there is none, or it is something that cannot be found |
 
 ## Connections and child processes
 

@@ -257,6 +257,8 @@ const SENTENCES: Record<string, string> = {
 
   // Why a deletion isn't finished.
   database_in_use: "something is still reading Goober's files",
+  search_index_not_clean:
+    "some of its words are still being taken out of the search index",
   backup_not_deleted: "a backup that Goober made can't be deleted",
   database_write_failed: "Goober can't write to its files",
 };

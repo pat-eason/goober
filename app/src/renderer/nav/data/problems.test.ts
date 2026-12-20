@@ -92,11 +92,12 @@ test("every error that the protocol lists has words of its own", () => {
     codesUnder("### Errors of files"),
     codesUnder("### Errors of the settings"),
     codesUnder("### Errors of the chat"),
+    codesUnder("### Errors of the search"),
     // What `provider.test` answers with. The others are ends of a reply.
     codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
   ];
   // So a change of the document cannot make this pass by finding nothing.
-  expect(found.map((codes) => codes.length > 4)).toEqual(Array(6).fill(true));
+  expect(found.map((codes) => codes.length > 4)).toEqual(Array(7).fill(true));
   const codes = found
     .flat()
     .concat([
@@ -111,6 +112,15 @@ test("every error that the protocol lists has words of its own", () => {
     ]);
   const without = codes.filter((code) => UNKNOWN.test(explainCode(code)));
   expect([...new Set(without)].sort()).toEqual(LATER.toSorted());
+});
+
+test("it knows whatever can keep a deletion from finishing", () => {
+  const codes = codesUnder("### Purging a project").filter(
+    (code) => code !== "blocked_by",
+  );
+  expect(codes.length).toBe(4);
+  const unknown = explainBlock("brand_new");
+  expect(codes.filter((code) => explainBlock(code) === unknown)).toEqual([]);
 });
 
 test("it says what was not done, unless nobody knows", () => {

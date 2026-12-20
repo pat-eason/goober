@@ -344,6 +344,10 @@ fn shadow_tables(dir: &Path) -> Vec<(&'static str, Vec<u8>)> {
             "SELECT CAST(concat_ws('|', kind, ref_id, scope_id, title_content_id,
                body_content_id) AS BLOB) FROM search_doc",
         ),
+        (
+            "search_text",
+            "SELECT CAST(title || '|' || body AS BLOB) FROM search_text",
+        ),
     ]
     .into_iter()
     .map(|(table, sql)| {
@@ -403,15 +407,14 @@ fn search_purge() {
         )
         .expect("inserts");
         let words = world.canary(text).text.as_str();
-        db.execute(
+        let id = db.last_insert_rowid();
+        let (title, body) = if in_body { ("", words) } else { (words, "") };
+        for sql in [
+            "INSERT INTO search_text (id, title, body) VALUES (?1, ?2, ?3)",
             "INSERT INTO search_fts (rowid, title, body) VALUES (?1, ?2, ?3)",
-            (
-                db.last_insert_rowid(),
-                if in_body { "" } else { words },
-                if in_body { words } else { "" },
-            ),
-        )
-        .expect("inserts");
+        ] {
+            db.execute(sql, (id, title, body)).expect("inserts");
+        }
     }
     drop(db);
     back_up(dir.path());
@@ -644,8 +647,8 @@ fn a_file_is_indexed_once_per_workspace() {
     };
     assert_eq!(
         scopes(),
-        [two.as_str(), one.as_str()],
-        "the other one stays"
+        [one.as_str(), two.as_str()],
+        "each once, and both where they were"
     );
     assert_eq!(found_by(dir.path(), "main"), ["file", "file"]);
 

@@ -95,6 +95,14 @@ export const TERMINAL_LIMITS = {
   inputBytes: 1048576,
 } as const;
 
+/** What a search looks at and gives. `hits` is for each kind. */
+export const SEARCH_LIMITS = {
+  text: 256,
+  terms: 8,
+  hits: 50,
+  usualHits: 10,
+} as const;
+
 /** The most that is shown of a file or a folder, and the workspaces that can be watched at once. */
 export const FILE_LIMITS = {
   bytes: 2097152,
