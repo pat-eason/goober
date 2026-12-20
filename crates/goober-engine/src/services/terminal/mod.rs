@@ -456,7 +456,7 @@ impl Terminals {
         owner
     }
 
-    /// Where hooks report to. Nobody listens there yet.
+    /// Where hooks report to. The service of coding runs listens there.
     pub fn hook_socket(&self) -> &Path {
         &self.inner.hook_socket
     }

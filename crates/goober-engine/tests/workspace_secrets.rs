@@ -427,8 +427,15 @@ fn workspace_nothing_logged() {
     }
 
     // None was forgotten. `terminal_privacy.rs` does the same for terminals, and
-    // `files_private.rs` for files.
-    let others = ["engine.", "events.", "terminal.", "files."];
+    // `files_private.rs` for files, and `agents_hooks.rs` for coding runs.
+    let others = [
+        "coding_run.",
+        "coding_tool.",
+        "engine.",
+        "events.",
+        "files.",
+        "terminal.",
+    ];
     let all = methods().into_iter();
     let all: BTreeSet<_> = all
         .filter(|it| !others.iter().any(|other| it.starts_with(other)))

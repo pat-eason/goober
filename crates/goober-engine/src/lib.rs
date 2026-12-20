@@ -43,8 +43,8 @@ pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
-    Context, chat, files, project_workspace, project_workspace_removal, project_workspace_runner,
-    settings, terminal, threads, workspace,
+    Context, agents, chat, files, project_workspace, project_workspace_removal,
+    project_workspace_runner, settings, terminal, threads, workspace,
 };
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
@@ -112,6 +112,7 @@ pub fn run_with(
         daemon::log_to_file(&data_dir)?;
     }
     let listener = run_dir.bind()?;
+    let hooks = run_dir.bind_hooks()?;
     // Before the first thread and the first child. From here on, whatever the
     // engine creates has to be given its mode by name.
     drop(private);
@@ -133,6 +134,7 @@ pub fn run_with(
     let mut registry = services::all(&context);
     extend(&context, &mut registry);
     context.project_workspaces.serve(&context.workspace);
+    context.agents.recover();
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -142,6 +144,9 @@ pub fn run_with(
         context.chat.recover().await?;
         context.project_workspaces.recover().await?;
         context.removal.recover_all();
+        hooks.set_nonblocking(true)?;
+        let hooks = UnixListener::from_std(hooks)?;
+        tokio::spawn(context.agents.clone().listen(hooks));
         serve(&run_dir, listener, registry, &context, detached).await
     });
     run_dir.clear();
@@ -219,9 +224,10 @@ async fn serve(
     stop.send_replace(true);
     // Side by side: a request can be waiting for a terminal or a reply to end,
     // and a reply that costs money must not go on while a program takes its time.
-    let (served, (), (), ()) = tokio::join!(
+    let (served, (), (), (), ()) = tokio::join!(
         serving,
         context.terminals.shut_down(),
+        context.agents.shut_down(),
         context.chat.shut_down(),
         context.project_workspaces.shut_down()
     );

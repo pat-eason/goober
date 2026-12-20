@@ -500,6 +500,11 @@ dependencies = [
 [[package]]
 name = "goober-agents"
 version = "0.0.0"
+dependencies = [
+ "goober-hook",
+ "goober-text",
+ "serde_json",
+]
 
 [[package]]
 name = "goober-chat"
@@ -522,9 +527,11 @@ name = "goober-engine"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.4",
+ "goober-agents",
  "goober-chat",
  "goober-engine",
  "goober-files",
+ "goober-hook",
  "goober-paths",
  "goober-protocol",
  "goober-pty",
@@ -562,6 +569,12 @@ dependencies = [
 [[package]]
 name = "goober-hook"
 version = "0.0.0"
+dependencies = [
+ "goober-text",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "goober-paths"

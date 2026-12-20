@@ -15,8 +15,11 @@ test-providers = ["goober-chat/fake-provider"]
 
 [dependencies]
 getrandom = "0.4.4"
+goober-agents = { path = "../goober-agents" }
 goober-chat = { path = "../goober-chat" }
 goober-files = { path = "../goober-files" }
+# What the hook program sends. The program itself is not part of the engine.
+goober-hook = { path = "../goober-hook" }
 goober-paths = { path = "../goober-paths" }
 goober-protocol = { path = "../goober-protocol" }
 goober-pty = { path = "../goober-pty" }

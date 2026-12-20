@@ -31,10 +31,24 @@ pub(crate) struct Kernel;
 /// crate does not have it.
 const PROC_FLAG_INEXIT: u32 = 4;
 
+/// "Process debugging or suspension." From `sys/proc.h`.
+const SSTOP: u32 = 4;
+
 impl Kernel {
     /// Whether the process has finished and is not gone yet. On a terminal it
     /// stays like that until everything it printed has been read.
     pub(crate) fn is_exiting(&self, pid: i32) -> bool {
+        self.info(pid)
+            .is_some_and(|info| info.pbi_flags & PROC_FLAG_INEXIT != 0)
+    }
+
+    /// Whether a signal has stopped the process, such as that of Ctrl-Z. It does
+    /// nothing until another one lets it go on.
+    pub(crate) fn is_stopped(&self, pid: i32) -> bool {
+        self.info(pid).is_some_and(|info| info.pbi_status == SSTOP)
+    }
+
+    fn info(&self, pid: i32) -> Option<libc::proc_bsdinfo> {
         let mut info = MaybeUninit::<libc::proc_bsdinfo>::uninit();
         let size = size_of::<libc::proc_bsdinfo>() as i32;
         // 1 asks for processes that are ending as well. Without it the kernel
@@ -51,7 +65,7 @@ impl Kernel {
         };
         // SAFETY: when the kernel has filled the whole record it is plain
         // integers and characters.
-        written == size && unsafe { info.assume_init() }.pbi_flags & PROC_FLAG_INEXIT != 0
+        (written == size).then(|| unsafe { info.assume_init() })
     }
 }
 
@@ -120,6 +134,36 @@ mod tests {
         child.wait().expect("wait for cat");
         assert_eq!(Kernel.parent(pid), None);
         assert_eq!(Kernel.started(pid), None);
+    }
+
+    #[test]
+    fn a_stopped_process_is_told_from_one_that_waits() {
+        use nix::sys::signal::{Signal, kill};
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("start cat");
+        let pid = child.id() as i32;
+        let send = |signal| kill(nix::unistd::Pid::from_raw(pid), signal).expect("signal");
+        let becomes = |stopped| {
+            // A signal takes effect a moment after it was sent.
+            for _ in 0..10_000 {
+                if Kernel.is_stopped(pid) == stopped {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            panic!("it never became so: {stopped}");
+        };
+        assert!(!Kernel.is_stopped(pid));
+        send(Signal::SIGSTOP);
+        becomes(true);
+        send(Signal::SIGCONT);
+        becomes(false);
+        drop(child.stdin.take());
+        child.wait().expect("wait for cat");
+        assert!(!Kernel.is_stopped(pid));
     }
 
     #[test]

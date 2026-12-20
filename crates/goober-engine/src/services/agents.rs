@@ -1,0 +1,727 @@
+//! Coding runs: a coding tool of the user's, at work in a project.
+//!
+//! Goober starts the tool that the user has installed, in a real terminal and
+//! with the user's own sign-in, and then leaves it alone. What it adds are
+//! hooks, in a settings file of its own that is given to that one program. They
+//! say what state the run is in.
+//!
+//! - `rows` is what is in the database.
+//! - `run` looks after a run while its program runs, and is the only thing that
+//!   changes its state then.
+//! - `hooks` is the socket that reports come in on.
+//! - `tool` finds the tool and asks for its version.
+//! - `files` has the settings files.
+//!
+//! What the tools are like is in the crate `goober-agents`.
+//!
+//! **What is never done.** Nothing of the tool is read or written: not its
+//! settings, its credentials, its history or its transcripts. Nothing is typed
+//! into its terminal. No text gets to it but as one argument, after a fixed
+//! first line. And nothing starts, parks or resumes a run without an
+//! [`AppOrigin`].
+//!
+//! **What is never told.** What a run asks is kept in memory and sent to the app
+//! while it is open. It is in no event, log, database or file. A brief and the
+//! folder are content.
+//!
+//! **One run at a time** works in a workspace. Whether there is one is looked up
+//! in the transaction that enters the next.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+pub use goober_agents::status::Waits;
+use goober_agents::status::{Busy, State};
+use goober_agents::{Claude, CodingAgentAdapter, Launch, Session, is_session_id, prompt};
+use goober_protocol::agents::{
+    CheckCodingTool, CodingRun, ListCodingRuns, ResumeCodingRun, SetCodingToolPath, StartCodingRun,
+};
+use goober_protocol::message::{Empty, ErrorBody, ErrorCode};
+use goober_protocol::workspace::{ById, Page, StoredText, Versioned};
+use goober_store::{Id, Store};
+use tokio::sync::oneshot;
+
+use crate::connection::AppOrigin;
+use crate::database::Database;
+use crate::registry::Registry;
+use crate::subscriptions::Subscriptions;
+
+use super::terminal::{Owner, Place, Start, Terminals};
+use super::workspace::WorkspaceError;
+use super::workspace::folders::Folder;
+
+mod files;
+mod hooks;
+mod rows;
+mod run;
+mod tool;
+
+use rows::NewRun;
+use run::{Live, Message};
+
+/// Longer than the terminals give a program to end.
+const SHUT_DOWN: Duration = Duration::from_secs(9);
+
+/// How long things may take. Shorter only in tests.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub waits: Waits,
+    /// How often a program is looked at.
+    pub tick: Duration,
+    /// For the tool to say its version.
+    pub version: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            waits: Waits::default(),
+            tick: Duration::from_secs(1),
+            version: tool::VERSION_WAIT,
+        }
+    }
+}
+
+/// The commands and queries of this service. Copies are the same service.
+#[derive(Clone)]
+pub struct Agents {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    database: Database,
+    terminals: Terminals,
+    subscriptions: Subscriptions,
+    adapter: Box<dyn CodingAgentAdapter>,
+    /// Where the settings of runs are.
+    files: PathBuf,
+    /// What may be changed for a test: the program that hooks run, and times.
+    tools: Mutex<(PathBuf, Limits)>,
+    runs: Mutex<Runs>,
+}
+
+#[derive(Default)]
+struct Runs {
+    /// By the id of the run.
+    live: HashMap<String, Arc<Live>>,
+    /// Those that something is being done with.
+    busy: HashSet<String>,
+}
+
+/// What to start.
+pub struct StartRun {
+    pub project: String,
+    /// The session that it comes from.
+    pub session: Option<String>,
+    /// What it should do. See [`goober_agents::prompt`] for what becomes of it.
+    pub brief: Option<String>,
+    /// A folder inside of the project's workspace or of one of its build
+    /// worktrees. None for the workspace.
+    pub folder: Option<String>,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// The right to do something with a run. It ends when this is dropped.
+struct Turn {
+    inner: Arc<Inner>,
+    run: String,
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        lock(&self.inner.runs).busy.remove(&self.run);
+    }
+}
+
+/// What a program is started with, the first time and later.
+struct Program {
+    run: Id,
+    folder: String,
+    project: String,
+    session: String,
+    resumes: bool,
+    argument: Option<prompt::Argument>,
+    tool: tool::Found,
+    cols: u16,
+    rows: u16,
+}
+
+impl Agents {
+    pub(crate) fn new(
+        database: Database,
+        terminals: Terminals,
+        subscriptions: Subscriptions,
+        data_dir: &Path,
+    ) -> Self {
+        // It is shipped beside the engine.
+        let hook = std::env::current_exe().unwrap_or_default();
+        let hook = hook.with_file_name("goober-hook");
+        Self {
+            inner: Arc::new(Inner {
+                database,
+                terminals,
+                subscriptions,
+                adapter: Box::new(Claude),
+                files: data_dir.join(files::DIR),
+                tools: Mutex::new((hook, Limits::default())),
+                runs: Mutex::default(),
+            }),
+        }
+    }
+
+    /// For tests, which cannot wait as long as a user.
+    pub fn set_limits(&self, limits: Limits) {
+        lock(&self.inner.tools).1 = limits;
+    }
+
+    /// For tests, whose engine is not beside the program that hooks run.
+    pub fn set_hook_program(&self, path: PathBuf) {
+        lock(&self.inner.tools).0 = path;
+    }
+
+    fn limits(&self) -> Limits {
+        lock(&self.inner.tools).1
+    }
+
+    /// For the engine to call once, before anything can start.
+    pub(crate) fn recover(&self) {
+        files::clear(&self.inner.files);
+    }
+
+    /// Wait until the end of each run is in the database. The terminals end the
+    /// programs.
+    pub(crate) async fn shut_down(&self) {
+        let all: Vec<_> = lock(&self.inner.runs).live.values().cloned().collect();
+        let over = async {
+            for live in all {
+                live.is_over().await;
+            }
+        };
+        // What is not there by then is found to be lost at the next start.
+        if tokio::time::timeout(SHUT_DOWN, over).await.is_err() {
+            tracing::warn!("stopped before the end of all coding runs was stored");
+        }
+    }
+
+    async fn read<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&goober_store::Reader<'_>) -> Result<T, WorkspaceError> + Send + 'static,
+    ) -> Result<T, WorkspaceError> {
+        self.inner.database.run(move |store| store.read(job)).await
+    }
+
+    async fn write<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut goober_store::WriteTx<'_>) -> Result<T, WorkspaceError> + Send + 'static,
+    ) -> Result<T, WorkspaceError> {
+        let job = move |store: &Store| store.write(job);
+        Ok(self.inner.database.run(job).await?.value)
+    }
+
+    // Looking -----------------------------------------------------------------
+
+    pub async fn get(&self, id: String) -> Result<Versioned<CodingRun>, WorkspaceError> {
+        let mut found = self.read(move |r| rows::get(r, &id)).await?;
+        self.add_live(&mut found.value);
+        Ok(found)
+    }
+
+    pub async fn list(&self, params: ListCodingRuns) -> Result<Page<CodingRun>, WorkspaceError> {
+        let mut page = self.read(move |r| rows::list(r, &params)).await?;
+        page.items.iter_mut().for_each(|it| self.add_live(it));
+        Ok(page)
+    }
+
+    fn add_live(&self, run: &mut CodingRun) {
+        // Its program has ended, and that may not be everywhere yet.
+        if !rows::OVER.contains(&run.state.as_str()) {
+            run.live = self.live(&run.id).map(|live| live.shown());
+        }
+    }
+
+    fn live(&self, run: &str) -> Option<Arc<Live>> {
+        lock(&self.inner.runs).live.get(run).cloned()
+    }
+
+    /// The run in a terminal.
+    fn run_in(&self, terminal: &Id) -> Option<Arc<Live>> {
+        let runs = lock(&self.inner.runs);
+        let mut live = runs.live.values();
+        live.find(|live| live.terminal == *terminal).cloned()
+    }
+
+    /// The user has looked at a run that was done.
+    pub async fn seen(&self, id: String) -> Result<Empty, WorkspaceError> {
+        if let Some(live) = self.live(&id) {
+            let _ = live.say(Message::Seen).await;
+            return Ok(Empty {});
+        }
+        self.read(move |r| rows::find(r, &id).map(drop)).await?;
+        Ok(Empty {})
+    }
+
+    // Starting ----------------------------------------------------------------
+
+    /// Start a coding tool in a project. Takes the origin over, because this
+    /// goes on to its end also when the client is gone: a run that is in the
+    /// database and not in a terminal would keep the next one out.
+    pub async fn start(
+        &self,
+        origin: AppOrigin,
+        start: StartRun,
+    ) -> Result<Versioned<CodingRun>, WorkspaceError> {
+        let service = self.clone();
+        to_its_end(async move { service.start_now(&origin, start).await }).await
+    }
+
+    async fn start_now(
+        &self,
+        origin: &AppOrigin,
+        start: StartRun,
+    ) -> Result<Versioned<CodingRun>, WorkspaceError> {
+        let argument = argument("brief", start.brief.as_deref())?;
+        let folder = match start.folder {
+            Some(folder) => Some(real_folder(folder).await?),
+            None => None,
+        };
+        // Before a shell is started for nothing.
+        let (project, at) = (start.project.clone(), folder.clone());
+        let settled = self.read(move |r| rows::settle(r, &project, at.as_deref(), None));
+        settled.await?;
+        let tool = self.find_tool().await?;
+
+        // Everything that can fail comes before the run is in the database.
+        let (run, conversation) = (Id::new(), new_session_id()?);
+        let session = match &start.session {
+            Some(session) => Some(Id::parse(session).map_err(|_| {
+                refused(
+                    "session_not_found",
+                    "there is no such session in this project",
+                )
+            })?),
+            None => None,
+        };
+        let new = NewRun {
+            id: run.clone(),
+            session,
+            tool: self.inner.adapter.name(),
+            brief: start.brief,
+        };
+        let project = start.project.clone();
+        let entered = self.write(move |tx| {
+            let (project, folder) = rows::settle(tx, &project, folder.as_deref(), None)?;
+            rows::enter(tx, new, &project, &folder)?;
+            Ok(folder)
+        });
+        let folder = entered.await?;
+        let program = Program {
+            run: run.clone(),
+            folder,
+            project: start.project,
+            session: conversation,
+            resumes: false,
+            argument,
+            tool,
+            cols: start.cols,
+            rows: start.rows,
+        };
+        if let Err(err) = self.run_program(origin, program, None).await {
+            let id = run.clone();
+            let back = self.write(move |tx| Ok(rows::take_back(tx, &id)?));
+            if let Err(err) = back.await {
+                tracing::error!(%run, %err, "could not take a coding run back");
+            }
+            return Err(err);
+        }
+        self.get(run.to_string()).await
+    }
+
+    /// Start the program of a run that is in the database as `starting`. `known`
+    /// is the conversation that it has been in.
+    async fn run_program(
+        &self,
+        origin: &AppOrigin,
+        program: Program,
+        known: Option<String>,
+    ) -> Result<(), WorkspaceError> {
+        let inner = &self.inner;
+        let hook = lock(&inner.tools).0.clone();
+        let (dir, terminal) = (inner.files.clone(), Id::new());
+        let (settings, id) = (inner.adapter.settings(&hook), terminal.clone());
+        let written = tokio::task::spawn_blocking(move || {
+            // Without it the run would have no state, so it is an error now and
+            // not a mystery later.
+            if !hook.is_file() {
+                return Err("the program for hooks is missing");
+            }
+            files::write(&dir, &id, &settings).map_err(|_| "the settings could not be written")
+        });
+        let written = written.await.unwrap_or(Err("interrupted"));
+        let settings = written.map_err(|why| internal(&why))?;
+
+        let launch = Launch {
+            program: &program.tool.program,
+            settings: &settings,
+            session: if program.resumes {
+                Session::Resume(&program.session)
+            } else {
+                Session::New(&program.session)
+            },
+            prompt: program.argument.as_ref(),
+        };
+        let start = Start {
+            id: terminal.clone(),
+            argv: inner.adapter.launch(&launch),
+            place: Place::Folder {
+                path: program.folder.clone(),
+                project: Some(program.project),
+            },
+            owner: Owner::CodingRun(program.run.clone()),
+            inherit: Vec::new(),
+            env: inner.adapter.variables(&launch),
+            cols: program.cols,
+            rows: program.rows,
+        };
+        // Before the program, whose first hook can be faster than the answer.
+        let run = program.run;
+        let (live, messages) = Live::new(run, terminal, program.folder, program.session);
+        let key = live.run.to_string();
+        lock(&inner.runs).live.insert(key, Arc::clone(&live));
+        match inner.terminals.start(origin, start).await {
+            Ok(_) => {
+                tokio::spawn(self.clone().look_after(live, messages, known));
+                Ok(())
+            }
+            Err(err) => {
+                self.forget(&live);
+                files::remove(&inner.files, &live.terminal).await;
+                Err(err)
+            }
+        }
+    }
+
+    // Parking and going on ----------------------------------------------------
+
+    /// Nobody does two things with a run at the same time.
+    fn turn(&self, run: &str) -> Result<Turn, WorkspaceError> {
+        if !lock(&self.inner.runs).busy.insert(run.to_owned()) {
+            return Err(refused(
+                "run_busy",
+                "this run is being started, parked or resumed; try again in a moment",
+            ));
+        }
+        Ok(Turn {
+            inner: Arc::clone(&self.inner),
+            run: run.to_owned(),
+        })
+    }
+
+    /// End the program of a run that waits for the user, to go on with its
+    /// conversation later. Its terminal still shows what it showed.
+    pub async fn park(
+        &self,
+        origin: AppOrigin,
+        id: String,
+    ) -> Result<Versioned<CodingRun>, WorkspaceError> {
+        let service = self.clone();
+        to_its_end(async move {
+            let _turn = service.turn(&id)?;
+            let run = id.clone();
+            service.read(move |r| rows::find(r, &run).map(drop)).await?;
+            service.park_now(&origin, &id).await?;
+            service.get(id).await
+        })
+        .await
+    }
+
+    async fn park_now(&self, origin: &AppOrigin, id: &str) -> Result<(), WorkspaceError> {
+        let not_running = || refused("run_not_running", "the program of this run has ended");
+        let live = self.live(id).ok_or_else(not_running)?;
+        let (answer, answered) = oneshot::channel();
+        let asked = live.say(Message::Park(answer)).await;
+        asked.map_err(|()| not_running())?;
+        match answered.await {
+            Err(_) => return Err(not_running()),
+            Ok(Err(busy)) => return Err(refuse_busy(busy)),
+            Ok(Ok(())) => {}
+        }
+        // As when the user closes the window of a terminal.
+        if let Err(err) = self
+            .inner
+            .terminals
+            .kill(origin, live.terminal.as_str())
+            .await
+        {
+            let _ = live.say(Message::NotParked).await;
+            return Err(err);
+        }
+        live.is_over().await;
+        Ok(())
+    }
+
+    /// Go on with the conversation of a run, in a new terminal. With `prompt`,
+    /// one that is done or idle is parked first.
+    pub async fn resume(
+        &self,
+        origin: AppOrigin,
+        params: ResumeCodingRun,
+    ) -> Result<Versioned<CodingRun>, WorkspaceError> {
+        let service = self.clone();
+        to_its_end(async move { service.resume_now(&origin, params).await }).await
+    }
+
+    async fn resume_now(
+        &self,
+        origin: &AppOrigin,
+        params: ResumeCodingRun,
+    ) -> Result<Versioned<CodingRun>, WorkspaceError> {
+        let argument = argument("prompt", params.prompt.as_deref())?;
+        let id = params.id;
+        let _turn = self.turn(&id)?;
+        let key = id.clone();
+        let found = self.read(move |r| rows::find(r, &key)).await?;
+        let runs = !rows::OVER.contains(&found.run.state.as_str());
+        if runs {
+            let waits = [State::Done, State::Idle].map(State::as_str);
+            if argument.is_none() || !waits.contains(&found.run.state.as_str()) {
+                return Err(refused(
+                    "run_busy",
+                    "this run is at work; wait until it is done, or go to its terminal",
+                ));
+            }
+        }
+        let session = found.session.filter(|it| is_session_id(it));
+        let session = session.ok_or_else(|| {
+            refused(
+                "session_id_unverified",
+                "Goober is not certain which conversation this run was in; `claude --resume` in a \
+                 terminal lists them",
+            )
+        })?;
+        let StoredText::Text(folder) = found.run.folder else {
+            return Err(refused(
+                "folder_not_found",
+                "the folder of this run was purged, so nobody knows where it was",
+            ));
+        };
+        let project = found.run.project_id;
+        let (at, itself, of) = (folder.clone(), id.clone(), project.clone());
+        self.read(move |r| rows::settle(r, &of, Some(&at), Some(&itself)))
+            .await?;
+        // Everything that can be wrong is looked at before the run is ended.
+        let tool = self.find_tool().await?;
+        if runs {
+            self.park_now(origin, &id).await?;
+        }
+
+        let run = Id::parse(&id)?;
+        let (key, at, of) = (run.clone(), folder.clone(), project.clone());
+        let before = if runs {
+            "parked".to_owned()
+        } else {
+            found.run.state
+        };
+        let from = before.clone();
+        let entered = self.write(move |tx| {
+            rows::settle(tx, &of, Some(&at), Some(key.as_str()))?;
+            rows::resume(tx, &key, &from)
+        });
+        entered.await?;
+        let program = Program {
+            run: run.clone(),
+            folder,
+            project,
+            session: session.clone(),
+            resumes: true,
+            argument,
+            tool,
+            cols: params.cols,
+            rows: params.rows,
+        };
+        if let Err(err) = self.run_program(origin, program, Some(session)).await {
+            let key = run.clone();
+            let back = self.write(move |tx| rows::not_resumed(tx, &key, &before));
+            if let Err(err) = back.await {
+                tracing::error!(%run, %err, "could not say that a coding run was not resumed");
+            }
+            return Err(err);
+        }
+        self.get(id).await
+    }
+}
+
+/// Do it to its end, also when whoever asked is gone.
+async fn to_its_end<T: Send + 'static>(
+    job: impl Future<Output = Result<T, WorkspaceError>> + Send + 'static,
+) -> Result<T, WorkspaceError> {
+    let done = tokio::spawn(job).await;
+    done.unwrap_or_else(|_| Err(internal(&"a coding run failed in the middle of something")))
+}
+
+fn argument(
+    field: &'static str,
+    text: Option<&str>,
+) -> Result<Option<prompt::Argument>, WorkspaceError> {
+    let Some(text) = text else { return Ok(None) };
+    prompt::argument(text).map(Some).map_err(|why| {
+        let code = match why {
+            prompt::Refused::Empty => "prompt_empty",
+            prompt::Refused::TooLong => "prompt_too_long",
+        };
+        WorkspaceError::refused(code, format!("{field}: {why}"))
+    })
+}
+
+/// The folder as the drive spells it.
+async fn real_folder(path: String) -> Result<String, WorkspaceError> {
+    let opened = tokio::task::spawn_blocking(move || {
+        let folder = Folder::open(&path)?;
+        Ok(folder.path().to_owned())
+    });
+    let failed = || refused("folder_unreadable", "folder: cannot be opened");
+    opened.await.unwrap_or_else(|_| Err(failed()))
+}
+
+/// A random UUID, in the form of version 4.
+fn new_session_id() -> Result<String, WorkspaceError> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|err| internal(&err))?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|it| format!("{it:02x}")).collect();
+    let parts = [
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ];
+    Ok(parts.join("-"))
+}
+
+fn refuse_busy(busy: Busy) -> WorkspaceError {
+    match busy {
+        Busy::State => refused("run_busy", "only a run that is done or idle can be parked"),
+        Busy::Background => refused(
+            "run_has_background_work",
+            "something that this run has started still goes on, or it will wake up by itself; \
+             parking would end that",
+        ),
+        Busy::BackgroundUnknown => refused(
+            "run_background_unknown",
+            "this run did not say whether something goes on in the background, which parking \
+             would end",
+        ),
+    }
+}
+
+/// An event can only have words that are written in the source.
+fn known_state(state: &str) -> &'static str {
+    let live = State::ALL.map(State::as_str);
+    let mut all = live.into_iter().chain(rows::OVER);
+    all.find(|it| *it == state).unwrap_or("unknown")
+}
+
+fn refused(code: &'static str, message: &'static str) -> WorkspaceError {
+    WorkspaceError::refused(code, message)
+}
+
+/// A fault in the engine. `err` goes into the log, so it must not have anything
+/// in it that the user wrote.
+fn internal(err: &dyn std::fmt::Display) -> WorkspaceError {
+    tracing::error!(%err, "a coding run failed");
+    let message = "the engine failed to handle this; its log says more";
+    WorkspaceError::Refused(ErrorBody::new(ErrorCode::Internal, message))
+}
+
+/// Take a lock even if a thread panicked while holding it. What is behind these
+/// is valid at every step.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl From<StartCodingRun> for StartRun {
+    fn from(params: StartCodingRun) -> Self {
+        Self {
+            project: params.project_id,
+            session: params.session_id,
+            brief: params.brief,
+            folder: params.folder,
+            cols: params.cols,
+            rows: params.rows,
+        }
+    }
+}
+
+/// Everything the app can ask this service for.
+#[rustfmt::skip]
+pub(super) fn register(registry: &mut Registry, service: &Agents) {
+    let mut on = Methods { registry, service: service.clone() };
+    on.add("coding_run.start", |it, origin, p: StartCodingRun| async move { it.start(origin, p.into()).await });
+    on.add("coding_run.get", |it, _, p: ById| async move { it.get(p.id).await });
+    on.add("coding_run.list", |it, _, p: ListCodingRuns| async move { it.list(p).await });
+    on.add("coding_run.seen", |it, _, p: ById| async move { it.seen(p.id).await });
+    on.add("coding_run.park", |it, origin, p: ById| async move { it.park(origin, p.id).await });
+    on.add("coding_run.resume", |it, origin, p: ResumeCodingRun| async move { it.resume(origin, p).await });
+    on.add("coding_tool.check", |it, _, p: CheckCodingTool| async move { it.check_tool(p).await });
+    on.add("coding_tool.set_path", |it, origin, p: SetCodingToolPath| async move { it.set_tool_path(&origin, p).await });
+}
+
+struct Methods<'a> {
+    registry: &'a mut Registry,
+    service: Agents,
+}
+
+impl Methods<'_> {
+    fn add<P, R, F, Fut>(&mut self, name: &'static str, job: F)
+    where
+        P: serde::de::DeserializeOwned + Send + 'static,
+        R: serde::Serialize,
+        F: Fn(Agents, AppOrigin, P) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<R, WorkspaceError>> + Send + 'static,
+    {
+        let service = self.service.clone();
+        self.registry
+            .method(name, move |origin: AppOrigin, params: P| {
+                let done = job(service.clone(), origin, params);
+                async move { done.await.map_err(ErrorBody::from) }
+            });
+    }
+}
+
+/// What the compiler must refuse. Starting a coding tool takes an origin, which
+/// only a request of the app has. This compiles:
+///
+/// ```
+/// use goober_engine::AppOrigin;
+/// use goober_engine::agents::{Agents, StartRun};
+///
+/// async fn start(agents: &Agents, origin: AppOrigin, run: StartRun) {
+///     let _ = agents.start(origin, run).await;
+/// }
+/// ```
+///
+/// and these, for somebody without one, do not:
+///
+/// ```compile_fail
+/// use goober_engine::AppOrigin;
+/// use goober_engine::agents::{Agents, StartRun};
+///
+/// async fn start(agents: &Agents, origin: AppOrigin, run: StartRun) {
+///     let _ = agents.start(run).await;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use goober_engine::AppOrigin;
+/// use goober_engine::agents::{Agents, StartRun};
+///
+/// async fn park(agents: &Agents, origin: AppOrigin, run: StartRun) {
+///     let _ = agents.park(String::new()).await;
+/// }
+/// ```
+#[cfg(doctest)]
+pub mod run_origin {}

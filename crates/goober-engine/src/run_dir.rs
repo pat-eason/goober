@@ -20,6 +20,8 @@ const RUN_DIR: &str = "run";
 const LOCK: &str = "lock";
 const TOKEN: &str = "token";
 const SOCKET: &str = "engine.sock";
+/// Where hooks report to. Shorter than the other one, so it fits as well.
+const HOOK_SOCKET: &str = "hook.sock";
 /// Suffix of a file that is being prepared. No longer than `.sock`, so that a
 /// socket path that fits also fits while it is prepared.
 const NEW: &str = "new";
@@ -95,6 +97,20 @@ impl RunDir {
         Ok(listener)
     }
 
+    /// Make the socket for hooks. The same holds for it as for the other one.
+    /// Nobody knows of it before a program runs in a terminal of this engine, so
+    /// it has its name at once.
+    pub(crate) fn bind_hooks(&self) -> Result<UnixListener, StartError> {
+        let path = self.path.join(HOOK_SOCKET);
+        match fs::remove_file(&path) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(at(&path)(err)),
+            _ => {}
+        }
+        let listener = UnixListener::bind(&path).map_err(at(&path))?;
+        fs::set_permissions(&path, Permissions::from_mode(0o600)).map_err(at(&path))?;
+        Ok(listener)
+    }
+
     /// Let clients find the socket that [`Self::bind`] made.
     pub(crate) fn publish_socket(&self) -> Result<(), StartError> {
         self.publish(&self.new_path(SOCKET), SOCKET)
@@ -103,7 +119,7 @@ impl RunDir {
     /// Remove what clients look for. The lock stays: deleting it would let two
     /// engines each lock a file of that name.
     pub(crate) fn clear(&self) {
-        for name in [SOCKET, TOKEN] {
+        for name in [SOCKET, HOOK_SOCKET, TOKEN] {
             let path = self.path.join(name);
             if let Err(err) = fs::remove_file(&path) {
                 tracing::warn!(path = %path.display(), %err, "could not clean up");

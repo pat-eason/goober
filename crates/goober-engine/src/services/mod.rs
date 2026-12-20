@@ -7,6 +7,7 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 use crate::{Secrets, TrashCan};
 
+use agents::Agents;
 use chat::Chat;
 use files::Files;
 use project_workspace::ProjectWorkspaces;
@@ -17,6 +18,7 @@ use thread_merge::ThreadMerges;
 use threads::Threads;
 use workspace::Workspace;
 
+pub mod agents;
 pub mod chat;
 mod engine;
 mod events;
@@ -37,6 +39,7 @@ pub struct Context {
     pub subscriptions: Subscriptions,
     pub secrets: Secrets,
     pub terminals: Terminals,
+    pub agents: Agents,
     pub workspace: Workspace,
     pub chat: Chat,
     pub files: Files,
@@ -57,8 +60,15 @@ impl Context {
         let subscriptions = Subscriptions::new(database.clone());
         let chat = Chat::new(database.clone(), subscriptions.clone(), secrets.clone());
         let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
+        let terminals = Terminals::new(database.clone(), data_dir);
         Self {
-            terminals: Terminals::new(database.clone(), data_dir),
+            agents: Agents::new(
+                database.clone(),
+                terminals.clone(),
+                subscriptions.clone(),
+                data_dir,
+            ),
+            terminals,
             workspace: Workspace::new(database.clone(), data_dir),
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
             chat,
@@ -84,6 +94,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     threads::register(&mut registry, &context.threads);
     thread_merge::register(&mut registry, &context.thread_merges);
     terminal::register(&mut registry, context);
+    agents::register(&mut registry, &context.agents);
     settings::register(&mut registry, &context.settings);
     project_workspace::register(&mut registry, &context.project_workspaces);
     project_workspace_removal::register(&mut registry, &context.removal);

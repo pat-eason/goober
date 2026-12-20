@@ -121,22 +121,49 @@ impl Gatekeeper {
         accepted: Ticks,
         processes: &impl Processes,
     ) -> Result<Peer, Refusal> {
-        let started = processes.started(pid).ok_or(Refusal::Unidentified)?;
-        if started > accepted {
-            return Err(Refusal::Unidentified);
-        }
-        // A process keeps its parent for as long as that parent lives. So if
-        // the second reading finds the same chain, every pid in the first one
-        // still named the process it was read from.
-        let chain = ancestry(pid, processes)?;
-        if ancestry(pid, processes)? != chain || processes.started(pid) != Some(started) {
-            return Err(Refusal::Unidentified);
-        }
+        let (started, chain) = identify(pid, accepted, processes)?;
         if chain.contains(&self.pid) {
             return Err(Refusal::Descendant);
         }
         Ok(Peer { pid, started })
     }
+
+    /// The peer of `socket` and all its ancestors, itself first. For the socket
+    /// of hooks, which only descendants of the engine have a use for.
+    pub(crate) fn lineage(
+        &self,
+        socket: &impl AsFd,
+        accepted: Ticks,
+        processes: &impl Processes,
+    ) -> Result<Vec<i32>, Refusal> {
+        let user = getsockopt(socket, sockopt::LocalPeerCred).or(Err(Refusal::Unidentified))?;
+        if user.uid() != self.uid {
+            return Err(Refusal::ForeignUser);
+        }
+        let pid = getsockopt(socket, sockopt::LocalPeerPid).or(Err(Refusal::Unidentified))?;
+        let (_, chain) = identify(pid, accepted, processes)?;
+        Ok(chain)
+    }
+}
+
+/// When a process started, and the process with its ancestors.
+fn identify(
+    pid: i32,
+    accepted: Ticks,
+    processes: &impl Processes,
+) -> Result<(Ticks, Vec<i32>), Refusal> {
+    let started = processes.started(pid).ok_or(Refusal::Unidentified)?;
+    if started > accepted {
+        return Err(Refusal::Unidentified);
+    }
+    // A process keeps its parent for as long as that parent lives. So if the
+    // second reading finds the same chain, every pid in the first one still
+    // named the process it was read from.
+    let chain = ancestry(pid, processes)?;
+    if ancestry(pid, processes)? != chain || processes.started(pid) != Some(started) {
+        return Err(Refusal::Unidentified);
+    }
+    Ok((started, chain))
 }
 
 /// `pid` and its ancestors, up to but not including launchd.
