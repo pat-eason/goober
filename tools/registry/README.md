@@ -2,8 +2,9 @@
 
 The assistant, and tools connected over MCP, can work with every part of Goober.
 This folder says what they may do with each method of the engine. Every method has
-exactly one entry. [docs/TOOLS.md](../../docs/TOOLS.md) explains the three classes,
-and [schema.md](schema.md) every field.
+exactly one entry, or a line that says why only the app uses it.
+[docs/TOOLS.md](../../docs/TOOLS.md) explains the three classes, and
+[schema.md](schema.md) every field.
 
 ## When you add a method to the engine
 

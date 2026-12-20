@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   checkRegistry,
   GROUPS,
+  ONLY_THE_APP,
   REASONS,
   readTables,
   STILL_OPEN,
@@ -126,4 +127,19 @@ test("the backlog is what may still be open, and no more", () => {
   const open = readTables(committed("BACKLOG.toml"), () => {});
   const methods = open.map(({ values }) => values.get("method"));
   expect(methods.sort()).toEqual([...STILL_OPEN]);
+});
+
+test("only the app uses these nine", () => {
+  // Written out again, so that adding one takes a second look.
+  expect(ONLY_THE_APP).toEqual([
+    "engine.ping",
+    "events.subscribe",
+    "events.unsubscribe",
+    "files.unwatch",
+    "files.watch",
+    "terminal.attach",
+    "terminal.bind_stream",
+    "terminal.detach",
+    "terminal.resize",
+  ]);
 });

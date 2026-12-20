@@ -78,6 +78,20 @@ always is one, and the user can ask for one from the assistant.
 | `irreversible_bulk` | There is no way back from this |
 | `native_dialog` | You choose the folder in the dialog of your Mac |
 
+## What only the app uses
+
+```toml
+[[app]]
+method = "terminal.resize"
+why = "It tells a program how large its window is, which only the window knows."
+```
+
+Some methods are of use only to a screen and do nothing for a person by themselves,
+so there is nothing to offer. They have an `[[app]]` with a `method` and `why`, and
+nothing else. Which ones is a fixed list, `ONLY_THE_APP` in
+`scripts/lib/tool-registry.ts`, so that no feature is hidden here. What people use
+gets an entry, even when no tool may have it.
+
 ## The backlog
 
 `BACKLOG.toml` has `[[open]]` with a `method` and `why`, and nothing else.
@@ -85,6 +99,7 @@ always is one, and the user can ask for one from the assistant.
 ## What else the check looks for
 
 - A method has no entry, has two, or does not exist.
+- A method that only the app uses has an entry, or another one is passed off as one.
 - Keys, limits, prices, typing, sites, MCP, the assistant's own rules, or anything
   that purges or forgets is in another class than 3.
 - A line has a path on somebody's Mac, something like a key, or a sign that is not

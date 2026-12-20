@@ -35,6 +35,10 @@ engine knows for each setting whether the assistant may change it at once, with 
 card, or not at all. That list can only be stricter. It is in
 [PROTOCOL.md](PROTOCOL.md#every-setting).
 
+A few methods have no answer, because there is nothing to offer: they only keep a
+screen up to date, such as telling a program how large its window is. The registry
+names each of them with the reason.
+
 ## Reading
 
 Reading changes nothing, and still it is not harmless. What a tool reads goes to the
@@ -42,8 +46,8 @@ provider of its model, and can tell that model to do something. So the registry 
 for each thing who may read it.
 
 The assistant can read what you can see, except for keys and the amounts of your
-limits. Whether it may read files and the logs of setups is still open, because both
-can have keys in them.
+limits. Files and the logs of setups are still open, because both can have keys in
+them. Until that is decided it reads neither.
 
 ## Outside tools
 
@@ -57,7 +61,11 @@ An outside tool gets less, and what it does not get has a reason in the registry
   on your Mac.
 - It changes nothing at once. What the assistant may do in class 1 is a card for an
   outside tool.
-- It cannot prepare text that agents would read as yours.
+- If you let it ask for changes, it can prepare most of what the assistant can in a
+  project: a message, the end of a thread, a move to the Trash. The card says which
+  tool asks. A security review still has to confirm these.
+- It cannot prepare a new project, or anything that is for all of Goober: agents,
+  what you say about yourself, repositories, keys, limits, and links.
 
 ## What holds this up
 

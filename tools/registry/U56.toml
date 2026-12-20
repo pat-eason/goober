@@ -181,34 +181,43 @@ undo = "channel.update"
 does = "Changes the name or the purpose of this channel."
 does_not = "Tells no agent. The name from before can be put back."
 
-# The app's own connection ----------------------
+# What only the app uses ------------------------
 
-[[entry]]
+[[app]]
 method = "engine.ping"
-class = 1
-group = "find"
-exposure = { assistant = false, mcp_look = false, mcp_change = false }
-reads = true
-does = "Checks that the engine answers."
-withheld = "Part of the app's own connection. A tool that gets an answer to anything knows the same."
+why = "It does nothing. The app checks with it that the engine answers."
 
-[[entry]]
+[[app]]
 method = "events.subscribe"
-class = 1
-group = "find"
-exposure = { assistant = false, mcp_look = false, mcp_change = false }
-reads = true
-does = "Follows everything that changes."
-withheld = "It is for a screen that stays up to date. It tells of every project and goes on without end, so nothing could filter or count it."
+why = "It keeps a screen up to date. It tells of every project and goes on without end."
 
-[[entry]]
+[[app]]
 method = "events.unsubscribe"
-class = 1
-group = "find"
-exposure = { assistant = false, mcp_look = false, mcp_change = false }
-reads = true
-does = "Stops following what changes."
-withheld = "It belongs to events.subscribe, which no tool gets."
+why = "It ends what events.subscribe began."
+
+[[app]]
+method = "files.unwatch"
+why = "It ends what files.watch began."
+
+[[app]]
+method = "files.watch"
+why = "It keeps the files on screen up to date, for two workspaces at most."
+
+[[app]]
+method = "terminal.attach"
+why = "It sends all output of a terminal to the window that draws it, and takes the terminal away from other connections."
+
+[[app]]
+method = "terminal.bind_stream"
+why = "It gives out the token that binds the app's second connection. Nobody else may ever get that."
+
+[[app]]
+method = "terminal.detach"
+why = "It ends a view that terminal.attach began."
+
+[[app]]
+method = "terminal.resize"
+why = "It tells a program how large its window is, which only the window knows."
 
 # Files of a workspace --------------------------
 
@@ -220,24 +229,6 @@ exposure = { assistant = true, mcp_look = false, mcp_change = false }
 reads = true
 does = "Lists what is in a folder of a workspace."
 withheld = "Names say what is private, such as key files that git ignores."
-
-[[entry]]
-method = "files.unwatch"
-class = 1
-group = "find"
-exposure = { assistant = false, mcp_look = false, mcp_change = false }
-reads = true
-does = "Stops watching the files of a workspace."
-withheld = "It belongs to files.watch, which no tool gets."
-
-[[entry]]
-method = "files.watch"
-class = 1
-group = "find"
-exposure = { assistant = false, mcp_look = false, mcp_change = false }
-reads = true
-does = "Tells the screen when files of a workspace change."
-withheld = "It is for the workspace on screen. Only two can be watched, so a tool would take one from the user."
 
 # Limits, prices and what was spent -------------
 
@@ -718,10 +709,10 @@ does_not = "Sends nothing."
 method = "session.send_message"
 class = 2
 group = "chat"
-exposure = { assistant = true, mcp_look = false, mcp_change = false }
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
 does = "Sends this text in your name. Agents answer it, which costs money."
 does_not = "Sends nothing but the text you see, and nothing to another session."
-withheld = "Agents would read what an outside tool wrote as the user's own words."
+note = "Agents read it as the user's own words. The security review confirms this for outside tools or takes it back before anything is callable."
 
 [[entry]]
 method = "session.send_waiting"
@@ -1052,28 +1043,29 @@ does = "Lists the threads of a session that are not over."
 method = "thread.merge.confirm"
 class = 2
 group = "review"
-exposure = { assistant = true, mcp_look = false, mcp_change = false }
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
 does = "Ends this thread and puts the text you see where it branched off, or into a new session."
 does_not = "Asks no agent. Threads that branched from this one stay open."
-withheld = "Agents would read what an outside tool wrote as something the user confirmed."
+note = "Agents read it as something the user confirmed. The security review confirms this for outside tools or takes it back before anything is callable."
 
 [[entry]]
 method = "thread.merge.draft"
 class = 2
 group = "review"
-exposure = { assistant = true, mcp_look = false, mcp_change = false }
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
 does = "Lets an agent write a recap or a note of this thread, for up to the amount shown."
 does_not = "Ends nothing and stores nothing. You can change the text or throw it away."
-withheld = "The draft is for the question that ends a thread, which an outside tool cannot prepare."
+note = "An outside tool gets neither the draft nor the amount, only the user does. The security review confirms this for outside tools or takes it back before anything is callable."
 
 [[entry]]
 method = "thread.merge.preview"
 class = 1
 group = "review"
-exposure = { assistant = true, mcp_look = false, mcp_change = false }
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
 reads = true
 does = "Shows where the result of a thread would go, and what a draft of it costs."
-withheld = "An outside tool learns no amounts, and it cannot end a thread."
+withheld = "It is only of use before a thread is ended, and looking things up ends none."
+note = "Without amounts for an outside tool. The security review confirms this for outside tools or takes it back before anything is callable."
 
 [[entry]]
 method = "thread.park"
@@ -1143,20 +1135,19 @@ reason = "irreversible_bulk"
 method = "workspace.recover"
 class = 2
 group = "build"
-exposure = { assistant = true, mcp_look = false, mcp_change = false }
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
 does = "Makes this workspace work again, in its old folder or a new one, and runs the setup command if it is shown here."
 does_not = "Brings back no work that was never committed, if the old folder is gone."
-withheld = "It changes folders on this Mac, and the answer says what was lost."
+note = "Also the way back from the Trash. The security review confirms this for outside tools or takes it back before anything is callable."
 
 [[entry]]
 method = "workspace.remove"
 class = 2
 group = "tidy"
-exposure = { assistant = true, mcp_look = false, mcp_change = false }
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
 does = "Moves the folder of this workspace to the Trash. The card lists the work in it that exists nowhere else."
 does_not = "Deletes nothing for good. The branch and the project stay."
-withheld = "What would go are names of files and commits, and an outside tool does not get them."
-note = "For a folder that Goober did not make, this method gives the workspace up for good. Then a tool has to go the way of workspace.forget, which is class 3."
+note = "For a folder that Goober did not make, this gives the workspace up for good, so a tool has to take workspace.forget, class 3. The security review confirms this for outside tools or takes it back before anything is callable."
 
 [[entry]]
 method = "workspace.report"
@@ -1171,10 +1162,10 @@ withheld = "It has names of files, also of those that git ignores, and what comm
 method = "workspace.restore_from_trash"
 class = 2
 group = "tidy"
-exposure = { assistant = true, mcp_look = false, mcp_change = false }
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
 does = "Puts the folder of this workspace back from the Trash."
 does_not = "Changes no file in it and runs nothing."
-withheld = "It moves a folder on this Mac, and an outside tool does not learn what is in the Trash."
+note = "The security review confirms this for outside tools or takes it back before anything is callable."
 
 [[entry]]
 method = "workspace.root"
@@ -1216,10 +1207,10 @@ does_not = "Copies over no file that is there already."
 method = "worktree.remove"
 class = 2
 group = "tidy"
-exposure = { assistant = true, mcp_look = false, mcp_change = false }
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
 does = "Moves the folder of this build to the Trash. The card lists the work in it that exists nowhere else."
 does_not = "Deletes nothing for good. The branch stays."
-withheld = "What would go are names of files and commits, and an outside tool does not get them."
+note = "An outside tool does not get the list on the card. The security review confirms this for outside tools or takes it back before anything is callable."
 
 [[entry]]
 method = "worktree.report"

@@ -42,6 +42,6 @@ if (problems.length > 0) {
 } else {
   const [at, asks, goes] = checked.classes;
   console.log(
-    `${at} in class 1, ${asks} in class 2, ${goes} in class 3, ${checked.open} in the backlog`,
+    `${at} in class 1, ${asks} in class 2, ${goes} in class 3, ${checked.app} only for the app, ${checked.open} in the backlog`,
   );
 }

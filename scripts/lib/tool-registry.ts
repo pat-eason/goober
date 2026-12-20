@@ -34,12 +34,26 @@ const PRINCIPALS = ["assistant", "mcp_look", "mcp_change"] as const;
 export const STILL_OPEN: readonly string[] = [
   "files.read",
   "repository.set_setup",
+  "terminal.spawn",
+  "workspace.setup_log",
+];
+
+/**
+ * Methods that only a screen can use and that do nothing for a person by
+ * themselves, so there is nothing to offer. An `[[app]]` can only be about one
+ * of these, and these can have nothing else. A part of Goober that people use is
+ * never added here, however hard it is to make a tool of it.
+ */
+export const ONLY_THE_APP: readonly string[] = [
+  "engine.ping",
+  "events.subscribe",
+  "events.unsubscribe",
+  "files.unwatch",
+  "files.watch",
   "terminal.attach",
   "terminal.bind_stream",
   "terminal.detach",
   "terminal.resize",
-  "terminal.spawn",
-  "workspace.setup_log",
 ];
 
 /** Methods that only the user calls, whatever an entry says. */
@@ -119,6 +133,8 @@ export interface Checked {
   problems: string[];
   /** How many methods are in the class 1, 2 and 3. */
   classes: [number, number, number];
+  /** How many only the app uses. */
+  app: number;
   open: number;
 }
 
@@ -156,6 +172,7 @@ export function checkRegistry(
 ): Checked {
   const problems: string[] = [];
   const entries: Entry[] = [];
+  const app: { method: string; at: string }[] = [];
   const open: { method: string; at: string }[] = [];
   for (const [file, text] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const say = (line: number, what: string): void => {
@@ -165,12 +182,23 @@ export function checkRegistry(
     for (const table of readTables(text, say)) {
       const tell = (what: string): void => say(table.line, what);
       const at = `${file}:${table.line}`;
-      const expected = file === "BACKLOG.toml" ? "open" : "entry";
-      if (table.name !== expected) {
-        tell(`[[${table.name}]] does not belong here, only [[${expected}]]`);
-      } else if (expected === "open") {
-        const method = checkOpen(table, tell);
-        if (method !== undefined) open.push({ method, at });
+      const expected = file === "BACKLOG.toml" ? ["open"] : ["entry", "app"];
+      if (!expected.includes(table.name)) {
+        tell(`[[${table.name}]] does not belong here`);
+      } else if (table.name === "open") {
+        const method = checkWhy(table, tell);
+        if (method === undefined) continue;
+        open.push({ method, at });
+        if (!STILL_OPEN.includes(method))
+          tell(`${method} needs an entry: nothing new may be left open`);
+      } else if (table.name === "app") {
+        const method = checkWhy(table, tell);
+        if (method === undefined) continue;
+        app.push({ method, at });
+        if (!ONLY_THE_APP.includes(method))
+          tell(
+            `${method} needs an entry: it is not one that only the app uses`,
+          );
       } else {
         const entry = checkEntry(table, tell);
         if (entry) entries.push({ ...entry, at });
@@ -180,7 +208,7 @@ export function checkRegistry(
 
   const known = new Set(methods);
   const seen = new Map<string, string>();
-  for (const { method, at } of [...entries, ...open]) {
+  for (const { method, at } of [...entries, ...app, ...open]) {
     const before = seen.get(method);
     if (before) problems.push(`${at}: ${method} is at ${before} already`);
     else seen.set(method, at);
@@ -201,6 +229,7 @@ export function checkRegistry(
   return {
     problems,
     classes: [count(1), count(2), count(3)],
+    app: app.length,
     open: open.length,
   };
 }
@@ -223,17 +252,15 @@ function checkText(
   }
 }
 
-function checkOpen(
+/** An `[[app]]` or an `[[open]]`: a method and why it is there. */
+function checkWhy(
   { values }: Table,
   tell: (what: string) => void,
 ): string | undefined {
   for (const key of values.keys())
     if (key !== "method" && key !== "why") tell(`${key} is no field of this`);
   checkRemark(values.get("why"), "why", tell);
-  const method = methodOf(values, tell);
-  if (method !== undefined && !STILL_OPEN.includes(method))
-    tell(`${method} needs an entry: nothing new may be left open`);
-  return method;
+  return methodOf(values, tell);
 }
 
 function checkEntry(
@@ -249,6 +276,8 @@ function checkEntry(
     return undefined;
   }
   if (method === undefined) return undefined;
+  if (ONLY_THE_APP.includes(method))
+    tell(`only the app uses ${method}, so it is an [[app]] and not an entry`);
   if (its !== 3 && ONLY_THE_USER.some((it) => it.test(method)))
     tell(`${method} is for the user only, so its class is 3`);
 

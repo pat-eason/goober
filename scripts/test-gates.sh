@@ -682,16 +682,19 @@ screen = "settings/limits"
 field = "limits.daily_stop"
 reason = "spend_lever"
 withheld = "The limits are for all of Goober."'
+DRAWN='[[app]]
+method = "terminal.attach"
+why = "Only a window can draw it."'
 LEFT='[[open]]
 method = "files.read"
 why = "A file can hold keys."'
-registry_repo() { # registry_repo ENTRIES [BACKLOG]: an engine with four methods
+registry_repo() { # registry_repo ENTRIES [BACKLOG]: an engine with five methods
   local r; r=$(new_repo)
   put "$r" tools/registry/U1.toml "$1"
   put "$r" tools/registry/BACKLOG.toml "${2-$LEFT}"
   put "$r" methods.json '{"methods":[{"name":"files.read","origin":"app"},
     {"name":"limits.set","origin":"app"},{"name":"project.move","origin":"app"},
-    {"name":"project.rename","origin":"app"}]}'
+    {"name":"project.rename","origin":"app"},{"name":"terminal.attach","origin":"app"}]}'
   echo "$r"
 }
 expect_registry() { # expect_registry passes|fails NAME REPO [WORDS THAT IT SAYS]
@@ -706,9 +709,26 @@ expect_registry() { # expect_registry passes|fails NAME REPO [WORDS THAT IT SAYS
 }
 ALL="$NAMED
 $MOVED
-$LIMIT"
+$LIMIT
+$DRAWN"
 expect_registry passes "a whole registry" "$(registry_repo "$ALL")" \
-  '1 in class 1, 1 in class 2, 1 in class 3, 1 in the backlog'
+  '1 in class 1, 1 in class 2, 1 in class 3, 1 only for the app, 1 in the backlog'
+expect_registry fails "a feature hidden as the app's own" "$(registry_repo "$NAMED
+$LIMIT
+$DRAWN
+${DRAWN/terminal.attach/project.move}")" 'project.move needs an entry: it is not one that only the app uses'
+expect_registry fails "the app's own offered to a tool" "$(registry_repo "$NAMED
+$MOVED
+$LIMIT
+${MOVED/project.move/terminal.attach}")" 'only the app uses terminal.attach'
+expect_registry fails "the app's own without a reason" "$(registry_repo "$NAMED
+$MOVED
+$LIMIT
+$(printf '%s\n' "$DRAWN" | grep -v '^why')")" 'why needs a text'
+expect_registry fails "the app's own that says who gets it" "$(registry_repo "$ALL
+class = 1")" 'class is no field of this'
+expect_registry fails "the app's own in the backlog" \
+  "$(registry_repo "$ALL" "$DRAWN")" '[[app]] does not belong here'
 expect_registry fails "registry_gate_walks_methods: a method without an entry" \
   "$(registry_repo "$NAMED
 $LIMIT")" 'project.move has no entry'

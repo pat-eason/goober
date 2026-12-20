@@ -1,44 +1,24 @@
-# Methods whose answer is still open, each with the reason. No tool gets any of
-# them. Nothing new may be added: a new method gets an entry with its unit. The
-# list has to be empty before tools are made from the registry.
+# Methods whose answer is still open, each with the reason and with what is
+# proposed. No tool gets any of them. The security review of the assistant and
+# outside tools decides. Nothing new may be added: a new method gets an entry with
+# its unit. The list has to be empty before tools are made from the registry.
 
-# What has to be decided: may the assistant read a text that can hold keys?
+# May the assistant read a text that can hold keys?
 
 [[open]]
 method = "files.read"
-why = "It is reading, and no outside tool gets it. But the engine hands out files such as .env without asking, and what the assistant reads goes to its provider. Those files have to be held back first."
+why = "The engine hands out files such as .env without asking. Proposed: the assistant may read files, but never those that the engine marks as likely secrets. An outside tool reads none."
 
 [[open]]
 method = "workspace.setup_log"
-why = "It is reading, and no outside tool gets it. But a setup command can print keys, and the log keeps them as they came. The assistant needs it to help with a failed setup, so something has to mask them first."
+why = "A setup command can print keys, and the log keeps them as they came. Proposed: no tool gets the log, the assistant included."
 
-# What has to be decided: may a click on a card allow a command that a tool
-# wrote? Until then no tool prepares one.
+# May a click on a card allow a command that a tool wrote?
 
 [[open]]
 method = "repository.set_setup"
-why = "The command runs in every new worktree from then on. A card can show all of it, which would be class 2. If that is not enough it is class 3, and then no reason on the list fits."
+why = "The command runs in every new worktree from then on. Proposed: class 2, with a card that shows all of the command. If the review says no it is class 3, and then no reason on the list fits."
 
 [[open]]
 method = "terminal.spawn"
-why = "A shell or a coding tool alone would be class 2. But it takes any command, folder and list of variables, which is the same question as the setup command. It may need a method that takes less."
-
-# What has to be decided: what is the answer for methods that only a screen can
-# use? They do not just read, there is no Undo, nobody would click a card for
-# them, and there is no place to go.
-
-[[open]]
-method = "terminal.attach"
-why = "It sends all output of a terminal to a window that draws it, takes the terminal away from other connections, and can make the program wait."
-
-[[open]]
-method = "terminal.bind_stream"
-why = "It gives out a token that binds the app's second connection. No tool may ever get that."
-
-[[open]]
-method = "terminal.detach"
-why = "It ends a view that terminal.attach began."
-
-[[open]]
-method = "terminal.resize"
-why = "It tells the program how large its window is, which only the window knows."
+why = "It takes any command, folder and list of variables. Proposed: never a command that a tool wrote, whatever a card shows. A shell or a coding tool alone may need a method that takes less."

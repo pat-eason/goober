@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Every method of the engine has exactly one entry in tools/registry, which says
 # whether a tool does it at once (class 1), prepares it for a click of the user
-# (class 2), or only takes the user to the right screen (class 3). A method
-# without one fails, and so does an entry that says too little or too much.
+# (class 2), or only takes the user to the right screen (class 3). A few, from a
+# fixed list, say instead that only the app uses them. A method without either
+# fails, and so does an entry that says too little or too much.
 #
 # The registry is data. Nothing can be called through it: an entry has no field
 # for code, the folder has no program in it, and no code but the one that
