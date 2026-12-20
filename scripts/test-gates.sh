@@ -146,6 +146,14 @@ seed_fail "window title" $G app/src/main.ts "const w = { title: 'Claude Code' };
 seed_fail "feature constant" $G crates/x/src/a.rs 'const FEATURE_NAME: &str = "Claude Code Panel";'
 seed_pass "docs may say it runs Claude Code" $G docs/a.md 'Goober runs Claude Code.'
 seed_pass "spawning the binary is fine" $G crates/x/src/a.rs 'Command::new("claude")'
+seed_fail "naming_litellm package name" $G app/package.json '{"name": "goober-litellm"}'
+seed_fail "naming_litellm crate" $G crates/x/Cargo.toml 'name = "lite-llm-chat"'
+seed_fail "naming_litellm appId" $G app/builder.yml 'appId: com.example.litellm'
+seed_fail "naming_litellm productName" $G app/builder.yml 'productName: LiteLLM Desk'
+seed_fail "naming_litellm window title" $G app/src/main/window.ts "const w = { title: 'LiteLLM' };"
+seed_fail "naming_litellm document title" $G app/src/renderer/a.ts 'document.title = "LiteLLM";'
+seed_pass "naming_litellm docs" $G docs/a.md 'Goober can use a LiteLLM that you run.'
+seed_pass "naming_litellm a heading" $G app/src/renderer/a.tsx 'const page = { title: "LiteLLM" };'
 
 # --- check-data-dir ---------------------------------------------------------
 G=check-data-dir
@@ -440,6 +448,27 @@ let reply = call.start(&key);'
 seed_pass "the name of a provider is no provider" $G $OTHER 'let id = ProviderId::Anthropic;
 use goober_chat::call::{ContextUse, Refusal};'
 seed_pass "goober-chat has them" $G crates/goober-chat/src/x.rs 'pub struct Anthropic(Http);'
+seed_fail "another service makes a proxy" $G $OTHER 'let it = LiteLlm::new(&address);'
+seed_fail "the till lists models in two places" $G $TILL 'Call::admit(a); call.start(&key);
+proxy.models(&key);
+proxy.models(&key);'
+# What http.rs has to have, without the lines that a case is about.
+HTTP=crates/goober-chat/src/provider/http.rs
+http_with() { # http_with LINES...: a small http.rs with these lines in it
+  printf '%s\n' 'const ONE: &str = "https://one.example/v1";' \
+    'const TWO: &str = "https://two.example/v1";' \
+    '    .redirect(redirect::Policy::none())' '    .no_proxy()' '    .referer(false)' \
+    '    .https_only(https_only)' "$@"
+}
+THREE='const THREE: &str = "https://three.example/v1";'
+seed_pass "fixed_addresses as they should be" $G $HTTP "$(http_with "$THREE" 'Client::builder()')"
+seed_fail "fixed_addresses a fourth one" $G $HTTP "$(http_with "$THREE" 'Client::builder()' 'const FOUR: &str = "https://four.example";')"
+seed_fail "fixed_addresses one without https" $G $HTTP "$(http_with 'const THREE: &str = "http://three.example";' 'Client::builder()')"
+seed_fail "fixed_addresses a second client" $G $HTTP "$(http_with "$THREE" 'Client::builder()' 'Client::new()')"
+seed_fail "fixed_addresses a client that follows" $G $HTTP "$(http_with "$THREE" 'Client::builder()' 'redirect::Policy::limited(3)')"
+seed_fail "fixed_addresses without its rules" $G $HTTP "$THREE"
+seed_fail "fixed_addresses a client elsewhere in goober-chat" $G crates/goober-chat/src/x.rs 'let it = Client::builder().build();'
+seed_fail "fixed_addresses a user's address for a company" $G crates/goober-chat/src/provider/compatible.rs '        Http::to_the_users(address).map(Self)'
 
 # --- check-release-features -------------------------------------------------
 G=check-release-features
@@ -470,6 +499,7 @@ look_into() { # look_into NAME passes|fails ENGINE
 look_into "an engine with real providers" passes "$(engine_with Anthropic)"
 look_into "an engine with the scripted one" fails "$(engine_with Anthropic FakeProvider)"
 look_into "an engine that answers fake.script" fails "$(engine_with Anthropic fake.script)"
+look_into "an engine that goes to the server of a test" fails "$(engine_with Anthropic _ZN11goober_chat8provider7litellm7LiteLlm4stub17h0E)"
 look_into "an engine without a provider" fails "$(engine_with something_else)"
 look_into "an engine with another Trash" fails "$(engine_with Anthropic no_trash)"
 look_into "no engine" fails "$work/none"

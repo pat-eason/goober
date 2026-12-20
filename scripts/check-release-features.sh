@@ -41,6 +41,10 @@ if [ "$(printf '%s\n' "$names" | grep -c 'ChatProvider\|Anthropic' || true)" -eq
 fi
 gate_fail_if_output "a release build has the scripted provider" \
   "$(printf '%s\n' "$names" | grep -i 'FakeProvider\|FakeStream' | head -5 || true)"
+# Constructors that take the address of a test's server. Rust puts the length of
+# a name before it.
+gate_fail_if_output "a release build can be sent to the server of a test" \
+  "$(printf '%s\n' "$names" | grep -E '(4[Hh]ttp|6OpenAi|9Fireworks|9Anthropic|7LiteLlm)4stub' | head -5 || true)"
 gate_fail_if_output "a release build has the methods of the scripted provider" \
   "$(says 'fake\.(script|more|requests|today)')"
 # Builds for tests have a folder that stands for the Trash instead.
