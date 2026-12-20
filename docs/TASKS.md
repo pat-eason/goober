@@ -137,6 +137,7 @@ A build starts with exactly what the user has confirmed.
 | Change after the review or the confirmation | |
 |---|---|
 | A task was added, accepted, changed, dropped, moved, marked as done or set aside, comes after another one, or its text was deleted | It has to be confirmed again |
+| Another coding tool is to be started | The same |
 | An agent suggested something | Nothing. It is not in the build |
 
 A task is `asked` once the program of the coding tool runs, and not before. When it
@@ -155,6 +156,18 @@ One text, as one argument of the program. No shell reads it.
 Brief, drafted by a chat agent and checked by the user. It is background, not the task list.
 (the background, in a block)
 
+Decisions from the planning conversation. The user has made those under "Decided". ...
+
+Decided
+
+Decision 1 of 1 (id TVWXYZ01)
+(the question and the answer, in a block)
+
+Still open
+
+Decision 1 of 1 (id TVWXYZ02)
+(the question and what there is to choose from, in a block)
+
 Tasks. People and agents wrote them in the planning conversation, and the user ...
 
 Task 1 of 2 (id TVWXYZ01)
@@ -167,12 +180,18 @@ Task 2 of 2 (id TVWXYZ02, after 1)
 Before it comes one fixed line that stands before every text from Goober. Blocks
 begin and end with a row of backticks that is longer than any inside. So no text of
 a person, an agent or a model is outside of a block. Characters that nobody sees are
-written out, as `<U+202E>`, in the review and in what is sent.
+written out, as `<U+202E>`, in the review and in what is sent. The background and the
+decisions are left out when there are none.
+
+The tasks are confirmed for one coding tool. For another one they have to be
+confirmed again. Some tools take `@path` for a file to read. Where that cannot be
+turned off, or nobody knows, each `@` is written out as `<U+0040>`, and the user sees
+it like that too.
 
 A run can show what it was given to the letter, whatever the tasks say by then. The
 text is not stored twice: it is put together again from the versions of the tasks,
 the background and the number of the template. Where something was deleted it says
-so.
+so. It cannot do that yet for a text that had decisions in it, and says nothing then.
 
 ## The setting
 

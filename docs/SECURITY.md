@@ -272,6 +272,10 @@ What you confirm is given to a program that can run commands.
   own. No method takes "all", and each task that was shown has to be named.
 - **What cannot be checked:** that every task was on your screen to its last line.
   The page says so, and the engine only checks that it names each of them.
+- **For one coding tool.** What you confirm is for the tool that you were shown. A
+  text with `@path` in it cannot make a tool read that file unseen: either the tool is
+  kept from that, or each `@` is written out. That is also done for a tool of which
+  Goober does not know.
 - **Nothing poses as Goober.** All that people, agents and models wrote stands in
   blocks that it cannot end, between fixed lines that say whose text it is. That
   keeps the parts apart. It does not make a text harmless: a task that asks for

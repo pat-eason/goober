@@ -1392,8 +1392,8 @@ it, whether it is turned on or off. `micro_usd` is null when a model has no pric
 
 **Before a build.** The types are in `tasks_confirm.ts`.
 
-1. `tasks.review` says what is in the build, in which order, and what is not.
-   `text` is what the coding tool gets of it, to the letter. With a `problem` there
+1. `tasks.review` says what is in the build, in which order, and what is not, for
+   the `tool` that is to be started. Show which one that is. `text` is what the coding tool gets of it, to the letter. With a `problem` there
    is none, and it cannot be confirmed.
 2. `tasks.leave_out` leaves one out, or puts it back. Go on with the review in the
    answer. The one before is over.
@@ -1405,7 +1405,7 @@ it, whether it is turned on or off. `micro_usd` is null when a model has no pric
 
 `tasks.of_run` has what a run was started with. `kickoff` is null for one that was
 not started from the list. `start` is `unknown` when the engine ended at the moment
-of the start.
+of the start. `text` is null when it cannot be told to the letter.
 
 | Event | About | When |
 |---|---|---|
@@ -1440,7 +1440,8 @@ of the start.
 | `tasks_not_seen` | `items_seen` is not exactly what the review has |
 | `no_tasks`, `too_many_tasks`, `task_text_deleted`, `handoff_too_large` | The `problem` of a review, and why it cannot be confirmed. The last one is also about a background that is too long |
 | `preview_over` | The review or the confirmation was used, took too long, or is from before the engine started. Show it again |
-| `tasks_changed` | At the start: the tasks are not what was confirmed |
+| `tasks_changed` | At the start: the tasks or the coding tool are not what was confirmed |
+| `tool_unknown` | There is no coding tool with this id |
 | `tasks_open` | A start without tasks, and there are some |
 | `confirmation_not_found` | There is none with this id in this project |
 | `coding_run_not_found` | |

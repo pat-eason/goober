@@ -58,6 +58,7 @@ const LATER = [
   "tasks_not_seen",
   "tasks_open",
   "too_many_tasks",
+  "tool_unknown",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",
