@@ -201,8 +201,11 @@ A coding session runs the user's installed coding CLI in a real terminal, with
 hooks reporting status through `goober-hook` over a separate, report-only Unix
 socket. Hook settings are passed on the command line; Goober does not edit the
 CLI's own settings files. The adapter interface (`CodingAgentAdapter`) builds
-the launch command, turns hook payloads into status events, and finds usage
-after a run ends, so more CLIs can be added behind the same trait.
+the launch command, writes the hook settings and turns reports into status
+events, so more CLIs can be added behind the same trait. One table, in
+`goober-agents/src/status.rs`, makes the state of a run from those events, from
+what its terminal prints and from keys that the user presses. What a run costs is
+not known: the CLI documents no way to tell that a program beside it could use.
 
 ## Repository layout
 

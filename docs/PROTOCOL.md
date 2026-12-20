@@ -14,6 +14,8 @@ are mode 0600.
 | File | What it is |
 |---|---|
 | `engine.sock` | The Unix socket. There is no TCP listener. |
+| `hook.sock` | Where `goober-hook` reports to. See [What reports are](#what-reports-are). |
+| `hooks/` | The settings file of each [coding run](#coding-runs) whose program runs. |
 | `token` | 64 hexadecimal digits (32 random bytes), new at every engine start. |
 | `lock` | Held by the running engine with `flock`. Never deleted. |
 
@@ -812,6 +814,7 @@ about one setting, whose key is the `entity_id`.
 | `notify.sound` | on or off | `false` | at once | no | yes |
 | `tools.build_with` | claude, codex, opencode, pi | `"claude"` | card | no | yes |
 | `tools.warn_above` | 1 to 99 | `6` | card | no | yes |
+| `tools.claude.path` | one line, up to 1023 characters | none | no | yes | no |
 | `assistant.name` | one line, up to 100 characters | `"Goober"` | no | no | yes |
 | `assistant.character` | peanut, station_cat, night_owl, engine, robot | `"peanut"` | no | no | yes |
 | `assistant.color` | rose, lilac, periwinkle, sky, mint, sage, sand, grey | `"sand"` | no | no | yes |
@@ -835,8 +838,8 @@ about one setting, whose key is the `entity_id`.
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
 it belongs to has a method of its own for it. So far those are `limits.set`,
-`links.allow_site`, `links.remove_site` and `workspace.set_root`. The others come
-with the services that use them.
+`links.allow_site`, `links.remove_site`, `workspace.set_root` and
+`coding_tool.set_path`. The others come with the services that use them.
 
 A value of another version of Goober that does not fit this list counts as if
 nobody had chosen one, and a key that is not in it is ignored. Neither is an
@@ -1466,6 +1469,135 @@ have ended and were not closed included, and 400 views for a connection.
 | `input_too_large`, `input_stalled` | `input_stalled`: the program has read nothing for five seconds. Part of the input may have arrived, and everything that was waiting behind it was dropped |
 | `no_stream`, `stream_stalled` | There is no stream connection, or it is not being read |
 | `view_number_used` | The number is not larger than every one before it |
+
+## Coding runs
+
+A coding tool of the user's, at work in a project. The only one so far is Claude
+Code. The types are in `agents.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `coding_run.start` | `StartCodingRun` | `Versioned<CodingRun>`, once its program was started |
+| `coding_run.get` | `ById` | `Versioned<CodingRun>` |
+| `coding_run.list` | `ListCodingRuns` | `Page<CodingRun>`, newest first |
+| `coding_run.seen` | `ById` | `Empty`. The user has looked: `done` becomes `idle` |
+| `coding_run.park` | `ById` | `Versioned<CodingRun>`, once its program has ended |
+| `coding_run.resume` | `ResumeCodingRun` | `Versioned<CodingRun>`, in a new terminal |
+| `coding_tool.check` | `CheckCodingTool` | `CodingToolChecked` |
+| `coding_tool.set_path` | `SetCodingToolPath` | `Empty` |
+
+A run has a terminal, `terminal_id`, with which everything in
+[Terminals](#terminals) works. Typing is done there. Ending it there ends the run.
+
+### Starting one
+
+The engine asks the tool for its version first, each time, through the user's
+login shell. When that shell does not find it, the path in the setting
+`tools.claude.path` is tried. Then it starts
+
+```
+claude --settings <file> --session-id <id> [<text>]
+claude --settings <file> --resume <id> [<text>]
+```
+
+- The file is the engine's own, for this one terminal. It has hooks in it and
+  nothing else. The tool adds them to those that the user has.
+- The text is the `brief`, or the `prompt` of `coding_run.resume`. It is one
+  argument, and is never typed. Its first line is always `The user sent the text
+  below from Goober.`, so that it is no option, no command and no mention of a
+  file to the tool. Hidden characters in it are written out, like `<U+202E>`, and
+  with that it can have at most 64 KiB. With a text, the tool is also told not to
+  read files because the text mentions them
+  (`CLAUDE_CODE_DISABLE_FILE_MENTIONS`).
+- What the tool may do without asking is between the user and the tool. Goober
+  passes no option about it.
+
+It works in the workspace of the project, or in `folder`, which has to be inside
+of that or of one of the project's build worktrees. That one has to be `ready`,
+and no other run may be at work in it.
+
+### States
+
+| State | It begins when | `live.reason` |
+|---|---|---|
+| `starting` | The program was started | |
+| `idle` | A session started, the user interrupted a turn, or they looked at a run that was `done` | |
+| `working` | It got something to do, used a tool, or the user pressed a key that can be an answer | |
+| `needs_you` | It asks for a permission or an answer | `question` |
+| | It has not reported within ten seconds. Perhaps it asks whether it may work in this folder: the terminal shows it | `not_reported` |
+| `done` | A turn ended. `live.running` things can go on, such as a server, and it can wake up by itself (`live.wakeups`) | |
+| `working_background` | A turn ended, and agents that it started go on | |
+| `errored` | A turn ended with an error of the provider | |
+| `unknown` | It was working, and for two minutes there was no report and nothing on its terminal | `silent` |
+| | Its program was stopped, as with Ctrl-Z | `stopped` |
+| `parked` | It was parked | |
+| `ended` | Its program has ended, however it did | |
+| `lost` | The engine ended first | |
+
+There is an event for each change, `coding_run.<state>`, with `was`, `reason`,
+`running` and `wakeups`. `coding_run.session` says that only `can_resume` can
+have changed, and `coding_run.not_started` takes back a `coding_run.starting`
+whose program could not be started: the run is gone, or parked as before.
+
+What a run asks is in `live.question` and in the live message
+`coding_run.question`, which comes when there is a question and when there is none
+any more. It is in no event and not kept. A client that connects later reads it
+from `coding_run.get`. The text is the agent's and can mislead: show it as text
+and as theirs. It can be missing, and it can be cut, which it says.
+
+The tool does not report what a run costs, so nobody can say it yet. `usage_event`
+has nothing about coding runs.
+
+### Parking and resuming
+
+Parking hangs up the terminal, as when its window is closed, and keeps the id of
+the conversation. A run can be parked while it is `done` or `idle`, when nothing
+that it started goes on. `coding_run.resume` goes on with the conversation, for a
+run that is `parked`, `ended` or `lost`. With a `prompt` it also takes one that is
+`done` or `idle`, and parks it first.
+
+`can_resume` is false when the engine is not certain which conversation it was.
+It is certain when the tool reported an id for the folder of the run, and that is
+the id that Goober chose, or the tool's own process reported it, as after `/clear`.
+
+### What reports are
+
+The hooks run `goober-hook <event>`. It reads what the tool gives to a hook and
+sends one JSON object of at most 64 KiB to `hook.sock`, without a frame: `Report`
+in `crates/goober-hook`. The engine closes the connection when the report counts.
+It never answers.
+
+A report has the event's name from the settings file, the session's id, the
+name of the tool in use, some words such as `resume` or `rate_limit`, and what
+goes on in the background by its kind. When the tool asks something, it has the
+command, the file, the address or the question: one line of 500 characters. What
+the user wrote, what the agent wrote and where the transcript is stay behind.
+
+The run is that of the terminal whose token the report has, and the process that
+reports has to descend from the program in that terminal. At most 200 reports a
+second are taken from one run.
+
+### Errors
+
+| Code | When |
+|---|---|
+| `coding_run_not_found` | |
+| `coding_tool_not_found` | Neither the shell nor the setting leads to it |
+| `coding_tool_silent` | It did not say its version, within 20 seconds |
+| `claude_too_old` | Goober needs 2.1.335, for the hook that tells of an interrupted turn |
+| `coding_tool_unknown`, `coding_tool_path_invalid` | |
+| `project_not_found`, `project_closed`, `session_not_found` | |
+| `workspace_not_ready` | |
+| `folder_not_in_project` | Also for a link inside of the workspace that leads out of it |
+| `workspace_has_run` | Another run is at work in the workspace |
+| `prompt_empty`, `prompt_too_long` | About `brief` or `prompt` |
+| `run_busy` | It is at work, or something is being done with it |
+| `run_has_background_work` | Parking would end something that goes on, or keep it from waking up |
+| `run_background_unknown` | It did not say whether anything goes on |
+| `run_not_running` | There is no program to park |
+| `session_id_unverified` | `can_resume` is false |
+
+Starting a terminal can fail as well, with the codes of [terminals](#terminals).
 
 ## Connections and child processes
 
