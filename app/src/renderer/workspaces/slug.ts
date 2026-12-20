@@ -1,0 +1,51 @@
+// What a folder and a branch will be called, to show while a name is typed. The
+// engine decides it (`folder_name` in goober-worktree), and this follows the
+// same rules. Where it is not sure, it says nothing.
+
+/** The longest name of a folder. */
+const LONGEST = 48;
+
+const ACCENTS: Record<string, string> = {
+  ä: "ae",
+  æ: "ae",
+  ö: "oe",
+  ø: "oe",
+  œ: "oe",
+  ü: "ue",
+  ß: "ss",
+};
+
+/** Those whose accent simply goes. */
+const PLAIN = /^[àáâãåçèéêëìíîïñòóôõùúûýÿ]$/;
+
+const plain = (letter: string): string => {
+  const small = letter.toLowerCase();
+  if (small in ACCENTS) return ACCENTS[small] ?? "";
+  if (PLAIN.test(small)) return small.normalize("NFD").charAt(0);
+  return /^[a-z0-9_]$/.test(small) ? small : "-";
+};
+
+/**
+ * - `undefined`: a folder cannot be named after it.
+ * - An empty text: it has letters, but none that a folder gets. The engine makes
+ *   a name up.
+ */
+export function folderName(name: string): string | undefined {
+  const text = name.trim();
+  if (
+    text.startsWith("-") ||
+    text.includes("--") ||
+    !/[\p{Alphabetic}\p{N}]/u.test(text)
+  )
+    return undefined;
+  return [...text.replace(/\p{Mn}/gu, "")]
+    .map(plain)
+    .join("")
+    .replace(/-+/g, "-")
+    .replace(/^[-_]+/, "")
+    .slice(0, LONGEST)
+    .replace(/[-_]+$/, "");
+}
+
+/** Goober's own branches begin with this. */
+export const branchName = (folder: string): string => `goober/${folder}`;

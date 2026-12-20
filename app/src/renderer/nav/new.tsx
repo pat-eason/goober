@@ -1,29 +1,20 @@
-// Making a channel, a project in a folder, and a session.
+// Making a channel and a session. A project is in workspaces/new-project.tsx.
 
 import { useState } from "react";
 import { ChannelMark } from "../identifiers/marks.tsx";
-import { FolderPath, Name, plainName, written } from "../identifiers/names.tsx";
+import { Name, plainName, written } from "../identifiers/names.tsx";
 import { useLimitsFirst } from "../settings/limits-first.ts";
 import { CreateForm } from "../settings/parts/form.tsx";
 import {
-  Button,
   ButtonLink,
   Choice,
   Empty,
   Page,
   Problem,
   TextField,
-  useAction,
 } from "../settings/parts/parts.tsx";
 import { Toggle } from "../settings/parts/saved.tsx";
-import { Refusal } from "./data/problems.ts";
-import {
-  createChannel,
-  createProject,
-  createSession,
-  useAll,
-} from "./data/workspace.ts";
-import { FolderIcon } from "./icons.tsx";
+import { createChannel, createSession, useAll } from "./data/workspace.ts";
 import { goTo, placeOf } from "./places.ts";
 import { Trail } from "./trail.tsx";
 
@@ -94,110 +85,6 @@ export function NewChannel() {
             </>
           )}
         />
-      </Page>
-    </>
-  );
-}
-
-export function NewProject({ channel: wanted }: { channel: string }) {
-  const channels = [...useAll("channels").values()].filter(
-    ({ archived }) => !archived,
-  );
-  const [chosen, setChosen] = useState(wanted);
-  const channel = channels.find(({ id }) => id === chosen) ?? channels[0];
-  const [name, setName] = useState("");
-  const [purpose, setPurpose] = useState("");
-  const [path, setPath] = useState<string>();
-  const dialog = useAction();
-  const choose = () =>
-    dialog.run(async () => {
-      const path = await window.goober.chooseFolder();
-      // Closed without a choice, so the one from before still counts.
-      if (path !== null) setPath(path);
-    });
-  const create = async () => {
-    if (channel === undefined) return;
-    if (path === undefined) throw new Refusal("Choose a folder first.", "path");
-    const workspace = { kind: "folder", path } as const;
-    const params = { channel_id: channel.id, name, purpose, workspace };
-    goTo(placeOf.project(await createProject(params)));
-  };
-  return (
-    <>
-      <Trail parts={[{ name: "New project" }]} />
-      <Page
-        title="New project"
-        lead="A folder on this Mac, and the sessions about it."
-      >
-        {channel === undefined ? (
-          <Empty>
-            <p>A project belongs to a channel, and there is none yet.</p>
-            <ButtonLink weight="main" href={placeOf.newChannel}>
-              New channel
-            </ButtonLink>
-          </Empty>
-        ) : (
-          <CreateForm
-            action="Add project"
-            create={create}
-            fields={(problem) => {
-              const about = problem("path") ?? dialog.problem;
-              return (
-                <>
-                  <div className="two">
-                    <TextField
-                      label="Name"
-                      value={name}
-                      onText={setName}
-                      problem={problem("name")}
-                    />
-                    <Choice
-                      label="Channel"
-                      value={channel.id}
-                      options={channels.map(({ id, name }) => [
-                        id,
-                        plainName(name),
-                      ])}
-                      onChoose={setChosen}
-                      problem={problem("channel_id")}
-                    />
-                  </div>
-                  <fieldset className="plain">
-                    <legend className="label">Folder</legend>
-                    <div className="folder-choice">
-                      <Button
-                        busy={dialog.busy}
-                        data-invalid={about !== undefined || undefined}
-                        onClick={() => void choose()}
-                      >
-                        <FolderIcon />
-                        {path === undefined
-                          ? "Choose folder"
-                          : "Choose another"}
-                      </Button>
-                      {path !== undefined && <FolderPath of={{ text: path }} />}
-                    </div>
-                    {about === undefined ? (
-                      <p className="note">
-                        Folder, not isolated. What runs in this project works on
-                        these files directly.
-                      </p>
-                    ) : (
-                      <Problem>{about}</Problem>
-                    )}
-                  </fieldset>
-                  <TextField
-                    label="What it's for. Agents here read this."
-                    lines={3}
-                    value={purpose}
-                    onText={setPurpose}
-                    problem={problem("purpose")}
-                  />
-                </>
-              );
-            }}
-          />
-        )}
       </Page>
     </>
   );

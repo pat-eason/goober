@@ -320,6 +320,11 @@ a workspace setup command is a string the user typed into the app, once per repo
 - While it runs, the command is
   visible in the process list
   to every user of the Mac. Do not put secrets in it.
+- The app shows all of the command before it is saved and beside every button
+  that runs it, and marks characters that nobody would see. If it was changed in
+  another window in between, nothing runs, and the app shows the new one.
+- The app shows what it prints as text. Sequences for a terminal are taken out, so
+  it can't set a title, reach the clipboard or make a link.
 - What it prints can hold secrets too. It goes to a file that only you can read,
   `logs/workspace-setup/` in the data directory, at most 1 MiB, and to nothing
   else. The file is kept until the next attempt begins, the workspace is removed
