@@ -7,5 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# Functions only. Starting programs, sockets and the database are the engine's.
+[dependencies]
+goober-hook = { path = "../goober-hook" }
+goober-text = { path = "../goober-text" }
+serde_json = "1.0.157"
+
 [lints]
 workspace = true

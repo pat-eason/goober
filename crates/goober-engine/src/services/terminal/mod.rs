@@ -442,6 +442,18 @@ impl Terminals {
         Some(self.live(id).ok()?.answers.subscribe())
     }
 
+    /// The terminal whose program is among these processes, and which of them it
+    /// is. Only while it runs.
+    pub(crate) fn program_among(&self, pids: &[i32]) -> Option<(Id, i32)> {
+        let running = self.running();
+        let mut all = running.terminals.values();
+        all.find_map(|live| {
+            let pid = live.terminal.pid() as i32;
+            let runs = pids.contains(&pid) && live.terminal.exit_status().is_none();
+            runs.then(|| (live.id.clone(), pid))
+        })
+    }
+
     /// The terminal that a hook's token belongs to. Only while its program
     /// runs.
     pub fn hook_terminal(&self, token: &str) -> Option<Id> {
@@ -456,7 +468,7 @@ impl Terminals {
         owner
     }
 
-    /// Where hooks report to. Nobody listens there yet.
+    /// Where hooks report to. The service of coding runs listens there.
     pub fn hook_socket(&self) -> &Path {
         &self.inner.hook_socket
     }

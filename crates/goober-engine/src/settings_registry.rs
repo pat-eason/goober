@@ -179,6 +179,8 @@ pub const SETTINGS: &[Spec] = &[
     Spec::new("tools.build_with", Tools, name(CodingTool::NAMES, "claude")).card(),
     // Goober warns above this many running coding sessions.
     Spec::new("tools.warn_above", Tools, number(1, 99, 6)).card(),
+    // A program that Goober runs when the user's shell does not find the tool.
+    Spec::new("tools.claude.path", Tools, line(Limits::PATH_BYTES, None)).user_only(),
 
     Spec::new("assistant.name", Assistant, line(Limits::NAME, Some("Goober"))),
     Spec::new("assistant.character", Assistant, name(&["peanut", "station_cat", "night_owl", "engine", "robot"], "peanut")),

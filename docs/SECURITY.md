@@ -610,6 +610,35 @@ How the invariants hold for programs in terminals. The details are in
   clipboard and the window, and what it draws for a new view holds none. Live
   output is passed on unchanged, so a view has to ignore them too.
 
+## Coding runs
+
+How the invariants hold for coding tools. The details are in
+[PROTOCOL.md](PROTOCOL.md#coding-runs).
+
+- **Starting (I3).** Starting, parking and resuming take an `AppOrigin`. A text
+  for the tool is one argument with a fixed first line. Nothing types it.
+- **What a tool may do.** Goober passes no option about permissions and answers
+  no question. `scripts/check-hook.sh` fails when code names such an option.
+- **The tool's own files (I6).** Its settings, credentials, history and
+  transcripts are neither read nor written. The hooks are in a file of Goober's,
+  given to one program and removed when that has ended. Goober starts the tool
+  for its version, and for a run.
+- **Reports (I2, I8).** They come in on a socket that takes nothing else and never
+  answers. Which run one is about is decided by the token of the terminal and by
+  the process that sends it, which has to descend from the program in that
+  terminal. Nothing that the report says about itself counts.
+- **What a report can do.** It changes the state of its own run, says what that
+  run asks, and says which conversation it is in. The last is believed only for
+  the run's own folder, and only from a process that the tool itself has started
+  or for the id that Goober chose. A command that the tool runs is started by it
+  as well, so it can name another conversation of that folder.
+- **What is kept.** What a run asks is in memory while it asks, and in no log,
+  event or file. What kind of step it did last is in memory while it runs. A
+  brief and the folder are text that a purge removes.
+- **The wrong side of the token.** Everything that runs in the terminal of a run
+  has its token. Such a program can say that this run is done when it is not. It
+  cannot speak for another run, and nothing starts or ends because of a report.
+
 ## Terminals in the app
 
 What a program prints is untrusted, whoever started it: it can be a file, a web

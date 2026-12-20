@@ -184,6 +184,17 @@ export const SETTINGS = {
     user_only: false,
     undoable: true,
   },
+  "tools.claude.path": {
+    group: "tools",
+    type: "text",
+    most: 1023,
+    lines: false,
+    empty: false,
+    default: null,
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
   "assistant.name": {
     group: "assistant",
     type: "text",
@@ -402,6 +413,7 @@ export interface SettingValues {
   "notify.sound": boolean;
   "tools.build_with": "claude" | "codex" | "opencode" | "pi";
   "tools.warn_above": number;
+  "tools.claude.path": string | null;
   "assistant.name": string;
   "assistant.character":
     | "peanut"

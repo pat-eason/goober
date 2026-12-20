@@ -332,6 +332,46 @@ expect_fail "the crate is missing" "$r" $G
 r=$(chat_repo ''); put "$r" crates/goober-chat/Cargo.toml 'not a manifest'
 expect_fail "the tree cannot be read" "$r" $G
 
+# --- check-hook --------------------------------------------------------------
+G=check-hook
+HOOK=crates/goober-hook/src/main.rs
+seed_fail "prints" $G $HOOK 'fn main() { println!("{}", 1); }'
+seed_fail "prints an error" $G $HOOK 'fn main() { eprintln!("no"); }'
+seed_fail "writes to its output" $G $HOOK 'fn main() { let _ = std::io::stdout(); }'
+seed_fail "runs something" $G $HOOK 'use std::process::Command;'
+seed_fail "reads a file" $G $HOOK 'fn main() { let _ = std::fs::read("x"); }'
+seed_fail "ends with another code" $G $HOOK 'fn main() { std::process::exit(2); }'
+seed_pass "ends with 0" $G $HOOK 'fn main() { std::process::exit(0); }'
+seed_pass "others may print" $G crates/x/src/main.rs 'fn main() { println!("{}", 1); }'
+seed_fail "no questions asked" $G crates/x/src/a.rs 'let f = "--dangerously-skip-permissions";'
+seed_fail "a mode of its own" $G crates/x/src/a.rs 'let f = "--permission-mode";'
+seed_fail "uses a transcript" $G crates/x/src/a.rs 'let p = it.transcript_path;'
+seed_pass "a comment may explain" $G crates/x/src/a.rs '// Never `--permission-mode`.'
+hook_repo() { # hook_repo HOOK_DEPENDENCIES: goober-hook among other crates
+  local r; r=$(new_repo)
+  rm -r "$r/crates"
+  put "$r" Cargo.toml '[workspace]
+resolver = "3"
+members = ["crates/*"]'
+  manifest "$r" goober-pty ''
+  manifest "$r" goober-text ''
+  manifest "$r" between '[dependencies]
+goober-pty = { path = "../goober-pty" }'
+  manifest "$r" goober-hook "$1"
+  (cd "$r" && cargo generate-lockfile --offline --quiet)
+  echo "$r"
+}
+expect_pass "the list of characters" "$(hook_repo '[dependencies]
+goober-text = { path = "../goober-text" }')" $G
+expect_fail "depends on goober-pty" "$(hook_repo "[dependencies]
+$PTY")" $G
+expect_fail "through another crate" "$(hook_repo '[dependencies]
+between = { path = "../between" }')" $G
+r=$(hook_repo ''); rm -r "$r/crates/goober-hook"
+expect_fail "the crate is missing" "$r" $G
+r=$(hook_repo ''); put "$r" crates/goober-hook/Cargo.toml 'not a manifest'
+expect_fail "the tree cannot be read" "$r" $G
+
 # --- check-m2-standalone, the crates it depends on ---------------------------
 G=check-m2-standalone
 expect_tree pass "no such dependency" ''

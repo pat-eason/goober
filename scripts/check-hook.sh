@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# The program that coding tools run as a hook is silent and powerless (I8), and
+# Goober leaves what the tools keep for themselves alone (I6).
+#
+# - goober-hook prints nothing, runs nothing, touches no file and has nothing of
+#   the engine in it. Its tests see what it does; this sees what it could do.
+# - No code asks a coding tool to skip its questions, and none has a use for the
+#   transcripts that the tools write.
+# Usage: check-hook.sh [repo-root]
+set -euo pipefail
+. "$(dirname "$0")/lib/gate.sh"
+gate_init "${1:-}"
+
+gate_fail_if_output "goober-hook could print, run something or touch a file" \
+  "$(gate_rust '^crates/goober-hook/src/' |
+    grep -E '(print(ln)?|dbg|write(ln)?)!|std(out|err)\(|process::(Command|\{)|Command::new|[^a-z_]fs::|File::|exit\([^0]' || true)"
+
+gate_fail_if_output "Goober does not choose what a coding tool may do without asking" \
+  "$(gate_rust '^(crates|bench)/.*\.rs$' |
+    grep -E -e '--(dangerously-skip-permissions|allow-dangerously|permission-mode)|bypassPermissions' || true)"
+
+gate_fail_if_output "transcripts belong to the tool that writes them" \
+  "$(gate_rust '^(crates|bench)/.*/src/.*\.rs$' | grep -E 'transcript_path|agent_transcript' || true)"
+
+if [ ! -f crates/goober-hook/Cargo.toml ]; then
+  # Only in a checkout without Rust code, such as the ones of test-gates.sh.
+  if [ -f Cargo.toml ]; then gate_fail "crates/goober-hook is missing"; fi
+  gate_done
+fi
+if ! tree=$(cargo tree --locked -p goober-hook -e normal --all-features --target all --prefix none 2>&1); then
+  gate_fail "cargo tree failed" "$tree"
+  gate_done
+fi
+if ! printf '%s\n' "$tree" | grep -q '^goober-hook v'; then
+  gate_fail "cargo tree does not show goober-hook" "$tree"
+fi
+gate_fail_if_output "goober-hook depends on another part of Goober" \
+  "$(printf '%s\n' "$tree" | grep -E '^goober-' | grep -Ev '^goober-(hook|text) v' || true)"
+
+gate_done
