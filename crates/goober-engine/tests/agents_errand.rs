@@ -159,6 +159,8 @@ fn killed_after_the_start() {
     assert_eq!(told(&mut yard), ["entered"]);
     let runs = yard.scene.app.query("SELECT state FROM coding_run");
     assert_eq!(runs, [["lost"]]);
+    let log = yard.scene.engine.log();
+    assert!(!log.contains("a run that never started"), "it did not try");
     let (next, _tool) = yard.start(json!({}));
     yard.until(&next, "idle");
 }
