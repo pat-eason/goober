@@ -74,6 +74,20 @@ fn listener() -> (tempfile::TempDir, std::path::PathBuf, UnixListener) {
     (dir, path, listener)
 }
 
+/// The next connection, or a failure when none comes.
+fn accepted(listener: &UnixListener) -> UnixStream {
+    listener.set_nonblocking(true).expect("sets it");
+    let started = Instant::now();
+    loop {
+        if let Ok((connection, _)) = listener.accept() {
+            connection.set_nonblocking(false).expect("sets it");
+            return connection;
+        }
+        assert!(started.elapsed() < PATIENCE, "it reports nothing");
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
 fn received(connection: &mut UnixStream) -> Report {
     let mut bytes = Vec::new();
     connection.read_to_end(&mut bytes).expect("reads");
@@ -89,7 +103,7 @@ fn a_report_arrives() {
         "tool_input": {"command": "ls\u{1b}[0m"},
     });
     feed(&mut child, input.to_string().as_bytes());
-    let (mut connection, _) = listener.accept().expect("accepts");
+    let mut connection = accepted(&listener);
     let report = received(&mut connection);
     assert_eq!(report.token, "the-token");
     assert_eq!(report.event, "PermissionRequest", "not what the input says");
@@ -134,7 +148,7 @@ fn the_engine_is_slow() {
     let (_dir, path, listener) = listener();
     let mut child = hook(&["Stop"], Some(&path));
     feed(&mut child, b"{}");
-    let held = listener.accept().expect("accepts");
+    let held = accepted(&listener);
     is_silent(child, "never answered");
     drop(held);
     let mut child = hook(&["Stop"], Some(&path));
@@ -150,7 +164,7 @@ fn the_input_does_not_end() {
         let mut child = hook(&["Stop"], Some(&path));
         let mut stdin = child.stdin.take().expect("piped");
         stdin.write_all(begun.as_bytes()).expect("writes");
-        let (mut connection, _) = listener.accept().expect("accepts");
+        let mut connection = accepted(&listener);
         let report = received(&mut connection);
         assert!(report.cut_off, "the event is told all the same");
         assert_eq!(report.event, "Stop");
