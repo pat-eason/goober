@@ -33,6 +33,20 @@ const LATER = [
   "workspace_trashed",
   "workspace_unfinished_work",
   "workspace_unreadable",
+  // The files of a workspace.
+  "file_in_git",
+  "file_is_link",
+  "file_not_a_folder",
+  "file_not_downloaded",
+  "file_not_found",
+  "file_not_readable",
+  "file_not_regular",
+  "file_path_invalid",
+  "files_timeout",
+  "not_subscribed",
+  "watch_failed",
+  "watch_limit",
+  "workspace_not_ready",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",
@@ -61,13 +75,14 @@ test("every error that the protocol lists has words of its own", () => {
   const found = [
     codesUnder("### Errors"),
     codesUnder("### Errors of repositories and worktrees"),
+    codesUnder("### Errors of files"),
     codesUnder("### Errors of the settings"),
     codesUnder("### Errors of the chat"),
     // What `provider.test` answers with. The others are ends of a reply.
     codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
   ];
   // So a change of the document cannot make this pass by finding nothing.
-  expect(found.map((codes) => codes.length > 4)).toEqual(Array(5).fill(true));
+  expect(found.map((codes) => codes.length > 4)).toEqual(Array(6).fill(true));
   const codes = found
     .flat()
     .concat([

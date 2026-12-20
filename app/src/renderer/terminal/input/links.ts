@@ -4,6 +4,7 @@
 
 import type { IBufferLine, IBufferRange, Terminal } from "@xterm/xterm";
 import { externalAddress, localAddress } from "../../../preload/address.ts";
+import { HIDDEN_CLASS } from "../../shell/hidden.ts";
 
 export interface Link {
   /** The whole address, with a host in other scripts spelled out. */
@@ -28,7 +29,11 @@ export function readLink(address: string): Link | undefined {
   };
 }
 
-const ADDRESS = /\bhttps?:\/\/[^\s<>"'`\p{Cc}\p{Cf}]+/gu;
+/** A character that nobody sees ends an address, as a space does. */
+const ADDRESS = new RegExp(
+  `\\bhttps?://[^\\s<>"'\`\\p{Cc}${HIDDEN_CLASS}]+`,
+  "gu",
+);
 
 /** Where the addresses in a text are. */
 export function findAddresses(

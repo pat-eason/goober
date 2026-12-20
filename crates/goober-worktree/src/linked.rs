@@ -9,10 +9,11 @@
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{Mode, OFlags, fstat, open, openat};
+use goober_files::open::{leads_to, open_git_file};
+use rustix::fs::fstat;
 
 use crate::error::Refused;
-use crate::place::{NO_LINKS, id, open_stored, path_of, real_path};
+use crate::place::{id, open_stored, path_of, real_path};
 use crate::record::{clean, find_record, line_of};
 
 /// What is where a worktree was made.
@@ -56,9 +57,7 @@ impl Linked {
 
     /// Whether the path still leads to it, and through no link.
     pub fn is_in_place(&self) -> bool {
-        let found = open(&self.path, NO_LINKS, Mode::empty());
-        let found = found.and_then(|it| fstat(&it));
-        found.is_ok_and(|stat| id(&stat) == self.id)
+        leads_to(&self.path, self.id)
     }
 
     /// Where the folder is now. None when the system does not say.
@@ -121,9 +120,7 @@ pub fn look_at(common_dir: &Path, path: &Path) -> Result<Seen, Refused> {
 /// The name of the record that the `.git` file in `folder` asks for, if that is
 /// one of this repository.
 pub(crate) fn record_named_in(folder: &OwnedFd, common_dir: &Path, path: &Path) -> Option<String> {
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = openat(folder, ".git", flags, Mode::empty()).ok()?;
-    let line = line_of(file.into())?;
+    let line = line_of(open_git_file(folder).ok()?.into())?;
     let named = clean(&path.join(line.strip_prefix("gitdir: ")?));
     let worktrees = named.parent()?;
     // Git removes `worktrees` with the last record in it, so look at what is

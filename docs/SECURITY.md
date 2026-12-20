@@ -438,6 +438,46 @@ for it in their data directory, and `scripts/check-trash.sh` makes sure of it.
 when all commits of the branch are in the branch that it was made from, and git
 compares and deletes in one step, so that a commit made meanwhile keeps it.
 
+## Reading files
+
+A repository can come from anybody, and an agent can be at work in a workspace
+while you look at it. So showing its files follows these rules:
+
+- **Nothing outside of the workspace is read.** The app names a workspace and a
+  path in it. A path with `..`, an empty part or a slash at the start is refused.
+  The engine goes from the open folder of the workspace to the file one name at a
+  time, and follows no link, wherever it leads. What is read is the file that was
+  opened, so it does not matter who swaps what in between. A workspace whose
+  folder was moved or replaced is not read at all.
+- **What git keeps is not shown.** `.git` is refused and not listed, at any depth,
+  in any spelling that the drive takes for the same name.
+- **Only files are read.** A pipe, a socket or a device is not even opened, as far
+  as can be told before, because opening one can already do something.
+- **Nothing is run and nothing is changed.** Looking at a file starts no program,
+  no git and no filter, and reads no setting of the repository. A check of this
+  repository fails when the code for it writes, renames, deletes or starts
+  anything.
+- **Everything has a limit.** At most 2 MiB and 50,000 lines of a file, 5,000
+  entries of a folder, and 10 seconds for a drive that does not answer. A file
+  that iCloud keeps online is not fetched.
+- **Nobody else learns of it.** Text, names and paths go to the connection that
+  asked. They are in no log, no event and no database, and no agent gets them.
+- **Secrets.** Files such as `.env`, private keys and `.npmrc` are your own, so
+  you can open them. They are marked, going by their names, so that the app asks
+  first. A secret in a file with an ordinary name has no mark.
+- **Characters that hide.** A text can hold characters that nobody sees, or that
+  make it read in another order than a program does. There is one list of them,
+  in `crates/goober-text`, and the app writes them out as `<U+202E>`.
+- **Watching.** Only a workspace that is on screen is watched, and two at most.
+  The app is told that something changed and not what.
+
+What stays open:
+
+- A hard link looks like any other file, and package managers such as pnpm use
+  them. One that leads to a file outside of the workspace is read. Whoever made
+  it could read that file before.
+- A folder in which another drive is mounted is a part of the workspace.
+
 ## Terminals
 
 How the invariants hold for programs in terminals. The details are in
@@ -520,7 +560,7 @@ These are gaps, stated plainly.
   Time Machine or disk snapshots, or text already sent to a provider, and
   deleting a backup also removes the migration rollback it held. A recap or a
   note that was made from a message is a text of its own: purging the message
-  lists it and does not delete it.
+  lists it, and deletes it only when you say so.
 - **A channel is purged at its end.** The name and purpose of a channel that is
   in use cannot be purged, nor only what they were before: it has to be archived
   first, without an open project in it, and cannot be restored afterwards.

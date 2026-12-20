@@ -113,6 +113,23 @@ go again, unless something is left that cannot be removed safely. What a
 workspace is isolated from, and what not, is in
 [SECURITY.md](SECURITY.md#workspace-isolation).
 
+### Looking at the files
+
+- `goober-files` lists a folder, reads a file and watches a folder. It goes from
+  an open folder to one name at a time, so no link and no swap leads it outside.
+  `goober-worktree` opens what it copies with the same code. It knows nothing of
+  git, and nothing in it writes or starts anything.
+- `services/files` says which folder belongs to a workspace and whether it can be
+  looked at now, and passes on what `goober-files` found. Whoever knows what git
+  ignores gives it an `IgnoreProvider`.
+- A watch is the system's own: macOS tells which folders changed, and when it has
+  lost track. The engine looks at nothing by itself, so a workspace costs nothing
+  while nothing happens in it or nobody has it on screen. One watch serves all
+  connections that look at the same workspace, and ends with the last of them.
+- `goober-text` has the one list of characters that nobody sees, and the rules for
+  them. The engine refuses them in names, the chat looks through them for forged
+  speakers, and the app gets a generated copy to write them out.
+
 ## Terminals
 
 `goober-pty` opens pseudo-terminals, reads them and keeps their screens. The
@@ -200,6 +217,8 @@ after a run ends, so more CLIs can be added behind the same trait.
 | `crates/goober-agents` | Coding-agent adapters |
 | `crates/goober-worktree` | Git repositories, worktrees and copied files |
 | `crates/goober-trash` | Moving a folder to the Trash |
+| `crates/goober-files` | Reading and watching the files of a folder |
+| `crates/goober-text` | Characters that nobody sees |
 | `crates/goober-engine` | The engine binary |
 | `crates/goober-hook` | The hook binary |
 | `app/` | Electron app |

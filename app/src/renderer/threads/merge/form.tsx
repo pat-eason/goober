@@ -18,13 +18,13 @@ import {
 } from "react";
 import { Amount } from "../../chat/cost.tsx";
 import { put as putMessage } from "../../chat/data/talk.ts";
-import { parts } from "../../chat/text/hidden.ts";
 import { plainName } from "../../identifiers/names.tsx";
 import { explain, explainCode } from "../../nav/data/problems.ts";
 import { useAll } from "../../nav/data/workspace.ts";
 import { goTo, placeOf } from "../../nav/places.ts";
 import { announce } from "../../settings/parts/messages.ts";
 import { Button, Problem, TextField } from "../../settings/parts/parts.tsx";
+import { parts } from "../../shell/hidden.ts";
 import { goToMessage } from "../begins.tsx";
 import { put } from "../data/threads.ts";
 import type { Threads } from "../data/tree.ts";

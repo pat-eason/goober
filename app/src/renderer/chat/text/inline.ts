@@ -5,6 +5,7 @@
 // Where that needs a limit, what is beyond it stays as it was written.
 
 import { externalAddress } from "../../../preload/address.ts";
+import { HIDDEN_CLASS } from "../../shell/hidden.ts";
 import { closing, handleAt } from "../data/mentions.ts";
 
 export type Inline =
@@ -61,7 +62,11 @@ const ENTITIES: Record<string, string> = {
   "#39": "'",
 };
 const ANGLED = /<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*)>/y;
-const BARE = /https:\/\/[^\s<>"`[\]\p{C}]+/uy;
+/** A character that nobody sees ends an address, as a space does. */
+const BARE = new RegExp(
+  `https://[^\\s<>"\`[\\]\\p{Cc}\\p{Cn}\\p{Co}\\p{Cs}${HIDDEN_CLASS}]+`,
+  "uy",
+);
 const PUNCTUATION = /^[!-/:-@[-`{-~]/;
 const WIDE_PUNCTUATION = /[\p{P}\p{S}]/u;
 const LETTER = /[\p{L}\p{N}]$/u;

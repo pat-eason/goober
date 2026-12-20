@@ -342,7 +342,7 @@ test("a paste with line breaks is shown before it goes in", async ({
   await expect(dialog(page)).toContainText("Paste 2 lines?");
   await expect(dialog(page)).toContainText("One control character");
   await expect(dialog(page).locator("pre")).toHaveText(
-    'rm -r important\necho "[U+202E]gone"[201~\n',
+    'rm -r important\necho "<U+202E>gone"[201~\n',
     { useInnerText: true },
   );
   // Return, pressed out of habit, pastes nothing.
