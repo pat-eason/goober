@@ -99,6 +99,12 @@ fn suggest_hostile_blocks() {
         app.say(session, "Go on.");
         app.until("burst.finished");
         assert_eq!(app.waiting(project), [""; 0], "{end}");
+        // Nor if somebody asks for it to be read.
+        let page = app.page(session);
+        let last = page["messages"].as_array().expect("a list").last();
+        let last = id(last.expect("the reply"));
+        app.run("fake.tasks", json!({"fault": "none", "read": last}));
+        assert_eq!(app.waiting(project), [""; 0], "{end}");
     }
     app.script("openai", json!([{"text": [list], "open": true}]));
     app.say(session, "Go on.");

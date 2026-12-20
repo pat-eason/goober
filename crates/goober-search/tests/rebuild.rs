@@ -398,15 +398,22 @@ fn a_start_knows_whether_the_index_is_good() {
     store.close().expect("closes");
     raw(dir.path())
         .execute_batch(
-            "DROP TRIGGER content_goes_after_its_document;
+            "PRAGMA foreign_keys = OFF;
+             DROP TABLE task_asked;
+             DROP TABLE task_block;
+             DROP TABLE task_dep;
+             DROP TABLE task_version;
+             DROP TABLE task;
+             ALTER TABLE project DROP COLUMN tasks_suggest;
+             DROP TRIGGER content_goes_after_its_document;
              DROP TRIGGER search_doc_leaves_its_text;
              DROP TRIGGER search_doc_keeps_its_number;
              DROP TABLE search_gone;
              DROP TABLE search_text;
              DROP TABLE search_state;
-             DELETE FROM schema_version WHERE version = (SELECT max(version) FROM schema_version);",
+             DELETE FROM schema_version WHERE version > 2;",
         )
-        .expect("goes back one version");
+        .expect("goes back to before there was an index");
     let store = open(dir.path());
     assert_eq!(needed(&store).expect("looks"), Some(Reason::Migrated));
     Rebuild::begin(&store, Actor::System, Reason::Migrated)

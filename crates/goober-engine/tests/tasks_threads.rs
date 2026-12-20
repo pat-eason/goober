@@ -126,6 +126,8 @@ fn suggest_after_the_thread_was_let_go() {
     assert_eq!(app.accept(&found), Err("suggestion_stale".to_owned()));
     app.value("thread.restore", json!({"id": thread}));
     assert_eq!(read(&mut app, &sow), [""; 0]);
+    // Only the two that were made to fail did.
+    assert_eq!(engine.log().matches("were not read").count(), 2);
 }
 
 #[test]
