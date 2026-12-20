@@ -9,6 +9,7 @@ pub mod agents;
 pub mod attention;
 pub mod chat;
 pub mod events;
+pub mod files;
 pub mod frame;
 pub mod handoff;
 pub mod handshake;

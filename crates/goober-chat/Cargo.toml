@@ -13,6 +13,7 @@ fake-provider = ["tokio/sync"]
 
 [dependencies]
 goober-secrets = { path = "../goober-secrets" }
+goober-text = { path = "../goober-text" }
 # HTTP client. Only TLS is switched on (rustls, not OpenSSL): no HTTP/2, so
 # ending a stream closes its connection, and no compression, cookies, JSON or
 # system proxy.

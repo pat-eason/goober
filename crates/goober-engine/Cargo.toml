@@ -16,12 +16,14 @@ test-providers = ["goober-chat/fake-provider"]
 [dependencies]
 getrandom = "0.4.4"
 goober-chat = { path = "../goober-chat" }
+goober-files = { path = "../goober-files" }
 goober-paths = { path = "../goober-paths" }
 goober-protocol = { path = "../goober-protocol" }
 goober-pty = { path = "../goober-pty" }
 goober-search = { path = "../goober-search" }
 goober-secrets = { path = "../goober-secrets" }
 goober-store = { path = "../goober-store" }
+goober-text = { path = "../goober-text" }
 goober-trash = { path = "../goober-trash" }
 goober-worktree = { path = "../goober-worktree" }
 libc = "0.2.191"

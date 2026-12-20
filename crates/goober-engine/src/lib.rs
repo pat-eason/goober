@@ -43,8 +43,8 @@ pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
-    Context, chat, project_workspace, project_workspace_removal, project_workspace_runner, search,
-    settings, terminal, threads, workspace,
+    Context, chat, files, project_workspace, project_workspace_removal, project_workspace_runner,
+    search, settings, terminal, threads, workspace,
 };
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;

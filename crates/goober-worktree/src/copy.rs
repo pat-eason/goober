@@ -23,9 +23,11 @@ use std::io::{Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
+use goober_files::Refused as Unopened;
+use goober_files::open::open_file;
 use rustix::fs::{
-    AtFlags, FileType, Mode, OFlags, RenameFlags, fchmod, fstat, mkdirat, open, openat,
-    renameat_with, statat, unlinkat,
+    AtFlags, FileType, Mode, OFlags, RenameFlags, fchmod, mkdirat, open, openat, renameat_with,
+    statat, unlinkat,
 };
 use rustix::io::Errno;
 
@@ -181,18 +183,7 @@ fn open_source(top: &OwnedFd, path: &str, limits: CopyLimits) -> Result<Source, 
         directory = Some(next);
     }
     let directory = directory.as_ref().unwrap_or(top);
-    // Opening a pipe would wait for somebody to write to it.
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = openat(directory, name, flags, Mode::empty()).map_err(|err| match err {
-        Errno::LOOP => SYMLINK,
-        Errno::NOENT => NOT_FOUND,
-        Errno::OPNOTSUPP | Errno::NXIO => NOT_REGULAR,
-        _ => FAILED,
-    })?;
-    let stat = fstat(&file).map_err(|_| FAILED)?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
-        return Err(NOT_REGULAR);
-    }
+    let (file, stat) = open_file(directory, name).map_err(cannot_open)?;
     let size = u64::try_from(stat.st_size).unwrap_or(u64::MAX);
     if size > limits.file {
         return Err(TOO_LARGE);
@@ -212,22 +203,21 @@ fn split(path: &str) -> (Vec<&str>, &str) {
 
 /// Go into a directory. None when there is nothing with this name.
 fn enter(directory: &OwnedFd, name: &str) -> Result<Option<OwnedFd>, Refused> {
-    match openat(directory, name, DIRECTORY, Mode::empty()) {
+    match goober_files::open::enter(directory, name) {
         Ok(next) => Ok(Some(next)),
-        Err(Errno::NOENT) => Ok(None),
-        // For a link, macOS says one or the other.
-        Err(Errno::LOOP | Errno::NOTDIR) => Err(if is_link(directory, name) {
-            SYMLINK
-        } else {
-            NOT_REGULAR
-        }),
-        Err(_) => Err(FAILED),
+        Err(Unopened::NotFound) => Ok(None),
+        Err(err) => Err(cannot_open(err)),
     }
 }
 
-fn is_link(directory: &OwnedFd, name: &str) -> bool {
-    let stat = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW);
-    stat.is_ok_and(|it| FileType::from_raw_mode(it.st_mode) == FileType::Symlink)
+fn cannot_open(err: Unopened) -> Refused {
+    match err {
+        Unopened::Link => SYMLINK,
+        Unopened::NotFound => NOT_FOUND,
+        Unopened::NotAFile | Unopened::NotAFolder => NOT_REGULAR,
+        Unopened::Path | Unopened::Git => OUTSIDE,
+        _ => FAILED,
+    }
 }
 
 /// Where a file goes.

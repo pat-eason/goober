@@ -22,11 +22,14 @@ import type {
   CreateSession,
   DraftMerge,
   Empty,
+  FileContent,
+  FileList,
   ForkThread,
   GetSettings,
   GetSetupLog,
   ListAll,
   ListChannels,
+  ListFiles,
   ListMessages,
   ListProjects,
   ListSessions,
@@ -48,6 +51,7 @@ import type {
   ProjectPurge,
   ProviderTest,
   PurgeText,
+  ReadFile,
   RecoverWorkspace,
   RemoveWorkspace,
   RenameProject,
@@ -94,6 +98,7 @@ import type {
   UsageSession,
   UsageToday,
   Versioned,
+  WatchFiles,
   WorkspaceForgotten,
   WorkspaceRecovery,
   WorkspaceRemoval,
@@ -184,6 +189,10 @@ export interface Calls {
   "usage.today": Call<Empty, UsageToday>;
   "usage.session": Call<ById, UsageSession>;
   "provider.test": Call<ModelName, ProviderTest>;
+  "files.list": Call<ListFiles, FileList>;
+  "files.read": Call<ReadFile, FileContent>;
+  "files.watch": Call<WatchFiles, Empty>;
+  "files.unwatch": Call<WatchFiles, Empty>;
   // What a terminal shows comes over a port: see `GooberApi.terminalPort`.
   "terminal.spawn": Call<SpawnTerminal, Versioned<Terminal>>;
   "terminal.get": Call<ById, Versioned<Terminal>>;

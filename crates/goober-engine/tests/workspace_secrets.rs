@@ -427,8 +427,8 @@ fn workspace_nothing_logged() {
     }
 
     // None was forgotten. `terminal_privacy.rs` does the same for terminals, and
-    // `search_flow.rs` for the search.
-    let others = ["engine.", "events.", "terminal.", "search."];
+    // `search_flow.rs` for the search and `files_private.rs` for files.
+    let others = ["engine.", "events.", "terminal.", "search.", "files."];
     let all = methods().into_iter();
     let all: BTreeSet<_> = all
         .filter(|it| !others.iter().any(|other| it.starts_with(other)))
