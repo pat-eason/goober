@@ -15,6 +15,10 @@
 //! Control characters are not in the list, because `char::is_control` knows
 //! them. Both functions count them as hidden.
 
+#[cfg(feature = "alike")]
+pub mod alike;
+pub mod fence;
+
 use std::borrow::Cow;
 use std::fmt::Write as _;
 

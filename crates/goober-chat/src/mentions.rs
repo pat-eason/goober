@@ -1,5 +1,7 @@
 //! Finding out who a message is for.
 
+use goober_text::fence::Fences;
+
 use crate::names::{AgentId, Handle, is_handle_byte};
 
 /// An agent that can be mentioned.
@@ -14,45 +16,22 @@ pub struct Member {
 /// code, where an at sign is usually part of the code.
 pub fn mentions(text: &str, members: &[Member]) -> Vec<AgentId> {
     let mut found: Vec<AgentId> = Vec::new();
-    let mut fence: Option<(u8, usize)> = None;
+    let mut fences = Fences::default();
     let mut prose = String::with_capacity(text.len());
     for line in text.split(['\n', '\r']) {
-        match (fence, fence_mark(line)) {
-            (None, Some((mark, length, info))) if mark == b'~' || !info.contains('`') => {
-                fence = Some((mark, length));
-            }
-            (Some((open, length)), Some((mark, closing, rest)))
-                if mark == open && closing >= length && rest.trim().is_empty() =>
-            {
-                fence = None;
-            }
-            (None, _) => {
-                prose.push_str(line);
-                prose.push('\n');
-            }
-            (Some(_), _) => {}
+        if fences.is_outside(line) {
+            prose.push_str(line);
+            prose.push('\n');
         }
         // Inline code can go over a line end but not over the end of a
         // paragraph or into a fence.
-        if fence.is_some() || line.trim().is_empty() {
+        if fences.is_open() || line.trim().is_empty() {
             collect(&prose, members, &mut found);
             prose.clear();
         }
     }
     collect(&prose, members, &mut found);
     found
-}
-
-/// The fence that a line opens or closes: its character, its length, and what
-/// comes after it. It can stand in a quote or a list, so the indent is free.
-fn fence_mark(line: &str) -> Option<(u8, usize, &str)> {
-    let line = line.trim_start_matches(|c: char| c.is_whitespace() || c == '>');
-    let mark = *line.as_bytes().first()?;
-    if mark != b'`' && mark != b'~' {
-        return None;
-    }
-    let length = line.bytes().take_while(|b| *b == mark).count();
-    (length >= 3).then(|| (mark, length, &line[length..]))
 }
 
 /// Reads a piece of text without fences.
