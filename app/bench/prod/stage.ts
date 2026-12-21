@@ -8,6 +8,7 @@
 import type { Method, Outcome } from "@goober/protocol";
 import type { GooberApi } from "../../src/preload/api.ts";
 import { charcoal } from "../../src/renderer/shell/tokens/charcoal.ts";
+import { addFonts } from "../../src/renderer/shell/tokens/fonts.ts";
 import { applyPalette } from "../../src/renderer/shell/tokens/palette.ts";
 import { ColorGuard } from "../../src/renderer/terminal/emulator/color-guard.ts";
 import { graphics } from "../../src/renderer/terminal/emulator/graphics.ts";
@@ -18,7 +19,6 @@ import {
 import type { Link } from "../../src/renderer/terminal/input/links.ts";
 import type { Paste } from "../../src/renderer/terminal/input/paste.ts";
 import { readLook } from "../../src/renderer/terminal/look.ts";
-import "../../src/renderer/shell/tokens/fonts.css";
 import "../../src/renderer/shell/tokens/tokens.css";
 import {
   ContextCounter,
@@ -71,6 +71,7 @@ window.addEventListener("unhandledrejection", ({ reason }) =>
 );
 
 const started = epoch();
+addFonts();
 applyPalette(charcoal);
 const byId = (id: string) => document.getElementById(id) as HTMLElement;
 const marker = byId("marker");
