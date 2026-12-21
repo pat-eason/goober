@@ -10,6 +10,7 @@ use crate::{Secrets, TrashCan};
 
 use agents::Agents;
 use chat::Chat;
+use chatgpt_tokens::ChatGptTokens;
 use files::Files;
 use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
@@ -25,6 +26,7 @@ use workspace::Workspace;
 pub mod agents;
 pub mod chat;
 mod chatgpt_auth;
+pub mod chatgpt_tokens;
 mod engine;
 mod events;
 pub mod files;
@@ -53,6 +55,7 @@ pub struct Context {
     pub agents: Agents,
     pub workspace: Workspace,
     pub chat: Chat,
+    pub chatgpt: ChatGptTokens,
     pub search: Search,
     pub files: Files,
     pub project_workspaces: ProjectWorkspaces,
@@ -98,6 +101,7 @@ impl Context {
             tasks: Tasks::new(database.clone(), chat.clone(), previews.clone()),
             previews,
             litellm: LiteLlmSettings::new(database.clone(), secrets.clone(), chat.clone()),
+            chatgpt: ChatGptTokens::new(database.clone(), secrets.clone()),
             chat,
             files: Files::new(database.clone(), subscriptions.clone()),
             removal: Removal::new(project_workspaces.clone(), trash),
@@ -118,6 +122,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     workspace::register(&mut registry, context);
     chat::register(&mut registry, &context.chat);
     chatgpt_auth::register(&mut registry, context);
+    chatgpt_tokens::register(&mut registry, context);
     search::register(&mut registry, context);
     threads::register(&mut registry, &context.threads);
     thread_merge::register(&mut registry, &context.thread_merges);

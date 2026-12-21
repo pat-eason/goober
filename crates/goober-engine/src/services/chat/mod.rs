@@ -145,7 +145,7 @@ impl Chat {
 /// stops all reads for a moment and may end this one, which is no reason to
 /// break off a conversation. A client that gets such an error asks again, and
 /// here there is none.
-async fn look_up<T: Send + 'static>(
+pub(super) async fn look_up<T: Send + 'static>(
     database: &Database,
     job: impl Fn(&Reader<'_>) -> Result<T, StoreError> + Clone + Send + 'static,
 ) -> Result<T, StoreError> {
