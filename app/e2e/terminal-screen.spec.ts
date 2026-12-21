@@ -621,9 +621,11 @@ test("a terminal can be used with a screen reader, large text and little room", 
     });
   const usual = await columns();
   expect(usual).toBeGreaterThan(80);
-  await page.evaluate(() =>
-    document.documentElement.style.setProperty("--text-scale", "2"),
-  );
+  await page.evaluate(() => {
+    const { style } = document.documentElement;
+    style.setProperty("--text-scale", "2");
+    style.setProperty("--code-size", "26");
+  });
   await expect.poll(columns).toBeLessThan(0.6 * usual);
   await expect.poll(fits).toBe(true);
   expect(await violations(page)).toEqual([]);

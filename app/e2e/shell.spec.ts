@@ -79,7 +79,7 @@ test("hardening: a page is given no permission", async ({ goober }) => {
   expect(answers).toEqual(["denied", "denied", "NotAllowedError"]);
 });
 
-test("preload_surface: the page gets five functions", async ({ goober }) => {
+test("preload_surface: the page gets eight functions", async ({ goober }) => {
   const page = await goober.launch();
   const keys = await page.evaluate(() => Object.keys(window.goober).sort());
   const snapshot = join(import.meta.dirname, "preload-surface.snap");
@@ -574,8 +574,14 @@ test("layout: every arrangement fits the window without overlap", async ({
   // Below that there is no room for the sidebar, and the strip runs across.
   await page.setViewportSize({ width: 700, height: 600 });
   await expect(page.locator(".sidebar")).toBeHidden();
-  const { strip, screen } = await frame(page);
-  expect(strip.y + strip.height).toBeLessThanOrEqual(screen.y);
+  for (const place of ["left", "right", "top", "bottom"]) {
+    await set(page, "data-strip", place);
+    const { strip, screen } = await frame(page);
+    const [first, second] =
+      place === "bottom" ? [screen, strip] : [strip, screen];
+    expect(first.y + first.height, place).toBeLessThanOrEqual(second.y);
+    expect(strip.width, place).toBe(screen.width);
+  }
 });
 
 const FAKE_TERMINAL = join(import.meta.dirname, "fake-terminal.mjs");
