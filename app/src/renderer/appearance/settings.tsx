@@ -2,7 +2,7 @@
 // shows everywhere at once, and there is nothing to save.
 
 import { SETTINGS } from "@goober/protocol";
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import {
   Button,
   Choice,
@@ -165,8 +165,17 @@ function Own({
         if (look["look.palette"] !== "own") await choose("look.palette", "own");
       }),
     );
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The keys for the standard look work here too. What had the keyboard is
+    // hidden then, so it goes to the palette that is chosen now.
+    if (!shown && box.current?.contains(document.activeElement))
+      box.current.parentElement
+        ?.querySelector<HTMLElement>(".palettes :checked")
+        ?.focus();
+  }, [shown]);
   return (
-    <div className="own-colors" hidden={!shown}>
+    <div ref={box} className="own-colors" hidden={!shown}>
       {OWN.map(({ id, label }) => (
         <label key={id} className="own-color">
           {label}

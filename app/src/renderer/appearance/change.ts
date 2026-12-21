@@ -8,7 +8,7 @@
 import type { SettingValues } from "@goober/protocol";
 import { explain } from "../nav/data/problems.ts";
 import { resetSettings, setSetting } from "../nav/data/workspace.ts";
-import { keepFocus, toast } from "../settings/parts/messages.ts";
+import { toast } from "../settings/parts/messages.ts";
 import { type LookKey, type OwnKey, useAhead } from "./look.tsx";
 
 /** Rejects when the engine does not take it. Then it looks as before. */
@@ -75,8 +75,6 @@ export async function backToStandard(): Promise<void> {
   for (const timer of settling.values()) clearTimeout(timer);
   settling.clear();
   useAhead.setState({ standard: true, own: {} });
-  // The user's own colours are hidden now, and one of them may have had it.
-  keepFocus();
   if (storing !== undefined) return;
   try {
     const undo = await storeStandard();
