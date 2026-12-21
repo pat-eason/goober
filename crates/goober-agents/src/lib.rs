@@ -16,10 +16,13 @@ use std::path::Path;
 pub use goober_hook::{About, Question, Report};
 
 mod claude;
+pub mod codex;
 pub mod prompt;
+pub mod registry;
 pub mod status;
 
 pub use claude::Claude;
+pub use codex::Codex;
 
 /// Something that happened in a coding session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,18 +121,23 @@ impl fmt::Display for Version {
 pub struct Launch<'a> {
     /// The name of the program, or its path.
     pub program: &'a str,
-    /// The settings file that was written for this run.
-    pub settings: &'a Path,
+    /// The program that hooks run: an absolute path, in UTF-8.
+    pub hook: &'a Path,
+    /// The settings file that was written for this run, for a tool that has
+    /// [`CodingAgentAdapter::settings`].
+    pub settings: Option<&'a Path>,
     pub session: Session<'a>,
-    /// Made by [`prompt::argument`], so it cannot be taken for anything else.
+    /// Made by [`prompt::argument_for`] with the tool's guard, so it cannot be
+    /// taken for anything else.
     pub prompt: Option<&'a prompt::Argument>,
 }
 
 /// Which conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Session<'a> {
-    /// A new one, with this id.
-    New(&'a str),
+    /// A new one, with this id when the tool takes one (see
+    /// [`CodingAgentAdapter::names_sessions`]).
+    New(Option<&'a str>),
     /// The one that has this id.
     Resume(&'a str),
 }
@@ -165,14 +173,57 @@ pub trait CodingAgentAdapter: Send + Sync {
     /// The first version that has everything Goober uses.
     fn oldest(&self) -> Version;
 
-    /// The settings file for one run. `hook` is the program that reports.
-    fn settings(&self, hook: &Path) -> String;
+    /// The user-only setting with the path of the program, for when the login
+    /// shell does not find it.
+    fn path_setting(&self) -> &'static str;
+
+    /// More to ask the program, beside its version, before a run: such as its
+    /// help, to see that it takes what Goober passes. Nothing else may be asked.
+    fn probe_args(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+
+    /// Whether what [`probe_args`](Self::probe_args) printed shows a program that
+    /// takes the arguments of [`launch`](Self::launch).
+    fn supports(&self, _probe: &str) -> bool {
+        true
+    }
+
+    /// The code of the error for a program that does not.
+    fn unsupported(&self) -> &'static str {
+        "coding_tool_unsupported"
+    }
+
+    /// The settings file for one run, for a tool that takes one. `hook` is the
+    /// program that reports.
+    fn settings(&self, hook: &Path) -> Option<String>;
 
     /// The program and its arguments.
     fn launch(&self, launch: &Launch<'_>) -> Vec<String>;
 
     /// Variables for the program, beside those that every terminal has.
     fn variables(&self, launch: &Launch<'_>) -> Vec<(&'static str, String)>;
+
+    /// What in a text for the tool has to be written out, because the tool would
+    /// act on it. A tool that is told with a variable has none.
+    fn guard(&self) -> prompt::Guard {
+        prompt::Guard::NONE
+    }
+
+    /// Whether Goober chooses the id of a new session. If not, the run is bound
+    /// to the first one that a start reports, and another one later marks it
+    /// as changed.
+    fn names_sessions(&self) -> bool;
+
+    /// Whether the tool reports a start as soon as its program runs. If not,
+    /// silence says nothing, and the run is not taken to be asking something.
+    fn reports_start(&self) -> bool;
+
+    /// The folder in a project that has settings of the tool's own, which can
+    /// add hooks. None when Goober does not look for one.
+    fn project_folder(&self) -> Option<&'static str> {
+        None
+    }
 
     /// What a report means. None when it means nothing here.
     fn event(&self, report: &Report) -> Option<Event>;

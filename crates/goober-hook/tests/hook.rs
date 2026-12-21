@@ -115,6 +115,40 @@ fn a_report_arrives() {
     is_silent(child, "a good report");
 }
 
+/// As Codex runs it: `--tool codex` before the event. A patch in the place of a
+/// command is not the question.
+#[test]
+fn a_codex_report_arrives() {
+    let (_dir, path, listener) = listener();
+    for (tool, question) in [("Bash", Some("ls")), ("apply_patch", None)] {
+        let mut child = hook(&["--tool", "codex", "PermissionRequest"], Some(&path));
+        let input =
+            json!({"session_id": "s-1", "tool_name": tool, "tool_input": {"command": "ls"}});
+        feed(&mut child, input.to_string().as_bytes());
+        let mut connection = accepted(&listener);
+        let report = received(&mut connection);
+        assert_eq!(report.event, "PermissionRequest");
+        let text = report.question.map(|it| it.text);
+        assert_eq!(text.as_deref(), question, "{tool}");
+        drop(connection);
+        is_silent(child, tool);
+    }
+    // Arguments that are not known are reported as nothing.
+    for args in [
+        &["--tool", "vim", "Stop"][..],
+        &["--tool", "codex"],
+        &["Stop", "Stop"],
+        &["--tool", "codex", "Stop", "x"],
+        &[],
+    ] {
+        let mut child = hook(args, Some(&path));
+        feed(&mut child, b"{}");
+        is_silent(child, &format!("{args:?}"));
+    }
+    listener.set_nonblocking(true).expect("sets it");
+    assert!(listener.accept().is_err(), "nothing was reported");
+}
+
 #[test]
 fn nobody_listens() {
     let (dir, path, listener) = listener();

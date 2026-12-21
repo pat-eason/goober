@@ -9,7 +9,7 @@
 //! what the tool gets. Nothing is ever left out silently.
 
 use std::error;
-use std::fmt;
+use std::fmt::{self, Write};
 
 /// The largest argument, in bytes, with everything that was added.
 pub const BYTES: usize = 64 * 1024;
@@ -50,9 +50,33 @@ impl fmt::Display for Refused {
 
 impl error::Error for Refused {}
 
+/// Characters that a tool reads as something to do, and that are therefore
+/// written out like the hidden ones, as `<U+0040>`. Each tool has its own: see
+/// [`crate::CodingAgentAdapter::guard`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Guard {
+    /// Wherever they stand.
+    pub anywhere: &'static [char],
+    /// Where they begin a line. The text always begins one.
+    pub line_start: &'static [char],
+}
+
+impl Guard {
+    /// For a tool that is told in another way, or that reads none.
+    pub const NONE: Self = Self {
+        anywhere: &[],
+        line_start: &[],
+    };
+}
+
 /// Make the argument. This is the only way to get one, and it is also what the
 /// user has to be shown before.
 pub fn argument(text: &str) -> Result<Argument, Refused> {
+    argument_for(text, Guard::NONE)
+}
+
+/// The same for a tool with this guard.
+pub fn argument_for(text: &str, guard: Guard) -> Result<Argument, Refused> {
     if text.trim().is_empty() {
         return Err(Refused::Empty);
     }
@@ -61,12 +85,29 @@ pub fn argument(text: &str) -> Result<Argument, Refused> {
         return Err(Refused::TooLong);
     }
     let text = text.replace("\r\n", "\n");
-    let shown = goober_text::visible(&text, "\n\t");
+    let shown = guarded(&goober_text::visible(&text, "\n\t"), guard);
     let argument = format!("{FIRST_LINE}\n\n{shown}");
     if argument.len() > BYTES {
         return Err(Refused::TooLong);
     }
     Ok(Argument(argument))
+}
+
+/// Write out what the guard names, in the same form as a hidden character.
+fn guarded(text: &str, guard: Guard) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut line_start = true;
+    for it in text.chars() {
+        let named = guard.anywhere.contains(&it) || (line_start && guard.line_start.contains(&it));
+        if named {
+            // Writing into a string does not fail.
+            let _ = write!(out, "<U+{:04X}>", u32::from(it));
+        } else {
+            out.push(it);
+        }
+        line_start = it == '\n';
+    }
+    out
 }
 
 #[cfg(test)]

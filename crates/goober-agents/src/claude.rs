@@ -90,7 +90,62 @@ impl CodingAgentAdapter for Claude {
         Version(2, 1, 335)
     }
 
-    fn settings(&self, hook: &Path) -> String {
+    fn path_setting(&self) -> &'static str {
+        "tools.claude.path"
+    }
+
+    /// It takes `--session-id`.
+    fn names_sessions(&self) -> bool {
+        true
+    }
+
+    /// `SessionStart` comes before the first prompt. Without it, the tool asks
+    /// something first, such as whether it may work in this folder.
+    fn reports_start(&self) -> bool {
+        true
+    }
+
+    fn settings(&self, hook: &Path) -> Option<String> {
+        Some(self.settings_file(hook))
+    }
+
+    fn launch(&self, launch: &Launch<'_>) -> Vec<String> {
+        let settings = launch.settings.unwrap_or(Path::new(""));
+        let mut argv = vec![
+            launch.program.to_owned(),
+            "--settings".to_owned(),
+            settings.to_string_lossy().into_owned(),
+        ];
+        match launch.session {
+            Session::New(Some(id)) => argv.extend(["--session-id".to_owned(), id.to_owned()]),
+            Session::New(None) => {}
+            Session::Resume(id) => argv.extend(["--resume".to_owned(), id.to_owned()]),
+        }
+        // As documented: `claude --resume <session> "check the tests too"`. It
+        // is no option and no command, because of its first line.
+        argv.extend(launch.prompt.map(|it| it.as_str().to_owned()));
+        argv
+    }
+
+    fn variables(&self, launch: &Launch<'_>) -> Vec<(&'static str, String)> {
+        // Text can come from a review or from an agent, and `@` with a path in
+        // it would read that file without asking.
+        let sends = launch.prompt.is_some();
+        let off = ("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1".to_owned());
+        sends.then_some(off).into_iter().collect()
+    }
+
+    fn event(&self, report: &Report) -> Option<Event> {
+        self.event_of(report)
+    }
+
+    fn begins_session(&self, report: &Report) -> bool {
+        report.event == "SessionStart"
+    }
+}
+
+impl Claude {
+    fn settings_file(&self, hook: &Path) -> String {
         let hooks: Map<String, Value> = HOOKS
             .into_iter()
             .map(|(event, goes_on)| {
@@ -110,31 +165,7 @@ impl CodingAgentAdapter for Claude {
         json!({ "hooks": hooks }).to_string()
     }
 
-    fn launch(&self, launch: &Launch<'_>) -> Vec<String> {
-        let mut argv = vec![
-            launch.program.to_owned(),
-            "--settings".to_owned(),
-            launch.settings.to_string_lossy().into_owned(),
-        ];
-        match launch.session {
-            Session::New(id) => argv.extend(["--session-id".to_owned(), id.to_owned()]),
-            Session::Resume(id) => argv.extend(["--resume".to_owned(), id.to_owned()]),
-        }
-        // As documented: `claude --resume <session> "check the tests too"`. It
-        // is no option and no command, because of its first line.
-        argv.extend(launch.prompt.map(|it| it.as_str().to_owned()));
-        argv
-    }
-
-    fn variables(&self, launch: &Launch<'_>) -> Vec<(&'static str, String)> {
-        // Text can come from a review or from an agent, and `@` with a path in
-        // it would read that file without asking.
-        let sends = launch.prompt.is_some();
-        let off = ("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1".to_owned());
-        sends.then_some(off).into_iter().collect()
-    }
-
-    fn event(&self, report: &Report) -> Option<Event> {
+    fn event_of(&self, report: &Report) -> Option<Event> {
         let detail = report.detail.as_deref();
         Some(match report.event.as_str() {
             "SessionStart" if detail == Some("compact") => Event::Compacted,
@@ -172,10 +203,6 @@ impl CodingAgentAdapter for Claude {
             // program ends, and the engine sees that itself.
             _ => return None,
         })
-    }
-
-    fn begins_session(&self, report: &Report) -> bool {
-        report.event == "SessionStart"
     }
 }
 
@@ -387,11 +414,12 @@ mod tests {
         let id = "00893aaf-19fa-41d2-8238-13269b9b3ca0";
         let launch = |session, prompt| Launch {
             program: "claude",
-            settings: Path::new("/d/run/hooks/t.json"),
+            hook: Path::new("/a/goober-hook"),
+            settings: Some(Path::new("/d/run/hooks/t.json")),
             session,
             prompt,
         };
-        let new = launch(Session::New(id), None);
+        let new = launch(Session::New(Some(id)), None);
         assert_eq!(
             Claude.launch(&new),
             [
@@ -421,7 +449,7 @@ mod tests {
             Claude.variables(&resumed),
             [("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1".to_owned())]
         );
-        for session in [Session::New(id), Session::Resume(id)] {
+        for session in [Session::New(Some(id)), Session::Resume(id)] {
             for prompt in [None, Some(&prompt)] {
                 for argument in Claude.launch(&launch(session, prompt)) {
                     for never in [
@@ -441,7 +469,7 @@ mod tests {
     fn the_settings_have_hooks_and_nothing_else() {
         let hook = "/Applications/A \"b\".app/goober-hook";
         let settings: Value =
-            serde_json::from_str(&Claude.settings(Path::new(hook))).expect("JSON");
+            serde_json::from_str(&Claude.settings(Path::new(hook)).expect("a file")).expect("JSON");
         assert_eq!(settings.as_object().map(Map::len), Some(1));
         let hooks = settings["hooks"].as_object().expect("hooks");
         assert_eq!(hooks.len(), HOOKS.len());

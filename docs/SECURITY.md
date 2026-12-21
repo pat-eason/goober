@@ -685,6 +685,60 @@ How the invariants hold for coding tools. The details are in
   has its token. Such a program can say that this run is done when it is not. It
   cannot speak for another run, and nothing starts or ends because of a report.
 
+## Codex
+
+How the invariants hold for Codex, beside what holds for every coding tool. What
+each point relies on in Codex's source is in [CODEX.md](CODEX.md), with links.
+
+- **One written list (I3, I5).** Goober starts `codex --no-daemon -c hooks={…}`,
+  then `--` and the text, or the same with `resume` and the session id. Nothing
+  else: no option about approvals, the sandbox, profiles, features, folders, a
+  local model, the cloud or a server, never `exec` or `app-server`. A test holds
+  the list element by element, parses the `-c` value as TOML and allows only the
+  hook keys; `scripts/check-hook.sh` fails when code names such an option. A
+  Codex whose help lacks `--no-daemon`, or a prompt after the options, is not
+  started (`codex_version_unsupported`).
+- **No shared server.** Without `--no-daemon` Codex would run the session in a
+  background server of its own, whose hooks have another environment and whose
+  commands do not descend from the run's terminal. With it, the hook has this
+  terminal's token, and the engine can check where a report comes from.
+- **Trust is the user's (I3).** Codex runs a hook only once the user has trusted
+  it in `/hooks`. The `-c` layer could also write that trust, or a folder's;
+  Goober writes neither and never skips trust. Its hook is the same string on
+  every launch, so the user trusts it once, and its command is an absolute path in
+  single quotes with nothing looked up in `PATH`.
+- **Without trust Goober says so.** Until the hook reports, a Codex run stays
+  `starting`, then with the reason `untracked`: Goober only knows that the program
+  runs. It is never `working`, `needs_you` or `done` from silence, and it waits
+  for nobody.
+- **Codex's own files (I6).** Goober never opens, lists or writes anything in
+  Codex's folder in the home folder, and never sets the variable that moves it.
+  It does not know the user's sign-in. `scripts/check-forbidden-strings.sh` fails
+  when code names them, and a test runs with that folder closed to everybody.
+- **Text (I3).** A text for Codex is one argument after `--`, behind the fixed
+  first line. `@` and `$` act anywhere in it, so they are written out
+  (`<U+0040>`, `<U+0024>`); `/` and `!` are written out where a line begins. The
+  card shows the text as it is sent. A patch that Codex asks about is file
+  content, so it is no question text.
+- **A repository's own settings.** A project can bring a `.codex/` folder with
+  hooks and settings. Codex loads them only when the user trusts the folder, and
+  runs each hook only when the user trusts it; a build worktree is trusted when
+  its main checkout is. Goober does not judge them, never opens them, and changes
+  nothing that it passes or believes because of them. `coding_tool.project_settings`
+  says where they are, so that the app can show "This project has its own Codex
+  settings" before a run.
+- **Which conversation.** Codex takes no session id from Goober. A run is bound
+  to the first id that a `SessionStart` reports with its terminal's token, for
+  its folder. A program in the terminal, or a hook of the project that the user
+  trusted, can report first, and Goober cannot tell them apart. When another id
+  is reported later, the run is marked `session_changed`, and Goober sends no text
+  to it any more (`session_id_unverified`); going on without a text still works.
+  No check reads Codex's files.
+- **States are not proof.** Everything in the terminal has the token, so a state
+  can be faked. Goober never starts, ends, answers or parks anything because of a
+  report. A Codex run is never parked: Codex does not say what goes on after a
+  turn, and parking could leave its commands running.
+
 ## Terminals in the app
 
 What a program prints is untrusted, whoever started it: it can be a file, a web

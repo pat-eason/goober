@@ -24,6 +24,7 @@ use tokio::time::{MissedTickBehavior, interval};
 use crate::process::Kernel;
 
 use super::rows::{self, Change};
+use super::tool::Adapter;
 use super::{Agents, files};
 
 /// Reports that wait for the run to look at them. The hooks wait with them.
@@ -67,8 +68,11 @@ pub(super) struct Live {
     pub(super) terminal: Id,
     /// The folder it works in.
     folder: String,
-    /// The conversation that it was started with.
-    session: String,
+    /// The conversation that it was started with. None for a new one of a tool
+    /// that does not let Goober name it.
+    session: Option<String>,
+    /// What its tool is.
+    adapter: Adapter,
     inbox: mpsc::Sender<Message>,
     shown: Mutex<CodingRunLive>,
     /// When a second began, and the connections since.
@@ -85,7 +89,8 @@ impl Live {
         run: Id,
         terminal: Id,
         folder: String,
-        session: String,
+        session: Option<String>,
+        adapter: Adapter,
     ) -> (Arc<Self>, mpsc::Receiver<Message>) {
         let (inbox, messages) = mpsc::channel(WAITING);
         let live = Self {
@@ -93,6 +98,7 @@ impl Live {
             terminal,
             folder,
             session,
+            adapter,
             inbox,
             shown: Mutex::default(),
             recent: Mutex::new((Instant::now(), 0)),
@@ -152,6 +158,15 @@ struct Stored {
     running: usize,
     wakeups: usize,
     session: Option<String>,
+    /// Another conversation was reported after the one it is bound to.
+    changed: bool,
+}
+
+/// Which conversation a run is in, as far as it is known.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Bound {
+    session: Option<String>,
+    changed: bool,
 }
 
 impl Agents {
@@ -166,8 +181,14 @@ impl Agents {
         let limits = self.limits();
         let begun = Instant::now();
         let mut status = Status::new(limits.waits, Duration::ZERO);
-        let mut session = known;
-        let mut stored = stored(&status, session.clone());
+        if !live.adapter.reports_start() {
+            status = status.quiet_start();
+        }
+        let mut session = Bound {
+            session: known,
+            changed: false,
+        };
+        let mut stored = stored(&status, &session);
         let mut parking = false;
         let mut told_step = None;
 
@@ -191,9 +212,9 @@ impl Agents {
                     Some(Message::Report { report, by_the_tool, taken: told }) => {
                         taken = Some(told);
                         if !parking {
-                            let adapter = self.inner.adapter.as_ref();
+                            let adapter = live.adapter;
                             if adapter.begins_session(&report) {
-                                session = live.session_of(&report, by_the_tool);
+                                live.bind(&mut session, &report, by_the_tool);
                             }
                             if let Some(event) = adapter.event(&report) {
                                 status.report(event, report.at, begun.elapsed());
@@ -297,14 +318,8 @@ impl Agents {
         let _ = self.inner.subscriptions.live(STEP, json!(told));
     }
 
-    async fn store(
-        &self,
-        live: &Live,
-        status: &Status,
-        session: &Option<String>,
-        stored_now: &mut Stored,
-    ) {
-        let next = stored(status, session.clone());
+    async fn store(&self, live: &Live, status: &Status, session: &Bound, stored_now: &mut Stored) {
+        let next = stored(status, session);
         if next == *stored_now {
             return;
         }
@@ -315,6 +330,7 @@ impl Agents {
         let change = Change {
             state: (!same).then(|| next.state.as_str()),
             session: (next.session != stored_now.session).then(|| next.session.clone()),
+            session_changed: next.changed && !stored_now.changed,
             reason: next.reason.map(Reason::as_str),
             running: next.running,
             wakeups: next.wakeups,
@@ -339,8 +355,29 @@ impl Agents {
 }
 
 impl Live {
-    /// The conversation that a run is in from now on. None when that is not
-    /// certain, and then it cannot be resumed.
+    /// A session began, as a report says: which conversation is the run in now?
+    fn bind(&self, bound: &mut Bound, report: &Report, by_the_tool: bool) {
+        if self.adapter.names_sessions() {
+            bound.session = self.session_of(report, by_the_tool);
+            return;
+        }
+        // The first that is reported with this terminal's token, from its folder,
+        // is the run's; it cannot be told apart from one that another program in
+        // the terminal reports first. Another one later says that one of them is
+        // not, and nobody can say which. A conversation that was made shorter
+        // keeps its id.
+        let id = report.session.as_deref().filter(|id| is_session_id(id));
+        let here = report.folder.as_deref() == Some(self.folder.as_str());
+        match (&bound.session, id) {
+            (None, Some(id)) if here => bound.session = Some(id.to_owned()),
+            (Some(known), Some(id)) if known != id => bound.changed = true,
+            _ => {}
+        }
+    }
+
+    /// The conversation that a run is in from now on, for a tool whose new
+    /// session Goober names. None when that is not certain, and then it cannot
+    /// be resumed.
     ///
     /// It has to be one of this folder. And it is the one that Goober has asked
     /// for, or the tool itself says that it has begun another one. Something
@@ -348,7 +385,8 @@ impl Live {
     fn session_of(&self, report: &Report, by_the_tool: bool) -> Option<String> {
         let id = report.session.as_deref().filter(|id| is_session_id(id))?;
         let here = report.folder.as_deref() == Some(self.folder.as_str());
-        (here && (id == self.session || by_the_tool)).then(|| id.to_owned())
+        let asked = self.session.as_deref() == Some(id);
+        (here && (asked || by_the_tool)).then(|| id.to_owned())
     }
 }
 
@@ -360,14 +398,15 @@ fn step((step, at): (Step, u64)) -> CodingStep {
     }
 }
 
-fn stored(status: &Status, session: Option<String>) -> Stored {
+fn stored(status: &Status, bound: &Bound) -> Stored {
     let details = status.details();
     Stored {
         state: status.state(),
         reason: details.reason,
         running: details.running,
         wakeups: details.wakeups,
-        session,
+        session: bound.session.clone(),
+        changed: bound.changed,
     }
 }
 
@@ -397,7 +436,8 @@ mod tests {
 
     #[test]
     fn each_run_has_its_own_connections() {
-        let live = || Live::new(Id::new(), Id::new(), String::new(), String::new()).0;
+        let claude = goober_agents::registry::named("claude").expect("there");
+        let live = || Live::new(Id::new(), Id::new(), String::new(), None, claude).0;
         let (one, other) = (live(), live());
         let next_second = || *lock(&one.recent) = (Instant::now(), 0);
         let place = || {
