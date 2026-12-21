@@ -121,7 +121,9 @@ mod tests {
     use super::*;
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
-    use crate::history::{projections, seed_chat, seed_first, seed_tasks, seed_viewed};
+    use crate::history::{
+        projections, seed_chat, seed_first, seed_layout, seed_tasks, seed_viewed,
+    };
     use crate::testing::{data_dir, read_raw};
 
     const FIRST: Migration = Migration {
@@ -189,7 +191,8 @@ mod tests {
 
         let world = seed_chat(&store, world);
         let world = seed_tasks(&store, world);
-        seed_viewed(&store, world);
+        let world = seed_viewed(&store, world);
+        seed_layout(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
