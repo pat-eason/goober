@@ -3,8 +3,10 @@
 // is in the top bar of every screen.
 
 import type { Session } from "@goober/protocol";
-import { useMemo } from "react";
+import { useEffect, useEffectEvent, useMemo } from "react";
+import type { MenuChoice } from "../../preload/api.ts";
 import { TodayMeter } from "../chat/cost.tsx";
+import { toMessageBox } from "../home/start.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name } from "../identifiers/names.tsx";
 import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
@@ -14,7 +16,7 @@ import { Slot } from "../shell/slots.tsx";
 import { type ProjectBranch, tree } from "./data/arrange.ts";
 import { useAll, useOne } from "./data/workspace.ts";
 import "./nav.css";
-import { PROJECTS, placeOf } from "./places.ts";
+import { goTo, PROJECTS, placeOf } from "./places.ts";
 import { Ready } from "./ready.tsx";
 
 /** Sessions of a project in the tree. The rest are on the project's page. */
@@ -35,14 +37,30 @@ export function Sidebar() {
   );
 }
 
-/** In the project that is open, or in the one the user picks. */
+/**
+ * In the project that is open, or in the one the user picks. The menu of the
+ * app has the same, and there it works before there is any project: the screen
+ * says what comes first.
+ */
 function NewSessionButton() {
   const here = useHere();
   const projects = useAll("projects");
+  const address = placeOf.newSession(here.project);
+  const choose = useEffectEvent((choice: MenuChoice) => {
+    if (choice === "new_session" && !toMessageBox()) goTo(address);
+  });
+  useEffect(() => window.goober.onMenu((choice) => choose(choice)), []);
   const some = [...projects.values()].some(({ state }) => state === "open");
   if (!some) return null;
   return (
-    <ButtonLink href={placeOf.newSession(here.project)}>
+    <ButtonLink
+      href={address}
+      title="Command and N"
+      aria-keyshortcuts="Meta+N"
+      onClick={(event) => {
+        if (toMessageBox()) event.preventDefault();
+      }}
+    >
       <PlusIcon />
       New session
     </ButtonLink>
