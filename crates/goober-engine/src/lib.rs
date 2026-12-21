@@ -44,7 +44,7 @@ pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
-    Context, agents, chat, files, project_workspace, project_workspace_removal,
+    Context, agents, changes, chat, files, project_workspace, project_workspace_removal,
     project_workspace_runner, providers_litellm, search, settings, tasks, terminal, threads,
     workspace,
 };

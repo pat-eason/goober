@@ -34,6 +34,10 @@ export type FileEntry = {
    * it.
    */
   secrets_hint: boolean;
+  /**
+   * What git says about it, compared with the last commit.
+   */
+  mark: FileMark | null;
 };
 
 export type FileKind = "file" | "folder" | "link" | "other";
@@ -56,7 +60,19 @@ export type FileList = {
    * How many are left out because their names are not text.
    */
   unnamed: number;
+  /**
+   * How many are left out because git ignores them.
+   */
+  ignored: number;
+  marks: FileMarks;
 };
+
+export type FileMark = "changed" | "added" | "untracked" | "ignored";
+
+/**
+ * Whether the entries of a list have marks.
+ */
+export type FileMarks = "known" | "unknown" | "none";
 
 export type FileState =
   "ok" | "too_large" | "binary" | "not_utf8" | "not_downloaded";
@@ -123,6 +139,10 @@ export type ListFiles = {
    * for the top itself.
    */
   folder: string;
+  /**
+   * Also list what git ignores.
+   */
+  show_ignored?: boolean;
 };
 
 export type LongLine = {

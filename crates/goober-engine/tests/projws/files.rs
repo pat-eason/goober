@@ -3,9 +3,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use goober_engine::files::{IgnoreProvider, Ignored};
+use goober_engine::files::{IgnoreProvider, Ignored, Marks};
 use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
+use goober_protocol::files::FileMark;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_store::{
     Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as Stored,
@@ -27,6 +28,17 @@ impl IgnoreProvider for Names {
             let names = names.ok_or_else(|| WorkspaceError::refused("test_broken", "broken"))?;
             let ignored = |path: &String| path.split('/').any(|it| names.iter().any(|n| n == it));
             Ok(paths.iter().map(ignored).collect())
+        })
+    }
+
+    fn marks(&self, workspace: &Id, folder: String, names: Vec<String>) -> Marks<'_> {
+        let paths = names.iter().map(|name| format!("{folder}/{name}"));
+        let ignored = self.ignored(workspace, paths.collect());
+        Box::pin(async move {
+            let ignored = ignored.await?.into_iter();
+            Ok(Some(
+                ignored.map(|it| it.then_some(FileMark::Ignored)).collect(),
+            ))
         })
     }
 }

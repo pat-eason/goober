@@ -27,6 +27,7 @@ use crate::common::{Engine, PATIENCE, play_the_engine_with, temp_dir};
 use crate::delivery::Follower;
 use crate::workspace::{self, App, id};
 
+pub mod changes;
 mod errand;
 pub mod files;
 pub mod removal;
@@ -56,6 +57,8 @@ struct Times {
     repository_ms: u64,
     /// What the engine takes for a minute when it counts the time of a setup.
     setup_minute_ms: u64,
+    changes_ms: u64,
+    marks_ms: u64,
     output: usize,
 }
 
@@ -68,6 +71,9 @@ impl Default for Times {
             work_ms: ms(limits.git.work),
             repository_ms: ms(limits.repository),
             setup_minute_ms: ms(limits.setup_minute),
+            // A machine with much to do can need more than a user waits for.
+            changes_ms: 120_000,
+            marks_ms: 120_000,
             output: limits.git.output,
         }
     }
@@ -86,6 +92,8 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         let mut limits = Limits::default();
         limits.git.look = Duration::from_millis(times.look_ms);
         limits.git.work = Duration::from_millis(times.work_ms);
+        limits.git.changes = Duration::from_millis(times.changes_ms);
+        limits.git.marks = Duration::from_millis(times.marks_ms);
         limits.git.output = times.output;
         limits.repository = Duration::from_millis(times.repository_ms);
         limits.setup_minute = Duration::from_millis(times.setup_minute_ms);

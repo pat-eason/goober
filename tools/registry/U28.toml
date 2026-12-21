@@ -1,0 +1,21 @@
+# What has changed in a workspace. See schema.md.
+
+[[entry]]
+method = "files.diff"
+class = 1
+group = "review"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows how one file of a workspace differs from the last commit or from where the work began."
+withheld = "A diff is the text of a file and can hold keys, also in lines that did not change and in what was removed. It waits for the answer about files.read."
+note = "Decide with files.read. If the assistant may read files, it may get no diff that has secrets_hint. The hint goes by names, so a key in any other file still gets through."
+
+[[entry]]
+method = "workspace.changes"
+class = 1
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists which files changed in a workspace since the last commit, or since the work began."
+withheld = "Names say what is private, such as key files, as in the list of a folder."
+note = "It has names and numbers of lines, and no text of a file. If complete is false, say that some changes may be missing, and never that nothing changed."

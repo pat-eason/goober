@@ -593,6 +593,7 @@ dependencies = [
  "goober-files",
  "goober-tasks",
  "goober-text",
+ "goober-worktree",
  "serde",
  "serde_json",
  "ts-rs",
