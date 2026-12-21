@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useLook } from "../appearance/look.tsx";
 import { written } from "../identifiers/names.tsx";
-import { useProfile } from "../nav/data/workspace.ts";
+import { usePhase, useProfile } from "../nav/data/workspace.ts";
 import { Ready } from "../nav/ready.tsx";
 import { Trail } from "../nav/trail.tsx";
 import { HomeIcon } from "../shell/icons.tsx";
@@ -32,38 +32,42 @@ export function StartScreen({
   const { call_me, name: full } = useProfile();
   const who = written(call_me) || written(full);
   const [before, after] = greetingFor(opened);
+  const greeting = (
+    <>
+      {before}
+      {who !== "" && (
+        <>
+          , <bdi>{who}</bdi>
+        </>
+      )}
+      {after}
+    </>
+  );
   return (
     <>
       <Trail parts={[{ name }]} />
       <div className="home">
         {picture && <HomePicture picture={picture} animate={animate} />}
-        <Start
-          wanted={project}
-          greeting={
-            <>
-              {before}
-              {who !== "" && (
-                <>
-                  , <bdi>{who}</bdi>
-                </>
-              )}
-              {after}
-            </>
-          }
-        />
-        <div className="home-below">
-          <RecentSessions />
-        </div>
+        {usePhase() === "ready" ? (
+          <>
+            <Start wanted={project} greeting={greeting} />
+            <div className="home-below">
+              <RecentSessions />
+            </div>
+          </>
+        ) : (
+          // The app opens here, also when its engine doesn't.
+          <section className="home-card">
+            <h1 className="home-greeting">{greeting}</h1>
+            <Ready>{null}</Ready>
+          </section>
+        )}
       </div>
     </>
   );
 }
 
-const Home = () => (
-  <Ready>
-    <StartScreen name="Home" />
-  </Ready>
-);
+const Home = () => <StartScreen name="Home" />;
 
 export const home: Screen = {
   id: "home",

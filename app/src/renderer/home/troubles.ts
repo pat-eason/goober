@@ -2,7 +2,7 @@
 // hears of it before writing a long message and not after. Nothing here asks a
 // model anything, and whether there is a key is asked without reading it.
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useAnswer } from "../nav/data/answer.ts";
 import type { AgentEntry } from "../nav/data/workspace.ts";
 import { useLimitOn, useModels, usePriceChanges } from "../providers/data.ts";
@@ -57,7 +57,12 @@ export function useTroubles(
       ),
     };
   }, [wanted, limitOn, prices]);
-  const { answer } = useAnswer(ask);
+  const { answer, again } = useAnswer(ask);
+  useEffect(() => {
+    // Nobody tells when a key comes or goes in the Keychain.
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [again]);
 
   const found = new Map<string, Trouble>();
   if (answer.state !== "answered") return found;

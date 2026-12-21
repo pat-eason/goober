@@ -19,17 +19,20 @@
 
 /* At the least so much of it that the box still stands on something. */
 .home-picture {
-  position: relative;
+  display: flex;
   flex: 0 1 410px;
+  align-items: end;
   min-height: 46px;
   overflow: hidden;
 }
 
-/* It stands on the lower edge. The sky is what is cut off. */
-.home-picture canvas:not([hidden]) {
-  position: absolute;
-  inset-block-end: 0;
-  display: block;
+/*
+ * It stands on the lower edge. The sky is what is cut off. It isn't placed with
+ * `position: absolute`: when only such an element gets another size, Chromium
+ * forgets `reading-flow`, and Tab goes to the strip first wherever that is.
+ */
+.home-picture canvas {
+  flex: none;
   image-rendering: pixelated;
 }
 
