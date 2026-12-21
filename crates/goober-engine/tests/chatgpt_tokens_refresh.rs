@@ -6,6 +6,8 @@ mod common;
 mod terminal;
 
 use std::net::{Ipv4Addr, TcpListener};
+use std::thread;
+use std::time::Duration;
 
 use chatgpt_tokens::{Goober, Patience, TOKEN, each_was_sent_once};
 use common::wait_for;
@@ -413,6 +415,29 @@ fn chatgpt_signed_out_paths_unexpected_401() {
     assert_eq!(text, ChatGptWords::DISCONNECTED);
     is_over(&mut goober, SignInOver::Disconnected);
     assert_eq!(goober.stub.renewals(), [TOKEN]);
+}
+
+#[test]
+fn a_token_that_ran_out_before_it_was_used_ends_nothing() {
+    // The Mac slept between giving the token out and sending the request, twice
+    // in a row. OpenAI refuses both, and only because their time was over.
+    let mut goober = Goober::signed_in(3600);
+    goober.stub.script(|it| it.expires_in = 2);
+    let first = goober.access().expect("a token");
+    let second = goober.ask("test.refused", json!({"id": first["id"]}));
+    let second = second.expect("a token");
+    assert_eq!(second["token"], "stub-access-token-r1");
+    thread::sleep(Duration::from_secs(3));
+    goober.stub.script(|it| it.expires_in = 3600);
+    let third = goober.ask("test.refused", json!({"id": second["id"]}));
+    let third = third.expect("a token");
+    assert_eq!(third["token"], "stub-access-token-r2");
+    assert_eq!(goober.stub.renewals().len(), 2);
+
+    // This one is fresh, so a refusal means what it says.
+    let refused = goober.ask("test.refused", json!({"id": third["id"]}));
+    assert_eq!(refused.expect_err("no token").0, "chatgpt_sign_in_again");
+    is_over(&mut goober, SignInOver::Disconnected);
 }
 
 #[test]

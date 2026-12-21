@@ -607,8 +607,8 @@ impl ChatGptTokens {
     /// OpenAI answered 401 to a request with this token. Gives another one to
     /// try once more, or says why there is none.
     ///
-    /// A token is renewed once for this. When OpenAI refuses the new one too, the
-    /// sign-in is over.
+    /// A token is renewed once for this. When OpenAI refuses the new one too while
+    /// it should be good, the sign-in is over.
     pub async fn refused(&self, access: &Access) -> Result<Access, NoAccess> {
         self.check_on().await?;
         let renewal = {
@@ -616,7 +616,10 @@ impl ChatGptTokens {
             let is_mine = state.sign_outs == access.sign_outs && state.set == access.set;
             match &state.account {
                 Held::SignedIn(account) if is_mine => {
-                    if state.after_refusal && state.renewal.is_none() {
+                    // A token whose time is over is refused for that alone, for
+                    // example when the Mac slept before it was used.
+                    let is_fresh = !is_due(account);
+                    if state.after_refusal && is_fresh && state.renewal.is_none() {
                         let ended = account.ended(Over::Disconnected);
                         state.turn(Held::Ended(ended));
                         None

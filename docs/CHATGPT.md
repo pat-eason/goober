@@ -189,7 +189,7 @@ What Goober does with this:
 | `invalid_grant`, `invalid_refresh_token` | Sign in again: `lapsed` when the token is 30 days old, else `disconnected` |
 | `refresh_token_invalidated`, any other 401, any other refusal with a code | Sign in again (`disconnected`) |
 | `invalid_client` | The same, and the next sign-in registers Goober again |
-| A 401 to a request | One renewal. When the new token gets a 401 too, sign in again (`disconnected`) |
+| A 401 to a request | One renewal. When the new token gets a 401 too while it should be good, sign in again (`disconnected`). A token that had run out by then is renewed as usual |
 | The Keychain does not let go of the old token | It is not sent, and the user stays signed in |
 | The Keychain does not take the new tokens | They are used from memory, the next use writes them again, and the user is told |
 | Signing out | Everything stops, the Keychain's entry is deleted, and then OpenAI is asked to revoke, up to three times |
