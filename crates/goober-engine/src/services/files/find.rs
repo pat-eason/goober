@@ -41,7 +41,7 @@ fn can_be_read(state: &str) -> bool {
 
 /// None when there is no such workspace. The inner one is None when its files
 /// cannot be looked at now.
-fn find(db: &impl Rows, id: &Id) -> Result<Option<Option<Found>>, StoreError> {
+pub(super) fn find(db: &impl Rows, id: &Id) -> Result<Option<Option<Found>>, StoreError> {
     let found = db.one(
         "SELECT w.state, w.path, r.git_common_dir, w.base_ref, w.base_commit FROM (
            SELECT id, state, path, repository_id, base_ref, base_commit FROM workspace
@@ -76,9 +76,16 @@ pub(in crate::services) async fn find_ready(
     database: &Database,
     id: &str,
 ) -> Result<Found, FilesError> {
-    let unknown = || refused("workspace_not_found", "there is no such workspace");
     let id = Id::parse(id).map_err(|_| unknown())?;
-    let found = look_up(database, id).await?;
+    ready(look_up(database, id).await?)
+}
+
+fn unknown() -> FilesError {
+    refused("workspace_not_found", "there is no such workspace")
+}
+
+/// What to say when [`find`] has found nothing to look at.
+pub(super) fn ready(found: Option<Option<Found>>) -> Result<Found, FilesError> {
     found.ok_or_else(unknown)?.ok_or_else(|| {
         refused(
             "workspace_not_ready",

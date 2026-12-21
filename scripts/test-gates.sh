@@ -190,6 +190,8 @@ READS=crates/goober-files/src/x.rs
 seed_fail "files_write_seeded" $G $READS 'fs::write(path, text)?;'
 seed_fail "files: in the service" $G crates/goober-engine/src/services/files.rs 'File::create(path)?;'
 seed_fail "files: in a part of it" $G crates/goober-engine/src/services/files/x.rs 'fs::rename(from, to)?;'
+seed_fail "files: where only the database may change" $G crates/goober-engine/src/services/files/viewed.rs \
+  'fs::write(path, mark)?;'
 for call in 'mkdirat(&dir, name, mode)' 'options.write(true)' 'renameat_with(a, b, c, d, flags)' \
   'symlinkat(a, &dir, b)' 'let flags = OFlags::RDWR' 'unlinkat(&dir, name, flags)' \
   'file.set_len(0)' 'use std::fs::write as put' 'Command::new("git")' 'git: Arc<dyn Runner>'; do

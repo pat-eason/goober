@@ -828,6 +828,9 @@ limits in `CHANGE_LIMITS`.
 |---|---|---|
 | `workspace.changes` | `ListChanges` | `ChangeList` |
 | `files.diff` | `GetDiff` | `FileDiff` |
+| `files.mark_viewed` | `MarkViewed` | `Empty` |
+| `files.unmark_viewed` | `UnmarkViewed` | `Empty` |
+| `files.viewed_list` | `ListViewed` | `ViewedFiles` |
 
 Workspaces and paths are those of [files](#files-of-a-workspace). `compare` says
 with what:
@@ -888,6 +891,23 @@ They do not run, so a file can seem to be changed that is not. Say so.
 `content_id` stands for what the folder has under this path, or for nothing being
 there. It is null when that is too large, or did not stay the same.
 
+**Files that the user has viewed.** `files.mark_viewed` takes the `content_id` of
+the diff that was on screen, and marks the file for these contents and no others.
+If the file has changed meanwhile, there is an error and no mark. `files.viewed_list`
+takes the paths from the list of changes, 5,000 at most, because the engine stores
+no path that it could name by itself. It answers with one of these for each, in the
+same order:
+
+| | |
+|---|---|
+| null | The file has no mark |
+| `viewed` | It has a mark, and the contents that were seen |
+| `changed` | It has a mark, and other contents now. When it gets the old ones back it is `viewed` again |
+| `unknown` | It has a mark, and nobody could say in time what is in it. It may have become a pipe, or too large. Never show it as viewed |
+
+A mark stays while a workspace is in the Trash, and goes when it is given up or its
+project is purged. No event tells of marks, so ask again after setting one.
+
 Git gets 10 seconds for an answer. The engine looks at a workspace once at a time.
 Whoever asks for the same list meanwhile gets the next look, together with
 everybody else who waits. Each look that found all files also tells
@@ -906,6 +926,8 @@ too.
 | `base_commit_gone` | The repository no longer has the commit that the workspace was made from |
 | `file_not_found` | Neither the folder nor the commit has it |
 | `file_changing` | The file changes faster than it can be read |
+| `file_changed` | It is to be marked as viewed, and is not as it was on screen |
+| `too_many_files` | More than 5,000 paths for `files.viewed_list` |
 | `workspace_git_changed` | The `.git` file, or git's record of the workspace, leads to another repository than its own |
 | `workspace_git_unknown` | The folder of a project belongs to a repository that does not know it, or to somebody else |
 | `repository_missing`, `repository_removed` | It is not where it was, or it was removed from Goober |

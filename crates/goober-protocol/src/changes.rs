@@ -167,7 +167,7 @@ pub struct FileDiff {
     /// is different may be only what a filter would have changed back.
     pub filters_off: bool,
     /// Stands for what the folder has. None when it has too much or did not
-    /// stay the same.
+    /// stay the same. `files.mark_viewed` wants it.
     pub content_id: Option<String>,
 }
 
@@ -255,4 +255,61 @@ pub enum DiffPartKind {
     Context,
     Added,
     Removed,
+}
+
+/// Parameters of `files.mark_viewed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "changes.ts"))]
+pub struct MarkViewed {
+    /// The workspace, or a worktree that a build has for itself.
+    pub workspace_id: String,
+    /// The file, from the top of the workspace on. It can be gone: that is
+    /// something to have seen too.
+    pub path: String,
+    /// What was on screen, as `files.diff` says.
+    pub content_id: String,
+}
+
+/// Parameters of `files.unmark_viewed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "changes.ts"))]
+pub struct UnmarkViewed {
+    pub workspace_id: String,
+    pub path: String,
+}
+
+/// Parameters of `files.viewed_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "changes.ts"))]
+pub struct ListViewed {
+    pub workspace_id: String,
+    /// The files to say it for, as `workspace.changes` lists them. No more than
+    /// `CHANGE_LIMITS.files`. The engine stores no path, so it cannot name the
+    /// marked files by itself.
+    pub paths: Vec<String>,
+}
+
+/// The answer of `files.viewed_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "changes.ts"))]
+pub struct ViewedFiles {
+    /// One for each path, in the order in which they were asked for. None for a
+    /// file without a mark.
+    pub marks: Vec<Option<ViewedMark>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "changes.ts"))]
+pub enum ViewedMark {
+    /// The file is as it was when it was marked.
+    Viewed,
+    /// The file has changed since it was marked.
+    Changed,
+    /// It was marked, but nobody could say in time what is in it now, or it has
+    /// become too large or is only online. Do not show it as viewed.
+    Unknown,
 }

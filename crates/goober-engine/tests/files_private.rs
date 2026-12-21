@@ -51,7 +51,14 @@ fn files_no_content_leak() {
         let diff = json!({"workspace_id": ws, "path": file, "compare": "uncommitted"});
         let diff = ask(&mut scene, "files.diff", diff);
         assert!(text.is_in(diff.to_string().as_bytes()));
+        let mark = json!({"workspace_id": ws, "path": file, "content_id": diff["content_id"]});
+        assert_eq!(ask(&mut scene, "files.mark_viewed", mark), json!({}));
     }
+    let list = json!({"workspace_id": ws, "paths": files});
+    let list = ask(&mut scene, "files.viewed_list", list);
+    assert_eq!(list["marks"], json!(vec!["viewed"; 4]));
+    let unmark = json!({"workspace_id": ws, "path": ".env"});
+    ask(&mut scene, "files.unmark_viewed", unmark);
     // Git reads these, and complains about the settings with what is in them.
     write(&top.join("src/main.txt"), &text.0);
     let main = json!({"workspace_id": ws, "path": "src/main.txt", "compare": "uncommitted"});
@@ -94,6 +101,18 @@ fn files_no_content_leak() {
             ("files.list", json!({"workspace_id": wrong, "folder": ""})),
             ("files.watch", json!({"workspace_id": wrong})),
             ("files.unwatch", json!({"workspace_id": wrong})),
+            (
+                "files.mark_viewed",
+                json!({"workspace_id": ws, "path": wrong, "content_id": wrong}),
+            ),
+            (
+                "files.unmark_viewed",
+                json!({"workspace_id": wrong, "path": wrong}),
+            ),
+            (
+                "files.viewed_list",
+                json!({"workspace_id": wrong, "paths": [wrong]}),
+            ),
         ] {
             ask(&mut scene, method, params);
         }

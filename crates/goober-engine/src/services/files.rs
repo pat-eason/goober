@@ -2,12 +2,13 @@
 //!
 //! The client names a workspace and something in it, and never a path on the
 //! drive. `goober-files` sees to it that nothing outside of the workspace is
-//! read, and that nothing is run. Nothing here writes: not to the workspace, and
-//! not to the database. The text of a file, its name and its path go to the
-//! connection that asked, and to no log and no event.
+//! read, and that nothing is run. Nothing here writes to the workspace. The text
+//! of a file, its name and its path go to the connection that asked, and to no
+//! log, no event and not to the database.
 //!
 //! - `find` says which folder belongs to a workspace, and whether it can be
 //!   looked at now.
+//! - `viewed` remembers which files the user has seen, and with which contents.
 //! - `watch` tells a client that something changed, while somebody looks.
 
 use std::pin::Pin;
@@ -15,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use goober_files::{Content, Entry, Kind, Refused, Text, may_hold_secrets};
+use goober_protocol::changes::{ListViewed, MarkViewed, UnmarkViewed};
 use goober_protocol::files::{
     FileContent, FileEntry, FileKind, FileList, FileMark, FileMarks, FileState, FileText,
     ListFiles, LongLine, ReadFile, WatchFiles,
@@ -33,6 +35,7 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 mod find;
+mod viewed;
 mod watch;
 
 pub(super) use find::{Found, find_ready};
@@ -339,6 +342,36 @@ pub(super) fn register(registry: &mut Registry, files: &Files) {
                 it.unwatch(&origin, params).await;
                 Ok::<_, ErrorBody>(Empty {})
             }
+        },
+    );
+    let it = files.clone();
+    registry.method(
+        "files.mark_viewed",
+        move |_: AppOrigin, params: MarkViewed| {
+            let it = it.clone();
+            async move {
+                let done = it.mark_viewed(params).await;
+                done.map(|()| Empty {}).map_err(ErrorBody::from)
+            }
+        },
+    );
+    let it = files.clone();
+    registry.method(
+        "files.unmark_viewed",
+        move |_: AppOrigin, params: UnmarkViewed| {
+            let it = it.clone();
+            async move {
+                let done = it.unmark_viewed(params).await;
+                done.map(|()| Empty {}).map_err(ErrorBody::from)
+            }
+        },
+    );
+    let it = files.clone();
+    registry.method(
+        "files.viewed_list",
+        move |_: AppOrigin, params: ListViewed| {
+            let it = it.clone();
+            async move { it.viewed_list(params).await.map_err(ErrorBody::from) }
         },
     );
 }

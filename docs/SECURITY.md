@@ -673,6 +673,10 @@ and Goober looks by itself. So all of this goes through one place,
   code uses `git diff --no-index`.
 - **Repositories inside** of the workspace are one entry each. Nobody looks into
   them, and their settings count for nothing.
+- **A viewed file is one that you have seen as it is.** The mark is for the
+  contents that were on screen. When an agent writes to the file afterwards, it
+  does not count any more. No tool can set one. The database has the id of the
+  workspace and digests for it, and neither the path nor the contents.
 
 What stays open:
 
@@ -681,6 +685,8 @@ What stays open:
   have started it itself.
 - A diff can hold keys, like the file. It is marked by the name of the file, and
   by the one that it had before.
+- Whoever has the database can try whether a path or contents that they think of
+  are behind a digest of a viewed file.
 - For a changed file, git opens the file by its path. Goober looks before and
   after that whether it is the same one and behind no link. A program that swaps
   it and swaps it back in between can have a file of yours shown to you that is

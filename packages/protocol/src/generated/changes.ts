@@ -198,7 +198,7 @@ export type FileDiff = {
   filters_off: boolean;
   /**
    * Stands for what the folder has. None when it has too much or did not
-   * stay the same.
+   * stay the same. `files.mark_viewed` wants it.
    */
   content_id: string | null;
 };
@@ -245,3 +245,53 @@ export type ListChanges = {
   workspace_id: string;
   compare: CompareWith;
 };
+
+/**
+ * Parameters of `files.viewed_list`.
+ */
+export type ListViewed = {
+  workspace_id: string;
+  /**
+   * The files to say it for, as `workspace.changes` lists them. No more than
+   * `CHANGE_LIMITS.files`. The engine stores no path, so it cannot name the
+   * marked files by itself.
+   */
+  paths: Array<string>;
+};
+
+/**
+ * Parameters of `files.mark_viewed`.
+ */
+export type MarkViewed = {
+  /**
+   * The workspace, or a worktree that a build has for itself.
+   */
+  workspace_id: string;
+  /**
+   * The file, from the top of the workspace on. It can be gone: that is
+   * something to have seen too.
+   */
+  path: string;
+  /**
+   * What was on screen, as `files.diff` says.
+   */
+  content_id: string;
+};
+
+/**
+ * Parameters of `files.unmark_viewed`.
+ */
+export type UnmarkViewed = { workspace_id: string; path: string };
+
+/**
+ * The answer of `files.viewed_list`.
+ */
+export type ViewedFiles = {
+  /**
+   * One for each path, in the order in which they were asked for. None for a
+   * file without a mark.
+   */
+  marks: Array<ViewedMark | null>;
+};
+
+export type ViewedMark = "viewed" | "changed" | "unknown";

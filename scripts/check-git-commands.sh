@@ -60,8 +60,10 @@ reading='^(crates/goober-files/src/.*|crates/goober-engine/src/services/files(/.
 changes='(^|[^A-Za-z0-9_])(write|write_all|write_at|set_len|ftruncate|create|create_new|create_dir|create_dir_all|mkdir|mkdirat|mkfifo|mkfifoat|mknodat|rename|renameat|renameat_with|copy|clonefile|fclonefileat|fcopyfile|hard_link|link|linkat|symlink|symlinkat|set_permissions|chmod|chmodat|fchmod|chown|chownat|fchown|set_times|utimensat|futimens|setxattr|fsetxattr|removexattr)([ ]*\(| as )'
 changes="$changes|OFlags::(WRONLY|RDWR|CREATE|TRUNC|APPEND|EXCL)|O_(WRONLY|RDWR|CREAT|TRUNC|APPEND)"
 read_only=$(gate_rust "$reading")
+# To the database, and no file: which files somebody has marked as viewed.
+marks='crates/goober-engine/src/services/files/viewed.rs|let done = self.inner.database.run(|store| store.write(change));'
 gate_fail_if_output "code that only reads files changes something" \
-  "$(printf '%s\n' "$read_only" | grep -E "$changes|$deletes" || true)"
+  "$(printf '%s\n' "$read_only" | grep -E "$changes|$deletes" | gate_except "$marks" || true)"
 # The code that says what has changed runs git, and only reads as well.
 looking='^(crates/goober-worktree/src/(changes|checkout|diff|filters|look|marks)|crates/goober-engine/src/services/changes(/.*)?)\.rs$'
 gate_fail_if_output "code that only looks at changes changes something" \
