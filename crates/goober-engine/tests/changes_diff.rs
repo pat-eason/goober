@@ -142,6 +142,50 @@ fn diff_hunks() {
 
 /// Files that git does not know are read by Goober itself, which goes through no
 /// link and waits for no pipe.
+/// Git can be told to take one object for another. With that, whoever has
+/// changed a file could have it shown as if nothing were different.
+#[test]
+fn nothing_stands_in_for_what_was_committed() {
+    let mut scene = Scene::new();
+    let tree = scene.tree("shop", |main| {
+        write(&main.join("file"), "old\n");
+        commit(main, "two");
+    });
+    let ask = |args: &[&str]| git(&tree.path, args);
+    let base = ask(&["rev-parse", "HEAD"]);
+    write(&tree.path.join("file"), "new\n");
+    let blob = ask(&["hash-object", "-w", "file"]);
+    let info = format!("100644,{blob},file");
+    ask(&["update-index", "--cacheinfo", &info]);
+    let folder = ask(&["write-tree"]);
+    ask(&["reset", "-q"]);
+    let made_up = ask(&["commit-tree", &folder, "-m", "x"]);
+
+    let stands_in = [
+        ("HEAD:file", &blob),
+        ("HEAD^{tree}", &folder),
+        ("HEAD", &made_up),
+    ];
+    for (real, other) in stands_in {
+        let real = ask(&["rev-parse", real]);
+        ask(&["replace", &real, other]);
+        assert_eq!(ask(&["diff", "HEAD"]), "", "git goes by it: {real}");
+        assert_eq!(scene.changed(&tree.id), ["modified file"]);
+        assert_eq!(scene.lines(&tree.id, "file"), ["-old\n", "+new\n"]);
+        ask(&["replace", "-d", &real]);
+    }
+
+    // The commit that the workspace was made from gets this one for a parent, and
+    // this one has none. So nothing would seem to have changed since.
+    let last = commit(&tree.path, "three");
+    let grafts = tree.main.join(".git/info/grafts");
+    write(&grafts, &format!("{last}\n{base} {last}\n"));
+    assert_eq!(ask(&["merge-base", &base, &last]), last, "git goes by it");
+    let changes = scene.changes(&tree.id, "since_base");
+    assert_eq!(kinds(&changes), ["modified file"]);
+    assert_eq!(changes["compared_with"], json!(base));
+}
+
 #[test]
 fn untracked_via_files() {
     let mut scene = Scene::new();

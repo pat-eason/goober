@@ -665,8 +665,9 @@ and Goober looks by itself. So all of this goes through one place,
   and git is stopped and gone after that. Pipes in the place of `.gitignore`, of
   settings or of files end it with an error, and others do not wait meanwhile.
 - **Nothing is hidden.** Settings that make git say less do not count. Files that
-  git was told not to look at are listed as such. An answer that is not complete
-  says so, and what could not be found out is an error.
+  git was told not to look at are listed as such. No other object stands in for a
+  commit or a file, as `git replace` can make git do. An answer that is not
+  complete says so, and what could not be found out is an error.
 - **A path is a path.** None is a pattern for git, and none leads out of the
   workspace. Files that git does not know are read as
   [any other file](#reading-files), and a check of this repository fails when the

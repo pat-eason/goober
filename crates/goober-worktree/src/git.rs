@@ -18,6 +18,7 @@
 //! | File names that are patterns | `GIT_LITERAL_PATHSPECS`, wherever a command takes a name. For `check-ignore`, which does not know that, they are refused before or begin with `./` |
 //! | Editors, pagers, aliases, signature checks | Nothing here uses them. An alias cannot replace a command |
 //! | Diff drivers (`diff.external`, `diff.<name>.command`, `.textconv`) | `--no-ext-diff` and `--no-textconv` |
+//! | Other contents in the place of a commit or a file (`refs/replace`, `info/grafts`), so that a change does not show | `GIT_NO_REPLACE_OBJECTS`, and there is no file of grafts |
 //! | `GIT_DIR`, `GIT_TRACE` and others from the environment | None is passed on |
 //! | Finding the repository of a folder further up | Looking stops at the folder. Later commands name the directory |
 //! | Pipes in place of files, and repositories of any size | A time limit and a limit on the output |
@@ -277,6 +278,9 @@ impl Git {
             ("GIT_NO_LAZY_FETCH".into(), "1".into()),
             // Every protocol that is in this list is allowed. None is.
             ("GIT_ALLOW_PROTOCOL".into(), "".into()),
+            // An id stands for what was stored under it, and for nothing else.
+            ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
+            ("GIT_GRAFT_FILE".into(), "/dev/null".into()),
             ("GIT_TERMINAL_PROMPT".into(), "0".into()),
             // Messages that can be told apart, and names that are UTF-8.
             ("LC_ALL".into(), "en_US.UTF-8".into()),
