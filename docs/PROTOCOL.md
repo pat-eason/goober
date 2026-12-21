@@ -1189,12 +1189,14 @@ A handoff makes a session in the same project, with the agents that are not
 archived. Its title is what the user gave, or none.
 
 **Letting it go** with `thread.discard` leaves its messages where they are.
-Suggestions of tasks that came from it are skipped, and open tasks are set aside.
+Suggestions of tasks that came from it are skipped, and open tasks are set aside, in
+whatever plan they are. Ask `tasks.counts` before how many are in another one.
 
 **Taking that back** is `thread.restore`, with a `ById`. It answers with a
 `Versioned<RestoredThread>`. The thread is open as it was before, and agents are
 shown the same. Tasks that were set aside are back, and what was skipped stays
-skipped. If the line that it branched from is over by now, `into` and `rerouted`
+skipped. `tasks` counts them, and `tasks_elsewhere` those of them that are in another
+plan than that of this session. If the line that it branched from is over by now, `into` and `rerouted`
 say where its result goes instead. `thread_not_discarded` is the answer for every
 other thread: one that came back or was handed off has left something elsewhere.
 
@@ -1357,6 +1359,10 @@ Suggestions of [tasks](#tasks) go with the message that they were made from. A
 task that the user accepted stays and is listed with the kind `task`. With
 `copies` it loses its text too, and is dropped if it was open. `tasks` has both
 numbers. Ask `tasks.counts` for them before, to tell the user.
+
+With a session goes its plan. Every task that was in it is in none then, also one that
+came from elsewhere or that the user added. `tasks` has them in `left_without_plan`,
+and `tasks.counts` in `in_plan` before.
 
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.
