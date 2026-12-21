@@ -1,24 +1,14 @@
-// Making a channel and a session. A project is in workspaces/new-project.tsx.
+// Making a channel. A project is in workspaces/new-project.tsx, and a session
+// begins in home/start.tsx.
 
 import { useState } from "react";
-import { ChannelMark } from "../identifiers/marks.tsx";
-import { Name, plainName, written } from "../identifiers/names.tsx";
-import { useLimitsFirst } from "../settings/limits-first.ts";
+import { Name, written } from "../identifiers/names.tsx";
 import { CreateForm } from "../settings/parts/form.tsx";
-import {
-  ButtonLink,
-  Choice,
-  Empty,
-  Page,
-  Problem,
-  TextField,
-} from "../settings/parts/parts.tsx";
+import { Page, TextField } from "../settings/parts/parts.tsx";
 import { Toggle } from "../settings/parts/saved.tsx";
-import { createChannel, createSession, useAll } from "./data/workspace.ts";
+import { createChannel, useAll } from "./data/workspace.ts";
 import { goTo, placeOf } from "./places.ts";
 import { Trail } from "./trail.tsx";
-
-const list = new Intl.ListFormat("en");
 
 export function NewChannel() {
   const agents = [...useAll("agents").values()].filter(
@@ -85,100 +75,6 @@ export function NewChannel() {
             </>
           )}
         />
-      </Page>
-    </>
-  );
-}
-
-export function NewSession({ project: wanted }: { project: string }) {
-  // Agents answer in it, and that costs something.
-  useLimitsFirst();
-  const channels = useAll("channels");
-  const agents = useAll("agents");
-  // One in an archived channel is only offered to somebody who comes from it.
-  const projects = [...useAll("projects").values()].filter(
-    ({ id, state, channel_id }) =>
-      state === "open" &&
-      (id === wanted || channels.get(channel_id)?.archived === false),
-  );
-  const [chosen, setChosen] = useState(wanted);
-  const project = projects.find(({ id }) => id === chosen) ?? projects[0];
-  const [title, setTitle] = useState("");
-  const channel = channels.get(project?.channel_id ?? "");
-  const extra = (project?.agents ?? []).flatMap((id) => {
-    const agent = agents.get(id);
-    const joins = agent?.archived === false && !channel?.agents.includes(id);
-    return joins ? [plainName(agent.name)] : [];
-  });
-  const create = async () => {
-    if (project === undefined) return;
-    goTo(
-      placeOf.session(await createSession({ project_id: project.id, title })),
-    );
-  };
-  return (
-    <>
-      <Trail parts={[{ name: "New session" }]} />
-      <Page title="New session">
-        {project === undefined ? (
-          <Empty>
-            <p>A session is about a project, and no project is open.</p>
-            <ButtonLink weight="main" href={placeOf.everything}>
-              All projects
-            </ButtonLink>
-          </Empty>
-        ) : (
-          <CreateForm
-            action="Start"
-            create={create}
-            fields={(problem) => (
-              <>
-                <Choice
-                  label="Project"
-                  value={project.id}
-                  options={projects.map(({ id, name }) => [
-                    id,
-                    plainName(name),
-                  ])}
-                  onChoose={setChosen}
-                  problem={problem("project_id")}
-                />
-                <TextField
-                  label="What it's about. You can leave this empty."
-                  value={title}
-                  onText={setTitle}
-                  problem={problem("title")}
-                />
-                {channel && (
-                  <p className="note marked">
-                    <ChannelMark color={channel.color} icon={channel.icon} />
-                    <span>
-                      The agents of <Name of={channel.name} /> take part
-                      {extra.length > 0 &&
-                        `, and ${list.format(extra)} from this project`}
-                      .
-                    </span>
-                  </p>
-                )}
-                {problem("agents") !== undefined && (
-                  <>
-                    <Problem>{problem("agents")}</Problem>
-                    <div className="buttons">
-                      {channel?.name !== "purged" && (
-                        <ButtonLink href={placeOf.channel(project.channel_id)}>
-                          Channel settings
-                        </ButtonLink>
-                      )}
-                      <ButtonLink href={placeOf.projectSettings(project.id)}>
-                        Project settings
-                      </ButtonLink>
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-          />
-        )}
       </Page>
     </>
   );

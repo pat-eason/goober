@@ -1,0 +1,74 @@
+// Where the app opens, and where "New session" leads: a picture and a greeting
+// for this time of day, the message box that begins a session, and the sessions
+// to go on with.
+
+import { useState } from "react";
+import { useLook } from "../appearance/look.tsx";
+import { written } from "../identifiers/names.tsx";
+import { useProfile } from "../nav/data/workspace.ts";
+import { Ready } from "../nav/ready.tsx";
+import { Trail } from "../nav/trail.tsx";
+import { HomeIcon } from "../shell/icons.tsx";
+import type { Screen } from "../shell/screens.ts";
+import { greetingFor, pictureFor } from "./day.ts";
+import "./home.css";
+import { HomePicture } from "./picture.tsx";
+import { RecentSessions } from "./recent.tsx";
+import { Start } from "./start.tsx";
+
+export function StartScreen({
+  name,
+  project,
+}: {
+  /** In the top bar. */
+  name: string;
+  /** The one that the user comes from. */
+  project?: string | undefined;
+}) {
+  // Whoever is looking at it at noon keeps the picture of the morning.
+  const [opened] = useState(() => new Date());
+  const { "look.home_scene": scene, "look.home_animate": animate } = useLook();
+  const picture = pictureFor(opened, scene);
+  const { call_me, name: full } = useProfile();
+  const who = written(call_me) || written(full);
+  const [before, after] = greetingFor(opened);
+  return (
+    <>
+      <Trail parts={[{ name }]} />
+      <div className="home">
+        {picture && <HomePicture picture={picture} animate={animate} />}
+        <Start
+          wanted={project}
+          greeting={
+            <>
+              {before}
+              {who !== "" && (
+                <>
+                  , <bdi>{who}</bdi>
+                </>
+              )}
+              {after}
+            </>
+          }
+        />
+        <div className="home-below">
+          <RecentSessions />
+        </div>
+      </div>
+    </>
+  );
+}
+
+const Home = () => (
+  <Ready>
+    <StartScreen name="Home" />
+  </Ready>
+);
+
+export const home: Screen = {
+  id: "home",
+  label: "Home",
+  icon: <HomeIcon />,
+  place: "start",
+  Component: Home,
+};

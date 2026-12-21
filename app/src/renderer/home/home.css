@@ -1,0 +1,312 @@
+/* The home screen. The picture gives way: it is as high as the window has room
+   for, so the message box and the first rows below it are always in view. */
+
+.screen:has(.home) {
+  container: screen / size;
+  padding: 0;
+}
+
+.screen:has(.home) main {
+  gap: 0;
+}
+
+/* As high as the screen. What does not fit goes over its end and scrolls. */
+.home {
+  display: flex;
+  flex-direction: column;
+  height: 100cqh;
+}
+
+/* At the least so much of it that the box still stands on something. */
+.home-picture {
+  position: relative;
+  flex: 0 1 410px;
+  min-height: 46px;
+  overflow: hidden;
+}
+
+/* It stands on the lower edge. The sky is what is cut off. */
+.home-picture canvas:not([hidden]) {
+  position: absolute;
+  inset-block-end: 0;
+  display: block;
+  image-rendering: pixelated;
+}
+
+:is(.home-card, .home-recent) {
+  width: min(720px, 100% - 2 * var(--space-4));
+  margin-inline: auto;
+}
+
+.home-card {
+  position: relative;
+  flex: none;
+  padding: var(--space-4) var(--space-4) 12px;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-panel);
+}
+
+.home-picture + .home-card {
+  margin-block-start: -30px;
+}
+
+/* Without a picture there is only some air above it. */
+.home-card:first-child {
+  margin-block-start: max(var(--space-5), 12cqh);
+}
+
+/* The field has no frame of its own, so the card shows that it has the keys. */
+.home-card:has(textarea:focus-visible) {
+  outline: var(--edge-focus) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--edge));
+}
+
+.home-greeting {
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.home-card .composer form {
+  gap: var(--space-3);
+  padding: 9px 0 0;
+}
+
+.home-card .composer textarea {
+  min-height: calc(3 * var(--text-reading) * 1.5);
+}
+
+.home-card .composer-row {
+  gap: var(--space-2);
+}
+
+.home-card .composer-row .button {
+  padding-inline: var(--space-3);
+}
+
+.home-card .composer-row .button-main {
+  padding-inline: var(--space-4);
+}
+
+.home-card .problem {
+  padding-block-start: var(--space-2);
+}
+
+/* What has to come first. */
+.home-need {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-3) var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+  font-size: var(--text-interface);
+  overflow-wrap: anywhere;
+}
+
+.home-need-text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.home-need-title {
+  font-weight: var(--weight-strong);
+}
+
+/* The project. The menu itself is the Mac's own. */
+.project-choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--color-control);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-control);
+}
+
+/* On top of the select, which is as wide as all of it and takes the click. */
+.project-choice > :is(.mark, .icon) {
+  position: absolute;
+  pointer-events: none;
+}
+
+.project-choice > .mark {
+  inset-inline-start: var(--space-3);
+}
+
+.project-choice > .icon {
+  inset-inline-end: var(--space-2);
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+  color: var(--color-ink-soft);
+}
+
+.project-choice select {
+  min-width: 0;
+  max-width: 240px;
+  min-height: var(--size-control);
+  padding: 0;
+  padding-inline: calc(var(--space-3) + 23px)
+    calc(var(--space-2) + var(--size-icon-small) + var(--space-2));
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: var(--text-interface);
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  field-sizing: content;
+}
+
+.project-choice:hover {
+  background: var(--color-raised);
+}
+
+.agent-choices {
+  display: contents;
+}
+
+.agent-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 240px;
+  min-height: var(--size-control);
+  padding-block: 0;
+  padding-inline: 6px 12px;
+  background: none;
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-soft);
+  font-family: inherit;
+  font-size: var(--text-interface);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--time-hover);
+}
+
+.agent-choice:hover {
+  background: var(--color-raised);
+}
+
+.agent-choice[aria-pressed="true"] {
+  background: var(--color-raised);
+  border-color: var(--color-branch);
+  color: var(--color-ink);
+}
+
+.agent-choice .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-choice :is(.avatar, .agent-off) {
+  flex: none;
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  font-size: var(--text-small);
+}
+
+/* Somebody who could join. The plus says so without a colour. */
+.agent-off {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.agent-off .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+/* Below the box: so much of it is in view, and all of it scrolls. */
+.home-below {
+  flex: 1 0 var(--pad-screen);
+}
+
+.home-below:has(.home-recent) {
+  flex-basis: calc(26px + 7 * var(--text-body));
+}
+
+.home-recent {
+  padding-block: 26px var(--pad-screen);
+}
+
+.home-recent h2 {
+  padding-block-end: var(--space-2);
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.home-recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The words begin where the box does, and the ground of a row goes further. */
+.home-recent li > a {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: center;
+  min-height: 44px;
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  text-decoration: none;
+  transition: background-color var(--time-hover);
+}
+
+.home-recent li > a:hover {
+  background: var(--color-raised);
+}
+
+.home-recent li > a:focus-visible {
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.home-track {
+  display: flex;
+  justify-content: center;
+}
+
+/* A track. It has the colour of one only while something runs on it. */
+.home-track:empty {
+  border-block-start: 3px solid var(--color-branch);
+}
+
+[data-doing="writing"] > .home-track {
+  border-color: var(--color-track);
+}
+
+.home-what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-what .name {
+  font-weight: var(--weight-medium);
+}
+
+.home-more {
+  display: inline-block;
+  padding-block: var(--space-3);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.home-more:hover {
+  color: var(--color-ink);
+}
