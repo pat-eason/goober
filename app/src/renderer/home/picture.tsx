@@ -11,7 +11,7 @@ import {
 } from "react";
 import type { Picture } from "./day.ts";
 import { draw, HEIGHT, RATE, WIDTH } from "./layers.ts";
-import { useSheet } from "./sheet.tsx";
+import { contextOf, useSheet } from "./sheet.tsx";
 
 /** Whole milliseconds, because a timer has no others. */
 const TICK = Math.floor(1000 / RATE);
@@ -32,7 +32,7 @@ export function HomePicture({
   const tick = useRef(0);
 
   useEffect(() => {
-    const context = canvas.current?.getContext("2d", { alpha: false });
+    const context = contextOf(canvas.current);
     if (sheet === undefined || !context) return;
     tick.current = 0;
     draw(context, sheet, picture, 0);
@@ -40,7 +40,7 @@ export function HomePicture({
 
   const moves = animate && watched && sheet !== undefined;
   useEffect(() => {
-    const context = canvas.current?.getContext("2d", { alpha: false });
+    const context = contextOf(canvas.current);
     if (!moves || !context) return;
     const timer = setInterval(() => {
       tick.current += 1;

@@ -28,12 +28,19 @@ export function useSheet(picture: Picture): HTMLImageElement | undefined {
   return sheet?.of === picture ? sheet.image : undefined;
 }
 
+/**
+ * What to draw with. Nothing reads the pixels, but this is what keeps them out
+ * of the graphics processor, and for so few of them the whole costs less then.
+ */
+export const contextOf = (canvas: HTMLCanvasElement | null) =>
+  canvas?.getContext("2d", { alpha: false, willReadFrequently: true });
+
 /** A picture as it is when it opens. */
 export function Still({ picture }: { picture: Picture }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const sheet = useSheet(picture);
   useEffect(() => {
-    const context = canvas.current?.getContext("2d", { alpha: false });
+    const context = contextOf(canvas.current);
     if (sheet && context) draw(context, sheet, picture, 0);
   }, [sheet, picture]);
   return (
