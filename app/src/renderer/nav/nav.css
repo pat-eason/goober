@@ -17,7 +17,9 @@
   white-space: nowrap;
 }
 
+/* Most sessions have long names. What is short is not cut for them. */
 .trail > * {
+  min-width: calc-size(max-content, min(size, 6em));
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -2,7 +2,7 @@
 // which is also what the agents are told.
 
 import type { Session, Thread, ThreadStatus } from "@goober/protocol";
-import { Name, plainName, plainSession } from "../identifiers/names.tsx";
+import { Name, plainName } from "../identifiers/names.tsx";
 import { Icon } from "../shell/icons.tsx";
 import type { Doing } from "./data/threads.ts";
 import type { Threads } from "./data/tree.ts";
@@ -22,7 +22,7 @@ export const nameOfLine = (
 ): string =>
   thread
     ? nameOfThread(threads, thread)
-    : plainSession(session, "the main conversation");
+    : plainName(session.title, "the main conversation");
 
 export const ThreadName = ({
   threads,
