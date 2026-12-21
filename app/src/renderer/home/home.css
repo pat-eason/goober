@@ -81,6 +81,21 @@
   );
 }
 
+/* Over what is below the field, so that the text stays where it is. */
+.home-card .composer textarea {
+  anchor-name: --home-field;
+}
+
+.home-card .mentions {
+  position: absolute;
+  position-anchor: --home-field;
+  inset-block-start: anchor(end);
+  inset-inline-start: anchor(start);
+  z-index: 1;
+  width: min(340px, anchor-size(inline));
+  margin: var(--space-1) 0 0;
+}
+
 .home-card .composer-row {
   gap: var(--space-2);
 }

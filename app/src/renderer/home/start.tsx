@@ -94,7 +94,7 @@ export function Start({
     setChoice(kept);
   };
 
-  const offered = offeredProjects(projects, channels, choice.project);
+  const offered = offeredProjects(projects, channels, wanted);
   const project =
     offered.find(({ id }) => id === choice.project) ??
     usualProject(offered, sessions);
@@ -105,7 +105,8 @@ export function Start({
   const places = useMemo(() => [...agents.keys()], [agents]);
   const participants = all.flatMap((agent): Participant[] => {
     const { id, handle } = agent;
-    if (!chosen.includes(id)) return [];
+    // Nobody can answer before there is a project to talk about.
+    if (project === undefined || !chosen.includes(id)) return [];
     return [{ id, handle: written(handle), agent, place: places.indexOf(id) }];
   });
   const leader = leadOf(
@@ -183,8 +184,8 @@ export function Start({
           busy: start.busy,
           ready: need === undefined && participants.length > 0,
         }}
-        // Without any agent the line above the box says so.
-        nobody={all.length > 0 ? NOBODY : ""}
+        // What else is missing is said above the field.
+        nobody={project && all.length > 0 ? NOBODY : ""}
         before={
           <>
             <h1 className="home-greeting" id={heading}>
@@ -319,13 +320,15 @@ function AgentChoices({
   places: readonly string[];
   choose: (agents: string[]) => void;
 }) {
-  // Whoever was chosen before has to be seen.
-  const [open, setOpen] = useState(() =>
-    chosen.some((id) => !usual.includes(id)),
+  // Whoever is chosen has to be seen, and stays when chosen no more.
+  const short = () => [...usual, ...chosen];
+  const [few, setFew] = useState<readonly string[] | undefined>(short);
+  const isOpen = few === undefined;
+  const some = all.filter(
+    ({ id }) => (few ?? usual).includes(id) || chosen.includes(id),
   );
-  const some = all.filter(({ id }) => usual.includes(id));
-  const fits = all.length <= FEW;
-  const shown = fits || open ? all : some;
+  const more = all.length <= FEW ? 0 : all.length - some.length;
+  const shown = more === 0 || isOpen ? all : some;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset can't be in a row of text.
     <div className="agent-choices" role="group" aria-label="Who takes part">
@@ -354,13 +357,13 @@ function AgentChoices({
           </button>
         );
       })}
-      {!fits && (
+      {more > 0 && (
         <Button
           weight="quiet"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
+          aria-expanded={isOpen}
+          onClick={() => setFew(isOpen ? short : undefined)}
         >
-          {open ? "Show fewer" : `${all.length - some.length} more`}
+          {isOpen ? "Show fewer" : `Show ${more} more`}
         </Button>
       )}
     </div>

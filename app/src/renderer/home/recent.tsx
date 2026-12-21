@@ -75,8 +75,11 @@ function useRecent(): Recent | undefined {
   return recent;
 }
 
+/** Those of a closed project or an archived channel are not to go on with. */
 const isAbout = (kind: string): boolean =>
-  ["message.", "burst.", "session."].some((each) => kind.startsWith(each));
+  ["message.", "burst.", "session.", "project.", "channel."].some((each) =>
+    kind.startsWith(each),
+  );
 
 export function RecentSessions() {
   const heading = useId();
