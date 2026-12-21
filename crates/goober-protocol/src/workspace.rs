@@ -680,6 +680,45 @@ pub struct ListSessions {
     pub limit: Option<u32>,
 }
 
+/// Parameters of `session.recent`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "workspace.ts", optional_fields)
+)]
+pub struct ListRecent {
+    /// At most and by default 20.
+    pub limit: Option<u32>,
+}
+
+/// An open session that somebody can go on with. `session.get` has the rest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct RecentSession {
+    pub id: String,
+    /// When something was last said in it or in one of its threads, or when it
+    /// was made. Milliseconds since 1970, UTC.
+    pub last_at: i64,
+    pub doing: SessionDoing,
+    /// How the user began, on one line, for a session without a title. Null for
+    /// one that has a title, where nothing was said yet, and where that message
+    /// was deleted for good. It is what somebody wrote and no name: show the
+    /// characters in it that nobody can see.
+    pub first_words: Option<String>,
+}
+
+names! {
+    /// What goes on in a session, its threads included.
+    SessionDoing {
+        Quiet = "quiet",
+        Writing = "writing",
+        /// Something waits for an answer of the user.
+        Asking = "asking",
+    }
+}
+
 // API keys --------------------------------------------------------------------
 
 /// Parameters of `secrets.set`. There is no method that gives a key back.
@@ -778,6 +817,10 @@ impl Limits {
     pub const AGENTS: usize = 16;
     /// Items in one page of a list.
     pub const PAGE: u32 = 500;
+    /// Sessions that `session.recent` gives.
+    pub const RECENT: u32 = 20;
+    /// Characters that a session without a title is shown by.
+    pub const FIRST_WORDS: usize = 60;
 }
 
 #[cfg(test)]

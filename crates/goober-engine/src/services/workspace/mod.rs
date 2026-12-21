@@ -22,7 +22,7 @@ use goober_protocol::chat::AddSessionAgent;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::{
     ById, CreateAgent, CreateChannel, CreateProject, CreateSession, ListAll, ListChannels,
-    ListProjects, ListSessions, MoveProject, RenameProject, RenameSession, SecretName,
+    ListProjects, ListRecent, ListSessions, MoveProject, RenameProject, RenameSession, SecretName,
     SetChannelAgents, SetLook, SetProjectAgents, SetSecret, UpdateAgent, UpdateChannel,
     UpdateProfile, UpdateProject,
 };
@@ -45,6 +45,7 @@ mod projects;
 mod provision;
 pub(super) mod purge;
 mod purge_channel;
+mod recent;
 pub(super) mod rows;
 pub(super) mod secrets;
 mod session_agents;
@@ -169,6 +170,7 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("session.create", |it, p: CreateSession| async move { it.create_session(USER, p).await });
     on.add("session.get", |it, p: ById| async move { it.session(p.id).await });
     on.add("session.list", |it, p: ListSessions| async move { it.sessions(p).await });
+    on.add("session.recent", |it, p: ListRecent| async move { it.recent_sessions(p).await });
     on.add("session.rename", |it, p: RenameSession| async move { it.rename_session(USER, p).await });
     on.add("session.close", |it, p: ById| async move { it.close_session(USER, p.id).await });
     on.add("session.archive", |it, p: ById| async move { it.archive_session(USER, p.id).await });

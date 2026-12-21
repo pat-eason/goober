@@ -323,6 +323,7 @@ and answers are the types in `workspace.ts`.
 | `session.create`, `session.rename` | `CreateSession`, `RenameSession` | `Versioned<Session>` |
 | `session.get`, `session.close`, `session.archive`, `session.reopen` | `ById` | `Versioned<Session>` |
 | `session.list` | `ListSessions` | `Page<Session>` |
+| `session.recent` | `ListRecent` | `Versioned<RecentSession[]>` |
 | `session.add_agent` | `AddSessionAgent` | `Versioned<SessionAgentAdded>` |
 | `secrets.set` | `SetSecret` | `Empty` |
 | `secrets.exists` | `SecretName` | `SecretExists` |
@@ -343,6 +344,14 @@ in an event, and asking for it again does no harm.
 
 Asking for what is already so, such as closing a closed session, is not an error
 and writes no event.
+
+`session.recent` is the list of sessions to go on with: at most 20 open ones, of
+open projects in channels that are not archived, and first the one where
+something was said last. The events of a session don't say when that changes, and
+those about its messages do. For a session without a title it has the first words
+of what the user said there. They are read from the message each time and stored
+nowhere else, so they are gone when it is deleted for good. They can have
+characters in them that nobody can see, which a title can't.
 
 ### Names and other text
 
@@ -849,7 +858,7 @@ about one setting, whose key is the `entity_id`.
 | `look.strip` | left, right, top, bottom | `"left"` | at once | no | yes |
 | `look.names` | icons, icons_and_names | `"icons"` | at once | no | yes |
 | `look.session_side` | left, right | `"left"` | at once | no | yes |
-| `look.home_scene` | rotate, valley, coast, lake | `"rotate"` | at once | no | yes |
+| `look.home_scene` | rotate, valley, coast, lake, none | `"rotate"` | at once | no | yes |
 | `look.home_animate` | on or off | `true` | at once | no | yes |
 | `notify.need` | on or off | `true` | card | no | yes |
 | `notify.done` | on or off | `true` | card | no | yes |

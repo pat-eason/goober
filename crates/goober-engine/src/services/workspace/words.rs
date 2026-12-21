@@ -84,6 +84,32 @@ fn within(field: &'static str, text: &str, most: usize) -> Result<(), WorkspaceE
     Ok(())
 }
 
+/// How a text begins, on one line: as many whole words as fit, and a sign that
+/// there is more. None when there are no words in it. What is hidden in it stays,
+/// so whoever shows it has to show that.
+pub(super) fn first(text: &str) -> Option<String> {
+    let mut line = String::new();
+    let mut length = 0;
+    for word in text.split_whitespace() {
+        let space = usize::from(!line.is_empty());
+        let longer = length + space + word.chars().count();
+        if longer > Limits::FIRST_WORDS {
+            if line.is_empty() {
+                // One endless word, such as an address.
+                line = word.chars().take(Limits::FIRST_WORDS).collect();
+            }
+            line.push('\u{2026}');
+            break;
+        }
+        if space == 1 {
+            line.push(' ');
+        }
+        line.push_str(word);
+        length = longer;
+    }
+    (!line.is_empty()).then_some(line)
+}
+
 /// The name an agent is mentioned by. Stricter than what the chat can handle,
 /// and the chat is asked as well: it knows which names are its own.
 pub(super) fn handle(text: &str) -> Result<String, WorkspaceError> {
@@ -263,6 +289,23 @@ mod tests {
         assert_eq!(kept, Some(text));
         assert_eq!(long("persona", String::new(), 100).expect("fits"), None);
         assert!(long("persona", "x".repeat(101), 100).is_err());
+    }
+
+    #[test]
+    fn the_first_words_are_whole_ones_on_one_line() {
+        assert_eq!(first(" \n\t "), None);
+        assert_eq!(
+            first("  Why is\n\n the   cart slow? ").as_deref(),
+            Some("Why is the cart slow?")
+        );
+        let fits = format!("{} {}", "a".repeat(29), "b".repeat(30));
+        assert_eq!(first(&fits), Some(fits.clone()));
+        assert_eq!(first(&format!("{fits} c")), Some(format!("{fits}\u{2026}")));
+        let endless = "\u{1F469}".repeat(Limits::FIRST_WORDS + 1);
+        let cut = "\u{1F469}".repeat(Limits::FIRST_WORDS);
+        assert_eq!(first(&endless), Some(format!("{cut}\u{2026}")));
+        // Whoever shows it says what is in it.
+        assert_eq!(first("a\u{202E}b").as_deref(), Some("a\u{202E}b"));
     }
 
     /// Everything this accepts can also be spoken under in a chat.

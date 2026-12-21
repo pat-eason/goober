@@ -176,8 +176,8 @@ pub const SETTINGS: &[Spec] = &[
     // What the icon strip shows.
     Spec::new("look.names", Look, name(&["icons", "icons_and_names"], "icons")).right_away(),
     Spec::new("look.session_side", Look, name(SIDES, "left")).right_away(),
-    // "rotate" is another one each day.
-    Spec::new("look.home_scene", Home, name(&["rotate", "valley", "coast", "lake"], "rotate")).right_away(),
+    // "rotate" is another one each day, and "none" is no picture.
+    Spec::new("look.home_scene", Home, name(&["rotate", "valley", "coast", "lake", "none"], "rotate")).right_away(),
     Spec::new("look.home_animate", Home, switch(true)).right_away(),
 
     Spec::new("notify.need", Notify, switch(true)).card(),

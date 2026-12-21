@@ -249,6 +249,16 @@ export type ListProjects = {
 };
 
 /**
+ * Parameters of `session.recent`.
+ */
+export type ListRecent = {
+  /**
+   * At most and by default 20.
+   */
+  limit?: number;
+};
+
+/**
  * Parameters of `session.list`, newest first.
  */
 export type ListSessions = {
@@ -357,6 +367,26 @@ export type ProjectPurge = {
 export type ProjectState = "open" | "closed";
 
 /**
+ * An open session that somebody can go on with. `session.get` has the rest.
+ */
+export type RecentSession = {
+  id: string;
+  /**
+   * When something was last said in it or in one of its threads, or when it
+   * was made. Milliseconds since 1970, UTC.
+   */
+  last_at: number;
+  doing: SessionDoing;
+  /**
+   * How the user began, on one line, for a session without a title. Null for
+   * one that has a title, where nothing was said yet, and where that message
+   * was deleted for good. It is what somebody wrote and no name: show the
+   * characters in it that nobody can see.
+   */
+  first_words: string | null;
+};
+
+/**
  * Parameters of `project.rename`.
  */
 export type RenameProject = { id: string; name: string };
@@ -404,6 +434,11 @@ export type Session = {
    */
   created_at: number;
 };
+
+/**
+ * What goes on in a session, its threads included.
+ */
+export type SessionDoing = "quiet" | "writing" | "asking";
 
 export type SessionState = "open" | "closed" | "archived";
 

@@ -119,7 +119,7 @@ export const SETTINGS = {
   "look.home_scene": {
     group: "home",
     type: "name",
-    names: ["rotate", "valley", "coast", "lake"],
+    names: ["rotate", "valley", "coast", "lake", "none"],
     default: "rotate",
     tool_access: "right_away",
     user_only: false,
@@ -444,7 +444,7 @@ export interface SettingValues {
   "look.strip": "left" | "right" | "top" | "bottom";
   "look.names": "icons" | "icons_and_names";
   "look.session_side": "left" | "right";
-  "look.home_scene": "rotate" | "valley" | "coast" | "lake";
+  "look.home_scene": "rotate" | "valley" | "coast" | "lake" | "none";
   "look.home_animate": boolean;
   "notify.need": boolean;
   "notify.done": boolean;
