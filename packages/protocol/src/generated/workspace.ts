@@ -377,13 +377,6 @@ export type RecentSession = {
    */
   last_at: number;
   doing: SessionDoing;
-  /**
-   * How the user began, on one line, for a session without a title. Null for
-   * one that has a title, where nothing was said yet, and where that message
-   * was deleted for good. It is what somebody wrote and no name: show the
-   * characters in it that nobody can see.
-   */
-  first_words: string | null;
 };
 
 /**
@@ -420,6 +413,14 @@ export type Session = {
   id: string;
   project_id: string;
   title: StoredText | null;
+  /**
+   * How the user began, on one line, for a session without a title. It is
+   * something they said and no title, so only the app gets it, from the
+   * methods that begin with `session.`. For everybody else it is null. Null
+   * as well with a title, and where nothing that the user said is left. It
+   * can have characters in it that nobody can see: show those.
+   */
+  first_words: string | null;
   state: SessionState;
   /**
    * The ids of its agents, in order. Some may be archived.

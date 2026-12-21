@@ -12,7 +12,8 @@ use goober_store::{Actor, Id, NewEvent, RowChange, Value, WriteTx};
 
 use super::error::not_found;
 use super::rows::id;
-use super::{Rows, Workspace, WorkspaceError, sessions};
+use super::sessions::{self, FirstWords};
+use super::{Rows, Workspace, WorkspaceError};
 use crate::connection::AppOrigin;
 
 impl Workspace {
@@ -24,7 +25,8 @@ impl Workspace {
         actor: Actor,
         params: AddSessionAgent,
     ) -> Result<Versioned<SessionAgentAdded>, WorkspaceError> {
-        let done = self.write(move |tx| add(tx, actor, &params)).await?;
+        let told = self.first_words;
+        let done = self.write(move |tx| add(tx, actor, &params, told)).await?;
         Ok(done.value)
     }
 }
@@ -33,6 +35,7 @@ fn add(
     tx: &mut WriteTx<'_>,
     actor: Actor,
     params: &AddSessionAgent,
+    told: FirstWords,
 ) -> Result<Versioned<SessionAgentAdded>, WorkspaceError> {
     // The assistant's own conversation is no session of these, and it has no
     // agents to add to.
@@ -100,7 +103,7 @@ fn add(
             .row(member)
             .row(touched),
     )?;
-    let Versioned { seq, value } = sessions::answer(tx, &session)?;
+    let Versioned { seq, value } = sessions::answer(tx, &session, told)?;
     Ok(Versioned {
         seq,
         value: SessionAgentAdded {

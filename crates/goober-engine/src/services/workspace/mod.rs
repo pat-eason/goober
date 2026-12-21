@@ -64,11 +64,15 @@ pub(super) use words::short;
 pub(super) use purge::outcome as purge_outcome;
 
 use folders::Ground;
+use sessions::FirstWords;
 
 /// The commands and queries of this service. Copies are the same service.
 #[derive(Clone)]
 pub struct Workspace {
     inner: Arc<Inner>,
+    /// Whoever calls it inside the engine gets titles of sessions and nothing
+    /// that was said in them. See [`Workspace::for_app`].
+    first_words: FirstWords,
 }
 
 struct Inner {
@@ -85,6 +89,16 @@ impl Workspace {
                 ground: Ground::new(data_dir),
                 worktrees: OnceLock::new(),
             }),
+            first_words: FirstWords::UNTOLD,
+        }
+    }
+
+    /// The same service, whose answers also say how a session without a title
+    /// began. No tool can get there: only a request of the app has an origin.
+    fn for_app(&self, origin: &AppOrigin) -> Self {
+        Self {
+            first_words: FirstWords::for_app(origin),
+            ..self.clone()
         }
     }
 
@@ -201,8 +215,8 @@ impl Methods<'_> {
     {
         let workspace = self.workspace.clone();
         self.registry
-            .method(name, move |_origin: AppOrigin, params: P| {
-                let done = job(workspace.clone(), params);
+            .method(name, move |origin: AppOrigin, params: P| {
+                let done = job(workspace.for_app(&origin), params);
                 async move { done.await.map_err(ErrorBody::from) }
             });
     }
@@ -218,7 +232,7 @@ impl Methods<'_> {
         let workspace = self.workspace.clone();
         self.registry
             .method(name, move |origin: AppOrigin, params: P| {
-                let done = job(workspace.clone(), origin, params);
+                let done = job(workspace.for_app(&origin), origin, params);
                 async move { done.await.map_err(ErrorBody::from) }
             });
     }

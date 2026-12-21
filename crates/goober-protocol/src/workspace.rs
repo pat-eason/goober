@@ -616,6 +616,12 @@ pub struct Session {
     pub id: String,
     pub project_id: String,
     pub title: Option<StoredText>,
+    /// How the user began, on one line, for a session without a title. It is
+    /// something they said and no title, so only the app gets it, from the
+    /// methods that begin with `session.`. For everybody else it is null. Null
+    /// as well with a title, and where nothing that the user said is left. It
+    /// can have characters in it that nobody can see: show those.
+    pub first_words: Option<String>,
     #[cfg_attr(test, ts(as = "SessionState"))]
     pub state: String,
     /// The ids of its agents, in order. Some may be archived.
@@ -702,11 +708,6 @@ pub struct RecentSession {
     /// was made. Milliseconds since 1970, UTC.
     pub last_at: i64,
     pub doing: SessionDoing,
-    /// How the user began, on one line, for a session without a title. Null for
-    /// one that has a title, where nothing was said yet, and where that message
-    /// was deleted for good. It is what somebody wrote and no name: show the
-    /// characters in it that nobody can see.
-    pub first_words: Option<String>,
 }
 
 names! {
@@ -933,7 +934,9 @@ mod tests {
         let session = Session {
             id: id(),
             project_id: id(),
+            // One or the other, and a title can be longer.
             title: Some(longest(Limits::TITLE)),
+            first_words: None,
             state: "archived".to_owned(),
             agents: ids(),
             lead: Some(id()),

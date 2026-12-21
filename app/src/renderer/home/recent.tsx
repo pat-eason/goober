@@ -1,9 +1,9 @@
 // The sessions to go on with, and what goes on in them. Their order stays as it
 // was when the screen opened, so that no row moves away from under the pointer.
 
-import type { RecentSession, SessionDoing } from "@goober/protocol";
+import type { RecentSession, Session, SessionDoing } from "@goober/protocol";
 import { useEffect, useId, useRef, useState } from "react";
-import { marked, written } from "../identifiers/names.tsx";
+import { marked, SessionName, written } from "../identifiers/names.tsx";
 import { listen, useAll } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
 import { call, useEngineStatus } from "../shell/engine.ts";
@@ -99,7 +99,7 @@ export function RecentSessions() {
             <Row
               key={item.id}
               item={item}
-              title={session?.title}
+              session={session}
               project={written(project?.name)}
               now={recent.at}
             />
@@ -116,17 +116,16 @@ export function RecentSessions() {
 }
 
 function Row({
-  item: { id, doing, first_words, last_at },
-  title,
+  item: { id, doing, last_at },
+  session,
   project,
   now,
 }: {
   item: RecentSession;
-  title: Parameters<typeof written>[0];
+  session: Session | undefined;
   project: string;
   now: number;
 }) {
-  const name = written(title) || first_words;
   const state = DOING[doing];
   return (
     <li>
@@ -135,13 +134,7 @@ function Row({
           {doing === "asking" && <WaitingDot />}
         </span>
         <span className="home-what">
-          {name ? (
-            <bdi className="name" title={marked(name)}>
-              {marked(name)}
-            </bdi>
-          ) : (
-            <span className="name untitled">Untitled session</span>
-          )}{" "}
+          <SessionName of={session} />{" "}
           <span className="soft">
             {project !== "" && (
               <>

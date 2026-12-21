@@ -8,4 +8,4 @@ group = "find"
 exposure = { assistant = false, mcp_look = false, mcp_change = false }
 reads = true
 does = "Lists the sessions you can go on with, first the one where something was said last."
-withheld = "It has the first words of what was said in a session without a title. Which sessions there are is in session.list, which has titles only."
+withheld = "It is the order of a list on the home screen and has no names. Which sessions there are is in session.list, which gives a tool titles only."

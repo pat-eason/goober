@@ -348,10 +348,19 @@ and writes no event.
 `session.recent` is the list of sessions to go on with: at most 20 open ones, of
 open projects in channels that are not archived, and first the one where
 something was said last. The events of a session don't say when that changes, and
-those about its messages do. For a session without a title it has the first words
-of what the user said there. They are read from the message each time and stored
-nowhere else, so they are gone when it is deleted for good. They can have
-characters in them that nobody can see, which a title can't.
+those about its messages do.
+
+A session without a title is known by its `first_words`: how the user began the
+main line, on one line and at most 60 characters long. They are read from the
+message each time and stored nowhere else, so they are gone when it is deleted
+for good, and what is left of the conversation begins with something else. They
+change with `message.queued` and `message.purged`, which say in which session.
+They can have characters in them that nobody can see, which a title can't.
+
+They are something that was said, and whoever may read titles may not read that.
+So only the methods that begin with `session.` have them, and only for the app:
+inside the engine it takes an `AppOrigin` to get them, which no tool has. In
+every other answer, such as that of `search.preview`, they are null.
 
 ### Names and other text
 
