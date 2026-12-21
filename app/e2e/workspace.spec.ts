@@ -75,19 +75,21 @@ test("settings_flow: an agent, a channel, a project in a folder and a session", 
     },
   });
 
+  // Until here nobody was asked anything. The first message is the first cost.
+  expect(await ws.requests()).toEqual([]);
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await page.getByRole("link", { name: "New session" }).first().click();
-  await page.getByLabel("What it's about").fill("Payment step");
-  await page.getByRole("button", { name: "Start" }).click();
-  await expect(heading(page)).toHaveText("Payment step");
+  const session = await ws.begin();
   await expect(
-    tree(page).getByRole("link", { name: "Payment step" }),
+    tree(page).getByRole("link", { name: "Untitled session" }),
   ).toHaveAttribute("aria-current", "page");
-  expect(await ws.call("session.get", { id: await idIn(page) })).toMatchObject({
+  expect(await ws.call("session.get", { id: session })).toMatchObject({
     project_id: project,
     agents: [margo, finch],
     lead: margo,
   });
-  expect(await ws.requests()).toEqual([]);
+  await ws.quiet(session);
+  expect(await ws.requests()).toHaveLength(1);
 });
 
 test("folder_dialog: the main process asks, and the page gets the chosen path", async ({
@@ -427,7 +429,7 @@ test("channel_project_settings: what is changed stays, and archiving only hides"
   expect(await readdir(join(ws.folders, "shop"))).toEqual(["kept.txt"]);
 
   // There is a way back to it.
-  await page.getByRole("link", { name: "Projects" }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByRole("main").getByRole("link", { name: "Platform" }).click();
   await page.getByRole("button", { name: "Bring back" }).click();
   await expect(tree(page)).toContainText("Payment step");
@@ -720,8 +722,11 @@ test("a11y: every screen, empty and not, and everything by keyboard", async ({
   }
   for (const address of await everyScreen(ws)) {
     await ws.open(...address);
-    // In a session it is where the user writes, or what can be read.
-    const isTalk = address[1] === "session" && address.length === 3;
+    // In a session it is where the user writes, or what can be read. A new one
+    // begins with what the user writes.
+    const isTalk =
+      (address[1] === "session" && address.length === 3) ||
+      address[1] === "new-session";
     const place = page.locator(isTalk ? "textarea, .log:focus" : "main h1");
     await expect(place).toBeFocused();
     expect(await violations(page), address.join("/")).toEqual([]);

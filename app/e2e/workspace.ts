@@ -196,6 +196,24 @@ export class Workspace {
     await expect(this.page.locator("main h1")).toBeVisible();
   }
 
+  /**
+   * Send a message from the box that begins a session. What answers it needs a
+   * key by the time that screen opens. The id of the session.
+   */
+  async begin(text = "Where do we start?"): Promise<string> {
+    await this.page.locator(".home-card textarea").fill(text);
+    await this.page.getByRole("button", { name: "Start" }).click();
+    return this.begun();
+  }
+
+  /** The session that has begun, once its first message is with the engine. */
+  async begun(): Promise<string> {
+    const hash = () => this.page.evaluate(() => location.hash);
+    await expect.poll(hash).toMatch(/^#\/projects\/session\/./);
+    await expect(this.page.locator("[data-unsent]")).toHaveCount(0);
+    return (await hash()).split("/").at(-1) as string;
+  }
+
   /** What the dialog of the system answers from now on, and what it was asked. */
   async folderDialog(answer: string | null): Promise<() => Promise<object[]>> {
     await this.goober.app.evaluate(({ dialog, BrowserWindow }, answer) => {
@@ -215,6 +233,22 @@ export class Workspace {
         () => (globalThis as unknown as { asked: object[] }).asked,
       );
   }
+}
+
+/** Give the window another size. Resolves when the page has it too. */
+export async function toSize(
+  ws: Workspace,
+  width: number,
+  height: number,
+): Promise<void> {
+  await ws.goober.app.evaluate(
+    ({ BrowserWindow }, [width, height]) =>
+      BrowserWindow.getAllWindows()[0]?.setContentSize(width, height),
+    [width, height] as const,
+  );
+  await expect
+    .poll(() => ws.page.evaluate(() => [innerWidth, innerHeight]))
+    .toEqual([width, height]);
 }
 
 /** Run git in a folder, with nothing of the settings of whoever runs the tests. */
@@ -295,7 +329,7 @@ async function unreachable(page: Page): Promise<string[]> {
       if (at.id === "top" || at === document.body) return undefined;
       const { outlineStyle } = getComputedStyle(at);
       const around = at.closest(
-        ".swatch, .icon-choice, .talk-end, .palette, .modes label",
+        ".swatch, .icon-choice, .talk-end, .home-card, .palette, .modes label",
       );
       const seen =
         outlineStyle !== "none" ||

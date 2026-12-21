@@ -16,6 +16,7 @@ import {
   expect,
   expectReachable,
   test,
+  toSize,
   violations,
   type Workspace,
 } from "./workspace.ts";
@@ -29,7 +30,7 @@ const STANDARD = Object.fromEntries(
 );
 const NAMES = Object.keys(PALETTE_NAMES) as PaletteName[];
 
-type Look = Record<string, string | number>;
+type Look = Record<string, string | number | boolean>;
 
 /** As another client would. The page hears of it from the engine. */
 async function put(ws: Workspace, look: Look): Promise<void> {
@@ -72,21 +73,6 @@ const control = (page: Page, id: string) =>
 const pick = (page: Page, id: string, name: string) =>
   control(page, id).getByText(name, { exact: true }).click();
 
-const resize = (ws: Workspace, width: number, height: number) =>
-  ws.goober.app.evaluate(
-    ({ BrowserWindow }, [width, height]) =>
-      BrowserWindow.getAllWindows()[0]?.setContentSize(width, height),
-    [width, height] as const,
-  );
-
-/** Resolves when the page has the new size too. */
-async function toSize(ws: Workspace, width: number, height: number) {
-  await resize(ws, width, height);
-  await expect
-    .poll(() => ws.page.evaluate(() => [innerWidth, innerHeight]))
-    .toEqual([width, height]);
-}
-
 const toast = (page: Page) => page.getByRole("region", { name: "Message" });
 const backButton = (page: Page) =>
   page.getByRole("button", { name: "Back to the standard look" });
@@ -104,6 +90,8 @@ const UNREADABLE: Look = {
   "look.strip": "bottom",
   "look.names": "icons_and_names",
   "look.session_side": "right",
+  "look.home_scene": "none",
+  "look.home_animate": false,
 };
 
 const LOOKS_STANDARD = {
@@ -891,7 +879,10 @@ test("follow_reduced_motion: nothing moves when the Mac says so, and there is no
   await ws.open("settings", "appearance");
   expect(await moving()).toBe(0);
   await expect(page.getByText("When Reduce motion is on")).toBeVisible();
-  expect(KEYS.filter((key) => /motion|anim/.test(key))).toEqual([]);
+  // There is one for the picture on the home screen, which can only stop it.
+  expect(KEYS.filter((key) => /motion|anim/.test(key))).toEqual([
+    "look.home_animate",
+  ]);
 });
 
 for (const palette of NAMES)

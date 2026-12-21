@@ -30,7 +30,8 @@ test("shell: the app starts an engine and shows that it is connected", async ({
 }) => {
   const page = await goober.launch();
   await goober.connected();
-  await expect(page.locator("h1")).toHaveText("Goober is ready");
+  // The greeting goes by the clock.
+  await expect(page.locator("main h1")).toHaveText(/\S/);
   await expect(page.locator(".banner")).toHaveCount(0);
   expect(page.url()).toBe(`${ORIGIN}/index.html`);
   // Not a child of the app: it was handed to launchd.
@@ -449,6 +450,9 @@ test("fonts_local: every family comes from the app", async ({ goober }) => {
   expect(checks).toEqual(faces.map(() => ["loaded", true]));
   // And the app uses them.
   const used = await page.evaluate(() => {
+    const code = document.createElement("span");
+    code.className = "code";
+    document.body.append(code);
     const family = (selector: string) =>
       getComputedStyle(document.querySelector(selector) as Element).fontFamily;
     return [family("body"), family(".code")];
@@ -1031,6 +1035,8 @@ test("keyboard: Tab follows what is seen, and the focus can be seen", async ({
   goober,
 }) => {
   const page = await goober.launch();
+  // By then the stored look is there, and won't undo what is set below.
+  await expect(page.locator(".home-card textarea")).toBeFocused();
   await page.evaluate(() => {
     for (const place of [".sidebar", ".screen"]) {
       const link = document.createElement("a");
@@ -1054,8 +1060,10 @@ test("keyboard: Tab follows what is seen, and the focus can be seen", async ({
       await page.keyboard.press("Tab");
       const [name, outline] = await page.evaluate(() => {
         const at = document.activeElement as Element;
-        const { outlineStyle, outlineWidth, outlineColor } =
-          getComputedStyle(at);
+        // The frame around the message box shows it for the box.
+        const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(
+          (at.matches("textarea") && at.closest(".home-card")) || at,
+        );
         return [
           at.textContent as string,
           `${outlineStyle} ${outlineWidth} ${outlineColor}`,
