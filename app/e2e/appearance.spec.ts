@@ -158,7 +158,7 @@ test("palette_switch_live: each palette is there at once, without Save, and afte
     }).observe(document.documentElement, { attributeFilter: ["data-palette"] });
   });
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
-  const seen = new Set<string>();
+  const seen = new Set<string | undefined>();
   // The standard one comes last, because it is there already.
   for (const name of [...NAMES.slice(1), "charcoal"] as const) {
     await pick(page, "look.palette", PALETTE_NAMES[name]);
@@ -355,22 +355,29 @@ test("fonts_lazy_local: only files of what is chosen are fetched, and only from 
   expect(await fetched()).toEqual([]);
 });
 
-test("a font that this version does not have is the standard one, and the page says so", async ({
+test("every font that can be stored is offered, and is the one that is drawn", async ({
   ws,
 }) => {
   await ws.onboard();
-  const offered = ["figtree", "system"];
-  const missing = (SETTINGS["look.font"].names as readonly string[]).find(
-    (name) => !offered.includes(name),
-  );
-  // Once all families are there nothing can be missing.
-  test.skip(missing === undefined);
-  await put(ws, { "look.font": missing as string });
   await ws.open("settings", "appearance");
   const { page } = ws;
-  expect((await drawn(page)).font).toBe("Figtree");
-  await expect(control(page, "look.font")).toHaveValue("figtree");
-  await expect(page.getByText("isn't in this version of Goober")).toBeVisible();
+  const code = () =>
+    page.evaluate(() =>
+      document.documentElement.style.getPropertyValue("--font-code"),
+    );
+  for (const [id, stack] of [
+    ["look.font", async () => (await drawn(page)).font],
+    ["look.mono", code],
+  ] as const) {
+    const seen = new Set<string | undefined>();
+    for (const name of SETTINGS[id].names) {
+      await put(ws, { [id]: name });
+      await expect(control(page, id)).toHaveValue(name);
+      await expect(page.getByText("isn't in this version")).toHaveCount(0);
+      seen.add(await stack());
+    }
+    expect(seen.size, [...seen].join("; ")).toBe(SETTINGS[id].names.length);
+  }
 });
 
 test("sizes_spacing: text and space change everywhere, and nothing is cut off", async ({

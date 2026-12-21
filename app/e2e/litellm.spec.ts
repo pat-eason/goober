@@ -38,6 +38,12 @@ const modelBox = (page: Page, model: string) =>
 const rowOf = (page: Page, model: string) =>
   page.locator(".models .row").filter({ has: modelBox(page, model) });
 
+/** Send what is written, and wait until the engine has it. */
+async function enter(page: Page): Promise<void> {
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-unsent]")).toHaveCount(0);
+}
+
 /** Set up as a user would leave it, with one model that has a price. */
 async function setUp(ws: Workspace, proxy: StubProxy): Promise<void> {
   await ws.call("litellm.set", { address: proxy.address, key: KEY });
@@ -330,14 +336,14 @@ test("litellm_notice: where the text goes is said before it goes", async ({
   const notice = page.locator('[data-bar="provider"]');
   await ws.script([{ text: ["Hello"] }]);
   await field.fill("Something only Margo has read");
-  await page.keyboard.press("Enter");
+  await enter(page);
   await ws.quiet(session);
   await field.fill("And you, @finch?");
   await expect(notice).toContainText(
     `answers through LiteLLM at ${proxy.short}. Everything said here so far goes there too, and from LiteLLM to whichever company it asks.`,
   );
   expect(proxy.connections).toBe(0);
-  await page.keyboard.press("Enter");
+  await enter(page);
   await ws.quiet(session);
   const [asked] = proxy.asked;
   expect(asked).toMatchObject({ path: "/v1/chat/completions", key: KEY });
@@ -427,7 +433,7 @@ test("litellm_untrusted_response: names and replies are text, whatever is in the
   );
   await ws.open("projects", "session", session);
   await page.getByRole("textbox", { name: /^Message/ }).fill("@finch hello");
-  await page.keyboard.press("Enter");
+  await enter(page);
   await ws.quiet(session);
   const reply = page.locator("[data-message]").last();
   await expect(reply).toContainText("<b>bold</b>");
