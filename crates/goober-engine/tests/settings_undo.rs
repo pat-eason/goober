@@ -131,7 +131,10 @@ fn back_to_the_standard_look() {
     set(&mut app, "look.own_track", json!("#ffffff"));
     set(&mut app, "look.palette", json!("own"));
     set(&mut app, "look.size", json!(18));
-    set(&mut app, "look.home_scene", json!("lake"));
+    set(&mut app, "look.home_scene", json!("none"));
+    set(&mut app, "look.home_animate", json!(false));
+    // Not part of it.
+    set(&mut app, "notify.sound", json!(true));
     let before = app.value("settings.get", json!({}));
 
     let reset = app.call("settings.reset", json!({"group": "look"}));
@@ -139,10 +142,9 @@ fn back_to_the_standard_look() {
         .as_array()
         .expect("ids")
         .clone();
-    assert_eq!(changes.len(), 4);
+    assert_eq!(changes.len(), 6);
     let mut expected = standard.clone();
-    // Not part of it.
-    expected["look.home_scene"] = json!("lake");
+    expected["notify.sound"] = json!(true);
     assert_eq!(app.value("settings.get", json!({})), expected);
     let again = app.call("settings.reset", json!({"group": "look"}));
     assert_eq!(again["seq"], reset["seq"]);

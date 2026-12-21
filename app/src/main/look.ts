@@ -91,8 +91,8 @@ export class LookNote {
 
 /**
  * It comes from a page or from a file, and goes to a page. So it has names that
- * the engine knows, numbers in their range and colours, and nothing else. A
- * setting that this version does not know is left out.
+ * the engine knows, numbers in their range, colours, and on or off, and nothing
+ * else. A setting that this version does not know is left out.
  */
 export function readLook(value: unknown): LastLook | undefined {
   if (!isRecord(value) || !isRecord(value.settings)) return undefined;
@@ -123,6 +123,7 @@ function fits(info: SettingInfo, value: unknown): boolean {
       (value as number) >= info.min &&
       (value as number) <= info.max
     );
+  if (info.type === "switch") return typeof value === "boolean";
   return info.type === "color" && isColor(value);
 }
 

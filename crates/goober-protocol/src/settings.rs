@@ -24,8 +24,6 @@ pub type SettingMap = BTreeMap<String, Value>;
 pub enum SettingGroup {
     /// Everything that "Back to the standard look" puts back.
     Look,
-    /// The picture on the home screen.
-    Home,
     Notify,
     Tools,
     Assistant,

@@ -155,8 +155,7 @@ pub(crate) const AUTH_KEPT: &str = "kept";
 pub(crate) const AUTH_NOT_NEEDED: &str = "not_needed";
 
 use SettingGroup::{
-    Assistant, Home, Limits as Spending, Links, Look, Mcp, Models, Notify, Onboarding, Tools,
-    Workspaces,
+    Assistant, Limits as Spending, Links, Look, Mcp, Models, Notify, Onboarding, Tools, Workspaces,
 };
 
 #[rustfmt::skip]
@@ -176,9 +175,10 @@ pub const SETTINGS: &[Spec] = &[
     // What the icon strip shows.
     Spec::new("look.names", Look, name(&["icons", "icons_and_names"], "icons")).right_away(),
     Spec::new("look.session_side", Look, name(SIDES, "left")).right_away(),
-    // "rotate" is another one each day, and "none" is no picture.
-    Spec::new("look.home_scene", Home, name(&["rotate", "valley", "coast", "lake", "none"], "rotate")).right_away(),
-    Spec::new("look.home_animate", Home, switch(true)).right_away(),
+    // The picture on the home screen. "rotate" is another one each day, and
+    // "none" is no picture.
+    Spec::new("look.home_scene", Look, name(&["rotate", "valley", "coast", "lake", "none"], "rotate")).right_away(),
+    Spec::new("look.home_animate", Look, switch(true)).right_away(),
 
     Spec::new("notify.need", Notify, switch(true)).card(),
     Spec::new("notify.done", Notify, switch(true)).card(),

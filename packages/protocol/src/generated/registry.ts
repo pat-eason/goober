@@ -117,7 +117,7 @@ export const SETTINGS = {
     undoable: true,
   },
   "look.home_scene": {
-    group: "home",
+    group: "look",
     type: "name",
     names: ["rotate", "valley", "coast", "lake", "none"],
     default: "rotate",
@@ -126,7 +126,7 @@ export const SETTINGS = {
     undoable: true,
   },
   "look.home_animate": {
-    group: "home",
+    group: "look",
     type: "switch",
     default: true,
     tool_access: "right_away",
