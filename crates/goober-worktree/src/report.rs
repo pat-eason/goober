@@ -30,8 +30,9 @@ use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, openat, statat};
 use sha2::{Digest, Sha256};
 
 use crate::error::Refused;
-use crate::git::{About, Git, Takes};
+use crate::git::{About, Git, Question, Takes};
 use crate::linked::{Linked, is_missing};
+use crate::look::HONEST;
 use crate::place::{NO_LINKS, path_of};
 use crate::record::{clean, line_of};
 use crate::repository::{Repository, UNREADABLE, is_id, part};
@@ -51,14 +52,6 @@ const ENTRIES: usize = 3_000_000;
 
 /// A file that was copied from the main checkout is no larger.
 const COPIED: u64 = 10 * 1024 * 1024;
-
-/// Settings that could hide a change.
-const HONEST: [&str; 4] = [
-    "core.checkStat=default",
-    "core.trustctime=true",
-    "core.untrackedCache=false",
-    "core.ignoreStat=false",
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -311,7 +304,12 @@ impl Git {
             // Looking into them would start git there, with their settings.
             "--ignore-submodules=dirty",
         ];
-        let asked = self.ask_with(quiet, about, Takes::Work, &question);
+        let command = Question {
+            args: &question,
+            settings: quiet,
+            ..Question::default()
+        };
+        let asked = self.ask_with(about, Takes::Work, command);
         let answer = asked.await.ok().filter(|it| it.worked())?;
         let mut status = Status::default();
         for line in answer.output.split(|byte| *byte == 0) {

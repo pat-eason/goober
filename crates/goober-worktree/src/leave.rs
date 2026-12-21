@@ -248,7 +248,7 @@ pub(crate) struct Branch {
 /// Whether git has a record of the worktree at `path`, also when somebody was in
 /// the middle of clearing it.
 pub fn has_record(common_dir: &Path, path: &Path) -> Result<bool, Refused> {
-    let found = |path: &Path| Ok(find_record(common_dir, path)?.is_some());
+    let found = |path: &Path| find_record(common_dir, path).map(|it| it.is_some());
     Ok(found(path)? || found(&nowhere(path))?)
 }
 

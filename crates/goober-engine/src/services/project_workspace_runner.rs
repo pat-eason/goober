@@ -48,7 +48,7 @@ impl Runner for ChildRunner {
             let program = || {
                 let mut env = Environment::new().inherit(job.inherit.iter().copied())?;
                 for (name, value) in job.set {
-                    env = env.set(name, value)?;
+                    env = env.set(&name, value)?;
                 }
                 Ok(Program::new(job.program, env).args(job.args).dir(job.dir))
             };
@@ -165,12 +165,13 @@ impl Shared {
             Sink::Keep {
                 most, output, over, ..
             } => {
-                if output.len() + bytes.len() > *most {
+                let room = *most - output.len();
+                output.extend_from_slice(&bytes[..bytes.len().min(room)]);
+                if bytes.len() > room {
                     *over = true;
                     self.full.notify_one();
                     return false;
                 }
-                output.extend_from_slice(bytes);
             }
             Sink::Log(log) => log.add(bytes),
         }

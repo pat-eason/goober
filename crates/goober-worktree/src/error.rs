@@ -24,6 +24,12 @@ impl fmt::Display for Refused {
 
 impl error::Error for Refused {}
 
+impl From<goober_files::Refused> for Refused {
+    fn from(why: goober_files::Refused) -> Self {
+        Self::new(why.code(), why.message())
+    }
+}
+
 /// What the system said when a file or directory could not be made.
 pub(crate) fn cannot_write(err: rustix::io::Errno) -> Refused {
     use rustix::io::Errno;
