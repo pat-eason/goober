@@ -140,7 +140,7 @@ export function Composer({
         {problem !== undefined && <Problem>{problem}</Problem>}
         <div className="composer-row">
           {choices}
-          {(action === undefined || participants.length > 1) && (
+          {named && (
             <Button
               weight="quiet"
               aria-label="Mention an agent"
@@ -151,28 +151,30 @@ export function Composer({
             </Button>
           )}
           {buttons}
-          <p className="note composer-note" id={note}>
-            <WhoAnswers
-              text={text}
-              participants={participants}
-              lead={lead}
-              busy={busy}
-              nobody={nobody}
-            />
-            {/* Elsewhere the empty field says it. */}
-            {!named && isLeadAlone && " Use @ to ask somebody else."}
-          </p>
-          <Button
-            type="submit"
-            weight="main"
-            busy={action?.busy ?? false}
-            aria-label={action ? undefined : "Send"}
-            title={`${action?.name ?? "Send"}. Shift and Enter begin a new line.`}
-            data-empty={isEmpty || action?.ready === false || undefined}
-          >
-            {action?.name}
-            <SendIcon />
-          </Button>
+          <div className="composer-end">
+            <p className="note composer-note" id={note}>
+              <WhoAnswers
+                text={text}
+                participants={participants}
+                lead={lead}
+                busy={busy}
+                nobody={nobody}
+              />
+              {/* Elsewhere the empty field says it. */}
+              {!named && isLeadAlone && " Type @ to ask others."}
+            </p>
+            <Button
+              type="submit"
+              weight="main"
+              busy={action?.busy ?? false}
+              aria-label={action ? undefined : "Send"}
+              title={`${action?.name ?? "Send"}. Shift and Enter begin a new line.`}
+              data-empty={isEmpty || action?.ready === false || undefined}
+            >
+              {action?.name}
+              <SendIcon />
+            </Button>
+          </div>
         </div>
       </form>
     </div>

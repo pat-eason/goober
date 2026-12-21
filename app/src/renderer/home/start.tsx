@@ -55,6 +55,8 @@ const NEW = { session: "new-session" };
 /** So many agents are all shown. Of more, only those who are usual here. */
 const FEW = 6;
 
+const NOBODY = "Choose who answers you.";
+
 /** What the user has chosen. The rest follows from what they did last. */
 interface Choice {
   project?: string | undefined;
@@ -134,7 +136,8 @@ export function Start({
   }, []);
 
   const start = useAction("Not started.");
-  const [nobody, setNobody] = useState(false);
+  /** Whoever was sent to the agents goes on in the box after that. */
+  const comesBack = useRef(false);
   const send = (text: string): boolean => {
     const to = (selector: string) =>
       card.current?.querySelector<HTMLElement>(selector)?.focus();
@@ -143,7 +146,8 @@ export function Start({
       return false;
     }
     if (participants.length === 0) {
-      setNobody(true);
+      comesBack.current = true;
+      announce(NOBODY);
       to(".agent-choice");
       return false;
     }
@@ -174,9 +178,13 @@ export function Start({
         lead={lead}
         send={send}
         busy={false}
-        action={{ name: "Start", busy: start.busy, ready: need === undefined }}
+        action={{
+          name: "Start",
+          busy: start.busy,
+          ready: need === undefined && participants.length > 0,
+        }}
         // Without any agent the line above the box says so.
-        nobody={all.length > 0 ? "Choose who answers you." : ""}
+        nobody={all.length > 0 ? NOBODY : ""}
         before={
           <>
             <h1 className="home-greeting" id={heading}>
@@ -206,15 +214,15 @@ export function Start({
                 chosen={chosen}
                 places={places}
                 choose={(agents) => {
-                  setNobody(false);
                   choose({ project: project.id, agents });
+                  if (comesBack.current) field.current?.focus();
+                  comesBack.current = false;
                 }}
               />
             )}
           </>
         }
       />
-      {nobody && <Problem>Choose who answers you first.</Problem>}
       {start.problem !== undefined && <Problem>{start.problem}</Problem>}
     </section>
   );

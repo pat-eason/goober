@@ -72,8 +72,13 @@
   padding: 9px 0 0;
 }
 
+/* Three lines, or two in a low window. It grows with what is written. */
 .home-card .composer textarea {
-  min-height: calc(3 * var(--text-reading) * 1.5);
+  min-height: clamp(
+    calc(2 * var(--text-reading) * 1.5),
+    14cqh,
+    calc(3 * var(--text-reading) * 1.5)
+  );
 }
 
 .home-card .composer-row {
@@ -84,7 +89,17 @@
   padding-inline: var(--space-3);
 }
 
+/* After the agents, or on a line of its own when that is too short. */
+.home-card .composer-end {
+  display: flex;
+  flex: 1 1 calc(24 * var(--text-interface));
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .home-card .composer-row .button-main {
+  flex: none;
   padding-inline: var(--space-4);
 }
 
@@ -179,7 +194,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  max-width: 240px;
+  max-width: 200px;
   min-height: var(--size-control);
   padding-block: 0;
   padding-inline: 6px 12px;

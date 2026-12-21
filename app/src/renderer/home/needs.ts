@@ -112,8 +112,8 @@ function ofTheLimits({ limits, today }: Known): Need | undefined {
   return {
     code: "daily_stop",
     title: "Your limit for today is reached.",
-    text: `Today has cost ${showDollars(today.spent_micro_usd)} of ${showDollars(stop.micro_usd)}. Nothing is sent until you raise the limit or the next day begins.`,
-    label: "Spending limits",
+    text: `You set it to ${showDollars(stop.micro_usd)}. Nothing is sent until you raise it or the next day begins.`,
+    label: "Change the limit",
     href: addressOf("settings", "limits", "limits.daily_stop"),
   };
 }

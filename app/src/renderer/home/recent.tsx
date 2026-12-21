@@ -105,7 +105,7 @@ export function RecentSessions() {
       </ul>
       {items.length > SHOWN && (
         <a className="home-more" href={placeOf.everything}>
-          All sessions
+          All projects
         </a>
       )}
     </section>

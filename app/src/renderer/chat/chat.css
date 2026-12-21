@@ -662,6 +662,11 @@
   gap: var(--space-1) var(--space-2);
 }
 
+/* Who answers, and the button. The home screen keeps them together. */
+.composer-end {
+  display: contents;
+}
+
 .composer-note {
   flex: 1 1 140px;
   min-width: 0;
