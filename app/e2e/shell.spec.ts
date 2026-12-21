@@ -408,13 +408,18 @@ test("csp: the policy is enforced", async ({ goober }) => {
   expect(workers).toBe("refused");
 });
 
-test("fonts_local: both families come from the app", async ({ goober }) => {
+test("fonts_local: every family comes from the app", async ({ goober }) => {
   const page = await goober.launch();
   const assets = join(import.meta.dirname, "../assets/fonts");
   const fonts = JSON.parse(await readFile(join(assets, "FONTS.json"), "utf8"));
   expect(fonts.map((font: { family: string }) => font.family)).toEqual([
     "Figtree",
     "JetBrains Mono",
+    "Inter",
+    "IBM Plex Sans",
+    "Atkinson Hyperlegible Next",
+    "Fira Code",
+    "IBM Plex Mono",
   ]);
   for (const { files, licence_file } of fonts) {
     expect(files.length).toBeGreaterThan(0);
@@ -423,11 +428,14 @@ test("fonts_local: both families come from the app", async ({ goober }) => {
   }
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
-  const checks = await page.evaluate(async () => {
-    const faces = ["400", "500", "600"].map(
-      (weight) => `${weight} 14px Figtree`,
-    );
-    faces.push("400 13px 'JetBrains Mono'", "500 13px 'JetBrains Mono'");
+  // A font that is broken shows as another one, and nothing else tells.
+  const faces: string[] = fonts.flatMap(
+    ({ family, use }: { family: string; use: string }) =>
+      (use === "code" ? [400, 500] : [400, 500, 600]).map(
+        (weight) => `${weight} 14px "${family}"`,
+      ),
+  );
+  const checks = await page.evaluate(async (faces) => {
     const found = [];
     for (const face of faces) {
       const loaded = await document.fonts.load(face);
@@ -437,8 +445,8 @@ test("fonts_local: both families come from the app", async ({ goober }) => {
       ]);
     }
     return found;
-  });
-  expect(checks).toEqual(Array(5).fill(["loaded", true]));
+  }, faces);
+  expect(checks).toEqual(faces.map(() => ["loaded", true]));
   // And the app uses them.
   const used = await page.evaluate(() => {
     const family = (selector: string) =>
