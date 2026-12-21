@@ -102,6 +102,14 @@ fn list_ignore_marks() {
     assert_eq!(inside, ["ignored pack"]);
     // It can still be read by whoever has its name.
     assert_eq!(scene.app.text(id, ".env").as_deref(), Ok("KEY=1\n"));
+    // One name that git takes for a pattern would be enough to have no marks.
+    write(&tree.path.join("odd/:!run.log"), "x");
+    write(&tree.path.join("odd/:(glob)*"), "x");
+    let odd = one("odd", true, &mut scene);
+    assert_eq!(odd, ["ignored :!run.log", "untracked :(glob)*"]);
+    // This folder is new to git, and what is ignored is left out all the same.
+    let odd = one("odd", false, &mut scene);
+    assert_eq!(odd, ["untracked :(glob)*"]);
 
     // A folder that no git knows has no marks, and hides nothing.
     let plain = scene.in_folder("plain");

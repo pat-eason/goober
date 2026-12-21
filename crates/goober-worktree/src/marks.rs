@@ -30,7 +30,8 @@ pub enum Mark {
 /// The marks of what is in one folder.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Marks {
-    /// The folder itself has this one, and so has everything in it.
+    /// The folder itself has this one, and so has everything in it that has none
+    /// of its own.
     all: Option<Mark>,
     names: HashMap<Vec<u8>, Mark>,
 }
@@ -38,8 +39,8 @@ pub struct Marks {
 impl Marks {
     /// None for a name that is as in the commit.
     pub fn of(&self, name: &str) -> Option<Mark> {
-        self.all
-            .or_else(|| self.names.get(name.as_bytes()).copied())
+        // In a folder that is new, git still ignores what it ignores elsewhere.
+        self.names.get(name.as_bytes()).copied().or(self.all)
     }
 }
 
@@ -172,6 +173,7 @@ mod tests {
             "u UU N... 1 1 1 1 1 2 3 both".to_owned(),
             "? un/".to_owned(),
             "? lib/one".to_owned(),
+            "! un/deep/.env".to_owned(),
             "! .env".to_owned(),
             "! dist/".to_owned(),
             "! src/out/".to_owned(),
@@ -196,7 +198,11 @@ mod tests {
         assert_eq!(src.of("deep"), Some(Mark::Changed));
         assert_eq!(src.of("out"), Some(Mark::Ignored));
         assert_eq!(src.of("a b"), None);
-        // Everything in it has the mark of the folder.
+        // Everything in it has the mark of the folder, but for what is ignored.
+        let new = marks(&answer, b"un").expect("reads");
+        assert_eq!(new.of("deep"), Some(Mark::Untracked));
+        let new = marks(&answer, b"un/deep").expect("reads");
+        assert_eq!(new.of(".env"), Some(Mark::Ignored));
         for (folder, mark) in [
             (&b"un"[..], Some(Mark::Untracked)),
             (b"un/deep", Some(Mark::Untracked)),
