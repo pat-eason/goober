@@ -8,6 +8,7 @@
 pub mod agents;
 pub mod attention;
 pub mod chat;
+pub mod chatgpt_auth;
 pub mod events;
 pub mod files;
 pub mod frame;

@@ -6,20 +6,28 @@
 # own, or brings an HTTP client. goober-chat, which the providers are in, is
 # exempt: it has no limits, no keys and nothing that calls it but the engine.
 # It also looks at where a request can go: three constant addresses, one client
-# for an address of the user's, and one function that makes every HTTP client.
+# for an address of the user's, and the two functions that make an HTTP client.
 # Usage: check-provider-calls.sh [repo-root]
 set -euo pipefail
 . "$(dirname "$0")/lib/gate.sh"
 gate_init "${1:-}"
 
 scope='^crates/[^/]+/(src/.*\.rs|Cargo\.toml)$'
-exempt='^crates/(goober-chat/|goober-engine/src/services/chat/(till|providers|fake)\.rs$)'
+# goober-chatgpt-auth talks to OpenAI's sign-in server, which costs nothing and
+# is no provider. It is exempt for its HTTP client and may name no provider.
+signin='crates/goober-chatgpt-auth/'
+exempt="^crates/(goober-chat/|goober-chatgpt-auth/|goober-engine/src/services/chat/(till|providers|fake)\\.rs\$)"
 
 # The trait, the types that implement it under whatever path, everything of
 # their module at once, the first step of a request, and the HTTP client.
 providers='(ChatProvider|FakeProvider|(^|[^:A-Za-z0-9_])(Anthropic|OpenAi|Fireworks|LiteLlm)([^A-Za-z0-9_]|$)|provider::(Anthropic|OpenAi|Fireworks|LiteLlm)([^A-Za-z0-9_]|$)|provider::\*|call::\*|Call::admit|call::Call([^A-Za-z0-9_]|$)|call::\{([^}]*[^A-Za-z0-9_])?Call[^A-Za-z0-9_]|reqwest|hyper(::|[ ="]))'
 gate_fail_if_output "a provider is reached without the till; use Till::call" \
   "$(gate_grep -E "$providers" "$scope" "$exempt" | grep -Ev ':[0-9]+:[[:space:]]*//' || true)"
+
+# The sign-in never reaches the API of a model, the till, chat or the engine.
+gate_fail_if_output "$signin reaches a provider, the till or chat" \
+  "$(gate_grep -E '/v1/responses|/v1/chat|/v1/messages|[Tt]ill|goober[-_](chat|engine)([^a-z_-]|$)|ChatProvider' \
+    "^$signin(src/.*\\.rs|Cargo\\.toml)\$" | grep -Ev ':[0-9]+:[[:space:]]*(//|#)' || true)"
 
 # And the till itself sends in one place.
 till=crates/goober-engine/src/services/chat/till.rs
@@ -36,20 +44,32 @@ elif [ -f Cargo.toml ]; then
   gate_fail "$till is missing"
 fi
 
-# One function in all of Goober makes an HTTP client. It follows no redirect,
-# uses no proxy and names no page that it came from.
+# Two functions in all of Goober make an HTTP client: the one for the providers,
+# and the one for OpenAI's sign-in server. Each has a file of its own, and both
+# follow no redirect, use no proxy and name no page that they came from.
 http=crates/goober-chat/src/provider/http.rs
+signin_http="${signin}src/http.rs"
 clients='(Client|ClientBuilder)::(builder|new|default)\(|reqwest::(get|blocking)|redirect::Policy::(limited|custom|default)|danger_accept'
 made=$(gate_rust '^crates/[^/]+/src/.*\.rs$' | grep -E "$clients" || true)
-gate_fail_if_output "an HTTP client is made outside of $http" \
-  "$(printf '%s\n' "$made" | grep -v "^$http:" | grep . || true)"
-if [ -f "$http" ]; then
-  if [ "$(printf '%s\n' "$made" | grep -c "^$http:" || true)" -ne 1 ]; then
-    gate_fail "$http makes more than one HTTP client" "$made"
+gate_fail_if_output "an HTTP client is made outside of $http and $signin_http" \
+  "$(printf '%s\n' "$made" | grep -v -e "^$http:" -e "^$signin_http:" | grep . || true)"
+for file in "$http" "$signin_http"; do
+  [ -f "$file" ] || continue
+  if [ "$(printf '%s\n' "$made" | grep -c "^$file:" || true)" -ne 1 ]; then
+    gate_fail "$file does not make exactly one HTTP client" "$made"
   fi
   for rule in 'redirect::Policy::none()' '.no_proxy()' '.referer(false)' '.https_only(https_only)'; do
-    if ! grep -qF "$rule" "$http"; then gate_fail "$http has no $rule"; fi
+    if ! grep -qF "$rule" "$file"; then gate_fail "$file has no $rule"; fi
   done
+done
+# The sign-in goes to one server. RESOURCE is only the name of what a token is
+# for, and the stub is on this Mac and in no release.
+gate_fail_if_output "the sign-in has an address that is not OpenAI's sign-in server" \
+  "$(gate_rust "^${signin}src/addresses\\.rs\$" | grep -E '"[a-z]+://' |
+    grep -vE ':[0-9]+:(pub )?const [A-Z_]+: &str = "https://auth\.openai\.com[/"]' |
+    grep -vE ':[0-9]+:pub const RESOURCE: &str = "https://api\.openai\.com/v1";$' |
+    grep -vF 'let base = format!("http://{address}/{STUB_MARK}");' || true)"
+if [ -f "$http" ]; then
   # The companies' addresses are constants and https.
   fixed=$(grep -E '^const [A-Z]+: &str = "[a-z]+://' "$http" || true)
   if [ "$(printf '%s\n' "$fixed" | grep -c '"https://' || true)" -ne 3 ] ||

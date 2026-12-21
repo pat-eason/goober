@@ -11,12 +11,13 @@ publish.workspace = true
 # For end-to-end tests: every provider is a scripted one, with methods to script
 # it, and API keys are kept in memory. Never on in a release build, which
 # scripts/check-release-features.sh makes sure of.
-test-providers = ["goober-chat/fake-provider"]
+test-providers = ["goober-chat/fake-provider", "goober-chatgpt-auth/stub"]
 
 [dependencies]
 getrandom = "0.4.4"
 goober-agents = { path = "../goober-agents" }
 goober-chat = { path = "../goober-chat" }
+goober-chatgpt-auth = { path = "../goober-chatgpt-auth" }
 goober-files = { path = "../goober-files" }
 # What the hook program sends. The program itself is not part of the engine.
 goober-hook = { path = "../goober-hook" }
@@ -48,6 +49,9 @@ zeroize = "1.9.2"
 # This crate itself, so that its tests get an engine that cannot contact a
 # provider. Cargo leaves this out of every other build.
 goober-engine = { path = ".", features = ["test-providers"] }
+# The stub authorization server of the sign-in with ChatGPT.
+goober-chatgpt-auth = { path = "../goober-chatgpt-auth", features = ["stub"] }
+url = "2.5.9"
 nix = { version = "0.32.0", features = ["term"] }
 tempfile = "3.27"
 

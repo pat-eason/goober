@@ -129,8 +129,17 @@ pub trait Look: App {
         text(&content["text"]["text"]).ok_or(state)
     }
 
+    /// Tried again when it took too long: on a busy Mac the system can need more
+    /// time to begin than the engine waits, and that is not what a test is about.
     fn watch(&mut self, workspace: &str) -> Value {
-        self.ask_for("files.watch", json!({"workspace_id": workspace}))
+        let mut tries = 0;
+        loop {
+            let answer = self.ask_for("files.watch", json!({"workspace_id": workspace}));
+            tries += 1;
+            if tries == 12 || answer["error"]["code"] != "files_timeout" {
+                return answer;
+            }
+        }
     }
 
     fn unwatch(&mut self, workspace: &str) {

@@ -509,6 +509,67 @@ seed_fail "fixed_addresses a client that follows" $G $HTTP "$(http_with "$THREE"
 seed_fail "fixed_addresses without its rules" $G $HTTP "$THREE"
 seed_fail "fixed_addresses a client elsewhere in goober-chat" $G crates/goober-chat/src/x.rs 'let it = Client::builder().build();'
 seed_fail "fixed_addresses a user's address for a company" $G crates/goober-chat/src/provider/compatible.rs '        Http::to_the_users(address).map(Self)'
+SIGNIN=crates/goober-chatgpt-auth
+seed_pass "the sign-in has an HTTP client" $G $SIGNIN/Cargo.toml 'reqwest = "0.13"'
+seed_fail "another new crate has one" $G crates/goober-other/Cargo.toml 'reqwest = "0.13"'
+RULES='    .redirect(redirect::Policy::none())
+    .no_proxy()
+    .referer(false)
+    .https_only(https_only)'
+seed_pass "signin_client with the rules" $G $SIGNIN/src/http.rs "Client::builder()
+$RULES"
+for rule in 'redirect::Policy::none()' no_proxy referer https_only; do
+  seed_fail "signin_client without $rule" $G $SIGNIN/src/http.rs "Client::builder()
+$(printf '%s\n' "$RULES" | grep -vF "$rule")"
+done
+seed_fail "signin_client a second one" $G $SIGNIN/src/http.rs "Client::builder()
+$RULES
+Client::new()"
+seed_fail "signin_client in another file" $G $SIGNIN/src/flow.rs "Client::builder()
+$RULES"
+seed_pass "signin_client its server" $G $SIGNIN/src/addresses.rs 'const ISSUER: &str = "https://auth.openai.com";'
+seed_pass "signin_client the name of what a token is for" $G $SIGNIN/src/addresses.rs 'pub const RESOURCE: &str = "https://api.openai.com/v1";'
+seed_fail "signin_client that name on another address" $G $SIGNIN/src/addresses.rs 'pub const TOKEN: &str = "https://api.openai.com/v1";'
+seed_fail "signin_client another server" $G $SIGNIN/src/addresses.rs 'const TOKEN: &str = "https://auth.openai.com.example/token";'
+seed_fail "signin_client without https" $G $SIGNIN/src/addresses.rs 'const TOKEN: &str = "http://auth.openai.com/token";'
+seed_fail "the sign-in names the API of a model" $G $SIGNIN/src/x.rs 'const API: &str = "https://api.openai.com/v1/responses";'
+seed_fail "the sign-in reaches the till" $G $SIGNIN/src/x.rs 'use goober_engine::services::chat::Till;'
+seed_fail "the sign-in depends on chat" $G $SIGNIN/Cargo.toml 'goober-chat = { path = "../goober-chat" }'
+
+# --- check-listeners --------------------------------------------------------
+G=check-listeners
+PLACE=crates/goober-chatgpt-auth/src/listener.rs
+GOOD_BIND='socket.bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))?;'
+seed_fail "a TcpListener in the engine" $G crates/goober-engine/src/x.rs 'let it = std::net::TcpListener::bind("127.0.0.1:0")?;'
+seed_fail "a TcpSocket of tokio" $G crates/goober-engine/src/x.rs 'let it = tokio::net::TcpSocket::new_v4()?;'
+seed_fail "a UdpSocket" $G crates/goober-chat/src/x.rs 'let it = UdpSocket::bind(address)?;'
+seed_fail "a socket of nix" $G crates/goober-pty/src/x.rs 'let it = socket(AddressFamily::Inet, SockType::Stream, flags, None)?;'
+seed_fail "an address of nix" $G crates/goober-pty/src/x.rs 'let at = SockaddrIn::new(127, 0, 0, 1, 0);'
+seed_fail "an address of socket2" $G crates/goober-pty/src/x.rs 'let at = SockAddr::from(address);'
+seed_fail "an HTTP server in code" $G crates/goober-engine/src/x.rs 'use hyper::server::conn::http1;'
+seed_fail "an HTTP server crate" $G crates/goober-engine/Cargo.toml 'axum = "0.8"'
+seed_fail "hyper as a server" $G crates/goober-engine/Cargo.toml 'hyper = { version = "1", features = ["server"] }'
+seed_fail "a second bind in the place" $G $PLACE "$GOOD_BIND
+other.bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))?;"
+seed_fail "a fixed port" $G $PLACE 'socket.bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 1455)))?;'
+seed_fail "every address" $G $PLACE 'socket.bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))?;'
+seed_fail "a shared port" $G $PLACE "socket.set_reuseport(true)?;
+$GOOD_BIND"
+seed_fail "a stub file that every build has" $G crates/goober-chat/src/provider/stub.rs 'let it = TcpListener::bind(address).await?;'
+r=$(new_repo)
+put "$r" crates/goober-chat/src/provider/stub.rs 'let it = TcpListener::bind(address).await?;'
+put "$r" crates/goober-chat/src/provider/mod.rs '#[cfg(test)]
+mod stub;'
+expect_pass "a stub file that only tests have" "$r" $G
+seed_pass "the one place" $G $PLACE "let socket = TcpSocket::new_v4()?;
+socket.set_reuseaddr(false)?;
+$GOOD_BIND
+let listener = socket.listen(BACKLOG)?;"
+seed_pass "a test module" $G crates/goober-engine/src/x.rs '#[cfg(test)]
+mod tests {
+    fn x() { let it = std::net::TcpListener::bind("127.0.0.1:0"); }
+}'
+seed_pass "a word that is a crate" $G crates/goober-protocol/src/x.rs 'Rocket = "rocket",'
 
 # --- check-bound-action -----------------------------------------------------
 G=check-bound-action
@@ -529,7 +590,7 @@ engine_with() { # engine_with NAMES...: the path of something with these symbols
   for name in "$@"; do
     case $name in
       no_trash) says= ;;
-      fake.*) says="$says $name" ;;
+      fake* | *://*) says="$says $name" ;;
       *) code="$code void $name(void) {}" ;;
     esac
   done
@@ -551,6 +612,9 @@ look_into "an engine with real providers" passes "$(engine_with Anthropic)"
 look_into "an engine with the scripted one" fails "$(engine_with Anthropic FakeProvider)"
 look_into "an engine that answers fake.script" fails "$(engine_with Anthropic fake.script)"
 look_into "an engine that goes to the server of a test" fails "$(engine_with Anthropic _ZN11goober_chat8provider7litellm7LiteLlm4stub17h0E)"
+look_into "an engine that answers fake_chatgpt.stub" fails "$(engine_with Anthropic fake_chatgpt.stub)"
+look_into "an engine with a stub sign-in server" fails "$(engine_with Anthropic http://127.0.0.1:1/goober-chatgpt-auth-stub)"
+look_into "an engine with OpenAI's sign-in" passes "$(engine_with Anthropic https://auth.openai.com/api/accounts/oauth/token)"
 look_into "an engine without a provider" fails "$(engine_with something_else)"
 look_into "an engine with another Trash" fails "$(engine_with Anthropic no_trash)"
 look_into "no engine" fails "$work/none"

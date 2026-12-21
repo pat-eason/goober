@@ -524,12 +524,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "goober-chatgpt-auth"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "getrandom 0.4.4",
+ "goober-chatgpt-auth",
+ "goober-secrets",
+ "goober-text",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "tokio",
+ "tracing",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "goober-engine"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.4",
  "goober-agents",
  "goober-chat",
+ "goober-chatgpt-auth",
  "goober-engine",
  "goober-files",
  "goober-hook",
@@ -553,6 +575,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "url",
  "zeroize",
 ]
 

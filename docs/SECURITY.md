@@ -13,6 +13,10 @@ listener. Local authentication is the socket mode (0600) inside a 0700
 directory, a peer user-id check, a per-start random token, and refusal of any
 peer whose process descends from the engine.
 
+One exception, and nothing wider: while the user signs in with ChatGPT, the
+engine listens on 127.0.0.1 for one callback, in one file. See
+[Signing in with ChatGPT](#signing-in-with-chatgpt).
+
 ### I2. No secrets in the wrong places
 
 No secret appears in the database, logs, events, protocol responses, command
@@ -78,9 +82,9 @@ emits either.
 
 How the Electron app keeps I4, and what it adds to I1 and I2.
 
-**What a page can do.** `window.goober` has five functions: call a method of the
+**What a page can do.** `window.goober` has six functions: call a method of the
 engine, follow the event log, get the port of a terminal, be told about the
-connection, and let the user choose a folder. The main process checks every
+connection, let the user choose a folder, and let the user sign in with ChatGPT. The main process checks every
 message: it must come from the top frame of one of the app's own windows, from
 the origin `app://goober`, and a method must be in the list generated from the
 engine. Parameters must be plain JSON. Whether they fit the method is for the
@@ -718,6 +722,80 @@ draws it and does nothing else that it asks for. This is how it keeps I7.
   1,024 combinations in a second, a program can redefine 64 colours in a second,
   and the pictures that xterm.js keeps of characters are given up when they take
   more than 25 million pixels.
+
+## Signing in with ChatGPT
+
+Chat agents can use the user's ChatGPT plan. OpenAI's sign-in for open-source
+apps sends the browser back to `http://127.0.0.1:<port>/auth/callback` and to
+nothing else: no `localhost`, no address of the app's own, no code to type.
+[CHATGPT.md](CHATGPT.md) has what OpenAI's pages say.
+
+**Before it begins.** The user reads this, with links to ChatGPT's data
+controls and to `https://chatgpt.com/settings/usage`:
+
+> With a ChatGPT plan, OpenAI's settings for your ChatGPT account apply. Unless you opted out there, OpenAI may train on what your agents read, unlike with an API key.
+>
+> Usage comes from your ChatGPT plan or credits. Credits can be used if your account has some.
+
+The engine gives this text with a ticket, and starts no sign-in without a ticket
+that it gave in the last 30 minutes and that was not used. So the app has to ask
+for the notice before every sign-in. Whether the page showed it, the engine
+cannot see.
+
+**The listener (the exception to I1).**
+
+- It is in `crates/goober-chatgpt-auth/src/listener.rs` and nowhere else.
+  `scripts/check-listeners.sh` fails when a TCP listener, a UDP socket, an
+  Internet address or an HTTP server appears elsewhere in the code, and when
+  that file binds anything but 127.0.0.1 with a port that the system picks.
+- It opens only after the user's click, and before the address for the browser
+  is made, so nobody can take the port first. No other socket may share the
+  port.
+- Every program and every user on the Mac, and every web page in a browser, can
+  reach it. Wrong requests never close it, because then any of them could cancel
+  the sign-in. It closes on the one request with the right `state`, on Cancel,
+  when the engine ends, and after five minutes. A `state` has 256 random bits and
+  is compared in constant time.
+- It reads at most 8 KiB in 2 seconds from a connection and 128 connections at
+  once; with one more the oldest goes. It needs `GET`, the exact path and exactly
+  one `Host`, `127.0.0.1:<port>`. A page that rebinds a name of its own to
+  127.0.0.1 sends another `Host`. Everything else gets the same empty 404, without
+  CORS headers, and nothing of a request is ever written back. The right request
+  gets one fixed page that loads nothing, with `default-src 'none'`,
+  `no-referrer` and `no-store`.
+- It is closed before the code is traded for tokens.
+
+**What crosses the socket.** The engine alone has the code, the PKCE verifier and
+the tokens, and they never leave it except to OpenAI. The address for the browser
+holds `state`, `nonce` and the host id. It is the answer to
+`chatgpt.sign_in_start`, which the app's main process calls after a click; a page
+may not call it. A page learns only whether the user is signed in, the account's
+name, and a code when it failed.
+
+**What is kept.** The tokens, the issued client id and the host id are in the
+Keychain and nowhere else: not in the database, events, logs, errors, the
+protocol, command lines or the environment of a program. They are written only
+after every check passed. The account's name is the one thing about it that a
+page is told; it is shown as text, with hidden characters written out, and cut.
+
+**Whose account it is.** The id token has to come from OpenAI's issuer, for this
+client, with this sign-in's `nonce`, in its time, signed with RS256 by a key of
+OpenAI's. A later sign-in has to be the same account. The app shows the name
+right after the sign-in. Somebody who can read the browser's address can send a
+code of their own account first; the name on the screen is what tells.
+
+**Where it goes.** The addresses of the sign-in are constants. None comes from a
+setting, a variable or OpenAI's discovery document, the client follows no
+redirect and no proxy, and only builds for tests can use a stub server, which
+`scripts/check-release-features.sh` checks. The assistant and outside tools
+cannot start, cancel or read a sign-in.
+
+What stays open:
+
+- A program on this Mac can see that a sign-in is open, by finding the port.
+- After the window closed, another program can listen on the same port and get
+  a late callback. Its code is useless without the verifier.
+- A program running as the user can do what the user can, as anywhere else.
 
 ## Known limits
 

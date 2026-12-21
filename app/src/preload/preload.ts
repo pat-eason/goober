@@ -56,6 +56,8 @@ const api: GooberApi = {
 
   chooseFolder: () => ipcRenderer.invoke(CHANNEL.chooseFolder),
 
+  chatgptSignIn: (ticket) => ipcRenderer.invoke(CHANNEL.chatgptSignIn, ticket),
+
   onStatus(handler) {
     const first = watchers.size === 0 && status === undefined;
     // One wrapper for each call, so that a handler can be added twice.

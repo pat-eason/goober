@@ -337,7 +337,8 @@ fn files_watch_costs_nothing_for_others() {
     assert_eq!(scene.app.watching(), 0);
     for (_, ws) in &all {
         scene.app.list(ws, "");
-        assert_eq!(scene.app.watch(ws)["result"], json!({}));
+        let answer = scene.app.watch(ws);
+        assert_eq!(answer["result"], json!({}), "{answer}");
         assert_eq!(scene.app.watching(), 1);
         scene.app.unwatch(ws);
     }
