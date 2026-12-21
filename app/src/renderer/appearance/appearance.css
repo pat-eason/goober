@@ -57,6 +57,40 @@
   border-radius: 5px;
 }
 
+/* The home pictures. Smaller than on the home screen, so not dot for dot. */
+.scenes {
+  grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr));
+}
+
+.scene-sample {
+  display: flex;
+  height: 62px;
+  overflow: hidden;
+  border-radius: 5px;
+}
+
+/* One behind the other in the middle, where the most of each picture is. */
+.scene-sample canvas {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* What is there without one: the message box, and nothing above it. */
+.scene-none {
+  flex: 1;
+  margin: 24px 20px 14px;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: 5px;
+}
+
+.scene-sample:has(.scene-none) {
+  background: var(--color-panel);
+  border: var(--edge) solid var(--color-panel-edge);
+}
+
 /* The two colours of the user. */
 .own-colors:not([hidden]) {
   display: flex;
