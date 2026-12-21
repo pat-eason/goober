@@ -1,0 +1,25 @@
+{
+  "scenario": "home-picture",
+  "measured_at": "2026-12-21T23:04:53.661Z",
+  "cpu": "Apple M4 Max",
+  "window": "hidden",
+  "seconds": 60,
+  "moving_cpu_pct": 2.54,
+  "moving_page_cpu_pct": 1.15,
+  "moving_gpu_cpu_pct": 1.39,
+  "moving_draws_per_s": 12,
+  "stopped_cpu_pct": 0.43,
+  "stopped_page_cpu_pct": 0.11,
+  "stopped_gpu_cpu_pct": 0.32,
+  "stopped_draws_per_s": 0,
+  "display_hz": 120.00000762939453,
+  "display_scale": 2,
+  "on_battery": false,
+  "electron": "45.7.0",
+  "chrome": "156.0.8078.129",
+  "load_average": [
+    13.84,
+    18.22,
+    18.94
+  ]
+}
