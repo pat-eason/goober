@@ -1,0 +1,465 @@
+// The settings of how Goober looks. The whole app is the preview: every choice
+// shows everywhere at once, and there is nothing to save.
+
+import { SETTINGS } from "@goober/protocol";
+import { useId } from "react";
+import {
+  Button,
+  Choice,
+  Field,
+  Section as Part,
+  Problem,
+  useAction,
+  useSaving,
+} from "../settings/parts/parts.tsx";
+import { UNCHANGED } from "../settings/parts/saved.tsx";
+import type { Control, Section } from "../settings/section.ts";
+import { WaitingDot } from "../shell/icons.tsx";
+import {
+  CODE_FONTS,
+  type Family,
+  familyOf,
+  INTERFACE_FONTS,
+} from "../shell/tokens/fonts.ts";
+import "./appearance.css";
+import { backToStandard, choose, tryOwn } from "./change.ts";
+import { type Look, type OwnKey, useLook, useOwnCheck } from "./look.tsx";
+import { inPalette, Sample, Track } from "./sample.tsx";
+import {
+  ownPalette,
+  PALETTE_NAMES,
+  PALETTES,
+  type PaletteName,
+} from "./tokens/palettes.ts";
+import { hardToRead } from "./words.ts";
+
+/** Not a setting of the engine. It puts all of the others back. */
+const STANDARD_LOOK = "look.standard";
+
+function Appearance({ rest }: { rest: readonly string[] }) {
+  const look = useLook();
+  return (
+    <>
+      <Sample />
+      <Colors look={look} wanted={rest[0]} />
+      <Part title="Text">
+        <div className="pairs">
+          <FontChoice
+            id="look.font"
+            label="Interface font"
+            families={INTERFACE_FONTS}
+            look={look}
+          />
+          <FontChoice
+            id="look.mono"
+            label="Code and terminal font"
+            families={CODE_FONTS}
+            look={look}
+          />
+          <Size id="look.size" label="Interface size" look={look} />
+          <Size
+            id="look.mono_size"
+            label="Code and terminal size"
+            look={look}
+          />
+        </div>
+      </Part>
+      <Part title="Layout">
+        <div className="pairs">
+          {LAYOUT.map((row) => (
+            <Segments key={row.id} {...row} look={look} />
+          ))}
+        </div>
+        <p className="note when-narrow">
+          This window is too narrow for the icon strip at a side, or for the
+          session list. Both show as chosen here once the window is wider.
+        </p>
+      </Part>
+      <Standard />
+    </>
+  );
+}
+
+// Colours ------------------------------------------------------------------------------
+
+const PALETTE_ORDER = Object.keys(PALETTE_NAMES) as PaletteName[];
+
+function Colors({
+  look,
+  wanted,
+}: {
+  look: Look;
+  /** The setting that the address names. */
+  wanted: string | undefined;
+}) {
+  const { problem, run } = useSaving(UNCHANGED);
+  const check = useOwnCheck(look, true);
+  const chosen = look["look.palette"];
+  const name = useId();
+  const pick = (palette: PaletteName) =>
+    void run(() => choose("look.palette", palette));
+  const own = check && ownPalette(check.colors);
+  return (
+    <Part title="Colors">
+      <fieldset className="plain palettes" data-setting-id="look.palette">
+        <legend className="unseen">Colors</legend>
+        {PALETTE_ORDER.map((each) => {
+          const palette = each === "own" ? own : PALETTES[each];
+          return (
+            <label key={each} className="palette">
+              <input
+                type="radio"
+                name={name}
+                checked={each === chosen}
+                onChange={() => pick(each)}
+              />
+              <span
+                className="palette-sample"
+                style={palette && inPalette(palette)}
+                aria-hidden="true"
+              >
+                <Track>
+                  <WaitingDot />
+                </Track>
+              </span>
+              {PALETTE_NAMES[each]}
+            </label>
+          );
+        })}
+      </fieldset>
+      {problem !== undefined && <Problem>{problem}</Problem>}
+      <Own
+        look={look}
+        // Search can lead to a colour of a palette that is not in use.
+        shown={chosen === "own" || wanted?.startsWith("look.own_") === true}
+        problems={check && hardToRead(check)}
+      />
+      <p className="note">
+        Every palette keeps one color for "waiting on you" and uses it for
+        nothing else.
+      </p>
+    </Part>
+  );
+}
+
+const OWN: { id: OwnKey; label: string }[] = [
+  { id: "look.own_base", label: "Background" },
+  { id: "look.own_track", label: "Tracks" },
+];
+
+function Own({
+  look,
+  shown,
+  problems,
+}: {
+  look: Look;
+  shown: boolean;
+  /** Undefined while the engine has not said yet. */
+  problems: readonly string[] | undefined;
+}) {
+  const { problem, run } = useSaving(UNCHANGED);
+  const store = (id: OwnKey, color: string) =>
+    tryOwn(id, color, (color) =>
+      run(async () => {
+        await choose(id, color);
+        if (look["look.palette"] !== "own") await choose("look.palette", "own");
+      }),
+    );
+  return (
+    <div className="own-colors" hidden={!shown}>
+      {OWN.map(({ id, label }) => (
+        <label key={id} className="own-color">
+          {label}
+          <input
+            type="color"
+            data-setting-id={id}
+            value={look[id]}
+            onChange={({ target }) => store(id, target.value)}
+          />
+        </label>
+      ))}
+      <div className="own-says" role="status">
+        {problems?.length === 0 && (
+          <p className="soft">Everything is easy to read.</p>
+        )}
+        {problems?.map((sentence) => (
+          <p key={sentence}>{sentence}</p>
+        ))}
+        {problems !== undefined && problems.length > 0 && (
+          <p>
+            All the other palettes are easy to read, and your two colors are
+            kept when you choose one.
+          </p>
+        )}
+      </div>
+      {problem !== undefined && <Problem>{problem}</Problem>}
+    </div>
+  );
+}
+
+// Text ----------------------------------------------------------------------------------
+
+function FontChoice({
+  id,
+  label,
+  families,
+  look,
+}: {
+  id: "look.font" | "look.mono";
+  label: string;
+  families: readonly [Family, ...Family[]];
+  look: Look;
+}) {
+  const { problem, run } = useSaving(UNCHANGED);
+  const used = familyOf(families, look[id]);
+  return (
+    <Choice
+      label={label}
+      data-setting-id={id}
+      value={used.id}
+      options={families.map((family) => [family.id, family.name])}
+      problem={problem}
+      {...(used.id !== look[id] && {
+        note: `The font that was chosen isn't in this version of Goober, so this is ${used.name}.`,
+      })}
+      onChoose={(font) => void run(() => choose(id, font as Look[typeof id]))}
+    />
+  );
+}
+
+function Size({
+  id,
+  label,
+  look,
+}: {
+  id: "look.size" | "look.mono_size";
+  label: string;
+  look: Look;
+}) {
+  const { problem, run } = useSaving(UNCHANGED);
+  const { min, max } = SETTINGS[id];
+  const size = look[id];
+  return (
+    <div className="size">
+      <Field label={label} problem={problem}>
+        {(wiring) => (
+          <input
+            {...wiring}
+            type="range"
+            data-setting-id={id}
+            min={min}
+            max={max}
+            value={size}
+            aria-valuetext={`${size} pixels`}
+            onChange={({ target }) =>
+              void run(() => choose(id, target.valueAsNumber))
+            }
+          />
+        )}
+      </Field>
+      {/* The slider says it too. */}
+      <span className="size-now" aria-hidden="true">
+        {size} px
+      </span>
+    </div>
+  );
+}
+
+// Layout --------------------------------------------------------------------------------
+
+type LayoutKey =
+  "look.strip" | "look.names" | "look.session_side" | "look.space";
+
+const LAYOUT: {
+  id: LayoutKey;
+  label: string;
+  options: readonly (readonly [value: string, name: string])[];
+}[] = [
+  {
+    id: "look.strip",
+    label: "Icon strip",
+    options: [
+      ["left", "Left"],
+      ["right", "Right"],
+      ["top", "Top"],
+      ["bottom", "Bottom"],
+    ],
+  },
+  {
+    id: "look.names",
+    label: "Icon strip shows",
+    options: [
+      ["icons", "Icons"],
+      ["icons_and_names", "Icons and names"],
+    ],
+  },
+  {
+    id: "look.session_side",
+    label: "Session list",
+    options: [
+      ["left", "Left"],
+      ["right", "Right"],
+    ],
+  },
+  {
+    id: "look.space",
+    label: "Spacing",
+    options: [
+      ["compact", "Compact"],
+      ["roomy", "Roomy"],
+    ],
+  },
+];
+
+/** One of a few, next to each other. */
+function Segments({
+  id,
+  label,
+  options,
+  look,
+}: (typeof LAYOUT)[number] & { look: Look }) {
+  const { problem, run } = useSaving(UNCHANGED);
+  const name = useId();
+  return (
+    <fieldset className="plain" data-setting-id={id}>
+      <legend className="label">{label}</legend>
+      <div className="modes">
+        {options.map(([value, words]) => (
+          <label key={value}>
+            <input
+              type="radio"
+              name={name}
+              checked={look[id] === value}
+              onChange={() =>
+                void run(() => choose(id, value as Look[LayoutKey]))
+              }
+            />
+            {words}
+          </label>
+        ))}
+      </div>
+      {problem !== undefined && <Problem>{problem}</Problem>}
+    </fieldset>
+  );
+}
+
+// The way back ----------------------------------------------------------------------------
+
+function Standard() {
+  const { busy, run } = useAction();
+  return (
+    <div className="stack">
+      <p className="note">
+        When Reduce motion is on in the settings of your Mac, nothing in Goober
+        moves.
+      </p>
+      <div className="standard">
+        <Button
+          data-setting-id={STANDARD_LOOK}
+          busy={busy}
+          onClick={() => void run(backToStandard)}
+        >
+          Back to the standard look
+        </Button>
+        <p className="note">
+          <kbd>Option</kbd> <kbd>Command</kbd> <kbd>0</kbd> does the same from
+          every screen, and so does the View menu.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// For the list of all settings -------------------------------------------------------------
+
+const CONTROLS: readonly Control[] = [
+  {
+    id: "look.palette",
+    label: "Colors",
+    synonyms: [
+      "dark mode",
+      "light mode",
+      "theme",
+      "palette",
+      "contrast",
+      ...Object.values(PALETTE_NAMES).map((name) => name.toLowerCase()),
+    ],
+    kind: "choice",
+  },
+  {
+    id: "look.own_base",
+    label: "Your own background color",
+    synonyms: ["custom color", "backdrop"],
+    kind: "color",
+  },
+  {
+    id: "look.own_track",
+    label: "Your own track color",
+    synonyms: ["accent color", "highlight", "lines"],
+    kind: "color",
+  },
+  {
+    id: "look.font",
+    label: "Interface font",
+    synonyms: ["typeface", "lettering", "easier to read"],
+    kind: "choice",
+  },
+  {
+    id: "look.mono",
+    label: "Code and terminal font",
+    synonyms: ["monospace", "typeface"],
+    kind: "choice",
+  },
+  {
+    id: "look.size",
+    label: "Interface size",
+    synonyms: ["bigger text", "smaller text", "larger", "zoom", "text size"],
+    kind: "number",
+  },
+  {
+    id: "look.mono_size",
+    label: "Code and terminal size",
+    synonyms: ["bigger code", "smaller code", "larger terminal"],
+    kind: "number",
+  },
+  {
+    id: "look.strip",
+    label: "Icon strip",
+    synonyms: ["navigation", "toolbar", "left", "right", "top", "bottom"],
+    kind: "choice",
+  },
+  {
+    id: "look.names",
+    label: "Icon strip shows",
+    synonyms: ["icons and names", "labels", "words beside icons"],
+    kind: "choice",
+  },
+  {
+    id: "look.session_side",
+    label: "Session list",
+    synonyms: ["sidebar", "side", "swap sides"],
+    kind: "choice",
+  },
+  {
+    id: "look.space",
+    label: "Spacing",
+    synonyms: ["compact", "roomy", "density", "padding"],
+    kind: "choice",
+  },
+  {
+    id: STANDARD_LOOK,
+    label: "Back to the standard look",
+    synonyms: ["reset", "default look", "undo colors", "can't read"],
+    kind: "action",
+    apply: backToStandard,
+  },
+];
+
+export const appearance: Section = {
+  id: "appearance",
+  label: "Appearance",
+  title: "Appearance",
+  lead: "Changes show right away.",
+  controls: CONTROLS,
+  Component: Appearance,
+};

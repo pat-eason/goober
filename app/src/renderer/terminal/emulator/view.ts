@@ -22,7 +22,10 @@ import { setWidths } from "./widths.ts";
 /** How it looks. Nothing of this changes what is in it. */
 export interface Look
   extends Required<
-    Pick<ITerminalOptions, "fontFamily" | "fontSize" | "theme">
+    Pick<
+      ITerminalOptions,
+      "fontFamily" | "fontSize" | "theme" | "minimumContrastRatio"
+    >
   > {
   /** Say what is printed to a screen reader. It slows output down. */
   readAloud: boolean;
@@ -116,15 +119,13 @@ export class TerminalView implements Drawer {
       (data) => call("terminal.input", { id, data }),
       (error) => events.untyped(codeOf(error)),
     );
-    const { fontFamily, fontSize, theme, readAloud } = look;
+    const { readAloud, ...drawn } = look;
     this.term = new Terminal({
       // For the widths of characters. It is the same in every version.
       allowProposedApi: true,
-      fontFamily,
-      fontSize,
+      ...drawn,
       fontWeight: 400,
       fontWeightBold: 500,
-      theme,
       screenReaderMode: readAloud,
       scrollback: SCROLLBACK,
       // The right button does not select, and nothing moves the cursor of a
@@ -237,9 +238,8 @@ export class TerminalView implements Drawer {
     this.#look = look;
     await fontsReady(look);
     if (this.#disposed || this.#look !== look) return;
-    const { fontFamily, fontSize, theme, readAloud } = look;
-    Object.assign(this.term.options, { fontFamily, fontSize, theme });
-    this.term.options.screenReaderMode = readAloud;
+    const { readAloud, ...drawn } = look;
+    Object.assign(this.term.options, drawn, { screenReaderMode: readAloud });
     this.#fit();
   }
 

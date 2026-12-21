@@ -158,6 +158,45 @@
   padding: 0 0 6px;
 }
 
+/* One of a few, next to each other. Radio buttons, so Tab stops at the one that
+   is chosen and the arrows move. */
+.modes {
+  display: flex;
+  padding: 3px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+}
+
+.modes label {
+  position: relative;
+  flex: 1 1 auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  text-align: center;
+  cursor: pointer;
+}
+
+.modes label:has(:checked) {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.modes label:has(:focus-visible) {
+  outline: var(--edge-focus) solid var(--color-focus);
+}
+
+/* It is there and takes the click and the keys. What is seen is its label. */
+.modes input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .input {
   width: 100%;
   min-width: 0;
@@ -230,7 +269,7 @@ input:is([type="checkbox"], [type="radio"]) {
   width: 18px;
   height: 18px;
   margin: 0;
-  accent-color: var(--color-track);
+  accent-color: var(--color-focus);
 }
 
 /* Rows, with a line above each. */
@@ -394,6 +433,17 @@ a.row > .icon {
   background: var(--color-card);
   border: var(--edge) solid var(--color-card-edge-strong);
   border-radius: var(--radius-panel);
+}
+
+/* Above the icon strip, which is the way around. */
+[data-strip="bottom"] .toast {
+  inset-block-end: calc(
+    var(--size-status-bar) +
+    var(--size-strip-item) +
+    2 *
+    var(--pad-strip) +
+    var(--space-4)
+  );
 }
 
 .toast p {

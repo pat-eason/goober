@@ -100,10 +100,12 @@ function Opened({ setting }: { setting: string | undefined }) {
       `[data-setting-id="${CSS.escape(setting)}"]`,
     );
     const inside = "input, select, textarea, button";
+    const find = (what: string) => control?.querySelector<HTMLElement>(what);
     focusAfterOpening(
       control?.matches(inside)
         ? control
-        : control?.querySelector<HTMLElement>(inside),
+        : // Of radio buttons the one that is chosen, which is where Tab stops.
+          (find("input[type=radio]:checked") ?? find(inside)),
     );
   }, [setting]);
   return null;
