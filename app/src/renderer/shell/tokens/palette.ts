@@ -93,4 +93,8 @@ export function applyPalette(palette: Palette): void {
   root.style.setProperty("--least-contrast", String(palette.leastContrast));
   for (const token of COLORS)
     root.style.setProperty(`--color-${token}`, palette.colors[token]);
+  // What fades when the pointer comes would fade now too, and have its new text
+  // on its old ground for as long as that takes.
+  for (const each of document.getAnimations())
+    if (each instanceof CSSTransition) each.finish();
 }

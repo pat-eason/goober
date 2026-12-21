@@ -158,7 +158,17 @@ test("palette_switch_live: each palette is there at once, without Save, and afte
   await ws.onboard();
   await ws.open("settings", "appearance");
   let { page } = ws;
-  await page.evaluate(() => Object.assign(window, { sameWindow: true }));
+  await page.evaluate(() => {
+    // What still fades from the old palette when the new one has just come.
+    const fading: string[] = [];
+    let changes = 0;
+    Object.assign(window, { sameWindow: true, fades: () => [changes, fading] });
+    new MutationObserver(() => {
+      changes += 1;
+      for (const each of document.getAnimations())
+        fading.push(`${document.documentElement.dataset.palette} ${each.id}`);
+    }).observe(document.documentElement, { attributeFilter: ["data-palette"] });
+  });
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
   const seen = new Set<string>();
   // The standard one comes last, because it is there already.
@@ -187,6 +197,11 @@ test("palette_switch_live: each palette is there at once, without Save, and afte
   }
   expect(seen.size).toBe(NAMES.length);
   expect(await page.evaluate(() => "sameWindow" in window)).toBe(true);
+  const [changes, fading] = await page.evaluate(() =>
+    (window as unknown as { fades(): [number, string[]] }).fades(),
+  );
+  expect(changes).toBeGreaterThanOrEqual(NAMES.length);
+  expect(fading).toEqual([]);
 
   await pick(page, "look.palette", "Paper");
   await expect
