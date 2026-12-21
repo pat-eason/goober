@@ -65,6 +65,15 @@ const api: GooberApi = {
     else if (status !== undefined) handler(status);
     return () => watchers.delete(watcher);
   },
+
+  // The page waits for this one, because it can draw nothing before.
+  lastLook: () => ipcRenderer.sendSync(CHANNEL.lastLook),
+  keepLook: (look) => ipcRenderer.send(CHANNEL.keepLook, look),
+  onStandardLook(handler) {
+    const asked = () => handler();
+    ipcRenderer.on(CHANNEL.standardLook, asked);
+    return () => ipcRenderer.off(CHANNEL.standardLook, asked);
+  },
 };
 
 contextBridge.exposeInMainWorld("goober", api);

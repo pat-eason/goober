@@ -2,12 +2,17 @@ import { EventEmitter } from "node:events";
 import { METHODS, type Method } from "@goober/protocol";
 import type { IpcMain, WebContents } from "electron";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CHANNEL, type EngineStatus } from "../preload/api.ts";
+import { CHANNEL, type EngineStatus, type LastLook } from "../preload/api.ts";
 import type { Link } from "./engine/link.ts";
 import type { Outlet } from "./engine/outlet.ts";
 import { isJson, MAX_SUBSCRIPTIONS, MAX_TERMINALS, Pages } from "./ipc.ts";
 
 const ORIGIN = "app://goober";
+const LOOK: LastLook = {
+  settings: { "look.palette": "paper" },
+  own: null,
+  ground: "#faf9f5",
+};
 
 class FakeContents extends EventEmitter {
   readonly sent: unknown[] = [];
@@ -40,6 +45,7 @@ let dialogs: {
   answer: PromiseWithResolvers<string | null>;
 }[];
 let report: (status: EngineStatus) => void;
+let kept: unknown[][];
 let page: FakeContents;
 let pages: Pages;
 
@@ -71,6 +77,7 @@ beforeEach(() => {
   };
   opened = [];
   dialogs = [];
+  kept = [];
   pages = new Pages(
     link as unknown as Link,
     ipc as unknown as IpcMain,
@@ -80,6 +87,7 @@ beforeEach(() => {
       dialogs.push({ contents, answer });
       return answer.promise;
     },
+    { last: () => LOOK, keep: (...args) => kept.push(args) },
   );
   page = admit();
 });
@@ -103,6 +111,9 @@ function send(
   if (handler === undefined) throw new Error(channel);
   return handler({ ports, ...from }, ...args);
 }
+
+/** The answer is written into the event, so this one takes the event itself. */
+const lastLook = (event: object) => handlers.get(CHANNEL.lastLook)?.(event);
 
 const strangers = (): Record<string, object> => {
   const other = new FakeContents();
@@ -149,14 +160,20 @@ test("every channel checks who is asking", async () => {
     await expect(send(CHANNEL.chooseFolder, [], from), who).rejects.toThrow(
       "refused",
     );
+    // This one is waited for, so there has to be an answer.
+    const asking = { ...from, returnValue: "none" };
+    lastLook(asking);
+    expect(asking.returnValue, who).toBeNull();
+    send(CHANNEL.keepLook, [LOOK], from);
   }
   report({ state: "reconnecting", cause: "lost" });
+  expect(kept).toEqual([]);
   expect(opened).toEqual([]);
   expect(dialogs).toEqual([]);
   expect(asked).toEqual([]);
   expect(page.sent).toEqual([]);
   // There is no channel that this test does not know of.
-  const { status: _outgoing, ...incoming } = CHANNEL;
+  const { status: _, standardLook: __, ...incoming } = CHANNEL;
   expect([...handlers.keys()].sort()).toEqual(Object.values(incoming).sort());
 });
 
@@ -447,6 +464,24 @@ test("something on this Mac opens only for a page that shows a terminal and says
   port.emit("close");
   ask(address, "terminal");
   expect(opened).toHaveLength(1);
+});
+
+test("a page hears how the last one looked, and says how it looks", () => {
+  const asking = { ...us(), returnValue: undefined };
+  lastLook(asking);
+  expect(asking.returnValue).toEqual(LOOK);
+  send(CHANNEL.keepLook, [{ anything: 1 }]);
+  expect(kept).toEqual([[page, { anything: 1 }]]);
+});
+
+test("every page hears that the user wants the standard look", () => {
+  const other = admit();
+  const gone = admit();
+  gone.emit("destroyed");
+  pages.standardLook();
+  for (const each of [page, other])
+    expect(each.sent).toEqual([[CHANNEL.standardLook, undefined]]);
+  expect(gone.sent).toEqual([]);
 });
 
 test("the status goes to every page that asked, and names no process", () => {

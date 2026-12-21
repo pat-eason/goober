@@ -1,5 +1,8 @@
 chooseFolder
 invoke
+keepLook
+lastLook
+onStandardLook
 onStatus
 subscribe
 terminalPort

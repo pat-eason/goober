@@ -19,6 +19,8 @@ export function createWindow(options: {
   preload: string;
   devTools: boolean;
   appearance: Appearance;
+  /** Seen for a moment before the page has drawn itself, so it is the same. */
+  ground: string;
 }): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
@@ -31,9 +33,7 @@ export function createWindow(options: {
     // them. They are centred on its height.
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 17, y: 17 },
-    // Seen for a moment before the page has drawn itself: the ground colour of
-    // the standard palette.
-    backgroundColor: "#101011",
+    backgroundColor: options.ground,
     webPreferences: {
       ...HARDENED,
       session: options.session,
