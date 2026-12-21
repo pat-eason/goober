@@ -135,6 +135,23 @@ test("the backlog is what may still be open, and no more", () => {
   expect(methods.sort()).toEqual([...STILL_OPEN]);
 });
 
+test("nobody but the assistant can ask to move a task, and never undo it", () => {
+  // What is in a plan decides what a build is given.
+  const entries = readTables(committed("U74.toml"), () => {});
+  const move = entries.find(
+    ({ values }) => values.get("method") === "tasks.move",
+  );
+  expect(move?.values.get("class")).toBe(2);
+  expect(move?.values.get("exposure")).toEqual({
+    assistant: true,
+    mcp_look: false,
+    mcp_change: false,
+  });
+  expect(move?.values.get("withheld")).toMatch(/outside tool cannot/);
+  expect(move?.values.has("undo")).toBe(false);
+  expect(move?.values.get("does_not")).toContain("confirm it again");
+});
+
 test("only the app uses these nine", () => {
   // Written out again, so that adding one takes a second look.
   expect(ONLY_THE_APP).toEqual([

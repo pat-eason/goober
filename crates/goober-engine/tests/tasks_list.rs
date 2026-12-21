@@ -278,9 +278,24 @@ fn tasks_events_ids_only() {
         answer["result"].clone()
     };
     for (method, params) in [
-        ("tasks.list", json!({"id": word})),
-        ("tasks.past", json!({"project_id": word, "state": "done"})),
-        ("tasks.past", json!({"project_id": project, "state": word})),
+        ("tasks.list", json!({"project_id": word, "scope": "all"})),
+        (
+            "tasks.list",
+            json!({"project_id": project, "scope": {"session": word}}),
+        ),
+        ("tasks.list", json!({"project_id": project, "scope": word})),
+        (
+            "tasks.past",
+            json!({"project_id": word, "scope": "all", "state": "done"}),
+        ),
+        (
+            "tasks.past",
+            json!({"project_id": project, "scope": "all", "state": word}),
+        ),
+        (
+            "tasks.move",
+            json!({"task_id": word, "revision": 1, "from_session": word, "to_session": word}),
+        ),
         ("tasks.get", json!({"id": word})),
         ("tasks.versions", json!({"task_id": word})),
         ("tasks.blocks", json!({"session_id": word})),
@@ -325,10 +340,19 @@ fn tasks_events_ids_only() {
         ("thread.restore", json!({"id": word})),
         ("fake.tasks", json!({"fault": word})),
         ("fake.let_pass", json!({"minutes": word})),
-        ("tasks.review", json!({"project_id": word, "tool": word})),
         (
             "tasks.review",
-            json!({"project_id": project, "tool": format!("{word} x")}),
+            json!({"project_id": word, "session_id": word, "tool": word}),
+        ),
+        (
+            "tasks.review",
+            json!({"project_id": project, "session_id": word, "tool": word}),
+        ),
+        (
+            "tasks.review",
+            json!({
+                "project_id": project, "session_id": room.session, "tool": format!("{word} x"),
+            }),
         ),
         (
             "tasks.leave_out",
@@ -344,10 +368,20 @@ fn tasks_events_ids_only() {
     }
     // And where it works.
     let text = json!({
-        "project_id": project, "title": word, "details": format!("{word} a"),
-        "done_when": format!("{word} b"),
+        "project_id": project, "session_id": room.session, "title": word,
+        "details": format!("{word} a"), "done_when": format!("{word} b"),
     });
     let task = ask(&mut app, "tasks.add", text)["value"].clone();
+    // To a session whose name has it too, and back.
+    let named = json!({"project_id": project, "title": word});
+    let other = id(&app.value("session.create", named));
+    for (from, to) in [(&room.session, &other), (&other, &room.session)] {
+        let there = json!({
+            "task_id": task["id"], "revision": 1, "from_session": from, "to_session": to,
+        });
+        let moved = ask(&mut app, "tasks.move", there);
+        assert_eq!(moved["value"]["plan_session_id"], **to, "{moved}");
+    }
     let edit = json!({
         "task_id": task["id"], "revision": 1, "title": format!("{word} c"), "details": word,
         "done_when": word,
@@ -384,7 +418,9 @@ fn tasks_events_ids_only() {
     let more = ask(
         &mut app,
         "tasks.add",
-        json!({"project_id": project, "title": format!("{word} h")}),
+        json!({
+            "project_id": project, "session_id": room.session, "title": format!("{word} h"),
+        }),
     );
     let changed = app.confirm(&late).expect("an answer");
     assert_eq!(changed["outcome"], "tasks_changed");
@@ -395,7 +431,9 @@ fn tasks_events_ids_only() {
         .begin_with(project, confirmation, Some(word), "")
         .expect("starts");
     assert!(app.of_run(&begun["run"])["text"].to_string().contains(word));
-    let refused = app.ask("test.start", json!({"project": project, "brief": word}));
+    let nothing = json!({"project": project, "session": room.session, "brief": word});
+    let refused = app.ask("test.start", nothing);
+    assert_eq!(refused["error"]["code"], "tasks_open");
     failures.push(refused["error"].to_string());
 
     let described = goober_engine::describe_protocol();
@@ -422,6 +460,7 @@ fn tasks_events_ids_only() {
     let left = app.number("SELECT count(*) FROM content WHERE kind = 'task'");
     assert_eq!(left, 0);
     app.value("session.purge", json!({"id": room.session}));
+    app.value("session.purge", json!({"id": other}));
     let briefs = app.query("SELECT id FROM content WHERE kind = 'brief'");
     app.call("test.purge_text", json!({"ids": briefs[0]}));
     assert_eq!(files_with(&engine.data_dir(), &[&canary]), [""; 0]);

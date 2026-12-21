@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 
 use goober_protocol::tasks::{
-    CountTasks, ListPastTasks, ListTaskBlocks, ListTaskVersions, PastState, SuggestedTask,
-    Suggestion, SuggestionCounts, SuggestionKind, SuggestionTarget, Task, TaskBlock, TaskCounts,
-    TaskList, TaskSource, TaskState, TaskVersion, TaskWriter,
+    CountTasks, ListPastTasks, ListTaskBlocks, ListTaskVersions, ListTasks, OutsideScope,
+    PastState, PlanScope, SuggestedTask, Suggestion, SuggestionCounts, SuggestionKind,
+    SuggestionTarget, Task, TaskBlock, TaskCounts, TaskElsewhere, TaskList, TaskSource, TaskState,
+    TaskVersion, TaskWriter,
 };
 use goober_protocol::threads::ThreadStatus;
-use goober_protocol::workspace::{Page, StoredText, Versioned};
+use goober_protocol::workspace::{Page, SessionState, StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 use goober_text::{alike, visible};
 
@@ -82,7 +83,15 @@ fn task_sql(rest: &str) -> String {
            (SELECT json_group_array(d.depends_on_task_id ORDER BY other.position)
             FROM task_dep AS d JOIN task AS other ON other.id = d.depends_on_task_id
             WHERE d.task_id = t.id),
-           made.ts, done.ts, t.updated_seq
+           made.ts, done.ts, t.updated_seq, t.plan_session_id,
+           target.plan_session_id IS NOT t.plan_session_id,
+           EXISTS (SELECT 1 FROM task AS named WHERE named.project_id = t.project_id
+             AND named.number = t.named_number
+             AND named.plan_session_id IS NOT t.plan_session_id),
+           (SELECT json_group_array(json_array(other.id, other.number, other.state,
+              other.plan_session_id) ORDER BY other.position)
+            FROM task_dep AS d JOIN task AS other ON other.id = d.depends_on_task_id
+            WHERE d.task_id = t.id AND other.plan_session_id IS NOT t.plan_session_id)
          FROM task AS t
            JOIN task_version AS v ON v.task_id = t.id AND v.revision = t.current_revision
            {SAYS_FROM}
@@ -106,11 +115,16 @@ fn task(row: &Row<'_>) -> rusqlite::Result<(i64, Task)> {
             task_id,
             number,
             revision,
+            elsewhere: row.get(at(18))?,
         }),
         _ => None,
     };
-    let named_number = row.get(at(12))?;
+    let (named_number, named_elsewhere) = (row.get(at(12))?, row.get(at(19))?);
     let after: String = row.get(at(13))?;
+    let elsewhere: String = row.get(at(20))?;
+    let elsewhere: Vec<(String, u32, TaskState, Option<String>)> =
+        serde_json::from_str(&elsewhere).unwrap_or_default();
+    let elsewhere = elsewhere.into_iter();
     let task = Task {
         id: row.get(at(0))?,
         project_id: row.get(at(1))?,
@@ -123,6 +137,7 @@ fn task(row: &Row<'_>) -> rusqlite::Result<(i64, Task)> {
         done_when: says.done_when,
         has_hidden: says.has_hidden,
         source: says.source,
+        plan_session_id: row.get(at(17))?,
         session_id: row.get(at(4))?,
         thread_id: row.get(at(5))?,
         thread_status: thread.as_deref().and_then(ThreadStatus::from_name),
@@ -134,8 +149,17 @@ fn task(row: &Row<'_>) -> rusqlite::Result<(i64, Task)> {
                 kind,
                 target,
                 named_number,
+                named_elsewhere,
             }),
         after: serde_json::from_str(&after).unwrap_or_default(),
+        after_elsewhere: elsewhere
+            .map(|(task_id, number, state, plan_session_id)| TaskElsewhere {
+                task_id,
+                number,
+                state,
+                plan_session_id,
+            })
+            .collect(),
         same_title: Vec::new(),
         similar_title: Vec::new(),
         created_at: row.get(at(14))?,
@@ -205,14 +229,30 @@ pub(super) fn find(db: &impl Rows, id: &Id) -> Result<Task, TaskError> {
     Ok(task)
 }
 
+/// The tasks `t` in a scope, as a condition that is true or false and uses `?1`,
+/// and what that is. A task without a plan is in none, wherever it came up.
+fn within(scope: &PlanScope) -> (&'static str, Option<&str>) {
+    match scope {
+        PlanScope::Session(id) => ("t.plan_session_id IS ?1", Some(id)),
+        PlanScope::None => ("t.plan_session_id IS ?1", None),
+        PlanScope::All => ("?1 IS NULL", None),
+    }
+}
+
 /// See [`Tasks::list`].
-pub(super) fn list(db: &impl Rows, project: &str) -> Result<TaskList, TaskError> {
-    let sql = task_sql(
-        "WHERE t.project_id = ?1 AND t.state IN ('suggested', 'open', 'asked')
-         ORDER BY t.position",
-    );
+pub(super) fn list(
+    db: &impl Rows,
+    project: &str,
+    scope: &PlanScope,
+) -> Result<TaskList, TaskError> {
+    let (within, plan) = within(scope);
+    let sql = task_sql(&format!(
+        "WHERE {within} AND t.project_id = ?2 AND t.state IN ('suggested', 'open', 'asked')
+         ORDER BY t.position"
+    ));
+    // Of all plans: a title that misleads does so wherever it is.
     let titles = Titles::read(db, project)?;
-    let mut all = db.rows(&sql, [project], |row| Ok(task(row)?.1))?;
+    let mut all = db.rows(&sql, (plan, project), |row| Ok(task(row)?.1))?;
     for task in &mut all {
         titles.compare(task);
     }
@@ -220,9 +260,11 @@ pub(super) fn list(db: &impl Rows, project: &str) -> Result<TaskList, TaskError>
         .into_iter()
         .partition(|task| task.state == TaskState::Suggested);
     let over = db.rows(
-        "SELECT state, count(*) FROM task WHERE project_id = ?1
-           AND state IN ('done', 'dropped') GROUP BY state",
-        [project],
+        &format!(
+            "SELECT t.state, count(*) FROM task AS t WHERE {within} AND t.project_id = ?2
+               AND t.state IN ('done', 'dropped') GROUP BY t.state"
+        ),
+        (plan, project),
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?)),
     )?;
     let over: HashMap<String, u32> = over.into_iter().collect();
@@ -232,7 +274,67 @@ pub(super) fn list(db: &impl Rows, project: &str) -> Result<TaskList, TaskError>
         suggestions,
         done: count("done"),
         dropped: count("dropped"),
+        outside_scope: outside(db, project, scope)?,
     })
+}
+
+/// The open tasks of a project that are not in the scope.
+pub(super) fn outside(
+    db: &impl Rows,
+    project: &str,
+    scope: &PlanScope,
+) -> Result<OutsideScope, StoreError> {
+    let (within, plan) = within(scope);
+    let sql = format!(
+        "SELECT count(t.plan_session_id), count(*) - count(t.plan_session_id) FROM task AS t
+         WHERE NOT ({within}) AND t.project_id = ?2 AND t.state = 'open'
+           AND t.set_aside_seq IS NULL"
+    );
+    let found = db.one(&sql, (plan, project), |row| {
+        Ok(OutsideScope {
+            other_sessions: row.get(0)?,
+            no_session: row.get(1)?,
+        })
+    })?;
+    Ok(found.unwrap_or_default())
+}
+
+/// A session of this project, and whether it is open.
+pub(super) fn session_of(
+    db: &impl Rows,
+    project: &str,
+    session: &str,
+) -> Result<(Id, bool), TaskError> {
+    let id = Id::parse(session).map_err(|_| no_session())?;
+    let state = db.one(
+        "SELECT state FROM session WHERE id = ?1 AND project_id = ?2 AND kind = 'chat'",
+        [session, project],
+        |row| row.get::<_, String>(0),
+    )?;
+    let state = state.ok_or_else(no_session)?;
+    Ok((id, state == SessionState::Open.as_str()))
+}
+
+/// A session of this project whose plan can get tasks and can be built. That of a
+/// session that is closed can only be read, and tasks can be taken out of it.
+pub(super) fn open_plan(db: &impl Rows, project: &str, session: &str) -> Result<Id, TaskError> {
+    match session_of(db, project, session)? {
+        (id, true) => Ok(id),
+        (_, false) => Err(TaskError::refused(
+            "session_not_open",
+            "the session is closed, so nothing can go into its plan and nothing in it can be \
+             handed off; open the session again first",
+        )),
+    }
+}
+
+/// That there is what somebody wants to look into.
+fn check_scope(db: &impl Rows, project: &str, scope: &PlanScope) -> Result<(), TaskError> {
+    project_is_open(db, project)?;
+    match scope {
+        PlanScope::Session(id) => session_of(db, project, id).map(drop),
+        PlanScope::None | PlanScope::All => Ok(()),
+    }
 }
 
 pub(super) fn parse(id: &str) -> Result<Id, TaskError> {
@@ -259,12 +361,12 @@ pub(super) fn check_project_open(db: &impl Rows, id: &str) -> Result<(), TaskErr
 }
 
 impl Tasks {
-    /// Everything of a project that is not over. Never more than fits in one
-    /// answer, because both kinds are limited.
-    pub async fn list(&self, project: String) -> Result<Versioned<TaskList>, TaskError> {
+    /// Everything in a plan, or in all of a project, that is not over. Never more
+    /// than fits in one answer, because both kinds are limited.
+    pub async fn list(&self, params: ListTasks) -> Result<Versioned<TaskList>, TaskError> {
         self.read(move |r| {
-            project_is_open(r, &project)?;
-            versioned(r, list(r, &project)?)
+            check_scope(r, &params.project_id, &params.scope)?;
+            versioned(r, list(r, &params.project_id, &params.scope)?)
         })
         .await
     }
@@ -277,15 +379,17 @@ impl Tasks {
             PastState::Dropped => TaskState::Dropped,
         };
         self.read(move |r| {
-            project_is_open(r, &params.project_id)?;
+            check_scope(r, &params.project_id, &params.scope)?;
+            let (within, plan) = within(&params.scope);
             // No event changes two tasks in that way, so there are no two with
-            // the same number here.
-            let sql = task_sql(
-                "WHERE t.project_id = ?1 AND t.state = ?2 AND t.updated_seq < ?3
-                 ORDER BY t.updated_seq DESC LIMIT ?4",
-            );
-            let before = window.before();
-            let of = (&params.project_id, state.as_str(), before, window.rows());
+            // the same number here. A move changes no `updated_seq`: what is done
+            // was not done later because of it.
+            let sql = task_sql(&format!(
+                "WHERE {within} AND t.project_id = ?2 AND t.state = ?3 AND t.updated_seq < ?4
+                 ORDER BY t.updated_seq DESC LIMIT ?5"
+            ));
+            let (project, state) = (&params.project_id, state.as_str());
+            let of = (plan, project, state, window.before(), window.rows());
             let found = r.rows(&sql, of, task)?;
             window.page(r, found)
         })

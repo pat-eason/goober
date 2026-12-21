@@ -25,6 +25,10 @@ export type AcceptSuggestion = {
 export type AddTask = {
   project_id: string;
   /**
+   * The session whose plan it goes into. Null for none.
+   */
+  session_id?: string;
+  /**
    * One line of at most `TASK_LIMITS.title` characters.
    */
   title: string;
@@ -79,6 +83,7 @@ export type EditTask = {
  */
 export type ListPastTasks = {
   project_id: string;
+  scope: PlanScope;
   state: PastState;
   /**
    * The `next` of the page before this one.
@@ -112,7 +117,55 @@ export type ListTaskVersions = {
   limit?: number;
 };
 
+/**
+ * Parameters of `tasks.list`.
+ */
+export type ListTasks = { project_id: string; scope: PlanScope };
+
+/**
+ * Parameters of `tasks.move`: from one plan to another of the same project. An
+ * Undo is the same call by the user, the other way round.
+ *
+ * Neither end can be left out, so that nothing moves by an omission.
+ */
+export type MoveTask = {
+  task_id: string;
+  /**
+   * The one that the user has seen.
+   */
+  revision: number;
+  /**
+   * The plan that the user has seen it in. Null for none.
+   */
+  from_session: string | null;
+  /**
+   * Null for none.
+   */
+  to_session: string | null;
+};
+
+/**
+ * Open tasks of the project that are not in what was asked for. Without those
+ * that are set aside.
+ */
+export type OutsideScope = {
+  /**
+   * In the plans of other sessions.
+   */
+  other_sessions: number;
+  /**
+   * In no plan. No build can get them until the user has moved them into one.
+   */
+  no_session: number;
+};
+
 export type PastState = "done" | "dropped";
+
+/**
+ * Which tasks of a project. Every session has a plan of its own, and a task is
+ * in one of them or in none.
+ */
+export type PlanScope = { session: string } | "none" | "all";
 
 /**
  * Parameters of `tasks.check.preview`.
@@ -156,6 +209,11 @@ export type RestoredThread = {
    * The tasks from it that are no longer set aside.
    */
   tasks: number;
+  /**
+   * Those of them that are in another plan by now than that of this session,
+   * or in none.
+   */
+  tasks_elsewhere: number;
 };
 
 /**
@@ -187,9 +245,14 @@ export type Suggestion = {
   target: SuggestionTarget | null;
   /**
    * The agent wanted to change the task with this number and could not,
-   * because it is not open. So this is a new one.
+   * because it was not open or in another plan. So this is a new one.
    */
   named_number: number | null;
+  /**
+   * The task with that number is in another plan. Say that, and not that it
+   * cannot be changed.
+   */
+  named_elsewhere: boolean;
 };
 
 /**
@@ -221,6 +284,11 @@ export type SuggestionTarget = {
    * now, say so.
    */
   revision: number;
+  /**
+   * The user has moved the task to another plan since. Then the suggestion
+   * can only be skipped.
+   */
+  elsewhere: boolean;
 };
 
 /**
@@ -262,8 +330,13 @@ export type Task = {
    */
   source: TaskSource;
   /**
-   * Where it came up, which stays the same when the text is changed. Null
-   * when the user added it outside of a conversation.
+   * The session whose plan it is in. The user can move it. Null when it is in
+   * none.
+   */
+  plan_session_id: string | null;
+  /**
+   * Where it came up, which stays the same when the text is changed or the
+   * task is moved. Null when the user added it outside of a conversation.
    */
   session_id: string | null;
   thread_id: string | null;
@@ -282,9 +355,13 @@ export type Task = {
    */
   suggestion: Suggestion | null;
   /**
-   * The ids of the tasks that this one comes after.
+   * The ids of the tasks that this one comes after, in whatever plan they are.
    */
   after: Array<string>;
+  /**
+   * Those of `after` that are not in the same plan. Say "in another plan".
+   */
+  after_elsewhere: Array<TaskElsewhere>;
   /**
    * The numbers of other tasks and suggestions whose title is the same, but
    * for capitals and spaces.
@@ -377,10 +454,34 @@ export type TaskCounts = {
    * aside.
    */
   open: number;
+  /**
+   * Those of `open` that are in another plan by now than that of the session
+   * they came up in, or in none. They are set aside there too.
+   */
+  open_elsewhere: number;
+  /**
+   * Only for a session: the tasks in its plan that are not dropped, also those
+   * that came from elsewhere or that the user added. When what was said in the
+   * session is deleted they stay, and are in no plan.
+   */
+  in_plan: number;
 };
 
 /**
- * The answer of `tasks.list`: everything that is not over.
+ * A task in another plan than the one that is shown. Without what it says.
+ */
+export type TaskElsewhere = {
+  task_id: string;
+  number: number;
+  state: TaskState;
+  /**
+   * Null when it is in no plan.
+   */
+  plan_session_id: string | null;
+};
+
+/**
+ * The answer of `tasks.list`: everything in the scope that is not over.
  */
 export type TaskList = {
   /**
@@ -392,10 +493,14 @@ export type TaskList = {
    */
   suggestions: Array<Task>;
   /**
-   * How many there are for `tasks.past`.
+   * How many there are for `tasks.past` with the same scope.
    */
   done: number;
   dropped: number;
+  /**
+   * What the project has beside this.
+   */
+  outside_scope: OutsideScope;
 };
 
 /**

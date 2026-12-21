@@ -1,10 +1,11 @@
 //! Confirming the tasks of a build.
 //!
-//! Before a build starts the user goes through all that is asked for, and says
-//! yes to exactly that:
+//! A build gets the plan of one session. Before it starts the user goes through all
+//! that is asked for, and says yes to exactly that:
 //!
-//! 1. [`Tasks::review`] shows the open tasks, and the text that the coding tool
-//!    will get of them. With [`Tasks::leave_out`] one can wait for another time.
+//! 1. [`Tasks::review`] shows the open tasks of the plan, and the text that the
+//!    coding tool will get of them. With [`Tasks::leave_out`] one can wait for
+//!    another time.
 //! 2. [`Tasks::confirm`] is told which tasks the user has seen to their last line.
 //!    It has to be all that are in the build. The engine cannot look at a screen,
 //!    so that they were is the promise of the page.
@@ -12,8 +13,12 @@
 //!
 //! At each of these steps the tasks are read again and compared with what was
 //! shown, by [`bound`](crate::bound). A change of any of them, of their order or
-//! of what comes after what is the end of the confirmation. The user is shown
-//! what is different, and which tasks are the same as before.
+//! of what comes after what is the end of the confirmation, and so is a task that
+//! was moved into the plan or out of it. The user is shown what is different, and
+//! which tasks are the same as before.
+//!
+//! The yes is for this session and no other. What happens in the plan of another
+//! one does not end it, and it starts nothing there.
 //!
 //! A confirmation lives in two places. That it may be used is known to this engine
 //! only, for half an hour. That it was used is in the database, and is written in
@@ -23,16 +28,16 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
-use goober_protocol::tasks::TaskState;
+use goober_protocol::tasks::{PlanScope, TaskState};
 use goober_protocol::tasks_confirm::{
-    ConfirmTasks, LeaveOutTask, ReviewTasks, ReviewedTask, SinceLast, TaskConfirmation, TaskReview,
-    TasksConfirmed,
+    ConfirmTasks, LeaveOutTask, NotInBuild, ReviewTasks, ReviewedTask, SinceLast, TaskConfirmation,
+    TaskReview, TasksConfirmed, WhyNotInBuild,
 };
 use goober_protocol::workspace::Versioned;
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use goober_tasks::envelope;
 
-use super::rows::{check_project_open, list};
+use super::rows::list;
 use super::{TaskError, Tasks};
 use crate::bound::{Kind, LIFE, Previews};
 use crate::connection::AppOrigin;
@@ -45,7 +50,7 @@ mod tools;
 pub use kickoff::{Asks, Handoff, Kickoffs};
 pub use tools::Tools;
 
-use set::{Set, differences};
+use set::{Plan, Set, differences};
 
 /// What a review was made from.
 struct Reviewed {
@@ -65,12 +70,12 @@ impl Tasks {
     ) -> Result<Versioned<TaskReview>, TaskError> {
         let (previews, tools) = (self.previews.clone(), self.tools.clone());
         self.write(move |tx| {
-            check_project_open(tx, &params.project_id)?;
+            let plan = Plan::open(tx, &params.project_id, &params.session_id)?;
             let tool = tools.find(&params.tool)?;
-            end_those_that_are_over(tx, &previews, &params.project_id)?;
-            let last = Last::read(tx, &params.project_id)?;
+            end_those_that_are_over(tx, &previews, &plan.session)?;
+            let last = Last::read(tx, &plan.session)?;
             let before = last.came_to_nothing.then_some(&last.set);
-            let set = Set::read(tx, &params.project_id, &tool, &BTreeSet::new())?;
+            let set = Set::read(tx, &plan, &tool, &BTreeSet::new())?;
             versioned(tx, show(tx, &previews, &origin, set, before, &last)?)
         })
         .await
@@ -87,8 +92,8 @@ impl Tasks {
         self.write(move |tx| {
             let shown = previews.look::<Reviewed>(Kind::TaskReview, &params.review_id)?;
             let old = &shown.from;
-            let project = &old.set.project;
-            check_project_open(tx, project)?;
+            let plan = old.set.plan()?;
+            plan.check_open(tx)?;
             let mut left_out = old.instead.get().unwrap_or(&old.set.left_out).clone();
             let is_there = old.set.items.iter().any(|it| it.id == params.task_id);
             if !is_there && !old.set.left_out.contains(&params.task_id) {
@@ -98,8 +103,8 @@ impl Tasks {
                 true => left_out.insert(params.task_id),
                 false => left_out.remove(&params.task_id),
             };
-            let last = Last::read(tx, project)?;
-            let set = Set::read(tx, project, &old.set.tool, &left_out)?;
+            let last = Last::read(tx, &plan.session)?;
+            let set = Set::read(tx, plan, &old.set.tool, &left_out)?;
             let review = show(tx, &previews, &origin, set, None, &last)?;
             // Whoever still has the old one on screen is told by this.
             let _ = old.instead.set(left_out);
@@ -132,21 +137,22 @@ impl Tasks {
             // From here on this review is over, whatever comes of it.
             let shown = previews.take::<Reviewed>(&origin, Kind::TaskReview, &params.review_id)?;
             let old = &shown.from;
-            let project = &old.set.project;
-            check_project_open(tx, project)?;
+            let plan = old.set.plan()?;
+            plan.check_open(tx)?;
             let left_out = old.instead.get().unwrap_or(&old.set.left_out);
-            let now = Set::read(tx, project, &old.set.tool, left_out)?;
+            let now = Set::read(tx, plan, &old.set.tool, left_out)?;
             if shown.check(&now.bytes()).is_err() {
-                let last = Last::read(tx, project)?;
+                let last = Last::read(tx, &plan.session)?;
                 let review = show(tx, &previews, &origin, now, Some(&old.set), &last)?;
                 let changed = TasksConfirmed::TasksChanged(Box::new(review));
                 return versioned(tx, changed);
             }
             let id = Id::new();
-            record(tx, &id, &now)?;
+            record(tx, &id, plan, &now)?;
             let answer = TaskConfirmation {
                 confirmation_id: id.to_string(),
-                project_id: project.clone(),
+                project_id: plan.project.to_string(),
+                session_id: plan.session.to_string(),
                 tool: now.tool.id.clone(),
                 tasks: super::suggest::count(now.items.len()),
                 left_out: super::suggest::count(now.left_out.len()),
@@ -200,10 +206,9 @@ fn show(
     before: Option<&Set>,
     last: &Last,
 ) -> Result<TaskReview, TaskError> {
-    let (project, tool) = (set.project.clone(), set.tool.id.clone());
-    let all = list(db, &project)?;
-    let numbers = all.tasks.iter().map(|task| (task.id.clone(), task.number));
-    let numbers: HashMap<String, u32> = numbers.collect();
+    let (plan, tool) = (set.plan()?.clone(), set.tool.id.clone());
+    let scope = PlanScope::Session(plan.session.to_string());
+    let all = list(db, plan.project.as_str(), &scope)?;
     let open = all.tasks.into_iter();
     let open = open.filter(|task| task.state == TaskState::Open);
     let mut open: HashMap<String, _> = open.map(|task| (task.id.clone(), task)).collect();
@@ -214,12 +219,9 @@ fn show(
             continue;
         };
         let has = |set: &Set| set.revision_of(&item.id) == Some(item.revision);
-        let after = task.after.iter();
-        let after = after.filter(|id| set.revision_of(id).is_none());
-        let after = after.filter_map(|id| numbers.get(id).copied());
         tasks.push(ReviewedTask {
             label: envelope::label(shown, at + 1, items.len()),
-            after_left_out: after.collect(),
+            after_not_in_build: not_in_build(db, &plan, &item.after_outside)?,
             since_last: match last.set.revision_of(&item.id).or(last.left_out(&item.id)) {
                 None => SinceLast::New,
                 Some(revision) if revision == item.revision => SinceLast::Same,
@@ -234,7 +236,9 @@ fn show(
     rest.sort_by_key(|task| task.number);
     let (set_aside, others): (Vec<_>, Vec<_>) = rest.into_iter().partition(|it| it.set_aside);
     let problem = set.problem();
-    let changes = before.map(|before| differences(before, &set));
+    let gone = before.map(|before| elsewhere(db, &plan, before));
+    let gone = gone.transpose()?.unwrap_or_default();
+    let changes = before.map(|before| differences(before, &set, |id| gone.contains(id)));
     let changes = changes.unwrap_or_default();
     let text = problem.is_none().then(|| set.text.clone());
     let bytes = set.bytes();
@@ -249,12 +253,14 @@ fn show(
     let id = previews.show(origin, Kind::TaskReview, bytes, reviewed);
     Ok(TaskReview {
         review_id: id.to_string(),
-        project_id: project,
+        project_id: plan.project.to_string(),
+        session_id: plan.session.to_string(),
         tool,
         tasks,
         left_out,
         set_aside,
         waiting: super::suggest::count(all.suggestions.len()),
+        outside_scope: all.outside_scope,
         text,
         problem: problem.map(str::to_owned),
         changes,
@@ -262,7 +268,68 @@ fn show(
     })
 }
 
-/// What the user confirmed last in a project, whatever became of it.
+/// What to say of the tasks that one in the build comes after, and that are not in
+/// it. They are looked up by their ids and not in the plan, because they can be
+/// anywhere in the project, and nobody may miss one that is.
+fn not_in_build(
+    db: &impl Rows,
+    plan: &Plan,
+    ids: &BTreeSet<String>,
+) -> Result<Vec<NotInBuild>, TaskError> {
+    let mut found = Vec::with_capacity(ids.len());
+    for id in ids {
+        let task = db.one(
+            "SELECT number, state, plan_session_id, set_aside_seq IS NOT NULL FROM task
+             WHERE id = ?1",
+            [id],
+            |row| {
+                Ok((
+                    row.get::<_, u32>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, bool>(3)?,
+                ))
+            },
+        )?;
+        let (number, state, of, set_aside) = task.ok_or_else(super::no_task)?;
+        // The schema allows no other, and a later one is not done.
+        let state = TaskState::from_name(&state).unwrap_or(TaskState::Open);
+        if state == TaskState::Done {
+            continue;
+        }
+        let why = match of {
+            None => WhyNotInBuild::NoPlan,
+            Some(of) if of != plan.session.as_str() => WhyNotInBuild::OtherPlan,
+            Some(_) if state == TaskState::Asked => WhyNotInBuild::Asked,
+            Some(_) if set_aside => WhyNotInBuild::SetAside,
+            Some(_) => WhyNotInBuild::LeftOut,
+        };
+        found.push(NotInBuild {
+            task_id: id.clone(),
+            number,
+            why,
+            state,
+        });
+    }
+    found.sort_by_key(|it| it.number);
+    Ok(found)
+}
+
+/// Those of a set that are not in this plan any more, or never were.
+fn elsewhere(db: &impl Rows, plan: &Plan, set: &Set) -> Result<BTreeSet<String>, StoreError> {
+    let mut found = BTreeSet::new();
+    for item in &set.items {
+        let sql = "SELECT 1 FROM task WHERE id = ?1 AND plan_session_id IS NOT ?2";
+        let of = [item.id.as_str(), plan.session.as_str()];
+        if db.one(sql, of, |_| Ok(()))?.is_some() {
+            found.insert(item.id.clone());
+        }
+    }
+    Ok(found)
+}
+
+/// What the user confirmed last in the plan of a session, whatever became of it.
+/// What was confirmed before there were such plans is of none of them.
 struct Last {
     set: Set,
     left_out: HashMap<String, u32>,
@@ -272,16 +339,16 @@ struct Last {
 }
 
 impl Last {
-    fn read(db: &impl Rows, project: &str) -> Result<Self, TaskError> {
+    fn read(db: &impl Rows, session: &Id) -> Result<Self, TaskError> {
         let last = db.one(
-            "SELECT id, state <> 'used' FROM task_confirmation WHERE project_id = ?1
+            "SELECT id, state <> 'used' FROM task_confirmation WHERE session_id = ?1
              ORDER BY created_seq DESC LIMIT 1",
-            [project],
+            [session.as_str()],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
         )?;
         let Some((id, came_to_nothing)) = last else {
             return Ok(Self {
-                set: Set::empty(project),
+                set: Set::empty(),
                 left_out: HashMap::new(),
                 came_to_nothing: false,
             });
@@ -292,7 +359,7 @@ impl Last {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         Ok(Self {
-            set: Set::confirmed(db, project, &id)?,
+            set: Set::confirmed(db, &id)?,
             left_out: left_out.into_iter().collect(),
             came_to_nothing,
         })
@@ -303,21 +370,22 @@ impl Last {
     }
 }
 
-/// Store what was confirmed. An earlier confirmation of the project cannot be
-/// used any more.
-fn record(tx: &mut WriteTx<'_>, id: &Id, set: &Set) -> Result<(), TaskError> {
-    for (old, project) in confirmed(tx, Some(&set.project))? {
+/// Store what was confirmed. An earlier confirmation of the same plan cannot be
+/// used any more. One of another plan can: it is about other tasks.
+fn record(tx: &mut WriteTx<'_>, id: &Id, plan: &Plan, set: &Set) -> Result<(), TaskError> {
+    for (old, project) in confirmed(tx, Some(&plan.session))? {
         void(tx, &old, &project, "replaced")?;
     }
-    let project = Id::parse(&set.project)?;
     let mut event = NewEvent::new(Actor::User, "tasks.confirmed", "task_confirmation", id)
-        .data("project_id", &project)
+        .data("project_id", &plan.project)
+        .data("session_id", &plan.session)
         .data("tasks", i64::try_from(set.items.len()).unwrap_or(i64::MAX))
         .row(RowChange::insert(
             "task_confirmation",
             [("id", id.into())],
             [
-                ("project_id", (&project).into()),
+                ("project_id", (&plan.project).into()),
+                ("session_id", (&plan.session).into()),
                 ("state", "confirmed".into()),
                 ("created_seq", Value::SEQ),
                 ("updated_seq", Value::SEQ),
@@ -355,12 +423,13 @@ fn record(tx: &mut WriteTx<'_>, id: &Id, set: &Set) -> Result<(), TaskError> {
     Ok(())
 }
 
-/// Those that say that they can be used, with their project: all, or of one.
-fn confirmed(db: &impl Rows, project: Option<&str>) -> Result<Vec<(Id, Id)>, StoreError> {
+/// Those that say that they can be used, with their project: all, or of the plan
+/// of one session.
+fn confirmed(db: &impl Rows, session: Option<&Id>) -> Result<Vec<(Id, Id)>, StoreError> {
     let found = db.rows(
         "SELECT id, project_id FROM task_confirmation
-         WHERE state = 'confirmed' AND (?1 IS NULL OR project_id = ?1) ORDER BY created_seq",
-        [project],
+         WHERE state = 'confirmed' AND (?1 IS NULL OR session_id = ?1) ORDER BY created_seq",
+        [session.map(Id::as_str)],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
     let found = found.iter();
@@ -397,9 +466,9 @@ fn void(tx: &mut WriteTx<'_>, id: &Id, project: &Id, code: &'static str) -> Resu
 fn end_those_that_are_over(
     tx: &mut WriteTx<'_>,
     previews: &Previews,
-    project: &str,
+    session: &Id,
 ) -> Result<(), TaskError> {
-    for (id, project) in confirmed(tx, Some(project))? {
+    for (id, project) in confirmed(tx, Some(session))? {
         if !kickoff::is_still_so(tx, previews, &id)? {
             previews.forget(&id);
             void(tx, &id, &project, "over")?;

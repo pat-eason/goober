@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use ts_rs::TS;
 
-use crate::tasks::{Task, TaskState};
+use crate::tasks::{OutsideScope, Task, TaskState};
 use crate::workspace::StoredText;
 
 /// Parameters of `tasks.review`.
@@ -13,12 +13,16 @@ use crate::workspace::StoredText;
 #[cfg_attr(test, derive(TS), ts(export, export_to = "tasks_confirm.ts"))]
 pub struct ReviewTasks {
     pub project_id: String,
+    /// The session whose plan is to be built. What is confirmed is good for this
+    /// one only.
+    pub session_id: String,
     /// The id of the coding tool that is to be started, as coding runs have it.
     /// What is confirmed is good for this one only.
     pub tool: String,
 }
 
-/// What the user has to see before a build: the open tasks as they are now.
+/// What the user has to see before a build: the open tasks in the plan of one
+/// session as they are now.
 ///
 /// It never changes under its id. After `tasks.leave_out` there is another one,
 /// and this one is over.
@@ -27,6 +31,8 @@ pub struct ReviewTasks {
 pub struct TaskReview {
     pub review_id: String,
     pub project_id: String,
+    /// Whose plan it is.
+    pub session_id: String,
     /// Which coding tool it is for. Show its name.
     pub tool: String,
     /// What is in the build, in the order in which it is sent.
@@ -35,8 +41,11 @@ pub struct TaskReview {
     pub left_out: Vec<Task>,
     /// Their threads were let go. They are not in the build either.
     pub set_aside: Vec<Task>,
-    /// Suggestions that nobody has accepted yet. They are not in it.
+    /// Suggestions in this plan that nobody has accepted yet. They are not in it.
     pub waiting: u32,
+    /// Open tasks of the project that are not in this plan. This build does not
+    /// get them.
+    pub outside_scope: OutsideScope,
     /// The part of the text with the tasks, to the letter as the coding tool gets
     /// it. Null when there is a `problem`.
     pub text: Option<String>,
@@ -55,15 +64,43 @@ pub struct ReviewedTask {
     pub task: Task,
     /// The line that stands above it in the text.
     pub label: String,
-    /// The numbers of tasks that it comes after and that are not in this build.
-    /// The coding tool is not told of them.
-    pub after_left_out: Vec<u32>,
-    /// Compared with the last time that the user confirmed something here.
+    /// The tasks that it comes after and that are not in this build. The coding
+    /// tool is not told of them, so the user has to be. One that is done is not
+    /// here.
+    pub after_not_in_build: Vec<NotInBuild>,
+    /// Compared with the last time that the user confirmed something in this plan.
     pub since_last: SinceLast,
     /// The user has seen exactly this text in a review with which nothing was
     /// started: it was over, something else has changed, it was for another tool,
     /// or the build did not start. It need not be shown as new.
     pub seen: bool,
+}
+
+/// A task that another one comes after and that is not in the same build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks_confirm.ts"))]
+pub struct NotInBuild {
+    pub task_id: String,
+    pub number: u32,
+    pub why: WhyNotInBuild,
+    /// `asked` is asked for and not known to be done.
+    pub state: TaskState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks_confirm.ts"))]
+pub enum WhyNotInBuild {
+    /// "Not this time".
+    LeftOut,
+    /// Its thread was let go.
+    SetAside,
+    /// It is in the plan of another session.
+    OtherPlan,
+    /// It is in no plan.
+    NoPlan,
+    /// It is in this plan, and a coding tool was asked for it before.
+    Asked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +131,8 @@ pub enum TaskChangeKind {
     Added,
     /// The other way round: it was dropped, marked as done, left out or deleted.
     Removed,
+    /// It is in another plan now, or in none, so it is not in the build either.
+    MovedOut,
     Text,
     /// It stands after other tasks than before.
     Order,
@@ -134,12 +173,13 @@ pub enum TasksConfirmed {
     TasksChanged(Box<TaskReview>),
 }
 
-/// Good for one build of this project.
+/// Good for one build of the plan of this session, and for no other.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "tasks_confirm.ts"))]
 pub struct TaskConfirmation {
     pub confirmation_id: String,
     pub project_id: String,
+    pub session_id: String,
     pub tool: String,
     pub tasks: u32,
     pub left_out: u32,

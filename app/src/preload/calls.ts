@@ -45,6 +45,7 @@ import type {
   ListProjects,
   ListSessions,
   ListTaskBlocks,
+  ListTasks,
   ListTaskVersions,
   ListTerminals,
   ListThreads,
@@ -60,6 +61,7 @@ import type {
   ModelName,
   ModelPrice,
   MoveProject,
+  MoveTask,
   Page,
   PaletteCheck,
   PreviewOf,
@@ -233,7 +235,7 @@ export interface Calls {
   "thread.merge.confirm": Call<ConfirmMerge, Versioned<Merged>>;
   "thread.discard": Call<ById, Versioned<Thread>>;
   "thread.restore": Call<ById, Versioned<RestoredThread>>;
-  "tasks.list": Call<ById, Versioned<TaskList>>;
+  "tasks.list": Call<ListTasks, Versioned<TaskList>>;
   "tasks.past": Call<ListPastTasks, Page<Task>>;
   "tasks.get": Call<ById, Versioned<Task>>;
   "tasks.versions": Call<ListTaskVersions, Page<TaskVersion>>;
@@ -245,6 +247,7 @@ export interface Calls {
   "tasks.drop": Call<TaskAt, Versioned<Task>>;
   "tasks.restore": Call<ById, Versioned<Task>>;
   "tasks.reorder": Call<ReorderTask, Versioned<Task>>;
+  "tasks.move": Call<MoveTask, Versioned<Task>>;
   "tasks.set_deps": Call<SetTaskDeps, Versioned<Task>>;
   "tasks.mark_done": Call<TaskAt, Versioned<Task>>;
   "tasks.check.preview": Call<PreviewTaskCheck, Versioned<TaskCheckPreview>>;

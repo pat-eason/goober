@@ -5,14 +5,14 @@
 //! tasks, so a list of what changed last has an order.
 
 use goober_protocol::tasks::{
-    AcceptSuggestion, AddTask, EditTask, ReorderTask, SetTaskDeps, SuggestionKind,
+    AcceptSuggestion, AddTask, EditTask, MoveTask, ReorderTask, SetTaskDeps, SuggestionKind,
     SuggestionTarget, Task, TaskAt, TaskState, TaskWriter,
 };
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Actor, ContentId, Id, NewEvent, RowChange, Value, WriteTx};
 use goober_tasks::limits;
 
-use super::rows::{check_project_open, find, parse};
+use super::rows::{check_project_open, find, open_plan, parse};
 use super::{TASK, TaskError, Tasks, no_task};
 use crate::connection::AppOrigin;
 use crate::services::workspace::words::long;
@@ -135,6 +135,24 @@ pub(super) fn change(task: &Id, set: impl IntoIterator<Item = (&'static str, Val
     RowChange::update("task", [("id", task.into())], set)
 }
 
+/// The task is in another plan, or in none. Its `updated_seq` stays what it is,
+/// because nothing else about it has changed.
+pub(super) fn moved(
+    actor: Actor,
+    project: &str,
+    task: &Id,
+    from: Option<String>,
+    to: Option<Id>,
+) -> Result<NewEvent, TaskError> {
+    let from = from.as_deref().map(Id::parse).transpose()?;
+    let row = [("plan_session_id", to.as_ref().into())];
+    let row = RowChange::update("task", [("id", task.into())], row);
+    Ok(event(actor, "task.moved", project, task)?
+        .data("from_session", from.as_ref())
+        .data("to_session", to.as_ref())
+        .row(row))
+}
+
 /// What a task is after it was taken off the list, with nothing that only a task
 /// on it has.
 fn off_the_list(task: &Id) -> [RowChange; 3] {
@@ -221,6 +239,8 @@ impl Tasks {
             let project = &params.project_id;
             check_project_open(tx, project)?;
             check_made(tx, project)?;
+            let plan = params.session_id.as_deref();
+            let plan = plan.map(|id| open_plan(tx, project, id)).transpose()?;
             check_room(tx, project)?;
             let (number, position) = next_place(tx, project)?;
             let id = Id::new();
@@ -231,6 +251,8 @@ impl Tasks {
                 [
                     ("project_id", (&Id::parse(project)?).into()),
                     ("number", number.into()),
+                    // It did not come up there, so it has no session of its own.
+                    ("plan_session_id", plan.as_ref().into()),
                     ("state", TaskState::Open.as_str().into()),
                     ("added_by", "user".into()),
                     ("position", position.into()),
@@ -240,7 +262,9 @@ impl Tasks {
                     ("updated_seq", Value::SEQ),
                 ],
             );
-            tx.append(event(USER, "task.added", project, &id)?.row(row).row(first))?;
+            let added = event(USER, "task.added", project, &id)?;
+            let added = added.data("plan_session_id", plan.as_ref());
+            tx.append(added.row(row).row(first))?;
             Ok(id)
         })
         .await
@@ -325,6 +349,10 @@ impl Tasks {
                     Ok(id)
                 }
                 (kind, Some(target)) => {
+                    // What was compared with one plan changes nothing in another.
+                    if target.elsewhere {
+                        return Err(stale());
+                    }
                     let target = check_target(tx, target, params.replaces_revision)?;
                     take_effect(tx, &id, &now, kind, target)
                 }
@@ -395,6 +423,44 @@ impl Tasks {
             ];
             let done = event(USER, "task.marked_done", &now.project_id, &id)?;
             tx.append(done.row(change(&id, set)))?;
+            Ok(id)
+        })
+        .await
+    }
+
+    /// Put a task into the plan of another session, or take it out of all of them.
+    /// Only that changes: not what the task says, nor what it is, nor its number
+    /// and its place, nor where it came from.
+    ///
+    /// It is told which plan the user has seen the task in, so that two windows, or
+    /// a late Undo, do not take it out of a plan that nobody here has seen it in.
+    /// An Undo is the same call the other way round.
+    pub async fn move_to(
+        &self,
+        origin: &AppOrigin,
+        params: MoveTask,
+    ) -> Result<Versioned<Task>, TaskError> {
+        self.command(origin, move |tx| {
+            let (id, now) = seen(tx, &params.task_id, params.revision)?;
+            match now.state {
+                TaskState::Open | TaskState::Asked | TaskState::Done => {}
+                TaskState::Suggested | TaskState::Dropped => return Err(wrong_state()),
+            }
+            if now.plan_session_id != params.from_session {
+                return Err(TaskError::refused(
+                    "task_moved",
+                    "the task is in another plan by now; look at it again",
+                ));
+            }
+            if params.to_session == now.plan_session_id {
+                return Ok(id);
+            }
+            let to = params.to_session.as_deref();
+            let to = to
+                .map(|to| open_plan(tx, &now.project_id, to))
+                .transpose()?;
+            let moved = moved(USER, &now.project_id, &id, params.from_session, to)?;
+            tx.append(moved)?;
             Ok(id)
         })
         .await
