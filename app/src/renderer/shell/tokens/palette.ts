@@ -25,8 +25,14 @@ export const COLORS = [
   "action-ink",
   // Waiting on the user, and nothing else, ever.
   "waiting",
-  // Running, focus, charts, checkboxes.
+  // Running and charts. For lines and dots, which can be seen where a text of
+  // the same colour could not be read.
   "track",
+  // What has the keyboard, and what is chosen or switched on. The colour of a
+  // track, except where the user's own track colour could not be seen.
+  "focus",
+  // Text in the colour of a track.
+  "link",
   // Threads and branches.
   "branch",
   "meter",
@@ -70,6 +76,12 @@ export interface Palette {
   name: string;
   /** Which set of scroll bars and other native parts goes with it. */
   scheme: "dark" | "light";
+  /**
+   * How much the text that a program prints has to stand out from what is
+   * behind it. A program chooses its colours for a dark terminal, so in some
+   * palettes they have to be changed to be read. 1 leaves them as they are.
+   */
+  leastContrast: number;
   colors: Readonly<Record<ColorToken, string>>;
 }
 
@@ -78,6 +90,7 @@ export function applyPalette(palette: Palette): void {
   const root = document.documentElement;
   root.dataset.palette = palette.name;
   root.style.colorScheme = palette.scheme;
+  root.style.setProperty("--least-contrast", String(palette.leastContrast));
   for (const token of COLORS)
     root.style.setProperty(`--color-${token}`, palette.colors[token]);
 }
