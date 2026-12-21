@@ -22,11 +22,9 @@ test("a family is offered when the app has it, and those of the Mac always", () 
     [...ids("interface"), "system"].sort(),
   );
   expect(offered(CODE_FONTS).sort()).toEqual([...ids("code"), "menlo"].sort());
-  // The engine stores no others.
-  for (const { id } of INTERFACE_FONTS)
-    expect(SETTINGS["look.font"].names).toContain(id);
-  for (const { id } of CODE_FONTS)
-    expect(SETTINGS["look.mono"].names).toContain(id);
+  // They are the ones that the engine stores, in its order.
+  expect(offered(INTERFACE_FONTS)).toEqual(SETTINGS["look.font"].names);
+  expect(offered(CODE_FONTS)).toEqual(SETTINGS["look.mono"].names);
 });
 
 test("the standard families are there and come first", () => {
@@ -36,7 +34,7 @@ test("the standard families are there and come first", () => {
 
 test("a family that is chosen and not there is the standard one", () => {
   expect(familyOf(CODE_FONTS, "menlo").name).toBe("Menlo");
-  // The engine knows more families than this version of the app may have.
+  // An engine of another version may know more families than this app has.
   for (const id of ["no_such_font", ""]) {
     expect(familyOf(INTERFACE_FONTS, id).name).toBe("Figtree");
     expect(familyOf(CODE_FONTS, id).name).toBe("JetBrains Mono");

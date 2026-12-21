@@ -1250,6 +1250,7 @@ test("drafts: one is there again until it is sent or the app quits, and never on
   // Sending takes it away, and so does quitting.
   await ws.script([{ text: ["ok"] }]);
   await field(page).press("Enter");
+  await expect(page.locator("[data-unsent]")).toHaveCount(0);
   await ws.quiet(session);
   await page.reload();
   await expect(field(page)).toHaveValue("");
