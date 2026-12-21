@@ -1,18 +1,22 @@
 //! Where a sign-in goes, and what it asks for.
 //!
 //! Every address is a constant of this file, as OpenAI's pages and its OpenID
-//! configuration gave them on 2026-12-20 (docs/CHATGPT.md has the pages). None is
+//! configuration gave them in December 2026 (docs/CHATGPT.md has the pages). None is
 //! taken from a discovery document, a variable or a setting, so nothing that the
 //! user or a program on the Mac can change sends a code or a token elsewhere.
 //! The addresses of a stub server exist only in builds for tests.
 
 #[cfg(any(test, feature = "stub"))]
 use std::net::SocketAddr;
+use std::time::Duration;
+
+use crate::http::TOTAL_TIMEOUT;
 
 /// Who issues the id token.
 const ISSUER: &str = "https://auth.openai.com";
 const AUTHORIZE: &str = "https://auth.openai.com/api/accounts/authorize";
 const TOKEN: &str = "https://auth.openai.com/api/accounts/oauth/token";
+const REVOKE: &str = "https://auth.openai.com/api/accounts/oauth/revoke";
 const KEYS: &str = "https://auth.openai.com/.well-known/jwks.json";
 
 /// The one origin and path that the browser may be sent to. The app checks the
@@ -57,8 +61,11 @@ pub struct Endpoints {
     issuer: String,
     authorize: String,
     token: String,
+    revoke: String,
     keys: String,
     https: bool,
+    /// How long a request with its answer may take.
+    patience: Duration,
 }
 
 impl Endpoints {
@@ -68,8 +75,10 @@ impl Endpoints {
             issuer: ISSUER.to_owned(),
             authorize: AUTHORIZE.to_owned(),
             token: TOKEN.to_owned(),
+            revoke: REVOKE.to_owned(),
             keys: KEYS.to_owned(),
             https: true,
+            patience: TOTAL_TIMEOUT,
         }
     }
 
@@ -86,9 +95,18 @@ impl Endpoints {
             issuer: base.clone(),
             authorize: format!("{base}/authorize"),
             token: format!("{base}/token"),
+            revoke: format!("{base}/revoke"),
             keys: format!("{base}/keys"),
             https: false,
+            patience: TOTAL_TIMEOUT,
         }
+    }
+
+    /// Give up on an answer sooner, for a test of an answer that never comes.
+    #[cfg(any(test, feature = "stub"))]
+    #[must_use]
+    pub fn with_patience(self, patience: Duration) -> Self {
+        Self { patience, ..self }
     }
 
     pub(crate) fn issuer(&self) -> &str {
@@ -103,8 +121,16 @@ impl Endpoints {
         &self.token
     }
 
+    pub(crate) fn revoke(&self) -> &str {
+        &self.revoke
+    }
+
     pub(crate) fn keys(&self) -> &str {
         &self.keys
+    }
+
+    pub(crate) fn patience(&self) -> Duration {
+        self.patience
     }
 
     pub(crate) fn https_only(&self) -> bool {
@@ -119,7 +145,12 @@ mod tests {
     #[test]
     fn the_constants_are_openais_and_https() {
         let openai = Endpoints::openai();
-        for address in [openai.authorize(), openai.token(), openai.keys()] {
+        for address in [
+            openai.authorize(),
+            openai.token(),
+            openai.revoke(),
+            openai.keys(),
+        ] {
             assert!(address.starts_with("https://auth.openai.com/"), "{address}");
         }
         assert_eq!(openai.issuer(), "https://auth.openai.com");

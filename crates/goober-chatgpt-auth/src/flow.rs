@@ -11,8 +11,6 @@
 //! so a client id that OpenAI issued is kept only with tokens that passed.
 
 use goober_secrets::Secret;
-use serde::Deserialize;
-use zeroize::Zeroizing;
 
 use crate::addresses::{Endpoints, REGISTER_CLIENT, REQUIRED_SCOPES, RESOURCE, SCOPES};
 use crate::callback::Callback;
@@ -22,6 +20,7 @@ use crate::id_token::{self, Expected};
 use crate::listener::Listener;
 use crate::pkce::{self, Attempt, Client};
 use crate::record::{self, Account, Known};
+use crate::tokens::{self, Tokens};
 
 /// The longest client id that is taken.
 const MAX_CLIENT_ID: usize = 128;
@@ -104,21 +103,6 @@ pub struct Arrived {
     port: u16,
 }
 
-#[derive(Deserialize)]
-struct TokenAnswer {
-    access_token: Option<String>,
-    refresh_token: Option<String>,
-    id_token: Option<String>,
-    token_type: Option<String>,
-    expires_in: Option<u64>,
-    scope: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ErrorAnswer {
-    error: Option<String>,
-}
-
 impl Arrived {
     /// Check the callback, trade the code, check what comes back.
     pub async fn exchange(self) -> Result<Account, AuthError> {
@@ -145,44 +129,23 @@ impl Arrived {
         }
 
         let client = http::client(endpoints.https_only())?;
-        let form = Zeroizing::new(
-            url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("grant_type", "authorization_code")
-                .append_pair("client_id", &client_id)
-                .append_pair("code", code.expose())
-                .append_pair("code_verifier", attempt.verifier.expose())
-                .append_pair("redirect_uri", &pkce::redirect_uri(port))
-                .append_pair("resource", RESOURCE)
-                .finish(),
-        );
+        let form = http::form(&[
+            ("grant_type", "authorization_code"),
+            ("client_id", &client_id),
+            ("code", code.expose()),
+            ("code_verifier", attempt.verifier.expose()),
+            ("redirect_uri", &pkce::redirect_uri(port)),
+            ("resource", RESOURCE),
+        ]);
         drop(code);
-        let answer = http::post_form(&client, endpoints.token(), form).await?;
+        let answer =
+            http::post_form(&client, endpoints.token(), form, endpoints.patience()).await?;
         if !answer.status.is_success() {
-            let error: Option<ErrorAnswer> = serde_json::from_slice(&answer.body).ok();
-            let code = error.and_then(|it| it.error).unwrap_or_default();
-            return Err(AuthError::TokenRefused(shown_code(&code)));
+            return Err(AuthError::TokenRefused(tokens::error_code(&answer.body)));
         }
-        let tokens: TokenAnswer =
-            serde_json::from_slice(&answer.body).map_err(|_| AuthError::Malformed)?;
+        let tokens = Tokens::read(&answer.body)?;
         drop(answer);
-        let token = |text: Option<String>| -> Result<Secret, AuthError> {
-            let text = Secret::new(text.unwrap_or_default());
-            let printable = text.expose().bytes().all(|it| it.is_ascii_graphic());
-            match !text.expose().is_empty() && printable {
-                true => Ok(text),
-                false => Err(AuthError::Malformed),
-            }
-        };
-        let access_token = token(tokens.access_token)?;
-        let refresh_token = token(tokens.refresh_token)?;
-        let id_token = token(tokens.id_token)?;
-        let bearer = tokens
-            .token_type
-            .is_some_and(|it| it.eq_ignore_ascii_case("bearer"));
-        let expires_in = tokens
-            .expires_in
-            .filter(|_| bearer)
-            .ok_or(AuthError::Malformed)?;
+        let id_token = tokens::usable(tokens.id_token)?;
         let scope = tokens.scope.ok_or(AuthError::ScopeMissing)?;
         check_scope(&scope)?;
 
@@ -209,10 +172,11 @@ impl Arrived {
             client_id,
             label: record::label(identity.name.as_deref(), identity.email.as_deref()),
             subject: identity.subject,
-            access_token,
-            refresh_token,
+            access_token: tokens.access_token,
+            refresh_token: tokens.refresh_token,
             id_token,
-            expires_at: now.saturating_add(expires_in),
+            obtained_at: now,
+            expires_at: now.saturating_add(tokens.expires_in),
             scope,
         })
     }
@@ -243,7 +207,7 @@ fn client_id(callback: &Callback, known: Option<&Known>) -> Result<String, AuthE
 }
 
 /// Only scopes that were asked for, and every one that is needed.
-fn check_scope(scope: &str) -> Result<(), AuthError> {
+pub(crate) fn check_scope(scope: &str) -> Result<(), AuthError> {
     let granted: Vec<&str> = scope.split(' ').filter(|it| !it.is_empty()).collect();
     if let Some(odd) = granted.iter().find(|it| !SCOPES.contains(it)) {
         return Err(AuthError::ScopeUnknown(shown_code(odd)));

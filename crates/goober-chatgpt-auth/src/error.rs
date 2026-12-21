@@ -1,4 +1,4 @@
-//! Why a sign-in ended without an account.
+//! Why a sign-in ended without an account, or a renewal without tokens.
 //!
 //! An error has a stable code of Goober's. When OpenAI named a code of its own it
 //! is kept beside it only if it is 1 to 64 of `a-z 0-9 _ . -`, and is "unknown"
@@ -36,8 +36,12 @@ pub enum AuthError {
     TokenRefused(String),
     /// The token endpoint answered with a redirect, which is not followed.
     TokenRedirect,
-    /// The token endpoint or the signing keys could not be reached.
+    /// The token endpoint or the signing keys could not be reached: there was no
+    /// connection, so nothing was sent.
     Unreachable,
+    /// A request was sent, or may have been, and no whole answer came back.
+    /// Whether OpenAI acted on it cannot be known.
+    Unanswered,
     /// What came back could not be read.
     Malformed,
     /// A scope that is needed was not granted.
@@ -52,6 +56,8 @@ pub enum AuthError {
     Keychain(&'static str),
     /// The HTTP client could not be set up.
     Client,
+    /// OpenAI did not confirm that it ended a token.
+    NotRevoked,
 }
 
 /// Which check of the id token failed.
@@ -101,6 +107,7 @@ impl AuthError {
             Self::TokenRefused(_) => "chatgpt_token_refused",
             Self::TokenRedirect => "chatgpt_token_redirect",
             Self::Unreachable => "chatgpt_unreachable",
+            Self::Unanswered => "chatgpt_unanswered",
             Self::Malformed => "chatgpt_malformed",
             Self::ScopeMissing => "chatgpt_scope_missing",
             Self::ScopeUnknown(_) => "chatgpt_scope_unknown",
@@ -108,6 +115,7 @@ impl AuthError {
             Self::AccountChanged => "chatgpt_account_changed",
             Self::Keychain(_) => "chatgpt_keychain",
             Self::Client => "chatgpt_http_client",
+            Self::NotRevoked => "chatgpt_not_revoked",
         }
     }
 

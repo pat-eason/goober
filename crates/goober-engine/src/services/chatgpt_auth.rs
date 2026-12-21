@@ -24,7 +24,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use goober_chatgpt_auth::{AuthError, Endpoints, Known, Window};
+use goober_chatgpt_auth::{ACCOUNT, AuthError, Endpoints, Entry, Known, Window};
 use goober_protocol::chatgpt_auth::{
     ChatGptNotice, SignInAddress, SignInCancelled, SignInNotice, SignInPhase, SignInStart,
     SignInState,
@@ -172,7 +172,7 @@ impl ChatGptAuth {
         let secrets = self.inner.secrets.clone();
         let (host, known) = blocking(move || {
             let host = goober_chatgpt_auth::host_id(&*secrets)?;
-            Ok((host, goober_chatgpt_auth::known(&*secrets)?))
+            Ok((host, known(&secrets)?))
         })
         .await?;
         let endpoints = lock(&self.inner.endpoints).clone();
@@ -228,7 +228,7 @@ impl ChatGptAuth {
             {
                 let secrets = self.inner.secrets.clone();
                 blocking(move || {
-                    account.store(&*secrets)?;
+                    secrets.set(ACCOUNT, &account.entry())?;
                     Ok(account.known())
                 })
                 .await
@@ -282,7 +282,7 @@ impl ChatGptAuth {
         let read = lock(&self.inner.state).known.is_none();
         if read {
             let secrets = self.inner.secrets.clone();
-            let known = blocking(move || goober_chatgpt_auth::known(&*secrets)).await?;
+            let known = blocking(move || known(&secrets)).await?;
             let mut state = lock(&self.inner.state);
             if state.known.is_none() {
                 state.known = Some(known);
@@ -302,6 +302,14 @@ impl ChatGptAuth {
             provider_code: state.failed.as_ref().and_then(|(_, it)| it.clone()),
         })
     }
+}
+
+/// Whose sign-in is in the Keychain.
+fn known(secrets: &Secrets) -> Result<Option<Known>, SecretError> {
+    Ok(match goober_chatgpt_auth::entry(&**secrets)? {
+        Some(Entry::SignedIn(account)) => Some(account.known()),
+        Some(Entry::Ended(_)) | None => None,
+    })
 }
 
 /// The answer of a start. A copy that overwrites itself.

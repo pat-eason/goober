@@ -10,7 +10,10 @@
 //! callback on 127.0.0.1. It knows nothing of the engine, the till or chat, and
 //! never names an address of the API. Tokens, the code, the verifier, `state`
 //! and `nonce` exist in memory as `Secret`s and go to the Keychain or nowhere.
-//! Refreshing and signing out are not here yet.
+//!
+//! [`refresh`] renews the tokens and [`revoke`] ends them. Both do one thing
+//! once and keep nothing. Who is signed in, which renewal still counts and what
+//! is written to the Keychain is for the engine to say.
 
 mod addresses;
 mod callback;
@@ -21,8 +24,11 @@ mod id_token;
 mod listener;
 mod pkce;
 mod record;
+mod refresh;
+mod signout;
 #[cfg(any(test, feature = "stub"))]
 pub mod stub;
+mod tokens;
 
 #[cfg(any(test, feature = "stub"))]
 pub use addresses::STUB_MARK;
@@ -33,6 +39,10 @@ pub use addresses::{
 pub use callback::{MAX_REQUEST, NOT_FOUND, PAGE};
 pub use error::{AuthError, IdTokenError, MAX_PROVIDER_CODE, shown_code};
 pub use flow::{Arrived, Window};
-pub use id_token::{ALGORITHMS, LEEWAY};
+pub use id_token::{ALGORITHMS, LEEWAY, now};
 pub use listener::{MAX_OPEN, READ_TIME};
-pub use record::{ACCOUNT, Account, HOST_ID, Known, MAX_LABEL, host_id, known, label};
+pub use record::{
+    ACCOUNT, Account, Ended, Entry, HOST_ID, Known, MAX_LABEL, Over, entry, host_id, label,
+};
+pub use refresh::{NotRenewed, REFRESH_LIFE, Renewed, refresh};
+pub use signout::revoke;
