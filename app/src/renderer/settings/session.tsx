@@ -43,7 +43,7 @@ export function SessionSettings({
       />
       <Section
         title="Who takes part"
-        note="They stay the same for as long as the session does."
+        note="Add an agent from the session. Whoever joins reads everything said there so far."
       >
         <ul className="who">
           {members.map((member) => {

@@ -83,6 +83,7 @@ export const METHODS = [
   "secrets.delete",
   "secrets.exists",
   "secrets.set",
+  "session.add_agent",
   "session.archive",
   "session.close",
   "session.create",

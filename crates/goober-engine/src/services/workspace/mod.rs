@@ -18,6 +18,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use goober_protocol::chat::AddSessionAgent;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::{
     ById, CreateAgent, CreateChannel, CreateProject, CreateSession, ListAll, ListChannels,
@@ -46,6 +47,7 @@ pub(super) mod purge;
 mod purge_channel;
 pub(super) mod rows;
 pub(super) mod secrets;
+mod session_agents;
 mod sessions;
 pub(crate) mod words;
 
@@ -171,6 +173,7 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("session.close", |it, p: ById| async move { it.close_session(USER, p.id).await });
     on.add("session.archive", |it, p: ById| async move { it.archive_session(USER, p.id).await });
     on.add("session.reopen", |it, p: ById| async move { it.reopen_session(USER, p.id).await });
+    on.add_with_origin("session.add_agent", |it, origin, p: AddSessionAgent| async move { it.add_session_agent(&origin, USER, p).await });
 
     // Not about the database, so they are no commands of `Workspace`.
     let keys = context.secrets.clone();
@@ -198,6 +201,22 @@ impl Methods<'_> {
         self.registry
             .method(name, move |_origin: AppOrigin, params: P| {
                 let done = job(workspace.clone(), params);
+                async move { done.await.map_err(ErrorBody::from) }
+            });
+    }
+
+    /// For a command that takes the proof that the app asked for it.
+    fn add_with_origin<P, R, F, Fut>(&mut self, name: &'static str, job: F)
+    where
+        P: serde::de::DeserializeOwned + Send + 'static,
+        R: serde::Serialize,
+        F: Fn(Workspace, AppOrigin, P) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<R, WorkspaceError>> + Send + 'static,
+    {
+        let workspace = self.workspace.clone();
+        self.registry
+            .method(name, move |origin: AppOrigin, params: P| {
+                let done = job(workspace.clone(), origin, params);
                 async move { done.await.map_err(ErrorBody::from) }
             });
     }

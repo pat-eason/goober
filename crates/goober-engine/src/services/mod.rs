@@ -76,7 +76,7 @@ impl Context {
         let threads = Threads::new(database.clone());
         let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
         let previews = Previews::default();
-        let terminals = Terminals::new(database.clone(), data_dir);
+        let terminals = Terminals::new(database.clone(), subscriptions.clone(), data_dir);
         Self {
             agents: Agents::new(
                 database.clone(),

@@ -71,6 +71,7 @@ export const CHAT_LIMITS = {
   microUsd: 1000000000000,
   rate: 1000000000000,
   page: 200,
+  clientId: 64,
   threadDepth: 16,
 } as const;
 

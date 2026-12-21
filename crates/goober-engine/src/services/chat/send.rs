@@ -33,6 +33,75 @@ impl NewMessage {
     }
 }
 
+/// The id that a client gave a message: see [`SendMessage::client_id`]. A
+/// message that is sent again with it is stored once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ClientId(String);
+
+impl ClientId {
+    fn parse(text: &str) -> Result<Self, ChatError> {
+        let allowed = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-';
+        let fits = (1..=ChatLimits::CLIENT_ID).contains(&text.len()) && text.bytes().all(allowed);
+        // The log does not take one that looks like the hash of a text.
+        if !fits || Value::token(text).is_err() {
+            return Err(ChatError::refused(
+                "client_id_invalid",
+                format!(
+                    "client_id: up to {} letters, digits and dashes, and not a hash",
+                    ChatLimits::CLIENT_ID
+                ),
+            ));
+        }
+        Ok(Self(text.to_owned()))
+    }
+}
+
+/// What became of a message that was sent with a [`ClientId`].
+enum Sent {
+    /// It is stored now.
+    New(Versioned<Message>),
+    /// It was stored before. This is how it is now.
+    Again(Versioned<Message>),
+}
+
+/// The message that was stored with this id in this session, if there is one.
+/// The same id with another text or in another line is a mistake of the
+/// client's, and nothing is stored for it.
+fn sent_before(
+    db: &impl Rows,
+    place: &Place,
+    client: &ClientId,
+    text: &str,
+) -> Result<Option<Versioned<Message>>, ChatError> {
+    let found = db.one(
+        "SELECT m.id, m.thread_id, c.body
+         FROM message AS m LEFT JOIN content AS c ON c.id = m.body_content_id
+         WHERE m.session_id = ?1 AND m.client_id = ?2",
+        [place.session.as_str(), client.0.as_str()],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        },
+    )?;
+    let Some((id, thread, body)) = found else {
+        return Ok(None);
+    };
+    let same_line = thread.as_deref() == place.thread.as_ref().map(Id::as_str);
+    // A message that was purged since has no text to compare. It is still the
+    // one that was stored for this id.
+    let same_text = body.is_none_or(|body| body == text);
+    if !same_line || !same_text {
+        return Err(ChatError::refused(
+            "client_id_reused",
+            "client_id: another message was sent with it",
+        ));
+    }
+    Ok(Some(messages::stored(db, &Id::parse(&id)?)?))
+}
+
 pub(super) fn no_session() -> ChatError {
     ChatError::refused("session_not_found", "there is no such session")
 }
@@ -60,6 +129,43 @@ impl Chat {
             .await?;
         self.start(place);
         Ok(stored.value)
+    }
+
+    /// What the app sends for the user. With a [`ClientId`] the message is
+    /// stored once, however often it is sent and whatever the engine went
+    /// through in between. Sent again, nothing is started: the message has had
+    /// its turn, or is under way, or waits as every message does that the
+    /// engine had when it started.
+    pub async fn send_from_user(
+        &self,
+        actor: Actor,
+        params: SendMessage,
+    ) -> Result<Versioned<Message>, ChatError> {
+        let client = params.client_id.as_deref().map(ClientId::parse);
+        let Some(client) = client.transpose()? else {
+            return self
+                .send_message(actor, NewMessage::from_user(params)?)
+                .await;
+        };
+        let message = NewMessage::from_user(params)?;
+        let place = message.place.clone();
+        // Transactions run one at a time, so of two that send the same id at
+        // the same moment the second one finds the first one's message.
+        let sent = self
+            .write(move |tx| {
+                if let Some(found) = sent_before(tx, &message.place, &client, &message.text)? {
+                    return Ok(Sent::Again(found));
+                }
+                store(tx, actor, message, Some(&client)).map(Sent::New)
+            })
+            .await?;
+        match sent.value {
+            Sent::New(stored) => {
+                self.start(place);
+                Ok(stored)
+            }
+            Sent::Again(stored) => Ok(stored),
+        }
     }
 
     /// Let messages have their turn that are still waiting from before the
@@ -116,6 +222,15 @@ pub fn store_message(
     actor: Actor,
     message: NewMessage,
 ) -> Result<Versioned<Message>, ChatError> {
+    store(tx, actor, message, None)
+}
+
+fn store(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    message: NewMessage,
+    client: Option<&ClientId>,
+) -> Result<Versioned<Message>, ChatError> {
     let NewMessage {
         place,
         kind,
@@ -156,6 +271,9 @@ pub fn store_message(
     let body = tx.text(ContentKind::MESSAGE, text);
     // The assistant only ever writes what the user has approved.
     let via = (actor == Actor::Assistant).then_some("assistant");
+    // Checked when it was parsed. The event has it too, so that a rebuild of
+    // the tables keeps it.
+    let client = client.map(|it| Value::token(&it.0)).transpose()?;
     let mut event = NewEvent::new(actor, "message.queued", "message", &id)
         .data("session_id", &place.session)
         .data("thread_id", place.thread.as_ref())
@@ -170,6 +288,7 @@ pub fn store_message(
                 ("body_content_id", (&body).into()),
                 ("state", "queued".into()),
                 ("via", via.into()),
+                ("client_id", client.unwrap_or(Value::NULL)),
                 ("created_seq", Value::SEQ),
             ],
         ));

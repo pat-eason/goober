@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::thread_merge::MergeNotice;
-use crate::workspace::StoredText;
+use crate::workspace::{Session, StoredText};
 
 /// The most a client may send here.
 pub struct ChatLimits;
@@ -23,6 +23,8 @@ impl ChatLimits {
     /// Messages in one answer of `message.list`. There can be fewer, because
     /// their text has to fit too.
     pub const PAGE: u32 = 200;
+    /// Characters of the id a client gives a message.
+    pub const CLIENT_ID: usize = 64;
 }
 
 // Messages --------------------------------------------------------------------
@@ -39,6 +41,15 @@ pub struct SendMessage {
     pub thread_id: Option<String>,
     /// `@handle` asks that agent. Without one the lead agent replies.
     pub text: String,
+    /// An id the client chose for this message, such as a random UUID with its
+    /// dashes: up to `CHAT_LIMITS.clientId` ASCII letters, digits and `-`, and
+    /// not 32 or more hex digits alone, which look like a hash. A message sent
+    /// again with the same one in this session is not stored again, and the
+    /// answer is the message that was stored the first time, as it is now.
+    /// Sent with another text or into another thread it is refused.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub client_id: Option<String>,
 }
 
 /// One message of a conversation.
@@ -174,6 +185,39 @@ pub struct MessageDelta {
     /// JavaScript counts the `length` of a string.
     pub at: u64,
     pub text: String,
+}
+
+// Who reads it ----------------------------------------------------------------
+
+/// Parameters of `session.add_agent`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct AddSessionAgent {
+    pub session_id: String,
+    pub agent_id: String,
+}
+
+/// The answer of `session.add_agent`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct SessionAgentAdded {
+    pub session: Session,
+    /// The agent reads everything that was said in the session so far, and
+    /// through a provider that has not been sent any of it. Say so before it
+    /// answers. Null when its provider has been sent this session before, or
+    /// nothing of it has gone to any provider yet.
+    pub provider_changed: Option<ProviderChanged>,
+}
+
+/// A provider that gets to read a conversation for the first time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct ProviderChanged {
+    /// The provider of the agent that was added, such as `fireworks`.
+    pub provider: String,
+    /// Those that were sent some of the session before, by name.
+    pub before: Vec<String>,
 }
 
 // Bursts ----------------------------------------------------------------------

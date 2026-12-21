@@ -148,7 +148,7 @@ impl Workspace {
     }
 }
 
-fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Session), WorkspaceError> {
+pub(super) fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Session), WorkspaceError> {
     let id = id(text_id).ok_or_else(|| not_found("session"))?;
     let sql = format!("{SESSION} AND s.id = ?1");
     let found = db.one(&sql, [id.as_str()], session)?;
@@ -156,7 +156,7 @@ fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Session), WorkspaceError> 
     Ok((id, found))
 }
 
-fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<Session>, WorkspaceError> {
+pub(super) fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<Session>, WorkspaceError> {
     versioned(tx, find(tx, id.as_str())?.1)
 }
 

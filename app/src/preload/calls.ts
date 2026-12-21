@@ -4,6 +4,7 @@
 import type {
   AcceptSuggestion,
   AddRepository,
+  AddSessionAgent,
   AddTask,
   Agent,
   AgentDetails,
@@ -90,6 +91,7 @@ import type {
   SecretName,
   SendMessage,
   Session,
+  SessionAgentAdded,
   SetChannelAgents,
   SetLimits,
   SetLiteLlm,
@@ -186,6 +188,7 @@ export interface Calls {
   "session.archive": Call<ById, Versioned<Session>>;
   "session.reopen": Call<ById, Versioned<Session>>;
   "session.list": Call<ListSessions, Page<Session>>;
+  "session.add_agent": Call<AddSessionAgent, Versioned<SessionAgentAdded>>;
   "secrets.set": Call<SetSecret, Empty>;
   "secrets.exists": Call<SecretName, SecretExists>;
   "secrets.delete": Call<SecretName, SecretDeleted>;

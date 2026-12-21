@@ -45,6 +45,7 @@ use crate::login::Login;
 use crate::process::Kernel;
 use crate::registry::Registry;
 use crate::spawn::{Environment, HostError, SpawnError};
+use crate::subscriptions::Subscriptions;
 
 use super::Context;
 use super::workspace::WorkspaceError;
@@ -89,6 +90,9 @@ pub struct Terminals {
 
 struct Inner {
     database: Database,
+    /// Only for `terminal.screen_ready`, which names a terminal and nothing
+    /// else.
+    subscriptions: Subscriptions,
     hook_socket: PathBuf,
     streams: Streams,
     /// One place for each terminal there may be.
@@ -151,10 +155,11 @@ pub struct Look {
 }
 
 impl Terminals {
-    pub(crate) fn new(database: Database, data_dir: &Path) -> Self {
+    pub(crate) fn new(database: Database, subscriptions: Subscriptions, data_dir: &Path) -> Self {
         Self {
             inner: Arc::new(Inner {
                 database,
+                subscriptions,
                 hook_socket: data_dir.join(HOOK_SOCKET),
                 streams: Streams::default(),
                 places: Arc::new(Semaphore::new(TerminalLimits::TERMINALS)),
@@ -273,15 +278,19 @@ impl Terminals {
             started: Instant::now(),
             _place: place,
         });
-        {
+        let stopping = {
             let mut running = self.running();
             if running.stopping {
                 live.terminal.end(End::Kill);
             }
             let key = live.id.to_string();
             running.terminals.insert(key, Arc::clone(&live));
-        }
+            running.stopping
+        };
         let id = live.id.to_string();
+        if !stopping {
+            self.screen_ready(&id);
+        }
         runtime.spawn(self.clone().record_end(live));
         self.find(store, &id)
     }
@@ -318,6 +327,25 @@ impl Terminals {
             ));
         }
         Ok(env)
+    }
+
+    /// Tell whoever follows the events that the terminal can be attached to,
+    /// once, after `terminal.started`. A client that attached before it heard
+    /// this has lost nothing. Built from the id alone, so it cannot carry what
+    /// the terminal shows.
+    fn screen_ready(&self, id: &str) {
+        let ready = wire::TerminalScreenReady { id: id.to_owned() };
+        let sent = serde_json::to_value(ready).map_err(|err| err.to_string());
+        let sent = sent.and_then(|payload| {
+            let live = self
+                .inner
+                .subscriptions
+                .live("terminal.screen_ready", payload);
+            live.map_err(|err| err.to_string())
+        });
+        if let Err(err) = sent {
+            tracing::warn!(terminal = %id, %err, "could not say that a screen is ready");
+        }
     }
 
     /// Wait for the end of a program and write it down.
