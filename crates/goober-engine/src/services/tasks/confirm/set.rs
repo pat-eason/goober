@@ -348,3 +348,54 @@ pub(super) fn differences(
     }
     changes
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nothing that the user agrees to can be different without a trace, whatever
+    /// else is the same.
+    #[test]
+    fn everything_is_in_the_bytes() {
+        let ids: Vec<Id> = (0..5).map(|_| Id::new()).collect();
+        let set = |change: &dyn Fn(&mut Set)| {
+            let plan = Plan {
+                project: ids[0].clone(),
+                session: ids[1].clone(),
+            };
+            let item = |id: &Id| Entry {
+                id: id.to_string(),
+                number: 1,
+                revision: 1,
+                after: Vec::new(),
+                after_outside: BTreeSet::new(),
+                title: Some("The same".to_owned()),
+                details: None,
+                done_when: None,
+            };
+            let items = vec![item(&ids[2]), item(&ids[3])];
+            let mut set = Set::new(Some(plan), no_tool(), items, BTreeMap::new());
+            change(&mut set);
+            set.bytes()
+        };
+        let other = &ids[4];
+        let plan = |change: fn(&mut Plan, &Id)| {
+            move |set: &mut Set| change(set.plan.as_mut().expect("a plan"), other)
+        };
+        let changes: [&dyn Fn(&mut Set); 10] = [
+            &|_| (),
+            &plan(|plan, other| plan.session = other.clone()),
+            &plan(|plan, other| plan.project = other.clone()),
+            &|set| set.tool.id = "another".to_owned(),
+            &|set| set.items.swap(0, 1),
+            &|set| set.items[1].revision = 2,
+            &|set| set.items[1].after.push(other.to_string()),
+            &|set| set.items[1].after_outside.extend([other.to_string()]),
+            &|set| set.left_out.extend([other.to_string()]),
+            &|set| set.text.push(' '),
+        ];
+        let all: BTreeSet<_> = changes.iter().map(|change| set(change)).collect();
+        assert_eq!(all.len(), changes.len());
+        assert_eq!(set(&|_| ()), set(&|set| set.items[0].number = 7));
+    }
+}

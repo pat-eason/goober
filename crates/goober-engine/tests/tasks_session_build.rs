@@ -280,6 +280,11 @@ fn start_knows_session() {
     );
     params["was_shown"] = true.into();
     app.call("test.start", params);
+    // Nobody looks at the tasks for that. They are not what was confirmed at this
+    // moment, and a look would have ended it.
+    app.move_to(&it.tasks[0], None).expect("moves");
+    assert_eq!(app.begin_of(project, &it.two, Some(&confirmation)), other);
+    app.move_to(&it.tasks[0], Some(&it.one)).expect("moves");
     assert_eq!(state(&mut app, &confirmation), "confirmed");
     assert_eq!(runs(&mut app), 0);
 
@@ -639,7 +644,11 @@ fn closed_session_plan() {
 #[test]
 fn set_has_session() {
     let confirm = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/services/tasks/confirm");
-    let read = |name: &str| fs::read_to_string(confirm.join(name)).expect("reads");
+    let read = |name: &str| {
+        let text = fs::read_to_string(confirm.join(name)).expect("reads");
+        let code = text.split("#[cfg(test)]").next();
+        code.expect("a part").to_owned()
+    };
     let (set, steps, kickoff) = (read("set.rs"), read("mod.rs"), read("kickoff.rs"));
     let calls = |text: &str| -> Vec<String> {
         let calls = text.split("Set::read(").skip(1);
