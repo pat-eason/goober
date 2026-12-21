@@ -154,6 +154,9 @@ pub(crate) const LITELLM_MODELS: &str = "litellm.models";
 pub(crate) const AUTH_KEPT: &str = "kept";
 pub(crate) const AUTH_NOT_NEEDED: &str = "not_needed";
 
+/// Whether agents may use the user's ChatGPT plan.
+pub(crate) const CHATGPT_ENABLED: &str = "providers.chatgpt.enabled";
+
 use SettingGroup::{
     Assistant, Home, Limits as Spending, Links, Look, Mcp, Models, Notify, Onboarding, Tools,
     Workspaces,
@@ -226,6 +229,9 @@ pub const SETTINGS: &[Spec] = &[
     Spec::new(LITELLM_ADDRESS, Models, line(Address::LONGEST, None)).user_only(),
     Spec::new(LITELLM_AUTH, Models, name(&["undecided", AUTH_KEPT, AUTH_NOT_NEEDED], "undecided")).user_only(),
     Spec::new(LITELLM_MODELS, Models, SettingType::Models { most: 200 }).user_only(),
+    // Off: no request is sent with the sign-in with ChatGPT, and none to renew
+    // it. The user stays signed in.
+    Spec::new(CHATGPT_ENABLED, Models, switch(true)).user_only(),
 
     // Only so that they are in the list. The chat keeps these, and nobody but
     // the chat reads or writes them.
