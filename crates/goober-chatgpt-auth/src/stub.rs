@@ -62,6 +62,8 @@ pub struct Script {
     /// The token endpoint does what it was asked and keeps its answer back for
     /// as long as this is true.
     pub hold_token: bool,
+    /// The same, only for the answers to renewals.
+    pub hold_renewal: bool,
     /// The token endpoint does what it was asked and hangs up.
     pub hang_up: bool,
     /// An answer of the revocation endpoint instead of the empty 200. It then
@@ -93,6 +95,7 @@ impl Default for Script {
             expires_in: 3600,
             renewed_scope: None,
             hold_token: false,
+            hold_renewal: false,
             hang_up: false,
             revoke_answer: None,
             hold_revoke: false,
@@ -415,7 +418,9 @@ fn answer(stream: TcpStream, address: SocketAddr, signer: &Signer, shared: &Mute
     let (status, extra, text) = match line.split(' ').take(2).collect::<Vec<_>>()[..] {
         ["POST", path] if path == format!("{base}/token") => {
             let answer = token(&body, address, signer, shared);
-            hold(shared, |it| it.hold_token);
+            let mut form = url::form_urlencoded::parse(&body);
+            let renews = form.any(|(_, value)| value == "refresh_token");
+            hold(shared, |it| it.hold_token || (renews && it.hold_renewal));
             if lock(shared).script.hang_up {
                 return;
             }

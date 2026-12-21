@@ -27,8 +27,7 @@ async fn signed_in(stub: &Stub) -> Account {
 }
 
 async fn renew(stub: &Stub, account: &mut Account) -> Result<(), NotRenewed> {
-    let endpoints = stub.endpoints().with_patience(Duration::from_millis(500));
-    renew_at(&endpoints, account).await
+    renew_at(&stub.endpoints(), account).await
 }
 
 async fn renew_at(endpoints: &Endpoints, account: &mut Account) -> Result<(), NotRenewed> {
@@ -107,11 +106,16 @@ async fn without_an_answer_nobody_knows_and_the_token_is_gone() {
     );
     assert_eq!(stub.good(), ["stub-refresh-token-r1"]);
     // It took too long.
-    let (_stub, not) = after(|it| it.hold_token = true).await;
+    let stub = Stub::start(Script::default());
+    let mut account = signed_in(&stub).await;
+    stub.script(|it| it.hold_token = true);
+    let short = stub.endpoints().with_patience(Duration::from_millis(500));
+    let not = renew_at(&short, &mut account).await.expect_err("no answer");
     assert!(
         matches!(not, NotRenewed::Unknown(AuthError::Unanswered)),
         "{not:?}"
     );
+    assert!(!account.has_refresh_token());
     // An answer that says nothing about the token.
     let answers = [
         (503, r#"{"error":"server_error"}"#),

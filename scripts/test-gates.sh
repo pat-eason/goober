@@ -537,14 +537,14 @@ Client::new()"
 seed_fail "signin_client in another file" $G $SIGNIN/src/flow.rs "Client::builder()
 $RULES"
 for file in refresh signout; do
-  seed_fail "signin_client a third one in $file" $G $SIGNIN/src/$file.rs "Client::builder()
+  seed_fail "chatgpt_no_third_client in $file.rs" $G $SIGNIN/src/$file.rs "Client::builder()
 $RULES"
-  seed_pass "signin_client $file uses the one there is" $G $SIGNIN/src/$file.rs 'let client = http::client(endpoints.https_only())?;
+  seed_pass "chatgpt_no_third_client $file.rs uses the one there is" $G $SIGNIN/src/$file.rs 'let client = http::client(endpoints.https_only())?;
 let sent = http::post_form(&client, endpoints.revoke(), form, endpoints.patience()).await;'
 done
-seed_fail "signin_client the engine revokes by itself" $G crates/goober-engine/src/services/chatgpt_tokens.rs "reqwest::Client::builder()
+seed_fail "chatgpt_no_third_client in the engine" $G crates/goober-engine/src/services/chatgpt_tokens.rs "reqwest::Client::builder()
 $RULES"
-seed_fail "signin_client another address to revoke at" $G $SIGNIN/src/addresses.rs 'const REVOKE: &str = "https://openai.com/oauth/revoke";'
+seed_fail "chatgpt_no_third_client another address to revoke at" $G $SIGNIN/src/addresses.rs 'const REVOKE: &str = "https://openai.com/oauth/revoke";'
 seed_pass "signin_client its server" $G $SIGNIN/src/addresses.rs 'const ISSUER: &str = "https://auth.openai.com";'
 seed_pass "signin_client the name of what a token is for" $G $SIGNIN/src/addresses.rs 'pub const RESOURCE: &str = "https://api.openai.com/v1";'
 seed_fail "signin_client that name on another address" $G $SIGNIN/src/addresses.rs 'pub const TOKEN: &str = "https://api.openai.com/v1";'

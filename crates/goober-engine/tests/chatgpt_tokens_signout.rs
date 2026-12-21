@@ -396,28 +396,25 @@ fn cancel_leaves_the_account_that_was_there_before() {
 #[test]
 fn a_refresh_does_not_undo_a_new_sign_in() {
     let mut goober = Goober::signed_in(0);
-    goober.stub.script(|it| it.hold_token = true);
+    goober.stub.script(|it| it.hold_renewal = true);
     let request = goober.later("test.access", json!({}));
     goober.wait_for_renewals(1);
-    // The user signs in again before OpenAI has answered to the renewal. The
-    // stub answers both at the same moment, in any order.
+    // The user signs in again before OpenAI has answered to the renewal.
     goober.stub.script(|it| {
         it.refresh_token = "another".to_owned();
         it.access_token = "another-access-token".to_owned();
     });
-    let address = goober.begin();
-    goober.approve(&address);
-    wait_for("the code at the stub", || {
-        (goober.stub.token_requests() == 3).then_some(())
+    goober.sign_in();
+    assert_eq!(goober.token(), "another-access-token");
+    // And then it comes. Whoever waited for it gets the token there is now.
+    goober.stub.script(|it| it.hold_renewal = false);
+    let token = request.get().expect("a token");
+    assert_eq!(token["token"], "another-access-token");
+    wait_for("the end of the late tokens", || {
+        let log = goober.engine.log();
+        log.contains("chatgpt tokens dropped").then_some(())
     });
-    goober.stub.script(|it| it.hold_token = false);
-    wait_for("the new account", || {
-        let entry = goober.entry()?;
-        (entry["refresh_token"] == "another").then_some(())
-    });
-    goober.wait_for_phase("signed_in");
-    // Whichever it was given, it did not have to wait for ever.
-    let _ = request.get();
+    assert!(goober.stub.revocations().is_empty());
     assert_eq!(goober.token(), "another-access-token");
     assert_eq!(
         goober.entry().expect("an entry")["refresh_token"],
