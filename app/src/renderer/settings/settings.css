@@ -13,9 +13,11 @@
 
 .nav-item {
   display: flex;
+  /* In large text a hint goes under its name, in one piece. */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   min-height: var(--size-control);
   padding: 4px 10px;
   border-radius: var(--radius-inner);
