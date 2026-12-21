@@ -444,43 +444,6 @@
   overflow-wrap: anywhere;
 }
 
-.modes {
-  display: flex;
-  padding: 3px;
-  background: var(--color-well);
-  border: var(--edge) solid var(--color-well-edge);
-  border-radius: var(--radius-card);
-}
-
-.modes label {
-  position: relative;
-  flex: 1 1 auto;
-  padding: var(--space-2);
-  border-radius: var(--radius-inner);
-  color: var(--color-ink-soft);
-  font-size: var(--text-interface);
-  text-align: center;
-  cursor: pointer;
-}
-
-.modes label:has(:checked) {
-  background: var(--color-raised);
-  color: var(--color-ink);
-}
-
-.modes label:has(:focus-visible) {
-  outline: var(--edge-focus) solid var(--color-track);
-}
-
-/* It is there and takes the click and the keys. What is seen is its label. */
-.modes input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
 .ending textarea {
   max-height: 34vh;
   field-sizing: content;
@@ -527,7 +490,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  border-inline-start: 3px solid var(--color-waiting);
+  border-inline-start: 3px solid var(--color-ink-soft);
   font-size: var(--text-small);
   overflow-wrap: anywhere;
 }

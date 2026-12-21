@@ -8,6 +8,7 @@ import { SessionScreen } from "../chat/session.tsx";
 import { placeOf } from "../nav/places.ts";
 import { focusAfterOpening } from "../settings/parts/messages.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
+import { WaitingDot } from "../shell/icons.tsx";
 import { MAIN, useThreads } from "./data/threads.ts";
 import { countOf, type Threads } from "./data/tree.ts";
 import { ThreadMap } from "./map.tsx";
@@ -125,7 +126,7 @@ function ToThreads({
         {all === 1 ? "1 thread" : `${all} threads`}
         {asking && (
           <span className="map-state" data-doing="asking">
-            <span className="bar-waiting" aria-hidden="true" />
+            <WaitingDot />
             {stateOf(undefined, "asking")}
           </span>
         )}

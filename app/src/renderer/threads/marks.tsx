@@ -8,6 +8,7 @@ import { explainUndone } from "../nav/data/problems.ts";
 import { goTo, placeOf } from "../nav/places.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Button, useAction } from "../settings/parts/parts.tsx";
+import { WaitingDot } from "../shell/icons.tsx";
 import { branch, useThreads } from "./data/threads.ts";
 import { canBranch, isOver, type Threads } from "./data/tree.ts";
 import { BranchIcon, stateOf, ThreadName } from "./names.tsx";
@@ -114,9 +115,7 @@ export function Branches({
             >
               <ThreadName threads={known.threads} thread={thread} />
               <span className="map-state" data-doing={doing}>
-                {doing === "asking" && (
-                  <span className="bar-waiting" aria-hidden="true" />
-                )}
+                {doing === "asking" && <WaitingDot />}
                 {stateOf(thread.status, doing)}
               </span>
             </a>

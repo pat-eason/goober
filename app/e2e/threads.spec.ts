@@ -428,14 +428,14 @@ test("what waits in a thread goes on waiting while it is parked", async ({
   await send(thread(page), "One");
   await expect(messages(thread(page)).last()).toContainText("Busy");
   await send(thread(page), "Two");
-  await expect(thread(page).locator("[data-waiting]")).toContainText("Two");
+  await expect(thread(page).locator("[data-queued]")).toContainText("Two");
   await thread(page).getByRole("button", { name: "Park it" }).click();
   await ws.more({ text: ["."] });
   await expect(messages(thread(page)).last()).toHaveAttribute(
     "data-state",
     "complete",
   );
-  await expect(thread(page).locator("[data-waiting]")).toContainText("Two");
+  await expect(thread(page).locator("[data-queued]")).toContainText("Two");
   await ws.script([{ text: ["Second"] }]);
   await thread(page).getByRole("button", { name: "Pick it up" }).click();
   const left = thread(page).locator('[data-bar="left-waiting"]');
