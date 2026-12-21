@@ -70,7 +70,7 @@
 }
 
 .terminal-tools [aria-pressed="true"] {
-  color: var(--color-track);
+  color: var(--color-link);
 }
 
 .terminal-paste {

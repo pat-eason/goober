@@ -10,7 +10,6 @@ import "./layout/shell.css";
 import { addressOf, useRoute } from "./routes.ts";
 import type { Screen } from "./screens.ts";
 import { SlotContext } from "./slots.tsx";
-import "./tokens/fonts.css";
 import "./tokens/tokens.css";
 
 export function Shell({

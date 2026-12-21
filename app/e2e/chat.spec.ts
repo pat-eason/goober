@@ -675,7 +675,7 @@ test("queue_visible: what is said meanwhile waits, can be taken back, and has it
 }) => {
   const { session } = await ws.talk();
   const page = await open(ws, session);
-  const waiting = page.locator("[data-waiting]");
+  const waiting = page.locator("[data-queued]");
   await ws.script([
     { text: ["Busy"], open: true },
     { text: ["Second done"] },
@@ -1269,7 +1269,7 @@ test("left waiting: after the engine has ended the user decides", async ({
   await send(page, "Tell me");
   await expect(messages(page).last()).toContainText("Never finished");
   await send(page, "And then this");
-  await expect(page.locator("[data-waiting]")).toBeVisible();
+  await expect(page.locator("[data-queued]")).toBeVisible();
   await ws.goober.stopEngine("SIGKILL");
   await ws.goober.connected();
   const left = bar(page, "left-waiting");

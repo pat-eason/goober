@@ -1,14 +1,48 @@
 import { Menu, type MenuItemConstructorOptions } from "electron";
+import type { MenuChoice } from "../preload/api.ts";
 
 /**
  * The default menu offers reloading and the developer tools, and links to
  * Electron's website. This one has what the app has.
+ *
+ * The way back to the standard look is here because macOS draws this menu, so
+ * it can be read when the window can't. The page listens for the same keys and
+ * hears of them first. See appearance/change.ts.
  */
-export function setMenu(development: boolean): void {
+export function setMenu(
+  development: boolean,
+  choose: (choice: MenuChoice) => void,
+): void {
+  // As macOS has it, with the settings where every app has them.
+  const own: MenuItemConstructorOptions[] = [
+    { role: "about" },
+    { type: "separator" },
+    {
+      id: "settings",
+      label: "Settings…",
+      accelerator: "Command+,",
+      click: () => choose("settings"),
+    },
+    { type: "separator" },
+    { role: "services" },
+    { type: "separator" },
+    { role: "hide" },
+    { role: "hideOthers" },
+    { role: "unhide" },
+    { type: "separator" },
+    { role: "quit" },
+  ];
   const view: MenuItemConstructorOptions[] = [
     { role: "resetZoom" },
     { role: "zoomIn" },
     { role: "zoomOut" },
+    { type: "separator" },
+    {
+      id: "standard-look",
+      label: "Back to the standard look",
+      accelerator: "Alt+Command+0",
+      click: () => choose("standard_look"),
+    },
     { type: "separator" },
     { role: "togglefullscreen" },
   ];
@@ -20,7 +54,7 @@ export function setMenu(development: boolean): void {
     );
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: "appMenu" },
+      { role: "appMenu", submenu: own },
       { role: "editMenu" },
       { label: "View", submenu: view },
       { role: "windowMenu" },

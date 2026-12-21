@@ -12,6 +12,7 @@ import {
 } from "react";
 import { Name } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
+import { WaitingDot } from "../shell/icons.tsx";
 import { type Doing, MAIN } from "./data/threads.ts";
 import {
   countOf,
@@ -145,9 +146,7 @@ function MapRow({
       {children}
       <span className="map-state" data-doing={doing}>
         <span className="unseen">, </span>
-        {doing === "asking" && (
-          <span className="bar-waiting" aria-hidden="true" />
-        )}
+        {doing === "asking" && <WaitingDot />}
         {state}
       </span>
     </a>

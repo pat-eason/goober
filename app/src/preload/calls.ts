@@ -16,6 +16,7 @@ import type {
   ChatPurge,
   CheckAddress,
   CheckCopyFiles,
+  CheckPalette,
   CheckTasks,
   CheckWorkspaces,
   ConfirmMerge,
@@ -60,6 +61,7 @@ import type {
   ModelPrice,
   MoveProject,
   Page,
+  PaletteCheck,
   PreviewOf,
   PreviewTaskCheck,
   Profile,
@@ -77,6 +79,7 @@ import type {
   Repository,
   RepositoryDetails,
   RepositoryRefs,
+  ResetSettings,
   ResizeTerminal,
   RestoredThread,
   RetrySetup,
@@ -126,6 +129,7 @@ import type {
   TerminalInput,
   TextPurge,
   Thread,
+  UndoSetting,
   UpdateAgent,
   UpdateChannel,
   UpdateProfile,
@@ -194,6 +198,9 @@ export interface Calls {
   "secrets.delete": Call<SecretName, SecretDeleted>;
   "settings.get": Call<GetSettings, Versioned<Partial<SettingValues>>>;
   "settings.set": Call<SetSetting, Versioned<SettingsChanged>>;
+  "settings.reset": Call<ResetSettings, Versioned<SettingsChanged>>;
+  "settings.undo": Call<UndoSetting, Versioned<SettingsChanged>>;
+  "settings.check_palette": Call<CheckPalette, PaletteCheck>;
   "links.allow_site": Call<AllowedSite, Versioned<SettingsChanged>>;
   "links.remove_site": Call<AllowedSite, Versioned<SettingsChanged>>;
   "litellm.check": Call<CheckAddress, LiteLlmAddress>;

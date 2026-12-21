@@ -3,21 +3,26 @@
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { listenForStandard } from "./appearance/change.ts";
+import { Appearance, applyFirstLook } from "./appearance/look.tsx";
 import { projects } from "./nav/projects.tsx";
 import { Sidebar } from "./nav/sidebar.tsx";
 import { agents } from "./settings/agents.tsx";
 import { Toasts } from "./settings/parts/toast.tsx";
-import { settings } from "./settings/settings.tsx";
+import { listenForSettings, settings } from "./settings/settings.tsx";
 import { home } from "./shell/home.tsx";
 import { Shell } from "./shell/shell.tsx";
-import { charcoal } from "./shell/tokens/charcoal.ts";
-import { applyPalette } from "./shell/tokens/palette.ts";
+import { addFonts } from "./shell/tokens/fonts.ts";
 import { terminals } from "./terminal/screen.tsx";
 
-applyPalette(charcoal);
+addFonts();
+applyFirstLook();
+listenForStandard();
+listenForSettings();
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
+    <Appearance />
     <Shell
       screens={[home, projects, terminals, agents, settings]}
       sidebar={<Sidebar />}

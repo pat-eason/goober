@@ -478,6 +478,57 @@ seed_pass "words that are no values" $G $TSX 'const left = 3; // white space to 
 const label = "Background: the white paper";'
 seed_pass "the main process has no tokens" $G app/src/main/window.ts 'const backgroundColor = "#101011";'
 
+# --- check-fonts: font_unlicensed -------------------------------------------
+G=check-fonts
+FONTS=app/assets/fonts
+SAMPLE_COPYRIGHT='Copyright 2020 The Sample Authors (https://example.com/sample)'
+font_entry() { # font_entry SHA256 -> the entry of a made-up family
+  printf '{"id":"sample","use":"code","family":"Sample","version":"1.0","source":"https://example.com/sample/1.0","licence":"OFL-1.1","licence_file":"sample/OFL.txt","copyright":"%s","files":[{"file":"sample/Sample.woff2","original":"Sample.woff2","weight":"400","sha256":"%s"}]}' "$SAMPLE_COPYRIGHT" "$1"
+}
+font_repo() { # a repo with one family that has all it needs
+  local d; d=$(new_repo)
+  put "$d" $FONTS/sample/Sample.woff2 'wOF2, made up'
+  put "$d" $FONTS/sample/OFL.txt "$SAMPLE_COPYRIGHT
+SIL OPEN FONT LICENSE Version 1.1"
+  put "$d" $FONTS/FONTS.json "[$(font_entry "$(shasum -a 256 "$d/$FONTS/sample/Sample.woff2" | cut -d' ' -f1)")]"
+  put "$d" THIRD_PARTY_NOTICES.md "### Sample 1.0
+- $SAMPLE_COPYRIGHT
+- $FONTS/sample/OFL.txt
+- https://example.com/sample/1.0"
+  echo "$d"
+}
+font_change() { # font_change REPO OLD NEW, in FONTS.json
+  local list=$1/$FONTS/FONTS.json text
+  text=$(<"$list")
+  printf '%s\n' "${text/"$2"/"$3"}" >"$list"
+}
+expect_pass "a family with all it needs" "$(font_repo)" $G
+r=$(font_repo); rm "$r/$FONTS/sample/OFL.txt"
+expect_fail "font_unlicensed: no text of the license" "$r" $G
+r=$(font_repo); font_change "$r" OFL-1.1 Proprietary
+expect_fail "font_unlicensed: another license" "$r" $G
+r=$(font_repo); put "$r" $FONTS/sample/OFL.txt "$SAMPLE_COPYRIGHT
+All rights reserved."
+expect_fail "font_unlicensed: a file that is no license" "$r" $G
+r=$(font_repo); put "$r" $FONTS/sample/OFL.txt 'Copyright 2021 Somebody else
+SIL OPEN FONT LICENSE Version 1.1'
+expect_fail "font_unlicensed: the license of another font" "$r" $G
+r=$(font_repo); put "$r" $FONTS/sample/Other.woff2 'wOF2, made up too'
+expect_fail "font_unlicensed: a file without an entry" "$r" $G
+seed_fail "font_unlicensed: a font elsewhere" $G docs/Sample.ttf 'made up'
+r=$(font_repo); put "$r" $FONTS/sample/Sample.woff2 'wOF2, changed'
+expect_fail "a file with another SHA-256" "$r" $G
+r=$(font_repo); rm "$r/$FONTS/sample/Sample.woff2"
+expect_fail "an entry without its file" "$r" $G
+r=$(font_repo); font_change "$r" 'Authors (' 'Authors with Reserved Font Name Sample ('
+expect_fail "a reserved name that nobody wrote down" "$r" $G
+r=$(font_repo); rm "$r/THIRD_PARTY_NOTICES.md"
+expect_fail "no notice" "$r" $G
+r=$(font_repo); font_change "$r" '"version":"1.0"' '"version":"1.1"'
+expect_fail "the notice of another version" "$r" $G
+r=$(font_repo); font_change "$r" '"family":"Sample"' '"family":"Menlo"'
+expect_fail "a font of macOS" "$r" $G
+
 # --- check-provider-calls ---------------------------------------------------
 G=check-provider-calls
 OTHER=crates/goober-engine/src/services/x.rs

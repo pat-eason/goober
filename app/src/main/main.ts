@@ -5,12 +5,13 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   app,
-  type BrowserWindow,
+  BrowserWindow,
   ipcMain,
   protocol,
   session as sessions,
   shell,
 } from "electron";
+import type { MenuChoice } from "../preload/api.ts";
 import { loadBundle, respond, SCHEME } from "./bundle.ts";
 import { chooseFolder } from "./dialogs/folder.ts";
 import { Link } from "./engine/link.ts";
@@ -23,6 +24,7 @@ import {
   RESOLVE_NOTHING,
 } from "./hardening.ts";
 import { Pages } from "./ipc.ts";
+import { LookNote } from "./look.ts";
 import { setMenu } from "./menu.ts";
 // A packaged app has another file of that directory here. See bundle.ts.
 import { variant } from "./variant/development.ts";
@@ -88,7 +90,9 @@ async function run(): Promise<void> {
   app.on("session-created", (session) => lockDown(session, !variant.devTools));
   app.on("web-contents-created", (_event, contents) => confine(contents));
   await app.whenReady();
-  setMenu(variant.devTools);
+  // Until there is a page to do it.
+  let choose = (_choice: MenuChoice): void => {};
+  setMenu(variant.devTools, (choice) => choose(choice));
 
   const { engineBuild: build } = variant;
   await settleEngine({
@@ -108,7 +112,17 @@ async function run(): Promise<void> {
   const openExternal = (address: string) => {
     shell.openExternal(address).catch(() => log("no browser to open"));
   };
-  const pages = new Pages(link, ipcMain, openExternal, chooseFolder);
+  const look = new LookNote(profile, log);
+  const pages = new Pages(link, ipcMain, openExternal, chooseFolder, {
+    last: () => look.last,
+    keep(contents, value) {
+      if (look.keep(value))
+        BrowserWindow.fromWebContents(contents)?.setBackgroundColor(
+          look.ground,
+        );
+    },
+  });
+  choose = (choice) => pages.menu(choice);
   // In memory only. What the user sets is kept by the engine, and nothing of a
   // page, a worker or a cache is left for the next version.
   const session = sessions.fromPartition("goober", { cache: false });
@@ -127,6 +141,7 @@ async function run(): Promise<void> {
       preload: join(__dirname, "preload.cjs"),
       devTools: variant.devTools,
       appearance: appears,
+      ground: look.ground,
     });
     pages.admit(window.webContents);
     window.once("closed", () => {
@@ -141,6 +156,7 @@ async function run(): Promise<void> {
   // The windows are closed by now, and only the link is left to let go of.
   app.on("will-quit", (event) => {
     event.preventDefault();
+    look.flush();
     void link.close().finally(() => app.exit(0));
   });
 

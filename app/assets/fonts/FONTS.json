@@ -1,5 +1,7 @@
 [
   {
+    "id": "figtree",
+    "use": "interface",
     "family": "Figtree",
     "version": "2.0.3",
     "source": "https://github.com/erikdkennedy/figtree/tree/v2.0.3",
@@ -16,6 +18,8 @@
     ]
   },
   {
+    "id": "jetbrains_mono",
+    "use": "code",
     "family": "JetBrains Mono",
     "version": "2.304",
     "source": "https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304",

@@ -492,3 +492,24 @@ test("a11y: every section of the settings, with and without choices", async ({
     exists: true,
   });
 });
+
+test("the menu of the app opens the settings, and leaves whoever is there already", async ({
+  ws,
+}) => {
+  await ws.onboard();
+  const { page } = ws;
+  const choose = () =>
+    ws.goober.app.evaluate(({ Menu }) => {
+      const item = Menu.getApplicationMenu()?.getMenuItemById("settings");
+      item?.click();
+      return [item?.label, item?.accelerator];
+    });
+  expect(await choose()).toEqual(["Settings…", "Command+,"]);
+  await expect(
+    page.getByRole("heading", { name: "Your profile" }),
+  ).toBeVisible();
+  await ws.open("settings", "limits");
+  await choose();
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => location.hash)).toBe("#/settings/limits");
+});

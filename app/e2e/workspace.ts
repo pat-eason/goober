@@ -294,7 +294,9 @@ async function unreachable(page: Page): Promise<string[]> {
       const at = document.activeElement as HTMLElement;
       if (at.id === "top" || at === document.body) return undefined;
       const { outlineStyle } = getComputedStyle(at);
-      const around = at.closest(".swatch, .icon-choice, .talk-end");
+      const around = at.closest(
+        ".swatch, .icon-choice, .talk-end, .palette, .modes label",
+      );
       const seen =
         outlineStyle !== "none" ||
         (around !== null && getComputedStyle(around).outlineStyle !== "none");

@@ -1,6 +1,9 @@
 chatgptSignIn
 chooseFolder
 invoke
+keepLook
+lastLook
+onMenu
 onStatus
 subscribe
 terminalPort

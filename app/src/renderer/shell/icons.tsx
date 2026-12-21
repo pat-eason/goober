@@ -38,6 +38,14 @@ export const ConnectingIcon = () => (
   </Icon>
 );
 
+/**
+ * Something waits on the user. It goes beside words that say what, and only
+ * this has the colour for it.
+ */
+export const WaitingDot = () => (
+  <span className="waiting-dot" data-waiting="" aria-hidden="true" />
+);
+
 /** A track, and a branch that leaves it and ends at a buffer stop. */
 export const Logo = () => (
   <svg className="logo" viewBox="0 0 22 22" fill="none" aria-hidden="true">
