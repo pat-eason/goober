@@ -13,5 +13,10 @@ goober-hook = { path = "../goober-hook" }
 goober-text = { path = "../goober-text" }
 serde_json = "1.0.157"
 
+[dev-dependencies]
+# Reads the value of Codex's `-c` as Codex does, to see what is in it. Already in
+# the lockfile, for goober-chat.
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+
 [lints]
 workspace = true

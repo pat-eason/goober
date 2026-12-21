@@ -8,6 +8,9 @@ import type { Outlet } from "./engine/outlet.ts";
 import { isJson, MAX_SUBSCRIPTIONS, MAX_TERMINALS, Pages } from "./ipc.ts";
 
 const ORIGIN = "app://goober";
+const CANARY_STATE = "canarystatebcdfghjkmpqtvwxz";
+const SIGN_IN = `https://auth.openai.com/api/accounts/authorize?state=${CANARY_STATE}&nonce=n`;
+const TICKET = "0".repeat(64);
 
 class FakeContents extends EventEmitter {
   readonly sent: unknown[] = [];
@@ -55,6 +58,8 @@ beforeEach(() => {
     status: { state: "connecting" },
     invoke: async (...args: unknown[]) => {
       asked.push(args);
+      if (args[0] === "chatgpt.sign_in_start")
+        return { result: { address: SIGN_IN } };
       return { result: "done" };
     },
     subscribe: (since: number, outlet: Outlet) => {
@@ -149,6 +154,11 @@ test("every channel checks who is asking", async () => {
     await expect(send(CHANNEL.chooseFolder, [], from), who).rejects.toThrow(
       "refused",
     );
+    click(page);
+    await expect(
+      send(CHANNEL.chatgptSignIn, [TICKET], from),
+      who,
+    ).rejects.toThrow("refused");
   }
   report({ state: "reconnecting", cause: "lost" });
   expect(opened).toEqual([]);
@@ -399,6 +409,28 @@ test("a folder is asked for after a click, and by one dialog at a time", async (
   // The click went into the dialog and not into a link.
   send(CHANNEL.openLink, ["https://example.com/"]);
   expect(opened).toEqual([]);
+});
+
+test("chatgpt_url_main_only: a page cannot start a sign-in itself", async () => {
+  expect(
+    await send(CHANNEL.invoke, ["chatgpt.sign_in_start", { ticket: TICKET }]),
+  ).toMatchObject({ error: { code: "bad_request" } });
+  expect(asked).toEqual([]);
+});
+
+test("chatgpt_url_main_only: a sign-in opens after a click, and the page gets no address", async () => {
+  const ask = () => send(CHANNEL.chatgptSignIn, [TICKET]);
+  expect(await ask()).toEqual({ error: "no_click" });
+  expect(asked).toEqual([]);
+  click(page);
+  const answer = await ask();
+  expect(answer).toEqual({ state: "waiting" });
+  expect(opened).toEqual([SIGN_IN]);
+  // Nothing that the page got holds the address or its values.
+  expect(JSON.stringify([answer, page.sent])).not.toContain(CANARY_STATE);
+  // The click is used up.
+  expect(await ask()).toEqual({ error: "no_click" });
+  expect(opened).toHaveLength(1);
 });
 
 test("only an address that is for the browser gets there", () => {

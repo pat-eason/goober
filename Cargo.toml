@@ -11,6 +11,7 @@ members = [
   "crates/goober-secrets",
   "crates/goober-pty",
   "crates/goober-chat",
+  "crates/goober-chatgpt-auth",
   "crates/goober-agents",
   "crates/goober-worktree",
   "crates/goober-trash",

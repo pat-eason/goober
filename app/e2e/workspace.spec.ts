@@ -151,6 +151,7 @@ test("folder_dialog: the main process asks, and the page gets the chosen path", 
   // There is nothing else in the page that reads the disk.
   const names = await page.evaluate(() => Object.keys(window.goober).sort());
   expect(names).toEqual([
+    "chatgptSignIn",
     "chooseFolder",
     "invoke",
     "onStatus",

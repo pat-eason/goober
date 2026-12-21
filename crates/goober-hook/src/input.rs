@@ -25,6 +25,29 @@ const TEXT: usize = 16 * 1024;
 /// A folder is never longer.
 const PATH: usize = 1024;
 
+/// Which coding tool runs the hook. They name the same fields, and do not always
+/// put the same thing in them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tool {
+    #[default]
+    Claude,
+    /// Its `tool_input.command` holds a patch, which is file content, for
+    /// `apply_patch`, and typed keys for `write_stdin`. Only that of `Bash` is a
+    /// command.
+    Codex,
+}
+
+impl Tool {
+    /// As it follows `--tool`. None for a name that is not known.
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            _ => None,
+        }
+    }
+}
+
 /// The fields that count, as far as they were there.
 #[derive(Debug, Default)]
 pub struct Input {
@@ -63,8 +86,17 @@ impl Input {
         input
     }
 
-    /// What is reported of it. `event` is from the settings of the run.
+    /// What is reported of it, for Claude Code. `event` is from the settings of
+    /// the run.
     pub fn report(self, event: &str, token: String, at: u64) -> Report {
+        self.report_for(Tool::Claude, event, token, at)
+    }
+
+    /// What is reported of it, for the tool that ran the hook.
+    pub fn report_for(mut self, tool: Tool, event: &str, token: String, at: u64) -> Report {
+        if tool == Tool::Codex && self.tool.as_deref() != Some("Bash") {
+            self.asked.command = None;
+        }
         let is = |name: &str| event == name;
         let in_background = self.asked.in_background;
         let detail = if is("SessionStart") {
@@ -612,6 +644,85 @@ mod tests {
             let out = serde_json::to_string(&of(event, &asked)).expect("writes");
             assert!(!out.contains(secret), "{event}: {out}");
         }
+    }
+
+    /// Payloads of Codex 0.179.0, written by hand from the fields of its hook
+    /// schemas. Only a command of `Bash` is a command there: `apply_patch` puts
+    /// the patch into the same field, and `write_stdin` the keys it types.
+    #[test]
+    fn codex_payloads() {
+        let codex = |event: &str, input: Value| {
+            Input::read(input.to_string().as_bytes()).report_for(
+                Tool::Codex,
+                event,
+                "t".to_owned(),
+                1,
+            )
+        };
+        let common = |more: Value| {
+            let mut input = json!({
+                "session_id": "019b0c4e-7f2a-7c3d-9e10-2b3c4d5e6f70", "turn_id": "u1",
+                "transcript_path": null, "cwd": "/w", "hook_event_name": "X",
+                "model": "m", "permission_mode": "default",
+            });
+            input
+                .as_object_mut()
+                .expect("an object")
+                .extend(more.as_object().expect("an object").clone());
+            input
+        };
+        let started = codex("SessionStart", common(json!({"source": "startup"})));
+        assert_eq!(started.detail.as_deref(), Some("startup"));
+        assert_eq!(started.folder.as_deref(), Some("/w"));
+        assert_eq!(
+            started.session.as_deref(),
+            Some("019b0c4e-7f2a-7c3d-9e10-2b3c4d5e6f70")
+        );
+
+        let bash = json!({"tool_name": "Bash", "tool_input": {"command": "cargo test", "description": "d"}});
+        let question = codex("PermissionRequest", common(bash)).question;
+        let question = question.expect("a question");
+        assert_eq!(
+            (question.about, question.text.as_str()),
+            (About::CommandLine, "cargo test")
+        );
+        let secret = "canary4b1d";
+        for tool in [
+            "apply_patch",
+            "write_stdin",
+            "mcp__fs__write",
+            "request_permissions",
+        ] {
+            let input = json!({
+                "tool_name": tool,
+                "tool_input": {"command": format!("*** Begin Patch\n+{secret}"), "chars": secret, "reason": secret},
+            });
+            let report = codex("PermissionRequest", common(input));
+            assert_eq!(report.question, None, "{tool}");
+            let out = serde_json::to_string(&report).expect("writes");
+            assert!(!out.contains(secret), "{tool}: {out}");
+        }
+        // The same payload from Claude Code is a command.
+        let patch = json!({"tool_name": "apply_patch", "tool_input": {"command": "x"}});
+        assert!(of("PermissionRequest", &common(patch)).question.is_some());
+
+        let used = codex(
+            "PostToolUse",
+            common(
+                json!({"tool_name": "apply_patch", "agent_id": "a", "tool_input": {"command": secret}, "tool_response": secret}),
+            ),
+        );
+        assert!(used.in_subagent && used.tool.as_deref() == Some("apply_patch"));
+        let stop = codex(
+            "Stop",
+            common(json!({"stop_hook_active": false, "last_assistant_message": secret})),
+        );
+        assert_eq!((&stop.background, stop.wakeups), (&None, None));
+        let out = serde_json::to_string(&stop).expect("writes");
+        assert!(!out.contains(secret), "{out}");
+        assert_eq!(Tool::named("codex"), Some(Tool::Codex));
+        assert_eq!(Tool::named("claude"), Some(Tool::Claude));
+        assert_eq!(Tool::named("Codex"), None);
     }
 
     #[test]

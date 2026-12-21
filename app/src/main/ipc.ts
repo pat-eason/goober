@@ -16,6 +16,7 @@ import {
 } from "../preload/address.ts";
 import { appError, CHANNEL } from "../preload/api.ts";
 import { ORIGIN } from "./bundle.ts";
+import { type SignInAnswer, startSignIn } from "./chatgpt/sign-in.ts";
 import type { Link } from "./engine/link.ts";
 import type { Outlet } from "./engine/outlet.ts";
 import { endView, refusal } from "./engine/views.ts";
@@ -48,6 +49,9 @@ const RESERVED: readonly Method[] = [
   "terminal.attach",
   "terminal.bind_stream",
   "terminal.detach",
+  // Its answer is the address of a sign-in, with values that a page must not
+  // have. A page asks through CHANNEL.chatgptSignIn after a click.
+  "chatgpt.sign_in_start",
 ];
 const CALLABLE = new Set<string>(
   METHODS.filter((name) => !RESERVED.includes(name)),
@@ -113,6 +117,9 @@ export class Pages {
       this.#invoke(event, method, params),
     );
     ipc.handle(CHANNEL.chooseFolder, (event) => this.#choose(event));
+    ipc.handle(CHANNEL.chatgptSignIn, (event, ticket) =>
+      this.#signIn(event, ticket),
+    );
     ipc.on(CHANNEL.subscribe, (event, sinceSeq) => {
       const outlet = this.#accept(event, "subscription", MAX_SUBSCRIPTIONS);
       if (outlet === undefined) return;
@@ -202,6 +209,21 @@ export class Pages {
     } finally {
       page.choosing = false;
     }
+  }
+
+  /**
+   * Sign in with ChatGPT. As for a folder, only right after a click or a key
+   * that nothing else has used. The page is told `waiting` or a code; the
+   * address stays here. See app/src/main/chatgpt/sign-in.ts.
+   */
+  async #signIn(
+    event: IpcMainInvokeEvent,
+    ticket: unknown,
+  ): Promise<SignInAnswer> {
+    const page = this.#sender(event);
+    if (page === undefined) throw new Error("refused");
+    if (!page.takeInput()) return { error: "no_click" };
+    return startSignIn(this.#link, ticket, this.#openExternal);
   }
 
   /** `refusal` is the last thing a page hears that has too many of a kind. */

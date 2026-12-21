@@ -1,6 +1,7 @@
 export * from "./agents.js";
 export * from "./changes.js";
 export * from "./chat.js";
+export * from "./chatgpt_auth.js";
 export * from "./constants.js";
 export * from "./events.js";
 export * from "./files.js";

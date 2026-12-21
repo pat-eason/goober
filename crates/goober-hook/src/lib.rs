@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub mod input;
 pub mod report;
 
-pub use input::Input;
+pub use input::{Input, Tool};
 pub use report::{About, Question, Report};
 
 /// The socket that reports go to.
@@ -41,11 +41,23 @@ const CONNECT: Duration = Duration::from_millis(600);
 
 const _: () = assert!(DEADLINE.as_millis() < 1000 && INPUT.as_millis() < DEADLINE.as_millis());
 
+/// What the program was started with: `[--tool <name>] <event>`. Without
+/// `--tool` it is Claude Code. None for anything else, which is then reported
+/// as nothing.
+pub fn arguments(args: &[String]) -> Option<(Tool, &str)> {
+    match args {
+        [event] => Some((Tool::Claude, event)),
+        [flag, tool, event] if flag == "--tool" => Some((Tool::named(tool)?, event)),
+        _ => None,
+    }
+}
+
 /// Report `event`, with what stands in `input`, and return in time.
 ///
 /// Reading and sending each have a thread, because neither can be told to give
 /// up. Whoever calls this ends the process afterwards.
 pub fn run<R: Read + Send + 'static>(
+    tool: Tool,
     event: &str,
     input: R,
     socket: Option<std::ffi::OsString>,
@@ -69,7 +81,7 @@ pub fn run<R: Read + Send + 'static>(
     let input = reading.recv_timeout(INPUT).unwrap_or_default();
 
     if let (Some(event), Some(socket), Some(token)) = (report::word(event), socket, token) {
-        let report = input.report(&event, token, at);
+        let report = input.report_for(tool, &event, token, at);
         let (sent, sending) = mpsc::channel::<()>();
         let sender = move || {
             let _ = send(&report, &socket);

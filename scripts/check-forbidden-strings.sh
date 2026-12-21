@@ -8,7 +8,7 @@ set -euo pipefail
 gate_init "${1:-}"
 
 exempt='(\.md$|^docs/|^__plans__/|(^|/)pnpm-lock\.yaml$|(^|/)Cargo\.lock$|^scripts/(check-forbidden-strings|test-gates)\.sh$)'
-patterns='(^|[^[:alnum:]_])auth\.json|\.credentials|Claude Code-credentials|\.claude\.json|\.claude/settings\.json'
+patterns='(^|[^[:alnum:]_])auth\.json|\.credentials|Claude Code-credentials|\.claude\.json|\.claude/settings\.json|CODEX_HOME|(~|\$HOME|\$\{HOME\})/\.codex'
 
 gate_fail_if_output "forbidden string found" \
   "$(gate_grep -E "$patterns" . "$exempt")"
