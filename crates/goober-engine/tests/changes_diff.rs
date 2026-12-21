@@ -10,7 +10,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
-use projws::changes::{kinds, lines, pipe};
+use projws::changes::{kinds, lines, pipe, script};
 use projws::files::Look;
 use projws::{Scene, commit, git, repository, write};
 use serde_json::{Value, json};
@@ -224,6 +224,48 @@ fn a_repository_inside() {
     }
     let made = scene.app.list(&tree.id, "own")["result"].take();
     assert_eq!(made["marks"], "known", "{made}");
+}
+
+/// A filter of the user writes to the file while git looks at it, as an agent
+/// could at any time.
+#[test]
+fn a_file_that_changes_meanwhile() {
+    let mut scene = Scene::new();
+    let tree = scene.tree("shop", |main| {
+        write(&main.join("file"), "one\n");
+        write(&main.join(".gitattributes"), "file filter=late\n");
+        commit(main, "two");
+    });
+    let filter = scene.real.join("filter");
+    let config = format!("[filter \"late\"]\n\tclean = {}\n", filter.display());
+    write(&scene.home.path().join(".gitconfig"), &config);
+    let (file, real) = (tree.path.join("file"), scene.real.clone());
+    let then = |what: &str| {
+        write(&file, "two\n");
+        let places = format!("cd '{}'\nfile='{}'", real.display(), file.display());
+        script(&filter, &format!("cat\n{places}\n{what}"));
+    };
+
+    // Once. The id is of what is shown.
+    then("[ -e once ] || echo late >> \"$file\"\ntouch once");
+    let diff = scene.diff(&tree.id, "file", json!({}));
+    assert_eq!(lines(&diff), ["-one\n", "+two\n", "+late\n"]);
+    assert!(diff["content_id"].is_string(), "{diff}");
+    let same = scene.diff(&tree.id, "file", json!({}));
+    assert_eq!(diff, same);
+
+    // All the time, like a log. It is shown, and nobody can say what was seen.
+    then("echo late >> \"$file\"");
+    let diff = scene.diff(&tree.id, "file", json!({}));
+    assert_eq!(
+        (&diff["state"], &diff["content_id"]),
+        (&json!("ok"), &Value::Null)
+    );
+
+    // Another file every time.
+    then("echo late > other\nmv other \"$file\"");
+    let answer = scene.ask_diff(&tree.id, "file", json!({}));
+    assert_eq!(answer["error"]["code"], "file_changing", "{answer}");
 }
 
 /// What the app gets to know a content by, to mark it as seen.

@@ -683,6 +683,10 @@ What stays open:
 - The settings are read just before they are used. A program that runs as you and
   changes them in the moment between can get a filter of its own started. It could
   have started it itself.
+- Git does not read a file again whose size, times and number on the drive are
+  those in the index. A program that writes a made-up index can so keep a changed
+  file off the list, here as for any other use of git. The diff of that file still
+  shows the change.
 - A diff can hold keys, like the file. It is marked by the name of the file, and
   by the one that it had before.
 - Whoever has the database can try whether a path or contents that they think of

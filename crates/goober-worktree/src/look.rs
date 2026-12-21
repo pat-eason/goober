@@ -210,3 +210,229 @@ impl<'a> Look<'a> {
 fn literal() -> Variable {
     ("GIT_LITERAL_PATHSPECS".into(), "1".into())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::changes::{Changes, Compare};
+    use crate::diff::{Diff, State, Wanted};
+    use crate::git::GitLimits;
+    use crate::repository::Base;
+    use crate::runner::{End, Finished, Job, NotStarted, Pending, Runner};
+    use crate::testing::{temp_dir, worktree, write};
+
+    const ID: &str = "1234567890abcdef1234567890abcdef12345678";
+
+    /// Says what git would, and remembers what it was asked.
+    #[derive(Default)]
+    struct Pretend {
+        /// This command is stopped in the middle of what it prints.
+        stopped: &'static str,
+        asked: Mutex<Vec<Job>>,
+    }
+
+    /// The name of the command, after all options of git itself.
+    fn command(job: &Job) -> &str {
+        let mut args = job.args.iter().filter_map(|it| it.to_str());
+        while let Some(arg) = args.next() {
+            match arg {
+                "-c" => drop(args.next()),
+                option if option.starts_with("--") => {}
+                command => return command,
+            }
+        }
+        panic!("no command: {:?}", job.args);
+    }
+
+    impl Runner for Pretend {
+        fn run(&self, job: Job) -> Pending<'_, Result<Finished, NotStarted>> {
+            let output = match command(&job) {
+                "version" => "git version 2.50.1\n".to_owned(),
+                "rev-parse" | "merge-base" => format!("{ID}\n"),
+                "config" => "worktree\0file:/x\0filter.x.clean\nprogram\0".to_owned(),
+                "ls-files" => "H a\0".to_owned(),
+                "status" => format!("1 .M N... 100644 100644 100644 {ID} {ID} a\0"),
+                "ls-tree" => format!("100644 blob {ID}       4\ta\0"),
+                "diff-index" | "diff" | "check-ignore" => String::new(),
+                other => panic!("{other} is new here"),
+            };
+            let end = match command(&job) == self.stopped {
+                true => End::TooMuchOutput,
+                false => End::Exited(Some(0)),
+            };
+            self.asked.lock().expect("locks").push(job);
+            Box::pin(async move {
+                Ok(Finished {
+                    end,
+                    output: output.into_bytes(),
+                    errors: Vec::new(),
+                })
+            })
+        }
+    }
+
+    /// A worktree with one file, in a repository that nobody has made.
+    struct Scene {
+        _dir: TempDir,
+        common: PathBuf,
+        folder: PathBuf,
+        record: PathBuf,
+        checkout: Arc<Checkout>,
+        pretend: Arc<Pretend>,
+        git: Git,
+    }
+
+    impl Scene {
+        fn new(stopped: &'static str) -> Self {
+            let (dir, real) = temp_dir();
+            let (common, folder) = (real.join("shop/.git"), real.join("one"));
+            let record = worktree(&common, &folder);
+            write(&folder.join("a"), "two\n");
+            let checkout = Checkout::of_worktree(&common, &folder).expect("it is one");
+            let pretend = Arc::new(Pretend {
+                stopped,
+                ..Pretend::default()
+            });
+            Self {
+                _dir: dir,
+                common,
+                folder,
+                record,
+                checkout: Arc::new(checkout),
+                git: Git::new(pretend.clone(), GitLimits::default()),
+                pretend,
+            }
+        }
+
+        fn base() -> Base {
+            Base {
+                name: "refs/heads/main".to_owned(),
+                commit: ID.to_owned(),
+            }
+        }
+
+        async fn changes(&self) -> Result<Changes, Refused> {
+            let base = Self::base();
+            let checkout = self.checkout.clone();
+            let changes = self.git.changes(checkout, Compare::SinceBase, Some(&base));
+            changes.await
+        }
+
+        async fn diff(&self) -> Result<Diff, Refused> {
+            let base = Self::base();
+            let wanted = Wanted {
+                path: "a".to_owned(),
+                ..Wanted::default()
+            };
+            let checkout = self.checkout.clone();
+            let compare = Compare::SinceBase;
+            let diff = self.git.diff(checkout, compare, Some(&base), wanted);
+            diff.await
+        }
+
+        /// None when there is no answer.
+        async fn marks(&self) -> Option<()> {
+            self.git.marks(&self.checkout, "").await.ok().map(drop)
+        }
+
+        async fn ignored(&self) -> Option<Vec<bool>> {
+            let paths = ["a".to_owned()];
+            self.git.ignored(&self.checkout, &paths).await.ok()
+        }
+    }
+
+    /// Goober looks at the files that lead to the repository before git runs and
+    /// after it. If git went by them too, somebody could change them in between
+    /// and change them back.
+    #[tokio::test]
+    async fn every_command_is_told_which_repository_it_is() {
+        let scene = Scene::new("");
+        assert_eq!(scene.changes().await.expect("answers").files.len(), 1);
+        scene.diff().await.expect("answers");
+        scene.marks().await.expect("answers");
+        scene.ignored().await.expect("answers");
+
+        // The first question is which git this is.
+        let jobs = scene.pretend.asked.lock().expect("locks").split_off(1);
+        let mut before = "";
+        let mut asked = Vec::new();
+        for job in &jobs {
+            let name = command(job);
+            for (option, path) in [
+                ("--git-dir=", &scene.record),
+                ("--work-tree=", &scene.folder),
+            ] {
+                let option = OsString::from(format!("{option}{}", path.display()));
+                assert!(job.args.contains(&option), "{name}: {:?}", job.args);
+            }
+            let has = |name: &str| {
+                let found = job.set.iter().find(|it| it.0 == name);
+                found.and_then(|it| it.1.to_str())
+            };
+            assert_eq!(has("GIT_COMMON_DIR"), scene.common.to_str(), "{name}");
+            assert_eq!(job.dir, scene.folder, "{name}");
+            // Those that read files know which filters are off, from just before.
+            if ["status", "diff"].contains(&name) {
+                assert_eq!(before, "config", "{name}");
+                assert_eq!(has("GIT_CONFIG_COUNT"), Some("4"), "{name}");
+                assert_eq!(has("GIT_CONFIG_VALUE_0"), Some(""), "{name}");
+            }
+            before = name;
+            asked.push(name);
+        }
+        asked.sort_unstable();
+        asked.dedup();
+        let all = [
+            "check-ignore",
+            "config",
+            "diff",
+            "diff-index",
+            "ls-files",
+            "ls-tree",
+            "merge-base",
+            "rev-parse",
+            "status",
+        ];
+        assert_eq!(asked, all);
+    }
+
+    /// Whichever command prints more than Goober reads, no answer looks as if it
+    /// were all there is.
+    #[tokio::test]
+    async fn half_an_answer_is_never_the_whole() {
+        let whole = Scene::new("").changes().await.expect("answers");
+        assert!(whole.complete && whole.paths.is_some());
+
+        for stopped in ["status", "diff-index"] {
+            let changes = Scene::new(stopped).changes().await.expect("answers");
+            assert!(!changes.complete, "{stopped}");
+            assert_eq!(changes.paths, None, "{stopped}");
+        }
+        for stopped in ["config", "ls-files"] {
+            let changes = Scene::new(stopped).changes().await;
+            assert_eq!(changes, Err(TOO_LARGE), "{stopped}");
+        }
+        let changes = Scene::new("diff").changes().await.expect("answers");
+        assert_eq!(whole.files[0].lines, Some((0, 0)));
+        assert_eq!(changes.files[0].lines, None);
+
+        let state = |diff: Result<Diff, Refused>| diff.map(|it| it.state);
+        assert_eq!(state(Scene::new("").diff().await), Ok(State::Same));
+        let diff = Scene::new("diff").diff().await;
+        assert_eq!(state(diff), Ok(State::TooLarge));
+        for stopped in ["config", "ls-tree"] {
+            Scene::new(stopped).diff().await.expect_err(stopped);
+        }
+        for stopped in ["config", "status"] {
+            assert_eq!(Scene::new(stopped).marks().await, None, "{stopped}");
+        }
+        assert_eq!(Scene::new("").ignored().await, Some(vec![false]));
+        assert_eq!(Scene::new("check-ignore").ignored().await, None);
+    }
+}

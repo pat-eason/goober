@@ -195,6 +195,34 @@ fn changes_hide_nothing() {
     assert_eq!(scene.changed(&tree.id), ["modified plain"]);
 }
 
+/// Git can keep the names of new files in the index, where anybody who works in
+/// the repository can change them.
+#[test]
+fn new_files_do_not_come_from_the_index() {
+    let mut scene = Scene::new();
+    let tree = scene.tree("shop", |_| {});
+    write(&tree.path.join("new-one"), "new\n");
+    git(&tree.path, &["config", "core.untrackedCache", "true"]);
+    git(&tree.path, &["config", "status.showUntrackedFiles", "all"]);
+    let index = tree.main.join(".git/worktrees/one/index");
+    // The tests tell git not to write the index when it only looks.
+    let look = "alias.look=!GIT_OPTIONAL_LOCKS=1 git status";
+    git(&tree.path, &["-c", look, "look"]);
+    let mut bytes = fs::read(&index).expect("reads");
+    let at = bytes.windows(7).position(|it| it == b"new-one");
+    let at = at.expect("git keeps the name");
+    bytes[at..at + 7].copy_from_slice(b"new-two");
+    fs::write(&index, &bytes).expect("write");
+    // Git looks again at a folder that is as new as the index.
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let file = fs::File::options().write(true).open(&index).expect("opens");
+    file.set_modified(later).expect("sets");
+
+    let status = git(&tree.path, &["status", "--porcelain"]);
+    assert_eq!(status, "?? new-two");
+    assert_eq!(scene.changed(&tree.id), ["added new-one"]);
+}
+
 /// What git cannot say in time is an error, or is said to be missing.
 #[test]
 fn changes_hide_nothing_after_a_timeout() {

@@ -123,7 +123,7 @@ fn a_look_that_waits_is_alone_with_it() {
     write(&other.path.join("src/main.txt"), "HELLO\n");
     pipe(&tree.path.join(".gitattributes"));
     let ask = json!({"workspace_id": tree.id, "compare": "uncommitted"});
-    let waiting = scene.app.send("workspace.changes", ask);
+    let waiting = scene.app.send("workspace.changes", ask.clone());
     let started = "git to start";
     common::wait_for(started, || (!scene.children().is_empty()).then_some(()));
 
@@ -133,6 +133,13 @@ fn a_look_that_waits_is_alone_with_it() {
     let text = scene.app.text(&tree.id, "src/main.txt");
     assert_eq!(text, Ok("HELLO\n".to_owned()));
 
+    // This look knows already which commit it compares with. So whoever asks after
+    // the next commit does not get its answer.
+    let commit = ["commit-tree", "-m", "next", "-p", "HEAD", "HEAD^{tree}"];
+    let commit = git(&tree.path, &commit);
+    git(&tree.path, &["update-ref", "HEAD", &commit]);
+    let next = scene.app.send("workspace.changes", ask);
+
     // It was waiting all the time, and goes on once there is something to read.
     // Whoever looks for the file after that finds none.
     let away = scene.real.join("pipe");
@@ -140,6 +147,9 @@ fn a_look_that_waits_is_alone_with_it() {
     drop(File::options().write(true).open(&away).expect("opens"));
     let answer = scene.app.answer(waiting);
     assert_eq!(kinds(&answer["result"]), ["modified src/main.txt"]);
+    let answer = scene.app.answer(next);
+    assert_eq!(kinds(&answer["result"]), ["modified src/main.txt"]);
+    assert_eq!(answer["result"]["compared_with"], commit);
 }
 
 /// Files that are larger than anybody reads, and one that grows all the time.

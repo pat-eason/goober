@@ -239,27 +239,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
-    use crate::testing::{pipe, temp_dir};
-
-    fn write(path: &Path, text: &str) {
-        fs::create_dir_all(path.parent().expect("a parent")).expect("create");
-        fs::write(path, text).expect("write");
-    }
-
-    /// The record and the folder of a worktree, which name each other.
-    fn worktree(common: &Path, folder: &Path) -> PathBuf {
-        let record = common.join("worktrees/one");
-        write(
-            &record.join("gitdir"),
-            &format!("{}/.git\n", folder.display()),
-        );
-        write(&record.join("commondir"), "../..\n");
-        write(
-            &folder.join(".git"),
-            &format!("gitdir: {}\n", record.display()),
-        );
-        record
-    }
+    use crate::testing::{pipe, temp_dir, worktree, write};
 
     #[test]
     fn a_worktree_and_its_record() {
