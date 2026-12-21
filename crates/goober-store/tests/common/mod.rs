@@ -175,7 +175,8 @@ impl Scene<'_, '_> {
 pub fn seed(store: &Store) -> World {
     let world = seed_first(store);
     let world = seed_chat(store, world);
-    seed_tasks(store, world)
+    let world = seed_tasks(store, world);
+    seed_plans(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -203,6 +204,11 @@ pub fn seed_chat(store: &Store, world: World) -> World {
 /// What came with version 4.
 pub fn seed_tasks(store: &Store, world: World) -> World {
     play(store, 7, world, tasks)
+}
+
+/// What came when every session got a plan of its own.
+pub fn seed_plans(store: &Store, world: World) -> World {
+    play(store, 0, world, plans)
 }
 
 fn play(
@@ -853,6 +859,39 @@ fn confirmation(s: &mut Scene<'_, '_>) {
         CREATED,
     ];
     s.link("task_kickoff", kickoff);
+}
+
+/// Two tasks in the plan of the session, one of them moved out of it again, and
+/// a confirmation of that plan.
+fn plans(s: &mut Scene<'_, '_>) {
+    for (task, plan) in [
+        ("task", s.id("session")),
+        ("later task", s.id("session")),
+        ("later task", Value::NULL),
+    ] {
+        s.update(task, "task", vec![("plan_session_id", plan)]);
+    }
+    let set = vec![
+        ("project_id", s.id("project")),
+        ("session_id", s.id("session")),
+        ("state", "confirmed".into()),
+        CREATED,
+        UPDATED,
+    ];
+    s.add("plan confirmation", "task_confirmation", set);
+    let item = vec![
+        ("confirmation_id", s.id("plan confirmation")),
+        ("task_id", s.id("task")),
+        ("revision", 2i64.into()),
+        ("place", 1i64.into()),
+    ];
+    s.link("task_confirmation_item", item);
+    let over = vec![
+        ("state", "void".into()),
+        ("void_code", "replaced".into()),
+        UPDATED,
+    ];
+    s.update("plan confirmation", "task_confirmation", over);
 }
 
 fn coding(s: &mut Scene<'_, '_>) {
