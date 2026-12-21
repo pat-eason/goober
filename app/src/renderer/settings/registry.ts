@@ -61,5 +61,6 @@ export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
   "tools.codex.path": "starting coding sessions",
   "assistant.": "the assistant",
   "mcp.enabled": "connecting other tools",
+  "providers.chatgpt.enabled": "agents on a ChatGPT plan",
   "onboarding.": "the first run",
 };

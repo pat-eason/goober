@@ -25,6 +25,7 @@ export const METHODS = [
   "chatgpt.sign_in_notice",
   "chatgpt.sign_in_start",
   "chatgpt.sign_in_state",
+  "chatgpt.sign_out",
   "coding_run.get",
   "coding_run.list",
   "coding_run.park",

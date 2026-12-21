@@ -841,6 +841,27 @@ protocol, command lines or the environment of a program. They are written only
 after every check passed. The account's name is the one thing about it that a
 page is told; it is shown as text, with hidden characters written out, and cut.
 
+**Signing out and Cancel win.** Who is signed in is one state in the engine, with
+a number that grows at every change. A renewal and a sign-in remember the number
+that they began with. What they bring is taken over only in the same locked step
+that finds this number unchanged, and is revoked or dropped otherwise. The
+Keychain follows that state, and one thread at a time writes to it. A write that
+was already on its way when the user signed out, for example behind a question of
+macOS, is undone by the same thread before anything else happens. A sign-out also
+stops every request that uses the plan. It deletes here first and asks OpenAI to
+revoke second, so a Goober that stops in between is signed out. When OpenAI does
+not say yes, or the Keychain does not delete, the user is told exactly that.
+
+**A refresh token is sent once.** OpenAI replaces it at every renewal and takes a
+second use for a theft. So there is one renewal at a time, and the token is taken
+out of the Keychain before it is sent. From then on the entry says that a renewal
+was not finished. Only when there was no connection at all does the token go
+back. In every other case, a crash, a time-out, a lost answer or a failing server,
+Goober asks for a sign-in and does not try again. When the Keychain does not take
+the new tokens, Goober goes on with them in memory and says that the user may
+have to sign in again after a restart. Nothing is renewed while the user has
+agents on a ChatGPT plan switched off.
+
 **Whose account it is.** The id token has to come from OpenAI's issuer, for this
 client, with this sign-in's `nonce`, in its time, signed with RS256 by a key of
 OpenAI's. A later sign-in has to be the same account. The app shows the name
@@ -850,11 +871,20 @@ code of their own account first; the name on the screen is what tells.
 **Where it goes.** The addresses of the sign-in are constants. None comes from a
 setting, a variable or OpenAI's discovery document, the client follows no
 redirect and no proxy, and only builds for tests can use a stub server, which
-`scripts/check-release-features.sh` checks. The assistant and outside tools
-cannot start, cancel or read a sign-in.
+`scripts/check-release-features.sh` checks. Signing in, renewing and revoking
+have one HTTP client between them, in `crates/goober-chatgpt-auth/src/http.rs`,
+and `scripts/check-provider-calls.sh` fails when there is another. The assistant
+and outside tools cannot start, cancel or read a sign-in, and cannot sign out.
 
 What stays open:
 
+- An access token that was given out can be good for up to an hour after signing
+  out, if OpenAI does not end it with the refresh token. Its pages do not say.
+  Goober overwrites its own copy.
+- Goober overwrites tokens in its own memory when it is done with them. The HTTP
+  and TLS libraries have copies of a request and an answer that it cannot reach.
+- A Goober that is killed between the write of a new account and its undoing, in
+  the moment after a Cancel, starts signed in with that account.
 - A program on this Mac can see that a sign-in is open, by finding the port.
 - After the window closed, another program can listen on the same port and get
   a late callback. Its code is useless without the verifier.

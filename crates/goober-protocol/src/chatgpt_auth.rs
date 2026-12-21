@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
+use crate::chatgpt_tokens::{SignInAgain, SignedOut};
+
 /// What the user reads before signing in. The same sentences are in
 /// `docs/SECURITY.md`, and a test compares them.
 pub struct ChatGptNotice;
@@ -89,8 +91,16 @@ pub struct SignInState {
     pub phase: SignInPhase,
     /// The account's name, or its email when it has none: text to show as it
     /// is, never markup, with hidden characters written out, at most 64
-    /// characters. The one thing about the account that leaves the engine.
+    /// characters. The one thing about the account that leaves the engine. Also
+    /// there with `again`, when it says whose sign-in is over.
     pub account: Option<String>,
+    /// With `signed_out`: somebody was signed in, and has to sign in again.
+    pub again: Option<SignInAgain>,
+    /// A sentence to show beside the account: something needs the user, and
+    /// everything works for now.
+    pub notice: Option<String>,
+    /// How the last sign-out went, until somebody signs in or Goober restarts.
+    pub signed_out: Option<SignedOut>,
     /// Why the last sign-in ended without an account, as a code of Goober's.
     pub error: Option<String>,
     /// A code of OpenAI's with it: 1 to 64 of `a-z 0-9 _ . -`, or `unknown`.

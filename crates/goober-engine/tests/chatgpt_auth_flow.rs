@@ -254,6 +254,7 @@ fn chatgpt_sign_in_needs_the_notice() {
         "chatgpt.sign_in_notice",
         "chatgpt.sign_in_start",
         "chatgpt.sign_in_state",
+        "chatgpt.sign_out",
     ] {
         let method = methods.iter().find(|it| it["name"] == name).expect(name);
         assert_eq!(method["origin"], "app");
@@ -345,6 +346,7 @@ fn chatgpt_token_only_in_keychain() {
     assert_eq!(failed["provider_code"], "unknown");
     to_the_page.push(failed);
     to_the_page.push(app.call("chatgpt.sign_in_cancel", json!({})));
+    to_the_page.push(app.call("chatgpt.sign_out", json!({})));
 
     // A program in a terminal, started after all of it.
     let out = temp_dir();

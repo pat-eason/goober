@@ -877,6 +877,7 @@ about one setting, whose key is the `entity_id`.
 | `litellm.address` | one line, up to 500 characters | none | no | yes | no |
 | `litellm.auth` | undecided, kept, not_needed | `"undecided"` | no | yes | no |
 | `litellm.models` | up to 200 ids of models | `[]` | no | yes | no |
+| `providers.chatgpt.enabled` | on or off | `true` | no | yes | no |
 | `limits.burst_ask` | see `limits.get` | none | no | yes | no |
 | `limits.daily_stop` | see `limits.get` | none | no | yes | no |
 | `onboarding.done` | on or off | `false` | no | no | no |
