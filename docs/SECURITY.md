@@ -81,7 +81,7 @@ How the Electron app keeps I4, and what it adds to I1 and I2.
 **What a page can do.** `window.goober` has eight functions: call a method of the
 engine, follow the event log, get the port of a terminal, be told about the
 connection, let the user choose a folder, ask how the last window looked, say how
-this one looks, and be told that the user wants the standard look. The main
+this one looks, and be told what the user chose in the menu of the app. The main
 process checks every message: it must come from the top frame of one of the app's
 own windows, from the origin `app://goober`, and a method must be in the list
 generated from the engine. Parameters must be plain JSON. Whether they fit the

@@ -107,7 +107,9 @@ export function listenForStandard(): void {
     },
     { capture: true },
   );
-  window.goober.onStandardLook(() => void backToStandard());
+  window.goober.onMenu((choice) => {
+    if (choice === "standard_look") void backToStandard();
+  });
   window.goober.onStatus(({ state }) => {
     if (state === "connected" && useAhead.getState().standard)
       void backToStandard();

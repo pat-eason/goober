@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect } from "react";
 import { SettingsIcon } from "../nav/icons.tsx";
 import { Ready } from "../nav/ready.tsx";
-import { addressOf, useRoute } from "../shell/routes.ts";
+import { addressOf, go, parseRoute, useRoute } from "../shell/routes.ts";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
 import { focusAfterOpening } from "./parts/messages.ts";
@@ -40,6 +40,20 @@ export function SettingsNav() {
       ))}
     </nav>
   );
+}
+
+/**
+ * "Settings…" in the menu of the app, or Command and comma. Whoever is in the
+ * settings already stays at their place. Called once, when the page begins.
+ */
+export function listenForSettings(): void {
+  window.goober.onMenu((choice) => {
+    if (
+      choice === "settings" &&
+      parseRoute(location.hash).screen !== "settings"
+    )
+      go("settings");
+  });
 }
 
 /** The page of a section that the address leads to, if it is one. */

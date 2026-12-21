@@ -9,7 +9,7 @@ import { projects } from "./nav/projects.tsx";
 import { Sidebar } from "./nav/sidebar.tsx";
 import { agents } from "./settings/agents.tsx";
 import { Toasts } from "./settings/parts/toast.tsx";
-import { settings } from "./settings/settings.tsx";
+import { listenForSettings, settings } from "./settings/settings.tsx";
 import { home } from "./shell/home.tsx";
 import { Shell } from "./shell/shell.tsx";
 import { addFonts } from "./shell/tokens/fonts.ts";
@@ -18,6 +18,7 @@ import { terminals } from "./terminal/screen.tsx";
 addFonts();
 applyFirstLook();
 listenForStandard();
+listenForSettings();
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>

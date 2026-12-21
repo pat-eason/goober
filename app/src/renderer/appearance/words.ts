@@ -3,12 +3,14 @@
 import type { LowContrast, PaletteCheck } from "@goober/protocol";
 import { difference } from "./tokens/contrast.ts";
 
-/** By the fields of `PaletteColors`. A newer engine may look at more of them. */
-const FRONTS: Record<string, string> = {
-  ink: "Text is hard to read",
-  ink_soft: "Softer text is hard to read",
-  track: "Tracks are hard to see",
-  waiting: 'The color for "waiting on you" is hard to see',
+/**
+ * By the fields of `PaletteColors`. A newer engine may look at more of them.
+ * Whoever reads this can't do anything with a ratio, so none is named.
+ */
+const TEXTS: Record<string, string> = { ink: "text", ink_soft: "softer text" };
+const MARKS: Record<string, string> = {
+  track: "tracks",
+  waiting: 'the color for "waiting on you"',
 };
 const BACKS: Record<string, string> = {
   ground: "the window's background",
@@ -21,21 +23,41 @@ const ALIKE = 0.08;
 
 const all = new Intl.ListFormat("en");
 
-/** A sentence for each thing that is hard to make out. Empty when nothing is. */
+/** What is hard to make out, and what helps. Empty when nothing is. */
 export function hardToRead({ colors, too_low }: PaletteCheck): string[] {
-  const byFront = Map.groupBy(too_low, ({ front }) => front);
-  const sentences = [...byFront].map(([front, pairs]) => says(front, pairs));
-  if (difference(colors.track, colors.waiting) < ALIKE)
-    sentences.push(
-      'Tracks look much like the color for "waiting on you", so the two are easy to mix up.',
-    );
-  return sentences;
+  const isAlike = difference(colors.track, colors.waiting) < ALIKE;
+  if (too_low.length === 0 && !isAlike) return [];
+  const [texts = [], marks = []] = [true, false].map((isText) =>
+    too_low.filter(({ front }) => front in TEXTS === isText),
+  );
+  // Everything but the tracks follows from the background.
+  const isGround = too_low.some(({ front }) => front !== "track");
+  return [
+    ...says(texts, "read"),
+    ...says(marks, "see"),
+    ...(isAlike
+      ? [
+          'Tracks look much like the color for "waiting on you", so the two are easy to mix up.',
+        ]
+      : []),
+    isGround
+      ? "A darker or a lighter background helps."
+      : "Another color for tracks helps.",
+  ];
 }
 
-function says(front: string, pairs: readonly LowContrast[]): string {
-  const what = FRONTS[front] ?? `The color called ${front} is hard to see`;
-  const grounds = pairs.map(({ back }) => BACKS[back] ?? back);
-  const lowest = Math.min(...pairs.map(({ ratio }) => ratio));
-  const needed = Math.max(...pairs.map(({ needed }) => needed));
-  return `${what} on ${all.format(grounds)}. The contrast is ${lowest} to 1, and it takes ${needed} to 1.`;
+function says(pairs: readonly LowContrast[], to: "read" | "see"): string[] {
+  if (pairs.length === 0) return [];
+  const fronts = [...new Set(pairs.map(({ front }) => front))];
+  const backs = new Set(pairs.map(({ back }) => BACKS[back] ?? back));
+  const names = all.format(
+    fronts.map(
+      (front) => TEXTS[front] ?? MARKS[front] ?? `the color called ${front}`,
+    ),
+  );
+  const isMany = fronts.length > 1 || fronts[0] === "track";
+  const what = names.charAt(0).toUpperCase() + names.slice(1);
+  return [
+    `${what} ${isMany ? "are" : "is"} hard to ${to} on ${all.format(backs)}.`,
+  ];
 }

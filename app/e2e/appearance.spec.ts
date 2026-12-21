@@ -228,12 +228,10 @@ test("palette_contrast: the page says which of the user's own colors are hard to
   await expect(says).toHaveText("Everything is easy to read.");
 
   await base.fill("#6d6d4a");
-  await expect(says).toContainText("Text is hard to read on cards.");
+  await expect(says).toContainText("hard to read on cards");
   await control(page, "look.own_track").fill("#77704f");
-  await expect(says).toContainText(
-    "Tracks are hard to see on panels. The contrast is 1.07 to 1, and it takes 3 to 1.",
-  );
-  await expect(says).toContainText("your two colors are kept");
+  await expect(says).toContainText("Tracks are hard to see on panels.");
+  await expect(says).toContainText("Your two colors are kept");
   // It is a warning. The user has the last word.
   await expect
     .poll(() => stored(ws))
@@ -731,6 +729,41 @@ test("reset_look: the menu of the Mac leads back too", async ({ ws }) => {
   expect(label).toBe("Back to the standard look");
   await expect.poll(() => drawn(page)).toEqual(LOOKS_STANDARD);
   await expect.poll(() => stored(ws)).toEqual(STANDARD);
+});
+
+test("a message covers nothing that the user goes on with", async ({ ws }) => {
+  const session = addressOf((await ws.talk()).session);
+  const { page } = ws;
+  for (const [strip, width] of [
+    ["left", 1440],
+    ["bottom", 860],
+  ] as const) {
+    await toSize(ws, width, 900);
+    for (const [screen, part] of [
+      [session, ".composer"],
+      [["settings", "appearance"], ".screen .note >> nth=-1"],
+    ] as const) {
+      await put(ws, { ...STANDARD, "look.strip": strip });
+      await ws.open(...screen);
+      await page.keyboard.press("Alt+Meta+Digit0");
+      await expect(toast(page)).toBeVisible();
+      // The strip has gone back to the left. It comes back for the measure.
+      await put(ws, { ...STANDARD, "look.strip": strip });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.dataset.strip))
+        .toBe(strip);
+      // At the end of a page that is longer than the window.
+      await page
+        .locator(".screen")
+        .evaluate((screen) => screen.scrollTo(0, screen.scrollHeight));
+      const message = await toast(page).boundingBox();
+      const below = await page.locator(part).first().boundingBox();
+      if (!message || !below) throw new Error("both are there");
+      expect(message.y, `${strip}, ${part}`).toBeGreaterThanOrEqual(
+        below.y + below.height - 1,
+      );
+    }
+  }
 });
 
 test("reset_look: it shows at once when the engine doesn't answer, and is stored when it does", async ({

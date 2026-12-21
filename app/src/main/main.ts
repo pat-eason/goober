@@ -11,6 +11,7 @@ import {
   session as sessions,
   shell,
 } from "electron";
+import type { MenuChoice } from "../preload/api.ts";
 import { loadBundle, respond, SCHEME } from "./bundle.ts";
 import { chooseFolder } from "./dialogs/folder.ts";
 import { Link } from "./engine/link.ts";
@@ -90,8 +91,8 @@ async function run(): Promise<void> {
   app.on("web-contents-created", (_event, contents) => confine(contents));
   await app.whenReady();
   // Until there is a page to do it.
-  let standardLook = (): void => {};
-  setMenu(variant.devTools, () => standardLook());
+  let choose = (_choice: MenuChoice): void => {};
+  setMenu(variant.devTools, (choice) => choose(choice));
 
   const { engineBuild: build } = variant;
   await settleEngine({
@@ -121,7 +122,7 @@ async function run(): Promise<void> {
         );
     },
   });
-  standardLook = () => pages.standardLook();
+  choose = (choice) => pages.menu(choice);
   // In memory only. What the user sets is kept by the engine, and nothing of a
   // page, a worker or a cache is left for the next version.
   const session = sessions.fromPartition("goober", { cache: false });

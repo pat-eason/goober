@@ -173,7 +173,7 @@ test("every channel checks who is asking", async () => {
   expect(asked).toEqual([]);
   expect(page.sent).toEqual([]);
   // There is no channel that this test does not know of.
-  const { status: _, standardLook: __, ...incoming } = CHANNEL;
+  const { status: _, menu: __, ...incoming } = CHANNEL;
   expect([...handlers.keys()].sort()).toEqual(Object.values(incoming).sort());
 });
 
@@ -474,13 +474,13 @@ test("a page hears how the last one looked, and says how it looks", () => {
   expect(kept).toEqual([[page, { anything: 1 }]]);
 });
 
-test("every page hears that the user wants the standard look", () => {
+test("every page hears what the user chose in the menu", () => {
   const other = admit();
   const gone = admit();
   gone.emit("destroyed");
-  pages.standardLook();
+  pages.menu("standard_look");
   for (const each of [page, other])
-    expect(each.sent).toEqual([[CHANNEL.standardLook, undefined]]);
+    expect(each.sent).toEqual([[CHANNEL.menu, "standard_look"]]);
   expect(gone.sent).toEqual([]);
 });
 

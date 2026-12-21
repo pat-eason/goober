@@ -14,7 +14,12 @@ import {
   FROM_TERMINAL,
   localAddress,
 } from "../preload/address.ts";
-import { appError, CHANNEL, type LastLook } from "../preload/api.ts";
+import {
+  appError,
+  CHANNEL,
+  type LastLook,
+  type MenuChoice,
+} from "../preload/api.ts";
 import { ORIGIN } from "./bundle.ts";
 import type { Link } from "./engine/link.ts";
 import type { Outlet } from "./engine/outlet.ts";
@@ -179,10 +184,10 @@ export class Pages {
     });
   }
 
-  /** The user asked for it in the menu. The page does it, and stores it. */
-  standardLook(): void {
+  /** The user chose it in the menu of the app. The page does it. */
+  menu(choice: MenuChoice): void {
     for (const { contents } of this.#pages.values())
-      contents.send(CHANNEL.standardLook);
+      contents.send(CHANNEL.menu, choice);
   }
 
   /**

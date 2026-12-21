@@ -195,9 +195,9 @@ function Own({
           <p key={sentence}>{sentence}</p>
         ))}
         {problems !== undefined && problems.length > 0 && (
-          <p>
-            All the other palettes are easy to read, and your two colors are
-            kept when you choose one.
+          <p className="soft">
+            All the other palettes are easy to read. Your two colors are kept
+            when you choose one.
           </p>
         )}
       </div>

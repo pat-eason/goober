@@ -7,6 +7,7 @@ import {
   type Delivery,
   type EngineStatus,
   type GooberApi,
+  type MenuChoice,
   type TerminalPortMessage,
 } from "./api.ts";
 import { openLinksOutside } from "./links.ts";
@@ -69,10 +70,10 @@ const api: GooberApi = {
   // The page waits for this one, because it can draw nothing before.
   lastLook: () => ipcRenderer.sendSync(CHANNEL.lastLook),
   keepLook: (look) => ipcRenderer.send(CHANNEL.keepLook, look),
-  onStandardLook(handler) {
-    const asked = () => handler();
-    ipcRenderer.on(CHANNEL.standardLook, asked);
-    return () => ipcRenderer.off(CHANNEL.standardLook, asked);
+  onMenu(handler) {
+    const chosen = (_event: unknown, choice: MenuChoice) => handler(choice);
+    ipcRenderer.on(CHANNEL.menu, chosen);
+    return () => ipcRenderer.off(CHANNEL.menu, chosen);
   },
 };
 

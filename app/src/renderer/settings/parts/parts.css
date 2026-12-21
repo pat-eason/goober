@@ -418,8 +418,10 @@ a.row > .icon {
 }
 
 .toast {
+  /* The middle of the status bar is empty. Any higher, and it would cover what
+     the user goes on with: the field for a message, or the last button. */
   position: fixed;
-  inset-block-end: calc(var(--size-status-bar) + var(--space-4));
+  inset-block-end: var(--space-1);
   inset-inline: var(--space-4);
   z-index: 1;
   display: flex;
@@ -429,21 +431,10 @@ a.row > .icon {
   width: fit-content;
   max-width: 560px;
   margin-inline: auto;
-  padding: 8px 8px 8px 16px;
+  padding: 4px 4px 4px 16px;
   background: var(--color-card);
   border: var(--edge) solid var(--color-card-edge-strong);
   border-radius: var(--radius-panel);
-}
-
-/* Above the icon strip, which is the way around. */
-[data-strip="bottom"] .toast {
-  inset-block-end: calc(
-    var(--size-status-bar) +
-    var(--size-strip-item) +
-    2 *
-    var(--pad-strip) +
-    var(--space-4)
-  );
 }
 
 .toast p {

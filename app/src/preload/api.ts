@@ -152,11 +152,14 @@ export interface GooberApi {
   /** Remember that it looks like this now. */
   keepLook(look: LastLook): void;
   /**
-   * The user asks for the standard look, in the menu of the app. That one can
-   * be read whatever the page looks like. Returns a function that ends it.
+   * The user has chosen something in the menu of the app. That one can be read
+   * whatever the page looks like. Returns a function that ends it.
    */
-  onStandardLook(handler: () => void): () => void;
+  onMenu(handler: (choice: MenuChoice) => void): () => void;
 }
+
+/** What the menu of the app has for the page to do. */
+export type MenuChoice = "settings" | "standard_look";
 
 /** The channels between preload and main. */
 export const CHANNEL = {
@@ -169,7 +172,7 @@ export const CHANNEL = {
   chooseFolder: "goober:choose-folder",
   lastLook: "goober:last-look",
   keepLook: "goober:keep-look",
-  standardLook: "goober:standard-look",
+  menu: "goober:menu",
 } as const;
 
 export const appError = (code: AppErrorCode, message: string): ErrorBody => ({
