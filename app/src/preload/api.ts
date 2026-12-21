@@ -7,7 +7,9 @@ import type {
   ErrorBody,
   Method,
   Outcome,
+  PaletteColors,
   Push,
+  SettingValues,
   Subscribed,
 } from "@goober/protocol";
 
@@ -102,6 +104,20 @@ export type AppErrorCode =
   /** Not a request that can be sent. */
   | "bad_request";
 
+/**
+ * How a window looks. The engine keeps what the user has chosen. This is what
+ * the app remembers of it, so that a window can look right before there is an
+ * engine to ask.
+ */
+export interface LastLook {
+  /** The settings of the group `look`, by their keys. */
+  settings: Partial<SettingValues>;
+  /** What the engine made of the user's own two colours, if they are in use. */
+  own: PaletteColors | null;
+  /** What is behind everything. The window has it while the page is drawn. */
+  ground: string;
+}
+
 export interface GooberApi {
   /** Call a method of the engine. Never rejects: what went wrong is in the answer. */
   invoke(method: Method, params?: object): Promise<Outcome>;
@@ -137,7 +153,22 @@ export interface GooberApi {
   ): Promise<{ state: "waiting" } | { error: string }>;
   /** Told at once, and again whenever it changes. Returns a function that ends it. */
   onStatus(handler: (status: EngineStatus) => void): () => void;
+  /**
+   * How the last window looked, for the first thing that this one draws. Null
+   * when nobody knows. The answer is there at once.
+   */
+  lastLook(): LastLook | null;
+  /** Remember that it looks like this now. */
+  keepLook(look: LastLook): void;
+  /**
+   * The user has chosen something in the menu of the app. That one can be read
+   * whatever the page looks like. Returns a function that ends it.
+   */
+  onMenu(handler: (choice: MenuChoice) => void): () => void;
 }
+
+/** What the menu of the app has for the page to do. */
+export type MenuChoice = "settings" | "standard_look";
 
 /** The channels between preload and main. */
 export const CHANNEL = {
@@ -149,6 +180,9 @@ export const CHANNEL = {
   openLink: "goober:open-link",
   chooseFolder: "goober:choose-folder",
   chatgptSignIn: "goober:chatgpt-sign-in",
+  lastLook: "goober:last-look",
+  keepLook: "goober:keep-look",
+  menu: "goober:menu",
 } as const;
 
 export const appError = (code: AppErrorCode, message: string): ErrorBody => ({

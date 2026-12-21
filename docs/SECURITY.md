@@ -82,14 +82,23 @@ emits either.
 
 How the Electron app keeps I4, and what it adds to I1 and I2.
 
-**What a page can do.** `window.goober` has six functions: call a method of the
+**What a page can do.** `window.goober` has nine functions: call a method of the
 engine, follow the event log, get the port of a terminal, be told about the
-connection, let the user choose a folder, and let the user sign in with ChatGPT. The main process checks every
-message: it must come from the top frame of one of the app's own windows, from
-the origin `app://goober`, and a method must be in the list generated from the
-engine. Parameters must be plain JSON. Whether they fit the method is for the
-engine to decide. A page never gets the socket, the token or a process id, and
-of a failed connection it learns only the name of the case.
+connection, let the user choose a folder, let the user sign in with ChatGPT, ask
+how the last window looked, say how this one looks, and be told what the user
+chose in the menu of the app. The main process checks every message: it must come
+from the top frame of one of the app's own windows, from the origin `app://goober`,
+and a method must be in the list generated from the engine. Parameters must be
+plain JSON. Whether they fit the method is for the engine to decide. A page never
+gets the socket, the token or a process id, and of a failed connection it learns
+only the name of the case.
+
+How the last window looked is a file in the profile of the app, `look.json`, so
+that the next one begins with the same colors and not with a flash of others. It
+has the settings of the look and up to ten colors. What a page says and what the
+file says are read by the same rules: names that the engine knows, numbers in
+their range, colors as `#rrggbb`, and nothing else gets through. No page chooses
+the file or sees more of the disk through it.
 
 Nothing in a page reads the disk. The folder of a project is chosen in a dialog
 of the system that the main process opens, right after a click or a key and one

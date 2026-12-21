@@ -14,7 +14,12 @@ import {
   FROM_TERMINAL,
   localAddress,
 } from "../preload/address.ts";
-import { appError, CHANNEL } from "../preload/api.ts";
+import {
+  appError,
+  CHANNEL,
+  type LastLook,
+  type MenuChoice,
+} from "../preload/api.ts";
 import { ORIGIN } from "./bundle.ts";
 import { type SignInAnswer, startSignIn } from "./chatgpt/sign-in.ts";
 import type { Link } from "./engine/link.ts";
@@ -98,6 +103,13 @@ class Page {
   }
 }
 
+/** What is remembered of how a window looks. See look.ts. */
+export interface Looks {
+  last(): LastLook | null;
+  /** `look` is whatever the page sent. */
+  keep(contents: WebContents, look: unknown): void;
+}
+
 export class Pages {
   readonly #pages = new Map<WebContents, Page>();
   readonly #link: Link;
@@ -109,6 +121,7 @@ export class Pages {
     ipc: IpcMain,
     openExternal: (address: string) => void,
     chooseFolder: (contents: WebContents) => Promise<string | null>,
+    looks: Looks,
   ) {
     this.#link = link;
     this.#openExternal = openExternal;
@@ -143,6 +156,15 @@ export class Pages {
     ipc.on(CHANNEL.openLink, (event, address, from) =>
       this.#openLink(event, address, from),
     );
+    ipc.on(CHANNEL.lastLook, (event) => {
+      // Whoever asks waits for it, so a stranger gets an answer too.
+      event.returnValue =
+        this.#sender(event) === undefined ? null : looks.last();
+    });
+    ipc.on(CHANNEL.keepLook, (event, look) => {
+      const page = this.#sender(event);
+      if (page !== undefined) looks.keep(page.contents, look);
+    });
     ipc.on(CHANNEL.watchStatus, (event) => {
       const page = this.#sender(event);
       if (page === undefined) return;
@@ -167,6 +189,12 @@ export class Pages {
       this.#pages.delete(contents);
       page.leave();
     });
+  }
+
+  /** The user chose it in the menu of the app. The page does it. */
+  menu(choice: MenuChoice): void {
+    for (const { contents } of this.#pages.values())
+      contents.send(CHANNEL.menu, choice);
   }
 
   /**

@@ -7,7 +7,7 @@ import { Button, useAction } from "./parts.tsx";
 const STAYS = 20_000;
 
 /**
- * Messages at the bottom of the window. It is there from the start, because a
+ * Messages at the bottom of the window. This is there from the start, because a
  * live region is only followed if it was known before the text came.
  */
 export function Toasts() {

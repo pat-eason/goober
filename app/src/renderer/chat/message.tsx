@@ -236,7 +236,7 @@ export function Waiting({
     announce("The message is back in the field.");
   };
   return (
-    <div className="message message-waiting" data-waiting={id}>
+    <div className="message message-waiting" data-queued={id}>
       <header>
         <h2>You</h2>
         <span className="note">

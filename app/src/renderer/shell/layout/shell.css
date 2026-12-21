@@ -14,6 +14,10 @@ body,
   margin: 0;
 }
 
+:root {
+  scrollbar-color: var(--color-branch) transparent;
+}
+
 body {
   background: var(--color-ground);
   color: var(--color-ink);
@@ -40,7 +44,7 @@ a {
 }
 
 :focus-visible {
-  outline: var(--edge-focus) solid var(--color-track);
+  outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: var(--edge-focus);
 }
 
@@ -179,8 +183,9 @@ a {
   padding: var(--pad-strip);
 }
 
+/* Large text with names can take more than one row. */
 :is([data-strip="top"], [data-strip="bottom"]) :is(.strip, .strip-group) {
-  flex-direction: row;
+  flex-flow: row wrap;
 }
 
 .strip-item {
@@ -313,15 +318,30 @@ main > p {
   border-color: var(--color-error);
 }
 
-/* No room for both. The strip is the way around, so it is what stays. */
+/* Waiting on the user, and nothing else has this colour. The words beside it say
+   so too. A test looks that every rule with the colour asks for this attribute. */
+.waiting-dot[data-waiting] {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--color-waiting);
+  border-radius: 50%;
+}
+
+/* No room for both. The strip is the way around, so it is what stays. It runs
+   across the top, or across the bottom if that is where the user has it. */
 @media (width < 860px) {
   :root .body {
     flex-direction: column;
   }
 
+  :root[data-strip="bottom"] .body {
+    flex-direction: column-reverse;
+  }
+
   .strip,
   .strip-group {
-    flex-direction: row;
+    flex-flow: row wrap;
   }
 
   .sidebar {

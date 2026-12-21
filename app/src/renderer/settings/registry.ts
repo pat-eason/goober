@@ -4,6 +4,7 @@
 //
 // To add a section, describe it in a file of its own and name it here.
 
+import { appearance } from "../appearance/settings.tsx";
 import { go } from "../shell/routes.ts";
 import { workspaces } from "../workspaces/settings.tsx";
 import { keys } from "./keys.tsx";
@@ -17,6 +18,7 @@ import { tools } from "./tools.tsx";
 /** In the order of the list. The first one is where the settings open. */
 export const SECTIONS: readonly [Section, ...Section[]] = [
   profile,
+  appearance,
   notifications,
   keys,
   limits,
@@ -25,16 +27,19 @@ export const SECTIONS: readonly [Section, ...Section[]] = [
   links,
 ];
 
-/** A setting as search needs it. One that is no switch is opened by `apply`. */
+/** Has an `apply` of its own. Everything else is opened by it. */
+type Direct = { kind: "switch" | "action" };
+
+/** A setting as search needs it. */
 export type Setting = { section: string } & (
-  | Extract<Control, { kind: "switch" }>
-  | (Exclude<Control, { kind: "switch" }> & { apply: () => void })
+  | Extract<Control, Direct>
+  | (Exclude<Control, Direct> & { apply: () => void })
 );
 
 export const SETTINGS_REGISTRY: readonly Setting[] = SECTIONS.flatMap(
   ({ id: section, controls }) =>
     controls.map((control) =>
-      control.kind === "switch"
+      control.kind === "switch" || control.kind === "action"
         ? { ...control, section }
         : {
             ...control,
@@ -50,7 +55,8 @@ export const SETTINGS_REGISTRY: readonly Setting[] = SECTIONS.flatMap(
  * Take a key out when its control comes.
  */
 export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
-  "look.": "choosing how Goober looks",
+  "look.home_scene": "the picture on the home screen",
+  "look.home_animate": "the picture on the home screen",
   "tools.claude.path": "starting coding sessions",
   "tools.codex.path": "starting coding sessions",
   "assistant.": "the assistant",

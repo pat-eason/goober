@@ -140,7 +140,20 @@ const scripts = (): Part[] =>
     return { name, version, license, from, texts: textsIn(folder) };
   });
 
-const parts = [...crates(), ...scripts()].sort((a, b) =>
+/** They are in the app as files, and their licence has to go with every copy. */
+const FONTS = join(root, "app/assets/fonts");
+const fonts = (): Part[] =>
+  JSON.parse(readFileSync(join(FONTS, "FONTS.json"), "utf8")).map(
+    (font: Record<string, string>) => ({
+      name: font.family,
+      version: font.version,
+      license: font.licence,
+      from: font.source,
+      texts: [readFileSync(join(FONTS, font.licence_file as string), "utf8")],
+    }),
+  );
+
+const parts = [...crates(), ...scripts(), ...fonts()].sort((a, b) =>
   `${a.name} ${a.version}`.localeCompare(`${b.name} ${b.version}`, "en"),
 );
 const without = parts.filter(({ texts }) => texts.length === 0);
@@ -165,7 +178,7 @@ const entry = ({ name, version, license, from, texts }: Part): string =>
 mkdirSync(dir, { recursive: true });
 writeFileSync(
   join(dir, "THIRD-PARTY.txt"),
-  `Goober is made with these ${parts.length} packages. Where a package can be used under one of\nseveral licences, all of them are here.\n\n${parts.map(entry).join("\n")}`,
+  `Goober is made with these ${parts.length} packages and fonts. Where a package can be used under one of\nseveral licences, all of them are here.\n\n${parts.map(entry).join("\n")}`,
 );
 const take = (from: string, to: string): void => {
   if (!existsSync(from)) throw new Error(`there is no ${from}`);
@@ -186,4 +199,4 @@ take(
   join(compiler, "share/doc/rust/COPYRIGHT-library.html"),
   "RUST-LIBRARY.html",
 );
-console.log(`licenses: ${parts.length} packages`);
+console.log(`licenses: ${parts.length} packages and fonts`);

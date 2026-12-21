@@ -17,6 +17,7 @@ import {
 } from "../settings/parts/parts.tsx";
 import { LITELLM, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
+import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
 import type { Participant } from "./composer.tsx";
 import type { Conversation, Line } from "./data/conversation.ts";
@@ -233,7 +234,7 @@ export function Asking({
     <div className="bar" data-bar="question" data-code={question.code}>
       <div className="bar-text" title={exact}>
         <p className="bar-title">
-          <span className="bar-waiting" aria-hidden="true" />
+          <WaitingDot />
           <span>{title}</span>
         </p>
         <p className="soft">{text}</p>
@@ -287,7 +288,7 @@ export function LeftWaiting({
   return (
     <div className="bar" data-bar="left-waiting">
       <p>
-        <span className="bar-waiting" aria-hidden="true" />
+        <WaitingDot />
         <span>
           {length === 1 ? "A message is" : `${length} messages are`} still
           waiting, because Goober's engine ended before{" "}

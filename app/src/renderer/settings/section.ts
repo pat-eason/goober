@@ -20,7 +20,12 @@ export type Control = Described &
         /** Turn it on or off, without opening the settings. */
         apply: (on: boolean) => Promise<void>;
       }
-    | { kind: "text" | "number" | "choice" | "amount" | "key" }
+    | {
+        kind: "action";
+        /** Do it, without opening the settings. It says what came of it. */
+        apply: () => Promise<void>;
+      }
+    | { kind: "text" | "number" | "choice" | "color" | "amount" | "key" }
   );
 
 /**

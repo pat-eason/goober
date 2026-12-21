@@ -5,7 +5,6 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { FROM_TERMINAL } from "../../preload/address.ts";
-import { useSetting } from "../nav/data/workspace.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { OpenLinks } from "../settings/parts/open-links.tsx";
 import { Button } from "../settings/parts/parts.tsx";
@@ -52,34 +51,29 @@ export function TerminalPane({
   const [state, setState] = useState<ViewState>({ is: "opening" });
   const [question, setQuestion] = useState<Question>();
   const [readAloud, setReadAloud] = useReadAloud();
-  const size = useSetting("look.mono_size");
   const terminal = useTerminal(id);
   const connected = useEngineStatus().state === "connected";
   const help = useId();
 
   // What changes while it is there. The view itself is made once.
-  const now = useRef({ shown, onTitle, size, readAloud });
-  now.current = { shown, onTitle, size, readAloud };
+  const now = useRef({ shown, onTitle, readAloud });
+  now.current = { shown, onTitle, readAloud };
 
   useEffect(() => {
     const { current } = now;
-    const made = new TerminalView(
-      id,
-      readLook(current.size, current.readAloud),
-      {
-        state: setState,
-        title: (title) => now.current.onTitle?.(title),
-        bell: () => {
-          if (!now.current.shown || !document.hasFocus()) wantsAttention(id);
-        },
-        paste: (paste) => setQuestion(aboutPaste(paste)),
-        link: (link) => setQuestion(aboutLinks([link])),
-        untyped: (code) => {
-          const text = untyped(code);
-          if (text !== undefined) toast({ text });
-        },
+    const made = new TerminalView(id, readLook(undefined, current.readAloud), {
+      state: setState,
+      title: (title) => now.current.onTitle?.(title),
+      bell: () => {
+        if (!now.current.shown || !document.hasFocus()) wantsAttention(id);
       },
-    );
+      paste: (paste) => setQuestion(aboutPaste(paste)),
+      link: (link) => setQuestion(aboutLinks([link])),
+      untyped: (code) => {
+        const text = untyped(code);
+        if (text !== undefined) toast({ text });
+      },
+    });
     made.show(current.shown);
     if (place.current) void made.open(place.current);
     setView(made);
@@ -99,10 +93,10 @@ export function TerminalPane({
   }, [id, shown]);
 
   useEffect(() => {
-    const look = () => void view?.setLook(readLook(size, readAloud));
+    const look = () => void view?.setLook(readLook(undefined, readAloud));
     look();
     return watchTokens(look);
-  }, [view, size, readAloud]);
+  }, [view, readAloud]);
 
   // The textarea is made by xterm.js, which has a name of its own for it.
   useEffect(() => {

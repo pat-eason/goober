@@ -5,36 +5,40 @@
 // API keys are not here. The log says nothing about them, and asking for one can
 // make macOS ask the user. See settings/keys.tsx.
 
-import type {
-  Agent,
-  ChannelPurge,
-  ChatChannel,
-  CreateAgent,
-  CreateChannel,
-  CreateProject,
-  CreateSession,
-  Event,
-  Page,
-  Profile,
-  Project,
-  ProjectPurge,
-  Session,
-  SessionAgentAdded,
-  SetLimits,
-  SetLook,
-  SettingValues,
-  SpendLimits,
-  StoredText,
-  TextPurge,
-  UpdateAgent,
-  UpdateChannel,
-  UpdateProfile,
-  UpdateProject,
+import {
+  type Agent,
+  type ChannelPurge,
+  type ChatChannel,
+  type CreateAgent,
+  type CreateChannel,
+  type CreateProject,
+  type CreateSession,
+  type Event,
+  type Page,
+  type Profile,
+  type Project,
+  type ProjectPurge,
+  SETTINGS,
+  type Session,
+  type SessionAgentAdded,
+  type SetLimits,
+  type SetLook,
+  type SettingGroup,
+  type SettingInfo,
+  type SettingValues,
+  type SpendLimits,
+  type StoredText,
+  type TextPurge,
+  type UpdateAgent,
+  type UpdateChannel,
+  type UpdateProfile,
+  type UpdateProject,
 } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
 import { call, follow } from "../../shell/engine.ts";
 import { type Kind, Mirror, type MirrorState, type Of } from "./mirror.ts";
+import { hasCode, Refusal } from "./problems.ts";
 
 /** Lists leave the persona out, so it is undefined until it was asked for. */
 export type AgentEntry = Agent & { persona?: StoredText | null };
@@ -576,6 +580,62 @@ export const setSetting = <K extends Key>(
       return { seq, value: done.values[key] as SettingValue };
     },
   );
+
+/** Those of a group that `settings.reset` puts back to their defaults. */
+export const keysOf = (group: SettingGroup): Key[] =>
+  (Object.entries(SETTINGS) as [Key, SettingInfo][])
+    .filter(([, info]) => info.group === group && !info.user_only)
+    .map(([key]) => key);
+
+/**
+ * Put a whole group back. One request does all of it, after the changes that
+ * are under way. Gives a function that takes it back, if there was anything to
+ * change.
+ */
+export async function resetSettings(
+  group: SettingGroup,
+): Promise<(() => Promise<void>) | undefined> {
+  const keys = keysOf(group);
+  const answer = Promise.all(
+    keys.map((key) => mirror.settled("settings", key)),
+  ).then(() => call("settings.reset", { group }));
+  await Promise.all(
+    keys.map((key) =>
+      mirror.change(
+        "settings",
+        key,
+        () => (SETTINGS[key] as { default: SettingValue }).default,
+        async () => {
+          const { seq, value } = await answer;
+          return { seq, value: value.values[key] as SettingValue };
+        },
+      ),
+    ),
+  );
+  const { change_ids } = (await answer).value;
+  if (change_ids.length === 0) return undefined;
+  return async () => {
+    let refusal: unknown;
+    let undone = 0;
+    for (const change_id of change_ids)
+      try {
+        const { seq, value } = await call("settings.undo", { change_id });
+        for (const [key, now] of Object.entries(value.values))
+          mirror.put("settings", key, { seq, value: now as SettingValue });
+        undone += 1;
+      } catch (error) {
+        // One that was changed again since stays, and the others go back.
+        if (!hasCode(error, "setting_changed_since")) throw error;
+        refusal = error;
+      }
+    if (refusal === undefined) return;
+    throw undone === 0
+      ? refusal
+      : new Refusal(
+          "What you changed since then stays. The rest is back as it was.",
+        );
+  };
+}
 
 const SITES = "links.allowed_sites";
 

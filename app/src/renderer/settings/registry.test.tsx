@@ -33,6 +33,7 @@ vi.stubGlobal("window", {
       loaded.resolve();
       return () => {};
     },
+    lastLook: () => null,
   },
 });
 const location = { hash: "" };
@@ -98,14 +99,30 @@ test("settings_registry_complete: the list of the engine has nothing that this o
   const own = [...ids].filter((id) => !Object.hasOwn(SETTINGS, id));
   expect(own.map((id) => id.split(".")[0]).filter(unique)).toEqual([
     "profile",
+    "look",
     "keys",
   ]);
+  expect(own.filter((id) => id.startsWith("look."))).toEqual(["look.standard"]);
+});
+
+test("look_registry_entries: other words for how Goober looks lead to it", () => {
+  const found = (words: string) =>
+    SETTINGS_REGISTRY.filter((entry) =>
+      [entry.label, ...entry.synonyms].some((name) =>
+        name.toLowerCase().includes(words),
+      ),
+    ).map(({ id }) => id);
+  expect(found("dark mode")).toEqual(["look.palette"]);
+  expect(found("bigger text")).toEqual(["look.size"]);
+  expect(found("font")).toEqual(["look.font", "look.mono"]);
+  expect(found("high contrast")).toEqual(["look.palette"]);
+  expect(found("reset")).toContain("look.standard");
 });
 
 const unique = (each: unknown, at: number, all: unknown[]) =>
   all.indexOf(each) === at;
 
-test("an entry does what it says: a switch switches, the rest opens", async () => {
+test("an entry does what it says: a switch switches, an action acts, the rest opens", async () => {
   for (const entry of SETTINGS_REGISTRY) {
     called.length = 0;
     location.hash = "";
@@ -117,6 +134,13 @@ test("an entry does what it says: a switch switches, the rest opens", async () =
           "settings.set",
           { key: entry.id, value: true },
         ]),
+      );
+      expect(location.hash).toBe("");
+    } else if (entry.kind === "action") {
+      expect(entry.id).toBe("look.standard");
+      void entry.apply();
+      await vi.waitFor(() =>
+        expect(called[0]).toEqual(["settings.reset", { group: "look" }]),
       );
       expect(location.hash).toBe("");
     } else {

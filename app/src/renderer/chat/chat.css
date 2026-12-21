@@ -247,7 +247,7 @@
 
 /* Pointed at from elsewhere, also for somebody who uses the mouse. */
 .message[data-pointed] {
-  outline: var(--edge-focus) solid var(--color-track);
+  outline: var(--edge-focus) solid var(--color-focus);
 }
 
 .message:is(:focus-visible, [data-pointed]) {
@@ -507,7 +507,7 @@
 }
 
 .mention {
-  color: var(--color-track);
+  color: var(--color-link);
   font-weight: var(--weight-medium);
 }
 
@@ -524,7 +524,7 @@
 }
 
 .link {
-  color: var(--color-track);
+  color: var(--color-link);
   text-underline-offset: 3px;
 }
 
@@ -558,7 +558,7 @@
 }
 
 .talk-end:has(textarea:focus-visible) {
-  outline: var(--edge-focus) solid var(--color-track);
+  outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: calc(-1 * var(--edge));
 }
 
@@ -597,15 +597,6 @@
 
 .bar .problem {
   flex-basis: 100%;
-}
-
-/* Waiting on the user. It has a shape of its own, and the words beside it. */
-.bar-waiting {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  background: var(--color-waiting);
-  border-radius: 50%;
 }
 
 .bar-track {

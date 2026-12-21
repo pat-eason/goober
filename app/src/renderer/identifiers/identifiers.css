@@ -168,7 +168,7 @@
 }
 
 :is(.swatch, .icon-choice):has(:focus-visible) {
-  outline: var(--edge-focus) solid var(--color-track);
+  outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: var(--edge-focus);
 }
 

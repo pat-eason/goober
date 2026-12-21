@@ -15,7 +15,10 @@
   --text-body: calc(14px * var(--text-scale));
   --text-interface: calc(13.5px * var(--text-scale));
   --text-small: calc(12.5px * var(--text-scale));
-  --text-code: 12.5px;
+  /* Pixels of the text in a terminal, without a unit. Code elsewhere goes with
+     it, a little smaller, because it stands among other text. */
+  --code-size: 13;
+  --text-code: calc(12.5px * var(--code-size) / 13);
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 600;
@@ -41,6 +44,8 @@
   --size-dot: 7px;
   --size-top-bar: 48px;
   --size-status-bar: 36px;
+  /* The same at every text size, so that the slider for the size does not move
+     away from under the pointer. */
   --size-sidebar: 232px;
   --size-text-column: 62ch;
   /* Where the window's own buttons are, at the start of the top bar. */
@@ -74,12 +79,27 @@
   --size-strip-item: 40px;
 }
 
-/* Everything is there at once. Components need no rule of their own for this. */
+/*
+ * The Mac's own setting. Goober has none for it, and follows this one at once,
+ * also while it is open. Everything is there without moving, and components need
+ * no rule of their own for this. The second rule is for what does not use the
+ * times above, such as the scroll bars of xterm.js.
+ */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --time-hover: 0ms;
     --time-leave: 0ms;
     --time-arrive: 0ms;
     --time-draw: 0ms;
+  }
+
+  :root *,
+  :root ::before,
+  :root ::after {
+    /* biome-ignore-start lint/complexity/noImportantStyles: it holds whatever a component says. */
+    animation: none !important;
+    scroll-behavior: auto !important;
+    transition: none !important;
+    /* biome-ignore-end lint/complexity/noImportantStyles: it holds whatever a component says. */
   }
 }

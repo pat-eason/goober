@@ -4,6 +4,7 @@ import type { Palette } from "./palette.ts";
 export const charcoal: Palette = {
   name: "charcoal",
   scheme: "dark",
+  leastContrast: 1,
   colors: {
     ground: "#101011",
     panel: "#1a1a1c",
@@ -21,6 +22,8 @@ export const charcoal: Palette = {
     "action-ink": "#141415",
     waiting: "#ffc65c",
     track: "#8fb8f6",
+    focus: "#8fb8f6",
+    link: "#8fb8f6",
     branch: "#7d7d88",
     meter: "#b9b9c2",
     "meter-rest": "#303035",
