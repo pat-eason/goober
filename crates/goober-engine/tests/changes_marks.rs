@@ -102,7 +102,7 @@ fn list_ignore_marks() {
     assert_eq!(inside, ["ignored pack"]);
     // It can still be read by whoever has its name.
     assert_eq!(scene.app.text(id, ".env").as_deref(), Ok("KEY=1\n"));
-    // One name that git takes for a pattern would be enough to have no marks.
+    // Names that git would take for patterns.
     write(&tree.path.join("odd/:!run.log"), "x");
     write(&tree.path.join("odd/:(glob)*"), "x");
     let odd = one("odd", true, &mut scene);

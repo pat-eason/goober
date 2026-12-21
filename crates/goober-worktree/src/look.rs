@@ -342,9 +342,22 @@ mod tests {
         }
 
         async fn ignored(&self) -> Option<Vec<bool>> {
-            let paths = ["a".to_owned()];
+            let paths = [":!a".to_owned()];
             self.git.ignored(&self.checkout, &paths).await.ok()
         }
+    }
+
+    /// `git check-ignore` gives up when one path of many looks like a pattern.
+    #[tokio::test]
+    async fn a_path_that_looks_like_a_pattern() {
+        let scene = Scene::new("");
+        scene.ignored().await.expect("answers");
+        let jobs = scene.pretend.asked.lock().expect("locks");
+        let asked = jobs.last().expect("there is one");
+        assert_eq!(
+            (command(asked), &asked.input[..]),
+            ("check-ignore", &b"./:!a\0"[..])
+        );
     }
 
     /// Goober looks at the files that lead to the repository before git runs and

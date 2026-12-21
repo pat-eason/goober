@@ -467,3 +467,40 @@ pub(super) fn register(registry: &mut Registry, changes: &Changes) {
         async move { it.diff(params).await.map_err(ErrorBody::from) }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use goober_protocol::frame::MAX_CONTROL;
+
+    use super::*;
+
+    /// Names can be so long that a list has no room in one message.
+    #[test]
+    fn a_list_that_does_not_fit_says_so() {
+        let of = |count: usize| {
+            let file = |number| Changed {
+                path: format!("{number:04}/{}", "long".repeat(250)),
+                old_path: None,
+                kind: Kind::Added,
+                untracked: true,
+                staged_differs: false,
+                hidden: None,
+                lines: None,
+                binary: false,
+            };
+            let found = Found {
+                files: (0..count).map(file).collect(),
+                count,
+                complete: true,
+                ..Found::default()
+            };
+            list(&found, true)
+        };
+        let all = of(10);
+        assert_eq!((all.files.len(), all.complete), (10, true));
+        let some = of(5_000);
+        assert!((1..5_000).contains(&some.files.len()), "{}", some.count);
+        assert_eq!((some.count, some.complete), (5_000, false));
+        assert!(json_size(&some) < MAX_CONTROL);
+    }
+}

@@ -341,6 +341,10 @@ mod tests {
         fs::remove_file(one.join(".git")).expect("remove");
         pipe(&one.join(".git"));
         assert_eq!(code(&one), "workspace_git_unknown");
+
+        // The tests cannot make a repository of somebody else.
+        let owner = |path: &Path| is_ours(&fs::metadata(path).expect("there"));
+        assert!(owner(&git) && !owner(Path::new("/")));
     }
 
     #[test]
