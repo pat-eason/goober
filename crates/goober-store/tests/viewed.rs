@@ -113,6 +113,28 @@ fn no_path_is_stored() {
     assert!(has("file_viewed"), "this finds what is there");
 }
 
+/// So nobody can tell from the table that two workspaces have the same file.
+#[test]
+fn the_same_file_in_two_workspaces_has_nothing_in_common() {
+    let (dir, store, world) = start();
+    for name in ["workspace", "folder"] {
+        mark(&store, world.id(name), PATH, "one");
+        mark(&store, world.id(name), "copy", "one");
+    }
+    let count = |column: &str| {
+        let count = format!(
+            "SELECT count(DISTINCT {column}) FROM file_viewed WHERE workspace_id IN (?1, ?2)"
+        );
+        let ids = ["workspace", "folder"].map(|name| world.id(name).to_string());
+        let count = raw(dir.path()).query_row(&count, ids, |row| row.get(0));
+        count.expect("counts")
+    };
+    let all: i64 = count("path_digest || content_digest");
+    assert_eq!((count("path_digest"), count("content_digest")), (all, all));
+    // One more was marked by the history.
+    assert_eq!(all, 5);
+}
+
 #[test]
 fn what_fails_leaves_no_mark() {
     let (_dir, store, world) = start();
