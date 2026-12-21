@@ -9,7 +9,7 @@
 
 import type { ChatPurge, TextCopy } from "@goober/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { plainName } from "../identifiers/names.tsx";
+import { plainSession } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
 import { Deleted, OUT_OF_REACH } from "../settings/parts/delete-text.tsx";
 import {
@@ -60,11 +60,11 @@ function Copies({ of, session }: { of: readonly TextCopy[]; session: string }) {
         const [kind = "", where = ""] = key.split("/");
         const [one, several] = COPIES[kind] ?? OTHER;
         const other = where !== "" && where !== session;
-        const title = sessions.get(where)?.title;
+        const name = plainSession(sessions.get(where), "an untitled session");
         return (
           <li key={key}>
             {length} {length === 1 ? one : several}
-            {other && `, in ${plainName(title, "an untitled session")}`}
+            {other && `, in ${name}`}
           </li>
         );
       })}

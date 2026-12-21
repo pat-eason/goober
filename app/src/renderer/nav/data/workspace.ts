@@ -127,8 +127,22 @@ const sessions: Kind<Session> = {
   all: () => pages((page) => call("session.list", page)),
   one: (id) => unlessGone("session_not_found", call("session.get", { id })),
   about: (event) =>
-    event.entity_type === "session" ? event.entity_id : undefined,
+    event.entity_type === "session" ? event.entity_id : renamedBy(event),
 };
+
+/**
+ * A session without a title is called by how the user began it. So what it is
+ * called changes with its first message, and when a message is purged.
+ */
+function renamedBy({ kind, data }: Event): string | undefined {
+  const isNew = kind === "message.queued";
+  if (!isNew && kind !== "message.purged") return undefined;
+  if (typeof data.session_id !== "string" || data.thread_id) return undefined;
+  // One that isn't known yet is on its way, and may have been read before.
+  const known = mirror.state().things.sessions.get(data.session_id);
+  if (known?.title || (isNew && known?.first_words)) return undefined;
+  return data.session_id;
+}
 
 const profile: Kind<Profile> = {
   async all() {

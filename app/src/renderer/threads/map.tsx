@@ -10,7 +10,7 @@ import {
   useId,
   useRef,
 } from "react";
-import { Name } from "../identifiers/names.tsx";
+import { SessionName } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { type Doing, MAIN } from "./data/threads.ts";
@@ -73,7 +73,7 @@ export function ThreadMap({
           doing={doing.get(MAIN)}
           lanes={<Dot state="main" goesOn={rows.length > 0} />}
         >
-          <Name of={session.title} none="Untitled session" />
+          <SessionName of={session} />
         </MapRow>
         {rows.map((row) => {
           const { thread, level, place, of } = row;

@@ -8,7 +8,7 @@ import type { MenuChoice } from "../../preload/api.ts";
 import { TodayMeter } from "../chat/cost.tsx";
 import { toMessageBox } from "../home/start.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
-import { Name } from "../identifiers/names.tsx";
+import { Name, SessionName } from "../identifiers/names.tsx";
 import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
 import { SettingsNav } from "../settings/settings.tsx";
 import { useRoute } from "../shell/routes.ts";
@@ -199,7 +199,7 @@ function SessionItem({ session, open }: { session: Session; open: boolean }) {
         href={placeOf.session(session.id)}
         aria-current={open ? "page" : undefined}
       >
-        <Name of={session.title} none="Untitled session" />
+        <SessionName of={session} />
       </a>
     </li>
   );

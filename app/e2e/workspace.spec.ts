@@ -81,7 +81,7 @@ test("settings_flow: an agent, a channel, a project in a folder and a session", 
   await page.getByRole("link", { name: "New session" }).first().click();
   const session = await ws.begin();
   await expect(
-    tree(page).getByRole("link", { name: "Untitled session" }),
+    tree(page).getByRole("link", { name: "Where do we start?" }),
   ).toHaveAttribute("aria-current", "page");
   expect(await ws.call("session.get", { id: session })).toMatchObject({
     project_id: project,

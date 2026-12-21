@@ -3,7 +3,7 @@
 // or closed.
 
 import { StartScreen } from "../home/home.tsx";
-import { Name } from "../identifiers/names.tsx";
+import { Name, SessionName } from "../identifiers/names.tsx";
 import { ChannelSettings } from "../settings/channel.tsx";
 import { ButtonLink, Empty, Page } from "../settings/parts/parts.tsx";
 import { ProjectSettings } from "../settings/project.tsx";
@@ -108,7 +108,7 @@ function OfSession({
   const project = useOne("projects", session?.project_id ?? "");
   if (session === undefined || project === undefined)
     return <Nothing what="session" />;
-  const title = <Name of={session.title} none="Untitled session" />;
+  const title = <SessionName of={session} />;
   const trail = [
     { name: <Name of={project.name} />, href: placeOf.project(project.id) },
   ];

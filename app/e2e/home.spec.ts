@@ -350,6 +350,73 @@ test("recent_sessions: they are named by what is in them, and one that asks says
   await expect(recent(page)).toHaveCount(0);
 });
 
+test("session_names: one without a title is called by how it began, wherever it is shown", async ({
+  ws,
+}) => {
+  const { margo } = await ws.onboard();
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
+  const { project: checkout } = await ws.project([margo]);
+  const { page } = ws;
+  const { id } = await ws.call("session.create", { project_id: checkout });
+  const side = page.locator('[data-tour-part="nav-tree"] .tree-session');
+  const trail = page.getByRole("navigation", { name: "Where you are" });
+  const heading = page.locator("main h1");
+  await ws.open("projects", "session", id);
+  for (const place of [side, trail, heading])
+    await expect(place).toContainText("Untitled session");
+
+  // From the first message on, on the page that is open.
+  const words = "Why is the cart empty after signing in?";
+  await ws.script([{ text: ["It is not."] }]);
+  await page.locator("main textarea").fill(words);
+  await page.keyboard.press("Enter");
+  await expect(side).toHaveText(words);
+  await expect(trail).toContainText(words);
+  await expect(heading).toHaveText(words);
+  await expect(page.locator("[data-unsent]")).toHaveCount(0);
+  await ws.quiet(id);
+
+  const [message] = (await ws.call("message.list", { session_id: id }))
+    .messages;
+  const said = message?.id as string;
+  await ws.call("thread.fork", { session_id: id, at_message_id: said });
+  await ws.open("projects", "session", id, "threads");
+  await expect(page.getByRole("treeitem").first()).toContainText(words);
+  await ws.open("projects", "project", checkout);
+  await expect(page.locator("main .row", { hasText: words })).toHaveCount(1);
+  await ws.open("projects", "project", checkout, "settings");
+  await expect(page.locator(".preview-title")).toHaveText(words);
+
+  // It is no title, so there is none to edit. What is said about it is quoted.
+  await ws.open("projects", "session", id, "settings");
+  await expect(heading).toHaveText(words);
+  const title = page.getByLabel("What it's about");
+  await expect(title).toHaveValue("");
+  await expect(title).toHaveAttribute("placeholder", words);
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.locator("dialog h2")).toHaveText(
+    /^Delete everything said in "\S?Why is .+ signing in\?\S?"\?$/,
+  );
+  await page.keyboard.press("Escape");
+
+  // The list follows when somebody gives it a title elsewhere, or takes it.
+  await openHome(ws);
+  await expect(recent(page)).toContainText([words]);
+  await ws.call("session.rename", { id, title: "The cart" });
+  for (const place of [recent(page), side])
+    await expect(place).toContainText(["The cart"]);
+  expect(await page.content()).not.toContain(words);
+  await ws.call("session.rename", { id, title: "" });
+  for (const place of [recent(page), side])
+    await expect(place).toContainText([words]);
+
+  // And nothing of it is left on any screen once the message is gone.
+  await ws.call("message.purge", { id: said });
+  for (const place of [recent(page), side])
+    await expect(place).toContainText(["Untitled session"]);
+  expect(await page.content()).not.toContain(words);
+});
+
 // The picture and the greeting -----------------------------------------------------
 
 /** On the clock of this Mac, whichever zone it is in. The third of January. */

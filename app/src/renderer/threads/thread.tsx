@@ -5,7 +5,7 @@ import type { Project, Session, Thread } from "@goober/protocol";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Talk, type TalkProps } from "../chat/conversation.tsx";
 import { useConversation, useShown } from "../chat/data/talk.ts";
-import { Name, written } from "../identifiers/names.tsx";
+import { SessionName, written } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
 import {
   Button,
@@ -167,7 +167,7 @@ function Path({
       <ol>
         <li>
           <a href={placeOf.session(session.id)}>
-            <Name of={session.title} none="Untitled session" />
+            <SessionName of={session} />
           </a>
         </li>
         {left > 0 && (
