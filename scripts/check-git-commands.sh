@@ -9,7 +9,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib/gate.sh"
 gate_init "${1:-}"
 
-scope='^(crates/goober-(worktree|trash)/src/.*|crates/goober-engine/src/services/project_workspace.*)\.rs$'
+scope='^(crates/goober-(worktree|trash)/src/.*|crates/goober-engine/src/services/(project_workspace.*|changes(/.*)?))\.rs$'
 code=$(gate_rust "$scope")
 
 # A word of a git command is a string of its own here, or the beginning of one.
@@ -18,6 +18,12 @@ gate_fail_if_output "a git command that workspaces must not use" \
   "$(printf '%s\n' "$code" | grep -E "\"($commands)(\"| )" || true)"
 gate_fail_if_output "a force flag" \
   "$(printf '%s\n' "$code" | grep -E '"(-f|-ff|-B|-D|-fd|-fdx|--hard|--force[a-z-]*|--delete --force)("| )|[ "]--(hard|force)[ "]' || true)"
+
+# With this git reads any path that it is given, inside of the repository or not,
+# goes through links, and waits for pipes. Files that git does not know are read
+# with crates/goober-files.
+gate_fail_if_output "a diff of files outside of the repository" \
+  "$(printf '%s\n' "$code" | grep -E '[ "]--no-index[ "]' || true)"
 
 # Exceptions. One per line of code: the file, a bar, and the line as it stands
 # there without its indentation. Say above it why nothing of anybody's can go.
@@ -56,6 +62,10 @@ changes="$changes|OFlags::(WRONLY|RDWR|CREATE|TRUNC|APPEND|EXCL)|O_(WRONLY|RDWR|
 read_only=$(gate_rust "$reading")
 gate_fail_if_output "code that only reads files changes something" \
   "$(printf '%s\n' "$read_only" | grep -E "$changes|$deletes" || true)"
+# The code that says what has changed runs git, and only reads as well.
+looking='^(crates/goober-worktree/src/(changes|checkout|diff|filters|look|marks)|crates/goober-engine/src/services/changes(/.*)?)\.rs$'
+gate_fail_if_output "code that only looks at changes changes something" \
+  "$(gate_rust "$looking" | grep -E "$changes|$deletes" || true)"
 gate_fail_if_output "code that only reads files runs something" \
   "$(printf '%s\n' "$read_only" | grep -E '(^|[^A-Za-z0-9_])(process::|Command|posix_spawn|execv[a-z]*|Runner)([^A-Za-z0-9_]|$)' || true)"
 
