@@ -15,11 +15,12 @@
 
 use std::sync::Arc;
 
+use goober_files::limits::COMPARED_BYTES;
 use goober_files::open::check_path;
-use sha2::{Digest, Sha256};
+use goober_files::{Contents, There};
 
 use crate::changes::Compare;
-use crate::checkout::{Checkout, There};
+use crate::checkout::Checkout;
 use crate::error::Refused;
 use crate::git::{Answer, Git, TOO_LARGE};
 use crate::look::{DIFF, Look, NONE_IGNORED};
@@ -36,7 +37,7 @@ pub const BYTES: usize = 200 * 1024;
 pub const MOST_BYTES: usize = 2 * 1024 * 1024;
 
 /// The largest file that is compared, in bytes.
-pub const FILE_BYTES: u64 = 16 * 1024 * 1024;
+pub const FILE_BYTES: u64 = COMPARED_BYTES;
 
 /// What git prints before the first change, at most: the path a few times.
 const HEADER: usize = 64 * 1024;
@@ -204,28 +205,22 @@ impl Seen {
         }
     }
 
+    /// The one that [`goober_files::Root::content_id`] has for it.
     fn id(&self) -> Option<String> {
-        let (kind, bytes): (&[u8], &[u8]) = match self {
-            Self::Nothing => (b"nothing", b""),
-            Self::File(side, _, bytes) if side.kind == SideKind::Executable => (b"program", bytes),
-            Self::File(_, _, bytes) => (b"file", bytes),
-            Self::Link(target) => (b"link", target),
+        let contents = match self {
+            Self::Nothing => Contents::Nothing,
+            Self::File(side, _, bytes) => Contents::File {
+                bytes,
+                is_executable: side.kind == SideKind::Executable,
+            },
+            Self::Link(target) => Contents::Link(target),
             Self::Repository | Self::TooLarge(_) | Self::NotDownloaded(_) => return None,
         };
-        let digest = Sha256::new().chain_update(kind).chain_update(b"\0");
-        let digest = digest.chain_update(bytes).finalize();
-        Some(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+        Some(contents.id())
     }
 }
 
 impl Checkout {
-    /// Tells what is there under a path from anything else that could be. The
-    /// same for the same contents, whenever they were written. None for what is
-    /// not compared: a large file, one that is only online, and a repository.
-    pub fn content_id(&self, path: &str) -> Result<Option<String>, Refused> {
-        Ok(self.see(path)?.id())
-    }
-
     fn see(&self, path: &str) -> Result<Seen, Refused> {
         let opened = match self.find(path)? {
             There::File(opened) => opened,

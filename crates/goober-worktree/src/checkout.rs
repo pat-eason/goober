@@ -22,9 +22,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use goober_files::open::{enter, leads_to, open_git_file};
-use goober_files::{Opened, Refused as Unread, Root};
-use rustix::fs::{AtFlags, FileType, fstat, readlinkat, statat};
+use goober_files::open::{leads_to, open_git_file};
+use goober_files::{Root, There};
+use rustix::fs::{AtFlags, fstat, statat};
 use rustix::process::geteuid;
 
 use crate::error::Refused;
@@ -64,19 +64,6 @@ pub struct Checkout {
     below: String,
     git_dir: PathBuf,
     common_dir: PathBuf,
-}
-
-/// What has a name in a workspace. No link is followed to find out.
-#[derive(Debug)]
-pub(crate) enum There {
-    /// Nothing, or something that is only behind a link.
-    Nothing,
-    File(Opened),
-    /// A link, with what is in it.
-    Link(Vec<u8>),
-    Folder {
-        is_repository: bool,
-    },
 }
 
 impl Checkout {
@@ -221,43 +208,7 @@ impl Checkout {
 
     /// Look at what has this path in the workspace.
     pub(crate) fn find(&self, path: &str) -> Result<There, Refused> {
-        match self.root()?.open_file(path) {
-            Ok(opened) => Ok(There::File(opened)),
-            Err(Unread::NotFound | Unread::NotAFolder) => Ok(There::Nothing),
-            // The path is one, and what it leads to is no file.
-            Err(Unread::Link | Unread::NotAFile) => match self.look_closer(path) {
-                Err(Unread::Link | Unread::NotFound | Unread::NotAFolder) => Ok(There::Nothing),
-                found => Ok(found?),
-            },
-            Err(err) => Err(err.into()),
-        }
-    }
-
-    fn look_closer(&self, path: &str) -> Result<There, Unread> {
-        let (way, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let mut directory = None;
-        for part in way.split('/').filter(|it| !it.is_empty()) {
-            let next = enter(directory.as_ref().unwrap_or(&self.folder), part)?;
-            directory = Some(next);
-        }
-        let directory = directory.as_ref().unwrap_or(&self.folder);
-        let itself = AtFlags::SYMLINK_NOFOLLOW;
-        let stat = statat(directory, name, itself)?;
-        match FileType::from_raw_mode(stat.st_mode) {
-            FileType::Symlink => {
-                let target = readlinkat(directory, name, Vec::new())?;
-                Ok(There::Link(target.into_bytes()))
-            }
-            FileType::Directory => {
-                let folder = enter(directory, name)?;
-                Ok(There::Folder {
-                    is_repository: statat(&folder, OsStr::new(".git"), itself).is_ok(),
-                })
-            }
-            // It has become one just now.
-            FileType::RegularFile => Err(Unread::NotFound),
-            _ => Err(Unread::NotAFile),
-        }
+        Ok(self.root()?.find(path)?)
     }
 }
 

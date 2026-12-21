@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 /// The limits as they are for a user.
 #[test]
-fn the_limits_are_those_of_the_plan() {
+fn the_limits() {
     let limits = goober_worktree::GitLimits::default();
     assert_eq!(limits.changes.as_secs(), 10);
     assert_eq!(limits.output, 8 * 1024 * 1024);

@@ -183,7 +183,7 @@ pub fn leads_to(path: &Path, wanted: (i32, u64)) -> bool {
 /// path, so all of it comes from the one folder that had the path at first.
 #[derive(Debug)]
 pub struct Root {
-    folder: OwnedFd,
+    pub(crate) folder: OwnedFd,
     /// Whether the contents of something are only online. The tests need another
     /// answer than the drive gives.
     pub(crate) is_online_only: fn(&Stat) -> bool,

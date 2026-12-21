@@ -21,9 +21,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use goober_files::{Content, Root};
+use goober_files::{Content, Root, There};
 
-use crate::checkout::{Checkout, There};
+use crate::checkout::Checkout;
 use crate::error::Refused;
 use crate::git::{Answer, Git, TOO_LARGE, TOO_SLOW};
 use crate::look::{DIFF, Look, NONE_IGNORED};
