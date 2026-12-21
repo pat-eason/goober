@@ -2,17 +2,19 @@
 //!
 //! Goober starts the tool that the user has installed, in a real terminal and
 //! with the user's own sign-in, and then leaves it alone. What it adds are
-//! hooks, in a settings file of its own that is given to that one program. They
-//! say what state the run is in.
+//! hooks, given to that one program: in a settings file of Goober's, or in an
+//! argument, as its adapter says. They say what state the run is in.
 //!
 //! - `rows` is what is in the database.
 //! - `run` looks after a run while its program runs, and is the only thing that
 //!   changes its state then.
 //! - `hooks` is the socket that reports come in on.
-//! - `tool` finds the tool and asks for its version.
+//! - `tool` chooses the tool of a run, finds it and asks for its version.
 //! - `files` has the settings files.
+//! - `project` says where a project has settings of a tool's own.
 //!
-//! What the tools are like is in the crate `goober-agents`.
+//! What the tools are like is in the crate `goober-agents`, and nothing here
+//! names one: a run's adapter is found by the `tool` that it stores.
 //!
 //! **What is never done.** Nothing of the tool is read or written: not its
 //! settings, its credentials, its history or its transcripts. Nothing is typed
