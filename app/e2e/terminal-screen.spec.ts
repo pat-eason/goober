@@ -641,6 +641,67 @@ test("a terminal can be used with a screen reader, large text and little room", 
   await expect(tabs(page)).toBeFocused();
 });
 
+test("sizes_spacing: a terminal follows the font for code, its size and the palette, and keeps what is in it", async ({
+  goober,
+}) => {
+  const page = await start(goober);
+  await openShell(page);
+  await page.keyboard.type("kept=still; seq -f 'line %g' 1 200\n");
+  await shows(page, /^line 200$/m);
+  /** How the terminal is drawn. Its canvases are as large as its rows. */
+  const look = () =>
+    page.evaluate(() => {
+      const pane = document.querySelector(".terminal-pane:not([hidden] *)");
+      const rows = pane?.querySelectorAll(".xterm-accessibility-tree > div");
+      const box = pane?.querySelector(".xterm-screen")?.getBoundingClientRect();
+      const behind = pane?.querySelector(".xterm-scrollable-element");
+      return {
+        row: (box?.height ?? 0) / (rows?.length ?? 1),
+        ground: getComputedStyle(behind as Element).backgroundColor,
+      };
+    });
+  const row = async () => (await look()).row;
+  const set = (key: string, value: string | number) =>
+    call(page, "settings.set", { key, value });
+  const { row: usual, ground } = await look();
+  expect(usual).toBeGreaterThan(10);
+
+  await set("look.mono_size", 20);
+  await expect.poll(row).toBeGreaterThan(1.4 * usual);
+  const large = await row();
+  // The lines of Menlo are closer to each other.
+  await set("look.mono", "menlo");
+  await expect.poll(row).toBeLessThan(large);
+  // The text around it has a size of its own.
+  const menlo = await row();
+  await set("look.size", 18);
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.body).fontSize))
+    .toBe("18px");
+  expect(await row()).toBe(menlo);
+  await set("look.palette", "paper");
+  await expect.poll(async () => (await look()).ground).not.toBe(ground);
+
+  // The same shell, and all that it has printed, up to what has scrolled away.
+  await shows(page, /^line 200$/m);
+  await expect
+    .poll(async () => {
+      await page.keyboard.press("Shift+PageUp");
+      return screen(page);
+    })
+    .toMatch(/^line 1$/m);
+  await page.keyboard.type("clear; echo $kept there\n");
+  await shows(page, /^still there$/m);
+  await expect(tabs(page)).toHaveCount(1);
+
+  // The keys for the standard look are the app's here too.
+  await page.keyboard.press("Alt+Meta+Digit0");
+  await expect.poll(row).toBe(usual);
+  await expect.poll(async () => (await look()).ground).toBe(ground);
+  await page.keyboard.type("echo only th''is\n");
+  await shows(page, /^only this$/m);
+});
+
 test("without a terminal everything can be reached with Tab", async ({
   goober,
 }) => {
