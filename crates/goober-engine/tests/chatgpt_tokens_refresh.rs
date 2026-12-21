@@ -32,9 +32,11 @@ fn is_over(goober: &mut Goober, over: SignInOver) {
         assert_eq!(goober.no_token(), expected);
     }
     assert_eq!(goober.stub.token_requests(), before);
-    // No token is left in the Keychain.
-    let entry = goober.entry().expect("an entry");
-    assert_eq!(entry["ended"], json!(over));
+    // No token is left in the Keychain. Whoever asked hears of the end before it
+    // is written there.
+    let entry = wait_for("the reason in the Keychain", || {
+        goober.entry().filter(|it| it["ended"] == json!(over))
+    });
     assert!(!entry.to_string().contains("token"), "{entry}");
 }
 
