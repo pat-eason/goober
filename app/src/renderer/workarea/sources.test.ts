@@ -10,7 +10,8 @@ const RENDERER = join(import.meta.dirname, "..");
 /** The code of the app without its tests, by where it is. */
 const sources = new Map(
   readdirSync(RENDERER, { recursive: true, encoding: "utf8" })
-    .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path))
+    .filter((path) => /\.tsx?$/.test(path))
+    .filter((path) => !/\.test\.tsx?$|\/testing\//.test(path))
     .sort()
     .map((path) => [path, readFileSync(join(RENDERER, path), "utf8")]),
 );

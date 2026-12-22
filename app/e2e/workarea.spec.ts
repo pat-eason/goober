@@ -1,0 +1,955 @@
+// The work area as somebody uses it: opening, naming, arranging and closing tabs,
+// with real shells in the real engine. What waits, and what tabs say about it, is
+// in workarea-marks.spec.ts.
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { LayoutNode } from "@goober/protocol";
+import type { Page } from "@playwright/test";
+import {
+  type Action,
+  KEYS,
+  shortcutOf,
+} from "../src/renderer/workarea/keys.ts";
+import { Desk, paneOf, splitOf, tabOf } from "./desk.ts";
+import { got, paste, screenOf } from "./terminals.ts";
+import { startRun, TOOL } from "./tools.ts";
+import { expect, test, toSize, violations } from "./workspace.ts";
+
+const SESSION = "Payment step, Session";
+
+/** Counts how often the app looks at a terminal from the beginning. */
+async function countLooks(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const looks = { count: 0 };
+    Object.assign(window, { looks });
+    const heard = (event: MessageEvent) => {
+      looks.count += event.ports.length;
+    };
+    window.addEventListener("message", heard, true);
+  });
+  return () =>
+    page.evaluate(
+      () => (window as unknown as { looks: { count: number } }).looks.count,
+    );
+}
+
+/** Writes each size that it is told into a file, and the first one too. */
+const COUNTS_SIZES = `
+$| = 1;
+my $file = "$ENV{HOME}/sizes-$ARGV[0]";
+sub note { open(my $to, '>>', $file) or die; print $to scalar(\`stty size\`); close $to }
+$SIG{WINCH} = \\&note;
+note();
+print "up";
+sleep 60 while 1;
+`;
+const sizesOf = (desk: Desk, name: string): string[] => {
+  const path = join(desk.ws.goober.dir, "home", `sizes-${name}`);
+  if (!existsSync(path)) return [];
+  return readFileSync(path, "utf8").trim().split("\n");
+};
+async function countSizes(desk: Desk, name: string): Promise<void> {
+  await desk.script("sizes.pl", COUNTS_SIZES);
+  await desk.type(`clear; exec perl ~/sizes.pl ${name}`);
+  await desk.reads(/^up/m);
+}
+
+test("new_terminal_placement: to the right, below, and as a tab", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.shows(`[${SESSION}]`);
+  await desk.terminalBy("Meta+t");
+  await desk.shows(`${SESSION} [Terminal 1]`);
+  await desk.terminalBy("Meta+d");
+  await desk.shows(`${SESSION} [Terminal 1] | [Terminal 2]`);
+  await desk.terminalBy("Meta+Shift+d");
+  await desk.shows(`${SESSION} [Terminal 1] | [Terminal 2] | [Terminal 3]`);
+  const [first, second, third] = await desk.rows.evaluateAll((rows) =>
+    rows.map((row) => row.getBoundingClientRect()),
+  );
+  expect(second?.x).toBeGreaterThan((first?.x ?? 0) + 200);
+  expect(second?.y).toBe(first?.y);
+  expect(third?.x).toBe(second?.x);
+  expect(third?.y).toBeGreaterThan((second?.y ?? 0) + 200);
+
+  // The menus say the same, and lead to the same.
+  await desk.page.getByRole("button", { name: "New tab" }).last().click();
+  await desk.menu.getByRole("menuitem", { name: "Terminal" }).click();
+  await desk.isReady();
+  await desk.shows(
+    `${SESSION} [Terminal 1] | [Terminal 2] | Terminal 3 [Terminal 4]`,
+  );
+  await desk.choose("New terminal to the right");
+  await desk.isReady();
+  await desk.shows(
+    `${SESSION} [Terminal 1] | [Terminal 2] | Terminal 3 [Terminal 4] | [Terminal 5]`,
+  );
+});
+
+test("new_terminal_placement: no key of the work area is in the menu bar", async ({
+  ws,
+}) => {
+  const inMenus = await ws.goober.app.evaluate(({ Menu, MenuItem }) => {
+    const found: string[] = [];
+    const look = (items: InstanceType<typeof MenuItem>[]) => {
+      for (const item of items) {
+        const { getDefaultRoleAccelerator: ofRole } = item as unknown as {
+          getDefaultRoleAccelerator?: () => string | undefined;
+        };
+        const key = item.accelerator ?? ofRole?.call(item);
+        if (key) found.push(key);
+        if (item.submenu) look(item.submenu.items);
+      }
+    };
+    look(Menu.getApplicationMenu()?.items ?? []);
+    return found;
+  });
+  expect(inMenus).toContain("Command+N");
+  const sorted = (key: string) =>
+    key
+      .replace(/CommandOrControl|CmdOrCtrl|Command|Cmd|Meta/, "Command")
+      .replace("Option", "Alt")
+      .split("+")
+      .sort()
+      .join("+");
+  const all = [
+    ...inMenus,
+    ...(Object.keys(KEYS) as Action[]).map(shortcutOf),
+  ].map(sorted);
+  expect(all.filter((key, at) => all.indexOf(key) !== at)).toEqual([]);
+});
+
+test("tab_rename: by a double click, the menu and a key, and back to Goober's name", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const field = desk.page.getByRole("textbox", { name: "Name for this tab" });
+  await desk.terminalBy("Meta+t");
+  await desk.tab("Terminal 1").dblclick();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Terminal 1");
+  await desk.type("server");
+  await desk.shows(`${SESSION} [server, Terminal]`);
+
+  await desk.choose("Rename");
+  await expect(field).toHaveValue("server");
+  await field.fill("a\u{202e}b\u{200b}");
+  await desk.press("Enter");
+  await desk.shows(`${SESSION} [a<U+202E>b<U+200B>, Terminal]`);
+
+  // Escape leaves the name alone, and the keyboard is back in the terminal.
+  await expect(desk.tabs.last()).toBeFocused();
+  await desk.panels.locator("textarea").focus();
+  await desk.press("Meta+Alt+KeyR");
+  await field.fill("something else");
+  await desk.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(desk.inUse).toHaveCount(1);
+  await desk.shows(`${SESSION} [a<U+202E>b<U+200B>, Terminal]`);
+
+  await desk.press("Meta+Alt+KeyR");
+  await field.fill("");
+  await desk.press("Enter");
+  await desk.shows(`${SESSION} [Terminal 1]`);
+  // Looking at a name of Goober's does not make it the user's.
+  await desk.press("Meta+Alt+KeyR", "Enter");
+  const { items } = await ws.call("terminal.list", {});
+  expect(items.map(({ name }) => name)).toEqual([null]);
+
+  // The session is called what the session is called.
+  await desk.tab(SESSION).dblclick();
+  await expect(field).toHaveCount(0);
+  await expect(desk.toast).toHaveText(
+    /This tab is called by the name of what is in it\./,
+  );
+});
+
+test("tab_rename: that of a coding run keeps its icon and mark, and all of it is there after a restart", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const run = await startRun(ws, desk.project);
+  await run.works();
+  await desk.takeAll();
+  await desk.shows(`${SESSION} [${TOOL}, Coding agent, at work]`);
+  const icon = () =>
+    desk.tabs.last().locator(".kind-icon").getAttribute("data-kind");
+  expect(await icon()).toBe("coding_run");
+  await desk.tabs.last().dblclick();
+  await desk.type("Terminal 1");
+  await desk.shows(`${SESSION} [Terminal 1, Coding agent, at work]`);
+  expect(await icon()).toBe("coding_run");
+  await run.asks();
+  await desk.shows(`${SESSION} [Terminal 1, Coding agent, waiting for you]`);
+  await desk.terminalBy("Meta+t");
+  await desk.press("Meta+Alt+KeyR");
+  await desk.type("server");
+
+  await ws.restart();
+  await desk.show();
+  await desk.shows(
+    `${SESSION} Terminal 1, Coding agent, ended [server, Terminal, ended]`,
+  );
+  // Without a name of the user's it is called by its tool.
+  await desk.tabs.nth(1).dblclick();
+  await desk.page.getByRole("textbox", { name: "Name for this tab" }).fill("");
+  await desk.press("Enter");
+  await desk.shows(
+    `${SESSION} [${TOOL}, Coding agent, ended] server, Terminal, ended`,
+  );
+});
+
+test("program_titles_off: no title of a program is on a tab, or is kept", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const events = await ws.page.evaluateHandle(() => {
+    const seen: string[] = [];
+    window.goober.subscribe(0, (message) => {
+      seen.push(JSON.stringify(message));
+    });
+    return seen;
+  });
+  await desk.terminalBy("Meta+t");
+  const CANARY = "canary-title-7f3a";
+  // The three titles that there are, with both of their ends, and a bell.
+  const escapes = `\u{1b}]0;${CANARY}\u{7}\u{1b}]1;${CANARY}\u{7}\u{1b}]2;${CANARY}\u{1b}\\\u{7}`;
+  await desk.script("notes.txt", `${escapes}all of it\n`);
+  await desk.type("cat ~/notes.txt");
+  await desk.reads(/^all of it$/m);
+  await desk.shows(`${SESSION} [Terminal 1]`);
+  await expect(desk.page).not.toHaveTitle(new RegExp(CANARY));
+
+  // Also from a coding tool, whose name is the one of the tool.
+  const run = await startRun(ws, desk.project);
+  await run.print(`${escapes}written`);
+  await desk.takeAll();
+  await desk.reads(/written/, desk.terminal(TOOL));
+  await desk.shows(`${SESSION} Terminal 1 [${TOOL}, Coding agent]`);
+
+  // A user can call a terminal like a tool, and it is a terminal all the same.
+  await desk.tab("Terminal 1").dblclick();
+  await desk.type(TOOL);
+  await desk.shows(`${SESSION} [${TOOL}, Terminal] ${TOOL}, Coding agent`);
+  const icons = await desk.tabs.evaluateAll((tabs) =>
+    tabs.map((tab) => tab.querySelector<HTMLElement>(".kind-icon")?.dataset),
+  );
+  expect(icons.map((it) => it?.kind)).toEqual([
+    "session",
+    "terminal",
+    "coding_run",
+  ]);
+
+  expect(await events.jsonValue()).not.toHaveLength(0);
+  expect((await events.jsonValue()).join()).not.toContain(CANARY);
+  await ws.goober.close();
+  await ws.goober.stopEngine();
+  const files = readdirSync(ws.goober.dir, {
+    recursive: true,
+    withFileTypes: true,
+  }).filter((it) => it.isFile() && !it.parentPath.includes("/home"));
+  const databases = files.filter(({ name }) => /\.db|sqlite/.test(name));
+  expect(databases.length).toBeGreaterThan(0);
+  const holding = files.filter(({ parentPath, name }) =>
+    readFileSync(join(parentPath, name)).includes(CANARY),
+  );
+  expect(holding.map(({ name }) => name)).toEqual([]);
+});
+
+test("arrange_by_menu_keys: in its row, into another pane and to every edge", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  // Alone there is nowhere to go, and nothing is offered.
+  expect(await desk.places()).toEqual([]);
+  for (const _ of [1, 2, 3]) await desk.terminalBy("Meta+t");
+  await desk.shows(`${SESSION} Terminal 1 Terminal 2 [Terminal 3]`);
+
+  // By a key, one place at a time, and no further than there is one.
+  await desk.press("Alt+Shift+Meta+ArrowLeft");
+  await desk.shows(`${SESSION} Terminal 1 [Terminal 3] Terminal 2`);
+  await desk.press(...Array(5).fill("Alt+Shift+Meta+ArrowLeft"));
+  await desk.shows(`[Terminal 3] ${SESSION} Terminal 1 Terminal 2`);
+  expect(await desk.places()).toEqual([
+    "Later in its row",
+    "To the left of this pane",
+    "To the right of this pane",
+    "Above this pane",
+    "Below this pane",
+  ]);
+
+  await desk.moveTo("To the right of this pane");
+  await desk.shows(`[${SESSION}] Terminal 1 Terminal 2 | [Terminal 3]`);
+  await expect(desk.inUse).toHaveCount(1);
+  // It is alone there, so its own pane and that side of the other one are no
+  // other places.
+  const places = await desk.places();
+  expect(places).not.toContain("Into the pane with this pane");
+  expect(places).not.toContain("To the right of Payment step");
+  expect(places).toContain("Into the pane with Payment step");
+
+  await desk.choose("Move to");
+  await desk.menu.getByRole("button", { name: "Above Payment step" }).click();
+  await desk.shows(`[Terminal 3] | [${SESSION}] Terminal 1 Terminal 2`);
+  // Along the grid with the arrows alone.
+  await desk.press("Meta+Alt+KeyM");
+  const chosen = desk.menu.locator("button:focus");
+  await expect(chosen).toHaveAccessibleName("Into the pane with Payment step");
+  await desk.press("Enter");
+  await desk.shows(`${SESSION} Terminal 1 Terminal 2 [Terminal 3]`);
+
+  // A whole pane goes with all of its tabs.
+  await desk.moveTo("Below this pane");
+  await desk.terminalBy("Meta+t");
+  await desk.shows(
+    `${SESSION} Terminal 1 [Terminal 2] | Terminal 3 [Terminal 4]`,
+  );
+  await desk.choose("Move this pane to");
+  await desk.menu
+    .getByRole("button", { name: "To the left of Terminal 2" })
+    .click();
+  await desk.shows(
+    `Terminal 3 [Terminal 4] | ${SESSION} Terminal 1 [Terminal 2]`,
+  );
+  // And what is on display is what the engine has.
+  const { layout } = await desk.stored();
+  expect(layout).toMatchObject({ split: { direction: "row", ratio: 0.5 } });
+  expect(await violations(desk.page)).toEqual([]);
+});
+
+test("resize_and_fill: the line between panes, by mouse and keys, and one pane for all", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.terminalBy("Meta+d");
+  await desk.terminalBy("Meta+d");
+  const lines = desk.page.getByRole("separator");
+  await expect(lines).toHaveCount(2);
+  const line = desk.page.getByRole("separator", {
+    name: "Size of Payment step and Terminal 1",
+  });
+  const widths = () =>
+    desk.rows.evaluateAll((rows) =>
+      rows.map((row) => Math.round(row.getBoundingClientRect().width)),
+    );
+  const ratio = async () => {
+    const { layout } = await desk.stored();
+    return "split" in layout ? layout.split.ratio : undefined;
+  };
+
+  const box = await line.boundingBox();
+  if (box === null) throw new Error("there is no line");
+  const before = await widths();
+  await desk.page.mouse.move(box.x + box.width / 2, box.y + 200);
+  await desk.page.mouse.down();
+  await desk.page.mouse.move(box.x + 120, box.y + 210, { steps: 4 });
+  // It is seen, and not yet stored.
+  await expect
+    .poll(async () => (await widths())[0])
+    .toBeGreaterThan((before[0] ?? 0) + 100);
+  expect(await ratio()).toBe(0.5);
+  await desk.page.mouse.up();
+  await expect.poll(ratio).not.toBe(0.5);
+
+  await line.dblclick();
+  await expect
+    .poll(async () => {
+      const [a = 0, b = 0, c = 0] = await widths();
+      return Math.max(a, b, c) - Math.min(a, b, c);
+    })
+    .toBeLessThanOrEqual(2);
+  await expect.poll(ratio).toBeCloseTo(1 / 3, 2);
+
+  await line.focus();
+  await desk.press("ArrowRight", "ArrowRight");
+  await expect(line).toHaveAttribute("aria-valuenow", "37");
+  await expect.poll(ratio).toBeCloseTo(1 / 3 + 0.04, 2);
+  await desk.press("Shift+ArrowLeft", "Escape");
+  await expect(line).toHaveAttribute("aria-valuenow", "37");
+  await desk.press("Enter");
+  await expect(line).toHaveAttribute("aria-valuenow", "33");
+
+  // One of them for the whole area, and back.
+  await desk.tab("Terminal 1").click();
+  const [, one = 0] = await widths();
+  await desk.press("Meta+Shift+Enter");
+  await expect(desk.rows).toHaveCount(1);
+  await desk.shows("[Terminal 1]");
+  expect((await widths())[0]).toBeGreaterThan(2.5 * one);
+  const back = desk.page.getByRole("button", { name: "All panes" });
+  await expect(back).toBeVisible();
+  await back.click();
+  const all = `[${SESSION}] | [Terminal 1] | [Terminal 2]`;
+  await desk.shows(all);
+  // Whoever goes to a tab behind it gets to see it, and where it is.
+  await desk.press("Meta+Shift+Enter");
+  await desk.shows("[Terminal 1]");
+  await desk.press("Meta+p");
+  await desk.menu.getByRole("menuitem", { name: "Terminal 2" }).click();
+  await desk.shows(all);
+  expect(await violations(desk.page)).toEqual([]);
+});
+
+test("close_rules: what runs is asked about, and closing a pane ends nothing", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const close = desk.page.locator(".tab-close");
+  // The session has its tab for as long as there is a session.
+  await expect(close).toHaveCount(0);
+  await desk.press("Meta+w");
+  await expect(desk.toast.last()).toHaveText(
+    /This is the session itself, so its tab stays\./,
+  );
+  await desk.page
+    .locator(".tab-bar")
+    .getByRole("button", { name: "More for this tab" })
+    .click();
+  await expect(desk.menu).toContainText("so its tab stays");
+  await expect(
+    desk.menu.getByRole("menuitem", { name: "Close", exact: true }),
+  ).toHaveCount(0);
+  await desk.press("Escape");
+
+  await desk.terminalBy("Meta+t");
+  await desk.terminalBy("Meta+d");
+  // Only what is in front can be closed with the mouse, one in each pane.
+  await expect(close).toHaveCount(2);
+  await desk.press("Meta+w");
+  await expect(desk.dialog).toContainText('End "\u{2068}Terminal 2\u{2069}"?');
+  await desk.dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(desk.inUse).toHaveCount(1);
+
+  // The pane goes, and what was in it goes on behind what the other one shows.
+  await desk.type("x=kept");
+  await desk.choose("Close this pane, keep its tabs");
+  await desk.shows(`${SESSION} [Terminal 1] Terminal 2`);
+  await desk.tab("Terminal 2").click();
+  await desk.type("echo $x there");
+  await desk.reads(/^kept there$/m);
+
+  await desk.press("Meta+w");
+  await desk.dialog.getByRole("button", { name: "End it" }).click();
+  await desk.shows(`${SESSION} [Terminal 1]`);
+  // Whoever closed it is where a next key press can go on.
+  await expect(desk.inUse).toHaveCount(1);
+  await desk.type("exit");
+  await desk.shows(`${SESSION} [Terminal 1, ended]`);
+  await desk.press("Meta+w");
+  await desk.shows(`[${SESSION}]`);
+  await expect(desk.dialog).toHaveCount(0);
+});
+
+test("close_rules: the tab of a coding run stays for as long as it goes on", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const run = await startRun(ws, desk.project);
+  await run.works();
+  await desk.takeAll();
+  await desk.shows(`${SESSION} [${TOOL}, Coding agent, at work]`);
+  const close = desk.page.locator(".tab-close");
+  const entry = desk.menu.getByRole("menuitem", { name: "Close", exact: true });
+  const openMenu = () =>
+    desk.page.getByRole("button", { name: "More for this tab" }).click();
+  await expect(close).toHaveCount(0);
+  await openMenu();
+  await expect(desk.menu).toContainText(
+    "This tab stays while its coding agent goes on. End the agent in its terminal first.",
+  );
+  await expect(entry).toHaveCount(0);
+  await desk.press("Escape");
+  await desk.tabs.last().focus();
+  for (const key of ["Meta+w", "Delete"]) {
+    await desk.press(key);
+    await expect(desk.toast.last()).toContainText("End the agent in its");
+  }
+  expect(await run.state()).toBe("working");
+
+  await run.ends();
+  await desk.shows(`${SESSION} [${TOOL}, Coding agent, ended]`);
+  await expect(close).toHaveCount(1);
+  await openMenu();
+  await expect(entry).toBeVisible();
+  await entry.click();
+  await desk.shows(`[${SESSION}]`);
+  await expect(desk.dialog).toHaveCount(0);
+});
+
+test("moving_keeps_screens: nothing is attached again, and no line is lost", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const looks = await countLooks(desk.page);
+  await desk.terminalBy("Meta+t");
+  await desk.type("clear; seq -f 'line %g' 1 12");
+  await desk.reads(/^line 12$/m);
+  await desk.terminalBy("Meta+d");
+  // It writes while everything around it, and it itself, is moved.
+  const LINES = 400;
+  await desk.script(
+    "stream.pl",
+    `$| = 1; for (1..${LINES}) { print "n$_.\\n"; select(undef, undef, undef, 0.02) } print "over\\n"; sleep 60 while 1;`,
+  );
+  await desk.type("clear; exec perl ~/stream.pl");
+  await desk.reads(/^n1\.$/m);
+  expect(await looks()).toBe(2);
+  const still = desk.terminal("Terminal 1");
+  const same = await still.elementHandle();
+  const before = await screenOf(still);
+
+  const stream = desk.terminal("Terminal 2");
+  await desk.moveTo("Below Terminal 1");
+  await desk.shows(`${SESSION} [Terminal 1] | [Terminal 2]`);
+  await desk.moveTo("Into the pane with Terminal 1");
+  await desk.shows(`${SESSION} Terminal 1 [Terminal 2]`);
+  await desk.press("Alt+Shift+Meta+ArrowLeft");
+  await desk.shows(`${SESSION} [Terminal 2] Terminal 1`);
+  await desk.moveTo("To the left of this pane");
+  await desk.shows(`[Terminal 2] | ${SESSION} [Terminal 1]`);
+  await desk.press("Meta+Shift+Enter");
+  await desk.press("Meta+Shift+Enter");
+  await expect(desk.rows).toHaveCount(2);
+
+  await desk.reads(/^over$/m, stream);
+  // Each terminal was looked at once, and it is the same one on the page.
+  expect(await looks()).toBe(2);
+  expect(await still.evaluate((now, then) => now === then, same)).toBe(true);
+  await expect.poll(() => screenOf(still)).toBe(before);
+  // Every line of the stream is there, once. The next page is read when it shows.
+  const numbered = async () =>
+    (await screenOf(stream)).split("\n").filter((it) => /^n\d+\.$/.test(it));
+  const found = await numbered();
+  while (found[0] !== "n1.") {
+    const first = found[0];
+    await desk.press("Shift+PageUp");
+    await expect.poll(async () => (await numbered())[0]).not.toBe(first);
+    const page = await numbered();
+    found.unshift(...page.filter((line) => !found.includes(line)));
+  }
+  expect(found).toEqual(
+    Array.from({ length: LINES }, (_, at) => `n${at + 1}.`),
+  );
+});
+
+test("resize_once_at_the_end: a program hears of a move once, when it is over", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.terminalBy("Meta+t");
+  await countSizes(desk, "left");
+  await desk.terminalBy("Meta+d");
+  await countSizes(desk, "right");
+  // The first one got a neighbour, which was one change.
+  await expect.poll(() => sizesOf(desk, "left").length).toBe(2);
+  expect(sizesOf(desk, "right")).toHaveLength(1);
+
+  const line = desk.page.getByRole("separator");
+  const box = await line.boundingBox();
+  if (box === null) throw new Error("there is no line");
+  await desk.page.mouse.move(box.x + box.width / 2, box.y + 200);
+  await desk.page.mouse.down();
+  for (let step = 1; step <= 40; step++) {
+    await desk.page.mouse.move(box.x + 5 * step, box.y + 200);
+    // The page has drawn it by then.
+    await desk.page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  // An answer of each program shows that it had time to hear of anything.
+  expect(sizesOf(desk, "left")).toHaveLength(2);
+  expect(sizesOf(desk, "right")).toHaveLength(1);
+  await desk.page.mouse.up();
+  await expect.poll(() => sizesOf(desk, "left").length).toBe(3);
+  await expect.poll(() => sizesOf(desk, "right").length).toBe(2);
+  expect(new Set(sizesOf(desk, "left")).size).toBe(3);
+
+  // One that ends where it began changes no size, and nobody hears of it.
+  await line.focus();
+  await desk.press("ArrowLeft", "ArrowRight");
+  // So does a move in the row, and one to a place of the same size.
+  await desk.tab("Terminal 2").click();
+  await desk.terminalBy("Meta+t");
+  await desk.press("Alt+Shift+Meta+ArrowLeft");
+  await desk.shows(`${SESSION} [Terminal 1] | [Terminal 3] Terminal 2`);
+  // A move by keys to another pane is one change for whoever has another size.
+  await desk.tab("Terminal 2").click();
+  await desk.moveTo("Into the pane with Terminal 1");
+  await desk.shows(`${SESSION} Terminal 1 [Terminal 2] | [Terminal 3]`);
+  await expect.poll(() => sizesOf(desk, "right").length).toBe(3);
+  expect(sizesOf(desk, "left")).toHaveLength(3);
+});
+
+test("narrow_window_one_stack: one row for all, and the arrangement comes back", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.terminalBy("Meta+d");
+  await desk.terminalBy("Meta+Shift+d");
+  const wide = `[${SESSION}] | [Terminal 1] | [Terminal 2]`;
+  await desk.shows(wide);
+  const before = await desk.stored();
+  await toSize(ws, 700, 600);
+  await desk.shows(`${SESSION} Terminal 1 [Terminal 2]`);
+  await expect(desk.page.getByRole("separator")).toHaveCount(0);
+  await expect(desk.inUse).toHaveCount(1);
+  await desk.press("Meta+d");
+  // There is no beside, so it is one more tab, and it is seen.
+  await desk.shows(`${SESSION} Terminal 1 Terminal 2 [Terminal 3]`);
+  await desk.press("Meta+Alt+KeyM");
+  await expect(desk.toast.last()).toContainText("Make the window wider");
+  expect(await violations(desk.page)).toEqual([]);
+  await toSize(ws, 1440, 900);
+  await expect(desk.rows).toHaveCount(4);
+  await desk.press("Meta+w");
+  await desk.dialog.getByRole("button", { name: "End it" }).click();
+  await desk.shows(wide);
+  expect((await desk.stored()).layout).toEqual(before.layout);
+});
+
+test("webgl_limit_holds: twelve terminals side by side, and eight draw with WebGL", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const all: LayoutNode[] = [];
+  for (let at = 1; at <= 12; at++)
+    all.push(
+      paneOf(
+        tabOf(
+          "terminal",
+          await desk.spawn("/bin/sh", "-c", `echo is ${at}; cat`),
+        ),
+      ),
+    );
+  const pairs = (direction: "row" | "column", nodes: LayoutNode[]) => {
+    const made: LayoutNode[] = [];
+    for (let at = 0; at < nodes.length; at += 2) {
+      const [a, b] = [nodes[at] as LayoutNode, nodes[at + 1]];
+      made.push(b ? splitOf(direction, a, b) : a);
+    }
+    return made;
+  };
+  const threes = pairs("column", pairs("row", all));
+  const [one, two] = pairs("row", threes) as [LayoutNode, LayoutNode];
+  const chat = paneOf(tabOf("session", desk.session));
+  await toSize(ws, 1900, 1100);
+  await desk.arrange(splitOf("column", splitOf("row", one, two), chat, 0.9));
+  await expect(desk.panels).toHaveCount(13);
+  const drawnBy = () =>
+    desk.page.evaluate(() =>
+      [...document.querySelectorAll(".terminal-pane")].map((pane) =>
+        [...pane.querySelectorAll("canvas")].some((it) =>
+          it.getContext("webgl2"),
+        )
+          ? "webgl"
+          : "elements",
+      ),
+    );
+  await expect
+    .poll(async () => (await drawnBy()).filter((it) => it === "webgl").length)
+    .toBe(8);
+  expect(await drawnBy()).toHaveLength(12);
+  for (const at of [1, 8, 9, 12])
+    await desk.reads(
+      new RegExp(`^is ${at}$`, "m"),
+      desk.terminal(`Terminal ${at}`),
+    );
+});
+
+test("layout_restored_and_shared: two sessions, each as it was left", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.terminalBy("Meta+d");
+  await desk.type("x=kept; clear");
+  await desk.press("Meta+Alt+KeyR");
+  await desk.type("server");
+  const other = await desk.another("Receipts");
+  await other.show();
+  await other.shows("[Receipts, Session]");
+  await other.terminalBy("Meta+Shift+d");
+  await other.shows("[Receipts, Session] | [Terminal 2]");
+  await other.press("Alt+Meta+ArrowUp");
+  await other.press("Meta+Shift+d");
+  await other.isReady();
+  const first = `[${SESSION}] | [server, Terminal]`;
+  const second = "[Receipts, Session] | [Terminal 3] | [Terminal 2]";
+  await other.shows(second);
+  await desk.show();
+  await desk.shows(first);
+
+  // The app is closed and opened, and the programs went on.
+  const layouts = [await desk.stored(), await other.stored()];
+  await ws.goober.close();
+  await ws.launch();
+  await desk.show();
+  await desk.shows(first);
+  await desk.tab("server").click();
+  await desk.type("echo $x there");
+  await desk.reads(/^kept there$/m);
+  await other.show();
+  await other.shows(second);
+  expect([await desk.stored(), await other.stored()]).toEqual(layouts);
+});
+
+test("layout_restored_and_shared: what another window does shows here, and nothing is lost", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.terminalBy("Meta+t");
+  await desk.terminalBy("Meta+d");
+  await desk.type("cat");
+  await desk.shows(`${SESSION} [Terminal 1] | [Terminal 2]`);
+  const { layout } = await desk.stored();
+  if (!("split" in layout)) throw new Error("it was split");
+  const { a, b } = layout.split;
+  await desk.arrange(splitOf("column", b, a, 0.4));
+  await desk.shows(`[Terminal 2] | ${SESSION} [Terminal 1]`);
+  // Whoever is typing here goes on typing in the same terminal.
+  await desk.type("still here");
+  await desk.reads(/^still here\nstill here$/m, desk.terminal("Terminal 2"));
+
+  // One opens a tab at the same moment as the other one arranges everything.
+  const now = await desk.stored();
+  if (!("split" in now.layout)) throw new Error("it was split");
+  const back = splitOf("row", now.layout.split.b, now.layout.split.a);
+  await Promise.all([desk.arrange(back), desk.press("Meta+t")]);
+  await expect(desk.tabs).toHaveCount(4);
+  await expect
+    .poll(async () => (await desk.stored()).layout)
+    .toMatchObject({ split: { direction: "row" } });
+  await desk.shows(`${SESSION} [Terminal 1] | Terminal 2 [Terminal 3]`);
+});
+
+test("new_terminal_in_project_folder: where the project is, or where the engine says", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.terminalBy("Meta+t");
+  await desk.type("basename $PWD");
+  await desk.reads(/^shop$/m);
+  await desk.terminalBy("Meta+d");
+  await desk.type("basename $PWD");
+  await desk.reads(/^shop$/m);
+
+  // Without a project it is the home folder.
+  await desk.page.evaluate(() => {
+    location.hash = "#/terminals";
+  });
+  await desk.page.getByRole("button", { name: "Open a terminal" }).click();
+  await desk.isReady();
+  await desk.type("basename $PWD");
+  await desk.reads(/^home$/m);
+  await desk.shows("[Terminal 1]");
+});
+
+test("keys_only_to_focused_terminal: one of four hears what is typed and pasted", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const names = ["a", "b", "c", "d"];
+  const keys = ["Meta+d", "Meta+Shift+d", "Meta+d", "Meta+Shift+d"] as const;
+  for (const [at, key] of keys.entries()) {
+    await desk.terminalBy(key);
+    await desk.type(
+      `clear; stty raw -echo; printf up; exec cat > ~/got-${names[at]}`,
+    );
+    await desk.reads(/^up/m);
+  }
+  const heard = () =>
+    Promise.all(names.map((name) => got(ws.goober, `got-${name}`)));
+  await desk.page.keyboard.type("dd");
+  await expect.poll(heard).toEqual(["", "", "", "dd"]);
+
+  // A click into another pane, anywhere in it, takes the keyboard there.
+  await desk.terminal("Terminal 2").click();
+  await desk.page.keyboard.type("bb");
+  await paste(desk.page, "word");
+  await expect.poll(heard).toEqual(["", "bbword", "", "dd"]);
+  // Which one it is can be seen.
+  await expect(desk.page.locator(".tab-bar[data-in-use]")).toContainText(
+    "Terminal 2",
+  );
+
+  // By a key, to the pane on that side.
+  await desk.press("Alt+Meta+ArrowUp");
+  await desk.page.keyboard.type("a");
+  await expect.poll(heard).toEqual(["a", "bbword", "", "dd"]);
+
+  // What has several lines says where it goes, and goes there.
+  await desk.terminal("Terminal 3").click();
+  await desk.tab("Terminal 3").dblclick();
+  await desk.type("server");
+  await desk.terminal("server").click();
+  await paste(desk.page, "one\ntwo");
+  await expect(desk.dialog).toContainText("server");
+  await desk.dialog.getByRole("button", { name: "Paste" }).click();
+  await expect.poll(heard).toEqual(["a", "bbword", "one\rtwo", "dd"]);
+
+  // Nobody gets what is typed while a tab has the keyboard.
+  await desk.press("Meta+ArrowUp");
+  await desk.page.keyboard.type("xyz");
+  await desk.press("Enter");
+  await desk.page.keyboard.type("!");
+  await expect.poll(heard).toEqual(["a", "bbword", "one\rtwo!", "dd"]);
+});
+
+test("ended_tab_start_another: after the engine was killed, in its place and only by a click", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.terminalBy("Meta+t");
+  await desk.terminalBy("Meta+d");
+  await desk.type("cd /private/tmp");
+  await desk.press("Meta+Alt+KeyR");
+  await desk.type("server");
+  const picture = (over: string) =>
+    `${SESSION} [Terminal 1${over}] | [server, Terminal${over}]`;
+  await desk.shows(picture(""));
+  await ws.goober.close();
+  await ws.goober.stopEngine("SIGKILL");
+  await ws.launch();
+  await desk.show();
+  await desk.shows(picture(", ended"));
+  const counted = async () =>
+    (await ws.call("terminal.list", {})).items.map(({ state }) => state);
+  expect(await counted()).toEqual(["lost", "lost"]);
+
+  const panel = desk.panels.filter({ hasText: "Start another here" }).last();
+  await expect(panel).toContainText(
+    "Goober's engine stopped, and what ran here ended with it.",
+  );
+  // Neither looking at it nor typing on starts anything.
+  await desk.tab("server").click();
+  await desk.press("a", "Enter");
+  expect(await counted()).toEqual(["lost", "lost"]);
+  await panel.getByRole("button", { name: "Start another here" }).click();
+  await desk.shows(`${SESSION} [Terminal 1, ended] | [server, Terminal]`);
+  await desk.isReady();
+  await desk.type("pwd");
+  // The folder that it was started in, which is the one of the project.
+  await desk.reads(/\/shop$/m);
+  expect((await counted()).sort()).toEqual(["lost", "lost", "running"]);
+
+  // The other one keeps the name that Goober gave it.
+  await desk.tab("Terminal 1").click();
+  await desk.panels.getByRole("button", { name: "Start another here" }).click();
+  await desk.shows(`${SESSION} [Terminal 1] | [server, Terminal]`);
+});
+
+test("running_elsewhere_menu: what has no tab here can be taken, and has one then", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const plus = desk.page.getByRole("button", { name: "New tab" }).first();
+  const group = desk.menu.getByRole("group", {
+    name: "Running elsewhere in this project",
+  });
+  await plus.click();
+  await expect(desk.menu.getByRole("menuitem")).toHaveCount(1);
+  await expect(group).toHaveCount(0);
+  await desk.press("Escape");
+
+  // One that nobody has a tab of, and one of another session.
+  const loose = await desk.spawn("/bin/cat");
+  await desk.spawn("/bin/cat");
+  const run = await startRun(ws, desk.project);
+  const other = await desk.another("Receipts");
+  await other.arrange(
+    splitOf(
+      "row",
+      paneOf(tabOf("session", other.session)),
+      paneOf(tabOf("terminal", loose)),
+    ),
+  );
+  await plus.click();
+  await expect(group.getByRole("menuitem")).toHaveCount(2);
+  await group.getByRole("menuitem", { name: TOOL }).click();
+  await desk.shows(`${SESSION} [${TOOL}, Coding agent]`);
+  expect(
+    await ws.call("work_layout.find", { kind: "coding_run", ref: run.id }),
+  ).toEqual({
+    place: desk.place,
+  });
+
+  // It was taken somewhere else after the menu was opened. The engine names no
+  // place, and the app asks for it.
+  await plus.click();
+  await expect(group.getByRole("menuitem")).toHaveCount(1);
+  const name = await group.getByRole("menuitem").innerText();
+  const [{ ref } = { ref: "" }] = await ws.call("work_layout.elsewhere", {
+    project_id: desk.project,
+  });
+  const { layout, version } = await other.stored();
+  const [stack] = "split" in layout ? [layout.split.b] : [layout];
+  if (!stack || !("stack" in stack)) throw new Error("it was split once");
+  await ws.call("work_layout.take", {
+    kind: "terminal",
+    ref,
+    place: other.place,
+    stack: stack.stack.id,
+    base_version: version,
+  });
+  await group.getByRole("menuitem").click();
+  await expect(desk.toast.last()).toHaveText(
+    new RegExp(
+      `${name}.* is open in .*Receipts.*Go there, or close its tab there first\\.`,
+    ),
+  );
+  await expect(desk.tabs).toHaveCount(2);
+});
+
+test("workarea_a11y_tokens: Tab goes from each row to what is below it, and then on", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.terminalBy("Meta+d");
+  await desk.terminalBy("Meta+Shift+d");
+  await desk.shows(`[${SESSION}] | [Terminal 1] | [Terminal 2]`);
+  // The panes were made in another order than they are seen in.
+  await desk.moveTo("To the left of Payment step");
+  await desk.shows(`[Terminal 2] | [${SESSION}] | [Terminal 1]`);
+  const at = () =>
+    desk.page.evaluate(() => {
+      const it = document.activeElement;
+      const rows = [...document.querySelectorAll(".work-row")];
+      const row = it?.closest(".work-row");
+      if (row) return `row ${rows.indexOf(row) + 1}`;
+      const panel = it?.closest('[role="tabpanel"]');
+      const tab = document.querySelector(`[aria-controls="${panel?.id}"]`);
+      if (tab) return `panel ${rows.findIndex((it) => it.contains(tab)) + 1}`;
+      return it?.getAttribute("role") ?? "outside";
+    });
+  /** From this tab on, until a terminal has the keyboard, which keeps Tab. */
+  const walk = async (from: string) => {
+    await desk.tab(from).focus();
+    const seen = [await at()];
+    while (seen.length < 6 && (await desk.inUse.count()) === 0) {
+      await desk.press("Tab");
+      const now = await at();
+      if (seen.at(-1) !== now) seen.push(now);
+    }
+    return seen;
+  };
+  expect(await walk("Terminal 2")).toEqual(["row 1", "panel 1"]);
+  expect(await walk(SESSION)).toEqual([
+    ...["row 2", "panel 2", "row 3", "panel 3"],
+  ]);
+
+  expect(await violations(desk.page)).toEqual([]);
+  for (const [key, value] of [
+    ["look.palette", "paper"],
+    ["look.size", 18],
+    ["look.space", "roomy"],
+    ["look.palette", "high_contrast"],
+  ] as const) {
+    await ws.call("settings.set", { key, value });
+    await desk.page.waitForFunction(
+      ([key, value]) =>
+        key !== "look.palette" ||
+        document.documentElement.dataset.palette === value,
+      [key, value] as const,
+    );
+    expect(await violations(desk.page), `${key} ${value}`).toEqual([]);
+  }
+});
