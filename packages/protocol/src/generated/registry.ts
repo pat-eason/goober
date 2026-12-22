@@ -133,6 +133,14 @@ export const SETTINGS = {
     user_only: false,
     undoable: true,
   },
+  "look.waiting_still": {
+    group: "look",
+    type: "switch",
+    default: false,
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
   "notify.need": {
     group: "notify",
     type: "switch",
@@ -463,6 +471,7 @@ export interface SettingValues {
   "look.session_side": "left" | "right";
   "look.home_scene": "rotate" | "valley" | "coast" | "lake" | "none";
   "look.home_animate": boolean;
+  "look.waiting_still": boolean;
   "notify.need": boolean;
   "notify.done": boolean;
   "notify.limit": boolean;

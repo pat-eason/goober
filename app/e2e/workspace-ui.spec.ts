@@ -980,8 +980,9 @@ test("workspace_findings_ui: use it anyway, and a terminal opens there", async (
   await page.evaluate((id) => {
     location.hash = `#/terminals/${id}`;
   }, project.id);
-  await page.locator(".tab-open").click();
-  await expect(page.getByRole("tab")).toHaveCount(1);
+  await page.getByRole("button", { name: "Open a terminal" }).click();
+  // Beside the tab of the session.
+  await expect(page.getByRole("tab")).toHaveCount(2);
   await expect(page.locator(".terminal-pane:visible")).toBeVisible();
   const { items } = await ws.call("terminal.list", {});
   expect(items).toHaveLength(1);

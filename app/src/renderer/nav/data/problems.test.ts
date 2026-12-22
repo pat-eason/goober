@@ -34,7 +34,6 @@ const LATER = [
   "task_wrong_state",
   "thread_not_discarded",
   // Confirming tasks, and starting a build with them.
-  "coding_run_not_found",
   "confirmation_not_found",
   "handoff_too_large",
   "no_tasks",
@@ -99,6 +98,7 @@ test("every error that the protocol lists has words of its own", () => {
     codesUnder("### Errors of the tasks"),
     codesUnder("### Errors of the search"),
     codesUnder("### Errors", /./, "## Coding runs"),
+    codesUnder("### Errors of the work area"),
     // What `provider.test` answers with. The others are ends of a reply.
     codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
   ];

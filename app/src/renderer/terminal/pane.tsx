@@ -3,13 +3,12 @@
 //
 //   <TerminalPane id={terminal} shown name="Shell" />
 
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FROM_TERMINAL } from "../../preload/address.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { OpenLinks } from "../settings/parts/open-links.tsx";
-import { Button } from "../settings/parts/parts.tsx";
+import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { useEngineStatus } from "../shell/engine.ts";
-import { clearAttention, wantsAttention } from "./attention.ts";
 import { isFinishing, refreshTerminal, useTerminal } from "./data.ts";
 import { TerminalView, type ViewState } from "./emulator/view.ts";
 import type { Link } from "./input/links.ts";
@@ -29,22 +28,28 @@ export function TerminalPane({
   id,
   name,
   shown,
+  held = false,
   turned = 0,
-  onTitle,
+  onAgain,
   onClose,
+  children,
 }: {
   /** Of the terminal in the engine. Give it as the `key` too. */
   id: string;
-  /** For a screen reader: what this is. */
+  /** What the user knows it by. Never what a program calls itself. */
   name: string;
   /** One that is not shown goes on, and costs no graphics memory. */
   shown: boolean;
+  /** Its place is being resized by hand: see `TerminalView.hold`. */
+  held?: boolean;
   /** Each time this grows, the keyboard goes to the terminal. */
   turned?: number;
-  /** The program gave itself another name. */
-  onTitle?: (title: string) => void;
+  /** Offered when nothing is left in it: start another one in its place. */
+  onAgain?: (() => Promise<unknown>) | undefined;
   /** Offered when nothing is left in it. */
-  onClose?: () => void;
+  onClose?: (() => void) | undefined;
+  /** More to do when nothing is left in it. */
+  children?: ReactNode;
 }) {
   const place = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<TerminalView>();
@@ -56,17 +61,13 @@ export function TerminalPane({
   const help = useId();
 
   // What changes while it is there. The view itself is made once.
-  const now = useRef({ shown, onTitle, readAloud });
-  now.current = { shown, onTitle, readAloud };
+  const now = useRef({ shown, held, readAloud });
+  now.current = { shown, held, readAloud };
 
   useEffect(() => {
     const { current } = now;
     const made = new TerminalView(id, readLook(undefined, current.readAloud), {
       state: setState,
-      title: (title) => now.current.onTitle?.(title),
-      bell: () => {
-        if (!now.current.shown || !document.hasFocus()) wantsAttention(id);
-      },
       paste: (paste) => setQuestion(aboutPaste(paste)),
       link: (link) => setQuestion(aboutLinks([link])),
       untyped: (code) => {
@@ -75,22 +76,17 @@ export function TerminalPane({
       },
     });
     made.show(current.shown);
+    made.hold(current.held);
     if (place.current) void made.open(place.current);
     setView(made);
     return () => made.dispose();
   }, [id]);
 
+  useEffect(() => view?.hold(held), [view, held]);
   useEffect(() => view?.show(shown), [view, shown]);
   useEffect(() => {
     if (turned > 0) view?.focus();
   }, [view, turned]);
-  useEffect(() => {
-    if (!shown) return;
-    const seen = () => clearAttention(id);
-    if (document.hasFocus()) seen();
-    window.addEventListener("focus", seen);
-    return () => window.removeEventListener("focus", seen);
-  }, [id, shown]);
 
   useEffect(() => {
     const look = () => void view?.setLook(readLook(undefined, readAloud));
@@ -118,6 +114,7 @@ export function TerminalPane({
 
   const finishing = useFinishing(id, view, shown && state.is === "live");
   const note = noteOn(state, terminal, finishing);
+  const again = useAction();
   // A dialog says a moment later that it was closed. The next one stays.
   const close = () => {
     setQuestion((now) => (now?.number === question?.number ? undefined : now));
@@ -158,17 +155,28 @@ export function TerminalPane({
         {note && (
           <>
             <p>{note.text}</p>
-            {note.offer === "resume" && (
-              <Button onClick={() => view?.type(RESUME)}>Show the rest</Button>
-            )}
-            {note.offer === "retry" && (
-              <Button onClick={() => void view?.connect()}>Try again</Button>
-            )}
-            {onClose && (note.over || note.offer !== undefined) && (
-              <Button weight="quiet" onClick={onClose}>
-                Close
-              </Button>
-            )}
+            <div className="terminal-offers">
+              {note.offer === "resume" && (
+                <Button onClick={() => view?.type(RESUME)}>
+                  Show the rest
+                </Button>
+              )}
+              {note.offer === "retry" && (
+                <Button onClick={() => void view?.connect()}>Try again</Button>
+              )}
+              {note.over && onAgain && (
+                <Button busy={again.busy} onClick={() => again.run(onAgain)}>
+                  Start another here
+                </Button>
+              )}
+              {note.over && children}
+              {onClose && (note.over || note.offer !== undefined) && (
+                <Button weight="quiet" onClick={onClose}>
+                  Close
+                </Button>
+              )}
+            </div>
+            {again.problem !== undefined && <Problem>{again.problem}</Problem>}
           </>
         )}
       </div>
@@ -176,6 +184,7 @@ export function TerminalPane({
         <PasteQuestion
           key={question.number}
           paste={question.paste}
+          into={name}
           insert={() => view?.insert(question.paste)}
           close={close}
         />

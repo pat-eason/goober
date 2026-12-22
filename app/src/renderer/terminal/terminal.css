@@ -23,6 +23,12 @@
   overflow: hidden;
 }
 
+/* It is black by itself, and a line of that would show where a terminal that is
+   larger than its place is cut off between two pixels. */
+.terminal-place .xterm .xterm-viewport {
+  background: transparent;
+}
+
 .terminal-note {
   display: flex;
   flex: none;
@@ -43,6 +49,17 @@
   flex: 0 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Without room beside the words they go below them together. */
+.terminal-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.terminal-offers:empty {
+  display: none;
 }
 
 /* With the mouse a link is clicked where it is. These are for the keyboard, and
@@ -90,22 +107,34 @@
 /* The screen of terminals has no space around it. */
 .terminals {
   display: flex;
-  flex: 1;
+  /* It is as high as there is room, whatever is in it. */
+  flex: 1 1 0px;
   flex-direction: column;
   min-height: 220px;
   margin: calc(-1 * var(--pad-screen));
 }
 
+.terminal-choices,
 .terminal-where {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-width: 0;
   white-space: nowrap;
 }
 
+/* One width for all, so that nothing jumps when another one is chosen. The bar
+   around it moves the window, and would keep the clicks for itself. */
 .terminal-where .input {
-  min-width: 0;
-  max-width: 260px;
+  width: clamp(84px, 15vw, 220px);
   font-weight: var(--weight-normal);
+  text-overflow: ellipsis;
+  -webkit-app-region: no-drag;
+}
+
+/* The words around them have no room, and a screen reader still says them. */
+@media (width < 640px) {
+  .terminal-where > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }

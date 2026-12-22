@@ -997,6 +997,7 @@ about one setting, whose key is the `entity_id`.
 | `look.session_side` | left, right | `"left"` | at once | no | yes |
 | `look.home_scene` | rotate, valley, coast, lake, none | `"rotate"` | at once | no | yes |
 | `look.home_animate` | on or off | `true` | at once | no | yes |
+| `look.waiting_still` | on or off | `false` | at once | no | yes |
 | `notify.need` | on or off | `true` | card | no | yes |
 | `notify.done` | on or off | `true` | card | no | yes |
 | `notify.limit` | on or off | `true` | card | no | yes |

@@ -266,7 +266,7 @@ test("a project leads to its terminals for as long as it is open", async ({
   const link = page.locator("main").getByRole("link", { name: "Terminals" });
   await link.click();
   await expect(page).toHaveURL(new RegExp(`#/terminals/${project}$`));
-  await expect(page.locator("main")).toContainText("checkout");
+  await expect(page.getByLabel("Terminals in")).toHaveValue(project);
   await ws.call("project.close", { id: project });
   await ws.open("projects", "project", project);
   await expect(page.getByText("Closed. Nothing new can start")).toBeVisible();

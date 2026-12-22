@@ -53,8 +53,6 @@ interface Seen {
   /** What xterm.js wanted to send, whether a user did it or not. */
   sent: string[];
   states: ViewState[];
-  titles: string[];
-  bells: number;
   pastes: Paste[];
   links: Link[];
   untyped: string[];
@@ -140,8 +138,6 @@ const stage = {
     const seen: Seen = {
       sent: [],
       states: [],
-      titles: [],
-      bells: 0,
       pastes: [],
       links: [],
       untyped: [],
@@ -158,10 +154,6 @@ const stage = {
             void nextPaint(view.term).then((time) =>
               painted.resolve(time + performance.timeOrigin),
             );
-        },
-        title: (title) => seen.titles.push(title),
-        bell: () => {
-          seen.bells += 1;
         },
         paste: (paste) => seen.pastes.push(paste),
         link: (link) => seen.links.push(link),

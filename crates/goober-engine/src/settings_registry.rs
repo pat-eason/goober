@@ -190,6 +190,8 @@ pub const SETTINGS: &[Spec] = &[
     // "none" is no picture.
     Spec::new("look.home_scene", Look, name(&["rotate", "valley", "coast", "lake", "none"], "rotate")).right_away(),
     Spec::new("look.home_animate", Look, switch(true)).right_away(),
+    // The mark on a tab that waits for the user does not move.
+    Spec::new("look.waiting_still", Look, switch(false)).right_away(),
 
     Spec::new("notify.need", Notify, switch(true)).card(),
     Spec::new("notify.done", Notify, switch(true)).card(),
