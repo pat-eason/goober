@@ -123,7 +123,7 @@ test("model_typed_name: what a model is called leads to its id", async ({
   await ws.open("agents", "new");
   const id = field(page, "The model's id");
   for (const [typed, name] of [
-    ["Claude Opus", "Claude Opus 5.5"],
+    ["Claude Opus", "Claude Opus 5.6"],
     ["claude opus 5.5", "Claude Opus 5.5"],
     ["gpt 6.2", "GPT-6.2 Sol"],
   ] as const) {
@@ -202,11 +202,11 @@ test("model_list_age: it says from which day it is, and when that is long ago", 
   await link(page, "Change the model").click();
   expect(await hash(page)).toBe(`#/agents/${margo}/model`);
   await expect(model(page, "Claude Opus 5.5")).toBeFocused();
-  await model(page, "Claude Sonnet 5.5").check();
-  await button(page, "Use Claude Sonnet 5.5").click();
+  await model(page, "Claude Sonnet 5.6").check();
+  await button(page, "Use Claude Sonnet 5.6").click();
   await expect(button(page, "Change model")).toBeFocused();
   await stored(async () => (await agentsIn(ws))[0]?.model).toBe(
-    "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
   );
 });
 
