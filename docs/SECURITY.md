@@ -694,6 +694,16 @@ files that git was told not to look at, a rebase or merge that is not finished,
 submodules, and runs of coding agents that are parked there. What cannot be
 checked is listed as that. Looking starts no program but git, and changes nothing.
 
+**What git cannot see is not in there.** Goober asks git what differs from the
+last commit. Git trusts its own record of the files in this folder, and does not
+read a file again that looks the same in that record. A program that ran in the
+folder can have changed the record, and so keep a change off the list. The dialog
+says so under every report. Nothing is deleted: the folder goes to the Trash with
+everything in it, and can be put back. The other way round, a file that a filter
+manages, such as Git LFS, can be listed although nothing was done to it, because
+no filter runs for the report. The dialog says that too, with the changed files,
+when any settings name a filter.
+
 **Your yes is for what you saw.** It carries a digest of the report, with the
 size, time and number of every file that is named. If anything of it has changed,
 you are asked again. An ignored folder, such as `node_modules`, is one line, and

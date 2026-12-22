@@ -671,7 +671,9 @@ of a separate build worktree.
 | `workspace.delete_merged_branch` | `ById` | `Empty` |
 
 1. Ask for `workspace.report` and show all of it. A group with `checked: false`
-   is one that could not be looked at, or not completely.
+   is one that could not be looked at, or not completely. Say with every report
+   that [git can have missed something](SECURITY.md#removing-a-workspace). With
+   `filters_off`, a file can be in `changed` that nobody has changed.
 2. When the user agrees, send `workspace.remove` with the `seen` of that report.
    Never send one that the user has not seen.
 3. Look at `outcome`:

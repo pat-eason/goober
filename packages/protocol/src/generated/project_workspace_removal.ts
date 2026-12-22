@@ -142,8 +142,15 @@ export type WorkspaceReport = {
    */
   files_stay: boolean;
   /**
-   * Only those with something in them. Without any, nothing in the workspace
-   * exists only there.
+   * The settings of the repository or of the user name filters, and none of
+   * them ran. A file that only a filter knows to be unchanged may be among
+   * the changed ones.
+   */
+  filters_off: boolean;
+  /**
+   * Only those with something in them. Without any, git finds nothing in the
+   * workspace that exists only there. It goes by its own record of the files,
+   * and a program that ran there can have changed that.
    */
   groups: Array<ReportGroup>;
 };

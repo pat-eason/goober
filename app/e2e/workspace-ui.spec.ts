@@ -408,6 +408,82 @@ test("remove_dialog_report: what is only there is seen first, and then it goes t
   expect(await inTrash(ws)).toEqual([]);
 });
 
+const ABOUT_GIT =
+  "A program that ran in this folder could have made git miss some changes. Those would go to the Trash with the folder.";
+const ABOUT_FILTERS =
+  "Files that a filter manages, such as Git LFS, can be listed without having changed.";
+
+test("report_sentence: every report says what git can have missed", async ({
+  ws,
+}) => {
+  const project = await make(ws, await ready(ws));
+  const { page } = ws;
+  const about = dialog(page).getByText(ABOUT_GIT, { exact: true });
+  await ws.open("projects", "project", project.id, "page");
+  await button(page, "Move workspace to the Trash").click();
+  // Without anything in it, and with something.
+  await expect(dialog(page)).toContainText("Nothing in this folder exists");
+  await expect(about).toHaveCount(1);
+  await dialog(page).getByRole("button", { name: "Keep it" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await appendFile(join(pathOf(project), "page.txt"), "two\n");
+  await button(page, "Move workspace to the Trash").click();
+  await expect(group(page, "changed")).toContainText("page.txt");
+  await expect(about).toHaveCount(1);
+  // The long form of it is in the docs.
+  const docs = join(import.meta.dirname, "../../docs/SECURITY.md");
+  expect((await readFile(docs, "utf8")).replace(/\s+/g, " ")).toContain(
+    "Git trusts its own record of the files in this folder",
+  );
+});
+
+test("report_filters_sentence_once: a file can be listed only because of a filter", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const made = await ready(ws);
+  const plain = await make(ws, made, "Plain");
+  await writeFile(join(pathOf(plain), "draft.txt"), "mine\n");
+  // No computer has settings for a filter of this name. Small letters in the
+  // folder are capital ones in the repository.
+  const filter = "filter.goober-tests-own";
+  await git(made.checkout, "config", `${filter}.clean`, "tr a-z A-Z");
+  await git(made.checkout, "config", `${filter}.smudge`, "tr A-Z a-z");
+  const attributes = join(made.checkout, ".gitattributes");
+  await writeFile(attributes, "*.bin filter=goober-tests-own\n");
+  // More than a list may have that is open by itself otherwise.
+  const names = ["a", "b", "c", "d", "e", "f"].map((name) => `${name}.bin`);
+  for (const name of names)
+    await writeFile(join(made.checkout, name), "a picture\n");
+  await git(made.checkout, "add", ".");
+  await git(made.checkout, "commit", "-q", "-m", "Pictures");
+  const project = await make(ws, made);
+  // Every one is saved again just as it was.
+  for (const name of names) {
+    const file = join(pathOf(project), name);
+    expect(await readFile(file, "utf8")).toBe("a picture\n");
+    await writeFile(`${file}.new`, "a picture\n");
+    await rename(`${file}.new`, file);
+  }
+  await ws.open("projects", "project", project.id, "page");
+  await button(page, "Move workspace to the Trash").click();
+  await expect(group(page, "changed").locator("li")).toHaveText(names);
+  await expect(group(page, "changed").getByText(ABOUT_FILTERS)).toBeVisible();
+  await expect(dialog(page).getByText(ABOUT_FILTERS)).toHaveCount(1);
+  expect(await violations(page)).toEqual([]);
+  await dialog(page).getByRole("button", { name: "Keep it" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+
+  // The settings are the same here, but there is no changed file to explain.
+  const { id } = plain.workspace;
+  const report = await ws.call("workspace.report", { id });
+  expect(report.filters_off).toBe(true);
+  await ws.open("projects", "project", plain.id, "page");
+  await button(page, "Move workspace to the Trash").click();
+  await expect(group(page, "untracked")).toContainText("draft.txt");
+  await expect(dialog(page).getByText(ABOUT_FILTERS)).toHaveCount(0);
+});
+
 test("staged_state_line: both dialogs say that what was staged is lost, and it is", async ({
   ws,
 }) => {

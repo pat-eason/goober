@@ -23,9 +23,21 @@ import {
   ignoredLines,
   inOrder,
   type Line,
+  listsFiltered,
   wordsOf,
 } from "./report.ts";
 import { counted, NOT_STAGED } from "./words.ts";
+
+/**
+ * Under every report. Git goes by its own record of the files, and what a
+ * program has done to that nobody can see.
+ */
+const ABOUT_GIT =
+  "A program that ran in this folder could have made git miss some changes. Those would go to the Trash with the folder.";
+
+/** With the changed files, where somebody wonders about them. */
+const ABOUT_FILTERS =
+  "Files that a filter manages, such as Git LFS, can be listed without having changed.";
 
 /** In these the folder is there, and nothing is being done with it. */
 const canGo = ({ workspace: { path, state } }: Project): boolean =>
@@ -195,18 +207,22 @@ export function RemoveDialog({
             <>
               {look.changed && <Changed changes={look.changed} />}
               {worktree && groups.length === 0 && (
-                <p role="status">
-                  Nothing in this folder exists only there. Goober could look at
-                  everything.
-                </p>
+                <p role="status">Nothing in this folder exists only there.</p>
               )}
               {groups.length > 0 && (
                 <div className="report">
                   {groups.map((group) => (
-                    <Group key={group.kind} group={group} />
+                    <Group
+                      key={group.kind}
+                      group={group}
+                      filtered={
+                        group.kind === "changed" && listsFiltered(look.report)
+                      }
+                    />
                   ))}
                 </div>
               )}
+              {worktree && <p className="note">{ABOUT_GIT}</p>}
               {worktree && (
                 <p className="soft">
                   Staying put: the branch{" "}
@@ -361,9 +377,17 @@ const Some = ({
 /** The full id of a commit before its subject. The start of it is enough. */
 const COMMIT = /^([0-9a-f]{9})[0-9a-f]{31,}(?= )/;
 
-function Group({ group }: { group: ReportGroup }) {
+function Group({
+  group,
+  filtered,
+}: {
+  group: ReportGroup;
+  /** Some of them can be here only because no filter ran. */
+  filtered: boolean;
+}) {
   const { kind, checked, count, items } = group;
-  const { title, note } = wordsOf(kind);
+  const words = wordsOf(kind);
+  const note = filtered ? ABOUT_FILTERS : words.note;
   const lines: Line[] =
     kind === "ignored"
       ? ignoredLines(items)
@@ -379,11 +403,12 @@ function Group({ group }: { group: ReportGroup }) {
       className="report-group"
       data-group={kind}
       data-checked={checked}
-      // Nobody else would tell about the first one, and short ones cost nothing.
-      open={kind === "ignored" || items.length <= SOME}
+      // Nobody else would tell about the first one, a large number of the second
+      // needs its reason, and short ones cost nothing.
+      open={kind === "ignored" || filtered || items.length <= SOME}
     >
       <summary>
-        <span className="about-name">{title}</span>
+        <span className="about-name">{words.title}</span>
         <span className="report-amount">{amount(group)}</span>
       </summary>
       {!checked && (

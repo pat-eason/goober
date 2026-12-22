@@ -9,7 +9,11 @@
 //! Nothing in the worktree or in the repository runs. The filters that its
 //! settings name are off, also those that the user's own settings name. A file
 //! that only a filter knows to be unchanged can then be in the list of changed
-//! ones, which does no harm.
+//! ones, which does no harm. The report says when that can be.
+//!
+//! What git says goes by its own record of the files, and a program that ran in
+//! the worktree can have changed that record. Whoever shows a report has to say
+//! so.
 //!
 //! A report has a [seal](Report::seal): a digest of everything that the reader
 //! could have seen in it, and of the size, time and number of every file that is
@@ -105,6 +109,10 @@ pub struct Item {
 pub struct Report {
     pub groups: Vec<Group>,
     pub head: Option<Head>,
+    /// Some settings name filters, and those were off. A file that only a filter
+    /// knows to be unchanged can be among the changed ones. The seal leaves this
+    /// out: a yes is for what is in the lists, and they are in it.
+    pub filters_off: bool,
     digest: [u8; 32],
 }
 
@@ -196,6 +204,7 @@ impl Git {
             work_tree: tree.path(),
         };
         let quiet = quiet(&self.settings(about).await?);
+        let filters_off = quiet.as_deref().is_some_and(has_filters);
         let head = self.head(about).await;
 
         let status = match &quiet {
@@ -262,6 +271,7 @@ impl Git {
         Ok(Report {
             groups,
             head,
+            filters_off,
             digest,
         })
     }
@@ -438,6 +448,11 @@ fn quiet(names: &[String]) -> Option<Vec<String>> {
         ]);
     }
     Some(settings)
+}
+
+/// Whether [`quiet`] had a filter to turn off.
+fn has_filters(quiet: &[String]) -> bool {
+    quiet.iter().any(|it| it.starts_with("filter."))
 }
 
 fn head_text(head: Option<&Head>) -> String {
@@ -725,5 +740,26 @@ impl<'a> Writer<'a> {
 
     fn done(self) -> (Vec<Group>, [u8; 32]) {
         (self.groups, self.seal.0.finalize().into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filters_are_turned_off_and_told() {
+        let off = |names: &[&str]| {
+            let names: Vec<_> = names.iter().map(|it| (*it).to_owned()).collect();
+            quiet(&names)
+        };
+        let none = off(&["core.bare", "filter.odd", "user.name"]).expect("all have names");
+        assert_eq!(none, HONEST);
+        assert!(!has_filters(&none));
+        let some = off(&["core.bare", "filter.lfs.required", "filter.lfs.clean"]);
+        let some = some.expect("all have names");
+        assert!(has_filters(&some));
+        assert_eq!(some.len(), HONEST.len() + 4, "each once: {some:?}");
+        assert_eq!(off(&["filter.a=b.clean"]), None);
     }
 }
