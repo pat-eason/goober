@@ -58,7 +58,8 @@ export class Look<T> {
   readonly seen = (): Seen<T> => this.#seen;
   readonly watch = (changed: () => void): (() => void) => {
     this.#listeners.add(changed);
-    if (this.#isOld) void this.#look();
+    // Whoever comes back to one that had no answer hopes for one.
+    if (this.#isOld || this.#seen.problem !== undefined) void this.#look();
     return () => {
       this.#listeners.delete(changed);
       if (this.#listeners.size > 0) return;

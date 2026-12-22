@@ -345,6 +345,15 @@
   );
 }
 
+.rows-list[role="tree"] > .rows-probe {
+  height: calc(
+    max(var(--text-interface), var(--text-code)) *
+    var(--line-body) +
+    2 *
+    var(--space-1)
+  );
+}
+
 .rows-all {
   position: relative;
 }
@@ -357,6 +366,11 @@
 
 .rows-place > * {
   height: 100%;
+}
+
+/* What is in it is laid out by the row. */
+.for-eyes {
+  display: contents;
 }
 
 /* The ring is on the row that the keys are about, because the list itself is all
@@ -435,6 +449,114 @@
   z-index: 1;
   width: var(--size-icon-small);
   height: var(--size-icon-small);
+}
+
+/* The tree ----------------------------------------------------------------------- */
+
+.files-top {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+
+.files-top > label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Deep down the names keep their room, and only the first steps are seen. */
+.file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: calc(var(--space-2) + min(var(--depth), 9) * 14px)
+    var(--space-3);
+  white-space: nowrap;
+}
+
+.file:hover,
+.rows-list:focus-within .file[aria-selected="true"] {
+  background: var(--color-raised);
+}
+
+.file .icon {
+  flex: none;
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+  color: var(--color-ink-soft);
+}
+
+.file-open {
+  display: flex;
+  flex: none;
+  width: var(--size-icon-small);
+}
+
+.file[aria-expanded="false"] .file-open > .icon {
+  transform: rotate(-90deg);
+}
+
+.file-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.file[data-mark="ignored"] .file-name {
+  color: var(--color-ink-soft);
+}
+
+.file-word,
+.file-secrets,
+.file-mark {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.file-secrets {
+  flex: 0 1000 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.file-dot {
+  width: var(--size-dot);
+  height: var(--size-dot);
+  background: var(--color-track);
+  border-radius: 50%;
+}
+
+.file[data-mark="added"] .file-dot,
+.file[data-mark="untracked"] .file-dot {
+  background: var(--color-added);
+}
+
+.file-note {
+  display: block;
+  align-content: center;
+  overflow: hidden;
+  padding-inline-start: calc(
+    var(--space-2) +
+    min(var(--depth), 9) *
+    14px +
+    2 *
+    (var(--size-icon-small) + var(--space-2))
+  );
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
 }
 
 /* A name that is cut in its middle. */

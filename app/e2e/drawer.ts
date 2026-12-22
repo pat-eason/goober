@@ -28,9 +28,28 @@ export const changesIn = (page: Page): Locator =>
   drawerOf(page)
     .getByRole("listbox", { name: "Changed files" })
     .getByRole("option");
-/** One of them, by what is said of it from the start on. */
+const filesIn = (page: Page): Locator =>
+  drawerOf(page).getByRole("tree", { name: "Files" }).getByRole("treeitem");
+
+/** One of them, by what a screen reader says of it, from the start on. */
+const begins = (text: string) => ({
+  name: new RegExp(`^${text.replace(/[^\w ]/g, "\\$&")}`),
+});
 export const changeOf = (page: Page, name: string): Locator =>
-  changesIn(page).and(page.locator(`[aria-label^="${name}"]`));
+  changesIn(page).and(page.getByRole("option", begins(name)));
+export const fileOf = (page: Page, name: string): Locator =>
+  filesIn(page).and(page.getByRole("treeitem", begins(name)));
+
+/** All of it, one line for each row, with a step for each folder it is in. */
+export const saidOf = (rows: Locator): Promise<string[]> =>
+  rows.evaluateAll((rows) =>
+    rows.map((row) => {
+      const said = row.querySelector(".unseen")?.textContent;
+      const step = "  ".repeat(Number(row.ariaLevel ?? 1) - 1);
+      return step + (said ?? `(${row.textContent})`);
+    }),
+  );
+export const treeIn = (page: Page): Promise<string[]> => saidOf(filesIn(page));
 
 export const storedIn = async (desk: Desk): Promise<Drawer | null> =>
   (await desk.stored()).drawer;

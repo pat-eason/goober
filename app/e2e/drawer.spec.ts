@@ -2,7 +2,7 @@
 // the real engine.
 
 import { existsSync, readFileSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { Desk } from "./desk.ts";
@@ -12,11 +12,14 @@ import {
   changesIn,
   drawerOf,
   edgeOf,
+  fileOf,
   onBranch,
   partOf,
   put,
+  saidOf,
   storedIn,
   TOGGLE,
+  treeIn,
   watchedByApp,
   widthOf,
 } from "./drawer.ts";
@@ -48,21 +51,27 @@ const sizesIn = (desk: Desk): string[] => {
 test("drawer_state_per_session: each session has its own, also after a restart", async ({
   ws,
 }) => {
-  const desk = await Desk.open(ws);
+  const { desk } = await onBranch(ws);
   const other = await desk.another("Refunds");
   const { page } = desk;
+  const compared = () => drawerOf(ws.page).getByLabel("Compared with");
   await toSize(ws, 1440, 900);
   await expect(buttonOf(page)).toHaveAttribute("aria-expanded", "false");
   await expect(drawerOf(page)).toHaveCount(0);
 
   await buttonOf(page).click();
-  await expect(drawerOf(page)).toBeVisible();
+  await compared().selectOption("uncommitted");
   await edgeOf(page).focus();
   for (let step = 0; step < 4; step++) await desk.press("ArrowLeft");
   await expect(edgeOf(page)).toHaveAttribute("aria-valuenow", "420");
   await expect
     .poll(() => storedIn(desk))
-    .toMatchObject({ open: true, width: 420 });
+    .toMatchObject({
+      open: true,
+      width: 420,
+      part: "changes",
+      compare: "uncommitted",
+    });
 
   await other.show();
   await expect(drawerOf(page)).toHaveCount(0);
@@ -75,7 +84,7 @@ test("drawer_state_per_session: each session has its own, also after a restart",
   await ws.restart();
   await toSize(ws, 1440, 900);
   await desk.show();
-  await expect(drawerOf(desk.page)).toBeVisible();
+  await expect(compared()).toHaveValue("uncommitted");
   expect(await widthOf(desk.page)).toBe(420);
   await other.show();
   await expect(buttonOf(desk.page)).toBeVisible();
@@ -252,10 +261,7 @@ async function countedByGit(folder: string, commit: string) {
 }
 
 /** What the drawer says of every file, one line for each. */
-const saidOf = (page: Page): Promise<string[]> =>
-  changesIn(page).evaluateAll((rows) =>
-    rows.map((row) => row.getAttribute("aria-label") ?? ""),
-  );
+const listOf = (page: Page): Promise<string[]> => saidOf(changesIn(page));
 
 test("changes_picker: both comparisons have the files and lines that git has", async ({
   ws,
@@ -304,9 +310,9 @@ test("changes_picker: both comparisons have the files and lines that git has", a
   const byGit = await countedByGit(made, base);
   expect(byGit).toHaveLength(3);
   const all = byGit.map((it) => said(it.path ?? "", it.added, it.removed));
-  expect((await saidOf(page)).sort()).toEqual([...all, fresh, hidden].sort());
+  expect((await listOf(page)).sort()).toEqual([...all, fresh, hidden].sort());
   // It is the last one, and says that nobody knows more.
-  await expect(changesIn(page).last()).toHaveAttribute("aria-label", hidden);
+  await expect(changesIn(page).last()).toHaveAccessibleName(hidden);
   await expect(drawer).toContainText("1 more file is hidden from git");
   const sum = (of: "added" | "removed") =>
     byGit.reduce((sum, it) => sum + it[of], 0);
@@ -320,7 +326,7 @@ test("changes_picker: both comparisons have the files and lines that git has", a
     said(it.path ?? "", it.added, it.removed),
   );
   expect(now).toHaveLength(2);
-  expect((await saidOf(page)).sort()).toEqual([...now, fresh, hidden].sort());
+  expect((await listOf(page)).sort()).toEqual([...now, fresh, hidden].sort());
   await expect
     .poll(async () => (await storedIn(desk))?.compare)
     .toBe("uncommitted");
@@ -340,10 +346,7 @@ test("viewed_count: a tick is for the contents that were there", async ({
   // With the keys, and with the mouse.
   await desk.press("ArrowDown", "ArrowDown", "Space");
   await expect(drawer).toContainText("1 of 3 viewed");
-  await expect(changeOf(page, "b.txt")).toHaveAttribute(
-    "aria-label",
-    /, viewed$/,
-  );
+  await expect(changeOf(page, "b.txt")).toHaveAccessibleName(/, viewed$/);
   await changeOf(page, "a.txt").locator(".change-tick").click();
   await expect(drawer).toContainText("2 of 3 viewed");
 
@@ -392,6 +395,7 @@ test("ignored_not_listed: whichever way git was told, and the drawer says so", a
   ws,
 }) => {
   const { desk, made, main } = await onBranch(ws);
+  const { page } = desk;
   const excludes = join(await ws.folder("settings"), "excludes");
   await writeFile(excludes, "by-me.log\n");
   await git(main, "config", "core.excludesFile", excludes);
@@ -401,12 +405,141 @@ test("ignored_not_listed: whichever way git was told, and the drawer says so", a
     await put(made, name, "1\n");
   await toSize(ws, 1440, 900);
   await desk.press(TOGGLE);
-  const drawer = drawerOf(desk.page);
+  const drawer = drawerOf(page);
   await expect(drawer).toContainText("1 file changed");
   await expect(drawer).toContainText("Files that git ignores aren't listed.");
-  expect(await saidOf(desk.page)).toEqual([
+  expect(await listOf(page)).toEqual([
     ".gitignore, in src, New, 1 added, not viewed",
   ]);
+  // From there one click leads to all of them.
+  await page.getByRole("button", { name: "Show them in Files" }).click();
+  await fileOf(page, "src").click();
+  for (const name of ["by-me.log", "by-info.log", "by-folder.log"])
+    await expect(fileOf(page, `${name}, Ignored`)).toBeVisible();
+});
+
+test("files_tree_marks: folder by folder, with what git says in words", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws, async (main) => {
+    await put(main, "src/lib/deep.ts", "1\n");
+    await put(main, "src/main.ts", "1\n");
+    await put(main, "docs/a.md", "1\n");
+    await git(main, "add", "src", "docs");
+    await git(main, "commit", "-q", "-m", "Second");
+  });
+  const { page } = desk;
+  await put(made, "src/lib/deep.ts", "2\n");
+  await put(made, "added.ts", "1\n");
+  await git(made, "add", "added.ts");
+  await put(made, "photo\u202egnp.exe", "1\n");
+  await put(made, ".env.local", "A=1\n");
+  await put(made, "node_modules/x/index.js", "1\n");
+  await symlink("docs/a.md", join(made, "link.md"));
+
+  await toSize(ws, 1440, 900);
+  await desk.press(TOGGLE);
+  await partOf(page, "Files").click();
+  const top = [
+    "docs",
+    "src, Something in it has changed",
+    ".env.local, May contain secrets, New",
+    ".gitignore",
+    "added.ts, Added",
+    "link.md, Link, New",
+    "page.txt",
+    "photo<U+202E>gnp.exe, New",
+  ];
+  await expect.poll(() => treeIn(page)).toEqual(top);
+  await expect(fileOf(page, "photo")).toHaveText(/photo<U\+202E>gnp\.exe/);
+
+  // One folder at a time, with the mouse and with the keys.
+  await fileOf(page, "src").click();
+  await expect
+    .poll(() => treeIn(page))
+    .toEqual([
+      ...top.slice(0, 2),
+      "  lib, Something in it has changed",
+      "  main.ts",
+      ...top.slice(2),
+    ]);
+  await desk.press("ArrowRight");
+  await expect(fileOf(page, "lib")).toHaveAttribute("aria-selected", "true");
+  await desk.press("ArrowRight");
+  await expect(fileOf(page, "deep.ts, Changed")).toBeVisible();
+  await desk.press("ArrowRight", "ArrowLeft", "ArrowLeft");
+  await expect(fileOf(page, "deep.ts")).toHaveCount(0);
+  await desk.press("ArrowLeft", "ArrowLeft");
+  await expect.poll(() => treeIn(page)).toEqual(top);
+  // Letters lead to a name.
+  await desk.press("p", "a");
+  await expect(fileOf(page, "page.txt")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+
+  // What git ignores is there for whoever asks, and git's own folder never is.
+  await page.getByLabel("Show files that git ignores").check();
+  await expect
+    .poll(() => treeIn(page))
+    .toEqual(["docs", "node_modules, Ignored", ...top.slice(1)]);
+
+  // It is as new as the folder.
+  await rm(join(made, "docs"), { recursive: true });
+  await expect(fileOf(page, "docs")).toHaveCount(0);
+  await put(made, "zebra.txt", "1\n");
+  await expect(fileOf(page, "zebra.txt, New")).toBeVisible();
+});
+
+test("first_opening: changes come first, and files where there is no git", async ({
+  ws,
+}) => {
+  const { desk } = await onBranch(ws);
+  const { page } = desk;
+  await toSize(ws, 1440, 900);
+  await desk.press(TOGGLE);
+  await expect(partOf(page, "Changes")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect
+    .poll(() => storedIn(desk))
+    .toMatchObject({
+      open: true,
+      part: "changes",
+      compare: "since_base",
+    });
+  // From then on it is where the user left it.
+  await partOf(page, "Files").click();
+  await desk.press(TOGGLE);
+  await expect(drawerOf(page)).toHaveCount(0);
+  await desk.press(TOGGLE);
+  await expect(partOf(page, "Files")).toHaveAttribute("aria-selected", "true");
+  await expect(fileOf(page, "page.txt")).toBeVisible();
+
+  const { items } = await ws.call("agent.list", {});
+  const agents = items.map(({ id }) => id);
+  const { project } = await ws.project(agents, {
+    channel: "Notes",
+    project: "Recipes",
+    folder: "recipes",
+  });
+  await put(await ws.folder("recipes"), "soup.md", "Salt.\n");
+  const { id } = await ws.call("session.create", {
+    project_id: project,
+    title: "Soup",
+  });
+  const other = new Desk(ws, project, id);
+  await other.show();
+  await desk.press(TOGGLE);
+  await expect(fileOf(page, "soup.md")).toBeVisible();
+  await expect(partOf(page, "Files")).toBeFocused();
+  await expect(drawerOf(page)).not.toContainText("git");
+  // Whoever goes there all the same hears why there is nothing.
+  await partOf(page, "Changes").click();
+  await expect(drawerOf(page)).toContainText("No git repository");
+  await page.getByRole("button", { name: "Look at the files" }).click();
+  await expect(fileOf(page, "soup.md")).toBeVisible();
 });
 
 test("watch_visible_only: one folder at most, and only while it is on display", async ({
@@ -455,6 +588,42 @@ test("watch_visible_only: one folder at most, and only while it is on display", 
   await expect.poll(() => watchedByApp(ws, [near, spare[0]])).toBe(1);
   await ws.open("home");
   await expect.poll(watched).toBe(0);
+});
+
+test("a11y: both parts are usable without a mouse", async ({ ws }) => {
+  const { desk, made } = await onBranch(ws);
+  const { page } = desk;
+  await put(made, "src/a.ts", "1\n");
+  await put(made, ".env", "1\n");
+  await put(made, ".env.local", "1\n");
+  await put(made, "page.txt", "two\n");
+  await toSize(ws, 1440, 900);
+  await desk.press(TOGGLE);
+  await expect(changesIn(page)).toHaveCount(3);
+  await expect(partOf(page, "Changes")).toBeFocused();
+  expect(await violations(page)).toEqual([]);
+  await expectReachable(page);
+
+  // To the files and back, into the tree and to what is above it.
+  await partOf(page, "Changes").focus();
+  await desk.press("ArrowLeft");
+  await expect(partOf(page, "Files")).toBeFocused();
+  await expect(fileOf(page, "src")).toBeVisible();
+  await desk.press("ArrowDown");
+  const tree = page.getByRole("tree", { name: "Files" });
+  await expect(tree).toBeFocused();
+  await desk.press("Enter");
+  await expect(fileOf(page, "a.ts, New")).toBeVisible();
+  // A screen reader hears of the one that the keys are about.
+  const current = await tree.getAttribute("aria-activedescendant");
+  await expect(page.locator(`[id="${current}"]`)).toHaveAccessibleName(/^src/);
+  expect(await violations(page)).toEqual([]);
+  await expectReachable(page);
+  await tree.focus();
+  await desk.press("Shift+Tab", "Space");
+  await expect(
+    fileOf(page, ".env, May contain secrets, Ignored"),
+  ).toBeVisible();
 });
 
 test("a11y: the drawer has the keyboard only when the user opened it", async ({

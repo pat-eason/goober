@@ -22,10 +22,10 @@ import {
   viewedIn,
 } from "./data/changes.ts";
 import { useLook, useOpenFolder } from "./data/open.ts";
-import { compareIn, hasStart } from "./data/view.ts";
+import { changeTree, compareIn, hasStart } from "./data/view.ts";
 import { goodIn, Nothing, NotWatching, Trouble } from "./notes.tsx";
 import { type MarkProps, type PartProps, registerDrawerPart } from "./parts.ts";
-import { type RowProps, Rows } from "./rows.tsx";
+import { InRow, type RowProps, Rows } from "./rows.tsx";
 import { COMPARED_WITH, wordsFor } from "./words.ts";
 
 const ChangesIcon = () => (
@@ -90,6 +90,13 @@ function Changes(props: PartProps) {
           Goober asks git what has changed, and this folder isn't in a git
           repository.
         </p>
+        <button
+          type="button"
+          className="drawer-link"
+          onClick={() => choose({ part: "files" })}
+        >
+          Look at the files
+        </button>
       </Nothing>
     );
   const answer = goodIn(seen);
@@ -124,7 +131,19 @@ function Changes(props: PartProps) {
         {trouble}
       </List>
       <NotWatching folder={open} />
-      <p className="drawer-foot">Files that git ignores aren't listed.</p>
+      <p className="drawer-foot">
+        Files that git ignores aren't listed.{" "}
+        <button
+          type="button"
+          className="drawer-link"
+          onClick={() => {
+            changeTree(folder.id, { ignored: true });
+            choose({ part: "files" });
+          }}
+        >
+          Show them in Files
+        </button>
+      </p>
     </>
   );
 }
@@ -385,10 +404,11 @@ function Change({
   const canView = canBeViewed(file);
   const words = wordsFor(file);
   if (mark === "changed") words.push("Changed since you viewed it");
-  const spoken = [
+  const said = [
     marked(name),
     folder && `in ${marked(folder)}`,
     ...words,
+    binary && "binary",
     lines && lines.added > 0 && `${lines.added} added`,
     lines && lines.removed > 0 && `${lines.removed} removed`,
     canView && (mark === "viewed" ? "viewed" : "not viewed"),
@@ -401,35 +421,37 @@ function Change({
       role="option"
       className="change"
       aria-selected={isCurrent}
-      aria-label={spoken.filter(Boolean).join(", ")}
       data-viewed={mark === "viewed" || undefined}
       onClick={choose}
     >
-      {/* Only for the mouse. Space does the same. */}
-      {canView && (
-        <span
-          className="change-tick"
-          aria-hidden="true"
-          data-ticked={mark === "viewed" || undefined}
-          title={TICKS[mark ?? "none"]}
-          onClick={tick}
-        >
-          {mark === "viewed" && <TickIcon />}
-        </span>
-      )}
-      <span className="change-name code">
-        <Cut of={name} />
-      </span>
-      {binary && <span className="soft">binary</span>}
-      {lines && <Lines {...lines} />}
-      <span className="change-about soft">
-        {words.map((word) => (
-          <span key={word} className="change-word">
-            {word}
+      <InRow said={said}>
+        {/* Only for the mouse. Space does the same. */}
+        {canView && (
+          // biome-ignore lint/a11y/noStaticElementInteractions: see above.
+          // biome-ignore lint/a11y/useKeyWithClickEvents: see above.
+          <span
+            className="change-tick"
+            data-ticked={mark === "viewed" || undefined}
+            title={TICKS[mark ?? "none"]}
+            onClick={tick}
+          >
+            {mark === "viewed" && <TickIcon />}
           </span>
-        ))}
-        {folder !== "" && <Cut of={folder} />}
-      </span>
+        )}
+        <span className="change-name code">
+          <Cut of={name} />
+        </span>
+        {binary && <span className="soft">binary</span>}
+        {lines && <Lines {...lines} />}
+        <span className="change-about soft">
+          {words.map((word) => (
+            <span key={word} className="change-word">
+              {word}
+            </span>
+          ))}
+          {folder !== "" && <Cut of={folder} />}
+        </span>
+      </InRow>
     </div>
   );
 }

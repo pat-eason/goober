@@ -50,6 +50,25 @@ export interface RowProps {
   "aria-setsize": number;
 }
 
+/**
+ * What is in a row: what is seen of it, and the same as one sentence for a screen
+ * reader. Whatever is undefined or false isn't said.
+ */
+export const InRow = ({
+  said,
+  children,
+}: {
+  said: (string | false | null | undefined)[];
+  children: ReactNode;
+}) => (
+  <>
+    <span className="unseen">{said.filter(Boolean).join(", ")}</span>
+    <span className="for-eyes" aria-hidden="true">
+      {children}
+    </span>
+  </>
+);
+
 export function Rows<T>({
   items,
   keyOf,
@@ -65,8 +84,11 @@ export function Rows<T>({
   /** The key of the row that the keys are about. */
   current: string | undefined;
   setCurrent: (key: string) => void;
-  /** Whatever the arrows up and down don't do. True when it was one of them. */
-  onKey: (item: T, event: KeyboardEvent) => boolean;
+  /**
+   * Whatever the arrows up and down don't do. True when it was one of those, or
+   * the key of the row that it leads to.
+   */
+  onKey: (item: T, event: KeyboardEvent) => boolean | string;
   /** Everything of a row. What is given goes to the element with its role. */
   draw: (item: T, isCurrent: boolean, props: RowProps) => ReactNode;
   role: "listbox" | "tree";
@@ -136,7 +158,14 @@ export function Rows<T>({
       const next = items[to];
       if (next !== undefined) setCurrent(keyOf(next));
       show(to);
-    } else if (!onKey(item, event)) return;
+    } else {
+      const done = onKey(item, event);
+      if (done === false) return;
+      if (done !== true) {
+        setCurrent(done);
+        show(places.get(done) ?? at);
+      }
+    }
     event.preventDefault();
   };
 

@@ -120,5 +120,28 @@ export function useOpenFolder(id: string): OpenFolder {
 export const useLook = <T>({ watch, seen }: Look<T>): Seen<T> =>
   useSyncExternalStore(watch, seen, seen);
 
+/** The same for as many as there are. `looks` stays the same until they change. */
+export function useLooks<T>(looks: readonly Look<T>[]): readonly Seen<T>[] {
+  const [watch, read] = useMemo(() => {
+    let last: readonly Seen<T>[] = [];
+    return [
+      (changed: () => void) => {
+        const all = looks.map((look) => look.watch(changed));
+        return () => {
+          for (const leave of all) leave();
+        };
+      },
+      () => {
+        const now = looks.map((look) => look.seen());
+        const isSame =
+          now.length === last.length && now.every((it, at) => it === last[at]);
+        if (!isSame) last = now;
+        return last;
+      },
+    ] as const;
+  }, [looks]);
+  return useSyncExternalStore(watch, read, read);
+}
+
 export const useIsLate = ({ watch }: OpenFolder): boolean =>
   useSyncExternalStore(watch.listen, watch.isLate, watch.isLate);
