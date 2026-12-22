@@ -28,6 +28,7 @@ export interface PartProps extends MarkProps {
   /** What is beside the drawer, for whatever is opened from here. */
   area: Area;
   session: string;
+  project: string;
 }
 
 export interface Part {

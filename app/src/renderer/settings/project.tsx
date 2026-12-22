@@ -1,6 +1,7 @@
 // Everything about one project.
 
 import type { Project, Session } from "@goober/protocol";
+import { PullRequestSetting } from "../drawer/pull-request/setting.tsx";
 import { ProjectMark } from "../identifiers/marks.tsx";
 import {
   Name,
@@ -138,6 +139,9 @@ export function ProjectSettings({ project }: { project: Project }) {
           <Section title="Building">
             <ProjectTool project={project} disabled={closed} />
             <SuggestSetting project={project} disabled={closed} />
+            {!closed && (
+              <PullRequestSetting project={id} folder={workspace.id} />
+            )}
           </Section>
           <WorkspaceSetup project={project} />
           <ProjectAgents project={project} />

@@ -77,6 +77,11 @@ const api: GooberApi = {
     ipcRenderer.on(CHANNEL.menu, chosen);
     return () => ipcRenderer.off(CHANNEL.menu, chosen);
   },
+  onSleep(handler) {
+    const told = (_event: unknown, isAsleep: boolean) => handler(isAsleep);
+    ipcRenderer.on(CHANNEL.sleep, told);
+    return () => ipcRenderer.off(CHANNEL.sleep, told);
+  },
 };
 
 contextBridge.exposeInMainWorld("goober", api);

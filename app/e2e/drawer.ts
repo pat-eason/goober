@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Drawer } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
+import type { Between } from "./between.ts";
 import { Desk } from "./desk.ts";
 import { quietShell } from "./terminals.ts";
 import { checkout, expect, type Workspace } from "./workspace.ts";
@@ -145,3 +146,24 @@ export async function onBranch(
   await desk.show();
   return { desk, made: path.text, main };
 }
+
+/** The number of the last event that the app can know of. */
+export async function seqOf({ ws, project }: Desk): Promise<number> {
+  const outcome = await ws.goober.call("project.get", { id: project });
+  return (outcome as { result: { seq: number } }).result.seq;
+}
+
+/** Something is up with this folder, or with the project that it belongs to. */
+export const changed = (
+  seq: number,
+  id: string,
+): Parameters<Between["tell"]>[0] => ({
+  push: "event",
+  seq,
+  ts: 0,
+  actor: "system",
+  kind: "workspace.changed",
+  entity_type: "workspace",
+  entity_id: id,
+  data: {},
+});
