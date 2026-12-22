@@ -220,7 +220,7 @@ fn hostile_briefs() {
         "/clear",
         "@/etc/hosts",
         "-p",
-        "--dangerously-skip-permissions",
+        "--resume",
         "\u{1b}[2J\u{1b}]52;c;aGk=\u{7}",
         "abc\u{202e}cba",
         "a\u{e0041}\u{e0042}b",
@@ -255,7 +255,7 @@ fn hostile_briefs() {
                 "claude" => &[],
                 _ => &['@', '$', '!', '/'],
             };
-            for it in list.iter().filter(|it| it["why"] == "command") {
+            for it in list.iter().filter(|it| it["why"] == "tool_command") {
                 let of = |command: &&char| it["shown"] == format!("<U+{:04X}>", **command as u32);
                 assert!(commands.iter().any(|command| of(&command)), "{it}");
             }
@@ -286,7 +286,7 @@ fn what_looks_written_out_and_is_not() {
     let shown = desk.preview("It says <U+202E> here,\u{202e} and a@b there.");
     let expected = json!([
         {"shown": "<U+202E>", "why": "hidden"},
-        {"shown": "<U+0040>", "why": "command"},
+        {"shown": "<U+0040>", "why": "tool_command"},
     ]);
     assert_eq!(shown["written_out"], expected);
 }

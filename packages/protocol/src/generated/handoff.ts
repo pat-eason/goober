@@ -411,7 +411,7 @@ export type StartedBuild = {
   decisions_since: HandoffDecisions;
 };
 
-export type WhyWrittenOut = "hidden" | "command";
+export type WhyWrittenOut = "hidden" | "tool_command";
 
 export type WithoutOpenTasks = {
   /**

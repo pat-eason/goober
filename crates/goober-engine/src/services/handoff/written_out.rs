@@ -18,12 +18,12 @@ pub(super) fn written_out(text: &str, brief: Option<&str>, guard: Guard) -> Vec<
     let found: BTreeSet<_> = marks(text)
         .filter(|it| !typed.contains(it) || brief.contains(*it))
         .filter_map(|it| Some((why(it, guard)?, it)))
-        .map(|(why, it)| (why == WhyWrittenOut::Command, it))
+        .map(|(why, it)| (why == WhyWrittenOut::ToolCommand, it))
         .collect();
     let shown = found.into_iter().map(|(is_command, it)| WrittenOut {
         shown: format!("{BEGINS}{:04X}>", u32::from(it)),
         why: match is_command {
-            true => WhyWrittenOut::Command,
+            true => WhyWrittenOut::ToolCommand,
             false => WhyWrittenOut::Hidden,
         },
     });
@@ -36,7 +36,7 @@ fn why(it: char, guard: Guard) -> Option<WhyWrittenOut> {
         return Some(WhyWrittenOut::Hidden);
     }
     let named = guard.anywhere.contains(&it) || guard.line_start.contains(&it);
-    named.then_some(WhyWrittenOut::Command)
+    named.then_some(WhyWrittenOut::ToolCommand)
 }
 
 /// The characters that stand there as `<U+202E>`.
@@ -75,8 +75,8 @@ mod tests {
                 "Hidden <U+0000>",
                 "Hidden <U+202E>",
                 "Hidden <U+E0041>",
-                "Command <U+0021>",
-                "Command <U+0040>",
+                "ToolCommand <U+0021>",
+                "ToolCommand <U+0040>",
             ]
         );
         assert_eq!(of("a@b and nothing else", None, GUARD), [""; 0]);

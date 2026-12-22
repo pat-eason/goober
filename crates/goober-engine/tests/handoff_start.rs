@@ -119,10 +119,10 @@ fn handoff_no_file_mentions() {
                  <U+0021>ls and !this\n# note"
                     .to_owned(),
                 json!([
-                    {"shown": "<U+0021>", "why": "command"},
-                    {"shown": "<U+0024>", "why": "command"},
-                    {"shown": "<U+002F>", "why": "command"},
-                    {"shown": "<U+0040>", "why": "command"},
+                    {"shown": "<U+0021>", "why": "tool_command"},
+                    {"shown": "<U+0024>", "why": "tool_command"},
+                    {"shown": "<U+002F>", "why": "tool_command"},
+                    {"shown": "<U+0040>", "why": "tool_command"},
                 ]),
             ),
         };

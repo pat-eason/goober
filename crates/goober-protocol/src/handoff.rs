@@ -218,7 +218,7 @@ pub enum WhyWrittenOut {
     Hidden,
     /// This coding tool takes it for something to do, such as a file to read or a
     /// command to run.
-    Command,
+    ToolCommand,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -470,7 +470,7 @@ mod tests {
     #[test]
     fn brief_source_is_an_enum() {
         let source = |value: Value| serde_json::from_value::<BriefSource>(value);
-        let golden = include_str!("../golden/brief_source.json");
+        let golden = include_str!("../golden/brief_source.txt");
         let text = BriefSource::Text(BriefText {
             text: "Add a button that exports the list.".to_owned(),
         });

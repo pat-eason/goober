@@ -2482,7 +2482,7 @@ The answer has an `outcome`:
   Show the tool, the folder with its branch, the tasks and the decisions as well.
 
 `written_out` has the characters that are not sent as they were written. For a `hidden`
-one say that nobody could have seen it, and for a `command` that this coding tool would
+one say that nobody could have seen it, and for a `tool_command` that this coding tool would
 take it for something to do. Show it when the list is not empty.
 
 `running` is the build that works in this folder now. While it does, `handoff.confirm`
