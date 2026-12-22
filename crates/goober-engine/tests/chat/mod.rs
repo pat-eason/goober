@@ -5,7 +5,6 @@
 //! knows how to reach a real provider.
 #![allow(dead_code)] // Not every test binary uses all of it.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
@@ -26,7 +25,7 @@ use tempfile::TempDir;
 
 use crate::common::{Engine, play_the_engine, temp_dir};
 use crate::delivery::Follower;
-use crate::workspace::{App, folders, id};
+use crate::workspace::{App, folders, id, is_in_the_log};
 
 /// Not a test. [`start`] runs this binary again with only this in it.
 #[test]
@@ -125,9 +124,7 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
         })
     });
     on_store(context, registry, "test.rebuild", |store, _: Value| {
-        let before = dump(store)?;
-        store.rebuild_projections()?;
-        Ok(json!(before == dump(store)?))
+        Ok(json!(is_in_the_log(store)?))
     });
     on_store(context, registry, "test.branch", |store, it: Branch| {
         Ok(json!(store.write(move |tx| branch(tx, it))?.value))
@@ -260,28 +257,6 @@ fn shown(value: ValueRef<'_>) -> String {
         ValueRef::Real(it) => it.to_string(),
         ValueRef::Text(it) | ValueRef::Blob(it) => String::from_utf8_lossy(it).into_owned(),
     }
-}
-
-/// Everything that a rebuild has to bring back.
-fn dump(store: &Store) -> Result<BTreeMap<String, Vec<Vec<String>>>, StoreError> {
-    store.read(|r| {
-        let tables = r.query(
-            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
-               AND name NOT LIKE 'search_%' AND name NOT IN ('events', 'content', 'purge_pending')",
-            [],
-            |row| row.get::<_, String>(0),
-        )?;
-        let tables = tables.into_iter().map(|name| {
-            let mut rows = r.query(&format!("SELECT * FROM \"{name}\""), [], |row| {
-                (0..row.as_ref().column_count())
-                    .map(|column| Ok(shown(row.get_ref(column)?)))
-                    .collect::<rusqlite::Result<Vec<_>>>()
-            })?;
-            rows.sort();
-            Ok((name, rows))
-        });
-        tables.collect()
-    })
 }
 
 /// The message that a merge will write one day.
