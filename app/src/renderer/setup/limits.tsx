@@ -72,7 +72,7 @@ function Choose({
   from: readonly string[];
 }) {
   const way = useWay(from);
-  const { title, lead, waiting, action } = way;
+  const { title, lead, waiting, starts } = way;
   const [ask, setAsk] = useState(() =>
     startWith(limits.burst_ask, SUGGESTED.burst_ask),
   );
@@ -85,6 +85,7 @@ function Choose({
   const store = useAction("Not saved.");
   const on = useAction("Your limits are saved, but the session didn't start.");
   const [burst_ask, daily_stop] = [limitOf(ask), limitOf(day)];
+  const none = burst_ask === "off" && daily_stop === "off";
   const suggested = (Object.keys(SUGGESTED) as Name[]).some(
     (name) => limits[name] === null && !touched.includes(name),
   );
@@ -155,13 +156,13 @@ function Choose({
             />
           </div>
           <p className="soft" role="status">
-            {burst_ask === "off" && daily_stop === "off"
+            {none
               ? "Both limits are off, so nothing will stop spending."
-              : `${suggested ? "Suggested amounts. " : ""}They count once you ${way.once}.`}
+              : `${suggested ? "Suggested amounts. " : ""}They count once you ${starts === undefined ? "use them" : "start"}.`}
           </p>
           <div className="buttons">
             <Button type="submit" weight="main" busy={store.busy || on.busy}>
-              {action}
+              {starts ?? (none ? "Go on without limits" : "Use these limits")}
             </Button>
             <ButtonLink weight="quiet" href={way.no}>
               {waiting ? "Not now. Keep the message" : "Not now"}
@@ -181,9 +182,8 @@ interface Way {
   lead: string;
   /** What the user wrote, and the project that it goes to. */
   waiting?: { to: string; text: string } | undefined;
-  /** On the button, and what a press of it is called. */
-  action: string;
-  once: "start" | "use them";
+  /** On the button, when a press of it starts a session as well. */
+  starts?: string;
   /** After both are stored. */
   go: () => Promise<void>;
   /** The way on without choosing. */
@@ -216,18 +216,15 @@ function useWay(from: readonly string[]): Way {
         ? `${plainName(agent.name)} answers through your LiteLLM, and a reply can cost money.`
         : `${plainName(agent.name)} answers with your ${providerName(agent.provider)} key, so every reply costs money.`;
   const lead = `${paid} ${TWO}`;
-  const starts = {
-    title: "One step before your session starts",
-    lead,
-    once: "start",
-  } as const;
+  const title = "One step before your session starts";
 
   if (session && its) {
     const place = { name: plainName(its.name), href: placeOf.project(its.id) };
     return {
-      ...starts,
+      title,
+      lead,
       place,
-      action: `Start your session in ${place.name}`,
+      starts: `Start your session in ${place.name}`,
       go: async () => goTo(placeOf.session(session.id)),
       no: place.href,
     };
@@ -245,9 +242,10 @@ function useWay(from: readonly string[]): Way {
   const canStart = waits ? troubles.size === 0 : isNew;
   if (canStart && project !== undefined && participants.length > 0)
     return {
-      ...starts,
       ...about,
-      action: `Start your session in ${name}`,
+      title,
+      lead,
+      starts: `Start your session in ${name}`,
       go: () => begin(project.id, participants, next.lead, text),
       no: addressFrom(from),
     };
@@ -255,8 +253,6 @@ function useWay(from: readonly string[]): Way {
     ...about,
     title: NAME,
     lead,
-    action: "Use these limits",
-    once: "use them",
     go: async () => goTo(addressFrom(from)),
     no: addressFrom(from),
   };

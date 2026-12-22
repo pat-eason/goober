@@ -344,6 +344,12 @@ test("setup_left: one thing at a time, and it is gone with the first answer", as
 
   await (await left(0, "limits", "Choose limits")).click();
   await expect(heading(page)).toHaveText("Spending limits");
+  // The button says what it does, also when there would be no limit at all.
+  const each = page.getByRole("checkbox", { name: /^(Ask|Stop)/ });
+  for (const limit of await each.all()) await limit.uncheck();
+  await expect(button(page, "Go on without limits")).toBeVisible();
+  await expect(main(page)).toContainText("nothing will stop spending");
+  for (const limit of await each.all()) await limit.check();
   await button(page, "Use these limits").click();
 
   const project = await left(1, "project", "New project");

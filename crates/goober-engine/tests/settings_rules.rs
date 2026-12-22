@@ -183,7 +183,7 @@ fn registry_validation() {
         ("ui.last_place", json!(1), "setting_wrong_type"),
         (
             "ui.last_place",
-            json!("session/Payment step"),
+            json!("session/payment-step"),
             "setting_out_of_range",
         ),
     ] {
