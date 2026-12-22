@@ -1,19 +1,26 @@
 //! The one way to change a document.
 //!
 //! [`change`] takes who asks, and everything that makes a new version of a
-//! document goes through it: what the user types, a new title, and later what
-//! everybody else wants to change. It says which lines are touched and whether
-//! whoever asks may touch them. Nothing else in the engine writes a version, but
-//! for [`create`] here, where nothing is there yet that could be written over.
+//! document goes through it: what the user types, a new title, and what everybody
+//! else wants to change. It says which lines are touched and whether whoever asks
+//! may touch them. Nothing else in the engine writes a version, but for [`create`]
+//! here, where nothing is there yet that could be written over.
+//!
+//! What the user wrote or took is theirs. When somebody else touches a line of
+//! it, the whole change waits for the user, with every edit in it.
 
-use goober_protocol::plan_documents::{PlanDocument, PlanDocumentState};
+use goober_protocol::plan_documents::{
+    PlanDocument, PlanDocumentLimits as Limits, PlanDocumentState,
+};
 use goober_store::{ContentId, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 
+use super::edits::{Applied, Edits, Shown};
 use super::lines::Lines;
+use super::proposals::{Waiting, ended, is_stale, propose};
 use super::rows::{Stored, find, stored};
 use super::who::{By, Who};
 use super::words::check_length;
-use super::{BODY, DocumentError, NOT_FOUND, TITLE, no_document};
+use super::{BODY, DocumentError, NOT_FOUND, TITLE, fault, no_document};
 use crate::services::tasks::{check_project_open, open_plan};
 use crate::services::workspace::Rows;
 
@@ -21,8 +28,29 @@ use crate::services::workspace::Rows;
 pub(super) enum Change {
     /// All of the text, as an editor has it that began with version `base`.
     Text { base: u32, text: String },
+    /// Only some passages of version `base`.
+    Edits { base: u32, edits: Edits },
+    /// What somebody else has proposed.
+    Take(Waiting),
     /// Only the title.
     Title(String),
+}
+
+/// What became of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Done {
+    /// There is a new version.
+    Changed,
+    /// Nothing would be different, so there is none.
+    Same,
+    /// It touches what is the user's, so it waits for them.
+    Waits {
+        proposal: Id,
+        /// Another one of the same writer waited, and is over now.
+        instead: bool,
+    },
+    /// What was to be taken doesn't fit the text any more. It is over now.
+    Stale,
 }
 
 /// A text that a version has: the one that is there, or a new one.
@@ -36,6 +64,8 @@ struct Next {
     title: Its,
     body: Its,
     lines: Lines,
+    /// The proposal that it was.
+    proposal: Option<Id>,
 }
 
 /// An event about one document. Says which project it is in, so that whoever
@@ -85,7 +115,7 @@ fn check_base(base: u32, now: &PlanDocument) -> Result<(), DocumentError> {
     }
 }
 
-fn check_is_user(who: &Who) -> Result<(), DocumentError> {
+pub(super) fn check_is_user(who: &Who) -> Result<(), DocumentError> {
     match who.is_user() {
         true => Ok(()),
         false => Err(DocumentError::refused(
@@ -95,64 +125,172 @@ fn check_is_user(who: &Who) -> Result<(), DocumentError> {
     }
 }
 
-/// Change a document for `who`. It stays as it is when nothing would be
-/// different.
+/// That a project has room for one more document in use. What others than the user
+/// make also counts when it is in the archive, and there is room for less of it.
+/// So the user can always begin one: nobody else can fill the project, and what
+/// they made can be put away.
+pub(super) fn check_room(
+    db: &impl Rows,
+    who: &Who,
+    project: &str,
+    begins: bool,
+) -> Result<(), DocumentError> {
+    let (active, by_others) = db
+        .one(
+            "SELECT count(*) FILTER (WHERE d.state = 'active'),
+               count(*) FILTER (WHERE first.written_by <> 'user')
+             FROM plan_document AS d JOIN plan_document_version AS first
+               ON first.document_id = d.id AND first.version = 1
+             WHERE d.project_id = ?1 AND d.state <> 'purged'",
+            [project],
+            |row| {
+                Ok((
+                    row.get::<_, u32>(0)? as usize,
+                    row.get::<_, u32>(1)? as usize,
+                ))
+            },
+        )?
+        .unwrap_or_default();
+    if active >= Limits::DOCUMENTS {
+        return Err(DocumentError::refused(
+            "too_many_documents",
+            format!(
+                "a project has room for {} documents; put one into the archive first",
+                Limits::DOCUMENTS
+            ),
+        ));
+    }
+    if begins && !who.is_user() && by_others >= Limits::BY_OTHERS {
+        return Err(DocumentError::refused(
+            "too_many_by_others",
+            format!(
+                "a project has room for {} documents that the user didn't begin, and the archive \
+                 counts too; change one that is there",
+                Limits::BY_OTHERS
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Change a document for `who`.
 pub(super) fn change(
     tx: &mut WriteTx<'_>,
     who: &Who,
     id: &Id,
     change: Change,
-) -> Result<(), DocumentError> {
+) -> Result<Done, DocumentError> {
     let now = find(tx, id)?;
     who.check_may_change(tx, &now.project_id, now.plan_session_id.as_deref())?;
     check_open(tx, &now)?;
     let is = stored(tx, id, now.version)?.ok_or_else(no_document)?;
     let number = now.version + 1;
+    let same_title = Its::Same(is.title.clone());
+    let mut by = who.by();
     let (kind, next) = match change {
         Change::Text { base, text } => {
             check_is_user(who)?;
             check_base(base, &now)?;
             if text == is.text {
-                return Ok(());
+                return Ok(Done::Same);
             }
             check_length(&text)?;
-            let lines = is.lines.after_save(&is.text, &text, number);
             let next = Next {
-                title: Its::Same(is.title),
+                title: same_title,
+                lines: is.lines.after_save(&is.text, &text, number),
                 body: Its::New(text),
-                lines,
+                proposal: None,
             };
             ("document.saved", next)
         }
+        Change::Edits { base, edits } => {
+            check_base(base, &now)?;
+            let shown = match who.is_user() {
+                true => Shown::to_the_user(&is.text),
+                false => Shown::to_others(&is.text),
+            };
+            let applied = edits.apply(&is.text, &is.lines, &shown, number)?;
+            if applied.text == is.text {
+                return Ok(Done::Same);
+            }
+            check_length(&applied.text)?;
+            if !who.is_user() {
+                let is_the_users = |line: &usize| is.is_the_users(*line);
+                if who.only_proposes() || applied.touched.iter().any(is_the_users) {
+                    let (proposal, instead) = propose(tx, &by, &now.project_id, id, base, &edits)?;
+                    return Ok(Done::Waits { proposal, instead });
+                }
+                check_nothing_lost(&is, &applied)?;
+            }
+            let next = Next {
+                title: same_title,
+                body: Its::New(applied.text),
+                lines: applied.lines,
+                proposal: None,
+            };
+            ("document.edited", next)
+        }
+        Change::Take(proposal) => {
+            check_is_user(who)?;
+            let applied = match proposal.apply(&is, number) {
+                Ok(applied) if applied.text != is.text => applied,
+                Err(DocumentError::Store(err)) => return Err(err.into()),
+                Ok(_) | Err(DocumentError::Refused(_)) => {
+                    is_stale(tx, &now.project_id, &proposal)?;
+                    return Ok(Done::Stale);
+                }
+            };
+            check_length(&applied.text)?;
+            by = proposal.by;
+            let next = Next {
+                title: same_title,
+                body: Its::New(applied.text),
+                lines: applied.lines,
+                proposal: Some(proposal.id),
+            };
+            ("document.taken", next)
+        }
         Change::Title(title) => {
             check_is_user(who)?;
-            let Stored {
-                title_text,
-                body,
-                lines,
-                ..
-            } = is;
-            if title == title_text {
-                return Ok(());
+            if title == is.title_text {
+                return Ok(Done::Same);
             }
             let next = Next {
                 title: Its::New(title),
-                body: Its::Same(body),
-                lines,
+                body: Its::Same(is.body),
+                lines: is.lines,
+                proposal: None,
             };
             ("document.renamed", next)
         }
     };
-    let by = who.by();
-    let event = event(&by, kind, &now.project_id, id)?;
-    let event = write(tx, event, &by, id, number, next);
+    let taken = next.proposal.clone();
+    let mut event = event(&who.by(), kind, &now.project_id, id)?;
+    if let Some(proposal) = &taken {
+        event = event.data("proposal_id", proposal);
+    }
+    let mut event = write(tx, event, &by, id, number, next);
+    if let Some(proposal) = &taken {
+        event = event.row(ended(proposal, "taken", Some(number)));
+    }
     let set = [
         ("current_version", i64::from(number).into()),
         ("updated_seq", Value::SEQ),
     ];
     let row = RowChange::update("plan_document", [("id", id.into())], set);
     tx.append(event.row(row))?;
-    Ok(())
+    Ok(Done::Changed)
+}
+
+/// That everything the user wrote or took is still there, word for word and in
+/// the same order. An edit that would change it waits, so this can only fail when
+/// something else here is wrong. Then nothing is written.
+fn check_nothing_lost(is: &Stored, applied: &Applied) -> Result<(), DocumentError> {
+    let before = is.the_users(&is.text, &is.lines);
+    match before == is.the_users(&applied.text, &applied.lines) {
+        true => Ok(()),
+        false => Err(fault("an edit would have changed what is the user's")),
+    }
 }
 
 /// Begin a document in the plan of an open session.
@@ -178,6 +316,7 @@ pub(super) fn create(
     check_project_open(tx, &project)?;
     let session = open_plan(tx, &project, session)?;
     check_length(&text)?;
+    check_room(tx, who, &project, true)?;
 
     let id = Id::new();
     let by = who.by();
@@ -200,6 +339,7 @@ pub(super) fn create(
         lines: Lines::all_of(&text, 1),
         title: Its::New(title),
         body: Its::New(text),
+        proposal: None,
     };
     let event = write(tx, event, &by, &id, 1, next);
     tx.append(event)?;
@@ -225,6 +365,7 @@ fn write(
         ("version", i64::from(number).into()),
         ("title_content_id", (&title).into()),
         ("body_content_id", (&body).into()),
+        ("proposal_id", next.proposal.as_ref().into()),
     ];
     let version = RowChange::insert(
         "plan_document_version",
@@ -245,3 +386,7 @@ fn write(
         event.row(RowChange::insert("plan_document_run", key, set))
     })
 }
+
+#[cfg(test)]
+#[path = "change_tests.rs"]
+mod tests;

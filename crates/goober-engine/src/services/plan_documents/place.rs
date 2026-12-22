@@ -5,7 +5,7 @@ use goober_protocol::plan_documents::{PlanDocument, PlanDocumentState as State};
 use goober_protocol::workspace::Versioned;
 use goober_store::{Id, RowChange, Value, WriteTx};
 
-use super::change::{check_place_open, event};
+use super::change::{check_place_open, check_room, event};
 use super::rows::{find, parse};
 use super::who::{Caller, Who};
 use super::{DocumentError, PlanDocuments};
@@ -20,7 +20,10 @@ fn put(tx: &mut WriteTx<'_>, who: &Who, id: &Id, to: State) -> Result<(), Docume
     }
     check_place_open(tx, &now)?;
     let kind = match to {
-        State::Active => "document.unarchived",
+        State::Active => {
+            check_room(tx, who, &now.project_id, false)?;
+            "document.unarchived"
+        }
         State::Archived => "document.archived",
     };
     let set = [("state", to.as_str().into()), ("updated_seq", Value::SEQ)];

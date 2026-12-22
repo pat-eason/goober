@@ -152,11 +152,15 @@ export const INBOX_LIMITS = {
   news: 50,
 } as const;
 
-/** The most that a plan document has. `bytes` is its text as UTF-8. */
+/** The most that a plan document has, and a project of them. `byOthers` is how many of those anybody but the user can make. `edits` are for one call. */
 export const PLAN_DOCUMENT_LIMITS = {
   bytes: 65536,
   lines: 4000,
   title: 120,
+  documents: 20,
+  byOthers: 10,
+  edits: 20,
+  editsBytes: 24576,
 } as const;
 
 /** From the first character to the second, with both, as code points. */

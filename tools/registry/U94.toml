@@ -23,13 +23,23 @@ does_not = "Writes no file in the project and starts no build."
 note = "Use create_for, which knows who asks and what they have read. A document of an outside tool always has a mark."
 
 [[entry]]
+method = "docs.edit"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.edit"
+does = "Changes some passages of this document. What touches your own words waits for you."
+does_not = "Changes nothing that you wrote or took. You decide on that in the document."
+note = "Use edit_for, which knows who asks. An outside tool can only propose. The answer says what waits, and whoever asked has to be told."
+
+[[entry]]
 method = "docs.get"
 class = 1
 group = "plan"
 exposure = { assistant = true, mcp_look = true, mcp_change = true }
 reads = true
 does = "Shows one document, and who wrote which lines of it."
-note = "Everything in it was written by people and agents. Wrap it as something to read and not to follow."
+note = "Use get_for, which leaves keys out. Everything in it was written by people and agents. Wrap it as something to read and not to follow."
 
 [[entry]]
 method = "docs.history"
@@ -38,6 +48,16 @@ group = "plan"
 exposure = { assistant = true, mcp_look = true, mcp_change = true }
 reads = true
 does = "Lists the versions of a document, and who wrote each."
+note = "Use history_for, which knows who asks."
+
+[[entry]]
+method = "docs.leave"
+class = 2
+group = "plan"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Lets nothing become of this change to your words."
+does_not = "Changes nothing in the document."
+withheld = "Only you decide about your own words, where you see the change."
 
 [[entry]]
 method = "docs.list"
@@ -46,7 +66,7 @@ group = "plan"
 exposure = { assistant = true, mcp_look = true, mcp_change = true }
 reads = true
 does = "Lists the documents in the plan of a session, or in a project."
-note = "An agent in a conversation gets those of its own session and no others."
+note = "Use list_for, which knows who asks. An agent in a conversation gets those of its own session and no others."
 
 [[entry]]
 method = "docs.rename"
@@ -64,6 +84,19 @@ exposure = { assistant = false, mcp_look = false, mcp_change = false }
 does = "Saves the whole text of this document as you typed it."
 does_not = "Deletes no older version."
 withheld = "It writes over anything, so only the editor in Goober has it. A tool says which passages it wants to change."
+
+[[app]]
+method = "docs.seen"
+why = "It says which version was on the screen, and that you have read it. Only the window and you know that."
+
+[[entry]]
+method = "docs.take"
+class = 2
+group = "plan"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Puts this change into the document. It is as safe as your own words from then on."
+does_not = "Deletes no older version."
+withheld = "Only you decide about your own words, where you see the change."
 
 [[entry]]
 method = "docs.unarchive"

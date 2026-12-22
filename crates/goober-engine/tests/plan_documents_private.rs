@@ -104,6 +104,53 @@ fn events_carry_no_text() {
     let list = json!({"project_id": project, "scope": "all", "state": "active"});
     let list = ask_for(&mut app, "docs.list", list);
     assert!(canary.is_in(list.to_string().as_bytes()));
+
+    // Edits, with a word that is there, one that is not and one that is there
+    // more than once, and what becomes of them.
+    let mut of_others = Vec::new();
+    let more = format!("{word} more");
+    let edits = |edits: Value| json!({"id": made["id"], "base_version": 3, "edits": edits});
+    for refused in [
+        json!([{"old": format!("{word} less"), "new": word}]),
+        json!([{"old": word, "new": word}]),
+        json!([{"old": more, "new": word}, {"old": more, "new": word}]),
+        json!([{"old": "", "new": word}]),
+        json!([{"old": word}]),
+        json!([{"append": word.repeat(2_000)}]),
+        json!([]),
+    ] {
+        assert_eq!(
+            ask_for(&mut app, "docs.edit", edits(refused.clone())),
+            Value::Null
+        );
+        let mut params = edits(refused);
+        params["by"] = ana.clone();
+        of_others.push(app.ask("test.docs_edit", params)["error"].to_string());
+    }
+    let fits = edits(json!([{"old": more, "new": format!("{word} least")}, {"append": word}]));
+    assert_eq!(ask_for(&mut app, "docs.edit", fits)["value"]["version"], 4);
+    for (method, spoils) in [
+        ("docs.take", false),
+        ("docs.leave", false),
+        ("docs.take", true),
+    ] {
+        let least =
+            json!([{"old": format!("{word} least"), "new": format!("{word}\n{word} least")}]);
+        let id = app.propose(&ana, &made, least);
+        let waits = ask_for(&mut app, "docs.get", of_it.clone());
+        assert!(canary.is_in(waits["value"]["proposals"].to_string().as_bytes()));
+        if spoils {
+            app.save(&made, &format!("{word}\n"));
+        }
+        let done = ask_for(&mut app, method, id);
+        assert_eq!(done.is_null(), spoils, "{method}");
+    }
+    ask_for(&mut app, "docs.take", json!({"proposal_id": word}));
+    ask_for(&mut app, "docs.leave", json!({"proposal_id": word}));
+    let seen = |id: &Value| json!({"id": id, "version": 2, "read_it": true});
+    ask_for(&mut app, "docs.seen", seen(&made["id"]));
+    ask_for(&mut app, "docs.seen", seen(&json!(word)));
+
     ask_for(&mut app, "docs.archive", of_it.clone());
     assert_eq!(ask_for(&mut app, "docs.save", save(3)), Value::Null);
     ask_for(&mut app, "docs.unarchive", of_it);
@@ -122,8 +169,14 @@ fn events_carry_no_text() {
         [
             "document.archived",
             "document.created",
+            "document.edited",
+            "document.left",
+            "document.proposed",
             "document.renamed",
             "document.saved",
+            "document.seen",
+            "document.stale",
+            "document.taken",
             "document.unarchived",
         ]
     );
@@ -138,7 +191,7 @@ fn events_carry_no_text() {
     let names = methods.map(|method| method["name"].as_str().expect("a name").to_owned());
     let all: BTreeSet<_> = names.filter(|it| is_of_the_plan_documents(it)).collect();
     assert_eq!(called, all);
-    for failure in &failures {
+    for failure in failures.iter().chain(&of_others) {
         assert!(!canary.is_in(failure.as_bytes()), "{failure}");
         assert!(!failure.contains("\"internal\""), "{failure}");
     }

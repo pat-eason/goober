@@ -1,5 +1,8 @@
 //! Reading documents.
 
+use std::collections::BTreeSet;
+
+use goober_protocol::decisions::DecisionWriterKind;
 use goober_protocol::plan_documents::{
     GetPlanDocument, ListPlanDocuments, PlanDocument, PlanDocumentHistory, PlanDocumentMarks,
     PlanDocumentPassage, PlanDocumentState, PlanDocumentText, PlanDocumentVersion,
@@ -9,8 +12,11 @@ use goober_protocol::workspace::{Page, StoredText, Versioned};
 use goober_store::{ContentId, Id, Row, StoreError};
 use goober_text::has_hidden;
 
+use super::edits::Shown;
 use super::lines::{Lines, Run, lines, says};
-use super::words::written_out;
+use super::proposals::all_waiting;
+use super::who::{Caller, Who};
+use super::words::{for_others, written_out};
 use super::{DocumentError, PlanDocuments, fault, no_document};
 use crate::services::decisions::writer;
 use crate::services::tasks::check_scope;
@@ -46,6 +52,8 @@ fn document_sql(rest: &str) -> String {
            v.title_content_id, t.body, v.written_by, v.agent_id, v.pairing_id,
            first.written_by, first.agent_id, first.pairing_id, {files}, {web}, {outside},
            coalesce(octet_length(b.body), 0), s.seen_version, s.read_version, made.ts, wrote.ts,
+           (SELECT count(*) FROM plan_document_proposal
+             WHERE document_id = d.id AND state = 'waiting'),
            d.created_seq
          FROM plan_document AS d
            JOIN plan_document_version AS v
@@ -82,8 +90,9 @@ fn document(row: &Row<'_>) -> rusqlite::Result<(i64, PlanDocument)> {
         read: row.get(18)?,
         created_at: row.get(19)?,
         written_at: row.get(20)?,
+        waiting: row.get(21)?,
     };
-    Ok((row.get(21)?, document))
+    Ok((row.get(22)?, document))
 }
 
 /// A document that is there and has its text.
@@ -152,6 +161,24 @@ pub(super) struct Stored {
     pub body: ContentId,
     pub text: String,
     pub lines: Lines,
+    /// The versions with lines here that the user wrote or took. Nobody else can
+    /// change those lines.
+    of_the_user: BTreeSet<u32>,
+}
+
+impl Stored {
+    /// Whether the user wrote or took this line. Counted from 0.
+    pub(super) fn is_the_users(&self, line: usize) -> bool {
+        self.of_the_user.contains(&self.lines.0[line])
+    }
+
+    /// The lines that the user wrote or took, in this text or in one that was
+    /// made of it. What each says is without its line break.
+    pub(super) fn the_users<'a>(&self, text: &'a str, lines_of: &Lines) -> Vec<(&'a str, u32)> {
+        let all = lines(text).map(says).zip(lines_of.0.iter().copied());
+        all.filter(|(_, version)| self.of_the_user.contains(version))
+            .collect()
+    }
 }
 
 /// None for a version that there is not.
@@ -174,8 +201,8 @@ pub(super) fn stored(
     let Some(((title, body), title_text, text)) = texts else {
         return Ok(None);
     };
-    let runs = passages(db, document, version)?;
-    let runs: Vec<Run> = runs
+    let passages = passages(db, document, version)?;
+    let runs: Vec<Run> = passages
         .iter()
         .map(|it| Run {
             from_line: it.from_line,
@@ -194,10 +221,15 @@ pub(super) fn stored(
         body: ContentId::parse(&body)?,
         text,
         lines: written,
+        of_the_user: passages
+            .iter()
+            .filter(|it| it.taken || it.written_by.kind == DecisionWriterKind::User)
+            .map(|it| it.written_in)
+            .collect(),
     }))
 }
 
-fn no_version() -> DocumentError {
+pub(super) fn no_version() -> DocumentError {
     DocumentError::refused(
         "document_version_not_found",
         "the document has no such version",
@@ -210,8 +242,37 @@ impl PlanDocuments {
         &self,
         params: ListPlanDocuments,
     ) -> Result<Page<PlanDocument>, DocumentError> {
+        self.list_as(None, params).await
+    }
+
+    /// The same for somebody else than the user. An agent has to name its own
+    /// session.
+    pub async fn list_for(
+        &self,
+        who: Caller,
+        params: ListPlanDocuments,
+    ) -> Result<Page<PlanDocument>, DocumentError> {
+        let mut page = self.list_as(Some(who.into()), params).await?;
+        for document in &mut page.items {
+            title_for_others(&mut document.title);
+        }
+        Ok(page)
+    }
+
+    async fn list_as(
+        &self,
+        who: Option<Who>,
+        params: ListPlanDocuments,
+    ) -> Result<Page<PlanDocument>, DocumentError> {
         let window = Window::new(params.after, params.limit);
         self.read(move |r| {
+            if let Some(who) = &who {
+                let plan = match &params.scope {
+                    PlanScope::Session(id) => Some(id.as_str()),
+                    PlanScope::None | PlanScope::All => None,
+                };
+                who.check_may_read(r, &params.project_id, plan)?;
+            }
             check_scope(r, &params.project_id, &params.scope)?;
             let (within, plan) = match &params.scope {
                 PlanScope::Session(id) => ("d.plan_session_id IS ?1", Some(id)),
@@ -237,9 +298,43 @@ impl PlanDocuments {
         &self,
         params: GetPlanDocument,
     ) -> Result<Versioned<PlanDocumentText>, DocumentError> {
+        self.get_as(None, params).await
+    }
+
+    /// The same for somebody else than the user. What looks like a key is left
+    /// out, and so is what others have proposed. `hidden_lines` are those that
+    /// they can't change, because there is something in them that they don't see.
+    pub async fn get_for(
+        &self,
+        who: Caller,
+        params: GetPlanDocument,
+    ) -> Result<Versioned<PlanDocumentText>, DocumentError> {
+        let who = Who::from(who);
+        let writer = who.by().writer();
+        let mut got = self.get_as(Some(who), params).await?;
+        let its = &mut got.value;
+        title_for_others(&mut its.document.title);
+        title_for_others(&mut its.version.title);
+        if let StoredText::Text(text) = &mut its.text {
+            let typed = its.typed.take();
+            let stored = typed.as_deref().unwrap_or(text);
+            let shown = Shown::to_others(stored);
+            its.hidden_lines = shown.fixed_lines();
+            *text = shown.text().to_owned();
+        }
+        its.proposals.retain(|it| it.written_by == writer);
+        Ok(got)
+    }
+
+    async fn get_as(
+        &self,
+        who: Option<Who>,
+        params: GetPlanDocument,
+    ) -> Result<Versioned<PlanDocumentText>, DocumentError> {
         let id = parse(&params.id)?;
         self.read(move |r| {
             let document = find(r, &id)?;
+            check_may_read(r, who.as_ref(), &document)?;
             let number = params.version.unwrap_or(document.version);
             let sql = format!(
                 "SELECT its.*, c.body FROM ({VERSIONS} AND v.version = ?2) AS its
@@ -248,8 +343,8 @@ impl PlanDocuments {
             let found = r.one(&sql, (id.as_str(), number), |row| {
                 Ok((version(row)?.1, some_text(row, 15, 16)?))
             })?;
-            let (version, stored) = found.ok_or_else(no_version)?;
-            let (text, typed) = match stored {
+            let (version, body) = found.ok_or_else(no_version)?;
+            let (text, typed) = match body {
                 StoredText::Purged => (StoredText::Purged, None),
                 StoredText::Text(typed) => {
                     let shown = written_out(&typed).into_owned();
@@ -258,10 +353,16 @@ impl PlanDocuments {
                 }
             };
             let hidden_lines = typed.as_deref().map(hidden_lines).unwrap_or_default();
+            let newest = match document.waiting {
+                0 => None,
+                _ => stored(r, &id, document.version)?,
+            };
+            let proposals = newest.map(|it| all_waiting(r, &id, &it)).transpose()?;
             versioned(
                 r,
                 PlanDocumentText {
                     passages: passages(r, &id, number)?,
+                    proposals: proposals.unwrap_or_default(),
                     document,
                     version,
                     text,
@@ -278,10 +379,31 @@ impl PlanDocuments {
         &self,
         params: PlanDocumentHistory,
     ) -> Result<Page<PlanDocumentVersion>, DocumentError> {
+        self.history_as(None, params).await
+    }
+
+    /// The same for somebody else than the user.
+    pub async fn history_for(
+        &self,
+        who: Caller,
+        params: PlanDocumentHistory,
+    ) -> Result<Page<PlanDocumentVersion>, DocumentError> {
+        let mut page = self.history_as(Some(who.into()), params).await?;
+        for version in &mut page.items {
+            title_for_others(&mut version.title);
+        }
+        Ok(page)
+    }
+
+    async fn history_as(
+        &self,
+        who: Option<Who>,
+        params: PlanDocumentHistory,
+    ) -> Result<Page<PlanDocumentVersion>, DocumentError> {
         let id = parse(&params.id)?;
         let window = Window::new(params.after, params.limit);
         self.read(move |r| {
-            find(r, &id)?;
+            check_may_read(r, who.as_ref(), &find(r, &id)?)?;
             let sql =
                 format!("{VERSIONS} AND v.created_seq < ?2 ORDER BY v.created_seq DESC LIMIT ?3");
             let of = (id.as_str(), window.before(), window.rows());
@@ -289,6 +411,24 @@ impl PlanDocuments {
             window.page(r, found)
         })
         .await
+    }
+}
+
+/// That whoever this is may read it. None is the app.
+fn check_may_read(
+    db: &impl Rows,
+    who: Option<&Who>,
+    now: &PlanDocument,
+) -> Result<(), DocumentError> {
+    who.map_or(Ok(()), |who| {
+        who.check_may_read(db, &now.project_id, now.plan_session_id.as_deref())
+    })
+}
+
+/// Also a title that the user typed can have a key in it.
+fn title_for_others(title: &mut StoredText) {
+    if let StoredText::Text(title) = title {
+        *title = for_others(title).into_owned();
     }
 }
 

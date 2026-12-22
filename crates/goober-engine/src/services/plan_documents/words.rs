@@ -12,6 +12,7 @@ use goober_protocol::plan_documents::PlanDocumentLimits as Limits;
 use goober_text::visible;
 
 use super::DocumentError;
+use super::keys::{has_private_key, masked};
 use super::lines::lines;
 use crate::services::workspace::short;
 
@@ -32,11 +33,45 @@ pub(super) fn written_out(text: &str) -> Cow<'_, str> {
     visible(text, KEPT)
 }
 
+/// Text of the user as everybody else gets it: without what looks like a key, and
+/// with hidden characters written out. Text of theirs is the same as before,
+/// because it was stored like that.
+pub(super) fn for_others(text: &str) -> Cow<'_, str> {
+    match masked(text) {
+        Cow::Borrowed(text) => written_out(text),
+        Cow::Owned(text) => Cow::Owned(written_out(&text).into_owned()),
+    }
+}
+
+/// What somebody else than the user writes, as it is stored, and whether
+/// something in it was a key.
+pub(super) fn clean(text: String) -> Result<(String, bool), DocumentError> {
+    let text = with_line_feeds(text);
+    if has_private_key(&text) {
+        // Nothing of it is stored, so that whoever wrote it notices.
+        return Err(DocumentError::refused(
+            "private_key",
+            "there is a private key in this text, so nothing of it was written",
+        ));
+    }
+    let without = masked(&text);
+    let keys = matches!(without, Cow::Owned(_));
+    let clean = written_out(&without).into_owned();
+    Ok((clean, keys))
+}
+
 /// A title: one line, with nothing hidden in it. That is the same for everybody,
 /// because it stands in lists and in what an agent is told.
 pub(super) fn title(text: &str) -> Result<String, DocumentError> {
     short("title", text, Limits::TITLE)?
         .ok_or_else(|| DocumentError::refused("name_empty", "title: there has to be one"))
+}
+
+/// The same of somebody else than the user, and whether something in it was a key.
+pub(super) fn title_of_others(text: &str) -> Result<(String, bool), DocumentError> {
+    let without = masked(text);
+    let keys = matches!(without, Cow::Owned(_));
+    Ok((title(&without)?, keys))
 }
 
 /// That a document has room for this.

@@ -25,6 +25,14 @@ impl PlanDocumentLimits {
     pub const LINES: usize = 4_000;
     /// In code points.
     pub const TITLE: usize = 120;
+    /// In use in one project at once.
+    pub const DOCUMENTS: usize = 20;
+    /// Of a project, made by anybody but the user, with those in the archive.
+    pub const BY_OTHERS: usize = 10;
+    /// In one call of `docs.edit`.
+    pub const EDITS: usize = 20;
+    /// All texts of one such call together, as UTF-8.
+    pub const EDITS_BYTES: usize = 24 * 1024;
 }
 
 /// Whether a document is in use.
@@ -89,6 +97,8 @@ pub struct PlanDocument {
     pub marks: PlanDocumentMarks,
     /// How long its text is, as UTF-8.
     pub bytes: u32,
+    /// How many changes wait for the user. They are in [`PlanDocumentText`].
+    pub waiting: u32,
     /// The newest version that was on the screen. Null for none.
     pub seen: Option<u32>,
     /// The newest version that the user said they have read. Null for none.
@@ -152,6 +162,53 @@ pub struct PlanDocumentText {
     /// Who wrote what, from the first line to the last. A line has the line break
     /// that ends it, so there are no lines in an empty text.
     pub passages: Vec<PlanDocumentPassage>,
+    /// The changes that wait for the user, the oldest first. They are changes of
+    /// the newest version, whichever version the text is of.
+    pub proposals: Vec<PlanDocumentProposal>,
+}
+
+/// A change that somebody else than the user wants, which waits because it touches
+/// what is the user's. A connected tool can only propose. Nothing in the document
+/// is different until the user takes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct PlanDocumentProposal {
+    pub id: String,
+    /// The version that its writer had read.
+    pub base_version: u32,
+    pub written_by: DecisionWriter,
+    /// The version that it becomes has these.
+    pub marks: PlanDocumentMarks,
+    /// The message that it was written with, as far as Goober knows.
+    pub message_id: Option<String>,
+    pub edits: Vec<PlanDocumentProposedEdit>,
+    /// Whether it can still be taken. The text can have changed since, so that a
+    /// passage isn't there any more.
+    pub fits: bool,
+    /// Milliseconds since 1970, UTC.
+    pub created_at: i64,
+}
+
+/// One of the edits of a proposal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct PlanDocumentProposedEdit {
+    /// What it replaces. Null for text at the end of the document.
+    pub old: Option<String>,
+    /// Empty when the passage goes away.
+    pub new: String,
+    /// The lines of the newest version that it is in. Null for text at the end,
+    /// and when the proposal doesn't fit any more.
+    pub lines: Option<PlanDocumentLines>,
+}
+
+/// Lines beside each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct PlanDocumentLines {
+    /// Counted from 1.
+    pub from_line: u32,
+    pub lines: u32,
 }
 
 /// Parameters of `docs.list`, the oldest first.
@@ -215,7 +272,9 @@ pub struct CreatePlanDocument {
 /// as it was still has the name of whoever wrote it. A line that Goober can't
 /// tell for sure is the user's.
 ///
-/// The same text again makes no version.
+/// Each save is a version with the whole text, and is kept. So an editor saves
+/// when the user pauses or leaves, and not with each key. The same text again
+/// makes no version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
@@ -237,6 +296,73 @@ pub struct RenamePlanDocument {
     pub title: String,
 }
 
+/// Parameters of `docs.edit`: all of the edits or none of them. Every `old` is
+/// looked up in the text of the base version, and none may reach into another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct EditPlanDocument {
+    pub id: String,
+    /// The version that was read. With an older one than the newest nothing is
+    /// changed, and the error is `document_changed`.
+    pub base_version: u32,
+    pub edits: Vec<PlanDocumentEdit>,
+}
+
+/// One change of a text. `old` has to be there exactly once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub enum PlanDocumentEdit {
+    Replace(ReplaceInPlanDocument),
+    Append(AppendToPlanDocument),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct ReplaceInPlanDocument {
+    pub old: String,
+    /// Empty to take the passage out.
+    pub new: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct AppendToPlanDocument {
+    /// It begins on a line of its own, at the end.
+    pub append: String,
+}
+
+/// Parameters of `docs.take` and `docs.leave`.
+///
+/// Taking applies the edits to the text as it is now, as a version of whoever
+/// wrote them. When they don't fit any more nothing is changed, the proposal is
+/// over, and the error is `proposal_stale`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct PlanDocumentProposalId {
+    pub proposal_id: String,
+}
+
+/// Parameters of `docs.seen`. What was seen and read never becomes less.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct SeenPlanDocument {
+    pub id: String,
+    /// The one that was on the screen. A newer one that came in the meantime is
+    /// still new.
+    pub version: u32,
+    /// The user said that they have read it. Only then do the marks go away that
+    /// it and those before it have.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub read_it: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,6 +373,24 @@ mod tests {
             assert_eq!(PlanDocumentState::from_name(state.as_str()), Some(state));
         }
         assert_eq!(PlanDocumentState::from_name("purged"), None);
+    }
+
+    #[test]
+    fn an_edit_is_one_of_two() {
+        let read = |it: serde_json::Value| serde_json::from_value::<PlanDocumentEdit>(it).ok();
+        let old = read(serde_json::json!({ "old": "a", "new": "" }));
+        assert!(matches!(old, Some(PlanDocumentEdit::Replace(_))));
+        let end = read(serde_json::json!({ "append": "a" }));
+        assert!(matches!(end, Some(PlanDocumentEdit::Append(_))));
+        for neither in [
+            serde_json::json!({ "old": "a" }),
+            serde_json::json!({ "new": "a" }),
+            serde_json::json!({ "old": "a", "new": "b", "append": "c" }),
+            serde_json::json!({ "append": "a", "at": 1 }),
+            serde_json::json!({}),
+        ] {
+            assert_eq!(read(neither.clone()), None, "{neither}");
+        }
     }
 
     /// Nobody says who they are or what they have seen.

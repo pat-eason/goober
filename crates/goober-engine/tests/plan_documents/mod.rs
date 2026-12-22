@@ -4,10 +4,13 @@
 
 use std::process::Command;
 
-use goober_engine::plan_documents::{Caller, HasRead, WroteIn};
+use goober_engine::plan_documents::{Caller, HasRead, Outcome, Written, WroteIn};
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
-use goober_protocol::plan_documents::CreatePlanDocument;
+use goober_protocol::plan_documents::{
+    CreatePlanDocument, EditPlanDocument, GetPlanDocument, ListPlanDocuments, PlanDocumentEdit,
+    PlanDocumentHistory,
+};
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as V};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -149,6 +152,43 @@ struct Put {
 }
 
 #[derive(Deserialize)]
+struct Edit {
+    by: By,
+    id: String,
+    base_version: u32,
+    edits: Vec<PlanDocumentEdit>,
+}
+
+#[derive(Deserialize)]
+struct Get {
+    by: By,
+    id: String,
+    version: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct ListFor {
+    by: By,
+    list: ListPlanDocuments,
+}
+
+/// What whoever wrote something is told.
+fn told(written: Written) -> Value {
+    let (outcome, proposal, instead) = match written.outcome {
+        Outcome::Applied => ("applied", None, false),
+        Outcome::Unchanged => ("unchanged", None, false),
+        Outcome::Waits {
+            proposal_id,
+            instead_of_another,
+        } => ("waits", Some(proposal_id), instead_of_another),
+    };
+    json!({
+        "value": written.document.value, "outcome": outcome, "proposal": proposal,
+        "instead": instead, "keys_left_out": written.keys_left_out,
+    })
+}
+
+#[derive(Deserialize)]
 struct Pair {
     tier: String,
     /// None for all of them.
@@ -166,7 +206,52 @@ fn add_methods(context: &Context, registry: &mut Registry) {
                 text: it.text,
             };
             let made = documents.create_for(it.by.caller(), new).await;
-            made.map_err(ErrorBody::from)
+            made.map(told).map_err(ErrorBody::from)
+        }
+    });
+    let documents = context.plan_documents.clone();
+    registry.method("test.docs_edit", move |_: AppOrigin, it: Edit| {
+        let documents = documents.clone();
+        async move {
+            let edit = EditPlanDocument {
+                id: it.id,
+                base_version: it.base_version,
+                edits: it.edits,
+            };
+            let done = documents.edit_for(it.by.caller(), edit).await;
+            done.map(told).map_err(ErrorBody::from)
+        }
+    });
+    let documents = context.plan_documents.clone();
+    registry.method("test.docs_get", move |_: AppOrigin, it: Get| {
+        let documents = documents.clone();
+        async move {
+            let (id, version) = (it.id, it.version);
+            let of = GetPlanDocument { id, version };
+            let got = documents.get_for(it.by.caller(), of).await;
+            got.map_err(ErrorBody::from)
+        }
+    });
+    let documents = context.plan_documents.clone();
+    registry.method("test.docs_history", move |_: AppOrigin, it: Put| {
+        let documents = documents.clone();
+        async move {
+            let (after, limit) = (None, None);
+            let of = PlanDocumentHistory {
+                id: it.id,
+                after,
+                limit,
+            };
+            let page = documents.history_for(it.by.caller(), of).await;
+            page.map_err(ErrorBody::from)
+        }
+    });
+    let documents = context.plan_documents.clone();
+    registry.method("test.docs_list", move |_: AppOrigin, it: ListFor| {
+        let documents = documents.clone();
+        async move {
+            let page = documents.list_for(it.by.caller(), it.list).await;
+            page.map_err(ErrorBody::from)
         }
     });
     let documents = context.plan_documents.clone();
@@ -259,6 +344,36 @@ pub trait Write: Talk {
             "id": document["id"], "base_version": self.document(document)["version"], "text": text,
         });
         self.value("docs.save", params)
+    }
+
+    /// What somebody else asks for who has read the newest version.
+    fn edit_params(&mut self, by: &Value, document: &Value, edits: Value) -> Value {
+        let version = self.document(document)["version"].clone();
+        json!({"by": by, "id": document["id"], "base_version": version, "edits": edits})
+    }
+
+    /// Somebody else changes something, and this is what they are told.
+    fn edit_by(&mut self, by: &Value, document: &Value, edits: Value) -> Value {
+        let params = self.edit_params(by, document, edits);
+        self.run("test.docs_edit", params)
+    }
+
+    /// The id of the change that waits then.
+    fn propose(&mut self, by: &Value, document: &Value, edits: Value) -> Value {
+        let told = self.edit_by(by, document, edits);
+        assert_eq!(told["outcome"], "waits", "{told}");
+        json!({"proposal_id": told["proposal"]})
+    }
+
+    /// The document with one version as somebody else than the user gets it.
+    fn read_by(&mut self, by: &Value, document: &Value) -> Value {
+        self.value("test.docs_get", json!({"by": by, "id": document["id"]}))
+    }
+
+    /// The user connects a tool.
+    fn pair(&mut self, tier: &str, projects: Value) -> Value {
+        let id = self.run("test.pair", json!({"tier": tier, "projects": projects}));
+        outside(id.as_str().expect("an id"))
     }
 
     /// The document as it is now, without its text.

@@ -16,12 +16,16 @@
 //!   errors have ids and numbers.
 //!
 //! The parts: `who` says who can ask for something, `lines` who wrote which line,
-//! `words` which form a text has, `change` writes, and `rows` reads.
+//! `words` which form a text has, and `keys` what is left out of it. `edits` finds
+//! passages in a text and changes them. `change` writes, `proposals` lets
+//! something wait, `seen` and `place` keep what is true of the document and not of
+//! its text, and `rows` reads.
 
 use goober_protocol::message::ErrorBody;
 use goober_protocol::plan_documents::{
-    CreatePlanDocument, GetPlanDocument, ListPlanDocuments, PlanDocument, PlanDocumentHistory,
-    RenamePlanDocument, SavePlanDocument,
+    CreatePlanDocument, EditPlanDocument, GetPlanDocument, ListPlanDocuments, PlanDocument,
+    PlanDocumentHistory, PlanDocumentProposalId, RenamePlanDocument, SavePlanDocument,
+    SeenPlanDocument,
 };
 use goober_protocol::workspace::{ById, Versioned};
 use goober_store::{ContentKind, Id, Reader, StoreError, WriteTx};
@@ -31,15 +35,20 @@ use crate::database::Database;
 use crate::registry::Registry;
 
 use super::workspace::{WorkspaceError, versioned};
-use change::{Change, change, create};
+use change::{Change, Done, change, create};
+use edits::Edits;
 use who::Who;
 
 mod change;
+mod edits;
+mod keys;
 mod lines;
 #[cfg(test)]
 mod model_tests;
 mod place;
+mod proposals;
 mod rows;
+mod seen;
 #[cfg(test)]
 mod testing;
 mod who;
@@ -53,10 +62,38 @@ pub type DocumentError = WorkspaceError;
 /// The text of a version.
 const BODY: ContentKind = ContentKind("plan_document");
 const TITLE: ContentKind = ContentKind("plan_document_title");
+/// Of a proposal.
+const EDITS: ContentKind = ContentKind("plan_document_edits");
+
+/// What became of something that somebody else than the user wrote. Whoever wrote
+/// it has to be told all of this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    /// As it is now. Another change has to name this version.
+    pub document: Versioned<PlanDocument>,
+    pub outcome: Outcome,
+    /// Something looked like a key, and is not in what was stored.
+    pub keys_left_out: bool,
+}
+
+/// Whether the text is another one now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Applied,
+    /// It says all of this already.
+    Unchanged,
+    /// Nothing is different until the user takes it.
+    Waits {
+        proposal_id: String,
+        /// An earlier change of the same writer was waiting, and is over now.
+        instead_of_another: bool,
+    },
+}
 
 /// The commands and queries of this service. Copies are the same service.
 ///
-/// Who is not the user can neither send a whole text nor change a title:
+/// Who is not the user can neither send a whole text nor change a title, nor take
+/// what waits for the user:
 ///
 /// ```compile_fail
 /// use goober_engine::plan_documents::{Caller, PlanDocuments};
@@ -76,11 +113,25 @@ const TITLE: ContentKind = ContentKind("plan_document_title");
 /// }
 /// ```
 ///
+/// ```compile_fail
+/// use goober_engine::plan_documents::{Caller, PlanDocuments};
+/// use goober_protocol::plan_documents::PlanDocumentProposalId;
+///
+/// async fn take(documents: &PlanDocuments, who: Caller, params: PlanDocumentProposalId) {
+///     let _ = documents.take(&who, params).await;
+/// }
+/// ```
+///
 /// ```
 /// use goober_engine::AppOrigin;
 /// use goober_engine::plan_documents::PlanDocuments;
-/// use goober_protocol::plan_documents::{RenamePlanDocument, SavePlanDocument};
+/// use goober_protocol::plan_documents::{
+///     PlanDocumentProposalId, RenamePlanDocument, SavePlanDocument,
+/// };
 ///
+/// async fn take(documents: &PlanDocuments, origin: &AppOrigin, params: PlanDocumentProposalId) {
+///     let _ = documents.take(origin, params).await;
+/// }
 /// async fn save(documents: &PlanDocuments, origin: &AppOrigin, params: SavePlanDocument) {
 ///     let _ = documents.save(origin, params).await;
 /// }
@@ -144,13 +195,68 @@ impl PlanDocuments {
         &self,
         who: Caller,
         new: CreatePlanDocument,
-    ) -> Result<Versioned<PlanDocument>, DocumentError> {
+    ) -> Result<Written, DocumentError> {
         let who = Who::from(who);
-        let title = words::title(&new.title)?;
-        let text = words::with_line_feeds(new.text);
-        let text = words::written_out(&text).into_owned();
-        self.command(move |tx| create(tx, &who, &new.session_id, title, text))
+        let (title, in_title) = words::title_of_others(&new.title)?;
+        let (text, in_text) = words::clean(new.text)?;
+        let job = move |tx: &mut WriteTx<'_>| create(tx, &who, &new.session_id, title, text);
+        Ok(Written {
+            document: self.command(job).await?,
+            outcome: Outcome::Applied,
+            keys_left_out: in_title || in_text,
+        })
+    }
+
+    /// Change some passages. All lines that they are in are the user's then.
+    pub async fn edit(
+        &self,
+        origin: &AppOrigin,
+        params: EditPlanDocument,
+    ) -> Result<Versioned<PlanDocument>, DocumentError> {
+        let who = Who::user(origin);
+        let id = rows::parse(&params.id)?;
+        let new = Change::Edits {
+            base: params.base_version,
+            edits: Edits::by_the_user(params.edits)?,
+        };
+        self.command(move |tx| change(tx, &who, &id, new).map(|_| id))
             .await
+    }
+
+    /// The same for somebody else than the user. As soon as one of the edits
+    /// touches what the user wrote or took, all of them wait for the user, and so
+    /// does everything that a connected tool wants to change.
+    pub async fn edit_for(
+        &self,
+        who: Caller,
+        params: EditPlanDocument,
+    ) -> Result<Written, DocumentError> {
+        let who = Who::from(who);
+        let id = rows::parse(&params.id)?;
+        let edits = Edits::by_others(params.edits)?;
+        let keys_left_out = edits.keys_left_out;
+        let new = Change::Edits {
+            base: params.base_version,
+            edits,
+        };
+        let job = move |tx: &mut WriteTx<'_>| {
+            let done = change(tx, &who, &id, new)?;
+            Ok((versioned(tx, rows::find(tx, &id)?)?, done))
+        };
+        let (document, done) = self.write(job).await?;
+        Ok(Written {
+            document,
+            outcome: match done {
+                Done::Changed => Outcome::Applied,
+                Done::Same => Outcome::Unchanged,
+                Done::Waits { proposal, instead } => Outcome::Waits {
+                    proposal_id: proposal.to_string(),
+                    instead_of_another: instead,
+                },
+                Done::Stale => return Err(fault("an edit is no proposal")),
+            },
+            keys_left_out,
+        })
     }
 
     /// The whole text, from the user's editor. What they left alone stays with
@@ -166,7 +272,7 @@ impl PlanDocuments {
             base: params.base_version,
             text: words::with_line_feeds(params.text),
         };
-        self.command(move |tx| change(tx, &who, &id, new).map(|()| id))
+        self.command(move |tx| change(tx, &who, &id, new).map(|_| id))
             .await
     }
 
@@ -179,7 +285,7 @@ impl PlanDocuments {
         let who = Who::user(origin);
         let id = rows::parse(&params.id)?;
         let new = Change::Title(words::title(&params.title)?);
-        self.command(move |tx| change(tx, &who, &id, new).map(|()| id))
+        self.command(move |tx| change(tx, &who, &id, new).map(|_| id))
             .await
     }
 }
@@ -194,8 +300,12 @@ pub(super) fn register(registry: &mut Registry, documents: &PlanDocuments) {
     on.add("docs.history", |it, _, p: PlanDocumentHistory| async move { it.history(p).await });
 
     on.add("docs.create", |it, app, p: CreatePlanDocument| async move { it.create(&app, p).await });
+    on.add("docs.edit", |it, app, p: EditPlanDocument| async move { it.edit(&app, p).await });
     on.add("docs.save", |it, app, p: SavePlanDocument| async move { it.save(&app, p).await });
     on.add("docs.rename", |it, app, p: RenamePlanDocument| async move { it.rename(&app, p).await });
+    on.add("docs.take", |it, app, p: PlanDocumentProposalId| async move { it.take(&app, p).await });
+    on.add("docs.leave", |it, app, p: PlanDocumentProposalId| async move { it.leave(&app, p).await });
+    on.add("docs.seen", |it, app, p: SeenPlanDocument| async move { it.seen(&app, p).await });
     on.add("docs.archive", |it, app, p: ById| async move { it.archive(&app, p.id).await });
     on.add("docs.unarchive", |it, app, p: ById| async move { it.unarchive(&app, p.id).await });
 }

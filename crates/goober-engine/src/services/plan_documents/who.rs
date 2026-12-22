@@ -5,7 +5,7 @@
 //! [`AppOrigin`], which nothing else in the engine can make. Everybody else is a
 //! [`Caller`].
 
-use goober_protocol::decisions::DecisionWriterKind as Kind;
+use goober_protocol::decisions::{DecisionWriter, DecisionWriterKind as Kind};
 use goober_protocol::plan_documents::{PlanDocument, PlanDocumentMarks as Marks};
 use goober_store::{Actor, Id, Value};
 
@@ -85,6 +85,13 @@ impl Who {
 
     pub(super) fn is_user(&self) -> bool {
         matches!(self.0, Inner::User)
+    }
+
+    /// Whether everything that they want to change waits for the user, also what
+    /// nobody but them has written. Goober doesn't know what such a tool has
+    /// read, or who tells it what to do.
+    pub(super) fn only_proposes(&self) -> bool {
+        matches!(self.0, Inner::Other(Caller::Outside { .. }))
     }
 
     /// The session of an agent.
@@ -237,6 +244,14 @@ impl By {
             Kind::Agent => Actor::Agent,
             Kind::Assistant => Actor::Assistant,
             Kind::Outside => Actor::Mcp,
+        }
+    }
+
+    pub(super) fn writer(&self) -> DecisionWriter {
+        DecisionWriter {
+            kind: self.kind,
+            agent_id: self.agent.as_ref().map(Id::to_string),
+            pairing_id: self.pairing.as_ref().map(Id::to_string),
         }
     }
 

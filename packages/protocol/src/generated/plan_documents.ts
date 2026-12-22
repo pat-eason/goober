@@ -3,6 +3,13 @@ import type { DecisionWriter } from "./decisions.js";
 import type { PlanScope } from "./tasks.js";
 import type { StoredText } from "./workspace.js";
 
+export type AppendToPlanDocument = {
+  /**
+   * It begins on a line of its own, at the end.
+   */
+  append: string;
+};
+
 /**
  * Parameters of `docs.create`.
  */
@@ -19,6 +26,20 @@ export type CreatePlanDocument = {
    * It can be empty.
    */
   text: string;
+};
+
+/**
+ * Parameters of `docs.edit`: all of the edits or none of them. Every `old` is
+ * looked up in the text of the base version, and none may reach into another.
+ */
+export type EditPlanDocument = {
+  id: string;
+  /**
+   * The version that was read. With an older one than the newest nothing is
+   * changed, and the error is `document_changed`.
+   */
+  base_version: number;
+  edits: Array<PlanDocumentEdit>;
 };
 
 /**
@@ -84,6 +105,10 @@ export type PlanDocument = {
    */
   bytes: number;
   /**
+   * How many changes wait for the user. They are in [`PlanDocumentText`].
+   */
+  waiting: number;
+  /**
    * The newest version that was on the screen. Null for none.
    */
   seen: number | null;
@@ -102,6 +127,11 @@ export type PlanDocument = {
 };
 
 /**
+ * One change of a text. `old` has to be there exactly once.
+ */
+export type PlanDocumentEdit = ReplaceInPlanDocument | AppendToPlanDocument;
+
+/**
  * Parameters of `docs.history`, the newest version first.
  */
 export type PlanDocumentHistory = {
@@ -111,6 +141,17 @@ export type PlanDocumentHistory = {
    * At most and by default `LIMITS.page`.
    */
   limit?: number;
+};
+
+/**
+ * Lines beside each other.
+ */
+export type PlanDocumentLines = {
+  /**
+   * Counted from 1.
+   */
+  from_line: number;
+  lines: number;
 };
 
 /**
@@ -153,6 +194,66 @@ export type PlanDocumentPassage = {
 };
 
 /**
+ * A change that somebody else than the user wants, which waits because it touches
+ * what is the user's. A connected tool can only propose. Nothing in the document
+ * is different until the user takes it.
+ */
+export type PlanDocumentProposal = {
+  id: string;
+  /**
+   * The version that its writer had read.
+   */
+  base_version: number;
+  written_by: DecisionWriter;
+  /**
+   * The version that it becomes has these.
+   */
+  marks: PlanDocumentMarks;
+  /**
+   * The message that it was written with, as far as Goober knows.
+   */
+  message_id: string | null;
+  edits: Array<PlanDocumentProposedEdit>;
+  /**
+   * Whether it can still be taken. The text can have changed since, so that a
+   * passage isn't there any more.
+   */
+  fits: boolean;
+  /**
+   * Milliseconds since 1970, UTC.
+   */
+  created_at: number;
+};
+
+/**
+ * Parameters of `docs.take` and `docs.leave`.
+ *
+ * Taking applies the edits to the text as it is now, as a version of whoever
+ * wrote them. When they don't fit any more nothing is changed, the proposal is
+ * over, and the error is `proposal_stale`.
+ */
+export type PlanDocumentProposalId = { proposal_id: string };
+
+/**
+ * One of the edits of a proposal.
+ */
+export type PlanDocumentProposedEdit = {
+  /**
+   * What it replaces. Null for text at the end of the document.
+   */
+  old: string | null;
+  /**
+   * Empty when the passage goes away.
+   */
+  new: string;
+  /**
+   * The lines of the newest version that it is in. Null for text at the end,
+   * and when the proposal doesn't fit any more.
+   */
+  lines: PlanDocumentLines | null;
+};
+
+/**
  * Whether a document is in use.
  */
 export type PlanDocumentState = "active" | "archived";
@@ -185,6 +286,11 @@ export type PlanDocumentText = {
    * that ends it, so there are no lines in an empty text.
    */
   passages: Array<PlanDocumentPassage>;
+  /**
+   * The changes that wait for the user, the oldest first. They are changes of
+   * the newest version, whichever version the text is of.
+   */
+  proposals: Array<PlanDocumentProposal>;
 };
 
 /**
@@ -231,12 +337,22 @@ export type RenamePlanDocument = {
   title: string;
 };
 
+export type ReplaceInPlanDocument = {
+  old: string;
+  /**
+   * Empty to take the passage out.
+   */
+  new: string;
+};
+
 /**
  * Parameters of `docs.save`: the whole text as the user wants it. What they left
  * as it was still has the name of whoever wrote it. A line that Goober can't
  * tell for sure is the user's.
  *
- * The same text again makes no version.
+ * Each save is a version with the whole text, and is kept. So an editor saves
+ * when the user pauses or leaves, and not with each key. The same text again
+ * makes no version.
  */
 export type SavePlanDocument = {
   id: string;
@@ -246,4 +362,21 @@ export type SavePlanDocument = {
    */
   base_version: number;
   text: string;
+};
+
+/**
+ * Parameters of `docs.seen`. What was seen and read never becomes less.
+ */
+export type SeenPlanDocument = {
+  id: string;
+  /**
+   * The one that was on the screen. A newer one that came in the meantime is
+   * still new.
+   */
+  version: number;
+  /**
+   * The user said that they have read it. Only then do the marks go away that
+   * it and those before it have.
+   */
+  read_it?: boolean;
 };

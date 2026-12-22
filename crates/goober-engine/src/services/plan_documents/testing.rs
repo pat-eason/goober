@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use goober_protocol::plan_documents::CreatePlanDocument;
 use goober_secrets::MemoryStore;
-use goober_store::{Actor, Id, WriteTx};
+use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, WriteTx};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::change::{Change, change};
+use super::change::{Change, Done, change};
+use super::proposals::{leave, take};
 use super::who::{Caller, HasRead, Who, WroteIn};
 use super::{DocumentError, PlanDocuments};
 use crate::database::Database;
@@ -116,7 +117,26 @@ pub(super) struct Desk {
     pub session: Id,
     agent: Id,
     message: Id,
+    pairing: Id,
     _dirs: [TempDir; 2],
+}
+
+/// A connected tool that may change what is in every project.
+fn pair(tx: &mut WriteTx<'_>) -> Result<Id, StoreError> {
+    let id = Id::new();
+    let name = tx.text(ContentKind::NAME, "Some editor");
+    let row = [
+        ("team_id", "TEAM".into()),
+        ("signing_identifier", (&id).into()),
+        ("name_content_id", (&name).into()),
+        ("tier", "change".into()),
+        ("project_scope", "all".into()),
+        ("state", "active".into()),
+        ("created_seq", goober_store::Value::SEQ),
+    ];
+    let row = RowChange::insert("mcp_pairing", [("id", (&id).into())], row);
+    tx.append(NewEvent::new(Actor::User, "test.paired", "mcp_pairing", &id).row(row))?;
+    Ok(id)
 }
 
 impl Desk {
@@ -159,8 +179,10 @@ impl Desk {
             store.write(move |tx| store_message(tx, Actor::User, message).map(|it| it.value.id))
         });
         let message = stored.await.expect("stored").value;
+        let paired = context.database.run(|store| store.write(pair)).await;
         Self {
             documents: context.plan_documents.clone(),
+            pairing: paired.expect("paired").value,
             session,
             agent: Id::parse(&agent).expect("an id"),
             message: Id::parse(&message).expect("an id"),
@@ -177,6 +199,20 @@ impl Desk {
         }
     }
 
+    pub(super) fn assistant() -> Caller {
+        Caller::Assistant {
+            wrote_in: None,
+            has_read: HasRead::default(),
+        }
+    }
+
+    pub(super) fn outside(&self) -> Caller {
+        Caller::Outside {
+            pairing: self.pairing.clone(),
+            from_own_terminal: false,
+        }
+    }
+
     /// A document that this agent began.
     pub(super) async fn begin(&self, text: &str) -> Id {
         let new = CreatePlanDocument {
@@ -185,13 +221,26 @@ impl Desk {
             text: text.to_owned(),
         };
         let made = self.documents.create_for(self.agent(), new).await;
-        Id::parse(&made.expect("begins").value.id).expect("an id")
+        Id::parse(&made.expect("begins").document.value.id).expect("an id")
     }
 
     /// Change it as the user, with what the app's methods come down to.
-    pub(super) async fn as_user(&self, id: &Id, new: Change) -> Result<(), DocumentError> {
+    pub(super) async fn as_user(&self, id: &Id, new: Change) -> Result<Done, DocumentError> {
         let id = id.clone();
         self.write(move |tx| change(tx, &Who::user_in_a_test(), &id, new))
+            .await
+    }
+
+    /// The user takes a proposal.
+    pub(super) async fn take(&self, proposal: &str) -> Result<Done, DocumentError> {
+        let proposal = proposal.to_owned();
+        self.write(move |tx| Ok(take(tx, &Who::user_in_a_test(), &proposal)?.1))
+            .await
+    }
+
+    pub(super) async fn leave(&self, proposal: &str) -> Result<Id, DocumentError> {
+        let proposal = proposal.to_owned();
+        self.write(move |tx| leave(tx, &Who::user_in_a_test(), &proposal))
             .await
     }
 
