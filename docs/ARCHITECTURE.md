@@ -188,6 +188,7 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   with what it is where it is written, so the parts of the meter are the request
   and cannot drift away from it. The same estimate decides whether a request still
   fits. Nothing of this is stored; it is made when a screen asks.
+  `scripts/measure-context.sh` measures how long that takes.
 - **Threads** branch from any message, also from one in a thread. A thread has
   only its own messages. What it begins with is read from the line it branched
   from, up to the branch, in one query at any depth. So the view of a thread
