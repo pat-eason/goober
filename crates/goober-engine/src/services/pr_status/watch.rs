@@ -264,6 +264,16 @@ impl PrStatuses {
         }
     }
 
+    /// Whether a look that goes on may still ask. The project can have been closed
+    /// since it began, or the folder removed.
+    async fn still_on(&self, id: &Id) -> Result<(), Problem> {
+        match self.is_on(id).await {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(Problem::Cancelled),
+            Err(_) => Err(Problem::Failed(None)),
+        }
+    }
+
     async fn ask(&self, asked: Asked, before: Option<Good>, how: How<'_>) -> Kept {
         let clock = self.setup().clock;
         let args = Args::pull_requests(&asked.repo, &asked.branch);
@@ -370,13 +380,8 @@ impl PrStatuses {
             }
             clock.sleep_until(free).await;
         }
-        // It may have been a while since the look began, and the project can have
-        // been closed since, or the folder removed.
-        match self.is_on(how.folder).await {
-            Ok(Some(_)) => {}
-            Ok(None) => return Err(Problem::Cancelled),
-            Err(_) => return Err(Problem::Failed(None)),
-        }
+        // It may have been a while since the look began.
+        self.still_on(how.folder).await?;
         desk.budget.spend(clock.now().ran);
         // It can be replaced at any time. The new one is looked at like the first
         // one, and one that never stays the same is not started.
@@ -385,7 +390,10 @@ impl PrStatuses {
                 Some(program) => program.clone(),
                 None => {
                     let found = find::find(&places, work, limits, wanted).await?;
-                    desk.program.insert(found).clone()
+                    let found = desk.program.insert(found).clone();
+                    // The user's shell can take its time.
+                    self.still_on(how.folder).await?;
+                    found
                 }
             };
             match run(program, args.clone(), work.clone(), limits, wanted).await {

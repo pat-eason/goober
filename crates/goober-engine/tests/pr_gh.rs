@@ -448,6 +448,27 @@ fn the_shell_hangs() {
     assert_eq!(stand.starts(), [""; 0]);
 }
 
+/// The project is closed while the shell is asked where `gh` is.
+#[test]
+fn the_project_goes_while_the_shell_starts() {
+    let mut stand = Stand::new();
+    let home = stand.home();
+    // Without a `gh` in it, so the one in the folder of the test is taken.
+    let start = "echo x >\"$HOME/began\"\nwhile [ ! -e \"$HOME/go\" ]; do /bin/sleep 0.01; done\n\
+                 export PATH=/usr/bin:/bin\n";
+    fs::write(home.join(".zprofile"), start).expect("writes");
+    stand.turn(true);
+    stand.set_up(json!({"login": true}));
+    stand.watch(false);
+    wait_for("the shell", || lines(&home.join("began")).pop());
+    let project = json!({"id": stand.project});
+    stand.app().call("project.close", project);
+    fs::write(home.join("go"), "").expect("writes");
+    stand.until_told();
+    assert_eq!(stand.watching(), json!(0));
+    assert_eq!(stand.starts(), ["--version"]);
+}
+
 /// Everything at once and in any order, from two apps.
 #[test]
 fn in_any_order() {
