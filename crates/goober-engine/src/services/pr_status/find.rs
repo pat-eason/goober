@@ -291,6 +291,25 @@ mod tests {
         assert_eq!(look(&link), None, "it leads nowhere");
     }
 
+    /// It says which version it is, and writes down that it was started.
+    #[tokio::test]
+    async fn nothing_starts_when_nobody_wants_it() {
+        let (dir, place) = scene();
+        let started = place.with_file_name("started");
+        let says = "#!/bin/sh\necho x >\"${0%/*}/started\"\necho gh version 2.103.3\n";
+        fs::write(&place, says).expect("writes");
+        let program = Program::look(&place).expect("is there").expect("is safe");
+        let work = dir.path().join("work");
+        let wanted = Wanted::new();
+        let ask = || check_version(program.clone(), &work, Limits::default(), &wanted);
+        assert_eq!(ask().await, Ok(program.clone()));
+        fs::remove_file(&started).expect("it was started");
+
+        wanted.end();
+        assert_eq!(ask().await, Err(Problem::Cancelled));
+        assert!(!started.exists());
+    }
+
     #[test]
     fn it_is_the_file_that_was_looked_at() {
         let (_dir, place) = scene();

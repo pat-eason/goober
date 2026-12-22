@@ -111,7 +111,7 @@ mod tests {
         let mut now = 5_000;
         assert!(!pace.begin(now));
         pace.end(true);
-        assert_eq!(pace.due(), now + EVERY);
+        assert_eq!(pace.due(), now + MINUTE);
         for minutes in [2, 4, 8, 15, 15, 15] {
             now = pace.due();
             pace.begin(now);
@@ -120,15 +120,15 @@ mod tests {
         }
         pace.begin(now);
         pace.end(true);
-        assert_eq!(pace.due(), now + EVERY);
+        assert_eq!(pace.due(), now + MINUTE);
 
         pace.end(false);
         assert!(pace.forgive() && !pace.forgive());
-        assert_eq!(pace.due(), now + EVERY);
+        assert_eq!(pace.due(), now + MINUTE);
 
         // Whoever comes back to one that was cut short does not wait a minute.
         pace.begin(now);
-        assert_eq!(pace.due(), now + CLICKS);
+        assert_eq!(pace.due(), now + 10_000);
     }
 
     #[test]

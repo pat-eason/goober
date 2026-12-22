@@ -257,3 +257,41 @@ impl Drop for Folder {
         let _ = fs::remove_dir(&self.0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+    use std::thread;
+
+    use super::*;
+
+    /// Whoever has turned it off can be sure that nothing starts after that.
+    #[test]
+    fn the_end_waits_for_a_start() {
+        let wanted = Wanted::new();
+        let (begins, began) = channel();
+        let (go, goes) = channel::<()>();
+        let (ends, ended) = channel();
+        thread::scope(|scope| {
+            let starting = wanted.clone();
+            let of_start = ends.clone();
+            scope.spawn(move || {
+                starting.begin(|| {
+                    begins.send(()).expect("is waited for");
+                    goes.recv().expect("is told to go on");
+                    of_start.send("the start").expect("is waited for");
+                })
+            });
+            began.recv().expect("begins");
+            let ending = wanted.clone();
+            scope.spawn(move || {
+                ending.end();
+                ends.send("the end").expect("is waited for");
+            });
+            go.send(()).expect("is waited for");
+            assert_eq!(ended.recv(), Ok("the start"));
+            assert_eq!(ended.recv(), Ok("the end"));
+        });
+        assert_eq!(wanted.begin(|| "it began"), None);
+    }
+}
