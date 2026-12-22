@@ -1,5 +1,6 @@
 //! Asks the real providers. Costs a little money and needs real keys, so these
-//! tests are ignored and no automatic run includes them.
+//! tests are ignored and no automatic run includes them. The command below runs
+//! the ones in `live_abilities.rs` too, which need the same keys.
 //!
 //! Give each key to the shell without showing it, then run them by hand:
 //!
@@ -23,6 +24,7 @@
 
 use std::hash::{BuildHasher, Hasher, RandomState};
 
+use goober_chat::abilities::FileAccess;
 use goober_chat::call::{Call, CostBasis, Settlement, Terms};
 use goober_chat::context::{Entry, Speaker, Viewer, render};
 use goober_chat::money::MicroUsd;
@@ -82,6 +84,7 @@ impl<'a> Session<'a> {
                 persona: "You answer briefly.".to_owned(),
                 user: handle("pat"),
                 about_user: String::new(),
+                files: FileAccess::Off,
                 suggest_tasks: false,
                 raise_decisions: false,
             },

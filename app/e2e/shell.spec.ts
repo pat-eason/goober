@@ -80,7 +80,7 @@ test("hardening: a page is given no permission", async ({ goober }) => {
   expect(answers).toEqual(["denied", "denied", "NotAllowedError"]);
 });
 
-test("preload_surface: the page gets nine functions", async ({ goober }) => {
+test("preload_surface: the page gets ten functions", async ({ goober }) => {
   const page = await goober.launch();
   const keys = await page.evaluate(() => Object.keys(window.goober).sort());
   const snapshot = join(import.meta.dirname, "preload-surface.snap");

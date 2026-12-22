@@ -102,7 +102,12 @@ export type AppErrorCode =
   /** The page has too many requests open. This one was not sent. */
   | "too_many_requests"
   /** Not a request that can be sent. */
-  | "bad_request";
+  | "bad_request"
+  /**
+   * It takes a click or a key of the user, right before, that nothing else has
+   * used. This one was not sent.
+   */
+  | "no_click";
 
 /**
  * How a window looks. The engine keeps what the user has chosen. This is what
@@ -165,6 +170,12 @@ export interface GooberApi {
    * whatever the page looks like. Returns a function that ends it.
    */
   onMenu(handler: (choice: MenuChoice) => void): () => void;
+  /**
+   * The Mac is about to sleep, or it has woken up. What was true before that need
+   * not be true after it, and no timer has run in between. Returns a function that
+   * ends it.
+   */
+  onSleep(handler: (isAsleep: boolean) => void): () => void;
 }
 
 /** What the menu of the app has for the page to do. */
@@ -191,6 +202,7 @@ export const CHANNEL = {
   lastLook: "goober:last-look",
   keepLook: "goober:keep-look",
   menu: "goober:menu",
+  sleep: "goober:sleep",
 } as const;
 
 export const appError = (code: AppErrorCode, message: string): ErrorBody => ({

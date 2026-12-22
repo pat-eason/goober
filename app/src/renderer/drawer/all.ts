@@ -3,3 +3,4 @@
 
 import "./files.tsx";
 import "./changes.tsx";
+import "./pull-request/pane.tsx";

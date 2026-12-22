@@ -4,6 +4,7 @@ invoke
 keepLook
 lastLook
 onMenu
+onSleep
 onStatus
 subscribe
 terminalPort
