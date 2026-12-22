@@ -215,7 +215,7 @@ function onArrow(event: KeyboardEvent<HTMLElement>): void {
   const all = [
     ...event.currentTarget.querySelectorAll<HTMLElement>("a, button"),
   ];
-  const at = all.findIndex((it) => it === activeElement);
+  const at = all.indexOf(activeElement as HTMLElement);
   const ways: Record<string, HTMLElement | undefined> = {
     ArrowUp: all[at - 1],
     ArrowDown: all[at + 1],
