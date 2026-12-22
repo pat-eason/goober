@@ -19,7 +19,7 @@ use goober_agents::{Codex, CodingAgentAdapter, prompt};
 use serde_json::{Value, json};
 use workspace::App;
 
-/// AC1: element by element what Goober passes, for a start and a resume, each
+/// Element by element what Goober passes, for a start and a resume, each
 /// with and without a text. The stand-in also refuses anything else.
 #[test]
 fn codex_argv_exact() {
@@ -82,7 +82,7 @@ fn codex_argv_exact() {
     }
 }
 
-/// AC1: a Codex that cannot run without the shared server, or that takes no
+/// A Codex that cannot run without the shared server, or that takes no
 /// prompt after its options, is not started; nor is one that is too old.
 #[test]
 fn codex_version_unsupported() {
@@ -159,7 +159,7 @@ fn codex_version_unsupported() {
     assert_eq!(paths["tools.codex.path"], json!(elsewhere));
 }
 
-/// AC7: what the text says is written out where Codex would act on it, and the
+/// What the text says is written out where Codex would act on it, and the
 /// card's text is the argument, byte for byte. Codex gets no variable for it.
 #[test]
 fn codex_mention_guard() {
@@ -185,7 +185,7 @@ fn codex_mention_guard() {
     codex::quit(&mut yard, &run, &mut tool);
 }
 
-/// AC8: the command of each hook is the app's program, by its absolute path in
+/// The command of each hook is the app's program, by its absolute path in
 /// single quotes, and the same on each launch. Codex runs it as shell text, so a
 /// path with a space and quotes has to arrive whole.
 #[test]
@@ -245,7 +245,7 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-/// AC3: nothing in Codex's own folder in the home folder is opened, listed or
+/// Nothing in Codex's own folder in the home folder is opened, listed or
 /// written, and no variable of Codex's is set. The folder is closed to everybody
 /// while Goober works, so any try would fail; afterwards it is exactly as it was.
 #[test]

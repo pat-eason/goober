@@ -119,7 +119,7 @@ fn only_hook_keys(table: &Table) {
     }
 }
 
-/// AC1: the whole list equals a written one, element by element.
+/// The whole list equals a written one, element by element.
 #[test]
 fn codex_argv_exact() {
     let hook = Path::new(HOOK);
@@ -327,7 +327,7 @@ fn codex_version_supported() {
     assert_eq!(Codex.version_args(), ["--version"]);
 }
 
-/// AC7: `@` and `$` are written out anywhere; `/` and `!` where a line begins.
+/// `@` and `$` are written out anywhere; `/` and `!` where a line begins.
 /// What the card shows is the argument, byte for byte.
 #[test]
 fn codex_mention_guard() {
@@ -377,7 +377,7 @@ fn codex_mention_guard() {
     );
 }
 
-/// AC8: an absolute path in single quotes, the same on each launch, for any
+/// An absolute path in single quotes, the same on each launch, for any
 /// path that the app can be at.
 #[test]
 fn codex_hook_command_stable() {

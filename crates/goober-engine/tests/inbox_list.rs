@@ -32,7 +32,7 @@ fn kinds(items: &Value) -> Vec<String> {
     items.map(kind).collect()
 }
 
-/// AC1: one of each, in the order of the rules, although they came about the
+/// One of each, in the order of the rules, although they came about the
 /// other way round. The table for the user is compared in `services/inbox/words.rs`.
 #[test]
 fn inbox_order() {
@@ -199,7 +199,7 @@ fn one_order_one_list() {
     assert_eq!(desk.app().put_off().len(), expected.len() - 1);
 }
 
-/// AC2: whoever ends it and wherever, it is gone for both windows, and both are
+/// Whoever ends it and wherever, it is gone for both windows, and both are
 /// told of it by an event.
 #[test]
 fn inbox_derived_ends() {
@@ -290,7 +290,7 @@ fn closed_projects_do_not_wait() {
     assert_eq!(kinds(&desk.app().inbox()["items"]), waits);
 }
 
-/// AC5: a call has one item in it, and only Goober's own questions are answered.
+/// A call has one item in it, and only Goober's own questions are answered.
 #[test]
 fn inbox_no_answer_all() {
     let described = describe_protocol();
@@ -366,7 +366,7 @@ fn inbox_no_answer_all() {
     assert_eq!(now, events, "nothing has happened");
 }
 
-/// AC7: what needs no answer is not in the list and not counted.
+/// What needs no answer is not in the list and not counted.
 #[test]
 fn inbox_news_apart() {
     let mut desk = Desk::new();
@@ -416,7 +416,7 @@ fn inbox_news_apart() {
     assert_eq!(news(&mut desk), now);
 }
 
-/// AC15: the number of runs that ask and of agents that are held is that of the
+/// The number of runs that ask and of agents that are held is that of the
 /// tabs that wait, whatever happens.
 #[test]
 fn inbox_same_source_as_tabs() {
