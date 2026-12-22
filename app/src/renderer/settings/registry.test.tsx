@@ -117,7 +117,11 @@ test("look_registry_entries: other words for how Goober looks lead to it", () =>
   expect(found("font")).toEqual(["look.font", "look.mono"]);
   expect(found("high contrast")).toEqual(["look.palette"]);
   expect(found("banner")).toEqual(["look.home_scene", "look.home_animate"]);
-  expect(found("animation")).toEqual(["look.home_animate"]);
+  expect(found("animation")).toEqual([
+    "look.home_animate",
+    "look.waiting_still",
+  ]);
+  expect(found("blink")).toEqual(["look.waiting_still"]);
   expect(found("no picture")).toEqual(["look.home_scene"]);
   expect(found("reset")).toContain("look.standard");
 });

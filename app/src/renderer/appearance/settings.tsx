@@ -77,11 +77,22 @@ function Appearance({ rest }: { rest: readonly string[] }) {
           session list. Both show as chosen here once the window is wider.
         </p>
       </Part>
+      <Part title="Tabs">
+        <Toggle
+          name="Keep waiting tabs still"
+          note="A tab that waits for you has a ring that pulses. With this on the ring stays, and it doesn't move."
+          on={look["look.waiting_still"]}
+          save={keepStill}
+          data-setting-id="look.waiting_still"
+        />
+      </Part>
       <OnHome look={look} />
       <Standard />
     </>
   );
 }
+
+const keepStill = (on: boolean) => choose("look.waiting_still", on);
 
 // Colours ------------------------------------------------------------------------------
 
@@ -539,6 +550,13 @@ const CONTROLS: readonly Control[] = [
     synonyms: ["banner", "animation", "motion", "movement"],
     kind: "switch",
     apply: animateHome,
+  },
+  {
+    id: "look.waiting_still",
+    label: "Keep waiting tabs still",
+    synonyms: ["pulse", "blinking", "flashing", "ring", "animation", "motion"],
+    kind: "switch",
+    apply: keepStill,
   },
   {
     id: STANDARD_LOOK,
