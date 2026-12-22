@@ -756,8 +756,17 @@ test("kind_icons_fixed: one icon for each kind, whatever something is called", a
     const icons = desk.menu.locator(".kind-icon");
     await expect(icons).toHaveCount(6);
     expect(await drawing(icons)).toEqual(all);
-    // The entry that has the keyboard has another background.
+    // The entry that has the keyboard has another background. It gets it just
+    // after the list is there.
+    const entry = desk.menu.locator('[role="menuitem"]:focus');
+    await expect(entry).toHaveCount(1);
     await desk.menu.evaluate((it) => (it as HTMLElement).focus());
+    await expect(entry).toHaveCount(0);
+    // The dot of a run is over a corner of its icon, and its edge is not drawn
+    // the same each time.
+    await desk.menu.locator(".tab-mark").evaluateAll((marks) => {
+      for (const mark of marks) (mark as HTMLElement).style.opacity = "0";
+    });
     const taken: Buffer[] = [];
     for (const icon of await icons.all())
       taken.push(await icon.locator("svg").screenshot());
