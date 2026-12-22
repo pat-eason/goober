@@ -1,3 +1,82 @@
+/* Which model an agent answers with. */
+.model-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.plain.model-list > legend {
+  padding-block-end: 0;
+  font-weight: var(--weight-strong);
+}
+
+.model-note {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+
+.model-group {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  min-width: 0;
+}
+
+.model-group > .note {
+  padding-block-end: var(--space-1);
+}
+
+.model-group > .button-quiet {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+.model-group + .model-group:last-of-type {
+  padding-block-start: var(--space-2);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+/* Its words stand where the others do, and only what is behind them is wider. */
+.model-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: stretch;
+  gap: 0 12px;
+  min-height: calc(var(--size-control) + 8px);
+  margin-inline: calc(-1 * var(--space-3));
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.model-row:has(:checked) {
+  background: var(--color-control);
+}
+
+.model-usual {
+  padding-inline-start: 6px;
+  color: var(--color-track);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-normal);
+}
+
+.model-other {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-self: stretch;
+  padding-block: var(--space-2);
+}
+
+.model-meant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
 /* The page about LiteLLM. */
 .input[data-setting-id="litellm.address"],
 .add-model > .input,

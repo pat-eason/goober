@@ -13,6 +13,7 @@ import { plainName } from "../identifiers/names.tsx";
 import { useAnswer } from "../nav/data/answer.ts";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
+import { useWayBack } from "../nav/way-back.tsx";
 import { LiteLlmRow, litellmPage } from "../providers/litellm.tsx";
 import { call } from "../shell/engine.ts";
 import { chooseLimits, limitsChosen } from "./limits-first.ts";
@@ -21,6 +22,7 @@ import { announce } from "./parts/messages.ts";
 import {
   About,
   Button,
+  ButtonLink,
   Section as Part,
   Problem,
   useAction,
@@ -38,15 +40,41 @@ export function useKey(provider: string) {
   return useAnswer(ask);
 }
 
-function Keys() {
+/**
+ * Whoever was sent here has the way back in the address, behind the key that
+ * they came for. It is the one thing to do once a key is there.
+ */
+function Keys({ rest: [wanted, ...from] }: { rest: readonly string[] }) {
+  const way = useWayBack(from);
+  const [saved, setSaved] = useState(false);
+  const back = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (saved) back.current?.focus();
+  }, [saved]);
   return (
     <Part title="Where chat agents get their models">
       <div className="rows">
         {companyOptions.map(([provider]) => (
-          <KeyRow key={provider} provider={provider} />
+          <KeyRow
+            key={provider}
+            provider={provider}
+            wanted={wanted === `keys.${provider}`}
+            {...(way && { saved: () => setSaved(true) })}
+          />
         ))}
-        <LiteLlmRow />
+        <LiteLlmRow from={from} />
       </div>
+      {way && (
+        <div className="buttons">
+          <ButtonLink
+            ref={back}
+            href={way.href}
+            weight={saved ? "main" : "quiet"}
+          >
+            Back to {way.name}
+          </ButtonLink>
+        </div>
+      )}
       <p className="note">
         Keys live in the Mac Keychain. Goober can use a key, but can't show it
         to you again. A test sends one short message and costs a fraction of a
@@ -68,19 +96,31 @@ function users(agents: readonly Agent[]): string {
 /** What a test came to. */
 type Tested = "works" | { problem: string } | { priceless: string };
 
-function KeyRow({ provider }: { provider: Company }) {
+function KeyRow({
+  provider,
+  wanted,
+  saved,
+}: {
+  provider: Company;
+  /** The user came to add this one, so its field is open if there is none. */
+  wanted: boolean;
+  /** Takes the keyboard from here once a key is stored. */
+  saved?: () => void;
+}) {
   const name = COMPANIES[provider];
   const { answer, again } = useKey(provider);
   const agents = [...useAll("agents").values()].filter(
     (agent) => agent.provider === provider && !agent.archived,
   );
   const limits = useLimits();
-  const [editing, setEditing] = useState(false);
+  /** Undefined until the user has pressed something here. */
+  const [chosen, setEditing] = useState<boolean>();
   const [removing, setRemoving] = useState(false);
   const [tested, setTested] = useState<Tested>();
   const { busy, run } = useAction();
   const row = useRef<HTMLDivElement>(null);
   const has = answer.state === "answered" && answer.value;
+  const editing = chosen ?? (wanted && answer.state === "answered" && !has);
 
   /** To where the buttons are again, once what had the focus is gone. */
   const toButtons = () =>
@@ -170,7 +210,12 @@ function KeyRow({ provider }: { provider: Company }) {
       {editing && (
         <KeyForm
           provider={provider}
-          saved={() => changed(`${name} key saved.`)}
+          saved={() => {
+            changed(`${name} key saved.`);
+            if (saved === undefined) return;
+            before.current = undefined;
+            saved();
+          }}
           cancel={() => {
             setEditing(false);
             toButtons();
