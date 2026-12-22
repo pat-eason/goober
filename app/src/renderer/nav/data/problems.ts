@@ -263,7 +263,7 @@ const SENTENCES: Record<string, string> = {
     "This project works in a folder of yours, so there is nothing to set up.",
   worktree_not_made: "Git couldn't make the workspace.",
   checkout_filter_failed:
-    "A filter that the repository uses for its files failed, for example Git LFS.",
+    "A filter that the repository uses for its files failed, for example Git LFS. Check that its program is installed, then try again.",
   disk_full: "There isn't enough room on the disk.",
   git_missing:
     "There is no git on this Mac. Running xcode-select --install in a terminal gets one.",

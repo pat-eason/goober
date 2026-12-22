@@ -280,6 +280,15 @@ pub struct UnmarkViewed {
     pub path: String,
 }
 
+/// The live message `files.viewed_changed`: a file of this workspace was marked
+/// as viewed, or lost its mark. Everybody gets it who follows the events. It
+/// does not say which file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "changes.ts"))]
+pub struct ViewedChanged {
+    pub workspace_id: String,
+}
+
 /// Parameters of `files.viewed_list`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -69,24 +69,96 @@ pub struct Ask {
     /// Spent in this burst so far.
     pub spent: MicroUsd,
     pub limit: MicroUsd,
+    burst: Ledger,
 }
 
 impl Ask {
-    /// The user said yes.
+    /// The user said yes to this request.
     pub fn approve(self) -> Approval {
-        Approval(self.reserve)
+        Approval {
+            left: self.reserve,
+            rest_in: None,
+        }
+    }
+
+    /// What to show for the rest of a reply that takes several requests, when it
+    /// can cost at most `rest`.
+    ///
+    /// This is a promise: nothing goes past it. So it has room for the user's
+    /// limit once more, and on top of that for what the next request has to set
+    /// aside and mostly gives back. Without that part a long conversation would
+    /// be asked about again after each request, although hardly anything was
+    /// spent.
+    pub fn up_to(&self, rest: MicroUsd) -> MicroUsd {
+        rest.min(self.limit.plus(self.reserve)).max(self.reserve)
+    }
+
+    /// The user said yes to the rest of the reply, up to the amount that they
+    /// were shown. See [`up_to`](Self::up_to).
+    pub fn approve_rest(self, shown: MicroUsd) -> Approval {
+        Approval {
+            left: shown,
+            rest_in: Some(self.burst),
+        }
     }
 }
 
-/// The user's yes to one request, up to the amount they were shown. Good for
-/// one request: passing it on uses it up.
-#[derive(Debug)]
-pub struct Approval(MicroUsd);
+/// The user's yes, up to the amount they were shown. Good for one request:
+/// passing it on uses it up.
+///
+/// One for the rest of a reply comes back with the settlement of the request,
+/// less what that has cost. There is only ever one of it, so it stays with the
+/// reply that the user was asked about:
+///
+/// ```compile_fail,E0382
+/// # use goober_chat::spend::Approval;
+/// # fn send(approval: Approval) {}
+/// fn twice(approval: Approval) {
+///     send(approval);
+///     send(approval);
+/// }
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct Approval {
+    left: MicroUsd,
+    /// The burst that it is for, when it is for more than one request.
+    rest_in: Option<Ledger>,
+}
+
+impl Approval {
+    fn covers(&self, reserve: MicroUsd, burst: &Ledger) -> bool {
+        reserve <= self.left && self.rest_in.as_ref().is_none_or(|it| it == burst)
+    }
+
+    /// What is left of it after a request. Nothing after one that cost more than
+    /// it was expected to, because then the user has to know.
+    fn after(self, reserve: MicroUsd, cost: MicroUsd) -> Option<Self> {
+        self.rest_in.as_ref()?;
+        (cost <= reserve).then_some(Self {
+            left: self.left.minus(cost),
+            ..self
+        })
+    }
+
+    /// How much of it there still is.
+    pub fn left(&self) -> MicroUsd {
+        self.left
+    }
+}
 
 /// What was spent on something, such as a burst or a day, and what may still be
 /// spent by requests under way. Copies share the same numbers.
 #[derive(Debug, Clone, Default)]
 pub struct Ledger(Arc<Mutex<Amounts>>);
+
+/// Whether they share their numbers, and not whether those are the same.
+impl PartialEq for Ledger {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Ledger {}
 
 #[derive(Debug, Default)]
 struct Amounts {
@@ -142,6 +214,7 @@ pub(crate) struct Reservation {
     /// None when the model has no price.
     amount: Option<MicroUsd>,
     ledgers: Vec<Ledger>,
+    approval: Option<Approval>,
     open: bool,
     sent: bool,
 }
@@ -169,8 +242,8 @@ impl Reservation {
                 limit,
             });
         }
-        if let Some(burst) = burst {
-            let mut amounts = burst.lock();
+        if let Some(ledger) = burst {
+            let mut amounts = ledger.lock();
             if let Some(limit) = limits.burst_ask.amount() {
                 let reason = if amounts.overrun {
                     Some(AskReason::Overrun)
@@ -180,12 +253,14 @@ impl Reservation {
                     (amounts.with(reserve) > limit).then_some(AskReason::Limit)
                 };
                 if let Some(reason) = reason {
-                    if approval.is_none_or(|Approval(amount)| reserve > amount) {
+                    let said_yes = approval.as_ref();
+                    if !said_yes.is_some_and(|it| it.covers(reserve, ledger)) {
                         return Err(Over::Burst(Ask {
                             reason,
                             reserve,
                             spent: amounts.spent.plus(amounts.reserved),
                             limit,
+                            burst: ledger.clone(),
                         }));
                     }
                     // Asked and answered.
@@ -199,6 +274,7 @@ impl Reservation {
         Ok(Self {
             amount,
             ledgers: std::iter::once(day).chain(burst).cloned().collect(),
+            approval,
             open: true,
             sent: false,
         })
@@ -214,9 +290,12 @@ impl Reservation {
     }
 
     /// Replaces the amount with the real cost. None when that is not known,
-    /// which happens only to a model without a price.
-    pub(crate) fn settle(mut self, cost: Option<MicroUsd>) {
+    /// which happens only to a model without a price. Gives back what is left of
+    /// a yes that is good for more than this request.
+    pub(crate) fn settle(mut self, cost: Option<MicroUsd>) -> Option<Approval> {
         self.close(cost);
+        let reserve = self.amount.unwrap_or_default();
+        self.approval.take()?.after(reserve, cost?)
     }
 
     fn close(&mut self, cost: Option<MicroUsd>) {
@@ -308,7 +387,7 @@ mod tests {
             (burst.spent(), burst.reserved()),
             (amount(7), MicroUsd::ZERO)
         );
-        make().settle(Some(amount(2)));
+        assert_eq!(make().settle(Some(amount(2))), None);
         assert_eq!((day.spent(), day.reserved()), (amount(9), MicroUsd::ZERO));
     }
 
@@ -346,9 +425,74 @@ mod tests {
         };
         // The request grew after the user saw the amount.
         assert!(matches!(make(11, yes()), Err(Over::Burst(_))));
+        // It was for one request, also if that one was cheaper.
+        let once = make(10, yes()).expect("approved");
+        assert_eq!(once.settle(Some(MicroUsd::ZERO)), None);
         // A yes to the burst does not lift the limit of the day.
         let approval = yes();
         let _held = make(10, yes()).expect("approved");
         assert!(matches!(make(10, approval), Err(Over::Day { .. })));
+    }
+
+    /// It gets smaller by what is really spent, it is worth nothing elsewhere,
+    /// and it never goes past what was shown.
+    #[test]
+    fn a_yes_for_the_rest_is_used_up_by_what_is_spent() {
+        let day = Ledger::default();
+        let (burst, other) = (Ledger::default(), Ledger::default());
+        let tight = limits(Limit::Amount(amount(20)), Limit::Amount(amount(1_000)));
+        let make = |burst, reserve, approval| {
+            Reservation::make(&tight, &day, Some(burst), Some(amount(reserve)), approval)
+        };
+        let asked = |result| match result {
+            Err(Over::Burst(ask)) => ask,
+            other => panic!("asks: {other:?}"),
+        };
+        let ask = asked(make(&burst, 30, None));
+        // The limit again and what this one sets aside, or less if less is
+        // possible, and never too little for this one.
+        assert_eq!(ask.up_to(amount(1_000)), amount(50));
+        assert_eq!(ask.up_to(amount(41)), amount(41));
+        assert_eq!(ask.up_to(amount(1)), amount(30));
+
+        let shown = ask.up_to(amount(1_000));
+        let elsewhere = asked(make(&burst, 30, None)).approve_rest(shown);
+        assert!(make(&other, 30, Some(elsewhere)).is_err(), "another burst");
+
+        let yes = ask.approve_rest(shown);
+        let rest = make(&burst, 30, Some(yes)).expect("covered");
+        let yes = rest.settle(Some(amount(4))).expect("some is left");
+        assert_eq!(yes.left(), amount(46));
+        // One that cost nothing takes nothing.
+        let free = make(&burst, 46, Some(yes)).expect("covered");
+        let yes = free.settle(Some(MicroUsd::ZERO)).expect("all is left");
+        let rest = make(&burst, 46, Some(yes)).expect("to the last of it");
+        let yes = rest.settle(Some(amount(40))).expect("some is left");
+        assert_eq!(burst.spent(), amount(44), "never more than was shown");
+        let ask = asked(make(&burst, 7, Some(yes)));
+        assert_eq!(ask.spent, amount(44));
+
+        // More than the most it could be: the next one is asked about.
+        let yes = ask.approve_rest(amount(60));
+        let surprise = make(&burst, 7, Some(yes)).expect("covered");
+        assert_eq!(surprise.settle(Some(amount(8))), None);
+        assert_eq!(asked(make(&burst, 1, None)).reason, AskReason::Overrun);
+    }
+
+    /// The limit of the day is not the user's to pass with one word.
+    #[test]
+    fn a_yes_for_the_rest_does_not_lift_the_limit_of_the_day() {
+        let (day, burst) = (Ledger::new(amount(90)), Ledger::default());
+        let tight = limits(Limit::Amount(MicroUsd::ZERO), Limit::Amount(amount(100)));
+        let make =
+            |approval| Reservation::make(&tight, &day, Some(&burst), Some(amount(6)), approval);
+        let Err(Over::Burst(ask)) = make(None) else {
+            panic!("asks")
+        };
+        let yes = ask.approve_rest(amount(1_000));
+        let first = make(Some(yes)).expect("fits");
+        let yes = first.settle(Some(amount(6)));
+        assert!(yes.is_some());
+        assert!(matches!(make(yes), Err(Over::Day { .. })));
     }
 }

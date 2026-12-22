@@ -1,8 +1,15 @@
 //! Chat providers and context assembly.
 //!
-//! Text goes in and text comes out. This crate must never depend on
-//! `goober-pty` or `goober-agents`, and requests have no place for tools, so
-//! chat output can never become a command (see docs/SECURITY.md, I3).
+//! Text goes in, and text comes out. Beside its text an agent can ask for one of
+//! a [closed list of tools](tools::Tool), if the caller offers them. All of them
+//! only look at something, none of them starts a program, changes a file or
+//! sends anything to anybody but the agent's own provider, and none of them is
+//! done here: this crate says what was asked for, and the engine decides.
+//!
+//! So chat output can never become a command (see docs/SECURITY.md, I3). That is
+//! also why this crate must never depend on `goober-pty`, `goober-agents` or
+//! `goober-files`, and has no way of its own to files and programs.
+//! `scripts/check-chat-isolation.sh` looks at both.
 //!
 //! It keeps nothing and knows no database. The caller brings the conversation,
 //! the limits, the prices the user entered and the key, and writes down what
@@ -82,6 +89,7 @@ pub mod money;
 mod names;
 pub mod prices;
 pub mod provider;
+pub mod rounds;
 pub mod speaker;
 pub mod spend;
 pub mod tasks_prompt;
@@ -90,5 +98,6 @@ mod testing;
 pub mod thread_merge;
 pub mod threads;
 pub mod tokens;
+pub mod tools;
 
 pub use names::{AgentId, Handle, HandleError};

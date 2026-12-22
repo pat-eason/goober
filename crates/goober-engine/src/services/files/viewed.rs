@@ -6,14 +6,21 @@
 //! as viewed.
 //!
 //! The marks are in the database, without the path of any file, and no event
-//! tells of them. This is the only thing here that writes to it.
+//! tells of them. This is the only thing here that writes to it, and only for
+//! the user: a list of marks takes none away, also when their files are not in
+//! it. It can be a list for another branch, or one that git did not finish.
+//!
+//! Every window hears that there was a change in a workspace, and asks again.
 
 use std::time::Instant;
 
 use goober_files::Root;
-use goober_protocol::changes::{ListViewed, MarkViewed, UnmarkViewed, ViewedFiles, ViewedMark};
-use goober_store::{Viewed, WriteTx};
+use goober_protocol::changes::{
+    ListViewed, MarkViewed, UnmarkViewed, ViewedChanged, ViewedFiles, ViewedMark,
+};
+use goober_store::{Id, Viewed, WriteTx};
 use goober_worktree::changes::FILES;
+use serde_json::json;
 
 use super::find::{find, ready};
 use super::{Files, FilesError, WAIT, refused};
@@ -23,6 +30,7 @@ impl Files {
     pub async fn mark_viewed(&self, params: MarkViewed) -> Result<(), FilesError> {
         let found = self.find(&params.workspace_id).await?;
         let (id, path) = (found.id.clone(), params.path.clone());
+        let workspace = id.clone();
         let now = self.on_drive(move || found.open()?.content_id(&path));
         if now.await?.as_ref() != Some(&params.content_id) {
             return Err(refused(
@@ -30,11 +38,13 @@ impl Files {
                 "this file is not as it was on screen; look at it again",
             ));
         }
-        self.store(move |tx| {
+        self.store(&workspace, move |tx| {
             // Nothing would take a mark away that came after its workspace had
             // been forgotten.
             ready(find(tx, &id)?)?;
-            Ok(tx.mark_viewed(id.as_str(), &params.path, &params.content_id)?)
+            // As many as a list of changes has files, so all of one can be viewed.
+            tx.mark_viewed(id.as_str(), &params.path, &params.content_id, FILES)?;
+            Ok(true)
         })
         .await
     }
@@ -42,18 +52,29 @@ impl Files {
     /// Take the mark of a file away, if it has one.
     pub async fn unmark_viewed(&self, params: UnmarkViewed) -> Result<(), FilesError> {
         let id = self.find(&params.workspace_id).await?.id;
-        self.store(move |tx| Ok(tx.unmark_viewed(id.as_str(), &params.path)?))
-            .await
+        let workspace = id.clone();
+        self.store(&workspace, move |tx| {
+            Ok(tx.unmark_viewed(id.as_str(), &params.path)?)
+        })
+        .await
     }
 
-    /// Change the marks in the database. `check-git-commands.sh` lets only this
-    /// line through.
+    /// Change the marks of a workspace in the database, and tell every window when
+    /// `change` says that it did something. `check-git-commands.sh` lets only the
+    /// first line through.
     async fn store(
         &self,
-        change: impl FnOnce(&mut WriteTx<'_>) -> Result<(), FilesError> + Send + 'static,
+        workspace: &Id,
+        change: impl FnOnce(&mut WriteTx<'_>) -> Result<bool, FilesError> + Send + 'static,
     ) -> Result<(), FilesError> {
         let done = self.inner.database.run(|store| store.write(change));
-        done.await.map(drop)
+        if done.await?.value {
+            let workspace_id = workspace.to_string();
+            let changed = json!(ViewedChanged { workspace_id });
+            // Only what is larger than a frame is refused, and an id is not.
+            let _ = (self.inner.subscriptions).live("files.viewed_changed", changed);
+        }
+        Ok(())
     }
 
     /// Say of each of these files whether it was viewed.
@@ -118,7 +139,7 @@ mod tests {
         std::fs::write(folder.join("a"), "one").expect("writes");
         let root = Root::open(&folder).expect("opens");
         let seen = root.content_id("a").expect("reads").expect("has one");
-        let marked = store.write(move |tx| tx.mark_viewed("here", "a", &seen));
+        let marked = store.write(move |tx| tx.mark_viewed("here", "a", &seen, 9));
         marked.expect("marks");
         let viewed = store.read(|r| r.viewed("here")).expect("reads");
 

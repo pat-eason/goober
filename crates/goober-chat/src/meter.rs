@@ -15,7 +15,7 @@ use crate::call::{ContextUse, quote};
 use crate::context::{Part, Parts, Role};
 use crate::prices::Prices;
 use crate::provider::{ProviderId, ProviderRequest};
-use crate::tokens::{KnownPrefix, length};
+use crate::tokens::{KnownPrefix, bytes_of_a_round, bytes_of_the_end, bytes_of_tools, length};
 
 /// What one agent has to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,9 +28,12 @@ pub struct Reading {
     pub shares: Shares,
 }
 
+/// One number for each part.
+type Sizes = [u64; Part::ALL.len()];
+
 /// How many tokens each part has. Together they are the total.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Shares([u64; 5]);
+pub struct Shares(Sizes);
 
 impl Shares {
     pub fn of(&self, part: Part) -> u64 {
@@ -39,7 +42,7 @@ impl Shares {
 
     /// Splits a number by size, so that the pieces add up to it again: each is
     /// rounded down, and what is left goes to those that lost the most.
-    fn split(tokens: u64, sizes: [u64; 5]) -> Self {
+    fn split(tokens: u64, sizes: Sizes) -> Self {
         let all: u128 = sizes.iter().copied().map(u128::from).sum();
         if all == 0 {
             // A provider that counts something where there is no text.
@@ -51,7 +54,7 @@ impl Shares {
         // No larger than `tokens`.
         let mut shares = exact.map(|it| u64::try_from(it / all).unwrap_or(tokens));
         let mut left = tokens - shares.iter().sum::<u64>();
-        let mut order = [0, 1, 2, 3, 4];
+        let mut order = Part::ALL.map(|part| part as usize);
         order.sort_by_key(|at| std::cmp::Reverse(exact[*at] % all));
         for at in order {
             if left == 0 {
@@ -83,27 +86,38 @@ pub fn read(
 ) -> Reading {
     let mut context = quote(provider, request, prices, known).context;
     let known = known.filter(|known| known.begins(request));
-    let (blocks, tokens) = known.map_or((0, 0), |known| (known.blocks, known.tokens));
+    // Blocks first, and then rounds.
+    let (counts, tokens) = known.map_or((0, 0), |known| (known.blocks, known.tokens));
 
-    let mut before = [0; 5];
-    let mut after = [0; 5];
+    let mut before = Sizes::default();
+    let mut after = Sizes::default();
     for (text, part) in request.system.iter().zip(&parts.system) {
         before[*part as usize] += length(text);
     }
-    for (at, (block, part)) in request.blocks.iter().zip(&parts.blocks).enumerate() {
-        let sizes = if at < blocks { &mut before } else { &mut after };
-        sizes[*part as usize] += length(&block.text);
+    before[Part::Instructions as usize] += bytes_of_tools(request);
+    let blocks = request.blocks.iter().zip(&parts.blocks);
+    let blocks = blocks.map(|(block, part)| (*part, length(&block.text)));
+    let rounds = request.rounds.iter();
+    let rounds = rounds.map(|round| (Part::Files, bytes_of_a_round(request, round)));
+    for (at, (part, size)) in blocks.chain(rounds).enumerate() {
+        let sizes = if at < counts { &mut before } else { &mut after };
+        sizes[part as usize] += size;
     }
+    after[Part::Instructions as usize] += bytes_of_the_end(request);
 
     let own = |block: &crate::context::Block| block.role == Role::Assistant;
-    let new = &request.blocks[blocks..];
-    let counted =
-        known.is_some_and(KnownPrefix::is_certain) && new.len() <= 1 && new.iter().all(own);
+    let new = request.blocks.get(counts..).unwrap_or_default();
+    let ended = request.blocks.len() + request.rounds.len() == counts + new.len();
+    let counted = known.is_some_and(KnownPrefix::is_certain)
+        && ended
+        && !request.is_last()
+        && new.len() <= 1
+        && new.iter().all(own);
     let shares = if counted {
         context.tokens = tokens;
         Shares::split(tokens, before)
     } else if known.is_some() {
-        let new = Shares::split(context.tokens - tokens, after);
+        let new = Shares::split(context.tokens.saturating_sub(tokens), after);
         Shares::split(tokens, before).plus(new)
     } else {
         let mut all = before;

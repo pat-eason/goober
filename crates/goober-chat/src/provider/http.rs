@@ -29,6 +29,7 @@ const FIREWORKS: &str = "https://api.fireworks.ai/inference/v1/chat/completions"
 /// What comes after the address of a proxy.
 const PROXY_CHAT: &str = "/v1/chat/completions";
 const PROXY_MODELS: &str = "/v1/models";
+const PROXY_ABOUT_MODELS: &str = "/v1/model/info";
 
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 
@@ -253,11 +254,21 @@ impl Http {
         Err(refusal(self.id, response).await)
     }
 
-    /// The list of models that a proxy has, as it sent it. Asked for once and
-    /// read up to a size that no real one has.
+    /// The list of models that a proxy has, as it sent it.
     pub(super) async fn list(&self, key: &Secret) -> Result<Vec<u8>, ProviderError> {
+        self.look_up(PROXY_MODELS, key).await
+    }
+
+    /// What a proxy knows about its models, as it sent it. Not every key may
+    /// ask.
+    pub(super) async fn about(&self, key: &Secret) -> Result<Vec<u8>, ProviderError> {
+        self.look_up(PROXY_ABOUT_MODELS, key).await
+    }
+
+    /// Asked for once and read up to a size that no real one has.
+    async fn look_up(&self, path: &str, key: &Secret) -> Result<Vec<u8>, ProviderError> {
         let base = self.url.strip_suffix(PROXY_CHAT);
-        let url = base.ok_or(ProviderError::BadResponse)?.to_owned() + PROXY_MODELS;
+        let url = base.ok_or(ProviderError::BadResponse)?.to_owned() + path;
         let mut request = self.client.get(url);
         if let Some((name, value)) = auth(self.id, key)? {
             request = request.header(name, value);
@@ -528,7 +539,7 @@ pub(super) trait Decoder: Send {
     }
 
     /// The connection ended without a last event.
-    fn end(&mut self) -> Chunk;
+    fn end(&mut self, out: &mut VecDeque<Chunk>);
 }
 
 /// A reply on its way in.
@@ -570,10 +581,7 @@ impl HttpStream {
                 Ok(Ok(Some(_))) | Err(_) => {
                     self.ready.push_back(Chunk::Error(ProviderError::TimedOut));
                 }
-                Ok(Ok(None)) => {
-                    let end = self.decoder.end();
-                    self.ready.push_back(end);
-                }
+                Ok(Ok(None)) => self.decoder.end(&mut self.ready),
                 Ok(Err(err)) => self.ready.push_back(Chunk::Error(match broken(&err) {
                     // Too late for that: the request was sent.
                     ProviderError::Unreachable => ProviderError::Interrupted,
