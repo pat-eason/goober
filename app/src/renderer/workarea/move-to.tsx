@@ -23,7 +23,7 @@ import {
 } from "./layout/plan-drop.ts";
 import { stacksOf, stackWith, tabsOf } from "./layout/tree.ts";
 import { type Anchor, hide, Popover } from "./menu.tsx";
-import { besideWords, countOf, outsideWords } from "./words.ts";
+import { besideWords, countOf, outsideWords, paneWords } from "./words.ts";
 
 const SIDES: readonly Side[] = ["left", "right", "top", "bottom"];
 
@@ -105,12 +105,20 @@ export function MoveTo({
     });
   }
   const stacks = stacksOf(layout);
-  for (const stack of stacks) {
-    const front = stack.tabs.find(({ id }) => id === stack.active);
+  const fronts = stacks.map(({ tabs, active }) =>
+    tabs.find(({ id }) => id === active),
+  );
+  const pane = paneWords(fronts.map((front) => front && nameOf(front)));
+  for (const [index, stack] of stacks.entries()) {
+    const front = fronts[index];
     if (front === undefined) continue;
     const isOwn = stack.id === from;
-    const name = isOwn ? "this pane" : nameOf(front);
+    const which = isOwn ? undefined : pane[index];
+    const name = isOwn
+      ? "this pane"
+      : [nameOf(front), which].filter(Boolean).join(" ");
     const more = stack.tabs.length - 1;
+    const others = more > 0 && `and ${countOf(more, "other", "others")}`;
     const cell = (to: Spot, label: string, side?: Side) =>
       offered(to)
         ? { to, label, done: label, icon: <PartIcon side={side} /> }
@@ -123,11 +131,11 @@ export function MoveTo({
         <>
           <KindIcon kind={front.kind} />
           <span className="move-name">
-            <bdi>{name}</bdi>
+            <bdi>{nameOf(front)}</bdi>
           </span>
-          {more > 0 && (
+          {(which || others) && (
             <span className="soft">
-              {`and ${countOf(more, "other", "others")}`}
+              {[which, others].filter(Boolean).join(", ")}
             </span>
           )}
         </>

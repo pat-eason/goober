@@ -155,23 +155,27 @@ export function TerminalPane({
         {note && (
           <>
             <p>{note.text}</p>
-            {note.offer === "resume" && (
-              <Button onClick={() => view?.type(RESUME)}>Show the rest</Button>
-            )}
-            {note.offer === "retry" && (
-              <Button onClick={() => void view?.connect()}>Try again</Button>
-            )}
-            {note.over && onAgain && (
-              <Button busy={again.busy} onClick={() => again.run(onAgain)}>
-                Start another here
-              </Button>
-            )}
-            {note.over && children}
-            {onClose && (note.over || note.offer !== undefined) && (
-              <Button weight="quiet" onClick={onClose}>
-                Close
-              </Button>
-            )}
+            <div className="terminal-offers">
+              {note.offer === "resume" && (
+                <Button onClick={() => view?.type(RESUME)}>
+                  Show the rest
+                </Button>
+              )}
+              {note.offer === "retry" && (
+                <Button onClick={() => void view?.connect()}>Try again</Button>
+              )}
+              {note.over && onAgain && (
+                <Button busy={again.busy} onClick={() => again.run(onAgain)}>
+                  Start another here
+                </Button>
+              )}
+              {note.over && children}
+              {onClose && (note.over || note.offer !== undefined) && (
+                <Button weight="quiet" onClick={onClose}>
+                  Close
+                </Button>
+              )}
+            </div>
             {again.problem !== undefined && <Problem>{again.problem}</Problem>}
           </>
         )}

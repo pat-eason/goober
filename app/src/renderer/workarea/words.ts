@@ -82,6 +82,20 @@ export function spokenEntry(
 export const countOf = (count: number, one: string, many: string): string =>
   `${count.toLocaleString("en")} ${count === 1 ? one : many}`;
 
+/**
+ * Which pane it is, for each one whose tab in front has the same name as that of
+ * another. Two agents of one tool do, until somebody names them. The numbers are
+ * those in the list of open tabs.
+ */
+export const paneWords = (
+  fronts: readonly (string | undefined)[],
+): (string | undefined)[] =>
+  fronts.map((name, index) =>
+    name !== undefined && fronts.filter((it) => it === name).length > 1
+      ? `in pane ${index + 1}`
+      : undefined,
+  );
+
 /** After "Goes" or "Moved". */
 export const besideWords = (side: Side, name: string): string =>
   ({

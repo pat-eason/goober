@@ -23,6 +23,12 @@
   overflow: hidden;
 }
 
+/* It is black by itself, and a line of that would show where a terminal that is
+   larger than its place is cut off between two pixels. */
+.terminal-place .xterm .xterm-viewport {
+  background: transparent;
+}
+
 .terminal-note {
   display: flex;
   flex: none;
@@ -43,6 +49,17 @@
   flex: 0 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Without room beside the words they go below them together. */
+.terminal-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.terminal-offers:empty {
+  display: none;
 }
 
 /* With the mouse a link is clicked where it is. These are for the keyboard, and
