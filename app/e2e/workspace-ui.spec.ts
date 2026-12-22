@@ -38,7 +38,8 @@ const button = (page: Page, name: string | RegExp) =>
 const panel = (page: Page) => page.locator(".workspace-panel");
 const log = (page: Page) => page.getByRole("region", { name: "Setup log" });
 /** It is in the page only while it asks something. */
-const dialog = (page: Page) => page.locator("dialog");
+/** One that was closed is on the page for a moment longer. */
+const dialog = (page: Page) => page.locator("dialog[open]");
 const group = (page: Page, kind: string) =>
   dialog(page).locator(`[data-group="${kind}"]`);
 const tick = (page: Page) =>
