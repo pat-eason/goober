@@ -21,6 +21,18 @@ const FEW = 3;
 export function NotCounted() {
   const later = useInbox()?.later ?? [];
   const news = useNews();
+  // Without anything to show there is no clock that runs for it either.
+  if (later.length + news.length === 0) return null;
+  return <Parts later={later} news={news} />;
+}
+
+function Parts({
+  later,
+  news,
+}: {
+  later: readonly InboxItem[];
+  news: readonly InboxNews[];
+}) {
   const time = useTime();
   return (
     <>
