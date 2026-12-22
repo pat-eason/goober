@@ -14,8 +14,7 @@ use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use goober_pr::{Args, Ended};
@@ -27,6 +26,7 @@ use tokio::net::unix::pipe::Receiver;
 use tokio::time::timeout;
 
 use super::find::Program;
+use super::lock;
 use crate::login::Login;
 use crate::spawn::{self, Child, Environment, SpawnError, Stream};
 
@@ -83,19 +83,23 @@ impl Default for Limits {
 
 /// Whether anybody still wants what is being done. Copies are the same.
 #[derive(Debug, Clone)]
-pub(super) struct Wanted(Arc<AtomicBool>);
+pub(super) struct Wanted(Arc<Mutex<bool>>);
 
 impl Wanted {
     pub(super) fn new() -> Self {
-        Self(Arc::new(AtomicBool::new(true)))
+        Self(Arc::new(Mutex::new(true)))
     }
 
+    /// Nothing begins any more once this has returned. It waits for a start that
+    /// goes on, which is over at once.
     pub(super) fn end(&self) {
-        self.0.store(false, Ordering::SeqCst);
+        *lock(&self.0) = false;
     }
 
-    pub(super) fn is_so(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+    /// Do it, unless nobody wants it any more.
+    fn begin<T>(&self, job: impl FnOnce() -> T) -> Option<T> {
+        let is_so = lock(&self.0);
+        is_so.then(job)
     }
 }
 
@@ -157,15 +161,15 @@ fn start(
         .args(args.into_list())
         .dir(&folder.0)
         .stdout(Stream::Pipe);
-    // As late as can be. The system opens the file by its name after this, and
-    // what happens in between goes unnoticed.
-    if !program.is_same() {
-        return Err(NotRun::Changed);
-    }
-    if !wanted.is_so() {
-        return Err(NotRun::NotWanted);
-    }
-    let child = gh.spawn().map_err(|err| failed(err.code()))?;
+    let started = wanted.begin(|| {
+        // As late as can be. The system opens the file by its name after this,
+        // and what happens in between goes unnoticed.
+        if !program.is_same() {
+            return Err(NotRun::Changed);
+        }
+        gh.spawn().map_err(|err| failed(err.code()))
+    });
+    let child = started.unwrap_or(Err(NotRun::NotWanted))?;
     Ok((child, folder))
 }
 
