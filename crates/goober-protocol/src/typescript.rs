@@ -123,6 +123,7 @@ fn export_bindings_constants() {
         ("quotes", InboxLimits::QUOTES.into()),
         ("quote", InboxLimits::QUOTE as u64),
         ("tasks", InboxLimits::TASKS.into()),
+        ("decision", InboxLimits::DECISION as u64),
         ("news", InboxLimits::NEWS.into()),
     ]
     .map(|(name, value)| format!("{name}: {value}"))

@@ -179,6 +179,7 @@ mod tests {
                 user: Handle::new("pat").expect("valid"),
                 about_user: String::new(),
                 suggest_tasks: false,
+                raise_decisions: false,
             };
             let request = render(&viewer, &entries).request("model");
             let key = goober_secrets::Secret::new("unused".to_owned());

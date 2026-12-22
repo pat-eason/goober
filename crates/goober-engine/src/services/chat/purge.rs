@@ -18,6 +18,10 @@
 //! from. A task that the user accepted is listed, and goes with the copies. With
 //! a session goes its plan: the tasks that are still in it are in no plan then.
 //!
+//! And with decisions. A question that waits goes with the message that asked it.
+//! One that the user has decided is listed with every message that told agents of
+//! it, wherever that is, and all of these go with the copies.
+//!
 //! While a reply is being written, the conversation it belongs to is on its way
 //! to a provider, and will be again for the next reply of the same burst. So
 //! the purge of a message is refused while there is a burst or a draft in a
@@ -30,6 +34,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use goober_protocol::chat::{ChatPurge, TasksPurged, TextCopy};
+use goober_protocol::decisions::DecisionsPurged;
 use goober_protocol::workspace::Versioned;
 use goober_store::{Actor, ContentId, Id, NewEvent, PurgeOutcome, Row, RowChange, Value, WriteTx};
 
@@ -37,6 +42,7 @@ use super::drafts::{Counted, busy};
 use super::history::{self, A_MESSAGE, A_SESSION, Place, reach};
 use super::messages::{check_session, newest, no_message};
 use super::{Chat, ChatError, lock, send};
+use crate::services::decisions;
 use crate::services::tasks::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone,
 };
@@ -111,6 +117,14 @@ impl Gone {
         match self {
             Self::Message { id, .. } => Origin::Message(id.clone()),
             Self::Session(id) => Origin::Session(id.clone()),
+        }
+    }
+
+    /// The same for decisions.
+    fn asked(&self) -> decisions::Origin<'_> {
+        match self {
+            Self::Message { id, .. } => decisions::Origin::Message(id),
+            Self::Session(id) => decisions::Origin::Session(id),
         }
     }
 
@@ -220,7 +234,12 @@ impl Chat {
                 Ok((newest(tx)?, left))
             })
             .await?;
-        let (seq, (copies, tasks)) = done.value;
+        let (seq, left) = done.value;
+        let Left {
+            copies,
+            tasks,
+            decisions,
+        } = left;
         // Fingerprints of prompts that will not come again.
         lock(&self.inner.known).retain(|(of, _), _| !with_copies && *of != session);
         let blocked_by = match done.purge {
@@ -239,31 +258,82 @@ impl Chat {
                 blocked_by,
                 copies,
                 tasks,
+                decisions,
             },
         })
     }
+
+    /// For a purge of another service that can reach a conversation.
+    pub(in crate::services) fn hold_drafts(&self) -> NoDrafts {
+        NoDrafts {
+            _held: Counted::purge(self, None),
+        }
+    }
+
+    /// That nobody is writing where one of these messages is shown.
+    pub(in crate::services) fn check_quiet(
+        &self,
+        db: &impl Rows,
+        messages: &[Id],
+    ) -> Result<(), ChatError> {
+        check_quiet(db, self, messages.iter().map(|it| (A_MESSAGE, it, false)))
+    }
 }
 
-/// All of it in one transaction. Returns what can still repeat the text, and what
-/// became of the tasks.
+/// While this is there, nothing is drafted anywhere.
+pub(in crate::services) struct NoDrafts {
+    _held: Counted,
+}
+
+/// What is there when something was deleted.
+struct Left {
+    /// What can still repeat the text.
+    copies: Vec<TextCopy>,
+    tasks: TasksPurged,
+    decisions: DecisionsPurged,
+}
+
+/// Nothing that could see the text begins before a purge is done: a burst begins
+/// in a transaction of its own, and a draft waits for this to be over.
+///
+/// Each of `gone` is a seed for [`reach`], what it is about, and whether what was
+/// made from it goes too.
+fn check_quiet<'a>(
+    db: &impl Rows,
+    chat: &Chat,
+    gone: impl IntoIterator<Item = (&'static str, &'a Id, bool)>,
+) -> Result<(), ChatError> {
+    let writing = writing(db, chat)?;
+    for (seed, of, with_copies) in gone {
+        if !history::shown_in(db, seed, of, with_copies)?.is_disjoint(&writing) {
+            return Err(busy());
+        }
+    }
+    Ok(())
+}
+
+/// All of it in one transaction.
 fn purge(
     tx: &mut WriteTx<'_>,
     chat: &Chat,
     actor: Actor,
     gone: &Gone,
     with_copies: bool,
-) -> Result<(Vec<TextCopy>, TasksPurged), ChatError> {
+) -> Result<Left, ChatError> {
     let (seed, of) = gone.seed();
     if let Gone::Session(session) = gone {
         check_session(tx, session)?;
     }
-    // Nothing that could see the text begins before this is done: a burst begins
-    // in a transaction of its own, and a draft waits for this to be over.
-    let writing = writing(tx, chat)?;
-    let shown_in = history::shown_in(tx, seed, of, with_copies)?;
-    if !shown_in.is_disjoint(&writing) {
-        return Err(busy());
-    }
+    // What was asked and never decided goes, and the rest with the copies. With
+    // each goes what the agents were told of it.
+    let asked = decisions::concerned(tx, &gone.asked())?;
+    let forgotten = match with_copies {
+        true => asked.all(),
+        false => asked.not_made.clone(),
+    };
+    let told = decisions::told_of(tx, &forgotten, None)?;
+    let told = told.iter().map(|it| (A_MESSAGE, it, false));
+    check_quiet(tx, chat, [(seed, of, with_copies)].into_iter().chain(told))?;
 
     let mut texts = gone.texts(tx)?;
     if !texts.is_empty() {
@@ -288,10 +358,14 @@ fn purge(
         tasks.dedup();
     }
     texts.extend(forget(tx, actor, &tasks)?);
+    decisions::forget(tx, actor, &forgotten, &mut texts)?;
     // Also when the session had no text: a plan can be all by hand.
-    let left_without_plan = match gone {
-        Gone::Session(session) => plan_is_gone(tx, actor, session)?,
-        Gone::Message { .. } => 0,
+    let (left_without_plan, undecided_plan) = match gone {
+        Gone::Session(session) => (
+            plan_is_gone(tx, actor, session)?,
+            decisions::plan_is_gone(tx, actor, session)?,
+        ),
+        Gone::Message { .. } => (0, 0),
     };
     // The files that were open beside it say what it was about.
     if let Gone::Session(session) = gone {
@@ -302,23 +376,67 @@ fn purge(
     let left = copies(tx, gone)?.into_iter().map(|(copy, _)| copy);
     let mut left: Vec<_> = left.collect();
     let kept = unplaced(tx, &reach(seed, TASK_COPIES), of)?;
-    let purged = TasksPurged {
+    let tasks = TasksPurged {
         suggestions: waiting,
         kept: u32::try_from(kept.len()).unwrap_or(u32::MAX),
         left_without_plan,
     };
     left.extend(kept);
-    let mut briefs = unplaced(tx, &reach(seed, BRIEFS), of)?;
-    for brief in unplaced(tx, &reach(seed, TASK_BRIEFS), of)? {
-        if !briefs.contains(&brief) {
-            briefs.push(brief);
+    let its_own = match gone {
+        Gone::Session(session) => Some(session),
+        Gone::Message { .. } => None,
+    };
+    let kept = decisions::copies(tx, &asked, its_own)?;
+    let decided = kept.iter().filter(|it| it.kind == "decided").count();
+    let decisions = DecisionsPurged {
+        dropped: asked.open,
+        kept: u32::try_from(decided).unwrap_or(u32::MAX),
+        left_without_plan: undecided_plan,
+    };
+    // One run can have been given several of all these.
+    let briefs = unplaced(tx, &reach(seed, BRIEFS), of)?.into_iter();
+    let briefs = briefs.chain(unplaced(tx, &reach(seed, TASK_BRIEFS), of)?);
+    for copy in kept.into_iter().chain(briefs) {
+        if !left.contains(&copy) {
+            left.push(copy);
         }
     }
-    left.extend(briefs);
     if let Gone::Message { id, .. } = gone {
         left.extend(unplaced(tx, WHOLE_THREAD, id)?);
     }
-    Ok((left, purged))
+    Ok(Left {
+        copies: left,
+        tasks,
+        decisions,
+    })
+}
+
+/// The texts of messages that told agents of a decision, to be deleted with it.
+/// Those that are in `texts` go already.
+pub(in crate::services) fn purge_told(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    messages: &[Id],
+    texts: &mut BTreeSet<ContentId>,
+) -> Result<(), ChatError> {
+    for message in messages {
+        let own = ids(tx, TEXTS, (message.as_str(), ""))?;
+        if own.is_subset(texts) {
+            continue;
+        }
+        let line = tx.one(
+            "SELECT session_id, thread_id FROM message WHERE id = ?1",
+            [message.as_str()],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+        )?;
+        let Some((session, thread)) = line else {
+            continue;
+        };
+        let line = Place::stored(&session, thread.as_deref())?;
+        tx.append(message_purged(actor, message, &line))?;
+        texts.extend(own);
+    }
+    Ok(())
 }
 
 /// The conversations that somebody is writing in.

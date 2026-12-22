@@ -12,7 +12,7 @@
 //! comments on its files, and the titles of the threads that reviews opened,
 //! which are made from a branch name. Texts that were replaced by newer ones
 //! count as well. Its list of tasks goes too, with everything that was ever on
-//! it.
+//! it, and so do its decisions with the messages that told agents of them.
 //!
 //! What people and agents wrote in its sessions stays. Somebody who wants to
 //! forget where a project was has not asked for that, it cannot be undone, and
@@ -32,13 +32,19 @@ use serde_json::json;
 
 use super::rows::versioned;
 use super::{Rows, Workspace, WorkspaceError, projects};
+use crate::services::chat::Chat;
+use crate::services::decisions::{self, Origin};
 
 impl Workspace {
     /// Only for a closed project. Doing it again is fine, and tells whether an
     /// earlier purge has finished by now.
+    ///
+    /// The conversations of its sessions show what was decided, and `chat` knows
+    /// whether somebody is writing in one of them.
     pub async fn purge_project(
         &self,
         actor: Actor,
+        chat: &Chat,
         id: String,
     ) -> Result<Versioned<ProjectPurge>, WorkspaceError> {
         if let Some(provisioner) = self.inner.worktrees.get() {
@@ -50,7 +56,9 @@ impl Workspace {
             });
             provisioner.let_go(workspace.await?).await?;
         }
-        let done = self.write(move |tx| purge(tx, actor, &id)).await?;
+        let _no_drafts = chat.hold_drafts();
+        let chat = chat.clone();
+        let done = self.write(move |tx| purge(tx, &chat, actor, &id)).await?;
         let TextPurge {
             finished,
             blocked_by,
@@ -117,12 +125,16 @@ fn check_closed(project: &Project) -> Result<(), WorkspaceError> {
 
 fn purge(
     tx: &mut WriteTx<'_>,
+    chat: &Chat,
     actor: Actor,
     text_id: &str,
 ) -> Result<Versioned<Kept>, WorkspaceError> {
     let (project, now) = projects::find(tx, text_id)?;
     check_closed(&now)?;
-    let texts = own_texts(tx, &project)?;
+    let asked = decisions::concerned(tx, &Origin::Project(&project))?.all();
+    chat.check_quiet(tx, &decisions::told_of(tx, &asked, None)?)?;
+    let mut texts = own_texts(tx, &project)?;
+    decisions::forget(tx, actor, &asked, &mut texts)?;
     let trees = ids(
         tx,
         "SELECT id FROM build_worktree WHERE project_id = ?1",

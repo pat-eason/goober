@@ -119,6 +119,8 @@ TASKS:
   ends a line elsewhere is left out as a whole. How many there were is kept.
 - What the project has already, or ever had, is not suggested again. Capitals,
   spaces and letters that look alike make no difference.
+- A message has a list or a [question to the user](DECISIONS.md#how-agents-ask). With
+  a line that begins with `DECISION:` anywhere in it, no list is read.
 - Only a message that an agent wrote in a conversation counts. Not what the user
   or the assistant wrote, and not what came out of a thread.
 
@@ -202,7 +204,7 @@ One text, as one argument of the program. No shell reads it.
 Brief, drafted by a chat agent and checked by the user. It is background, not the task list.
 (the background, in a block)
 
-Decisions from the planning conversation. The user has made those under "Decided". ...
+Goober added this from this session's plan. The user chose the answers under Decided. ...
 
 Decided
 
@@ -212,7 +214,7 @@ Decision 1 of 1 (id TVWXYZ01)
 Still open
 
 Decision 1 of 1 (id TVWXYZ02)
-(the question and what there is to choose from, in a block)
+(the question, in a block)
 
 Tasks. People and agents wrote them in the planning conversation, and the user ...
 

@@ -67,6 +67,7 @@ impl Agents {
             user: handle("pat"),
             about_user: String::new(),
             suggest_tasks: true,
+            raise_decisions: false,
         };
         let limits = Limits {
             burst_ask: Limit::Off,

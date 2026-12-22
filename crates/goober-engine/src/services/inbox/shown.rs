@@ -2,23 +2,25 @@
 //!
 //! [`row`] is for everybody who acts for the user: ids, numbers, times and
 //! Goober's own words. It takes no database, so it cannot look up a text. [`item`]
-//! is for the app's own screen, and has the texts of agents, tasks and tools in
-//! it, as plain text with every hidden character written out.
+//! is for the app's own screen, and has the texts of agents, tasks, decisions and
+//! tools in it, as plain text with every hidden character written out.
 
 use goober_protocol::agents::CodingQuestion;
 use goober_protocol::chat::{Burst, Question};
+use goober_protocol::decisions::Decision;
 use goober_protocol::inbox::{
     InboxAbout, InboxCount, InboxDay, InboxDetail, InboxFolder, InboxItem, InboxKind, InboxLimits,
     InboxNames, InboxOffer, InboxOpen, InboxQuestion, InboxQuote, InboxRequest, InboxRow, InboxRun,
     InboxSetup, InboxSpending, InboxTask, InboxTasks,
 };
 use goober_protocol::tasks::SuggestionKind;
-use goober_protocol::workspace::Limits;
+use goober_protocol::workspace::{Limits, StoredText};
 use goober_store::{Id, StoreError};
 use goober_text::visible;
 
 use crate::services::agents::Asks;
-use crate::services::chat;
+use crate::services::chat::{self, Place};
+use crate::services::decisions;
 use crate::services::project_workspace::{Known, last_failure};
 use crate::services::workspace::{Rows, WorkspaceError};
 
@@ -93,6 +95,7 @@ pub(super) fn item(db: &impl Rows, found: &Found, now: Now) -> Result<InboxItem,
             spent_micro_usd: day.spent,
             limit_micro_usd: *limit,
         }),
+        Matter::Decision { id, place, .. } => decision(db, found, id, place.as_ref(), &mut more)?,
         Matter::Tasks { session, .. } => {
             more.about.session_id.clone_from(session);
             InboxDetail::Tasks(InboxTasks {
@@ -332,6 +335,51 @@ fn setup(
         copy_files: files,
         failure,
     }))
+}
+
+/// All that the user decides on, with who wrote it. It is answered here only when
+/// all of it can be read here.
+fn decision(
+    db: &impl Rows,
+    found: &Found,
+    id: &Id,
+    place: Option<&Place>,
+    more: &mut More,
+) -> Result<InboxDetail, WorkspaceError> {
+    let mut decision = decisions::find(db, id)?;
+    decision.later = found.later;
+    more.about = InboxAbout {
+        decision_id: Some(decision.id.clone()),
+        session_id: place.map(|it| it.session.to_string()),
+        thread_id: place.and_then(|it| it.thread.as_ref().map(Id::to_string)),
+        agent_id: decision.asked_by.agent_id.clone(),
+        ..InboxAbout::default()
+    };
+    more.note = if !decisions::is_whole(&decision) {
+        Some(words::NOT_WHOLE)
+    } else if length(&decision) > InboxLimits::DECISION {
+        Some(words::TOO_LONG)
+    } else {
+        None
+    };
+    if more.note.is_none() {
+        let positions = decision.answers.iter().map(|it| it.position);
+        more.answers = words::to_choose(positions, place.is_some());
+    }
+    Ok(InboxDetail::Decision(Box::new(decision)))
+}
+
+/// How many characters there are to read before somebody can choose.
+fn length(decision: &Decision) -> usize {
+    let why = decision.opinion.as_ref().and_then(|it| it.why.as_ref());
+    let answers = decision.answers.iter().map(|it| &it.text);
+    let texts = answers.chain([&decision.question]).chain(why);
+    texts
+        .map(|text| match text {
+            StoredText::Text(text) => text.chars().count(),
+            StoredText::Purged => 0,
+        })
+        .sum()
 }
 
 /// The oldest suggestions of a plan, to know it by. All of them are there.

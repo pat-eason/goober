@@ -180,7 +180,8 @@ pub fn seed(store: &Store) -> World {
     let world = seed_viewed(store, world);
     let world = seed_plans(store, world);
     let world = seed_layout(store, world);
-    seed_inbox(store, world)
+    let world = seed_inbox(store, world);
+    seed_decisions(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -267,6 +268,12 @@ pub fn seed_inbox(store: &Store, world: World) -> World {
         let put_off = scene.tx.put_off(&key, &version, 1_000, Some(2_000));
         put_off.expect("puts off");
     })
+}
+
+/// A decision that was edited, answered, told to the agents and given to a run,
+/// and one that is open in a thread.
+pub fn seed_decisions(store: &Store, world: World) -> World {
+    play(store, 13, world, decisions)
 }
 
 fn play(
@@ -950,6 +957,164 @@ fn plans(s: &mut Scene<'_, '_>) {
         UPDATED,
     ];
     s.update("plan confirmation", "task_confirmation", over);
+}
+
+/// What a decision says in one of its versions: the question, a reason for the
+/// first answer, and two answers.
+fn decision_says(
+    s: &mut Scene<'_, '_>,
+    event: NewEvent,
+    decision: &Id,
+    revision: i64,
+    texts: [&'static str; 4],
+) -> NewEvent {
+    let from = |s: &Scene<'_, '_>| {
+        let by_agent = vec![
+            ("written_by", "agent".into()),
+            ("agent_id", s.id("sage")),
+            ("source_message_id", s.id("reply")),
+        ];
+        match revision {
+            1 => by_agent,
+            _ => vec![("written_by", "user".into())],
+        }
+    };
+    let of = [
+        ("decision_id", Value::from(decision)),
+        ("revision", revision.into()),
+        CREATED,
+    ];
+    let [question, why, answers @ ..] = texts;
+    let mut says = vec![
+        (
+            "question_content_id",
+            s.text(question, ContentKind("decision")),
+        ),
+        ("why_content_id", s.text(why, ContentKind("decision"))),
+        ("recommended_position", 1i64.into()),
+    ];
+    says.extend(of.clone());
+    says.extend(from(s));
+    let row = RowChange::insert("decision_version", [("id", (&Id::new()).into())], says);
+    let mut event = event.row(row);
+    for (at, answer) in (1i64..).zip(answers) {
+        let mut says = vec![
+            ("position", at.into()),
+            ("text_content_id", s.text(answer, ContentKind("decision"))),
+        ];
+        says.extend(of.clone());
+        says.extend(from(s));
+        if (revision, at) == (1, 2) {
+            says.push(("named_agent_id", s.id("moss")));
+        }
+        let row = RowChange::insert("decision_option", [("id", (&Id::new()).into())], says);
+        event = event.row(row);
+    }
+    event
+}
+
+fn decision(s: &mut Scene<'_, '_>, name: &'static str, texts: [&'static str; 4], set: Vec<Set>) {
+    let id = s.new_id(name);
+    let mut row = vec![
+        ("project_id", s.id("project")),
+        ("session_id", s.id("session")),
+        ("plan_session_id", s.id("session")),
+        ("state", "open".into()),
+        ("raised_by", "agent".into()),
+        ("agent_id", s.id("sage")),
+        ("source_message_id", s.id("reply")),
+        ("current_revision", 1i64.into()),
+        CREATED,
+        UPDATED,
+    ];
+    row.extend(set);
+    let row = RowChange::insert("decision", [("id", (&id).into())], row);
+    let event = NewEvent::new(Actor::System, "test.added", "decision", &id).row(row);
+    let event = decision_says(s, event, &id, 1, texts);
+    s.tx.append(event).expect("appends");
+}
+
+fn decisions(s: &mut Scene<'_, '_>) {
+    let first = [
+        "decision first question",
+        "decision first reason",
+        "decision first answer",
+        "decision second answer",
+    ];
+    decision(s, "decision", first, vec![("number", 1i64.into())]);
+    let open = [
+        "open question",
+        "open reason",
+        "open first answer",
+        "open second answer",
+    ];
+    let in_thread = vec![("number", 2i64.into()), ("thread_id", s.id("thread"))];
+    decision(s, "open decision", open, in_thread);
+    let block = vec![
+        ("message_id", s.id("reply")),
+        ("outcome", "raised".into()),
+        ("decision_id", s.id("decision")),
+        CREATED,
+    ];
+    s.link("decision_block", block);
+
+    // The user has other words for it, and chooses.
+    let id = s.world.id("decision").clone();
+    let now = RowChange::update(
+        "decision",
+        [("id", (&id).into())],
+        [("current_revision", 2i64.into()), UPDATED],
+    );
+    let event = NewEvent::new(Actor::User, "test.edited", "decision", &id).row(now);
+    let other = [
+        "decision question",
+        "decision reason",
+        "decision chosen answer",
+        "decision other answer",
+    ];
+    let event = decision_says(s, event, &id, 2, other);
+    s.tx.append(event).expect("appends");
+    let decided = vec![
+        ("state", "decided".into()),
+        ("decided_position", 1i64.into()),
+        ("decided_seq", Value::SEQ),
+        UPDATED,
+    ];
+    s.update("decision", "decision", decided);
+
+    // The engine leaves the message itself empty. Here it has something to find.
+    let body = s.text("told", ContentKind::MESSAGE);
+    let told = vec![
+        ("session_id", s.id("session")),
+        ("kind", "decision".into()),
+        ("author", "system".into()),
+        ("body_content_id", body),
+        ("state", "complete".into()),
+        CREATED,
+        PLACED,
+    ];
+    s.add("told", "message", told);
+    let of = |s: &Scene<'_, '_>| {
+        vec![
+            ("decision_id", s.id("decision")),
+            ("revision", 2i64.into()),
+            ("position", 1i64.into()),
+            CREATED,
+        ]
+    };
+    let mut told = of(s);
+    told.extend([
+        ("message_id", s.id("told")),
+        ("said", "decided".into()),
+        ("template", 1i64.into()),
+    ]);
+    s.link("decision_told", told);
+    let mut asked = of(s);
+    asked.extend([
+        ("coding_run_id", s.id("run")),
+        ("state_then", "decided".into()),
+    ]);
+    s.link("decision_asked", asked);
 }
 
 fn coding(s: &mut Scene<'_, '_>) {

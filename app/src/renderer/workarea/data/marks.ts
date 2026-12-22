@@ -43,8 +43,16 @@ const NOTHING: PlaceState = {
   activity: { waiting: 0, unsure: 0, runs: 0, terminals: 0 },
 };
 
-const ABOUT = ["coding_run", "burst", "terminal", "session", "thread"];
-const LIVE = ["coding_run.question", "work_layout.changed"];
+const ABOUT = [
+  "coding_run",
+  "burst",
+  "decision",
+  "terminal",
+  "session",
+  "thread",
+];
+/** The inbox changes when something that was put off is due again. */
+const LIVE = ["coding_run.question", "inbox.changed", "work_layout.changed"];
 const TOGETHER_MS = 60;
 
 const text = (value: unknown): string | undefined =>

@@ -76,6 +76,7 @@ class LongTalk {
       created_at: 1_700_000_000_000 + place * 1_000,
       place,
       merge: null,
+      decision: null,
     };
   }
 

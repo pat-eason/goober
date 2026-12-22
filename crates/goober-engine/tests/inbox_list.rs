@@ -39,6 +39,7 @@ fn inbox_order() {
     let mut desk = Desk::new();
     assert_eq!(desk.app().waits(), [""; 0]);
     desk.suggest(&["Plant the beans", "Water them"]);
+    desk.asks_to_decide("Which beans?");
     let (finished, _tool) = desk.run_finished("finished");
     let (failed, _other) = desk.run_failed("failed");
     let cut_off = desk.run_cut_off("cut-off");
@@ -59,6 +60,7 @@ fn inbox_order() {
         "setup_failed",
         "folder_missing",
         "tasks_suggested",
+        "decision_open",
         "run_finished",
         "run_failed",
         "run_cut_off",
@@ -67,7 +69,7 @@ fn inbox_order() {
     assert_eq!(kinds(&inbox["items"]), all);
     assert_eq!(
         inbox["count"],
-        json!({"open": 11, "stopped": 4, "later": 0})
+        json!({"open": 12, "stopped": 4, "later": 0})
     );
 
     let about = |kind: &str| one_of(&inbox, kind)["about"].clone();
@@ -138,7 +140,7 @@ fn inbox_order() {
     let day = one_of(&inbox, "day_limit");
     let first = desk.app().number("SELECT min(ts) FROM usage_event");
     assert_eq!(day["since"], first);
-    let spent = json!({"spent_micro_usd": 110, "limit_micro_usd": 1});
+    let spent = json!({"spent_micro_usd": 220,"limit_micro_usd": 1});
     assert_eq!(day["detail"], json!({ "day": spent }));
     assert_eq!(day["project_id"], Value::Null);
 

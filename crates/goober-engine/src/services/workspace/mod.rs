@@ -175,7 +175,8 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("project.rename", |it, p: RenameProject| async move { it.rename_project(USER, p).await });
     on.add("project.close", |it, p: ById| async move { it.close_project(USER, p.id).await });
     on.add("project.reopen", |it, p: ById| async move { it.reopen_project(USER, p.id).await });
-    on.add("project.purge", |it, p: ById| async move { it.purge_project(USER, p.id).await });
+    let chat = context.chat.clone();
+    on.add("project.purge", move |it, p: ById| { let chat = chat.clone(); async move { it.purge_project(USER, &chat, p.id).await } });
     on.add("project.update", |it, p: UpdateProject| async move { it.update_project(USER, p).await });
     on.add("project.set_look", |it, p: SetLook| async move { it.set_project_look(USER, p).await });
     on.add("project.move", |it, p: MoveProject| async move { it.move_project(USER, p).await });

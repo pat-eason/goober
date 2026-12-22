@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use ts_rs::TS;
 
+use crate::decisions::{DecisionNotice, DecisionsPurged};
 use crate::thread_merge::MergeNotice;
 use crate::workspace::{Session, StoredText};
 
@@ -63,7 +64,8 @@ pub struct Message {
     /// The burst it started, or belongs to.
     pub burst_id: Option<String>,
     /// `chat`, `review`, `system` for one from the app, `merge` for what came out
-    /// of a thread, or `handoff` for a note that a session starts with.
+    /// of a thread, `handoff` for a note that a session starts with, or
+    /// `decision` when Goober tells the agents what the user decided.
     pub kind: String,
     /// `user`, `agent`, `assistant` or `system`.
     pub author: String,
@@ -95,6 +97,9 @@ pub struct Message {
     pub place: Option<u64>,
     /// For the kinds `merge` and `handoff`: which thread it came out of.
     pub merge: Option<MergeNotice>,
+    /// For the kind `decision`: what was decided. Null once that message was
+    /// deleted.
+    pub decision: Option<DecisionNotice>,
 }
 
 /// Why a reply ended early, or did not come.
@@ -411,8 +416,8 @@ pub struct ProviderProblem {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct PurgeText {
     pub id: String,
-    /// Delete the messages and the tasks in [`ChatPurge::copies`] as well,
-    /// wherever they are.
+    /// Delete the messages, the tasks and the decisions in
+    /// [`ChatPurge::copies`] as well, wherever they are.
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub copies: bool,
@@ -432,6 +437,8 @@ pub struct ChatPurge {
     pub copies: Vec<TextCopy>,
     /// What became of the tasks that were made from it.
     pub tasks: TasksPurged,
+    /// The same for decisions.
+    pub decisions: DecisionsPurged,
 }
 
 /// Suggestions go with the message that they were made from. What the user
@@ -456,8 +463,10 @@ pub struct TextCopy {
     /// instructions of a coding run. `thread` when a message was deleted that
     /// showed a whole thread: what was said is still in there. `task` for one
     /// that the user accepted, or that an agent wrote that had read it.
+    /// `decided` for a question that the user decided, and `decision` for a
+    /// message that told agents of it.
     pub kind: String,
-    /// The message, the coding run, the thread or the task.
+    /// The message, the coding run, the thread, the task or the decision.
     pub id: String,
     pub session_id: Option<String>,
 }

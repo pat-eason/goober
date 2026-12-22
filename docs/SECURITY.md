@@ -383,6 +383,53 @@ What you confirm is given to a program that can run commands.
   before it is done, and a check in the build fails if another part decides by
   itself that something has changed.
 
+## Decisions
+
+A question with two to four answers, which an agent, the assistant or a connected tool
+brings to you. What you choose is told to agents, and later to a program that can run
+commands. [DECISIONS.md](DECISIONS.md) says how it works.
+
+- **Only your click decides.** `decisions.answer`, and the same in the inbox, take a
+  connection of the app's own. No agent, tool or assistant can decide, move, or bring
+  back a decision, and no method takes more than one. Until you choose, an open
+  decision does nothing.
+- **What you saw is what counts.** Your answer is for one version, and all of its texts
+  have to be there still: the question, each answer and the reason. If anything has
+  changed or was deleted, or another window has answered, nothing happens. An answer
+  can't be given twice, also not after a restart.
+- **Nobody else speaks for you.** What tells the agents is a message from Goober, made
+  from a fixed text. It says that you chose, and who wrote the question and the answer.
+  Each quote stands in a block that it can't end, a tag like `[@pat]:` in it is written
+  out, and so are characters that nobody sees. It mentions nobody and starts no reply.
+  Only you can let one agent go on.
+- **Whole or not at all.** If one line of a question is not in the form, there is no
+  decision. Nothing is left out, counted anew, cut or repaired, because half a question
+  can ask for the opposite. One in a quote or in code is none, and neither is one in
+  anything but the reply of an agent.
+- **What you didn't choose goes nowhere.** Other answers, reasons, and what somebody
+  would take are not in the message, not in what a build gets, and not in what the
+  assistant and connected tools can read.
+- **Nobody can flood you.** At most 5 decisions are open in a project and 2 of one
+  agent, and an agent can ask at most 5 until you write something again. What the
+  project was ever asked isn't asked again. What is over a limit is said below that
+  message and nowhere else.
+- **Who wrote it.** The writer is whoever wrote the message. If they say that an answer
+  is somebody else's idea, that is shown as what they say.
+- **Whom it reaches.** Only the agents of the conversation that asked are told. The
+  inbox and the tabs say that it waits where it was asked, and nowhere else.
+- **Connected tools** see decisions only of projects that you shared with them, and of
+  open ones only how many there are. A tool can't have you asked for the answer to its
+  own question. One that runs in a terminal of Goober can't ask you at all.
+- **Deleting** reaches every version of a decision that you haven't made, and names
+  what stays: decisions that you made, every message about them in any session, and the
+  instructions of each coding run that was given one. You can have the first two deleted
+  too. A decision without its text is given to no build.
+- **What it cannot stop.** Goober can't tell whether a question is fair, whether two
+  answers mean the same, or whether a reason is true. An agent that was misled by a page
+  can ask a clean question that leads you to a bad answer. Read all of the answers
+  before you choose. If none of them is right, choose none and say in the conversation
+  what you want.
+
 ## Decision inbox
 
 What an answer there can do, and who can read it. What it is like to use is in
@@ -394,8 +441,9 @@ What an answer there can do, and who can read it. What it is like to use is in
   and the setup are looked at once more in the transaction in which your answer
   counts. So of two windows one has answered, and an old answer never counts for a
   question that came later, also not when it says the same.
-- **Few things are answered there.** A round of agents may go on or has to stop, and
-  a setup runs again. Everything else leads to the screen that shows all of it.
+- **Few things are answered there.** A round of agents may go on or has to stop, a
+  setup runs again, and you choose an answer to a [decision](#decisions) when all of it
+  fits into the item. Everything else leads to the screen that shows all of it.
   Goober answers no coding tool. No method takes two items.
 - **A yes to spend is for one reply.** It is up to the amount that you saw, like a
   yes in the chat, and it lifts neither limit.

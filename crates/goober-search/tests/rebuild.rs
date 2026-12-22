@@ -399,6 +399,13 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             DROP TABLE decision_asked;
+             DROP TABLE decision_told;
+             DROP TABLE decision_block;
+             DROP TABLE decision_option;
+             DROP TABLE decision_version;
+             DROP TABLE decision;
+             ALTER TABLE project DROP COLUMN decisions_suggest;
              DROP TRIGGER terminal_number_stays;
              DROP INDEX terminal_number;
              ALTER TABLE terminal DROP COLUMN number;

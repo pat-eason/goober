@@ -58,6 +58,8 @@ pub enum Kind {
     Card,
     /// Something that waits in the decision inbox, or its command elsewhere.
     Item,
+    /// A question with its answers, wherever the user chooses one.
+    Decision,
 }
 
 impl Kind {
@@ -67,6 +69,7 @@ impl Kind {
             Self::Handoff | Self::Review => "preview_stale",
             Self::Card => "card_stale",
             Self::Item => "item_stale",
+            Self::Decision => "decision_stale",
         };
         WorkspaceError::refused(
             code,
@@ -287,6 +290,7 @@ mod tests {
             (Kind::Review, "preview_stale"),
             (Kind::Card, "card_stale"),
             (Kind::Item, "item_stale"),
+            (Kind::Decision, "decision_stale"),
         ] {
             assert_eq!(code(same(kind, &Some("7"), &Some("7"))), "ok");
             for now in [Some("8"), Some("77"), None] {

@@ -28,12 +28,17 @@ Within a group, what has waited the longest is on top.
 | 2 | The setup of a workspace failed | Terminals and builds in it wait until the setup works. |
 | 2 | The folder of a workspace is gone | Nothing can be built in it until the folder is back. |
 | 2 | Your limit for today is reached | Agents reply again when you raise the limit or a new day begins. |
+| 3 | A decision waits for you | It stays open until you choose. A build that starts before is told that it is open. |
 | 3 | Suggested tasks wait for you | They aren't in the plan until you accept them. |
 | 3 | A build stopped with an error | Nothing else waits for it. |
 | 3 | A build ended in the middle of its work | Nothing else waits for it. |
 | 3 | A build is finished | Nothing else waits for it. |
 | 3 | A tool asks for something | It ends by itself when you don't answer. |
 <!-- end of order -->
+
+Each decision is an item of its own, and a project never has more than a few of them
+open. When you close a session, what was asked in it leaves the list until you open the
+session again. You can still find it with the project's [decisions](DECISIONS.md).
 
 Suggested tasks are one item for each session, however many there are. A build that
 stopped, ended or finished leaves the list when you open it. A thread that you parked
@@ -46,6 +51,10 @@ isn't in the inbox. It stays in the parking lot.
 | Agents wait for your yes to spend | **Go on** sends the one reply that waits, for up to the amount shown. **Stop** ends the round |
 | Your limit for today stops the agents | **Try again** asks once more, which helps after you raise the limit. **Stop** ends the round |
 | The setup of a workspace failed | **Run setup again** runs exactly the command that you see |
+| A decision waits for you | **Choose answer 1**, **Choose answer 2** and so on. Goober tells the agents who talk there what you decided, and none of them has to reply |
+
+You can only choose an answer here when the question, every answer and the reason fit
+into the item. If they don't, the item leads you to the decision.
 
 Everything else opens the place where you can see all of it:
 
@@ -55,8 +64,8 @@ Everything else opens the place where you can see all of it:
   their own.
 - There is no button that answers several items at once.
 
-An answer counts only for what you had in front of you. If the question, the amount or
-the command has changed since then, nothing happens, and you see the new one. That also
+An answer counts only for what you had in front of you. If the question, the answers,
+the amount or the command has changed since then, nothing happens, and you see the new one. That also
 holds when you have two windows open and answer in one of them.
 
 ## What stands beside a question
@@ -65,6 +74,8 @@ When agents wait for your yes, the item also shows what the other agents said la
 follows a rule too: the last message of each of at most two other agents in the same
 conversation, the newest first, and at most 280 characters of each. A mark shows that
 one was cut. These are quotes. They aren't part of the question.
+
+With a decision you see who asked it and who wrote each answer.
 
 Some of what you read comes from an agent or a tool, such as the title of a suggested
 task. Goober shows it as plain text and writes out characters that would be invisible,

@@ -317,7 +317,11 @@ pub(super) fn session_of(
 
 /// A session of this project whose plan can get tasks and can be built. That of a
 /// session that is closed can only be read, and tasks can be taken out of it.
-pub(super) fn open_plan(db: &impl Rows, project: &str, session: &str) -> Result<Id, TaskError> {
+pub(in crate::services) fn open_plan(
+    db: &impl Rows,
+    project: &str,
+    session: &str,
+) -> Result<Id, TaskError> {
     match session_of(db, project, session)? {
         (id, true) => Ok(id),
         (_, false) => Err(TaskError::refused(
@@ -329,7 +333,11 @@ pub(super) fn open_plan(db: &impl Rows, project: &str, session: &str) -> Result<
 }
 
 /// That there is what somebody wants to look into.
-fn check_scope(db: &impl Rows, project: &str, scope: &PlanScope) -> Result<(), TaskError> {
+pub(in crate::services) fn check_scope(
+    db: &impl Rows,
+    project: &str,
+    scope: &PlanScope,
+) -> Result<(), TaskError> {
     project_is_open(db, project)?;
     match scope {
         PlanScope::Session(id) => session_of(db, project, id).map(drop),
@@ -342,7 +350,7 @@ pub(super) fn parse(id: &str) -> Result<Id, TaskError> {
 }
 
 /// Whether there is such a project, and whether it is open.
-pub(super) fn project_is_open(db: &impl Rows, id: &str) -> Result<bool, TaskError> {
+pub(in crate::services) fn project_is_open(db: &impl Rows, id: &str) -> Result<bool, TaskError> {
     let state = db.one("SELECT state FROM project WHERE id = ?1", [id], |row| {
         row.get::<_, String>(0)
     })?;
@@ -350,7 +358,7 @@ pub(super) fn project_is_open(db: &impl Rows, id: &str) -> Result<bool, TaskErro
     Ok(state.ok_or_else(no_project)? == "open")
 }
 
-pub(super) fn check_project_open(db: &impl Rows, id: &str) -> Result<(), TaskError> {
+pub(in crate::services) fn check_project_open(db: &impl Rows, id: &str) -> Result<(), TaskError> {
     match project_is_open(db, id)? {
         true => Ok(()),
         false => Err(TaskError::refused(

@@ -214,6 +214,27 @@ fn ready(db: &impl Rows, all: &Participants) -> Result<(), ChatError> {
     Ok(())
 }
 
+fn nobody() -> ChatError {
+    ChatError::refused(
+        "nobody_to_answer",
+        "every agent that could answer is archived or not in this session",
+    )
+}
+
+/// Whether this agent can go on in this conversation: with the same answers as
+/// for a message that the user sends there for it.
+pub(in crate::services) fn can_go_on(
+    db: &impl Rows,
+    place: &Place,
+    agent: &Id,
+) -> Result<(), ChatError> {
+    let all = participants(db, &place.session)?.ok_or_else(no_session)?;
+    ready(db, &all)?;
+    threads::check_open(db, place)?;
+    let here = all.agents.iter().any(|it| it.id == *agent && can_reply(it));
+    here.then_some(()).ok_or_else(nobody)
+}
+
 /// Store a message as part of a command, such as one that makes the thread for
 /// it. Nobody answers it before [`Chat::start`] is called, once the command is
 /// committed.
@@ -252,12 +273,6 @@ fn store(
     let all = participants(tx, &place.session)?.ok_or_else(no_session)?;
     ready(tx, &all)?;
     threads::check_open(tx, &place)?;
-    let nobody = || {
-        ChatError::refused(
-            "nobody_to_answer",
-            "every agent that could answer is archived or not in this session",
-        )
-    };
     lead(&all).ok_or_else(nobody)?;
     let here = |id: &Id| all.agents.iter().any(|it| it.id == *id && can_reply(it));
     if to

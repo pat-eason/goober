@@ -83,6 +83,7 @@ impl<'a> Session<'a> {
                 user: handle("pat"),
                 about_user: String::new(),
                 suggest_tasks: false,
+                raise_decisions: false,
             },
         }
     }

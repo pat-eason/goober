@@ -18,8 +18,9 @@
 use std::fmt::Write as _;
 
 use crate::context::{Body, Speaker};
+use crate::decision::Decision;
 use crate::names::APP;
-use crate::speaker::{MERGE_BEGIN, MERGE_END, escape, is_invisible};
+use crate::speaker::{MERGE_BEGIN, MERGE_END, end_line, escape, is_invisible};
 
 /// What an agent is asked for a recap. It is the last thing in the request, and
 /// the agent has the whole thread before it.
@@ -131,6 +132,8 @@ pub enum Quoted {
     },
     /// Another thread that had come back to this one.
     Merge(Merge),
+    /// What Goober told the agents there of something that the user decided.
+    Decision(Decision),
 }
 
 impl Merge {
@@ -198,6 +201,9 @@ impl Merge {
                     let (speaker, text) = match message {
                         Quoted::Message { speaker, body } => (name(speaker), quote(body)),
                         Quoted::Merge(merge) => (APP.to_owned(), merge.text_from(templates, true)),
+                        // Its own words, as they were, with the fences that it
+                        // has.
+                        Quoted::Decision(decision) => (APP.to_owned(), end_line(decision.text())),
                     };
                     let _ = write!(all, "{number}. {speaker}:\n{text}");
                 }
@@ -223,7 +229,7 @@ fn name(speaker: &Speaker) -> String {
 }
 
 /// Text that somebody wrote, between fences that it cannot close.
-fn quote(body: &Body) -> String {
+pub(crate) fn quote(body: &Body) -> String {
     let mut text = escape(body.text());
     if !text.ends_with('\n') {
         text.push('\n');

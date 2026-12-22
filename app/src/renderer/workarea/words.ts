@@ -9,6 +9,7 @@ import type { Side } from "./layout/panes.ts";
 const WAITS = {
   run_asks: "The coding tool is asking you something.",
   burst_asks: "An agent is waiting for your answer to go on.",
+  decision_open: "A decision here waits for you.",
 } as const;
 
 const UNSURE: Readonly<Record<UnsureWhy, string>> = {

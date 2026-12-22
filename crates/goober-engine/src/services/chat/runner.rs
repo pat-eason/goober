@@ -30,9 +30,9 @@ use tokio::sync::{oneshot, watch};
 use super::history::{self, Place};
 use super::till::{Belongs, Held, How, Order, Stop, whole};
 use super::turn::{Turn, note};
-use super::{Chat, ChatError, lock, look_up, messages};
+use super::{Chat, ChatError, lock, look_up, messages, told};
 use crate::services::workspace::{Rows, participants};
-use crate::services::{tasks, threads};
+use crate::services::{decisions, tasks, threads};
 
 /// How long the engine waits for replies to be stored when it shuts down.
 const GOODBYE: Duration = Duration::from_secs(2);
@@ -271,6 +271,7 @@ impl Chat {
                             // The message is stored by now, whatever comes of
                             // this.
                             tasks::collect(&self.inner.database, turn.message.clone()).await;
+                            decisions::collect(&self.inner.database, turn.message.clone()).await;
                             Next::GoOn
                         }
                         _ => Next::GoOn,
@@ -626,10 +627,27 @@ pub(super) fn ended(
         .row(RowChange::update("burst", [("id", burst.into())], set))
 }
 
+/// Go on with the oldest message that waits here. What the user has decided
+/// needs no reply, so it does not take a turn: it has its place in the order in
+/// which everything was written, and once nobody is asked to reply any more it
+/// waits for nothing.
+pub(super) fn begin(
+    tx: &mut WriteTx<'_>,
+    place: &Place,
+    id: Id,
+) -> Result<Option<Begun>, StoreError> {
+    told::place_next(tx, place)?;
+    let begun = begin_with_oldest(tx, place, id)?;
+    if begun.is_none() {
+        told::place_all(tx, place)?;
+    }
+    Ok(begun)
+}
+
 /// In one transaction: the message takes its place, the burst begins, and if
 /// the user changed the text about themselves since the last message here, the
 /// agents are told.
-pub(super) fn begin(
+fn begin_with_oldest(
     tx: &mut WriteTx<'_>,
     place: &Place,
     id: Id,

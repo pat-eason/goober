@@ -10,10 +10,10 @@ use goober_protocol::context_meter::LastReply;
 use goober_protocol::workspace::StoredText;
 use goober_store::{ContentId, Id, StoreError};
 
-use super::merges;
 use super::names::Names;
-use crate::services::tasks;
+use super::{merges, told};
 use crate::services::workspace::{Participant, Participants, Rows, participants};
+use crate::services::{decisions, tasks};
 
 /// Where a conversation goes on: the main line of a session, or a thread in it.
 /// Each has its own queue and its own burst.
@@ -32,7 +32,10 @@ impl Place {
     }
 
     /// From the two columns that many tables have.
-    pub(super) fn stored(session: &str, thread: Option<&str>) -> Result<Self, StoreError> {
+    pub(in crate::services) fn stored(
+        session: &str,
+        thread: Option<&str>,
+    ) -> Result<Self, StoreError> {
         Ok(Self {
             session: Id::parse(session)?,
             thread: thread.map(Id::parse).transpose()?,
@@ -205,6 +208,7 @@ pub(super) struct Conversation {
     /// The event that began the session.
     started: i64,
     suggest_tasks: bool,
+    raise_decisions: bool,
     said: Said,
     replies: Vec<Reply>,
 }
@@ -225,6 +229,7 @@ pub(super) fn conversation(
     )?;
     Ok(Some(Conversation {
         suggest_tasks: tasks::is_on(db, &all.project)?,
+        raise_decisions: decisions::is_on(db, &all.project)?,
         started: started.unwrap_or(0),
         said: said(db, place, &names)?,
         replies: replies(db, place)?,
@@ -254,6 +259,7 @@ impl Conversation {
             user: self.names.user(self.started),
             about_user: text(self.all.profile.as_ref().map(|(_, text)| text)),
             suggest_tasks: self.suggest_tasks,
+            raise_decisions: self.raise_decisions,
         };
         let render = threads::render(&viewer, &self.said.inherited, &self.said.own);
         // The line at the start that the agent has when it spoke first.
@@ -416,12 +422,17 @@ fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError
     let ids = rows.iter().filter(|row| merges::may_be_merge(&row.7));
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
     let mut came_back = merges::read(db, names, &ids, true)?;
+    let ids = rows.iter().filter(|row| row.7 == told::KIND);
+    let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
+    let mut decided = told::read(db, &ids)?;
     let mut said = Said::default();
     for (author, agent, note, body, seq, own, id, _, placed) in rows {
         said.placed.push(placed);
         let body = body.map_or(Body::Purged, Body::Text);
-        let entry = match (came_back.remove(&id), note.as_deref()) {
-            (Some(found), _) => Entry::Merge(found.merge),
+        let came_back = came_back.remove(&id).map(|it| Entry::Merge(it.merge));
+        let told = || decided.remove(&id).map(|it| Entry::Decision(it.decision));
+        let entry = match (came_back.or_else(told), note.as_deref()) {
+            (Some(entry), _) => entry,
             (None, Some("profile")) => Entry::ProfileEdit {
                 user: names.user(seq),
                 about: match body {
