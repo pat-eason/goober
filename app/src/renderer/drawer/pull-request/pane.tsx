@@ -6,18 +6,21 @@ import type { ReactNode } from "react";
 import { marked } from "../../identifiers/names.tsx";
 import { explain } from "../../nav/data/problems.ts";
 import { Button, Problem, useAction } from "../../settings/parts/parts.tsx";
-import { call } from "../../shell/engine.ts";
 import { Nothing } from "../notes.tsx";
 import { type PartProps, registerDrawerPart } from "../parts.ts";
 import { Checks } from "./checks.tsx";
 import { usePullRequest } from "./data/open.ts";
 import type { Known } from "./data/status.ts";
+import { setPullRequestStatus } from "./data/switch.ts";
 import { type Reading, readingOf, useNow } from "./glance.ts";
-import { Host, isUnusual, Out, saidOf, WayQuestion, wayTo } from "./link.tsx";
+import { Host, Out, WayQuestion } from "./link.tsx";
 import { Mark, type MarkName, PullRequestIcon } from "./marks.tsx";
+import { isUnusual, saidOf, wayTo } from "./way.ts";
 import {
+  ASKS,
   agoWords,
   asOf,
+  firstLine,
   isOfAnotherCommit,
   outcomeOf,
   PULL_REQUEST,
@@ -97,7 +100,7 @@ function Notice({
   const { busy, problem, run } = useAction("Not turned on.");
   const turnOn = () =>
     run(async () => {
-      await call("project.set_pr_status", { id: project, on: true });
+      await setPullRequestStatus(project, true);
       done();
     });
   return (
@@ -106,10 +109,7 @@ function Notice({
         See your pull request and its checks here
       </p>
       <p>{marked(notice)}</p>
-      <p>
-        It asks about once a minute, and only while you can see the answer. It
-        changes nothing at GitHub.
-      </p>
+      <p>{ASKS.often}</p>
       <Button weight="main" busy={busy} onClick={() => void turnOn()}>
         Turn on for this project
       </Button>
@@ -166,7 +166,7 @@ function Read({
     <section
       className="pr"
       aria-label={[
-        read.summary,
+        firstLine(read),
         !isFresh && asOfWords,
         pull_request && `Pull request ${pull_request.number}`,
       ]
@@ -177,7 +177,7 @@ function Read({
       <div className="pr-top">
         <p className="pr-sentence" role="status">
           <Mark of={isFresh ? outcomeOf(read) : "old"} />
-          <strong>{read.summary}</strong>
+          <strong>{firstLine(read)}</strong>
         </p>
         {!isFresh && (
           <div className="pr-why">

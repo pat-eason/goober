@@ -36,7 +36,7 @@ export type MarkName = Outcome | "old" | "looking" | "approved" | "other";
 
 const Ring = () => <circle cx="8" cy="8" r="6" />;
 
-const DRAWN: Readonly<Record<MarkName, ReactNode>> = {
+export const DRAWN: Readonly<Record<MarkName, ReactNode>> = {
   failed: (
     <>
       <Ring />
@@ -61,8 +61,9 @@ const DRAWN: Readonly<Record<MarkName, ReactNode>> = {
       <path d="M3.800 12.200l8.400-8.400" />
     </>
   ),
+  // From both sides, and neither gets past the other.
   conflicts: (
-    <path d="M3 3.500l4 4v5.500M13 3.500l-4 4M7 7.500h2M10.500 10.500l3 3M13.500 10.500l-3 3" />
+    <path d="M8 2.500v11M1.500 8H5M3.500 5.800 5.700 8 3.500 10.200M14.500 8H11M12.500 5.800 10.300 8l2.200 2.200" />
   ),
   changes: (
     <path d="M2.500 3.500h11v7.500H8l-3 2.500V11H2.500zM5.500 7.200h5" />

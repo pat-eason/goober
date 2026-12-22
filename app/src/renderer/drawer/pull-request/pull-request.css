@@ -14,8 +14,13 @@
   height: 16px;
 }
 
-[data-sure] :is([data-mark="failed"], [data-mark="conflicts"]) {
+[data-sure] [data-mark="failed"] {
   color: var(--color-error);
+}
+
+/* These hold it up, and no check has failed. */
+[data-sure] :is([data-mark="conflicts"], [data-mark="changes"]) {
+  color: var(--color-ink);
 }
 
 [data-sure] [data-mark="passed"] {

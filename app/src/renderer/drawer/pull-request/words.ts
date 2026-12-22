@@ -11,6 +11,12 @@ import { tailOf } from "../tail.ts";
 
 export const PULL_REQUEST = "Pull request";
 
+/** What the engine's notice leaves to whoever shows it. */
+export const ASKS = {
+  often:
+    "It asks about once a minute, and only while you can see the answer. It changes nothing at GitHub.",
+} as const;
+
 /** The worst that is known comes first, as in the engine's sentence. */
 export type Outcome =
   | "failed"
@@ -42,11 +48,11 @@ function ofChecks(counts: PrCounts): Outcome {
  */
 export function outcomeOf({ pull_request, checks }: PrRead): Outcome {
   if (pull_request === null) return "none";
-  const { state, mergeable, review } = pull_request;
+  const { state, mergeable, merge_state, review } = pull_request;
   if (state !== "open") return state;
   const outcome = checks === null ? "unknown" : ofChecks(checks.counts);
   if (!["passed", "skipped", "unchecked"].includes(outcome)) return outcome;
-  if (mergeable === "no") return "conflicts";
+  if (mergeable === "no" || merge_state === "conflicts") return "conflicts";
   return review === "changes_requested" ? "changes" : outcome;
 }
 
@@ -82,10 +88,17 @@ const SHORT: Readonly<
   passed: "Passed",
   skipped: "Skipped",
   unchecked: "No checks",
-  none: "None",
+  none: "No pull request",
   merged: "Merged",
   closed: "Closed",
 };
+
+/**
+ * The first line. It is the engine's sentence, except where there is no pull
+ * request: then the engine says why below it, in a sentence that begins the same.
+ */
+export const firstLine = ({ pull_request, summary }: PrRead): string =>
+  pull_request === null ? "No pull request yet" : summary;
 
 /** Before the branch that it is for. */
 export function stateWords({ state }: PullRequest): string {
@@ -210,6 +223,20 @@ export function resultOf(check: PrCheck, at: number): string {
     default:
       return "Unknown";
   }
+}
+
+/**
+ * The engine has them by what became of them, the worst first. Of those that failed,
+ * and of those that run, the ones that hold up the merge come before the others.
+ */
+export function inOrder(list: readonly PrCheck[]): PrCheck[] {
+  const buckets = [...new Set(list.map(({ bucket }) => bucket))];
+  return buckets.flatMap((bucket) => {
+    const all = list.filter((it) => it.bucket === bucket);
+    if (bucket !== "fail" && bucket !== "pending") return all;
+    const isFirst = ({ required }: PrCheck) => required === "yes";
+    return [...all.filter(isFirst), ...all.filter((it) => !isFirst(it))];
+  });
 }
 
 /** Nothing when GitHub did not say. */

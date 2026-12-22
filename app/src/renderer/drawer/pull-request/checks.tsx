@@ -6,9 +6,10 @@ import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { marked } from "../../identifiers/names.tsx";
 import { Cut } from "../cut.tsx";
 import { InRow } from "../rows.tsx";
-import { Host, isUnusual, Out, saidOf, wayTo } from "./link.tsx";
+import { Host, Out } from "./link.tsx";
 import { FoldIcon, MARK_OF, Mark } from "./marks.tsx";
-import { REQUIRED, resultOf } from "./words.ts";
+import { isUnusual, saidOf, wayTo } from "./way.ts";
+import { inOrder, REQUIRED, resultOf } from "./words.ts";
 
 /** The words after how many there are. */
 const FOLDED = { pass: "passed", skipping: "skipped" } as const;
@@ -29,7 +30,7 @@ export function Checks({
       // biome-ignore lint/suspicious/noArrayIndexKey: it has nothing else of its own.
       <Row key={number} check={check} at={at} />
     ));
-  const seen = list.filter(({ bucket }) => !isFolded(bucket));
+  const seen = inOrder(list.filter(({ bucket }) => !isFolded(bucket)));
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrows go through what is in it.
     <div className="pr-checks" onKeyDown={onArrow}>
