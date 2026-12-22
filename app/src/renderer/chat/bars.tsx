@@ -179,7 +179,10 @@ function wordsFor(
           who?.agent.provider === LITELLM
             ? { href: placeOf.litellm, label: "Enter the price" }
             : who
-              ? { href: placeOf.agent(who.id), label: "Enter the price" }
+              ? {
+                  href: placeOf.agent(who.id, here()),
+                  label: "Enter the price",
+                }
               : limits,
       };
     case "no_address":

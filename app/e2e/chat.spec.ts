@@ -673,8 +673,16 @@ test("questions: what has to change first has a way there", async ({ ws }) => {
   await expect(question).toContainText("doesn't know what");
   await question.getByRole("link", { name: "Enter the price" }).click();
   await expect(page.locator("main h1")).toHaveText("Margo");
+  // The way back stays while another model is looked for.
+  const main = page.getByRole("main");
+  const back = main.getByRole("link", { name: /^Back to .*Payment step/ });
+  await expect(back).toBeVisible();
+  await main.getByRole("button", { name: "Change model" }).click();
+  await expect(main.getByRole("form")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(main.getByRole("form")).toHaveCount(0);
   await ws.call("agent.update", { id: margo, model: "claude-opus-5-5" });
-  await page.goBack();
+  await back.click();
   await ws.script([{ text: ["There we are"] }]);
   await question.getByRole("button", { name: "Try again" }).click();
   await expect(messages(page).last()).toContainText("There we are");
