@@ -16,7 +16,8 @@
     "bench:search": "node bundle.ts && node bench/prod/search.ts",
     "bench:smoke": "node ../bench/shell/run.ts smoke",
     "bench:tab-turn": "node bundle.ts && node bench/prod/tab-turn.ts",
-    "bench:work-area": "node bundle.ts && node bench/prod/work-area.ts"
+    "bench:work-area": "node bundle.ts && node bench/prod/work-area.ts",
+    "bench:workarea-drag": "node bundle.ts && node bench/prod/workarea-drag.ts"
   },
   "devDependencies": {
     "@goober/protocol": "workspace:*",

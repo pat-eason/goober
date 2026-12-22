@@ -9,6 +9,8 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  /* What lies on top in here is still below a message of the window. */
+  isolation: isolate;
 }
 
 /* What is in a tab comes after the row of its pane for the keyboard and a screen

@@ -30,6 +30,11 @@ import { useArea, useOnDisplay } from "./data/areas.ts";
 import { newIds } from "./data/ids.ts";
 import { useMarks } from "./data/marks.ts";
 import { DividerLine } from "./divider.tsx";
+import { DragLayer, type Held, useGrab } from "./drag/drag.tsx";
+import { canUndo, type Made, makeMove, undoMove } from "./drag/moves.ts";
+import type { PreviewProps } from "./drag/preview.tsx";
+import { tellOf, useUndoKey } from "./drag/undo.ts";
+import { isolated, landedWords, movedWords } from "./drag/words.ts";
 import { useKeptFocus, useKeys } from "./keyboard.ts";
 import type { Action } from "./keys.ts";
 import {
@@ -51,10 +56,8 @@ import {
 } from "./layout/panes.ts";
 import {
   closePane,
-  layoutOf,
+  type Move,
   type Moved,
-  planDrop,
-  type Spot,
   stepInRow,
 } from "./layout/plan-drop.ts";
 import { shownPanes } from "./layout/shown.ts";
@@ -245,7 +248,7 @@ function Panes({
     else focusTab(idOf(next));
   };
 
-  const show = (tab: LayoutTab, keyboard: boolean) =>
+  const show = (tab: Pick<LayoutTab, "id">, keyboard: boolean) =>
     void tell(area.goTo(tab.id, keyboard));
 
   // One after the other, so that several quick key presses open several.
@@ -291,17 +294,78 @@ function Panes({
     void tell(end().finally(() => leaving.current.delete(tab.id)));
   };
 
-  const move = (what: Moved, to: Spot, done: string) => {
-    const ids = newIds();
-    const apply = (now: LayoutNode) =>
-      layoutOf(planDrop(now, { what, to, ids }));
-    void tell(area.change(apply).then(() => announce(`Moved ${done}.`)));
-    const { layout: now } = area.state();
-    if (now === undefined) return;
+  const undo = (made: Made): Promise<void> => {
+    const before = area.state();
+    const front =
+      before.layout && frontOf(stackOf(before.layout, before.inUse));
+    // The button in the message goes away, and the keyboard has to go somewhere.
+    const from = document.activeElement?.closest(".toast")
+      ? "panel"
+      : front && keyboardAt(front);
+    const undone = undoMove(area, made);
+    // Another session can be on display by now.
+    const isSeen = section.current !== null;
+    if (isSeen && area.state().layout !== before.layout) settle(from);
+    return undone;
+  };
+  useUndoKey(
+    area,
+    (made) => void tell(undo(made).then(() => announce("Undone."))),
+  );
+
+  /** `said` is for whoever sees at once what became of it. */
+  const move = (
+    it: Move,
+    { said, wasFilled }: { said?: string; wasFilled?: boolean } = {},
+  ) => {
+    const { what, to } = it;
+    const moved = makeMove(area, it, wasFilled);
+    if (moved === undefined) return;
+    const { made, stored } = moved;
+    const name = isolated(nameOf);
+    const text = `Moved ${movedWords(made.before, what, name)} ${landedWords(made, what, to, name)}.`;
+    const told = () => {
+      if (!canUndo(area, made)) return;
+      if (said) announce(said);
+      else tellOf(made, text, () => undo(made));
+    };
+    void tell(stored.then(told));
+    const { after: now } = made;
     const stack = "stack" in what ? stackOf(now, what.stack) : undefined;
     const into = "tab" in what ? stackWith(now, what.tab) : stack;
     // A pane that went into another one is that one now.
     area.use((into ?? ("stack" in to ? { id: to.stack } : { id: inUse })).id);
+  };
+
+  // What is on its way, and whether its pane has filled the area.
+  const [held, setHeld] = useState<Held & { wasFilled: boolean }>();
+  const grab = useGrab((next) => {
+    if (isNarrow)
+      toast({ text: "Make the window wider to see and arrange the panes." });
+    else setHeld({ ...next, wasFilled: filled !== undefined });
+  });
+  const drop = (it: Move) => {
+    const { what } = it;
+    const front =
+      "tab" in what ? what.tab : stackOf(layout, what.stack)?.active;
+    area.together(() => {
+      move(it, { wasFilled: held?.wasFilled ?? false });
+      // As after a click on it.
+      if (front) show({ id: front }, true);
+    });
+    setHeld(undefined);
+  };
+  const putBack = () => {
+    if (held?.wasFilled) area.fill(true);
+    setHeld(undefined);
+    const what = held?.what;
+    const home =
+      what &&
+      ("tab" in what
+        ? stackWith(layout, what.tab)
+        : stackOf(layout, what.stack));
+    // Another window can have closed it meanwhile.
+    announce(home ? "Put back." : "It is no longer there.");
   };
 
   const shut = (stack: string) => {
@@ -402,9 +466,8 @@ function Panes({
     const to = front && !isNarrow && stepInRow(layout, front.id, by);
     if (to)
       move(
-        { tab: front.id },
-        to,
-        by < 0 ? "one place earlier" : "one place later",
+        { what: { tab: front.id }, to, ids: newIds() },
+        { said: `Moved one place ${by < 0 ? "earlier" : "later"}.` },
       );
   };
 
@@ -476,6 +539,18 @@ function Panes({
           .flatMap(({ tabs }) => tabs)
           .find(waits);
 
+  const othersWait = waitsBehind && draw(waitsBehind).mark;
+  /** For whatever shows beforehand what a move would do. */
+  const view: PreviewProps = {
+    layout,
+    panes: shown.panes,
+    room,
+    isFilled: filled !== undefined && !isNarrow,
+    othersWait,
+    used,
+    draw,
+  };
+
   const tip = tips.open && tabOf(tips.open.id);
   const tipTab = tip && draw(tip);
   const menuTab = overlay?.is === "tab" ? tabOf(overlay.tab) : undefined;
@@ -497,6 +572,7 @@ function Panes({
         <div
           key={stack.id}
           className="work-row"
+          data-stack={stack.id}
           style={{ ...rowBox(rect), ...turnOf(at, "row") }}
           onFocus={() => {
             if (!isNarrow) area.use(stack.id);
@@ -508,8 +584,8 @@ function Panes({
             used={used}
             width={rect.width}
             isInUse={stack.id === inUse}
-            isFilled={filled !== undefined && !isNarrow}
-            othersWait={waitsBehind && draw(waitsBehind).mark}
+            isFilled={view.isFilled}
+            othersWait={othersWait}
             renaming={renaming?.tab}
             tip={tips.open && { id: tipId, tab: tips.open.id }}
             idOf={idOf}
@@ -527,6 +603,9 @@ function Panes({
             startRenaming={startRenaming}
             rename={rename}
             showAll={fill}
+            grab={grab}
+            canMove={stacks.length > 1 && !isNarrow}
+            held={held?.what}
           />
         </div>
       ))}
@@ -573,7 +652,7 @@ function Panes({
                 place={place}
                 project={project}
                 shown={rect !== undefined}
-                held={sizing !== undefined}
+                held={sizing !== undefined || held !== undefined}
                 turned={turns}
                 close={canClose(each.facts) ? () => close(tab) : undefined}
               />
@@ -582,6 +661,18 @@ function Panes({
         );
       })}
       {front === undefined && <div className="work-empty">{empty}</div>}
+      {held && (
+        <DragLayer
+          key={held.ids.stack}
+          held={held}
+          section={section}
+          {...view}
+          nameOf={nameOf}
+          showAll={() => area.fill(false)}
+          drop={drop}
+          cancel={putBack}
+        />
+      )}
 
       {tipTab && tips.open && (
         <Tip at={tips.open.element} id={tipId} stay={tips.stay} out={tips.out}>
@@ -649,9 +740,9 @@ function Panes({
           key={overlay.number}
           at={overlay.at}
           what={overlay.what}
-          layout={layout}
+          view={view}
           nameOf={nameOf}
-          move={(to, done) => move(overlay.what, to, done)}
+          move={move}
           close={closeOverlay}
         />
       )}

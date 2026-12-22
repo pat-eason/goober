@@ -21,9 +21,11 @@ import {
 import { PlusIcon } from "../settings/parts/parts.tsx";
 import { Icon, MoreIcon } from "../shell/icons.tsx";
 import { watchTokens } from "../shell/tokens/watch.ts";
+import type { Grab } from "./drag/drag.tsx";
 import { type Action, shortcutOf, signsOf } from "./keys.ts";
 import { KindIcon } from "./kinds/icon.tsx";
 import type { TabFacts } from "./kinds/kinds.ts";
+import type { Moved } from "./layout/plan-drop.ts";
 import { fitTabs, type RowSizes, type ShownTab } from "./layout/tab-row.ts";
 import { type Anchor, anchorOf } from "./menu.tsx";
 import { StateMark } from "./state-mark.tsx";
@@ -68,6 +70,12 @@ export interface RowProps {
   startRenaming: (tab: LayoutTab) => void;
   rename: (tab: LayoutTab, name: string | undefined) => void;
   showAll: () => void;
+  /** Take hold of something, which can be the beginning of a drag. */
+  grab: Grab;
+  /** There is another place for the pane as a whole. */
+  canMove: boolean;
+  /** It is on its way somewhere. */
+  held: Moved | undefined;
 }
 
 // In pixels, and the style sheet gets them from here.
@@ -165,10 +173,13 @@ export function TabRow(props: RowProps) {
     event.preventDefault();
   };
 
+  const isHeld =
+    props.held && "stack" in props.held && props.held.stack === stack.id;
   return (
     <div
       className="tab-bar"
       data-in-use={isInUse || undefined}
+      data-held={isHeld || undefined}
       ref={row}
       style={style}
     >
@@ -219,15 +230,20 @@ export function TabRow(props: RowProps) {
           <StateMark mark={waiting[0]?.mark} />
         </RowButton>
       )}
-      {/* The rest of the row belongs to its pane, as in every other app. The
-          keyboard has the tabs for it. */}
+      {/* The rest of the row belongs to its pane, as in every other app: a click
+          goes there, and a drag takes the pane along. The keyboard has the tabs
+          and the menu for it. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: see above. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above. */}
       <div
         className="tab-rest"
+        data-moves={props.canMove || undefined}
+        title={props.canMove ? "Drag to move this pane" : undefined}
         onPointerDown={(event) => {
-          if (!front || event.button !== 0) return;
-          event.preventDefault();
-          props.show(front.tab, true);
+          if (props.canMove) props.grab({ stack: stack.id }, event);
         }}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => front && props.show(front.tab, true)}
       >
         <span className="tab-hint" aria-hidden="true">
           {`${signsOf("tab_row")} leaves the terminal`}
@@ -345,6 +361,7 @@ function Tab({
   onKeyDown: (event: KeyboardEvent) => void;
   row: RowProps;
 }) {
+  const isHeld = row.held && "tab" in row.held && row.held.tab === tab.id;
   const closes = canClose(facts) && shown.width >= ICON + CLOSE;
   // What its name leaves out, or what its mark means.
   const hasMore = shown.name !== "whole" || mark !== undefined;
@@ -372,8 +389,10 @@ function Tab({
     <div
       className="tab"
       role="presentation"
+      data-tab={tab.id}
       data-front={isFront || undefined}
       data-over={facts.over || undefined}
+      data-held={isHeld || undefined}
       style={{ width: shown.width }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -386,6 +405,11 @@ function Tab({
       }}
       onPointerLeave={row.tips.out}
       onPointerDown={() => row.tips.used(tab.id)}
+      // The keyboard stays where it is until there is a click, because this can
+      // be the beginning of a drag. A program can ask to be told who has it.
+      onMouseDown={(event) => {
+        if (!isNamed) event.preventDefault();
+      }}
     >
       {isNamed ? (
         <span className="tab-open">
@@ -406,6 +430,7 @@ function Tab({
           aria-label={spoken}
           aria-describedby={row.tip?.tab === tab.id ? row.tip.id : undefined}
           tabIndex={isFront ? 0 : -1}
+          onPointerDown={(event) => row.grab({ tab: tab.id }, event)}
           onClick={() => row.show(tab, true)}
           onDoubleClick={() => row.startRenaming(tab)}
           onKeyDown={(event) => {
@@ -432,7 +457,6 @@ function Tab({
           aria-hidden="true"
           tabIndex={-1}
           title={`Close ${signsOf("close_tab")}`}
-          onMouseDown={(event) => event.preventDefault()}
           onClick={() => row.close(tab)}
         >
           <Icon>
