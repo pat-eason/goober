@@ -387,6 +387,9 @@ fn confirmations_per_session() {
     let project = it.project.as_str();
     app.confirmed_of(project, &it.one);
     app.move_to(&it.tasks[0], Some(&it.two)).expect("moves");
+    // That yes is the last one of the project, and has this task.
+    let review = app.review_of(project, &it.two);
+    assert_eq!(marks(&review), ["#1 new", "#2 new", "#4 new"]);
     app.confirmed_of(project, &it.two);
     let mine = app.review_of(project, &it.two);
     assert_eq!(
