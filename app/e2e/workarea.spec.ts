@@ -978,6 +978,43 @@ test("running_elsewhere_menu: what has no tab here can be taken, and has one the
   await expect(desk.tabs).toHaveCount(2);
 });
 
+test("running_elsewhere_menu: a session that was only begun goes by its words, also once it is closed", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const { page } = desk;
+  // It gets no title from anybody.
+  const { id } = await ws.call("session.create", { project_id: desk.project });
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
+  await ws.script([{ text: ["Ask the bank."] }]);
+  const text = "Why do cards fail?";
+  await ws.call("session.send_message", { session_id: id, text });
+  await ws.quiet(id);
+  const begun = new Desk(ws, desk.project, id);
+  await begun.show();
+
+  // Whoever closes it is told of what runs there, and of nothing otherwise.
+  const about = page.getByText("Takes it out of the sidebar");
+  const goesOn = /What runs in it goes on, and is under \+/;
+  await ws.open("projects", "session", id, "settings");
+  await expect(about).toBeVisible();
+  await expect(about).not.toHaveText(goesOn);
+  await begun.show();
+  await begun.terminalBy("Meta+t");
+  await ws.open("projects", "session", id, "settings");
+  await expect(about).toHaveText(goesOn);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByText("(closed)")).toBeVisible();
+
+  await desk.show();
+  await page.getByRole("button", { name: "New tab" }).first().click();
+  const running = desk.menu.getByRole("menuitem", { name: /from/ });
+  await expect(running).toHaveText(/^Terminal 1 from .*Why do cards fail\?/);
+  await running.click();
+  await desk.shows(`${SESSION} [Terminal 1]`);
+  await desk.isReady();
+});
+
 test("workarea_a11y_tokens: Tab goes from each row to what is below it, and then on", async ({
   ws,
 }) => {
