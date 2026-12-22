@@ -1,0 +1,11 @@
+# What a tool may do with how much an agent has to read. schema.md explains the
+# fields. The texts in `does` are shown to people.
+
+[[entry]]
+method = "context.meter"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows how much of what it can read each agent in a session has to read by now."
+note = "Numbers, ids and names of models, and no text. An outside tool gets it for a project that was shared with it, and not_shared for any other."

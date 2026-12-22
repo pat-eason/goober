@@ -12,6 +12,9 @@ use super::errand::Errand;
 /// Those in which no program runs.
 pub(super) const OVER: [&str; 3] = ["parked", "ended", "lost"];
 
+/// For a query over runs `r`: those in none of these states.
+pub(in crate::services) const GOES_ON: &str = "r.state NOT IN ('parked', 'ended', 'lost')";
+
 /// The number of the event that made it comes last.
 const RUN: &str = "
     SELECT r.id, r.project_id, r.session_id, r.tool, c.body, r.state,
@@ -399,5 +402,16 @@ fn kind(state: &str) -> &'static str {
         "parked" => "coding_run.parked",
         "ended" => "coding_run.ended",
         _ => "coding_run.unknown",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queries_leave_out_the_same_states() {
+        let over = OVER.map(|it| format!("'{it}'")).join(", ");
+        assert_eq!(GOES_ON, format!("r.state NOT IN ({over})"));
     }
 }

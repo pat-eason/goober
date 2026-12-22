@@ -479,10 +479,11 @@ What was sent to a provider before is out of reach.
 `project.purge` takes a closed project and deletes, for good, what says what it
 is called and where it is: its names and purpose, the names, paths and branches
 of its workspace and build worktrees, the folders its terminals and coding runs
-worked in, the review comments on its files, and the titles of threads that a
-review opened. Its list of tasks goes too, with every version and suggestion.
-That includes texts that have been replaced since. A setup that
-still runs in its worktree is ended first, and the log of it deleted.
+worked in, the names of its terminals, the paths of files that had a tab, the
+review comments on its files, and the titles of threads that a review opened. Its
+list of tasks goes too, with every version and suggestion. That includes texts
+that have been replaced since. A setup that still runs in its worktree is ended
+first, and the log of it deleted.
 
 What was written in its sessions stays, with their titles, and so do the
 instructions that coding runs were given. Any of it can repeat the project's
@@ -1161,6 +1162,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
 | `usage.today` | | `UsageToday` |
 | `usage.session` | `ById` | `UsageSession` |
+| `context.meter` | `ReadContext` | `Versioned<ContextMeter>` |
 | `provider.test` | `ModelName` | `ProviderTest` |
 
 ### From a message to the last reply
@@ -1335,12 +1337,14 @@ A handoff makes a session in the same project, with the agents that are not
 archived. Its title is what the user gave, or none.
 
 **Letting it go** with `thread.discard` leaves its messages where they are.
-Suggestions of tasks that came from it are skipped, and open tasks are set aside.
+Suggestions of tasks that came from it are skipped, and open tasks are set aside, in
+whatever plan they are. Ask `tasks.counts` before how many are in another one.
 
 **Taking that back** is `thread.restore`, with a `ById`. It answers with a
 `Versioned<RestoredThread>`. The thread is open as it was before, and agents are
 shown the same. Tasks that were set aside are back, and what was skipped stays
-skipped. If the line that it branched from is over by now, `into` and `rerouted`
+skipped. `tasks` counts them, and `tasks_elsewhere` those of them that are in another
+plan than that of this session. If the line that it branched from is over by now, `into` and `rerouted`
 say where its result goes instead. `thread_not_discarded` is the answer for every
 other thread: one that came back or was handed off has left something elsewhere.
 
@@ -1382,6 +1386,39 @@ every piece is either in the answer to 2 or arrives. If `at` is ever larger, ste
 When `message.completed` or `message.interrupted` arrives, the message is stored
 and `message.get` has all of it. It can have more than the pieces did if the
 client was told to fetch its state again.
+
+### How full an agent is
+
+A model reads all of a conversation again for each reply, and it can only read so
+much. `context.meter` says how much that is by now, for each agent that can reply
+in the main line of a session or in one of its threads. The types are in
+`context_meter.ts`. It sends nothing, costs nothing and stores nothing.
+
+The answer comes from the very request that the agent would be sent next.
+
+- `tokens` is all of it, and `parts` is what each part of it has: the persona and
+  how to read a conversation, what the user says about themselves, what was said,
+  what came back from threads, and tasks. Together the parts are always `tokens`.
+- `basis` is `counted` when `tokens` is what the provider said about the last
+  reply of this agent, and nothing but that reply was said since. Everything else
+  is an `estimate`. The parts are always Goober's estimate, because no provider
+  counts them one by one.
+- `count` is what the estimate goes on from, if there is something. An earlier
+  count is still a good beginning when only a little has changed since, such as a
+  persona in a long conversation, or after the engine was started again. It is of
+  no use, and null, when the model is another one or something was deleted.
+- `last_reply` says whether the provider counted the last reply. Some don't.
+- `window` is how much the model can read at most. It is null when nobody has told
+  Goober, and then `nearly_full` is false.
+- `nearly_full` begins at 80 percent of the window. That is also when a message
+  has it in `message.context`, which is what was known when its reply began.
+
+Agents who are archived, and coding tools, are not in the list.
+
+No event says that these numbers have changed. Ask again after a `turn.*`,
+`burst.*` or `message.*` event of the line, but not after `message.part_saved`,
+and after one about an agent, a profile, a project, a session, a thread or a
+price. Leave lines alone that nobody looks at.
 
 ### How a reply ends
 
@@ -1476,10 +1513,12 @@ If nothing is left, or an agent in the session has that handle, it is `user`, or
 ### Deleting text
 
 `message.purge` deletes what one message says, for good. `session.purge` does it
-for everything that was said in a session and its threads, with their titles.
-Messages stay in their places, with a placeholder that agents see too. What the
-user says about themselves belongs to the profile and stays: for a message with
-the `note` `profile` the answer is `profile_text`.
+for everything that was said in a session and its threads, with their titles. It
+also takes away how the tabs of the session were arranged, with the paths of the
+files among them. Programs that run there go on, without a tab. Messages stay in
+their places, with a placeholder that agents see too. What the user says about
+themselves belongs to the profile and stays: for a message with the `note`
+`profile` the answer is `profile_text`.
 
 A message cannot be deleted while somebody is writing who is shown it. That is
 while there is a burst, running or waiting, or a draft in the line that it is in,
@@ -1503,6 +1542,10 @@ Suggestions of [tasks](#tasks) go with the message that they were made from. A
 task that the user accepted stays and is listed with the kind `task`. With
 `copies` it loses its text too, and is dropped if it was open. `tasks` has both
 numbers. Ask `tasks.counts` for them before, to tell the user.
+
+With a session goes its plan. Every task that was in it is in none then, also one that
+came from elsewhere or that the user added. `tasks` has them in `left_without_plan`,
+and `tasks.counts` in `in_plan` before.
 
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.
@@ -1583,13 +1626,13 @@ can be anything.
 
 ## Tasks
 
-The list of tasks that a project keeps while people and agents plan. The types are
-in `tasks.ts`, and [TASKS.md](TASKS.md) says what a task is and how agents suggest
-one.
+What is to be done in a project. Every session has a plan of its own, and a task is
+in one of them or in none. The types are in `tasks.ts`, and [TASKS.md](TASKS.md) says
+what a task is and how agents suggest one.
 
 | Method | Parameters | Answers with |
 |---|---|---|
-| `tasks.list` | `ById`, the project | `Versioned<TaskList>` |
+| `tasks.list` | `ListTasks` | `Versioned<TaskList>` |
 | `tasks.past` | `ListPastTasks` | `Page<Task>` |
 | `tasks.get` | `ById` | `Versioned<Task>` |
 | `tasks.versions` | `ListTaskVersions` | `Page<TaskVersion>` |
@@ -1601,6 +1644,7 @@ one.
 | `tasks.drop`, `tasks.mark_done` | `TaskAt` | `Versioned<Task>` |
 | `tasks.restore` | `ById` | `Versioned<Task>` |
 | `tasks.reorder` | `ReorderTask` | `Versioned<Task>` |
+| `tasks.move` | `MoveTask` | `Versioned<Task>` |
 | `tasks.set_deps` | `SetTaskDeps` | `Versioned<Task>` |
 | `tasks.check.preview` | `PreviewTaskCheck` | `Versioned<TaskCheckPreview>` |
 | `tasks.check` | `CheckTasks` | `Versioned<TaskCheck>` |
@@ -1610,6 +1654,29 @@ one.
 | `tasks.of_run` | `ById`, the run | `Versioned<RunTasks>` |
 | `project.set_tasks_suggest` | `SetTasksSuggest` | `Versioned<Project>` |
 | `project.tasks_suggest_price` | `ById` | `Versioned<TasksSuggestPrice>` |
+
+**The scope.** `tasks.list` and `tasks.past` take a `scope`: `{"session": id}` for the
+plan of a session, `"none"` for the tasks that are in no plan, and `"all"`. Each task
+has its `plan_session_id`, which is null when it is in none. `session_id` is where it
+came up, and says nothing about whose plan it is in. `outside_scope` counts the open
+tasks beside the ones that were asked for, without those that are set aside. Say of
+`no_session`: "They can't be handed off until you move them."
+
+**Moving a task.** Send with `tasks.move` in which plan the user sees it,
+`from_session`, and where it goes, `to_session`. Null is no plan, and neither can be
+left out. When it is in another one by now nothing is done, and the answer is
+`task_moved`. For an Undo send the same with the two exchanged, when the user clicks
+on it. Say in the question or beside the button that a build that was confirmed has to
+be confirmed again.
+
+When a task comes after one that is in another plan, that one is in `after_elsewhere`.
+Say "in another plan". A suggestion with `named_elsewhere` was meant for a task of
+another plan: say "named task #N, which is in another plan" instead of "which can't be
+changed". When the `target` of one is `elsewhere` it can only be skipped.
+
+`tasks.counts` of a thread says how many tasks are set aside when it is let go, and
+with `open_elsewhere` how many of them are in another plan than that of its session.
+Of a session it says with `in_plan` how many tasks are in no plan when it is purged.
 
 **Pass the `revision` that the user has seen.** A text can have changed since it
 was drawn. Then nothing is done, and the answer is `task_changed`, or
@@ -1639,9 +1706,12 @@ it, whether it is turned on or off. `micro_usd` is null when a model has no pric
 
 **Before a build.** The types are in `tasks_confirm.ts`.
 
-1. `tasks.review` says what is in the build, in which order, and what is not, for
-   the `tool` that is to be started. Show which one that is. `text` is what the coding tool gets of it, to the letter. With a `problem` there
-   is none, and it cannot be confirmed.
+1. `tasks.review` says what is in the build, in which order, and what is not, for the
+   plan of the session `session_id` and the `tool` that is to be started. Show which
+   ones these are. `text` is what the coding tool gets of it, to the letter. With a
+   `problem` there is none, and it cannot be confirmed. The tool is not told of what is
+   in `after_not_in_build`, so show it: the number and `why`. One that is `asked` is
+   "asked for, not known to be done".
 2. `tasks.leave_out` leaves one out, or puts it back. Go on with the review in the
    answer. The one before is over.
 3. `tasks.confirm` takes the ids of the tasks that were shown to the last line, as
@@ -1665,7 +1735,8 @@ of the start. `text` is null when it cannot be told to the letter.
 | `task.dropped` | task | Dropped, or skipped with `data.skipped` |
 | `task.set_aside`, `task.restored` | task | Its thread was let go, and it or the thread is back |
 | `task.marked_done`, `task.deps_set`, `task.purged` | task | |
-| `task.reordered` | task | It was moved. Others can have moved with it |
+| `task.reordered` | task | It has another place. Others can have moved with it |
+| `task.moved` | task | It is in the plan of `data.to_session` now and not in that of `data.from_session`. Null is none. Also when a session was purged |
 | `tasks.collected` | message | Its list was read. Read `tasks.blocks` again |
 | `project.tasks_suggest_set` | project | |
 
@@ -1678,7 +1749,9 @@ of the start. `text` is null when it cannot be told to the letter.
 |---|---|
 | `task_not_found` | There is none with this id, or not in this project's list |
 | `task_changed` | It has another text than the user has seen |
+| `task_moved` | It is in another plan than the user has seen it in |
 | `task_wrong_state` | Nothing like that can be done to it in its state |
+| `session_not_open` | The session is closed or archived. Nothing goes into its plan, and nothing in it is reviewed, confirmed or started. Its plan can be read, and tasks can be moved out of it |
 | `task_limit` | There are as many to do as there can be, `TASK_LIMITS.live` |
 | `suggestion_stale` | The suggestion or its target is not what the user has seen, or is over |
 | `order_breaks_dependency` | A task would stand before one that it comes after. The message has the number of the other one |
@@ -1689,8 +1762,9 @@ of the start. `text` is null when it cannot be told to the letter.
 | `preview_over` | The review or the confirmation was used, took too long, or is from before the engine started. Show it again |
 | `tasks_changed` | At the start: the tasks or the coding tool are not what was confirmed |
 | `tool_unknown` | There is no coding tool with this id |
-| `tasks_open` | A start without tasks, and there are some |
+| `tasks_open` | A start without tasks, and there are open ones in the plan of its session |
 | `confirmation_not_found` | There is none with this id in this project |
+| `confirmation_other_session` | At the start: what was confirmed is the plan of another session. It can still be used there |
 | `coding_run_not_found` | |
 
 ## Terminals
@@ -1709,6 +1783,7 @@ Shells and other programs of the user. The types are in `terminal.ts`.
 | `terminal.resize` | `ResizeTerminal` | `Empty` |
 | `terminal.kill` | `ById` | `Versioned<Terminal>`, once the program has ended |
 | `terminal.close` | `ById` | `Empty`, once the program has ended |
+| `terminal.rename` | `RenameTerminal` | `Versioned<Terminal>` |
 
 A terminal belongs to the engine. It goes on when the app quits, and the app
 finds it in `terminal.list` when it comes back. It dies with the engine: one that
@@ -1732,7 +1807,15 @@ early. One that attaches without waiting, such as the one that started it, has
 lost nothing: the snapshot has everything from the start.
 
 While the connection that last used a terminal is open, every other connection
-gets `terminal_in_use` for everything but `get` and `list`.
+gets `terminal_in_use` for everything but `get`, `list` and `rename`.
+
+`name` is what the user calls a terminal, and null until they do. A title that a
+program asks for never gets there. A name follows the rules of
+[other names](#names-and-other-text), but signs that are not seen are written out
+in it, as in `<U+202E>`, and an empty name takes the name away. So the name that
+was there before, or an empty one, can always be sent back to undo it. The
+terminal of a coding run that goes on gets the name that its last one had. The
+event is `terminal.renamed`.
 
 ### Starting a program
 
@@ -2042,6 +2125,159 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `session_id_unverified` | `can_resume` is false, or `session_changed` is true and there is a `prompt` |
 
 Starting a terminal can fail as well, with the codes of [terminals](#terminals).
+
+## The work area
+
+Chats, threads, plans, coding runs, terminals and files are tabs in panes that the
+user arranges. The engine keeps the arrangement, so it is the same in every window
+and after every start. The types are in `work_layout.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `work_layout.get` | `InPlace` | `WorkLayout` |
+| `work_layout.set` | `SetWorkLayout` | `WorkLayout`, as it is now |
+| `work_layout.file_ref` | `OpenFileRef` | `LayoutFile` |
+| `work_layout.adopt` | `AdoptWorkLayout` | `WorkLayout` of the session |
+| `work_layout.touch` | `InPlace` | `Empty` |
+| `work_layout.last` | `OfProject` | `LastSession` |
+| `work_layout.marks` | `OfProject` | A list of `PlaceMarks` |
+| `work_layout.elsewhere` | `ListElsewhere` | A list of `ProgramElsewhere` |
+| `work_layout.find` | `FindProgram` | `ProgramPlace` |
+| `work_layout.take` | `TakeProgram` | `WorkLayout` of the place that it went to |
+| `workspace.folders` | `OfProject` | A list of `ProjectFolder` |
+
+**A place** is what has a layout: a session, the session that a project does not
+have yet (`new`), or `home` for the terminals that belong to no project. When the
+first message makes a session of `new`, call `work_layout.adopt`. It gives the
+layout to the session, and `new` is as at first again. Calling it twice does no
+harm.
+
+### A layout
+
+```json
+{ "split": { "id": "...", "direction": "row", "ratio": 0.6,
+    "a": { "stack": { "id": "...", "active": "...", "tabs": [
+      { "id": "...", "kind": "session", "ref": "...", "flags": null } ] } },
+    "b": { "stack": { "id": "...", "active": "...", "tabs": [
+      { "id": "...", "kind": "terminal", "ref": "...", "flags": null } ] } } } }
+```
+
+It holds ids, kinds, sizes and switches, and nothing that anybody wrote. Any other
+field is refused. The client makes the ids of splits, stacks and tabs. They are of
+the same form as all others, and each is used once in a layout. So it can keep a
+tab when that moves. `ratio` is rounded to four places.
+
+| `kind` | `ref` | Where |
+|---|---|---|
+| `session` | The session. Null in `new` | Always there once, but not in `home` |
+| `thread`, `plan` | A thread of the session, or the session | Only in a session |
+| `file` | What `work_layout.file_ref` gave. `flags` has the rest | Only in a session |
+| `terminal` | A terminal that no coding run started | Everywhere |
+| `coding_run` | A run of the project | Not in `home` |
+
+Everything has one tab in a layout at most. Only a file can have two, of which
+one is a preview.
+
+`LAYOUT_LIMITS` in the generated constants has the limits. Splits go five deep, so
+a stack is in the sixth place at most.
+
+**A file** gets an id first, from `work_layout.file_ref`, because its path is
+text. The answer is the same every time for the same file of a folder in a
+session. It is one that [`files.read`](#files-of-a-workspace) can open, or one that
+was deleted and is in a commit that the folder can be compared with. The paths
+stand in `files`, beside the layout.
+
+**The drawer** is what is beside the tabs of a session. `set` without a `drawer`
+leaves it as it is.
+
+### Changing it
+
+Send the `version` of the layout that the user has changed as `base_version`. If
+somebody else has changed it since, the answer is `layout_stale` and nothing is
+stored. Get it again, and show that. Nothing is overwritten and nothing is merged.
+A layout that is no different is not stored, and keeps its version.
+
+There is a live message for every window:
+
+```json
+{ "push": "live", "kind": "work_layout.changed",
+  "payload": { "place": { "session": "..." }, "version": 1798000000000 } }
+```
+
+A window that shows this place and has another version gets it again. It should do
+the same after `session.purged` and `project.purged`, which take paths out, and
+after a new connection, because no live message is sent twice.
+
+### What `get` puts right
+
+A session always opens. When something in the stored layout cannot be read or is
+gone, the rest is kept: a part that makes no sense is left out, a pane that is
+empty goes, a chat without a tab gets one, and what is too deep comes together in
+one pane. A terminal or run that belongs in this place and is in no pane is put
+into the first one. None of this is stored, and `version` stays what it was. What
+comes back can always be sent to `set`.
+
+A terminal or run that has ended keeps its tab until the user closes that, also
+when the engine or the Mac was started again. `terminal.get` and
+`coding_run.get` say that it has ended.
+
+### Where a program is
+
+A terminal or coding run has a tab in one place, or in none. `set` with one that
+is in another place is refused with `tab_elsewhere`, and `work_layout.find` says
+where it is. A program goes on when it has no tab. `work_layout.elsewhere` lists
+those that run in no place, and those in a session that is not open any more, with
+the session in `was`. `work_layout.take` moves one of these into a pane. It takes
+nothing from an open session.
+
+### What waits
+
+`work_layout.marks` has the places of a project in which something goes on, and
+one without a `place` for what has no tab. A tab in it has one of two marks:
+
+- `waiting`: it waits for the user, since `since`. `why` is `run_asks` for a
+  coding run with a question or a wish for a permission, and `burst_asks` for
+  agents of a chat that have [stopped to ask](#questions).
+- `unsure`: a coding run of which nobody can say whether it waits. `why` is a
+  reason that the run has for its [state](#states), such as `not_reported`, or
+  `not_live` when the engine is not in touch with its program. It counts neither
+  in `waiting` nor in `runs_working`.
+
+There is no message for a mark that changes. Ask again after an event of a coding
+run, a burst or a terminal, and after `coding_run.question` and
+`work_layout.changed`.
+
+### Folders of a project
+
+`workspace.folders` has the folder of every repository of a project, those that
+its builds have for themselves, and a folder without a repository. There can be
+none. The `id` is good wherever a method takes a `workspace_id`. Never take the
+first one for the user: ask which, or show all.
+
+### Events of the work area
+
+A layout and the place of a program are in no event. `work_layout.file_opened`
+says that a file got its id, and `work_layout.files_forgotten` that those of a
+session are gone. Neither has a path.
+
+### Errors of the work area
+
+| Code | When |
+|---|---|
+| `layout_stale` | It was changed since `base_version` |
+| `layout_invalid` | The message says what is wrong. The app has made a mistake |
+| `layout_too_deep`, `layout_too_many_tabs`, `layout_too_many_programs` | See `LAYOUT_LIMITS` |
+| `tab_not_allowed` | This kind cannot be in this place |
+| `tab_not_found` | What a tab shows is gone, or belongs to another project or session |
+| `tab_elsewhere` | The terminal or run has its tab in another place |
+| `tab_is_coding_run` | A terminal that a run started. The tab is the one of the run |
+| `drawer_invalid` | The message says what is wrong |
+| `program_not_found`, `pane_not_found` | About `take` and `find` |
+| `folder_not_found` | It is not one of the project |
+| `file_path_too_long` | More than 1,024 bytes |
+| `project_not_found`, `session_not_found` | |
+
+`work_layout.file_ref` also has the codes of [files](#errors-of-files).
 
 ## Searching
 

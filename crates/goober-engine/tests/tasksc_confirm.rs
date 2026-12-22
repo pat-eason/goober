@@ -68,7 +68,7 @@ fn at(task: &str, revision: u32) -> Value {
 
 /// What anybody could do to the list in the meantime, and what the user is told
 /// of it.
-const CHANGES: [(&str, Change, Told); 10] = [
+const CHANGES: [(&str, Change, Told); 13] = [
     (
         "an edit",
         |app, it| {
@@ -144,6 +144,28 @@ const CHANGES: [(&str, Change, Told); 10] = [
         |app, it| drop(app.value("project.close", json!({"id": it.project}))),
         &[],
     ),
+    (
+        "a move in",
+        |app, it| {
+            let session = app.session(&it.project);
+            let task = id(&app.add_to(&it.project, Some(&session), "Elsewhere"));
+            app.move_to(&task, Some(&it.session)).expect("moves");
+        },
+        &[(5, "added")],
+    ),
+    (
+        "a move out",
+        |app, it| {
+            let session = app.session(&it.project);
+            app.move_to(&it.tasks[2], Some(&session)).expect("moves");
+        },
+        &[(3, "moved_out")],
+    ),
+    (
+        "a move out of all plans, of one that another comes after",
+        |app, it| drop(app.move_to(&it.tasks[0], None).expect("moves")),
+        &[(1, "moved_out"), (2, "dependencies")],
+    ),
 ];
 
 fn told(review: &Value) -> Vec<(u64, String)> {
@@ -210,6 +232,20 @@ fn confirm_binds_exactly() {
             let refused = app.begin(project, Some(&confirmation));
             assert_eq!(refused, Err("preview_over".to_owned()), "{what}");
         }
+
+        // Between the text that the user is shown and the start itself.
+        let it = planned(&mut app, &room, &format!("C{at}"));
+        let project = it.project.as_str();
+        let mut params = json!({
+            "project": project, "session": it.session,
+            "confirmation": app.confirmed(project), "brief": "Do it.",
+        });
+        app.call("test.text", params.clone());
+        change(&mut other, &it);
+        params["was_shown"] = true.into();
+        assert_eq!(app.code("test.start", params), code, "{what}");
+        let runs = format!("SELECT count(*) FROM coding_run WHERE project_id = '{project}'");
+        assert_eq!(app.number(&runs), 0, "{what}");
     }
 
     // A task whose text is gone cannot be confirmed at all.
@@ -324,7 +360,8 @@ fn confirm_single_use() {
         let ids: Vec<_> = ids.collect();
         assert_eq!(ids.len(), 1, "{answers:?}");
         let start = json!({
-            "project": other.project, "confirmation": ids[0], "brief": null,
+            "project": other.project, "session": other.session, "confirmation": ids[0],
+            "brief": null,
         });
         let sent = (
             app.send("test.start", start.clone()),
@@ -414,7 +451,10 @@ fn confirm_subset() {
     assert_eq!(in_review(&review), [0, 2, 3].map(|at| tasks[at].clone()));
     assert_eq!(shown(&review["left_out"]), ["#2 Two (open)"]);
     let three = &review["tasks"][1];
-    assert_eq!(three["after_left_out"], json!([2]));
+    assert_eq!(
+        three["after_not_in_build"],
+        json!([{"task_id": tasks[1], "number": 2, "why": "left_out", "state": "open"}])
+    );
     let label = three["label"].as_str().expect("a label").to_owned();
     assert!(label.starts_with("Task 2 of 3 (id "), "{label}");
     assert!(label.ends_with(", after 1)"), "{label}");
@@ -470,12 +510,14 @@ fn confirm_binds_the_tool() {
     let room = room(&mut app, &["ana"]);
     let project = room.project.as_str();
     app.add(project, "Read @notes.md");
+    let session = room.session.as_str();
     let review = |app: &mut Follower, tool: &str| {
-        app.value("tasks.review", json!({"project_id": project, "tool": tool}))
+        let params = json!({"project_id": project, "session_id": session, "tool": tool});
+        app.value("tasks.review", params)
     };
     let begin = |app: &mut Follower, confirmation: &Value, tool: &str| {
         let params = json!({
-            "project": project, "confirmation": confirmation, "tool": tool,
+            "project": project, "session": session, "confirmation": confirmation, "tool": tool,
             "brief": "As in @~/x.",
         });
         app.try_run("test.start", params)
@@ -526,7 +568,7 @@ fn confirm_binds_the_tool() {
     assert_eq!(like_it["text"], review(&mut app, TOOL)["text"]);
 
     // Nothing is made for a tool that there is not.
-    let params = json!({"project_id": project, "tool": "x"});
+    let params = json!({"project_id": project, "session_id": session, "tool": "x"});
     assert_eq!(app.code("tasks.review", params), "tool_unknown");
     let begun = begin(&mut app, &Value::Null, "x");
     assert_eq!(begun, Err("tool_unknown".to_owned()));

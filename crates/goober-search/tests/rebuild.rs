@@ -399,6 +399,10 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             DROP TABLE work_layout_ref;
+             DROP TABLE work_layout;
+             DROP TABLE work_layout_file;
+             ALTER TABLE terminal DROP COLUMN name_content_id;
              DROP TRIGGER workspace_viewed_goes;
              DROP TRIGGER build_worktree_viewed_goes;
              DROP TABLE file_viewed;

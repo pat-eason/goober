@@ -12,7 +12,7 @@ use goober_protocol::tasks::TaskCounts;
 use goober_store::{Actor, ContentId, Id, StoreError, Value, WriteTx};
 
 use super::TaskError;
-use super::edit::{change, event};
+use super::edit::{change, event, moved};
 use crate::services::workspace::Rows;
 
 /// Where tasks came from.
@@ -56,7 +56,8 @@ pub(in crate::services) fn counts_of(
     let sql = format!(
         "SELECT count(*) FILTER (WHERE t.state = 'suggested'),
            count(*) FILTER (WHERE t.state IN ('open', 'asked', 'done')),
-           count(*) FILTER (WHERE t.state = 'open')
+           count(*) FILTER (WHERE t.state = 'open'),
+           count(*) FILTER (WHERE t.state = 'open' AND t.plan_session_id IS NOT t.session_id)
          FROM task AS t WHERE {}",
         of.filter()
     );
@@ -65,13 +66,56 @@ pub(in crate::services) fn counts_of(
             waiting: row.get(0)?,
             accepted: row.get(1)?,
             open: row.get(2)?,
+            open_elsewhere: row.get(3)?,
+            in_plan: 0,
         })
     })?;
-    Ok(counts.unwrap_or_default())
+    let in_plan = match of {
+        Origin::Session(session) => in_plan(db, session)?,
+        Origin::Message(_) | Origin::Thread(_) => 0,
+    };
+    Ok(TaskCounts {
+        in_plan,
+        ..counts.unwrap_or_default()
+    })
+}
+
+/// How many tasks the plan of a session has, wherever they came from.
+fn in_plan(db: &impl Rows, session: &Id) -> Result<u32, StoreError> {
+    let count = db.one(
+        "SELECT count(*) FROM task
+         WHERE plan_session_id = ?1 AND state IN ('open', 'asked', 'done')",
+        [session.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(count.unwrap_or(0))
+}
+
+/// What was said in a session is deleted. Its plan is over too: whatever is still
+/// in it is in no plan then, so nothing is lost and nothing is built of it before
+/// the user has put it somewhere. Returns how many tasks stay in that way.
+pub(in crate::services) fn plan_is_gone(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    session: &Id,
+) -> Result<u32, TaskError> {
+    let stay = in_plan(tx, session)?;
+    let tasks = tx.rows(
+        "SELECT project_id, id FROM task WHERE plan_session_id = ?1 ORDER BY number",
+        [session.as_str()],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    for (project, task) in tasks {
+        let task = Id::parse(&task)?;
+        let from = Some(session.to_string());
+        tx.append(moved(actor, &project, &task, from, None)?)?;
+    }
+    Ok(stay)
 }
 
 /// A thread was let go: its suggestions are skipped, and its open tasks are set
-/// aside until the user wants them or the thread back.
+/// aside until the user wants them or the thread back. Also those that are in
+/// another plan by now, because what they say is still what was let go.
 pub(in crate::services) fn thread_let_go(
     tx: &mut WriteTx<'_>,
     actor: Actor,
@@ -91,19 +135,23 @@ pub(in crate::services) fn thread_let_go(
 }
 
 /// The thread is open again. What was skipped with it stays skipped. Returns how
-/// many tasks are back.
+/// many tasks are back, and how many of them in another plan than that of the
+/// thread's session.
 pub(in crate::services) fn thread_back(
     tx: &mut WriteTx<'_>,
     actor: Actor,
     thread: &Id,
-) -> Result<u32, TaskError> {
+) -> Result<(u32, u32), TaskError> {
     let tasks = of_thread(tx, thread, "t.set_aside_seq IS NOT NULL")?;
-    let count = tasks.len();
+    let count = |tasks: usize| u32::try_from(tasks).unwrap_or(u32::MAX);
+    let elsewhere = "t.set_aside_seq IS NOT NULL AND t.plan_session_id IS NOT t.session_id";
+    let elsewhere = of_thread(tx, thread, elsewhere)?.len();
+    let back = (count(tasks.len()), count(elsewhere));
     for (project, task, _) in tasks {
         let event = event(actor, "task.restored", &project, &task)?.data("thread_id", thread);
         tx.append(event.row(change(&task, [("set_aside_seq", Value::NULL)])))?;
     }
-    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    Ok(back)
 }
 
 /// The project, the task, and whether it is a suggestion that waits.

@@ -12,7 +12,8 @@
 //!   the only thing that leads to it.
 //! - **What a terminal shows**, what is typed and what was started are not in
 //!   the log, not in an event and not in the database. Only the folder is in
-//!   the database, as text that can be purged.
+//!   the database, and the name that the user gives it, as text that can be
+//!   purged.
 //! - **One app at a time.** While the connection that last used a terminal is
 //!   open, no other connection can look at it or type into it.
 
@@ -25,8 +26,8 @@ use std::time::{Duration, Instant};
 use goober_protocol::handshake::Token;
 use goober_protocol::message::{Empty, ErrorBody, ErrorCode};
 use goober_protocol::terminal::{
-    self as wire, AttachTerminal, Attached, DetachTerminal, ListTerminals, ResizeTerminal,
-    SpawnTerminal, StreamBinding, TerminalInput, TerminalLimits, TerminalScreen,
+    self as wire, AttachTerminal, Attached, DetachTerminal, ListTerminals, RenameTerminal,
+    ResizeTerminal, SpawnTerminal, StreamBinding, TerminalInput, TerminalLimits, TerminalScreen,
 };
 use goober_protocol::workspace::{ById, Page, Versioned};
 use goober_pty::{End, ExitStatus, GridMode, Pty, PtyError, Screen, TermSize, Terminal};
@@ -53,6 +54,7 @@ use input::Input;
 pub(crate) use streams::{Bound, Claim, Streams};
 
 mod input;
+mod names;
 mod place;
 mod rows;
 mod streams;
@@ -769,6 +771,10 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("terminal.list", |it, _, params: ListTerminals| async move {
         it.list(params).await
     });
+    on.add(
+        "terminal.rename",
+        |it, origin, params: RenameTerminal| async move { it.rename(&origin, params).await },
+    );
     on.add(
         "terminal.attach",
         |it, origin, params: AttachTerminal| async move { it.attach(&origin, &params)?.await },

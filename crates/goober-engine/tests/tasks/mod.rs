@@ -135,8 +135,16 @@ pub fn line(title: &str) -> String {
 
 /// From the list to a build.
 pub trait Build: Plan {
+    /// The plan of the first session of a project.
     fn review(&mut self, project: &str) -> Value {
-        let params = json!({"project_id": project, "tool": kickoff::TOOL});
+        let session = self.first_session(project).expect("a session");
+        self.review_of(project, &session)
+    }
+
+    fn review_of(&mut self, project: &str, session: &str) -> Value {
+        let params = json!({
+            "project_id": project, "session_id": session, "tool": kickoff::TOOL,
+        });
         self.value("tasks.review", params)
     }
 
@@ -156,7 +164,12 @@ pub trait Build: Plan {
 
     /// Confirm the tasks as they are, and return the id for the start.
     fn confirmed(&mut self, project: &str) -> String {
-        let review = self.review(project);
+        let session = self.first_session(project).expect("a session");
+        self.confirmed_of(project, &session)
+    }
+
+    fn confirmed_of(&mut self, project: &str, session: &str) -> String {
+        let review = self.review_of(project, session);
         let confirmed = self.confirm(&review).expect("confirms");
         assert_eq!(confirmed["outcome"], "confirmed", "{confirmed}");
         let id = confirmed["confirmation_id"].as_str().expect("an id");
@@ -176,7 +189,22 @@ pub trait Build: Plan {
         fails: &str,
     ) -> Result<Value, String> {
         let params = json!({
-            "project": project, "confirmation": confirmation, "brief": brief, "fails": fails,
+            "project": project, "session": self.first_session(project),
+            "confirmation": confirmation, "brief": brief, "fails": fails,
+        });
+        self.try_run("test.start", params)
+    }
+
+    /// Start with the plan of this session.
+    fn begin_of(
+        &mut self,
+        project: &str,
+        session: &str,
+        confirmation: Option<&str>,
+    ) -> Result<Value, String> {
+        let params = json!({
+            "project": project, "session": session, "confirmation": confirmation,
+            "brief": "Do it.",
         });
         self.try_run("test.start", params)
     }
@@ -197,8 +225,23 @@ pub fn in_review(review: &Value) -> Vec<String> {
 
 /// What the tests of the tasks do all the time.
 pub trait Plan: Talk {
+    /// Of all plans.
     fn list(&mut self, project: &str) -> Value {
-        self.value("tasks.list", json!({"id": project}))
+        self.list_in(project, &json!("all"))
+    }
+
+    fn list_in(&mut self, project: &str, scope: &Value) -> Value {
+        let params = json!({"project_id": project, "scope": scope});
+        self.value("tasks.list", params)
+    }
+
+    /// The oldest session of a project.
+    fn first_session(&mut self, project: &str) -> Option<String> {
+        let sql = format!(
+            "SELECT id FROM session WHERE project_id = '{project}' AND kind = 'chat'
+             ORDER BY created_seq LIMIT 1"
+        );
+        self.query(&sql).pop().map(|row| row[0].clone())
     }
 
     /// The list as `#number title (state)`.
@@ -211,7 +254,7 @@ pub trait Plan: Talk {
     }
 
     fn dropped(&mut self, project: &str) -> Vec<String> {
-        let params = json!({"project_id": project, "state": "dropped"});
+        let params = json!({"project_id": project, "scope": "all", "state": "dropped"});
         shown(&self.call_it("tasks.past", params)["items"])
     }
 
@@ -221,8 +264,26 @@ pub trait Plan: Talk {
         self.value("tasks.get", json!({"id": id}))
     }
 
+    /// Into the plan of the first session of the project, if it has one.
     fn add(&mut self, project: &str, title: &str) -> Value {
-        self.value("tasks.add", json!({"project_id": project, "title": title}))
+        let session = self.first_session(project);
+        self.add_to(project, session.as_deref(), title)
+    }
+
+    fn add_to(&mut self, project: &str, session: Option<&str>, title: &str) -> Value {
+        let params = json!({"project_id": project, "session_id": session, "title": title});
+        self.value("tasks.add", params)
+    }
+
+    /// Move a task from the plan that it is in.
+    fn move_to(&mut self, task: &str, to: Option<&str>) -> Result<Value, String> {
+        let now = self.task(task);
+        let params = json!({
+            "task_id": task, "revision": now["revision"],
+            "from_session": now["plan_session_id"], "to_session": to,
+        });
+        let moved = self.try_run("tasks.move", params)?;
+        Ok(moved["value"].clone())
     }
 
     /// Accept it the way a user does who has just seen it.

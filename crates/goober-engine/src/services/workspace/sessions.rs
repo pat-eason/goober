@@ -227,7 +227,10 @@ impl Workspace {
 }
 
 /// For a command that decides something. No decision needs the first words.
-pub(super) fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Session), WorkspaceError> {
+pub(in crate::services) fn find(
+    db: &impl Rows,
+    text_id: &str,
+) -> Result<(Id, Session), WorkspaceError> {
     look_up(db, text_id, FirstWords::UNTOLD)
 }
 

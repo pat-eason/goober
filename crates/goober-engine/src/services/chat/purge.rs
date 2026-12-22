@@ -15,7 +15,8 @@
 //! of what a program was told to do.
 //!
 //! So it is with tasks. A suggestion goes with the message that it was made
-//! from. A task that the user accepted is listed, and goes with the copies.
+//! from. A task that the user accepted is listed, and goes with the copies. With
+//! a session goes its plan: the tasks that are still in it are in no plan then.
 //!
 //! While a reply is being written, the conversation it belongs to is on its way
 //! to a provider, and will be again for the next reply of the same burst. So
@@ -36,7 +37,10 @@ use super::drafts::{Counted, busy};
 use super::history::{self, A_MESSAGE, A_SESSION, Place, reach};
 use super::messages::{check_session, newest, no_message};
 use super::{Chat, ChatError, lock, send};
-use crate::services::tasks::{Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted};
+use crate::services::tasks::{
+    Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone,
+};
+use crate::services::work_layout::forget_session;
 use crate::services::workspace::Rows;
 
 /// The text of messages, also in parts. What the user says about themselves is
@@ -186,8 +190,9 @@ impl Chat {
         self.purge(actor, Gone::Message { id, line }, copies).await
     }
 
-    /// Delete everything that was said in a session and its threads, and what
-    /// they were called. The session stays, with a placeholder for each text.
+    /// Delete everything that was said in a session and its threads, what they
+    /// were called, and how its tabs were arranged with the files that were open
+    /// in them. The session stays, with a placeholder for each text.
     /// With `copies` also what was made from it in other sessions.
     pub async fn purge_session(
         &self,
@@ -283,6 +288,15 @@ fn purge(
         tasks.dedup();
     }
     texts.extend(forget(tx, actor, &tasks)?);
+    // Also when the session had no text: a plan can be all by hand.
+    let left_without_plan = match gone {
+        Gone::Session(session) => plan_is_gone(tx, actor, session)?,
+        Gone::Message { .. } => 0,
+    };
+    // The files that were open beside it say what it was about.
+    if let Gone::Session(session) = gone {
+        texts.extend(forget_session(tx, actor, session)?);
+    }
     tx.purge(actor, &texts)?;
 
     let left = copies(tx, gone)?.into_iter().map(|(copy, _)| copy);
@@ -291,6 +305,7 @@ fn purge(
     let purged = TasksPurged {
         suggestions: waiting,
         kept: u32::try_from(kept.len()).unwrap_or(u32::MAX),
+        left_without_plan,
     };
     left.extend(kept);
     let mut briefs = unplaced(tx, &reach(seed, BRIEFS), of)?;

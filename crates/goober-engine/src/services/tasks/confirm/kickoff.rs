@@ -23,13 +23,12 @@ use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use goober_tasks::envelope::{self, Decision, Form, Mentions, Part};
 
-use super::set::Set;
+use super::set::{Plan, Set};
 use super::tools::{Tool, Tools};
 use super::{refuse, void};
 use crate::bound::{Kind, Previews};
 use crate::connection::AppOrigin;
 use crate::services::tasks::edit::{change, event};
-use crate::services::tasks::rows::check_project_open;
 use crate::services::tasks::{TaskError, Tasks};
 use crate::services::workspace::{Rows, text, versioned};
 
@@ -38,7 +37,7 @@ use crate::services::workspace::{Rows, text, versioned};
 pub enum Asks {
     /// Those of a confirmation.
     Confirmed(Id),
-    /// None, because the user wants that. Only when there are none.
+    /// None, because the user wants that. Only when there are none in the plan.
     Nothing,
 }
 
@@ -46,6 +45,8 @@ pub enum Asks {
 #[derive(Debug, Clone, Copy)]
 pub struct Handoff<'a> {
     pub project: &'a Id,
+    /// The session whose plan is built. The run has to be stored with it.
+    pub session: &'a Id,
     /// The id of the coding tool, which has to be the one that the user has
     /// confirmed the tasks for.
     pub tool: &'a str,
@@ -107,23 +108,22 @@ impl Kickoffs {
         db: &impl Rows,
         handoff: &Handoff<'_>,
     ) -> Result<(String, Form), TaskError> {
-        let project = handoff.project;
-        check_project_open(db, project.as_str())?;
+        let (project, session) = (handoff.project.as_str(), handoff.session.as_str());
+        let plan = &Plan::open(db, project, session)?;
         let tool = &self.tools.find(handoff.tool)?;
         let set = match handoff.asks {
             Asks::Confirmed(id) => {
-                let (set, of) = self.confirmed(db, id, Some(tool))?;
-                if of != *project {
-                    return Err(no_confirmation());
-                }
-                set
+                // Before anything is read: whoever has the wrong one here does not
+                // take it away from those that it is for.
+                check_whose(db, id, plan)?;
+                self.confirmed(db, id, Some(tool))?
             }
             Asks::Nothing => {
-                let set = Set::read(db, project.as_str(), tool, &Default::default())?;
+                let set = Set::read(db, plan, tool, &Default::default())?;
                 if !set.items.is_empty() {
                     return Err(TaskError::refused(
                         "tasks_open",
-                        "there are open tasks; confirm them, or leave all of them out",
+                        "this plan has open tasks; confirm them, or leave all of them out",
                     ));
                 }
                 set
@@ -148,19 +148,13 @@ impl Kickoffs {
 
     /// The tasks of a confirmation, if it can be used and they are what they were.
     /// Without a `tool` it is only asked whether it can be used.
-    fn confirmed(
-        &self,
-        db: &impl Rows,
-        id: &Id,
-        tool: Option<&Tool>,
-    ) -> Result<(Set, Id), TaskError> {
-        let row = db.one(
-            "SELECT project_id, state FROM task_confirmation WHERE id = ?1",
+    fn confirmed(&self, db: &impl Rows, id: &Id, tool: Option<&Tool>) -> Result<Set, TaskError> {
+        let state = db.one(
+            "SELECT state FROM task_confirmation WHERE id = ?1",
             [id.as_str()],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            |row| row.get::<_, String>(0),
         )?;
-        let (project, state) = row.ok_or_else(no_confirmation)?;
-        if state != "confirmed" {
+        if state.ok_or_else(no_confirmation)? != "confirmed" {
             // As if it had never been shown here.
             self.previews.forget(id);
         }
@@ -168,23 +162,29 @@ impl Kickoffs {
             .previews
             .look::<Set>(Kind::TaskConfirmation, id.as_str())?;
         let tool = tool.unwrap_or(&shown.from.tool);
-        let now = Set::read(db, &project, tool, &shown.from.left_out)?;
+        // The plan that was confirmed, and not one that somebody names here.
+        let now = Set::read(db, shown.from.plan()?, tool, &shown.from.left_out)?;
         if let Err(changed) = shown.check(&now.bytes()) {
             // Also when somebody changes it back: the user has not seen that.
             self.previews.forget(id);
             return Err(changed);
         }
-        Ok((now, Id::parse(&project)?))
+        Ok(now)
     }
 
     /// Use the confirmation for this run, which is in the database already, and
     /// get the text. An error has to undo all of the transaction.
+    ///
+    /// All that [`Self::text`] has looked at is looked at again here, because
+    /// anything can have happened since. And the run has to be stored as one of the
+    /// session that the handoff names, or it would be shown with the wrong plan.
     pub fn enter(
         &self,
         tx: &mut WriteTx<'_>,
         run: &Id,
         handoff: &Handoff<'_>,
     ) -> Result<String, TaskError> {
+        check_run(tx, run, handoff)?;
         let (text, form) = self.text_and_form(tx, handoff)?;
         let confirmation = match handoff.asks {
             Asks::Confirmed(id) => Some(id),
@@ -192,6 +192,7 @@ impl Kickoffs {
         };
         let mut event = NewEvent::new(Actor::User, "tasks.kickoff", "coding_run", run)
             .data("project_id", handoff.project)
+            .data("session_id", handoff.session)
             .data("confirmation_id", confirmation)
             .data("skipped", confirmation.is_none());
         if let Some(id) = confirmation {
@@ -299,23 +300,70 @@ impl Kickoffs {
 }
 
 impl Kickoffs {
-    /// Nothing will be started with this confirmation, because something has failed
-    /// before there was a run. Does nothing to one that is used or over.
-    pub fn give_up(&self, tx: &mut WriteTx<'_>, asks: &Asks) -> Result<(), TaskError> {
-        let Asks::Confirmed(id) = asks else {
+    /// Nothing will be started with the confirmation of this handoff, because
+    /// something has failed before there was a run. Does nothing to one that is used
+    /// or over, or that is of another plan.
+    pub fn give_up(&self, tx: &mut WriteTx<'_>, handoff: &Handoff<'_>) -> Result<(), TaskError> {
+        let Asks::Confirmed(id) = handoff.asks else {
+            return Ok(());
+        };
+        let its_own = tx.one(
+            "SELECT state = 'confirmed' FROM task_confirmation
+             WHERE id = ?1 AND project_id = ?2 AND session_id = ?3",
+            [id, handoff.project, handoff.session].map(Id::as_str),
+            |row| row.get::<_, bool>(0),
+        )?;
+        let Some(can_be_used) = its_own else {
             return Ok(());
         };
         self.previews.forget(id);
-        let project = tx.one(
-            "SELECT project_id FROM task_confirmation WHERE id = ?1 AND state = 'confirmed'",
-            [id.as_str()],
-            |row| row.get::<_, String>(0),
-        )?;
-        if let Some(project) = project {
-            void(tx, id, &Id::parse(&project)?, "not_started")?;
+        if can_be_used {
+            void(tx, id, handoff.project, "not_started")?;
         }
         Ok(())
     }
+}
+
+/// Whether a confirmation is of this plan. One from before every session had a plan
+/// is of none.
+fn check_whose(db: &impl Rows, id: &Id, plan: &Plan) -> Result<(), TaskError> {
+    let of = db.one(
+        "SELECT project_id, session_id FROM task_confirmation WHERE id = ?1",
+        [id.as_str()],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+    )?;
+    let (project, session) = of.ok_or_else(no_confirmation)?;
+    if project != plan.project.as_str() {
+        return Err(no_confirmation());
+    }
+    if session.as_deref() != Some(plan.session.as_str()) {
+        return Err(TaskError::refused(
+            "confirmation_other_session",
+            "what was confirmed is the plan of another session; review the plan of this one",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether the run is stored as what the handoff says that it is. The user cannot
+/// do anything about that, so there is no refusal for it: whoever starts the run
+/// has made a mistake.
+fn check_run(db: &impl Rows, run: &Id, handoff: &Handoff<'_>) -> Result<(), TaskError> {
+    let of = db.one(
+        "SELECT project_id, session_id FROM coding_run WHERE id = ?1",
+        [run.as_str()],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+    )?;
+    let (project, session) = of.ok_or_else(no_run)?;
+    if project != handoff.project.as_str() || session.as_deref() != Some(handoff.session.as_str()) {
+        let why = "the run is not of the session whose plan it is started with";
+        return Err(StoreError::Invalid(why.to_owned()).into());
+    }
+    Ok(())
+}
+
+fn no_run() -> TaskError {
+    TaskError::refused("coding_run_not_found", "there is no such coding run")
 }
 
 fn no_confirmation() -> TaskError {
@@ -392,7 +440,7 @@ pub(super) fn nobody_knows(tx: &mut WriteTx<'_>) -> Result<(), StoreError> {
 /// Put the text together again that a run was given.
 fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
     let found = db.one(
-        "SELECT r.project_id, r.state, r.brief_content_id, c.body, k.confirmation_id, k.skipped,
+        "SELECT r.state, r.brief_content_id, c.body, k.confirmation_id, k.skipped,
            k.template, k.started_seq IS NOT NULL, k.coding_run_id IS NOT NULL, k.decisions,
            k.mentions_written_out
          FROM coding_run AS r
@@ -401,39 +449,33 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
          WHERE r.id = ?1",
         [run],
         |row| {
-            let kickoff: bool = row.get(8)?;
+            let kickoff: bool = row.get(7)?;
             let facts = match kickoff {
                 false => None,
                 true => Some((
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, bool>(5)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, bool>(4)?,
                     Form {
-                        template: row.get(6)?,
-                        mentions: match row.get(10)? {
+                        template: row.get(5)?,
+                        mentions: match row.get(9)? {
                             true => Mentions::WrittenOut,
                             false => Mentions::Harmless,
                         },
                     },
-                    row.get::<_, bool>(7)?,
-                    row.get::<_, u32>(9)?,
+                    row.get::<_, bool>(6)?,
+                    row.get::<_, u32>(8)?,
                 )),
             };
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                text(row, 2, 3)?,
-                facts,
-            ))
+            Ok((row.get::<_, String>(0)?, text(row, 1, 2)?, facts))
         },
     )?;
-    let (project, state, brief, facts) = found
-        .ok_or_else(|| TaskError::refused("coding_run_not_found", "there is no such coding run"))?;
+    let (state, brief, facts) = found.ok_or_else(no_run)?;
     let Some((confirmation, skipped, form, started, decisions)) = facts else {
         return Ok(None);
     };
     let set = match &confirmation {
-        Some(id) => Set::confirmed(db, &project, id)?,
-        None => Set::empty(&project),
+        Some(id) => Set::confirmed(db, id)?,
+        None => Set::empty(),
     };
     let brief = brief.as_ref().map(|brief| match brief {
         StoredText::Text(text) => Part::Text(text),

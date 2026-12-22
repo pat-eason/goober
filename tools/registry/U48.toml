@@ -40,7 +40,7 @@ method = "tasks.review"
 class = 2
 group = "plan"
 exposure = { assistant = true, mcp_look = false, mcp_change = false }
-does = "Opens the review of your tasks before a build."
+does = "Opens the review of the plan of one session before a build."
 does_not = "Starts no build and confirms nothing."
 screen = "projects/project"
 field = "tasks"

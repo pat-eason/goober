@@ -12,6 +12,7 @@
 //! - `till` is the only way to a provider, and keeps the books.
 //! - `drafts` asks an agent for a text that is not part of the conversation.
 //! - `messages` reads all of it back, and `purge` deletes it.
+//! - `context_meter` says how much each agent has to read by now.
 //! - `merges` reads what came out of threads. Ending a thread is the business of
 //!   [`thread_merge`](super::thread_merge).
 //!
@@ -35,6 +36,7 @@ use goober_chat::tokens::{KnownPrefix, KnownPrefixes};
 use goober_protocol::chat::{
     ContinueBurst, ListMessages, ModelName, PurgeText, SendMessage, SetLimits, SetPrice,
 };
+use goober_protocol::context_meter::ReadContext;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::ById;
 use goober_store::{Actor, Committed, Id, Reader, StoreError, WriteTx};
@@ -48,6 +50,7 @@ use crate::subscriptions::Subscriptions;
 use super::workspace::WorkspaceError;
 
 mod clock;
+mod context_meter;
 mod drafts;
 #[cfg(feature = "test-providers")]
 mod fake;
@@ -74,6 +77,7 @@ pub use send::{NewMessage, store_message};
 pub(super) use settings::prices as model_prices;
 pub(crate) use settings::{BURST_ASK, DAILY_STOP};
 
+use history::Recorded;
 use runner::Traffic;
 use till::Till;
 use turn::Open;
@@ -97,8 +101,9 @@ struct Inner {
     open: Mutex<HashMap<Id, Open>>,
     /// What providers said about the length of the prompts of each agent in a
     /// session, for its threads as well as its main line. No text, only
-    /// fingerprints of it. Gone after a restart, when the first request of each
-    /// agent is estimated without.
+    /// fingerprints of it. Gone after a restart. Until the next reply of an
+    /// agent the size of its prompt goes by the books then, and the money that
+    /// is set aside for it goes by an estimate of all of it.
     known: Mutex<HashMap<(Id, Id), KnownPrefixes>>,
 }
 
@@ -118,12 +123,23 @@ impl Chat {
     }
 
     /// How long the beginning of a request is, if a provider ever said so to
-    /// this agent in this session.
-    fn known(&self, session: &Id, agent: &Id, request: &ProviderRequest) -> Option<KnownPrefix> {
+    /// this agent in this session. Without an answer that is certain it is the
+    /// one in the books, which serves for the size and not for money.
+    fn known(
+        &self,
+        session: &Id,
+        agent: &Id,
+        request: &ProviderRequest,
+        recorded: Option<&Recorded>,
+    ) -> Option<KnownPrefix> {
         let key = (session.clone(), agent.clone());
         // Copied, because the request can be long and others want the lock.
-        let known = lock(&self.inner.known).get(&key).cloned()?;
-        known.longest(request).cloned()
+        let known = lock(&self.inner.known).get(&key).cloned();
+        let certain = known.and_then(|known| known.longest(request).cloned());
+        certain.or_else(|| {
+            let it = recorded?;
+            KnownPrefix::recorded(request, it.blocks, it.tokens, it.told_anew)
+        })
     }
 
     async fn read<T: Send + 'static>(
@@ -185,6 +201,8 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     on.add("message.list", |it, p: ListMessages| async move { it.messages(p).await });
     on.add("message.get", |it, p: ById| async move { it.message(p.id).await });
     on.add("message.purge", |it, p: PurgeText| async move { it.purge_message(USER, p.id, p.copies).await });
+
+    on.add("context.meter", |it, p: ReadContext| async move { it.context_meter(p).await });
 
     on.add("burst.get", |it, p: ById| async move { it.burst(p.id).await });
     on.add("burst.stop", |it, p: ById| async move { it.stop(USER, p.id).await });

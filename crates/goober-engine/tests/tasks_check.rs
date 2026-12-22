@@ -175,7 +175,9 @@ fn replace_targets() {
     {
         assert_eq!(
             found["suggestion"],
-            json!({"kind": "add", "target": null, "named_number": aim})
+            json!({
+                "kind": "add", "target": null, "named_number": aim, "named_elsewhere": false,
+            })
         );
     }
 
@@ -193,8 +195,8 @@ fn replace_targets() {
     assert_eq!(
         replace["suggestion"],
         json!({
-            "kind": "replace", "named_number": null,
-            "target": {"task_id": one, "number": 1, "revision": 1},
+            "kind": "replace", "named_number": null, "named_elsewhere": false,
+            "target": {"task_id": one, "number": 1, "revision": 1, "elsewhere": false},
         })
     );
     let accept = |task: &Value, seen: Value| json!({"task_id": task["id"], "revision": 1, "replaces_revision": seen});

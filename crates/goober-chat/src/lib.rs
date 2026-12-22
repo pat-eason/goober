@@ -75,6 +75,7 @@ pub mod burst;
 pub mod call;
 pub mod context;
 pub mod mentions;
+pub mod meter;
 pub mod money;
 mod names;
 pub mod prices;

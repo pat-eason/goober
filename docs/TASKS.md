@@ -1,7 +1,9 @@
 # The tasks of a project
 
-While people and agents plan, a project keeps one list of what is to be done. All
-its sessions and threads add to the same list. Only the user decides what is on it.
+While people and agents plan, a project keeps track of what is to be done. Every
+session has a plan of its own. What comes up in a session or in one of its threads
+is for the plan of that session, and a build gets the plan of one session. Only the
+user decides what is in a plan.
 
 How a client works with it is in [PROTOCOL.md](PROTOCOL.md#tasks), and what keeps it
 safe in [SECURITY.md](SECURITY.md#tasks).
@@ -17,7 +19,32 @@ safe in [SECURITY.md](SECURITY.md#tasks).
 | `dropped` | Off the list. For a suggestion the app says "skipped" | The user, or its thread was let go, or its text was deleted |
 
 An `open` task whose thread was let go is **set aside**: it stays on the list with a
-mark, and is left out of a build until the user wants it or the thread back.
+mark, and is left out of a build until the user wants it or the thread back. That is
+so in whatever plan the task is by then.
+
+## Plans
+
+A task is in the plan of one session, or in none. It does not say where the task
+came up. That is written down beside it and never changes.
+
+| What | Whose plan it is in |
+|---|---|
+| A suggestion, from a session or one of its threads | That of the session. It stays there when it is accepted |
+| A task that the user adds | The one that the user adds it to, or none |
+| A task from a session whose text was deleted | None |
+
+- The user can move a task that is `open`, `asked` or `done` to the plan of another
+  session of the project, or out of all of them. Nothing else about it changes: not
+  its text, its number, its state or its place. The way back is another move.
+- A task without a plan is still a task of the project. No build can get it.
+  "They can't be handed off until you move them."
+- When a session is closed or archived, its plan can be read and tasks can be moved
+  out of it. Nothing can be moved or added to it, reviewed or handed off until the
+  session is open again.
+- Numbers, places in the list and all limits are those of the project. So one plan
+  can have #3, #7 and #12.
+- A task can come after one that is in another plan. The app says "in another plan"
+  beside it.
 
 ## Fields
 
@@ -26,6 +53,7 @@ mark, and is left out of a build until the user wants it or the thread back.
 | `id` | Never changes |
 | `number` | What people call it, as `#3`. Given once, and to no other task of the project |
 | `project_id` | The list it is on |
+| `plan_session_id` | The session whose plan it is in. None when it is in no plan |
 | `session_id`, `thread_id` | Where it came up. None for what the user added |
 | `state` | As above |
 | `added_by`, `agent_id` | `user`, `agent`, or `draft` for an agent that compared the list, and which agent |
@@ -99,9 +127,10 @@ stored.
 
 ## Checking the list
 
-The user can let the agent that spoke last compare the list with a conversation.
-That costs about as much as a reply, and the amount is shown before. The agent is
-shown the list with its numbers, and can answer with three kinds of lines:
+The user can let the agent that spoke last compare the plan of a session with what
+was said there. That costs about as much as a reply, and the amount is shown before.
+The agent is shown this one plan with its numbers, and can answer with three kinds of
+lines:
 
 ```text
 TASKS:
@@ -110,8 +139,11 @@ TASKS:
 - drop #4 | There is no greenhouse
 ```
 
-They become suggestions under the same limits. Only an `open` task can be replaced
-or dropped. A new text for any other becomes a new task that names the number.
+They become suggestions under the same limits. Only an `open` task of this plan can
+be replaced or dropped. A new text for any other becomes a new task that names the
+number: "named task #N, which can't be changed", or "named task #N, which is in
+another plan". When the user moves the task away while the agent writes, it is the
+same. When it is moved after that, the suggestion can only be skipped.
 
 ## Order
 
@@ -121,32 +153,46 @@ is a wish to come after something further down.
 
 ## From the list to a build
 
-A build starts with exactly what the user has confirmed.
+A build starts with exactly what the user has confirmed, and that is the plan of one
+session.
 
-1. **Review.** The user sees every `open` task in full, in its order, and the text
-   that the coding tool will get of them. "Not this time" leaves one out of this
-   build. It stays `open` and is back in the next review. Suggestions that wait and
-   tasks that are set aside are not in it, and are counted.
+1. **Review.** The user sees every `open` task of the plan in full, in its order, and
+   the text that the coding tool will get of them. "Not this time" leaves one out of
+   this build. It stays `open` and is back in the next review. Suggestions of this
+   plan that wait and tasks in it that are set aside are not in the build, and are
+   counted. So are the open tasks in other sessions, and those in no plan.
 2. **Confirm.** The app says which tasks were on screen to their last line. It has
    to be all of them. If anything is not what was shown, nothing is confirmed, and
    the user sees what is different. What is still the same need not be read again.
 3. **Start.** The tasks are compared once more, in the transaction that stores the
-   run. A confirmation is good for one start, for 30 minutes, and until the engine
-   ends. A start that fails uses it up.
+   run. A confirmation is good for the plan of one session, for one start, for 30
+   minutes, and until the engine ends. A start that fails uses it up. What was
+   confirmed in one session starts nothing in another, and is not lost when somebody
+   tries.
 
 | Change after the review or the confirmation | |
 |---|---|
-| A task was added, accepted, changed, dropped, moved, marked as done or set aside, comes after another one, or its text was deleted | It has to be confirmed again |
+| A task of the plan was added, accepted, changed, dropped, marked as done or set aside, stands in another place among them, comes after another one, or its text was deleted | It has to be confirmed again |
+| A task was moved into the plan | The same |
+| A task was moved out of the plan | The same. If it is back before anybody has looked, all is as the user saw it, and nothing has to be done |
 | Another coding tool is to be started | The same |
 | An agent suggested something | Nothing. It is not in the build |
+| Anything in the plan of another session, also a yes to it | Nothing |
+
+A task can come after one that is not in the build. The coding tool is not told of
+that, so the review says it to the user, with the number of the other one and why it
+is not there: "not this time", "set aside", "in another plan" or "in no plan". For
+one that is `asked` it says "asked for, not known to be done". One that is done is no
+warning.
 
 A task is `asked` once the program of the coding tool runs, and not before. When it
 did not start, the tasks are still `open`. When the engine ended at that very moment
 nobody knows whether it did: then they are `open`, and the run says that it is not
 known. A task that got another text while the tool was starting is not `asked`.
 
-With nothing on the list the user can start without tasks, and the run says so. With
-tasks on the list that takes a confirmation that leaves all of them out.
+With nothing in the plan the user can start without tasks, and the run says so. It
+does not matter what other plans have. With open tasks in the plan it takes a
+confirmation that leaves all of them out.
 
 ### What the coding tool gets
 
@@ -204,7 +250,7 @@ start at its next reply. The app says about what that costs.
 | What is deleted | What goes with it | What stays, and is listed |
 |---|---|---|
 | A message | Suggestions from it that were never accepted, in every version | Tasks that were accepted, what an agent wrote that had read it when it compared the list, and the instructions of every coding run that was asked for one of those |
-| A session | The same for all its messages and checks | The same |
+| A session | The same for all its messages and checks | The same. All tasks that were in its plan are in no plan then, also those that the user added, and are counted |
 | A project | Everything that was ever on the list | Messages and instructions of coding runs, which are counted |
 
 With "delete the copies too" the tasks that are listed lose their text as well. An

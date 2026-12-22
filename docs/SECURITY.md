@@ -312,10 +312,15 @@ it. [TASKS.md](TASKS.md) says how the list works.
   suggestions at the end of a message. That stores them beside the list and does
   nothing else. You accept them one at a time, and only in the version that you
   have seen. There is no way to accept several at once.
-- **Nothing else changes the list.** Adding, changing, ordering, dropping and
-  marking as done take a connection of the app's own. An agent cannot do it by
-  writing something, the assistant and outside tools have no way to, and the check
-  of the list that you can ask an agent for gives suggestions and changes no task.
+- **Nothing changes the tasks without a click of the user's.** Adding, changing,
+  ordering, moving, dropping and marking as done take a connection of the app's own.
+  An agent cannot do it by writing something. The assistant and outside tools can at
+  most ask you with a card or a suggestion, and `tasks.move` cannot be asked for by an
+  outside tool. The check that you can ask an agent for gives suggestions and changes
+  no task.
+- **One plan at a time.** Every session has its own plan. The agent that checks one is
+  shown no other, and cannot suggest a change of a task that is in another. A move
+  says from where to where, so nothing is moved that is not where you have seen it.
 - **"Done" is what you say.** Goober does not know what a coding tool has done, and
   no part of it sets that.
 - **One strict form.** A list counts only at the end of a reply that came to its
@@ -334,7 +339,9 @@ it. [TASKS.md](TASKS.md) says how the list works.
 - **Deleting.** With a message or a session go the suggestions that were made from
   it and that you never accepted. A task that you accepted stays and is named in
   the answer, as are the instructions of every coding run that was asked for it.
-  You can have the tasks deleted too. Deletion reaches every version of a task.
+  You can have the tasks deleted too. Deletion reaches every version of a task. With
+  a session goes its plan: the tasks that were in it stay, in no plan, and the answer
+  counts them. No build gets them before you have moved them.
 
 ## Starting a build with tasks
 
@@ -345,9 +352,18 @@ What you confirm is given to a program that can run commands.
   database when you confirm and once more when the build starts, and compared to the
   byte with what you were shown. If an agent, another window or you have changed
   anything in between, nothing starts.
+- **What it is bound to.** Your yes is for the plan of one session: for this session
+  and this project, for exactly the open tasks that were in the plan, each in the
+  version that you saw, in that order, with what each comes after and with those that
+  you left out, for one coding tool, and for the text. A task that is moved into the
+  plan or out of it ends the yes like an edit does. It starts nothing in another
+  session, and what happens in the plan of another session does not end it. The run
+  has to be stored as one of the same session, or nothing starts. A start without
+  tasks is possible only when the plan of its own session has none that are open.
+  A yes from before every session had a plan starts nothing any more.
 - **Once.** A confirmation starts one build. Two windows at the same moment get one
-  run. A start that fails, 30 minutes, a newer confirmation and the end of the
-  engine all end it. That it was used is written down in the same transaction as the
+  run. A start that fails, 30 minutes, a newer confirmation of the same plan and the
+  end of the engine all end it. That it was used is written down in the same transaction as the
   run, so a crash does not bring it back.
 - **Only you.** Reviewing, confirming and starting take a connection of the app's
   own. No method takes "all", and each task that was shown has to be named.
@@ -419,6 +435,11 @@ What you confirm is given to a program that can run commands.
   limit of the day is for all of them together, and the other limit is for each
   burst.
 - A parked thread takes nothing new, and opening it again sends nothing.
+- `context.meter` reads everything that an agent would be sent and answers with
+  numbers, ids and the names of the provider and the model. A test has the list of
+  all fields, and fails when there is a new one or when any of them has text in it.
+- A count of tokens that is only in the engine's books says how full an agent is,
+  and never how much money is set aside for a request.
 - A provider's own words about an error are dropped, because they can quote the
   request. Its status and the time to wait are kept.
 - The scripted providers for tests are behind a build feature, and
@@ -862,6 +883,40 @@ draws it and does nothing else that it asks for. This is how it keeps I7.
   1,024 combinations in a second, a program can redefine 64 colours in a second,
   and the pictures that xterm.js keeps of characters are given up when they take
   more than 25 million pixels.
+
+## The work area
+
+Which tabs a session has, what they are called and what waits for the user. The
+details are in [PROTOCOL.md](PROTOCOL.md#the-work-area).
+
+- **What a tab is comes from you (I3).** The kind of a tab is what you opened. A
+  tab for a coding agent needs a run that you started, and a terminal of a run
+  cannot pass for a shell. Everything that changes a layout takes an `AppOrigin`,
+  and the code for it reads no output, no hook report and no answer of an agent.
+  So a program that draws the screen of a coding agent stays in the tab of a plain
+  terminal.
+- **Names.** Only `terminal.rename` writes the name of a terminal. A title that a
+  program asks for is in no name, no event and no database. Signs that are not
+  seen or that reorder text are written out in a name, so it shows all that is in
+  it.
+- **No text in a layout.** It has ids, kinds, sizes and switches. The types allow
+  no other field, and the database refuses any word that is not one of these
+  kinds. The path of a file in a tab is a text that purging the session or the
+  project removes, from the file, the WAL and the backup.
+- **Nothing runs unseen.** A terminal or run is in one place at most, which the
+  database ensures. One that runs in no open session is in the list that
+  `work_layout.elsewhere` gives. A layout that comes from an old window is
+  refused, and so is one that takes a program from another open session.
+- **What waits.** `services/waiting.rs` is the only code that decides it. A run
+  waits when its tool has reported a question. When a tool does not report,
+  Goober says that it cannot tell. A program that rings the bell or prints a
+  question makes nothing wait.
+- **Which file.** A file gets into a tab by the rules for
+  [reading files](#reading-files): never through a link, and never out of the
+  folder. What it says is in no layout.
+- **What stays.** The names of terminals that belong to no project stay in the
+  database, like the folders they worked in. Purging a session leaves the names of
+  terminals alone, because they are the project's.
 
 ## Signing in with ChatGPT
 

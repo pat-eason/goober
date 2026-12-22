@@ -11,6 +11,7 @@ pub mod changes;
 pub mod chat;
 pub mod chatgpt_auth;
 pub mod chatgpt_tokens;
+pub mod context_meter;
 pub mod events;
 pub mod files;
 pub mod frame;
@@ -27,6 +28,7 @@ pub mod tasks_confirm;
 pub mod terminal;
 pub mod thread_merge;
 pub mod threads;
+pub mod work_layout;
 pub mod workspace;
 
 #[cfg(test)]

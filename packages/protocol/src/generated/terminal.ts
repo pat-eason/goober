@@ -59,6 +59,18 @@ export type ListTerminals = {
 };
 
 /**
+ * Parameters of `terminal.rename`.
+ */
+export type RenameTerminal = {
+  id: string;
+  /**
+   * At most `LIMITS.name` characters, with hidden ones written out. An empty
+   * name takes the name away.
+   */
+  name: string;
+};
+
+/**
  * Parameters of `terminal.resize`.
  */
 export type ResizeTerminal = { id: string; cols: number; rows: number };
@@ -114,6 +126,11 @@ export type Terminal = {
    * `shell` or `coding_run`.
    */
   owner: string;
+  /**
+   * What the user has called it. Null when they have not, and then the app
+   * chooses what to show. A program cannot set it.
+   */
+  name: StoredText | null;
   /**
    * The folder it was started in.
    */

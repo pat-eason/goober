@@ -121,8 +121,11 @@ mod tests {
     use super::*;
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
-    use crate::history::{projections, seed_chat, seed_first, seed_tasks, seed_viewed};
+    use crate::history::{
+        projections, seed_chat, seed_first, seed_layout, seed_plans, seed_tasks, seed_viewed,
+    };
     use crate::testing::{data_dir, read_raw};
+    use crate::{Actor, ContentKind, Id, NewEvent, RowChange, Value};
 
     const FIRST: Migration = Migration {
         version: 1,
@@ -189,13 +192,193 @@ mod tests {
 
         let world = seed_chat(&store, world);
         let world = seed_tasks(&store, world);
-        seed_viewed(&store, world);
+        let world = seed_viewed(&store, world);
+        let world = seed_plans(&store, world);
+        seed_layout(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
         assert!(empty.is_empty(), "the history leaves out {empty:?}");
         store.rebuild_projections().expect("rebuilds");
         assert!(projections(dir.path()) == filled);
+    }
+
+    /// The store of the build before a migration, whatever number that has.
+    fn store_before(dir: &std::path::Path, name: &str) -> crate::Store {
+        let at = MIGRATIONS.iter().position(|it| it.name.ends_with(name));
+        let before = &MIGRATIONS[..at.expect("there is such a migration")];
+        crate::Store::open_at(dir, crate::StoreOptions::default(), before).expect("opens")
+    }
+
+    /// A task as builds stored it that knew of no plans.
+    fn old_task(
+        tx: &mut crate::WriteTx<'_>,
+        number: i64,
+        project: &Id,
+        from: Option<(&Id, Option<&Id>)>,
+    ) -> Id {
+        let (id, version) = (Id::new(), Id::new());
+        let title = tx.text(ContentKind("task"), format!("Old {number}"));
+        let (session, thread) =
+            from.map_or((None, None), |(session, thread)| (Some(session), thread));
+        let row = RowChange::insert(
+            "task",
+            [("id", (&id).into())],
+            [
+                ("project_id", project.into()),
+                ("number", number.into()),
+                ("session_id", session.into()),
+                ("thread_id", thread.into()),
+                ("state", "open".into()),
+                ("added_by", "user".into()),
+                ("position", number.into()),
+                ("current_revision", 1i64.into()),
+                ("accepted_seq", Value::SEQ),
+                ("created_seq", Value::SEQ),
+                ("updated_seq", Value::SEQ),
+            ],
+        );
+        let says = RowChange::insert(
+            "task_version",
+            [("id", (&version).into())],
+            [
+                ("task_id", (&id).into()),
+                ("revision", 1i64.into()),
+                ("title_content_id", (&title).into()),
+                ("source_kind", "user".into()),
+                ("created_seq", Value::SEQ),
+            ],
+        );
+        let event = NewEvent::new(Actor::User, "task.added", "task", &id);
+        tx.append(event.row(row).row(says)).expect("appends");
+        id
+    }
+
+    /// A session was deleted, as builds stored that.
+    fn purged(tx: &mut crate::WriteTx<'_>, session: &Id) {
+        let row = RowChange::update(
+            "session",
+            [("id", session.into())],
+            [("updated_seq", Value::SEQ)],
+        );
+        let event = NewEvent::new(Actor::User, "session.purged", "session", session);
+        tx.append(event.row(row)).expect("appends");
+    }
+
+    /// Every task gets the plan of the session that it came up in, and keeps it
+    /// when the tables are filled again from the log. So do the moves after that,
+    /// also those to no plan.
+    #[test]
+    fn plan_session_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "plan_session");
+        let world = seed_first(&store);
+        let world = seed_chat(&store, world);
+        let world = seed_tasks(&store, world);
+        let (project, session) = (world.id("project").clone(), world.id("session").clone());
+        let thread = world.id("thread").clone();
+        let made = store.write(move |tx| {
+            // One of each kind: from a session, from a thread, and by hand. The
+            // first two are from before the text of the session was deleted.
+            let gone = [
+                old_task(tx, 21, &project, Some((&session, None))),
+                old_task(tx, 22, &project, Some((&session, Some(&thread)))),
+            ];
+            purged(tx, &session);
+            let kept = [
+                old_task(tx, 23, &project, Some((&session, None))),
+                old_task(tx, 24, &project, Some((&session, Some(&thread)))),
+            ];
+            let by_hand = old_task(tx, 25, &project, None);
+            Ok::<_, StoreError>((gone, kept, by_hand))
+        });
+        let (gone, kept, by_hand) = made.expect("writes").value;
+        store.close().expect("closes");
+        let old = projections(dir.path());
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let migrated = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+        // Nothing but the two new columns is different.
+        for (table, rows) in &old {
+            let now = &migrated[table];
+            assert_eq!(rows.len(), now.len(), "{table}");
+            for row in rows {
+                let same = now.iter().any(|new| new.starts_with(row.as_str()));
+                assert!(same, "{table}: {row}");
+            }
+        }
+        let plan = |store: &crate::Store, task: &Id| {
+            let plan = store.read(|r| {
+                let sql = "SELECT plan_session_id, session_id FROM task WHERE id = ?1";
+                r.query(sql, [task.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
+            });
+            let plan: Vec<(Option<String>, Option<String>)> = plan.expect("reads");
+            plan.into_iter().next().expect("a task")
+        };
+        let session = world.id("session").to_string();
+        for task in &kept {
+            assert_eq!(
+                plan(&store, task),
+                (Some(session.clone()), Some(session.clone()))
+            );
+        }
+        // Where they came from is still known.
+        for task in &gone {
+            assert_eq!(plan(&store, task), (None, Some(session.clone())));
+        }
+        assert_eq!(plan(&store, &by_hand), (None, None));
+        let old_ones = store.read(|r| {
+            r.query("SELECT session_id FROM task_confirmation", [], |row| {
+                row.get::<_, Option<String>>(0)
+            })
+        });
+        assert_eq!(old_ones.expect("reads"), [None]);
+
+        // The log tells of each like of any other event, with ids and no text.
+        let events = store.read(|r| {
+            r.query(
+                "SELECT id, ts, actor, payload FROM events WHERE kind = 'task.moved'",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                },
+            )
+        });
+        let events = events.expect("reads");
+        assert_eq!(events.len(), 2);
+        for (id, ts, actor, payload) in events {
+            assert!(Id::parse(&id).is_ok() && id.starts_with('0'), "{id}");
+            assert!((now_ms() - ts).abs() < 24 * 60 * 60 * 1000, "{ts}");
+            assert_eq!(actor, "system");
+            assert!(!payload.contains("Old "), "{payload}");
+        }
+
+        // A task that was moved to no plan is in none, wherever it came from.
+        let moved = kept[0].clone();
+        let write = store.write(move |tx| {
+            let set = [("plan_session_id", Value::NULL)];
+            let row = RowChange::update("task", [("id", (&moved).into())], set);
+            tx.append(NewEvent::new(Actor::User, "task.moved", "task", &moved).row(row))
+        });
+        write.expect("writes");
+        let before = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == before);
+        assert_eq!(plan(&store, &kept[0]), (None, Some(session.clone())));
+        assert_eq!(plan(&store, &kept[1]).0, Some(session));
+        store.close().expect("closes");
+
+        // It is done once.
+        let store = crate::Store::open(dir.path()).expect("opens");
+        assert!(projections(dir.path()) == before);
+        drop(store);
     }
 
     #[test]

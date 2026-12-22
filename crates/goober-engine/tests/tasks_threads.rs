@@ -51,7 +51,10 @@ fn tasks_two_sessions_threads() {
         (&json!(thread), &json!("open"))
     );
     let counted = app.value("tasks.counts", json!({"of": "thread", "id": thread}));
-    assert_eq!(counted, json!({"waiting": 1, "accepted": 1, "open": 1}));
+    assert_eq!(
+        counted,
+        json!({"waiting": 1, "accepted": 1, "open": 1, "open_elsewhere": 0, "in_plan": 0})
+    );
     app.merge(&thread, json!({"mode": "recap", "text": "Good"}))
         .expect("merges");
     let after = app.task(&id(&task));

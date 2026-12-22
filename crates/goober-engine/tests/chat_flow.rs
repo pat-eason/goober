@@ -785,6 +785,12 @@ fn chat_nothing_logged() {
             json!({"provider": "openai", "model": hidden}),
         ),
         ("usage.session", json!({"id": word})),
+        ("context.meter", json!({"session_id": word})),
+        (
+            "context.meter",
+            json!({"session_id": room.session, "thread_id": word}),
+        ),
+        ("context.meter", json!({"session_id": room.session})),
         (
             "session.send_message",
             json!({"session_id": room.session, "thread_id": word, "text": word}),

@@ -69,6 +69,14 @@ const SENTENCES: Record<string, string> = {
   price_changed:
     "By now this can cost more than you were shown, so nothing was sent. Look at the price again.",
 
+  // The plans of sessions.
+  task_moved:
+    "This task is in another plan by now, so it wasn't moved. Look at it again.",
+  session_not_open:
+    "This session is closed, so nothing can go into its plan or be handed off from it. Open the session again first.",
+  confirmation_other_session:
+    "You confirmed the plan of another session, so nothing was started here. Review the plan of this session first.",
+
   // Names and texts.
   name_empty: "It needs a name.",
   name_characters:

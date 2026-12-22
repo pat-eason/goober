@@ -815,7 +815,7 @@ does = "Opens your tasks with a new one as a suggestion. Accept it there."
 does_not = "Starts no build. Without your click it stays a suggestion."
 screen = "projects/project"
 field = "tasks"
-note = "A tool can only suggest. This method itself puts a task on the list, so only the click on the screen calls it."
+note = "A tool can only suggest. This method itself puts a task into the plan of a session, or into none, so only the click on the screen calls it."
 
 [[entry]]
 method = "tasks.blocks"
@@ -831,7 +831,7 @@ method = "tasks.check"
 class = 2
 group = "plan"
 exposure = { assistant = true, mcp_look = false, mcp_change = true }
-does = "Lets an agent compare your tasks with this conversation, for up to the amount shown."
+does = "Lets an agent compare the plan of this session with what was said, for up to the amount shown."
 does_not = "Changes no task. What comes of it are suggestions."
 
 [[entry]]
@@ -887,8 +887,8 @@ class = 1
 group = "plan"
 exposure = { assistant = true, mcp_look = true, mcp_change = true }
 reads = true
-does = "Lists the tasks of a project."
-note = "For an outside tool number, title and state, and only how many suggestions there are. Say that the user has not asked for this work."
+does = "Lists the tasks of a project, or only those in the plan of one session."
+note = "For an outside tool number, title, state and the id of the session whose plan it is in, never a name. Only how many suggestions there are. Say that the user has not asked for this work."
 
 [[entry]]
 method = "tasks.mark_done"
@@ -906,7 +906,7 @@ class = 1
 group = "plan"
 exposure = { assistant = true, mcp_look = false, mcp_change = false }
 reads = true
-does = "Lists the tasks that are done or dropped."
+does = "Lists the tasks that are done or dropped, in a project or in the plan of one session."
 withheld = "An outside tool gets what there is to do and not what the user decided against."
 
 [[entry]]

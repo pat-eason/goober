@@ -23,6 +23,7 @@ use tasks::Tasks;
 use terminal::Terminals;
 use thread_merge::ThreadMerges;
 use threads::Threads;
+use work_layout::WorkLayouts;
 use workspace::Workspace;
 
 pub mod agents;
@@ -44,6 +45,8 @@ pub mod terminal;
 pub mod thread_merge;
 mod thread_restore;
 pub mod threads;
+mod waiting;
+pub mod work_layout;
 pub mod workspace;
 
 /// What services are made of.
@@ -69,6 +72,7 @@ pub struct Context {
     pub tasks: Tasks,
     pub threads: Threads,
     pub thread_merges: ThreadMerges,
+    pub work_layouts: WorkLayouts,
 }
 
 impl Context {
@@ -94,13 +98,22 @@ impl Context {
         let changes = Changes::new(database.clone(), project_workspaces.clone(), search.clone());
         let files = Files::new(database.clone(), subscriptions.clone());
         files.provide_ignored(Arc::new(changes.clone()));
+        let agents = Agents::new(
+            database.clone(),
+            terminals.clone(),
+            subscriptions.clone(),
+            data_dir,
+        );
+        let work_layouts = WorkLayouts::new(
+            database.clone(),
+            subscriptions.clone(),
+            agents.clone(),
+            files.clone(),
+            changes.clone(),
+        );
         Self {
-            agents: Agents::new(
-                database.clone(),
-                terminals.clone(),
-                subscriptions.clone(),
-                data_dir,
-            ),
+            agents,
+            work_layouts,
             terminals,
             search,
             workspace,
@@ -145,5 +158,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     project_workspace_removal::register(&mut registry, &context.removal);
     files::register(&mut registry, &context.files);
     changes::register(&mut registry, &context.changes);
+    work_layout::register(&mut registry, context);
     registry
 }

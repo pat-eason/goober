@@ -71,6 +71,7 @@ mod recover;
 mod store;
 mod viewed;
 mod words;
+mod work_layout;
 mod write;
 
 #[cfg(test)]
@@ -88,4 +89,5 @@ pub use recover::Recovered;
 pub use rusqlite::{Row, params, types::ToSql};
 pub use store::{Committed, Opened, Store, StoreOptions};
 pub use viewed::Viewed;
+pub use work_layout::{LayoutPlace, LayoutProgram};
 pub use write::{SearchDoc, Sink, WriteTx};

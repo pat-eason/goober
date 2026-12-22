@@ -1,4 +1,5 @@
-//! The list of tasks that a project keeps while people and agents plan.
+//! The tasks that a project keeps while people and agents plan, and in whose
+//! plan each of them is.
 
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
@@ -49,6 +50,31 @@ impl TaskState {
     }
 }
 
+/// Which tasks of a project. Every session has a plan of its own, and a task is
+/// in one of them or in none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks.ts"))]
+pub enum PlanScope {
+    /// Those in the plan of the session with this id.
+    Session(String),
+    /// Those in no session's plan.
+    None,
+    /// All of them. Each says in which plan it is.
+    All,
+}
+
+/// Open tasks of the project that are not in what was asked for. Without those
+/// that are set aside.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks.ts"))]
+pub struct OutsideScope {
+    /// In the plans of other sessions.
+    pub other_sessions: u32,
+    /// In no plan. No build can get them until the user has moved them into one.
+    pub no_session: u32,
+}
+
 /// A task, or a suggestion of one, as it is now.
 ///
 /// In every text here a character that nobody sees is written out, as
@@ -75,8 +101,11 @@ pub struct Task {
     pub has_hidden: bool,
     /// Who wrote the text as it is now.
     pub source: TaskSource,
-    /// Where it came up, which stays the same when the text is changed. Null
-    /// when the user added it outside of a conversation.
+    /// The session whose plan it is in. The user can move it. Null when it is in
+    /// none.
+    pub plan_session_id: Option<String>,
+    /// Where it came up, which stays the same when the text is changed or the
+    /// task is moved. Null when the user added it outside of a conversation.
     pub session_id: Option<String>,
     pub thread_id: Option<String>,
     /// What that thread is now. A task can come from one that is not over.
@@ -87,8 +116,10 @@ pub struct Task {
     /// Null for what the user added. It stays there when the suggestion was
     /// accepted or skipped.
     pub suggestion: Option<Suggestion>,
-    /// The ids of the tasks that this one comes after.
+    /// The ids of the tasks that this one comes after, in whatever plan they are.
     pub after: Vec<String>,
+    /// Those of `after` that are not in the same plan. Say "in another plan".
+    pub after_elsewhere: Vec<TaskElsewhere>,
     /// The numbers of other tasks and suggestions whose title is the same, but
     /// for capitals and spaces.
     pub same_title: Vec<u32>,
@@ -99,6 +130,17 @@ pub struct Task {
     pub created_at: i64,
     /// When the user marked it as done.
     pub done_at: Option<i64>,
+}
+
+/// A task in another plan than the one that is shown. Without what it says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks.ts"))]
+pub struct TaskElsewhere {
+    pub task_id: String,
+    pub number: u32,
+    pub state: TaskState,
+    /// Null when it is in no plan.
+    pub plan_session_id: Option<String>,
 }
 
 /// Who wrote a text of a task.
@@ -150,8 +192,11 @@ pub struct Suggestion {
     /// The task to replace or to drop. Null for a new one.
     pub target: Option<SuggestionTarget>,
     /// The agent wanted to change the task with this number and could not,
-    /// because it is not open. So this is a new one.
+    /// because it was not open or in another plan. So this is a new one.
     pub named_number: Option<u32>,
+    /// The task with that number is in another plan. Say that, and not that it
+    /// cannot be changed.
+    pub named_elsewhere: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,9 +234,21 @@ pub struct SuggestionTarget {
     /// The version that the agent was shown. When the task has another one by
     /// now, say so.
     pub revision: u32,
+    /// The user has moved the task to another plan since. Then the suggestion
+    /// can only be skipped.
+    pub elsewhere: bool,
 }
 
-/// The answer of `tasks.list`: everything that is not over.
+/// Parameters of `tasks.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks.ts"))]
+pub struct ListTasks {
+    pub project_id: String,
+    pub scope: PlanScope,
+}
+
+/// The answer of `tasks.list`: everything in the scope that is not over.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "tasks.ts"))]
 pub struct TaskList {
@@ -199,9 +256,11 @@ pub struct TaskList {
     pub tasks: Vec<Task>,
     /// `suggested`, oldest first.
     pub suggestions: Vec<Task>,
-    /// How many there are for `tasks.past`.
+    /// How many there are for `tasks.past` with the same scope.
     pub done: u32,
     pub dropped: u32,
+    /// What the project has beside this.
+    pub outside_scope: OutsideScope,
 }
 
 /// Parameters of `tasks.past`, the latest first.
@@ -210,6 +269,7 @@ pub struct TaskList {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "tasks.ts"))]
 pub struct ListPastTasks {
     pub project_id: String,
+    pub scope: PlanScope,
     pub state: PastState,
     /// The `next` of the page before this one.
     #[serde(default)]
@@ -310,6 +370,10 @@ pub struct SuggestionCounts {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "tasks.ts"))]
 pub struct AddTask {
     pub project_id: String,
+    /// The session whose plan it goes into. Null for none.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub session_id: Option<String>,
     /// One line of at most `TASK_LIMITS.title` characters.
     pub title: String,
     /// Empty for none. At most `TASK_LIMITS.details`.
@@ -371,6 +435,25 @@ pub struct ReorderTask {
     pub before_task_id: Option<String>,
 }
 
+/// Parameters of `tasks.move`: from one plan to another of the same project. An
+/// Undo is the same call by the user, the other way round.
+///
+/// Neither end can be left out, so that nothing moves by an omission.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks.ts"))]
+pub struct MoveTask {
+    pub task_id: String,
+    /// The one that the user has seen.
+    pub revision: u32,
+    /// The plan that the user has seen it in. Null for none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub from_session: Option<String>,
+    /// Null for none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub to_session: Option<String>,
+}
+
 /// Parameters of `tasks.set_deps`. Replaces the whole list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -403,6 +486,13 @@ pub struct TaskCounts {
     /// Those of them that are open. When the thread is let go they are set
     /// aside.
     pub open: u32,
+    /// Those of `open` that are in another plan by now than that of the session
+    /// they came up in, or in none. They are set aside there too.
+    pub open_elsewhere: u32,
+    /// Only for a session: the tasks in its plan that are not dropped, also those
+    /// that came from elsewhere or that the user added. When what was said in the
+    /// session is deleted they stay, and are in no plan.
+    pub in_plan: u32,
 }
 
 /// Parameters of `project.set_tasks_suggest`.
@@ -483,6 +573,9 @@ pub struct RestoredThread {
     pub rerouted: bool,
     /// The tasks from it that are no longer set aside.
     pub tasks: u32,
+    /// Those of them that are in another plan by now than that of this session,
+    /// or in none.
+    pub tasks_elsewhere: u32,
 }
 
 #[cfg(test)]
@@ -507,6 +600,38 @@ mod tests {
             assert_eq!((kind.as_str(), json!(kind)), (name, json!(name)));
         }
         assert_eq!(TaskState::from_name("finished"), None);
+    }
+
+    #[test]
+    fn a_plan_on_the_wire() {
+        let scopes = [
+            (PlanScope::Session("x".to_owned()), json!({"session": "x"})),
+            (PlanScope::None, json!("none")),
+            (PlanScope::All, json!("all")),
+        ];
+        for (scope, wire) in scopes {
+            assert_eq!(json!(scope), wire);
+            let list = json!({"project_id": "p", "scope": wire});
+            let read = serde_json::from_value::<ListTasks>(list).expect("parses");
+            assert_eq!(read.scope, scope);
+        }
+        // Whoever does not say which has not thought about it.
+        for bad in [json!({"project_id": "p"}), json!({"id": "p"})] {
+            assert!(serde_json::from_value::<ListTasks>(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn a_move_says_from_where_and_to_where() {
+        let read = |value| serde_json::from_value::<MoveTask>(value);
+        let whole =
+            json!({"task_id": "t", "revision": 1, "from_session": null, "to_session": null});
+        assert!(read(whole.clone()).is_ok());
+        for part in ["task_id", "revision", "from_session", "to_session"] {
+            let mut without = whole.clone();
+            without.as_object_mut().expect("an object").remove(part);
+            assert!(read(without).is_err(), "{part}");
+        }
     }
 
     #[test]

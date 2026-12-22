@@ -83,6 +83,10 @@ rebuildable from the log.
 - Terminal output is not stored in the database.
 - Which files of a workspace you have viewed is in no event, only in the table
   `file_viewed`, as digests. A rebuild leaves it alone.
+- How tabs are arranged is in no event either. `work_layout` has the layout of
+  each place, with ids and no text, and `work_layout_ref` the one place that a
+  terminal or coding run is in. A rebuild leaves both alone. The path of a file in
+  a tab is a text like any other, and `work_layout_file` is a projection.
 
 ## Workspaces
 
@@ -180,6 +184,11 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   everyone else's as tagged user text. Rendering at sequence n+1 keeps the
   rendering at n as a prefix, which keeps provider prompt caches warm. Speaker
   tags inside message bodies are escaped so an agent cannot forge another.
+- **How full an agent is** is read from the same view. Each text in it is marked
+  with what it is where it is written, so the parts of the meter are the request
+  and cannot drift away from it. The same estimate decides whether a request still
+  fits. Nothing of this is stored; it is made when a screen asks.
+  `scripts/measure-context.sh` measures how long that takes.
 - **Threads** branch from any message, also from one in a thread. A thread has
   only its own messages. What it begins with is read from the line it branched
   from, up to the branch, in one query at any depth. So the view of a thread
