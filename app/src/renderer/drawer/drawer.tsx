@@ -47,6 +47,7 @@ import {
   type PartProps,
   partOf,
 } from "./parts.ts";
+import { PullRequestButton } from "./pull-request/button.tsx";
 import { FolderState } from "./state.tsx";
 import { DRAWER } from "./words.ts";
 import "./all.ts";
@@ -167,6 +168,13 @@ export function WithDrawer({
     setGuess(undefined);
     tell(area.changeDrawer({ ...guess?.view, ...change }));
   };
+  /** The user wants to see this part, whatever was there before. */
+  const showPart = (part: PartId) => {
+    const liesOver = isNarrow(row.current);
+    takesKeys.current = !isOpen;
+    if (liesOver) setOpenOver(true);
+    choose(liesOver ? { part } : { part, open: true });
+  };
   const instead = (part: PartId) => {
     if (isOver) setGuess({ view: { ...guess?.view, part } });
     else choose({ part });
@@ -181,6 +189,7 @@ export function WithDrawer({
   };
   const toggle = () => (isOpen ? hide() : show());
   useKeys({ drawer: toggle }, false);
+  const isOnPullRequest = isOpen && drawer?.part === "pull_request";
 
   /** Whoever goes on beside one that lies over it wants to see it all. */
   const leave = ({ target }: { target: EventTarget }) => {
@@ -200,6 +209,16 @@ export function WithDrawer({
       {children(sizes.now !== undefined)}
       {folder !== undefined && (
         <Slot name="drawer">
+          {folder.state === "ready" && (
+            <PullRequestButton
+              folder={folder}
+              isShown={isOnPullRequest}
+              drawer={isOpen ? `${uid}drawer` : undefined}
+              press={() =>
+                isOnPullRequest ? hide() : showPart("pull_request")
+              }
+            />
+          )}
           <button
             type="button"
             className="drawer-button"
@@ -294,7 +313,7 @@ function Inside({
   uid,
   hide,
   ...props
-}: PartProps & {
+}: Omit<PartProps, "project"> & {
   project: Project;
   uid: string;
   hide: () => void;
@@ -396,7 +415,11 @@ function Inside({
           id={`${uid}part`}
           aria-labelledby={tabOf(part.id)}
         >
-          <part.Panel key={`${part.id} ${folder.id}`} {...props} />
+          <part.Panel
+            key={`${part.id} ${folder.id}`}
+            {...props}
+            project={project.id}
+          />
         </div>
       )}
     </>

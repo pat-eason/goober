@@ -46,6 +46,12 @@ test("they only look: nothing that they ask for changes a file", () => {
     "files.unwatch",
     "files.viewed_list",
     "files.watch",
+    "pr.refresh",
+    "pr.status",
+    "pr.unwatch",
+    "pr.watch",
+    // Whether Goober may ask. It says nothing to GitHub.
+    "project.set_pr_status",
     "work_layout.file_ref",
     "workspace.changes",
     "workspace.folders",
