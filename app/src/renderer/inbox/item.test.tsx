@@ -110,7 +110,9 @@ function decided(answers: Written[], change: Partial<Decision> = {}) {
     opinion: null,
     ...change,
   } as unknown as Decision;
+  const { session_id } = decision;
   return made({
+    about: { ...NOTHING, session_id },
     detail: { decision },
     answers: answers.map((_, at) => ({
       answer: { choose: at + 1 },
@@ -161,6 +163,23 @@ describe("a decision", () => {
     const alone = decided(TWO, { session_id: null });
     expect(textOf(show(alone))).not.toContain(says);
     expect(textOf(show(alone))).toContain("in no session");
+    // It has a session, and what was said in it goes on nowhere.
+    const gone = textOf(show({ ...decided(TWO), about: NOTHING }));
+    expect(gone).not.toContain(says);
+    expect(gone).toContain("in a thread that you let go");
+    // As long as its session is on its way, nothing is said of it.
+    expect(textOf(show(decided(TWO)))).toContain("wrote both answers.");
+  });
+
+  test("a fifth answer is like the others, and it says that it is yours", () => {
+    const four = ["Red", "Blue", "Green", "Grey"].map((text) => ({ text }));
+    const user = by("user");
+    const html = show(decided([...four, { text: "No color", by: user }]));
+    expect(html.match(/<button[^>]*data-answer/g)).toHaveLength(5);
+    const read = textOf(html);
+    expect(read).toMatch(/5\s+No color\s+Written by you\s+Choose answer 5/);
+    expect(read).toMatch(/4\s+Grey\s+Written by Margo\s+Choose answer 4/);
+    expect(read).toContain("1, 2, 3, 4, and 5 work once");
   });
 
   test("the words of others are text, with nothing hidden in it", () => {

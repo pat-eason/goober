@@ -195,6 +195,70 @@ test("inbox_numbers: a number answers a decision once there was time to read it"
   await isChosen(ws, second, 1);
 });
 
+test("inbox_fifth: a question that is open again has the user's own answer too", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  const four = ["- Red", "- Blue", "- Green", "- Gray"];
+  const item = await askDecision(ws, session, "Which color?", four);
+  const decision_id = item.about.decision_id as string;
+  await ws.call("decisions.answer", {
+    decision_id,
+    revision: 1,
+    own_text: "No color",
+  });
+  await ws.call("decisions.reopen", {
+    decision_id,
+    revision: 2,
+    state: "decided",
+    position: 5,
+  });
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1_000);
+  await come(page);
+  await expect(itemOn(page)).toContainText("No color");
+  await expect(itemOn(page)).toContainText("Written by you");
+  await expect(
+    itemOn(page).getByRole("button", { name: "Choose answer 5" }),
+  ).toBeVisible();
+  await timePasses(page, async () =>
+    (await itemOn(page).innerText()).includes(
+      "Press 1, 2, 3, 4, or 5 to choose.",
+    ),
+  );
+  await page.keyboard.press("5");
+  await isChosen(ws, item, 5);
+});
+
+test("inbox_over_as_last: one that has changed and is over then is not as it was before", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  const item = await askDecision(ws, session, "Which color?");
+  const decision_id = item.about.decision_id as string;
+  await goHome(ws);
+  await expect(heading(page)).toHaveText("Which color?");
+  await ws.call("decisions.edit", {
+    decision_id,
+    revision: 1,
+    question: "Which color for the door?",
+    answers: ["Red", "White"],
+  });
+  await expect(heading(page)).toHaveText("Which color for the door?");
+  await ws.call("decisions.drop", {
+    decision_id,
+    revision: 2,
+    state: "open",
+    position: null,
+  });
+  await expect(itemOn(page)).toContainText("This doesn't wait any more.");
+  await expect(heading(page)).toHaveText("Which color for the door?");
+  await expect(itemOn(page)).toContainText("White");
+  await expect(itemOn(page)).not.toContainText("Blue");
+});
+
 test("inbox_double_click: the second click is not for what comes after", async ({
   ws,
 }) => {

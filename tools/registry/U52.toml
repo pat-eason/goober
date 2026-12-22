@@ -11,7 +11,7 @@ does = "Asks you to choose one of the answers to this question. The card shows t
 does_not = "Chooses nothing for you, asks no agent to reply, and changes no file."
 screen = "projects/project"
 field = "decisions"
-note = "The card is the item of the decision, with all answers alike and none chosen. Refuse it for a question that the tool raised itself, and for a connection out of a terminal of Goober. Never use inbox.answer for it, and never send go_on_with."
+note = "The card is the item of the decision, with all answers alike and none chosen. Refuse it for a question that the tool raised itself, and out of a terminal of Goober. Never use inbox.answer for it. Never send go_on_with or own_text."
 
 [[entry]]
 method = "decisions.blocks"

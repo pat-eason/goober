@@ -30,7 +30,9 @@ impl InboxLimits {
     pub const TASKS: u32 = 3;
     /// Characters of a question with all its answers and the reason, as they
     /// are shown. One that is longer is answered where there is room for it.
-    pub const DECISION: usize = 1_400;
+    /// That is all that a question, five answers and a reason can have, so only
+    /// hidden characters that are written out make one too long.
+    pub const DECISION: usize = 1_500;
     pub const NEWS: u32 = 50;
 }
 

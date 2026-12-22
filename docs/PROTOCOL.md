@@ -1597,11 +1597,14 @@ With a session goes its plan. Every task that was in it is in none then, also on
 came from elsewhere or that the user added. `tasks` has them in `left_without_plan`,
 and `tasks.counts` in `in_plan` before.
 
-A [decision](#decisions) that the user has not made goes with the message that asked. One
-that the user made stays and is listed with the kind `decided`, each message that told
-agents of it with the kind `decision`, and each coding run that was given it as `brief`.
-With `copies` the first two lose their text too, which has to wait until nobody is
-writing where one of these messages is shown. `decisions` has the numbers.
+A [decision](#decisions) without an answer that counts goes with the message that asked,
+also one that the user has opened again or dropped. One that the user made stays and is
+listed with the kind `decided`, each message that told agents of it with the kind
+`decision`, and each coding run that was given it as `brief`. A message that only told of
+a decision takes none with it. If that one is open again or dropped by now it is listed
+with the kind `undecided`. With `copies` all but the runs lose their text too, which has
+to wait until nobody is writing where one of these messages is shown. `decisions` has the
+numbers.
 
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.
@@ -1827,8 +1830,9 @@ of the start. `text` is null when it cannot be told to the letter.
 ## Decisions
 
 Questions that agents bring to the user, and what the user chose. The types are in
-`decisions.ts`, and [DECISIONS.md](DECISIONS.md) says what a decision is and how an
-agent asks for one. Write "Decision 3" and never `#3`, which is a task.
+`decisions.ts` and `decisions_change.ts`, and [DECISIONS.md](DECISIONS.md) says what a
+decision is and how an agent asks for one. Write "Decision 3" and never `#3`, which is a
+task.
 
 | Method | Parameters | Answers with |
 |---|---|---|
@@ -1837,6 +1841,11 @@ agent asks for one. Write "Decision 3" and never `#3`, which is a task.
 | `decisions.get` | `ById` | `Versioned<Decision>` |
 | `decisions.blocks` | `ListDecisionBlocks` | `Page<DecisionBlock>` |
 | `decisions.answer` | `AnswerDecision` | `Versioned<Decision>` |
+| `decisions.add` | `AddDecision` | `Versioned<Decision>` |
+| `decisions.edit` | `EditDecision` | `Versioned<Decision>` |
+| `decisions.change` | `ChangeDecision` | `Versioned<Decision>` |
+| `decisions.reopen` | `ShownDecision` | `Versioned<Decision>` |
+| `decisions.drop` | `ShownDecision` | `Versioned<Decision>` |
 | `decisions.move` | `MoveDecision` | `Versioned<Decision>` |
 | `decisions.restore` | `ById` | `Versioned<Decision>` |
 | `decisions.for_handoff` | `ById`, the session | `Versioned<HandoffDecisions>` |
@@ -1844,8 +1853,8 @@ agent asks for one. Write "Decision 3" and never `#3`, which is a task.
 | `project.set_decisions_suggest` | `SetDecisionsSuggest` | `Versioned<Project>` |
 | `project.decisions_suggest_price` | `ById` | `Versioned<TasksSuggestPrice>` |
 
-No method raises a decision. Agents ask at the end of a message, and the assistant and
-connected tools do it inside the engine.
+`decisions.add` is for a question that the user writes. Agents ask at the end of a
+message, and the assistant and connected tools do it inside the engine.
 
 **The scope** is that of the [tasks](#tasks): `{"session": id}`, `"none"` or `"all"`. It
 goes by `plan_session_id`, which is the plan that a decision is in. `session_id` and
@@ -1856,11 +1865,43 @@ answer. If the decision has another revision by then, is not open any more, or h
 one of its texts, the answer is `decision_stale` and nothing is done. Read it again and
 let the user look at it. Never send an answer again by yourself with a newer revision.
 
-`told` in the answer is the message that tells the agents. It is null when there is
-nobody to tell: the session is closed, the thread was let go, or the question was asked
-in no conversation. Say then that the agents hear of it when the session is opened again.
-Otherwise say "The agents in" and the name of the session of `told`, and not "every
-agent". With `waits` it has its turn after what is being written there.
+**An answer of the user's own** goes with `own_text` in place of `position`. It has to be
+one line without characters that nobody sees, at most 200 characters long, and no answer
+that is there may look like it. The decision has a new `revision` then with this answer
+as the last one, and it is chosen. The others keep their positions. So `answers` can have
+five. `inbox.answer` takes no text, so an item of the inbox needs this method for it.
+
+**Editing.** Only an open one can be edited. Send the `revision` that the user was shown
+and all of the texts, with those that they have kept exactly as they came. You don't say
+who wrote which: the engine knows every text that somebody has written for this decision,
+in any of its versions and in `other_answers`, and everything else is the user's. So
+fill in `other_answers` when the user wants to add them. `opinion` moves with its answer
+and is null when it is about something that isn't there any more. With the very same
+texts there is no new version.
+
+**Adding.** With a `session_id` the decision is in the plan of that session and its
+agents are told the answer. Without one say what follows from that: "No agent is told.
+Builds are told once it is in the plan of a session."
+
+**Changing an answer.** Send the `revision`, the answer that the user sees as theirs in
+`from`, and the new one as in `decisions.answer`: a `position` or an `own_text`. It stays
+decided. If the answer in `from` doesn't count any more, the result is `decision_stale`.
+With the answer that counts already nothing is done.
+
+**Opening again and dropping.** Send the decision as the user sees it: its `revision`, its
+`state`, and the `position` in its `decided`, or null. If any of that is different, the
+answer is `decision_stale`. One that is decided or dropped can be opened again, and one
+that is open or decided can be dropped. When it is open again, `decided` is null. A
+dropped one keeps in `decided` what the answer was, so never show that as one that counts.
+
+`told` is the message that tells the agents how the decision is now. It is null when they
+haven't heard that: the session is closed, the thread was let go, the question was asked
+in no conversation, or it is open or dropped and nobody was ever told an answer. If the
+session is closed say that the agents hear of it when it is opened again. Otherwise say
+"The agents in" and the name of the session of `told`, and not "every agent". With `waits`
+it has its turn after what is being written there. If the user changes their mind before
+that, it is taken back with `message.purged` and there is another one, or none. So go by
+`told`, and don't keep the id of the message.
 
 Nobody replies to it. With `go_on_with`, the id of an agent, that one does, which costs
 money like any reply. Make that a choice of its own that is off, and say what it can
@@ -1869,7 +1910,17 @@ cost. If this agent cannot reply there, nothing is done and nothing is decided.
 **The message** has the kind `decision` and the author `system`. Draw it as Goober's
 and never as the user's. Its `body` is what the agents are told, to the letter.
 `decision` has the same in parts, with who wrote each. It is null once the text was
-deleted.
+deleted. `said` is what the message says of the decision:
+
+| `said` | What to write above it | `answer` |
+|---|---|---|
+| `decided` | "You decided" | The one that was chosen |
+| `changed` | "You changed your answer. The earlier answer no longer counts." | The new one |
+| `reopened` | "You opened this again. The earlier answer no longer counts. Nothing is decided until you answer again." | null |
+| `dropped` | "You dropped this question. It needs no answer any more. No earlier answer counts, and no build gets it." | null |
+
+This never changes, whatever the user does afterwards. The message that says how it is now
+is the one in `told` of `decisions.get`.
 
 **Who wrote it.** `asked_by` and `written_by` are who wrote the text, always.
 `named_agent_id` is whom they say an idea is from: "Written by Finch, who says it is
@@ -1891,7 +1942,10 @@ given it. `decisions.restore` gives it to builds again, and leaves the thread as
 **For a build.** `decisions.for_handoff` is what a build from the plan of a session would
 be told now. It has no answer that was not chosen. `left_out` counts what is over the
 limit. `decisions.of_run` has what a run was given, with `says` for what has changed
-since: "It was open then and is decided now" or "It has changed since".
+since: "It was open then and is decided now" or "It has changed since". It compares the
+words of the question and of the answer. An edit that leaves the question as it was is
+no change for a run that got it as open, and an answer that the user came back to is
+none either.
 
 **The setting.** Show the amount of `project.decisions_suggest_price` before you change
 it, whether it is turned on or off.
@@ -1902,8 +1956,11 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | Event | About | When |
 |---|---|---|
 | `decision.raised` | decision | There is a new one |
-| `decision.decided` | decision | The user chose. `data` has the `revision` and the `position` |
-| `decision.dropped` | decision | Its thread was let go, `data.thread_id`, and it was open |
+| `decision.edited` | decision | The user has given it other texts. `data` has the new `revision` |
+| `decision.decided` | decision | The user chose. `data` has the `revision` and the `position`. The revision is a new one if they wrote the answer |
+| `decision.changed` | decision | The user chose another answer. `data` is as before |
+| `decision.reopened` | decision | The user has opened it again |
+| `decision.dropped` | decision | The user dropped it, or its thread was let go, `data.thread_id`, and it was open |
 | `decision.set_aside` | decision | The same, and it was decided |
 | `decision.restored` | decision | The thread is back, or the user wants it without the thread |
 | `decision.moved` | decision | It is in the plan of `data.to_session_id` now and not in that of `data.from_session_id`. Null is none. Also when a session was purged |
@@ -1912,6 +1969,7 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | `decisions.not_given` | coding_run | Its program never started, so it was told nothing |
 | `message.queued`, with `data.decision_id` | message | It tells the agents of a decision |
 | `message.placed` | message | It has its place now, without a burst |
+| `message.purged` | message | Also when a message about a decision was taken back before it had its place |
 | `project.decisions_suggest_set` | project | |
 
 `data.project_id` is in all that are about a decision. When one comes, read
@@ -1925,9 +1983,15 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | `decision_not_found` | There is none with this id |
 | `decision_stale` | It is not what the user has seen, or is not open any more. Nothing was done |
 | `answer_not_found` | It has no answer at this position |
+| `answer_unclear` | There is neither a `position` nor an `own_text`, or both |
+| `answer_repeated` | There is an answer already that looks like this one |
+| `answer_count` | A question has two to four answers |
+| `question_repeated` | Another decision of the project asks this, or did once. The message has its number |
+| `decision_limit` | 30 decisions of the project are open. For what the user adds or opens again |
+| `name_empty`, `name_characters`, `text_too_long` | A text is empty, has a line break or a character that nobody sees, or is too long |
 | `nobody_to_answer` | The agent of `go_on_with` cannot reply where the question was asked, or that is nowhere |
 | `decision_moved` | It is in another plan than the user has seen it in |
-| `decision_wrong_state` | Nothing like that can be done to it in its state |
+| `decision_wrong_state` | Nothing like that can be done to it in its state, or its text was deleted |
 | `session_not_open` | The session is closed or archived, and nothing goes into its plan |
 | `project_closed`, `project_not_found`, `session_not_found`, `coding_run_not_found` | |
 

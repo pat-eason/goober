@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use super::*;
-use crate::decision::Writer;
+use crate::decision::{Said, Writer};
 use crate::testing::{AGENTS, agent, begins_with, conversation, handle, says, user, viewer};
 use crate::thread_merge::{Content, Line, Quoted};
 
@@ -160,10 +160,18 @@ fn decision_message_golden() {
             Writer::Agent(handle(asked)),
             text("Which format does the export have?"),
         ),
-        answer: (writer, text(HOSTILE)),
+        said: Said::Decided(writer, text(HOSTILE)),
     };
     let by_agent = decided(3, "sage", Writer::Agent(handle("finch")));
     let own = decided(4, "finch", Writer::User);
+    let since = |said| {
+        Entry::Decision(Decision {
+            said,
+            ..by_agent.clone()
+        })
+    };
+    let changed = since(Said::Changed(Writer::User, text(HOSTILE)));
+    let (reopened, dropped) = (since(Said::Reopened), since(Said::Dropped));
     let whole = Merge {
         version: 1,
         from: Line::Main,
@@ -188,6 +196,9 @@ fn decision_message_golden() {
             "one in a thread that came back as a whole",
             Entry::Merge(whole),
         ),
+        ("another answer after that", changed),
+        ("none any more", reopened),
+        ("a question that needs none", dropped),
     ] {
         entries.push(entry);
         let now = render(&viewer("finch"), &entries);

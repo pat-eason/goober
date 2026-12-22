@@ -45,6 +45,10 @@ const COPIES: Record<string, readonly [string, string]> = {
   ],
   task: DELETED.copies,
   decided: ["decision that you made", "decisions that you made"],
+  undecided: [
+    "question that is open again or dropped",
+    "questions that are open again or dropped",
+  ],
   decision: [
     "message that told agents of a decision",
     "messages that told agents of decisions",

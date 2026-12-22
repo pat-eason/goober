@@ -31,21 +31,23 @@ impl Origin<'_> {
     /// The decisions `d` that say something of message, session or project
     /// `?1`, as a condition.
     ///
-    /// Of a message it is what it asked, and what it told. A session has what
-    /// was asked in it, unless every word of that is the user's own.
+    /// Of a message it is what it asked. What it only told is found with
+    /// [`TOLD_BY`]. A session has what was asked in it, unless every word of that
+    /// is the user's own.
     fn filter(&self) -> &'static str {
         match self {
             Self::Message(_) => {
                 "d.id IN (SELECT decision_id FROM decision_version WHERE source_message_id = ?1
-                    UNION SELECT decision_id FROM decision_option WHERE source_message_id = ?1)
-                 OR d.state = 'decided'
-                   AND d.id IN (SELECT decision_id FROM decision_told WHERE message_id = ?1)"
+                    UNION SELECT decision_id FROM decision_option WHERE source_message_id = ?1)"
             }
             Self::Session(_) => {
                 "d.session_id = ?1 AND EXISTS (SELECT 1 FROM decision_version
                     WHERE decision_id = d.id AND written_by <> 'user')
                  OR d.id IN (SELECT o.decision_id FROM message AS m
                     JOIN decision_option AS o ON o.source_message_id = m.id
+                    WHERE m.session_id = ?1)
+                 OR d.id IN (SELECT v.decision_id FROM message AS m
+                    JOIN decision_version AS v ON v.source_message_id = m.id
                     WHERE m.session_id = ?1)"
             }
             Self::Project(_) => "d.project_id = ?1",
@@ -59,20 +61,33 @@ impl Origin<'_> {
     }
 }
 
-/// Decisions that something is deleted of.
-#[derive(Default)]
-pub(in crate::services) struct Concerned {
-    /// Those without an answer of the user's.
-    pub not_made: Vec<Id>,
-    /// Those that the user made.
-    pub made: Vec<Id>,
-    /// How many of the first wait for the user.
-    pub open: u32,
+/// The decisions `d` that the message `?1` told the agents of, as a condition.
+/// Nothing came from there: the message repeats what the decision says.
+const TOLD_BY: &str = "d.id IN (SELECT decision_id FROM decision_told WHERE message_id = ?1)";
+
+/// A decision that something is deleted of.
+struct One {
+    id: Id,
+    is_open: bool,
+    /// It goes in any case. What the user decided stays unless the copies go too,
+    /// and so does what the deleted message only told of.
+    goes: bool,
 }
+
+/// Decisions that something is deleted of.
+pub(in crate::services) struct Concerned(Vec<One>);
 
 impl Concerned {
     pub(in crate::services) fn all(&self) -> Vec<Id> {
-        self.not_made.iter().chain(&self.made).cloned().collect()
+        self.0.iter().map(|it| it.id.clone()).collect()
+    }
+
+    /// Those that go, and how many of them wait for the user.
+    pub(in crate::services) fn going(&self, with_copies: bool) -> (Vec<Id>, u32) {
+        let going = || self.0.iter().filter(|it| it.goes || with_copies);
+        let open = going().filter(|it| it.is_open).count();
+        let ids = going().map(|it| it.id.clone()).collect();
+        (ids, u32::try_from(open).unwrap_or(u32::MAX))
     }
 }
 
@@ -81,24 +96,28 @@ pub(in crate::services) fn concerned(
     db: &impl Rows,
     of: &Origin<'_>,
 ) -> Result<Concerned, StoreError> {
+    let from_there = of.filter();
+    let told = match of {
+        Origin::Message(_) => TOLD_BY,
+        Origin::Session(_) | Origin::Project(_) => "0",
+    };
     let sql = format!(
-        "SELECT d.id, d.state FROM decision AS d WHERE {} ORDER BY d.number",
-        of.filter()
+        "SELECT d.id, d.state, {from_there} FROM decision AS d
+         WHERE ({from_there}) OR {told} ORDER BY d.number"
     );
-    let mut concerned = Concerned::default();
-    for (id, state) in db.rows(&sql, [of.id()], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })? {
-        let id = Id::parse(&id)?;
-        match DecisionState::from_name(&state) {
-            Some(DecisionState::Decided) => concerned.made.push(id),
-            state => {
-                concerned.open += u32::from(state == Some(DecisionState::Open));
-                concerned.not_made.push(id);
-            }
-        }
-    }
-    Ok(concerned)
+    let rows = db.rows(&sql, [of.id()], |row| {
+        let state: String = row.get(1)?;
+        Ok((row.get::<_, String>(0)?, state, row.get::<_, bool>(2)?))
+    })?;
+    let rows = rows.into_iter().map(|(id, state, came_from_there)| {
+        let state = DecisionState::from_name(&state);
+        Ok(One {
+            id: Id::parse(&id)?,
+            is_open: state == Some(DecisionState::Open),
+            goes: came_from_there && state != Some(DecisionState::Decided),
+        })
+    });
+    Ok(Concerned(rows.collect::<Result<_, StoreError>>()?))
 }
 
 fn list(decisions: &[Id]) -> String {
@@ -169,8 +188,8 @@ pub(in crate::services) fn forget(
     Ok(())
 }
 
-/// What still repeats something of these decisions: those that the user made, the
-/// messages that told the agents, and the instructions of the runs that were
+/// What still repeats something of these decisions: those that are still there,
+/// the messages that told the agents, and the instructions of the runs that were
 /// given one. `but` is a session that is being deleted: what is in it goes with
 /// it.
 pub(in crate::services) fn copies(
@@ -186,14 +205,15 @@ pub(in crate::services) fn copies(
         })
     };
     let mut copies = db.rows(
-        "SELECT 'decided', d.id, d.session_id FROM decision AS d
-         WHERE d.id IN (SELECT value FROM json_each(?1)) AND d.state = 'decided'
+        "SELECT iif(d.state = 'decided', 'decided', 'undecided'), d.id, d.session_id
+         FROM decision AS d
+         WHERE d.id IN (SELECT value FROM json_each(?1))
            AND (EXISTS (SELECT 1 FROM decision_version AS v JOIN content AS c
                ON c.id IN (v.question_content_id, v.why_content_id) WHERE v.decision_id = d.id)
              OR EXISTS (SELECT 1 FROM decision_option AS o JOIN content AS c
                ON c.id = o.text_content_id WHERE o.decision_id = d.id))
          ORDER BY d.created_seq",
-        [list(&of.made)],
+        [list(&of.all())],
         copy,
     )?;
     copies.extend(db.rows(

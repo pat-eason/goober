@@ -158,7 +158,7 @@ impl Gone {
     }
 }
 
-fn message_purged(actor: Actor, id: &Id, line: &Place) -> NewEvent {
+pub(super) fn message_purged(actor: Actor, id: &Id, line: &Place) -> NewEvent {
     NewEvent::new(actor, "message.purged", "message", id)
         .data("session_id", &line.session)
         .data("thread_id", line.thread.as_ref())
@@ -327,10 +327,7 @@ fn purge(
     // What was asked and never decided goes, and the rest with the copies. With
     // each goes what the agents were told of it.
     let asked = decisions::concerned(tx, &gone.asked())?;
-    let forgotten = match with_copies {
-        true => asked.all(),
-        false => asked.not_made.clone(),
-    };
+    let (forgotten, dropped) = asked.going(with_copies);
     let told = decisions::told_of(tx, &forgotten, None)?;
     let told = told.iter().map(|it| (A_MESSAGE, it, false));
     check_quiet(tx, chat, [(seed, of, with_copies)].into_iter().chain(told))?;
@@ -389,7 +386,7 @@ fn purge(
     let kept = decisions::copies(tx, &asked, its_own)?;
     let decided = kept.iter().filter(|it| it.kind == "decided").count();
     let decisions = DecisionsPurged {
-        dropped: asked.open,
+        dropped,
         kept: u32::try_from(decided).unwrap_or(u32::MAX),
         left_without_plan: undecided_plan,
     };

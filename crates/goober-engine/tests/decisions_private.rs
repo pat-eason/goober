@@ -70,6 +70,26 @@ fn decisions_events_ids_only() {
         ("decisions.answer", answer.clone()),
         ("decisions.move", to.clone()),
         ("decisions.restore", json!({"id": word})),
+        (
+            "decisions.drop",
+            json!({"decision_id": word, "revision": 1, "state": "open", "position": null}),
+        ),
+        (
+            "decisions.reopen",
+            json!({"decision_id": word, "revision": 1, "state": word, "position": 1}),
+        ),
+        (
+            "decisions.change",
+            json!({"decision_id": word, "revision": 1, "from": 1, "own_text": word}),
+        ),
+        (
+            "decisions.edit",
+            json!({"decision_id": word, "revision": 1, "question": word, "answers": [word]}),
+        ),
+        (
+            "decisions.add",
+            json!({"project_id": word, "question": word, "answers": [word, "No"]}),
+        ),
         ("fake.decisions", json!({"fault": word})),
         (
             "project.set_decisions_suggest",
@@ -94,6 +114,7 @@ fn decisions_events_ids_only() {
         ("revision", json!(2)),
         ("position", json!(9)),
         ("go_on_with", json!(word)),
+        ("own_text", json!(word)),
     ] {
         let mut wrong = answer.clone();
         wrong[field] = value;
@@ -110,6 +131,57 @@ fn decisions_events_ids_only() {
     let decided = ask_for(&mut app, "decisions.answer", answer.clone());
     assert_eq!(decided["value"]["state"], "decided");
     ask_for(&mut app, "decisions.answer", answer);
+    // And what they take back, again refused first.
+    let shown = json!({
+        "decision_id": decision["id"], "revision": 1, "state": "decided", "position": 1,
+    });
+    let mut change = json!({"decision_id": decision["id"], "revision": 1, "from": 1});
+    for own_text in [
+        format!("{word}\u{202e}"),
+        format!("{word} b"),
+        word.repeat(20),
+    ] {
+        change["own_text"] = json!(own_text);
+        ask_for(&mut app, "decisions.change", change.clone());
+    }
+    change["own_text"] = json!(format!("{word} c"));
+    let changed = ask_for(&mut app, "decisions.change", change);
+    assert_eq!(changed["value"]["decided"]["position"], 3);
+    ask_for(&mut app, "decisions.reopen", shown.clone());
+    ask_for(&mut app, "decisions.drop", shown);
+    let now = decisions::as_shown(&changed["value"]);
+    let open = ask_for(&mut app, "decisions.reopen", now);
+    assert_eq!(open["value"]["state"], "open");
+    app.choose(&open["value"], 1).expect("decides again");
+    // What the user writes themselves, in every way that it is refused and works.
+    let own = |question: &str, answers: Value| {
+        let question = format!("{word}{question}");
+        json!({"project_id": project, "question": question, "answers": answers})
+    };
+    let two = json!([word, "No"]);
+    let added = ask_for(&mut app, "decisions.add", own(" o", two.clone()));
+    let written = |question: &str, answers: Value| {
+        let mut written = own(question, answers);
+        written["project_id"].take();
+        let fields = written.as_object_mut().expect("fields");
+        fields.remove("project_id");
+        fields.insert("decision_id".to_owned(), added["value"]["id"].clone());
+        fields.insert("revision".to_owned(), json!(1));
+        written
+    };
+    for (question, answers) in [
+        ("\u{202e}", two.clone()),
+        (" q", two.clone()),
+        (" ?", json!([word, word])),
+        (" ?", json!([word])),
+        (&*word.repeat(20), two.clone()),
+    ] {
+        ask_for(&mut app, "decisions.add", own(question, answers.clone()));
+        ask_for(&mut app, "decisions.edit", written(question, answers));
+    }
+    let edited = ask_for(&mut app, "decisions.edit", written(" e", two));
+    assert_eq!(edited["value"]["revision"], 2);
+    app.drop_it(&edited["value"]).expect("drops");
     let (run, _) = app.build(&other);
     let of_run = ask_for(&mut app, "decisions.of_run", json!({"id": run}));
     assert!(canary.is_in(of_run.to_string().as_bytes()));
@@ -191,7 +263,13 @@ fn decision_numbers_in_words() {
         said.push(app.inbox().to_string());
         said.push(app.value("inbox.list", json!({})).to_string());
         if at < 3 {
-            app.choose(&decision, 1).expect("decides");
+            let decided = app.choose(&decision, 1).expect("decides");
+            let changed = app.change_to(&decided, 2).expect("changes");
+            let open = app.reopen(&changed).expect("opens again");
+            app.drop_it(&open).expect("drops");
+            let open = app.decision(&id(&open));
+            let open = app.reopen(&open).expect("opens again");
+            app.choose(&open, 1).expect("decides");
         }
     }
     app.says(session, None, &asking("Question 1?", &["Other", "Another"]));
