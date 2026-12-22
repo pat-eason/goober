@@ -168,11 +168,13 @@ test("rollup_tree: how many there are, how they hang together, and how each is",
   await thread(page).getByRole("button", { name: "Pick it up" }).click();
   await expect(field(thread(page))).toBeFocused();
   await expect.poll(() => drawn(page)).toContainEqual("2 Refunds, Open");
+  // The app shows both before the engine has done them.
+  const status = async () =>
+    (await ws.call("thread.get", { id: refunds.id })).status;
+  await expect.poll(status).toBe("open");
   await thread(page).getByRole("button", { name: "Park it" }).click();
   await expect(thread(page)).toContainText("This thread is parked");
-  expect((await ws.call("thread.get", { id: refunds.id })).status).toBe(
-    "parked",
-  );
+  await expect.poll(status).toBe("parked");
 
   // Titles go with everything said in the session, wherever they are shown.
   await ws.call("session.purge", { id: session });
@@ -430,6 +432,10 @@ test("what waits in a thread goes on waiting while it is parked", async ({
   await send(thread(page), "Two");
   await expect(thread(page).locator("[data-queued]")).toContainText("Two");
   await thread(page).getByRole("button", { name: "Park it" }).click();
+  // The app shows it before the engine has done it, and "Two" would be sent.
+  await expect
+    .poll(async () => (await ws.call("thread.get", { id })).status)
+    .toBe("parked");
   await ws.more({ text: ["."] });
   await expect(messages(thread(page)).last()).toHaveAttribute(
     "data-state",
@@ -466,9 +472,9 @@ test("thread_error_sentences: why no thread was begun, and a name that can chang
   await name.fill("Never mind");
   await name.press("Escape");
   await expect(heading).toHaveText("Refunds");
-  expect((await ws.call("thread.get", { id })).title).toEqual({
-    text: "Refunds",
-  });
+  await expect
+    .poll(async () => (await ws.call("thread.get", { id })).title)
+    .toEqual({ text: "Refunds" });
   // An empty one is none.
   await rename.click();
   await name.fill("");

@@ -410,6 +410,8 @@ test("channel_project_settings: what is changed stays, and archiving only hides"
   await expect(page.locator(".toast")).toHaveCount(0);
   await archive.click();
   await expect(page.getByRole("button", { name: "Bring back" })).toBeVisible();
+  // The button changes before the engine has answered, and this comes after.
+  await expect(page.locator(".toast")).toContainText("is archived");
 
   await ws.restart();
   page = ws.page;

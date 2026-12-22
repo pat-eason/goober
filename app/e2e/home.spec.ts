@@ -857,7 +857,9 @@ test("home_picture: a scene, another one each day or none, and the way back", as
   await ws.open("settings", "appearance");
   await expect(animate).toBeDisabled();
   await expect(page.getByText("There is no picture to animate.")).toBeVisible();
-  expect(new Set(await stored())).toEqual(new Set(["none", false]));
+  await expect
+    .poll(async () => new Set(await stored()))
+    .toEqual(new Set(["none", false]));
 
   await page.getByRole("button", { name: "Back to the standard look" }).click();
   await expect(
