@@ -1,0 +1,145 @@
+//! What documents say, and what they are called, is content. Events, the log and
+//! errors have ids and numbers.
+
+mod chat;
+mod common;
+mod delivery;
+mod plan_documents;
+mod workspace;
+
+use std::collections::BTreeSet;
+
+use chat::Talk;
+use common::{is_of_the_plan_documents, temp_dir};
+use delivery::Follower;
+use plan_documents::{Write, assistant, having_read, room, start_with_log};
+use serde_json::{Value, json};
+use workspace::{App, Canary};
+
+/// AC18: every method of documents, where it works and where it is refused, with
+/// words that must not be in an event, in the log or in a refusal.
+#[test]
+fn events_carry_no_text() {
+    let engine = start_with_log(temp_dir(), "trace");
+    let mut app = Follower::enter(&engine);
+    let (room, ana) = room(&mut app);
+    let (project, session) = (room.project.as_str(), room.session.as_str());
+    let canary = Canary::new();
+    let word = canary.0.as_str();
+    let (mut called, mut failures) = (BTreeSet::new(), Vec::new());
+    let mut ask_for = |app: &mut Follower, method: &str, params: Value| {
+        called.insert(method.to_owned());
+        let answer = app.ask(method, params);
+        failures.extend(answer.get("error").map(Value::to_string));
+        answer["result"].clone()
+    };
+    let hidden = format!("{word}\u{202e}");
+    let long = word.repeat(6);
+    let text = format!("{word}\n{hidden}\n");
+    // Where nothing is.
+    for (method, params) in [
+        ("docs.get", json!({"id": word})),
+        ("docs.history", json!({"id": word})),
+        ("docs.archive", json!({"id": word})),
+        ("docs.unarchive", json!({"id": word})),
+        (
+            "docs.save",
+            json!({"id": word, "base_version": 1, "text": word}),
+        ),
+        ("docs.rename", json!({"id": word, "title": word})),
+        (
+            "docs.create",
+            json!({"session_id": word, "title": word, "text": word}),
+        ),
+        (
+            "docs.create",
+            json!({"session_id": session, "title": hidden, "text": word}),
+        ),
+        (
+            "docs.create",
+            json!({"session_id": session, "title": long, "text": word}),
+        ),
+        (
+            "docs.create",
+            json!({"session_id": session, "title": word, "text": word.repeat(3_000)}),
+        ),
+        (
+            "docs.create",
+            json!({"session_id": session, "title": word, "text": format!("{word}\n").repeat(4_001)}),
+        ),
+        (
+            "docs.list",
+            json!({"project_id": word, "scope": "all", "state": "active"}),
+        ),
+        (
+            "docs.list",
+            json!({"project_id": project, "scope": {"session": word}, "state": "active"}),
+        ),
+        (
+            "docs.list",
+            json!({"project_id": project, "scope": "all", "state": word}),
+        ),
+    ] {
+        let refused = ask_for(&mut app, method, params);
+        assert_eq!(refused, Value::Null, "{method}");
+    }
+
+    // And where it works.
+    let new = json!({"session_id": session, "title": word, "text": text});
+    let made = ask_for(&mut app, "docs.create", new)["value"].clone();
+    let of_it = json!({"id": made["id"]});
+    let save = |base: u32| {
+        let text = format!("{text}{word} more\n");
+        json!({"id": made["id"], "base_version": base, "text": text})
+    };
+    assert_eq!(ask_for(&mut app, "docs.save", save(7)), Value::Null);
+    let saved = ask_for(&mut app, "docs.save", save(1));
+    assert_eq!(saved["value"]["version"], 2);
+    let title = json!({"id": made["id"], "title": format!("{word} b")});
+    ask_for(&mut app, "docs.rename", title);
+    let whole = ask_for(&mut app, "docs.get", of_it.clone());
+    assert!(canary.is_in(whole.to_string().as_bytes()));
+    let history = ask_for(&mut app, "docs.history", of_it.clone());
+    assert_eq!(history["items"].as_array().expect("a list").len(), 3);
+    let list = json!({"project_id": project, "scope": "all", "state": "active"});
+    let list = ask_for(&mut app, "docs.list", list);
+    assert!(canary.is_in(list.to_string().as_bytes()));
+    ask_for(&mut app, "docs.archive", of_it.clone());
+    assert_eq!(ask_for(&mut app, "docs.save", save(3)), Value::Null);
+    ask_for(&mut app, "docs.unarchive", of_it);
+    for by in [having_read(&ana, "web"), assistant()] {
+        app.begin_by(&by, session, &text);
+        let new = json!({"by": by, "session": word, "title": word, "text": word});
+        failures.push(app.ask("test.docs_create", new)["error"].to_string());
+    }
+
+    let bodies = format!("SELECT count(*) FROM content WHERE body LIKE '%{word}%'");
+    assert!(app.number(&bodies) > 4, "there was something to find");
+    let kinds = "SELECT kind FROM events WHERE entity_type = 'plan_document' GROUP BY kind";
+    let kinds: Vec<_> = app.query(kinds).concat();
+    assert_eq!(
+        kinds,
+        [
+            "document.archived",
+            "document.created",
+            "document.renamed",
+            "document.saved",
+            "document.unarchived",
+        ]
+    );
+    for event in app.query("SELECT kind || entity_id || payload FROM events") {
+        assert!(!canary.is_in(event[0].as_bytes()), "{event:?}");
+    }
+    let log = engine.log();
+    assert!(log.len() > 1_000 && !canary.is_in(log.as_bytes()), "{log}");
+
+    let described = goober_engine::describe_protocol();
+    let methods = described["methods"].as_array().expect("methods").iter();
+    let names = methods.map(|method| method["name"].as_str().expect("a name").to_owned());
+    let all: BTreeSet<_> = names.filter(|it| is_of_the_plan_documents(it)).collect();
+    assert_eq!(called, all);
+    for failure in &failures {
+        assert!(!canary.is_in(failure.as_bytes()), "{failure}");
+        assert!(!failure.contains("\"internal\""), "{failure}");
+    }
+}

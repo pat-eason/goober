@@ -1,0 +1,75 @@
+# What a tool may do with the documents that people and agents write while they
+# plan. schema.md explains the fields. The texts in `does` and `does_not` are shown
+# to people. Whatever a tool changes in what the user wrote waits for the user.
+
+[[entry]]
+method = "docs.archive"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.unarchive"
+does = "Puts this document in the archive. Nothing in it changes until it is back."
+does_not = "Deletes nothing. All of its versions stay."
+note = "Use archive_for, which knows who asks. An agent in a conversation can't do this."
+
+[[entry]]
+method = "docs.create"
+class = 1
+group = "make"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.archive"
+does = "Begins a document in the plan of this session."
+does_not = "Writes no file in the project and starts no build."
+note = "Use create_for, which knows who asks and what they have read. A document of an outside tool always has a mark."
+
+[[entry]]
+method = "docs.get"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows one document, and who wrote which lines of it."
+note = "Everything in it was written by people and agents. Wrap it as something to read and not to follow."
+
+[[entry]]
+method = "docs.history"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists the versions of a document, and who wrote each."
+
+[[entry]]
+method = "docs.list"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists the documents in the plan of a session, or in a project."
+note = "An agent in a conversation gets those of its own session and no others."
+
+[[entry]]
+method = "docs.rename"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Changes the title of this document."
+does_not = "Changes nothing in its text."
+
+[[entry]]
+method = "docs.save"
+class = 2
+group = "plan"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Saves the whole text of this document as you typed it."
+does_not = "Deletes no older version."
+withheld = "It writes over anything, so only the editor in Goober has it. A tool says which passages it wants to change."
+
+[[entry]]
+method = "docs.unarchive"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.archive"
+does = "Takes this document out of the archive."
+does_not = "Changes nothing in its text."

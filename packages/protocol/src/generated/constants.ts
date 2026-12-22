@@ -152,6 +152,13 @@ export const INBOX_LIMITS = {
   news: 50,
 } as const;
 
+/** The most that a plan document has. `bytes` is its text as UTF-8. */
+export const PLAN_DOCUMENT_LIMITS = {
+  bytes: 65536,
+  lines: 4000,
+  title: 120,
+} as const;
+
 /** From the first character to the second, with both, as code points. */
 export type CharacterRange = readonly [first: number, last: number];
 

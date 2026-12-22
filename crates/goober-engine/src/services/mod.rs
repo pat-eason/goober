@@ -16,6 +16,7 @@ use chatgpt_tokens::ChatGptTokens;
 use decisions::Decisions;
 use files::Files;
 use inbox::Inbox;
+use plan_documents::PlanDocuments;
 use pr_status::PrStatuses;
 use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
@@ -41,6 +42,7 @@ mod events;
 pub mod files;
 pub mod inbox;
 mod models;
+pub mod plan_documents;
 pub mod pr_status;
 pub mod project_workspace;
 pub mod project_workspace_removal;
@@ -83,6 +85,7 @@ pub struct Context {
     pub thread_merges: ThreadMerges,
     pub work_layouts: WorkLayouts,
     pub inbox: Inbox,
+    pub plan_documents: PlanDocuments,
     pub pr_statuses: PrStatuses,
 }
 
@@ -155,6 +158,7 @@ impl Context {
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
             tasks: Tasks::new(database.clone(), chat.clone(), previews.clone()),
             previews,
+            plan_documents: PlanDocuments::new(database.clone()),
             litellm: LiteLlmSettings::new(database.clone(), secrets.clone(), chat.clone()),
             chatgpt: ChatGptTokens::new(database.clone(), secrets.clone()),
             chat,
@@ -185,6 +189,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     thread_restore::register(&mut registry, &context.database);
     tasks::register(&mut registry, &context.tasks);
     decisions::register(&mut registry, &context.decisions);
+    plan_documents::register(&mut registry, &context.plan_documents);
     terminal::register(&mut registry, context);
     agents::register(&mut registry, &context.agents);
     settings::register(&mut registry, &context.settings);

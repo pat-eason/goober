@@ -34,6 +34,9 @@ const TASK: &str = "a project's list shows its tasks, and they are not found els
 /// Answers that nobody chose are among them, and so is every old version.
 const DECISION: &str = "a project's list shows its decisions, and they are not found elsewhere yet";
 
+/// Changes that nobody took are among them, and every old version.
+const DOCUMENT: &str = "a project's list shows its documents, and they are not found elsewhere yet";
+
 /// Each text column: its table, its name, and what it is used for.
 #[rustfmt::skip]
 pub const TEXTS: &[(&str, &str, Use)] = &[
@@ -60,6 +63,9 @@ pub const TEXTS: &[(&str, &str, Use)] = &[
     ("mcp_attempt", "name_content_id", Never("another program chose it")),
     ("mcp_pairing", "name_content_id", Never("another program chose it")),
     ("message", "body_content_id", Body(Message)),
+    ("plan_document_proposal", "edits_content_id", Never(DOCUMENT)),
+    ("plan_document_version", "body_content_id", Never(DOCUMENT)),
+    ("plan_document_version", "title_content_id", Never(DOCUMENT)),
     ("profile", "about_content_id", Never("the profile is a setting")),
     ("profile", "call_me_content_id", Never("the profile is a setting")),
     ("profile", "name_content_id", Never("the profile is a setting")),

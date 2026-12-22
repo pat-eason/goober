@@ -1,0 +1,204 @@
+//! What the tests in this service share: chance that can be repeated, a slow
+//! rule to compare with, and a database with a session in it.
+
+use std::sync::Arc;
+
+use goober_protocol::plan_documents::CreatePlanDocument;
+use goober_secrets::MemoryStore;
+use goober_store::{Actor, Id, WriteTx};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::change::{Change, change};
+use super::who::{Caller, HasRead, Who, WroteIn};
+use super::{DocumentError, PlanDocuments};
+use crate::database::Database;
+use crate::services::Context;
+use crate::services::chat::{NewMessage, Place, store_message};
+
+/// The seed of a test. Another one each time, unless `GOOBER_TEST_SEED` names
+/// one. A test that fails has it in its output.
+pub(super) fn seed(test: &str) -> u64 {
+    let given = std::env::var("GOOBER_TEST_SEED").ok();
+    let seed = match given.as_deref().map(str::parse) {
+        Some(seed) => seed.expect("GOOBER_TEST_SEED is a number"),
+        None => {
+            let mut bytes = [0; 8];
+            getrandom::fill(&mut bytes).expect("the operating system provides randomness");
+            u64::from_le_bytes(bytes)
+        }
+    };
+    println!("{test}: GOOBER_TEST_SEED={seed}");
+    seed
+}
+
+/// SplitMix64.
+pub(super) struct Chance(pub u64);
+
+impl Chance {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut it = self.0;
+        it = (it ^ (it >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        it = (it ^ (it >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        it ^ (it >> 31)
+    }
+
+    /// Less than `end`, which is not 0.
+    pub(super) fn below(&mut self, end: usize) -> usize {
+        usize::try_from(self.next() % end as u64).expect("fits")
+    }
+
+    pub(super) fn one_in(&mut self, times: usize) -> bool {
+        self.below(times) == 0
+    }
+
+    pub(super) fn of<'a, T: ?Sized>(&mut self, these: &[&'a T]) -> &'a T {
+        these[self.below(these.len())]
+    }
+}
+
+/// The same rule as `Lines::after_save`, word for word and slow: it looks at all
+/// pairs of lines each time.
+pub(super) fn slow_save(old: &str, written: &[u32], new: &str, version: u32) -> Vec<u32> {
+    fn split(text: &str) -> Vec<&str> {
+        let lines = text.split_inclusive('\n');
+        lines.map(|it| it.trim_end_matches('\n')).collect()
+    }
+    let (old, new) = (split(old), split(new));
+    let once = |all: &[&str], line: &str| all.iter().filter(|it| **it == line).count() == 1;
+    let mut both = Vec::new();
+    for (was, a) in old.iter().enumerate() {
+        for (is, b) in new.iter().enumerate() {
+            if a == b && once(&old, a) && once(&new, a) {
+                both.push((was, is));
+            }
+        }
+    }
+    // How long a part in order can be that ends here, and where it came from:
+    // the last one that it can come from.
+    let mut longest: Vec<(usize, Option<usize>)> = Vec::new();
+    for at in 0..both.len() {
+        let before = (0..at).filter(|it| both[*it].1 < both[at].1);
+        let from = before.max_by_key(|it| (longest[*it].0, *it));
+        longest.push((from.map_or(1, |it| longest[it].0 + 1), from));
+    }
+    let mut stays = Vec::new();
+    let mut at = (0..both.len()).max_by_key(|it| (longest[*it].0, *it));
+    while let Some(pair) = at {
+        stays.insert(0, both[pair]);
+        at = longest[pair].1;
+    }
+    let writer = |is: usize| {
+        if let Some((was, _)) = stays.iter().find(|it| it.1 == is) {
+            return written[*was];
+        }
+        let above = stays.iter().rfind(|it| it.1 < is);
+        let below = stays.iter().find(|it| it.1 > is);
+        let (was_from, is_from) = above.map_or((0, 0), |it| (it.0 + 1, it.1 + 1));
+        let (was_to, is_to) = below.map_or((old.len(), new.len()), |it| *it);
+        match old[was_from..was_to] == new[is_from..is_to] {
+            true => written[was_from + is - is_from],
+            false => version,
+        }
+    };
+    (0..new.len()).map(writer).collect()
+}
+
+fn params<T: DeserializeOwned>(params: Value) -> T {
+    serde_json::from_value(params).expect("parameters")
+}
+
+/// A database with an agent in a session, and nothing around it that runs.
+pub(super) struct Desk {
+    pub documents: PlanDocuments,
+    pub session: Id,
+    agent: Id,
+    message: Id,
+    _dirs: [TempDir; 2],
+}
+
+impl Desk {
+    pub(super) async fn new() -> Self {
+        let dir = || {
+            let mut dir = tempfile::Builder::new();
+            dir.prefix("gb-").tempdir_in("/tmp").expect("a directory")
+        };
+        let dirs = [dir(), dir()];
+        let database = Database::open(&dirs[0].path().join("d")).expect("opens");
+        let trash = Arc::new(goober_trash::FolderTrash::new(dirs[0].path().join("trash")));
+        let secrets = Arc::new(MemoryStore::new());
+        let context = Context::new(database, secrets, trash, dirs[0].path());
+        let (workspace, user) = (&context.workspace, Actor::User);
+        let agent = params(json!({
+            "handle": "ana", "name": "Ana", "provider": "openai", "model": "m",
+        }));
+        let agent = workspace.create_agent(user, agent).await.expect("an agent");
+        let agent = agent.value.agent.id;
+        let channel = params(json!({"name": "Garden", "agents": [agent]}));
+        let channel = workspace.create_channel(user, channel).await.expect("made");
+        let path = dirs[1].path().canonicalize().expect("exists");
+        let project = params(json!({
+            "channel_id": channel.value.id, "name": "Pond",
+            "workspace": {"kind": "folder", "path": path},
+        }));
+        let project = workspace.create_project(user, project).await.expect("made");
+        let new = params(json!({"project_id": project.value.id}));
+        let session = workspace.create_session(user, new).await.expect("made");
+        let session = Id::parse(&session.value.id).expect("an id");
+        let limits = params(json!({"burst_ask": "off", "daily_stop": "off"}));
+        context.chat.set_limits(user, limits).await.expect("set");
+        let message = NewMessage {
+            place: Place::main(session.clone()),
+            kind: "chat",
+            text: "Hello.".to_owned(),
+            to: None,
+        };
+        let stored = context.database.run(move |store| {
+            store.write(move |tx| store_message(tx, Actor::User, message).map(|it| it.value.id))
+        });
+        let message = stored.await.expect("stored").value;
+        Self {
+            documents: context.plan_documents.clone(),
+            session,
+            agent: Id::parse(&agent).expect("an id"),
+            message: Id::parse(&message).expect("an id"),
+            _dirs: dirs,
+        }
+    }
+
+    pub(super) fn agent(&self) -> Caller {
+        Caller::Agent {
+            agent: self.agent.clone(),
+            session: self.session.clone(),
+            wrote_in: WroteIn::Message(self.message.clone()),
+            has_read: HasRead::default(),
+        }
+    }
+
+    /// A document that this agent began.
+    pub(super) async fn begin(&self, text: &str) -> Id {
+        let new = CreatePlanDocument {
+            session_id: self.session.to_string(),
+            title: "The plan".to_owned(),
+            text: text.to_owned(),
+        };
+        let made = self.documents.create_for(self.agent(), new).await;
+        Id::parse(&made.expect("begins").value.id).expect("an id")
+    }
+
+    /// Change it as the user, with what the app's methods come down to.
+    pub(super) async fn as_user(&self, id: &Id, new: Change) -> Result<(), DocumentError> {
+        let id = id.clone();
+        self.write(move |tx| change(tx, &Who::user_in_a_test(), &id, new))
+            .await
+    }
+
+    pub(super) async fn write<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut WriteTx<'_>) -> Result<T, DocumentError> + Send + 'static,
+    ) -> Result<T, DocumentError> {
+        self.documents.write(job).await
+    }
+}

@@ -122,8 +122,8 @@ mod tests {
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
     use crate::history::{
-        projections, seed_chat, seed_decisions, seed_every_decision, seed_first, seed_inbox,
-        seed_layout, seed_plans, seed_tasks, seed_viewed,
+        projections, seed_chat, seed_decisions, seed_documents, seed_every_decision, seed_first,
+        seed_inbox, seed_layout, seed_plans, seed_tasks, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -198,7 +198,8 @@ mod tests {
         let world = seed_plans(&store, world);
         let world = seed_layout(&store, world);
         let world = seed_inbox(&store, world);
-        seed_decisions(&store, world);
+        let world = seed_decisions(&store, world);
+        seed_documents(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
@@ -550,6 +551,41 @@ mod tests {
         assert!(projections(dir.path()) == filled && filled != migrated);
     }
 
+    /// A database that has everything but documents is as it was, and can have
+    /// them. Who wrote which line comes out of the log again.
+    #[test]
+    fn plan_document_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "plan_document");
+        let world = seed_first(&store);
+        let world = seed_chat(&store, world);
+        let world = seed_tasks(&store, world);
+        let world = seed_plans(&store, world);
+        let world = seed_decisions(&store, world);
+        store.close().expect("closes");
+        let before = projections(dir.path());
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let mut migrated = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+        migrated.retain(|table, rows| {
+            let new = !before.contains_key(table);
+            assert!(!new || rows.is_empty(), "{table}");
+            !new
+        });
+        assert!(migrated == before);
+
+        seed_documents(&store, world);
+        let filled = projections(dir.path());
+        assert_eq!(filled["plan_document"].len(), 1);
+        assert_eq!(filled["plan_document_version"].len(), 3);
+        assert_eq!(filled["plan_document_run"].len(), 5);
+        assert_eq!(filled["plan_document_proposal"].len(), 2);
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled);
+    }
+
     /// What the schema has that belongs to `decision_option` or names it, but for
     /// the table itself.
     fn around_the_answers(dir: &std::path::Path) -> Vec<(String, String, Option<String>)> {
@@ -607,7 +643,10 @@ mod tests {
         let store = crate::Store::open(dir.path()).expect("migrates");
         assert_eq!(store.opened().from_version, 14);
         let check = |store: &crate::Store, after: &str| {
-            assert!(projections(dir.path()) == before, "{after}");
+            // Later migrations add tables, and leave these alone.
+            let mut now = projections(dir.path());
+            now.retain(|table, _| before.contains_key(table));
+            assert!(now == before, "{after}");
             assert_eq!(around_the_answers(dir.path()), around, "{after}");
             let db = crate::history::raw(dir.path());
             let broken = db
