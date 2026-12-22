@@ -6,7 +6,7 @@ import { type ReactNode, useRef, useSyncExternalStore } from "react";
 import { Amount } from "../chat/cost.tsx";
 import { plainName } from "../identifiers/names.tsx";
 import { explainCode, explainUndone, hasCode } from "../nav/data/problems.ts";
-import { useAll } from "../nav/data/workspace.ts";
+import { sessionsSettled, useAll } from "../nav/data/workspace.ts";
 import { Button, Problem } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
 import { Checks } from "./data/checking.ts";
@@ -14,7 +14,11 @@ import { focusIn } from "./focus.ts";
 import { CHECK, SUGGESTION } from "./words.ts";
 
 const checks = new Checks({
-  preview: (params) => call("tasks.check.preview", params),
+  // It is asked once, so not before the engine knows that the session is open.
+  preview: async (params) => {
+    await sessionsSettled();
+    return call("tasks.check.preview", params);
+  },
   check: (params) => call("tasks.check", params),
   codeOf: (error) =>
     hasCode(error, "price_changed") ? "price_changed" : undefined,

@@ -15,6 +15,7 @@ import type {
 import { useMemo, useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
 import { Asked } from "../../nav/data/asked.ts";
+import { placesSettled } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
 
 /** Many events come with one deletion or one check. */
@@ -81,12 +82,14 @@ export function useTask(id: string): Task | undefined {
 
 /**
  * Carry out a command and wait until the list says the same. So what is drawn
- * after it has what came of it, and the keyboard can go there.
+ * after it has what came of it, and the keyboard can go there. It comes after what
+ * the page shows of the session already, such as that it is open again.
  */
 export async function change<T>(
   project: string,
   command: () => Promise<Versioned<T>>,
 ): Promise<T> {
+  await placesSettled(project);
   const { seq, value } = await command();
   const list = listOf(project);
   await new Promise<void>((done) => {

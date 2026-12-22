@@ -601,6 +601,15 @@ export const setSessionState = (
     () => call(SESSION[state], { id }),
   );
 
+/**
+ * Once the engine has whatever the page shows already of this project and of
+ * sessions. One that was opened again a moment ago is closed for it until then,
+ * and it would refuse what the user wants to do there.
+ */
+export const placesSettled = async (project: string): Promise<void> => {
+  await Promise.all([mirror.settled("projects", project), sessionsSettled()]);
+};
+
 /** Once the engine has every change of a session that the page shows already. */
 export const sessionsSettled = (): Promise<void> =>
   mirror.settledAll("sessions");
