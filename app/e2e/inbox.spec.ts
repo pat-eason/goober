@@ -3,7 +3,7 @@
 // With stand-ins for the provider and for the coding tools.
 
 import type { Decision, InboxItem, Method } from "@goober/protocol";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { Desk } from "./desk.ts";
 import { quietShell } from "./terminals.ts";
 import { installTool, startRun } from "./tools.ts";
@@ -11,12 +11,18 @@ import {
   answerOn,
   askDecision,
   askToSpend,
+  chooseInMenu,
+  come,
   countOn,
   failSetup,
+  goHome,
+  headingOn as heading,
   inboxOf,
   itemOn,
   linesOn,
   listOn,
+  talkAway,
+  toastOn as toast,
   waitsFor,
 } from "./waiting.ts";
 import {
@@ -27,13 +33,6 @@ import {
   violations,
   type Workspace,
 } from "./workspace.ts";
-
-/** Everything is set up, and the user is not on Home, where a list would wait. */
-async function talkAway(ws: Workspace): ReturnType<Workspace["answered"]> {
-  const talk = await ws.answered();
-  await ws.open("agents");
-  return talk;
-}
 
 /** What the engine has, asked by another client. */
 async function decisionOf(ws: Workspace, item: InboxItem): Promise<Decision> {
@@ -50,23 +49,24 @@ const isChosen = (ws: Workspace, item: InboxItem, position: number) =>
   expect.poll(() => chosen(ws, item)).toBe(position);
 
 /**
- * Home, once the window knows of all that waits. What it hears of later doesn't
- * move into the list by itself, and that is for other tests.
+ * Lets the clock of the page go on, which stands still otherwise, until
+ * something is so. The page begins to count a moment after a thing is drawn, so
+ * one long step could be over before that.
  */
-async function goHome(ws: Workspace): Promise<void> {
-  const { open } = (await inboxOf(ws)).count;
-  await expect(countOn(ws.page)).toHaveText(`${open} waiting`);
-  await ws.open("home");
-}
+const timePasses = (page: Page, isSo: (page: Page) => Promise<boolean>) =>
+  expect
+    .poll(async () => {
+      await page.clock.runFor(100);
+      return isSo(page);
+    })
+    .toBe(true);
+/** A number counts now, and a button does. */
+const isRead = async (page: Page) =>
+  /Press 1 or 2 to choose\./.test(await itemOn(page).innerText());
+const isReady = (button: Locator) => async () =>
+  (await button.getAttribute("data-ready")) === "true";
 
-/** Come for what waits, by the number in the top bar. */
-async function come(page: Page): Promise<void> {
-  await countOn(page).click();
-  await expect(itemOn(page)).toBeFocused();
-}
-const heading = (page: Page) => itemOn(page).getByRole("heading");
 const box = (page: Page) => page.locator(".home-card textarea");
-const toast = (page: Page) => page.locator(".toast");
 const inView = (page: Page, selector: string) =>
   page.locator(selector).evaluate((it) => {
     const { x, y, width, height } = it.getBoundingClientRect();
@@ -111,6 +111,9 @@ test("inbox_decision: it is answered on Home, and says that nobody goes on", asy
   await expect(all).toContainText(/Margo says it is .Finch.'s idea/);
   await expect(all).toContainText("Margo would take answer 2, because:");
   await expect(all).toContainText("write to them there");
+  // No answer looks better, also not the one that Margo would take.
+  await expect(all.locator("[data-answer]")).toHaveCount(2);
+  await expect(all.locator(".button-main")).toHaveCount(0);
   // Nothing has the keyboard that a key could press.
   await expect(all.locator(":focus")).toHaveCount(0);
 
@@ -165,8 +168,7 @@ test("inbox_numbers: a number answers a decision once there was time to read it"
   await expect(itemOn(page)).toContainText("too soon to count");
   expect(await chosen(ws, first)).toBeNull();
 
-  await page.clock.runFor(200);
-  await expect(itemOn(page)).toContainText("Press 1 or 2 to choose.");
+  await timePasses(page, isRead);
   // These are not for an answer here, or there is none.
   for (const key of ["3", "0", "Enter", "Space", "Meta+2", "Alt+2", "Shift+2"])
     await page.keyboard.press(key);
@@ -177,14 +179,14 @@ test("inbox_numbers: a number answers a decision once there was time to read it"
   expect(await chosen(ws, first)).toBeNull();
   await box(page).fill("");
   await itemOn(page).focus();
-  await page.clock.runFor(1_100);
+  await timePasses(page, isRead);
   // It is held for so long that it repeats.
   await page.keyboard.down("2");
   await isChosen(ws, first, 2);
   await page.clock.runFor(200);
   await expect(heading(page)).toHaveText("How big?");
   await expect(itemOn(page)).toBeFocused();
-  await page.clock.runFor(2_000);
+  await timePasses(page, isRead);
   await page.keyboard.down("2");
   await page.keyboard.down("2");
   await page.keyboard.up("2");
@@ -204,7 +206,13 @@ test("inbox_double_click: the second click is not for what comes after", async (
   await (await answerOn(page, "Choose answer 1")).dblclick();
   await isChosen(ws, first, 1);
   await expect(heading(page)).toHaveText("Which size?");
-  // If it had answered this one too, it would have another answer now.
+  // A Mac can be set to so slow a double click that its second half comes when
+  // the next one was in view for long enough.
+  const next = await answerOn(page, "Choose answer 1");
+  await next.hover();
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  // If one of them had answered this one too, it would have another answer now.
   await (await answerOn(page, "Choose answer 2")).click();
   await isChosen(ws, second, 2);
 });
@@ -224,7 +232,7 @@ test("inbox_soon: a button takes no click before it was seen where it is", async
   await button.click();
   await expect(itemOn(page)).toContainText("too soon to count");
   expect(await chosen(ws, item)).toBeNull();
-  await page.clock.runFor(200);
+  await timePasses(page, isReady(button));
   await button.click();
   await isChosen(ws, item, 1);
 });
@@ -252,6 +260,62 @@ test("inbox_elsewhere: one that is over says so, and answers nothing", async ({
   await expect(heading(page)).toHaveText("Which size?");
   await expect(linesOn(page)).toHaveCount(0);
   expect(await chosen(ws, first)).toBe(2);
+
+  // After the last one there is no next one.
+  const [last] = (await inboxOf(ws)).items;
+  if (last === undefined) throw new Error("the second one is gone");
+  await ws.call("inbox.answer", {
+    id: last.id,
+    version: last.version,
+    answer: { choose: 2 },
+  });
+  await itemOn(page).getByRole("button", { name: "Close" }).click();
+  await expect(itemOn(page)).toHaveCount(0);
+  await expect(listOn(page)).toHaveAccessibleName("Nothing is waiting for you");
+});
+
+test("inbox_low_window: whoever is at an item has the whole height for it", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  await toSize(ws, 860, 600);
+  await ws.call("settings.set", { key: "look.size", value: 18 });
+  // It fits into the window, but not above the message box.
+  const item = await askDecision(ws, session, "Where is the card number?", [
+    "- Nowhere: we only have a token",
+    "- In our own database | by @finch",
+    "take: 1 | because: what we never have can't be stolen",
+  ]);
+  await goHome(ws);
+  // Whoever only wants to begin something new sees the field.
+  expect(await inView(page, ".home-card textarea")).toBe(true);
+  await chooseInMenu(ws, "next-waiting");
+  await expect(itemOn(page)).toBeFocused();
+  await expect(itemOn(page)).toContainText("to choose.");
+  await page.keyboard.press("2");
+  await isChosen(ws, item, 2);
+});
+
+test("inbox_over_in_view: why nothing can be answered is seen wherever they are in it", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  await toSize(ws, 860, 600);
+  const long = "that is as long as answers can get when somebody explains ";
+  const { id, version } = await askDecision(ws, session, "Which color?", [
+    ...["Red", "Blue", "Green"].map((name) => `- ${name}, ${long.repeat(3)}`),
+    `take: 2 | because: ${long.repeat(4)}`,
+  ]);
+  await goHome(ws);
+  // Down at the buttons, with the heading above the edge.
+  await itemOn(page).evaluate((it) => it.scrollIntoView({ block: "end" }));
+  await expect(heading(page)).not.toBeInViewport();
+  await ws.call("inbox.answer", { id, version, answer: { choose: 2 } });
+  const why = itemOn(page).getByText("This doesn't wait any more.");
+  await expect(why).toBeInViewport({ ratio: 1 });
+  await expect(heading(page)).not.toBeInViewport();
 });
 
 test("inbox_stale: what has changed since is shown, and not answered", async ({
@@ -269,9 +333,8 @@ test("inbox_stale: what has changed since is shown, and not answered", async ({
   await page.clock.pauseAt(Date.now() + 1_000);
   await come(page);
   await expect(itemOn(page)).toContainText("echo first");
-  await page.clock.runFor(600);
   const again = itemOn(page).getByRole("button", { name: "Run setup again" });
-  await expect(again).toHaveAttribute("data-ready", "true");
+  await timePasses(page, isReady(again));
 
   // The page asks a moment after it hears of a change, and time stands still.
   const [repository] = (await ws.call("repository.list", {})).items;
@@ -280,14 +343,30 @@ test("inbox_stale: what has changed since is shown, and not answered", async ({
     setup_command: "echo second >> ran; exit 3",
   });
   const { version } = await waitsFor(ws, "setup_failed");
+  // Looked at with every change of the page, so not even a moment is missed.
+  const wasReady = await itemOn(page).evaluateHandle((it) => {
+    const seen = { atOnce: false };
+    new MutationObserver(() => {
+      if (!it.textContent?.includes("echo second")) return;
+      if (it.querySelector("[data-ready]")) seen.atOnce = true;
+    }).observe(it, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    return seen;
+  });
   await again.click();
   await expect(itemOn(page)).toContainText("echo second");
   await expect(itemOn(page)).toContainText("so nothing was answered");
+  // Nobody has seen the new one yet, and time stands still.
+  expect(await wasReady.evaluate(({ atOnce }) => atOnce)).toBe(false);
   const now = await waitsFor(ws, "setup_failed");
   expect(now.version).toBe(version);
 
   // From here on it is the new one that is answered.
-  await page.clock.runFor(600);
+  await timePasses(page, isReady(again));
   await again.click();
   await expect
     .poll(async () => (await inboxOf(ws)).items[0]?.version)
@@ -359,8 +438,9 @@ test("inbox_run: a build is answered in its terminal, and nothing is typed there
   // It still asks, because going there is no answer.
   await waitsFor(ws, "run_asks");
   // What is typed now is all that is there: a terminal shows what it was sent.
+  // Return would leave an empty line.
   await page.keyboard.type("n");
-  await desk.reads(/ready\s+n\s*$/);
+  await desk.reads(/ready\nn\s*$/);
   // That can be the answer, so it doesn't wait any more.
   await expect(countOn(page)).toHaveCount(0);
 });
@@ -513,11 +593,31 @@ test("inbox_many: the first ones are whole, and the number of the rest is true",
     for (const what of ["color", "size"])
       await askDecision(ws, id, `Which ${what} for ${name}?`);
   }
+  await toSize(ws, 1024, 700);
   await goHome(ws);
   await expect(listOn(page)).toHaveAccessibleName(
     "Eight things are waiting for you",
   );
   await expect(linesOn(page)).toHaveCount(5);
+  // It is longer than the window, and begins at its beginning. The message box
+  // has the keyboard and stays where it is, also for whoever types.
+  await expect(box(page)).toBeFocused();
+  const fromTop = () =>
+    page.locator(".screen").evaluate((it) => [it.scrollTop, it.scrollHeight]);
+  const [top, height] = await fromTop();
+  expect(top).toBe(0);
+  expect(height).toBeGreaterThan(700);
+  await page.keyboard.type("A new idea");
+  await expect(box(page)).toHaveValue("A new idea");
+  // What has scrolled is back before the next picture is drawn.
+  await page.evaluate(
+    () =>
+      new Promise((drawn) =>
+        requestAnimationFrame(() => requestAnimationFrame(drawn)),
+      ),
+  );
+  expect((await fromTop())[0]).toBe(0);
+  expect(await inView(page, ".home-card textarea")).toBe(true);
   await page.getByRole("button", { name: "Show 2 more" }).click();
   await expect(linesOn(page)).toHaveCount(7);
   await page.getByRole("button", { name: "Show fewer" }).click();

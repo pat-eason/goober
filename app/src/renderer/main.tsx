@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { listenForStandard } from "./appearance/change.ts";
 import { Appearance, applyFirstLook } from "./appearance/look.tsx";
 import { home } from "./home/home.tsx";
+import { listenForNext } from "./inbox/next.ts";
 import { beginAtLastPlace } from "./nav/last-place.ts";
 import { projects } from "./nav/projects.tsx";
 import { Sidebar } from "./nav/sidebar.tsx";
@@ -23,6 +24,7 @@ applyFirstLook();
 listenForStandard();
 listenForSettings();
 listenForSearch();
+listenForNext();
 await beginAtLastPlace();
 
 createRoot(document.getElementById("root") as HTMLElement).render(

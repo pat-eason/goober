@@ -25,6 +25,8 @@ import {
   useAction,
 } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
+import { OfMessage, OfSession, useTaskCounts } from "../tasks/deleted.tsx";
+import { DELETED } from "../tasks/words.ts";
 
 /** What can be made from a conversation and repeat it. One, and several. */
 const COPIES: Record<string, readonly [string, string]> = {
@@ -40,6 +42,12 @@ const COPIES: Record<string, readonly [string, string]> = {
   thread: [
     "thread, with everything said in it",
     "threads, with everything said in them",
+  ],
+  task: DELETED.copies,
+  decided: ["decision that you made", "decisions that you made"],
+  decision: [
+    "message that told agents of a decision",
+    "messages that told agents of decisions",
   ],
 };
 const OTHER = ["other text", "other texts"] as const;
@@ -73,6 +81,8 @@ function Copies({ of, session }: { of: readonly TextCopy[]; session: string }) {
 }
 
 export function PurgeDialog({
+  of,
+  what,
   title,
   action,
   gone = false,
@@ -82,6 +92,9 @@ export function PurgeDialog({
   close,
   children,
 }: {
+  /** What is deleted, and its id. */
+  of: "message" | "session";
+  what: string;
   /** The first question, and the button that says yes to it. */
   title: string;
   action: string;
@@ -101,6 +114,7 @@ export function PurgeDialog({
   const calm = useRef<HTMLButtonElement>(null);
   const [result, setResult] = useState<ChatPurge>();
   const { busy, problem, run } = useAction();
+  const tasks = useTaskCounts(of, what, session);
   const id = useId();
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
@@ -142,6 +156,12 @@ export function PurgeDialog({
         <>
           <h2 id={id}>{title}</h2>
           {children}
+          {tasks.counts &&
+            (of === "message" ? (
+              <OfMessage counts={tasks.counts} />
+            ) : (
+              <OfSession counts={tasks.counts} />
+            ))}
           <p className="soft">This can't be undone. {OUT_OF_REACH}</p>
         </>
       )}
@@ -187,7 +207,8 @@ export function PurgeDialog({
             // Another button, so that a second click does not say yes to it.
             key={isFirst ? "first" : "copies"}
             weight="main"
-            busy={busy}
+            // What becomes of tasks can still be on its way to the page.
+            busy={busy || (isFirst && tasks.isAsking)}
             onClick={({ detail }) => {
               if (detail <= 1) void run(() => job(!isFirst));
             }}
@@ -221,6 +242,8 @@ export function PurgeMessage({
 }) {
   return (
     <PurgeDialog
+      of="message"
+      what={id}
       gone={gone}
       title="Delete what this message says?"
       action="Delete it for good"
@@ -257,6 +280,8 @@ export function PurgeSession({ id, name }: { id: string; name: string }) {
       </Row>
       {asking && (
         <PurgeDialog
+          of="session"
+          what={id}
           title={`Delete everything said in ${name}?`}
           action="Delete it all for good"
           session={id}

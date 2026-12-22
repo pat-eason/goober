@@ -59,6 +59,15 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     "threads/open.ts",
     "workarea/kinds/terminal.tsx",
     "workarea/open-tab.ts",
+    // A click on "Plan": in the "+" menu, or on the number of tasks.
+    "workarea/plan/open.ts",
+  ]);
+  expect(using(/\bopenPlan\(/)).toEqual([
+    "tasks/to-plan.tsx",
+    // A click on "Open the plan", below a message that suggests tasks.
+    "tasks/under.tsx",
+    "workarea/area.tsx",
+    "workarea/plan/open.ts",
   ]);
   // The same for those that show a thread in a tab that is there.
   expect(using(/\bturnTab\(/)).toEqual([
@@ -84,7 +93,38 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     expect(sources.get(path), path).not.toMatch(/open-tab|openIn|goTo\(/);
 });
 
-test("tab_never_answers: the work area sends no text and no decision to a run", () => {
+test("foreign_drops_ignored: only the pointer of the user drags, and the page takes no drops", () => {
+  // The two that begin are a tab and the empty part of a row, when pressed.
+  expect(using(/\bgrab\(/)).toEqual(["workarea/tab-row.tsx"]);
+  const row = codeOf(sources.get("workarea/tab-row.tsx") ?? "");
+  expect(row.match(/\bgrab\(/g)).toHaveLength(2);
+  expect(row.match(/onPointerDown=\{[^}]*\bgrab\(/g)).toHaveLength(2);
+  expect(using(/\buseGrab\(/)).toEqual([
+    "workarea/area.tsx",
+    "workarea/drag/drag.tsx",
+  ]);
+  // Whatever hears the pointer asks first whether it is one.
+  const drag = codeOf(sources.get("workarea/drag/drag.tsx") ?? "");
+  expect(drag.match(/isTrusted/g)?.length).toBeGreaterThanOrEqual(3);
+  // What another app or a page drags has no way in. Neither has its data. A drop
+  // comes only where "dragover" is heard, and a task can be dropped from a list,
+  // so that word alone means nothing.
+  expect(using(/\bon(Drag|Drop)\w*=|\bdraggable\b/)).toEqual([]);
+  expect(using(/"drag\w*"|\bDataTransfer\b/)).toEqual([]);
+  expect(using(/\b(addEventListener|listen|on)\(\s*"drop"/)).toEqual([]);
+  // One place decides where something lands, and one stores it.
+  expect(using(/\bplanDrop\(/)).toEqual([
+    "workarea/drag/moves.ts",
+    "workarea/drag/places.ts",
+    "workarea/layout/plan-drop.ts",
+  ]);
+  expect(using(/\bmakeMove\(/)).toEqual([
+    "workarea/area.tsx",
+    "workarea/drag/moves.ts",
+  ]);
+});
+
+test("tab_never_answers:the work area sends no text and no decision to a run", () => {
   const ASKED = [
     "coding_run.get",
     "coding_run.list",

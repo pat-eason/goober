@@ -5,8 +5,6 @@
   flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
-  /* A text is read sign by sign. This font would draw some of them as one. */
-  font-variant-ligatures: none;
 }
 
 .view-head {

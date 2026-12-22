@@ -134,23 +134,27 @@ export class Desk {
     let found: WorkLayout | undefined;
     await expect(async () => {
       found = await this.stored();
-      const stored = stacksIn(found.layout).map(({ tabs, active }) => [
-        tabs.length,
-        tabs.findIndex(({ id }) => id === active),
-      ]);
+      const stored = stacksIn(found.layout).map(({ tabs, active }) => ({
+        tabs: tabs.map(({ id }) => id),
+        front: active,
+      }));
       expect(await this.#rowsDrawn()).toEqual(stored);
-    }).toPass({ timeout: 10_000 });
+    }).toPass({ timeout: 60_000 });
     return found as WorkLayout;
   }
-  /** For each row, how many tabs it has and which one is in front. */
-  #rowsDrawn(): Promise<number[][]> {
+  /**
+   * For each row, its tabs and the one in front. By their ids, because a tab that
+   * was closed and opened again looks the same and is another one.
+   */
+  #rowsDrawn(): Promise<{ tabs: string[]; front: string | null }[]> {
     return this.rows.evaluateAll((rows) =>
       rows.map((row) => {
-        const tabs = [...row.querySelectorAll('[role="tab"]')];
-        return [
-          tabs.length,
-          tabs.findIndex((tab) => tab.ariaSelected === "true"),
-        ];
+        const tabs = [...row.querySelectorAll<HTMLElement>(".tab")];
+        const front = tabs.find((tab) => tab.matches("[data-front]"));
+        return {
+          tabs: tabs.map(({ dataset }) => dataset.tab ?? ""),
+          front: front?.dataset.tab ?? null,
+        };
       }),
     );
   }

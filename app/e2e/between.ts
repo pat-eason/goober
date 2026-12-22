@@ -32,12 +32,19 @@ export class Between {
   #calls: Method[] = [];
   #stub!: StubEngine;
 
-  /** Ends the app of `ws` and starts another one. */
-  static async start(ws: Workspace): Promise<Between> {
+  /**
+   * Ends the app of `ws` and starts another one. That asks for a lot before it is
+   * there, so what has to be otherwise from the start on is given here.
+   */
+  static async start(
+    ws: Workspace,
+    changed?: Between["changed"],
+  ): Promise<Between> {
     await ws.goober.close();
     const goober = new Goober(await tempDir());
     await mkdir(join(goober.dir, "home"));
     const between = new Between(ws, new Workspace(goober, ws.folders));
+    if (changed) between.changed = changed;
     between.#stub = await StubEngine.start(goober.dir, {
       request: (client, request) => void between.#pass(client, request),
     });

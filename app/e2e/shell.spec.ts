@@ -468,6 +468,42 @@ test("fonts_local: every family comes from the app", async ({ goober }) => {
     expect(url.startsWith(`${ORIGIN}/fonts/`)).toBe(true);
 });
 
+test("signs_stay_apart: the code font makes no sign of its own out of two", async ({
+  goober,
+}) => {
+  const page = await goober.launch();
+  await page.evaluate(() => {
+    const box = document.createElement("dialog");
+    box.innerHTML = '<input class="code" id="signs">';
+    document.body.append(box);
+    box.showModal();
+  });
+  const signs = page.locator("#signs");
+  await signs.fill("a -> b != c <= d -<U+202E>");
+  await signs.evaluate((it) => it.blur());
+  for (const family of ["JetBrains Mono", "Fira Code"]) {
+    const drawn = (joined: string) =>
+      signs.evaluate(
+        async (it, { family, joined }) => {
+          await document.fonts.load(`400 14px "${family}"`);
+          it.style.fontFamily = `"${family}"`;
+          it.style.fontVariantLigatures = joined;
+          await new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          );
+        },
+        { family, joined },
+      );
+    await drawn("");
+    const here = await signs.screenshot();
+    await drawn("none");
+    expect(here.equals(await signs.screenshot()), family).toBe(true);
+    // The font would do it, and this test would see it.
+    await drawn("normal");
+    expect(here.equals(await signs.screenshot()), family).toBe(false);
+  }
+});
+
 test("data_dir_guard: without a data directory the app does not start", async ({
   goober,
 }) => {

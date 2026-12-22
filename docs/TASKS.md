@@ -247,6 +247,31 @@ Each project can turn the collecting off. It stops at once. The text that agents
 told changes with it, so each agent reads its open conversations again from the
 start at its next reply. The app says about what that costs.
 
+## In the app
+
+The plan of a session is a tab beside its conversation. The page is
+`app/src/renderer/workarea/plan` and knows no tasks: whoever has something for a plan
+registers a part in `parts.ts`, with its heading, how many there are and what is
+shown. The tasks are one such part, in `app/src/renderer/tasks`.
+
+- **A suggestion** is the same card under the message that it came with and in the
+  plan. Under the message it is one line until somebody opens it. "Add" works
+  only once the title, the details and "done when" have been on the page in full. A
+  longer text is cut, with a button that shows the rest, and "Add" waits for that.
+  A change of a task is never cut and shows both versions.
+- **What is being written** in a task is kept by task, in the memory of the app and in
+  no file. It is still there after going to another tab or session. When the task says
+  something else by then, the app shows both and saves nothing until the user has
+  chosen. When the task is off the list or in another plan, what was written stays on
+  the page with a way to keep it.
+- **The plan is never amber**, neither its tab nor a suggestion in it. How many
+  suggestions there are is a number at the top of the conversation. The list of what
+  waits for the user has them as one item for each session: see [INBOX.md](INBOX.md).
+- **"Everything in this project"** is another state of the same tab. It has the tasks
+  of all plans, by session. They can be moved there and not handed off.
+- **Before a thread is let go or merged** the app says what becomes of its tasks, with
+  the numbers of `tasks.counts`.
+
 ## Deleting
 
 | What is deleted | What goes with it | What stays, and is listed |

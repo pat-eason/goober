@@ -10,16 +10,105 @@
 //! the user for nothing costs their trust in every later call. A plain terminal
 //! is never in here, not even when it rings its bell. What is asked is not in
 //! here either.
+//!
+//! What the user has put off is in here too, with [`Item::later`], because the
+//! inbox lists it. It doesn't wait while it is put off, so nothing that marks or
+//! counts may take it. [`still_put_off`] is the only code that decides whether it
+//! is, by the version that the user saw and by one [`Clock`].
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use goober_protocol::inbox::{InboxKind, InboxLater};
 use goober_protocol::work_layout::{TabKind, Unsure, UnsureWhy, Waiting, WaitingMark, WaitingWhy};
 use goober_protocol::workspace::SessionState;
-use goober_store::{Id, StoreError};
+use goober_store::{Id, InboxVersion, StoreError};
 
-use super::agents::{Agents, GOES_ON, began};
-use super::chat::Place;
-use super::decisions::{goes_on_in, still_put_off};
+use super::agents::{Agents, Asks, GOES_ON, began};
+use super::chat::{Place, now_ms};
+use super::decisions::{goes_on_in, version_of};
 use super::workspace::Rows;
+
+/// What time it is for everything that can be put off. Copies are the same clock.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Clock(Arc<Mutex<Option<i64>>>);
+
+impl Clock {
+    pub(super) fn now(&self) -> i64 {
+        let time = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        time.unwrap_or_else(now_ms)
+    }
+
+    /// Let it be another time, or the real one again.
+    #[cfg(feature = "test-providers")]
+    pub(super) fn set(&self, time: Option<i64>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = time;
+    }
+}
+
+/// Everything that the user has put off, as it is stored: a version of an item,
+/// by what kind of thing it is and which one of them.
+pub(super) struct PutOff(HashMap<(String, String), (String, InboxLater)>);
+
+impl PutOff {
+    pub(super) fn read(db: &impl Rows) -> Result<Self, StoreError> {
+        let rows = db.rows(
+            "SELECT kind, about, version, put_off_ts, until_ts FROM inbox_later",
+            [],
+            |row| {
+                let later = InboxLater {
+                    since: row.get(3)?,
+                    until: row.get(4)?,
+                };
+                Ok(((row.get(0)?, row.get(1)?), (row.get(2)?, later)))
+            },
+        )?;
+        Ok(Self(rows.into_iter().collect()))
+    }
+
+    /// Until when an item is put off, if it is.
+    pub(super) fn of(
+        &self,
+        kind: InboxKind,
+        about: Option<&Id>,
+        version: &InboxVersion,
+        now: i64,
+    ) -> Option<InboxLater> {
+        let about = about.map_or("", Id::as_str).to_owned();
+        let (put_off, later) = self.0.get(&(kind.as_str().to_owned(), about))?;
+        still_put_off(version, put_off, *later, now)
+    }
+}
+
+/// Until when an item is put off, if it is. What was put off is one version of
+/// it, so any other one is back at once.
+pub(super) fn still_put_off(
+    version: &InboxVersion,
+    put_off: &str,
+    later: InboxLater,
+    now: i64,
+) -> Option<InboxLater> {
+    (version.as_str() == put_off && hides(later, now)).then_some(later)
+}
+
+/// What the question of a coding run is in the inbox. The number begins again
+/// with each program, and each has a terminal of its own.
+pub(super) fn version_of_asks(asks: &Asks) -> InboxVersion {
+    InboxVersion::default()
+        .id(&asks.terminal)
+        .number(asks.number)
+}
+
+/// What agents that are held are in the inbox, by the code and the number of the
+/// question. Each has a number of its own, and none is ever changed.
+pub(super) fn held_as(burst: &Id, code: Option<&str>, question: u64) -> (InboxKind, InboxVersion) {
+    let kind = match code {
+        Some("ask_to_continue") => InboxKind::BurstAsks,
+        Some("daily_stop") => InboxKind::BurstDayLimit,
+        _ => InboxKind::BurstHeld,
+    };
+    (kind, InboxVersion::default().number(question).id(burst))
+}
 
 /// Something that waits, or of which nobody can say whether it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,17 +122,19 @@ pub(super) struct Item {
     /// The burst that is held.
     pub(super) burst: Option<String>,
     pub(super) mark: WaitingMark,
+    /// The user has put it off. It has no mark then, and no count has it.
+    pub(super) later: Option<InboxLater>,
 }
 
 impl Item {
     /// Whether it counts as one that waits. One that nobody can tell of does
     /// not.
     pub(super) fn waits(&self) -> bool {
-        matches!(self.mark, WaitingMark::Waiting(_))
+        self.later.is_none() && matches!(self.mark, WaitingMark::Waiting(_))
     }
 }
 
-/// All there is in a project, or in all of them.
+/// All there is in a project, or in all of them, also what is put off.
 ///
 /// This has to be the first thing that is asked of `db`: what is in memory has
 /// to be read before the database, or a run that ends in between looks like one
@@ -81,19 +172,32 @@ pub(super) fn items(
             reasons.entry(id).or_insert(reason);
         }
     }
-    let runs = runs.into_iter().filter_map(|(id, state, since)| {
-        Some(Item {
-            mark: run(&state, reasons.get(&id).map(Option::as_deref), since)?,
+    let put_off = PutOff::read(db)?;
+    let mut items = Vec::new();
+    for (id, state, since) in runs {
+        let Some(mark) = run(&state, reasons.get(&id).map(Option::as_deref), since) else {
+            continue;
+        };
+        let later = match (&mark, agents.asks(&id)) {
+            (WaitingMark::Waiting(_), Some(asks)) => {
+                let (kind, version) = (InboxKind::RunAsks, version_of_asks(&asks));
+                put_off.of(kind, Some(&Id::parse(&id)?), &version, now)
+            }
+            _ => None,
+        };
+        items.push(Item {
+            mark,
             tab: Some((TabKind::CodingRun, id)),
             session: None,
             burst: None,
-        })
-    });
-    let mut items: Vec<_> = runs.collect();
+            later,
+        });
+    }
 
-    items.extend(db.rows(
+    let held = db.rows(
         &format!(
-            "SELECT b.session_id, b.thread_id, e.ts, b.id FROM session AS s
+            "SELECT b.session_id, b.thread_id, e.ts, b.id, b.question_code, b.question_seq
+             FROM session AS s
                JOIN burst AS b ON b.session_id = s.id AND b.state = 'waiting'
                JOIN events AS e ON e.seq = b.question_seq
              WHERE s.kind = 'chat' AND {}",
@@ -101,36 +205,47 @@ pub(super) fn items(
         ),
         [project],
         |row| {
-            let session: String = row.get(0)?;
-            let thread: Option<String> = row.get(1)?;
-            Ok(Item {
-                tab: Some(tab(&session, thread)),
-                session: Some(session),
-                burst: Some(row.get(3)?),
-                mark: WaitingMark::Waiting(Waiting {
-                    why: WaitingWhy::BurstAsks,
-                    since: row.get(2)?,
-                }),
-            })
+            let place = (row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?);
+            let question = (row.get::<_, Option<String>>(4)?, row.get::<_, i64>(5)?);
+            let burst: String = row.get(3)?;
+            Ok((place, burst, question, row.get(2)?))
         },
-    )?);
-
-    let open = decisions(db, project, now)?.into_iter();
-    items.extend(open.filter(|it| it.later.is_none()).map(|it| {
-        let session = it.place.as_ref().map(|it| it.session.to_string());
-        let thread = it.place.and_then(|it| it.thread);
-        Item {
-            tab: session
-                .as_ref()
-                .map(|session| tab(session, thread.map(|it| it.to_string()))),
-            session,
-            burst: None,
+    )?;
+    for ((session, thread), burst, (code, question), since) in held {
+        let id = Id::parse(&burst)?;
+        let (kind, version) = held_as(&id, code.as_deref(), question.unsigned_abs());
+        items.push(Item {
+            tab: Some(tab(&session, thread)),
+            session: Some(session),
+            burst: Some(burst),
             mark: WaitingMark::Waiting(Waiting {
-                why: WaitingWhy::DecisionOpen,
-                since: it.since,
+                why: WaitingWhy::BurstAsks,
+                since,
             }),
-        }
-    }));
+            later: put_off.of(kind, Some(&id), &version, now),
+        });
+    }
+
+    items.extend(
+        open_decisions(db, project, &put_off, now)?
+            .into_iter()
+            .map(|it| {
+                let session = it.place.as_ref().map(|it| it.session.to_string());
+                let thread = it.place.and_then(|it| it.thread);
+                Item {
+                    tab: session
+                        .as_ref()
+                        .map(|session| tab(session, thread.map(|it| it.to_string()))),
+                    session,
+                    burst: None,
+                    mark: WaitingMark::Waiting(Waiting {
+                        why: WaitingWhy::DecisionOpen,
+                        since: it.since,
+                    }),
+                    later: it.later,
+                }
+            }),
+    );
     Ok(items)
 }
 
@@ -155,45 +270,38 @@ pub(super) struct OpenDecision {
     pub(super) later: Option<InboxLater>,
 }
 
-/// The open decisions, those of a project or all of them, also what is put off.
+/// The open decisions of all projects, also what is put off.
 ///
 /// One that was asked in a closed session waits there until that is opened
 /// again, as suggested tasks do. One whose question was deleted asks nothing.
-pub(super) fn decisions(
+pub(super) fn decisions(db: &impl Rows, now: i64) -> Result<Vec<OpenDecision>, StoreError> {
+    open_decisions(db, None, &PutOff::read(db)?, now)
+}
+
+fn open_decisions(
     db: &impl Rows,
     project: Option<&str>,
+    put_off: &PutOff,
     now: i64,
 ) -> Result<Vec<OpenDecision>, StoreError> {
     let open = db.rows(
-        "SELECT d.id, d.current_revision, d.project_id, made.ts, d.session_id, d.thread_id,
-           l.version, l.put_off_ts, l.until_ts
+        "SELECT d.id, d.current_revision, d.project_id, made.ts, d.session_id, d.thread_id
          FROM decision AS d
            JOIN project AS p ON p.id = d.project_id AND p.state = 'open'
            JOIN decision_version AS v ON v.decision_id = d.id AND v.revision = d.current_revision
            JOIN content AS q ON q.id = v.question_content_id
            JOIN events AS made ON made.seq = d.created_seq
-           LEFT JOIN inbox_later AS l ON l.kind = ?2 AND l.about = d.id
          WHERE d.state = 'open' AND (?1 IS NULL OR d.project_id = ?1)
          ORDER BY d.created_seq",
-        (project, InboxKind::DecisionOpen.as_str()),
+        [project],
         |row| {
-            let later = match row.get::<_, Option<String>>(6)? {
-                Some(version) => {
-                    let later = InboxLater {
-                        since: row.get(7)?,
-                        until: row.get(8)?,
-                    };
-                    Some((version, later))
-                }
-                None => None,
-            };
             let asked_in: (Option<String>, Option<String>) = (row.get(4)?, row.get(5)?);
             let (id, project): (String, String) = (row.get(0)?, row.get(2)?);
-            Ok((id, row.get(1)?, project, row.get(3)?, asked_in, later))
+            Ok((id, row.get(1)?, project, row.get(3)?, asked_in))
         },
     )?;
     let mut found = Vec::new();
-    for (id, revision, project, since, (session, thread), later) in open {
+    for (id, revision, project, since, (session, thread)) in open {
         let place = match session {
             Some(session) => goes_on_in(db, &session, thread.as_deref())?,
             None => None,
@@ -203,10 +311,11 @@ pub(super) fn decisions(
         {
             continue;
         }
+        let id = Id::parse(&id)?;
+        let version = version_of(&id, revision);
         found.push(OpenDecision {
-            later: later
-                .and_then(|(version, later)| still_put_off(&id, revision, &version, later, now)),
-            id: Id::parse(&id)?,
+            later: put_off.of(InboxKind::DecisionOpen, Some(&id), &version, now),
+            id,
             revision,
             project,
             since,
@@ -225,7 +334,7 @@ fn is_open(db: &impl Rows, session: &Id) -> Result<bool, StoreError> {
 /// Whether the time has not come yet until which something is put off. A clock
 /// that was set back, to before that was done, hides nothing: it could take years
 /// until it is there again.
-pub(super) fn hides(later: InboxLater, now: i64) -> bool {
+fn hides(later: InboxLater, now: i64) -> bool {
     later
         .until
         .is_none_or(|until| (later.since..until).contains(&now))

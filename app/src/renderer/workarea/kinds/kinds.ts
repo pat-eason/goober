@@ -123,8 +123,11 @@ const UNKNOWN: Record<TabKind, TabFacts> = Object.fromEntries(
   ]),
 ) as Record<TabKind, TabFacts>;
 
+/** This one hasn't even heard of it. Closing its tab ends nothing. */
+const NEWER: TabFacts = { name: "Unknown tab", closes: "at_once" };
+
 export const factsOf = (kind: TabKind, id: string | null): TabFacts =>
-  kinds.get(kind)?.facts(id) ?? UNKNOWN[kind];
+  kinds.get(kind)?.facts(id) ?? UNKNOWN[kind] ?? NEWER;
 
 function watch(listener: () => void): () => void {
   listeners.add(listener);

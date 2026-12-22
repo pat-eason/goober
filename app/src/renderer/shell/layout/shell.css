@@ -6,6 +6,9 @@
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
+  /* Every sign is drawn as itself. The code font makes one arrow of "->" and one
+     sign of "!=", and whoever says yes to a command has to see what is in it. */
+  font-variant-ligatures: none;
 }
 
 html,

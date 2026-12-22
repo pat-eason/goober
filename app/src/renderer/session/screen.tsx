@@ -14,6 +14,7 @@ import { WorkArea } from "../workarea/area.tsx";
 import type { Area } from "../workarea/data/area.ts";
 import { areaOf, useArea } from "../workarea/data/areas.ts";
 import "../workarea/kinds/all.ts";
+import { KIND_WORDS } from "../workarea/kinds/icon.tsx";
 import { fullName, useFacts } from "../workarea/kinds/kinds.ts";
 import { frontOf, stackOf } from "../workarea/layout/tree.ts";
 import { useAddress } from "./address.ts";
@@ -105,8 +106,13 @@ function Work({
   // What the user came from. If the keyboard is somewhere else by the time that
   // the tabs are here, it stays there.
   const [from] = useState(() => document.activeElement);
-  const work = (held: boolean) => (
-    <WorkArea place={place} project={project.id} label="Work area" held={held}>
+  const work = (isSized: boolean) => (
+    <WorkArea
+      place={place}
+      project={project.id}
+      label="Work area"
+      isBesideSized={isSized}
+    >
       <Address area={areaOf(place)} from={from} />
     </WorkArea>
   );
@@ -143,6 +149,8 @@ function Crumbs({
   const facts = useFacts();
   const tab = layout && frontOf(stackOf(layout, inUse));
   if (tab === undefined || tab.kind === "session") return crumbs(undefined);
+  // It has the name of the session, which is there already.
+  if (tab.kind === "plan") return crumbs(KIND_WORDS.plan);
   const name = fullName(facts(tab.kind, tab.ref));
   return crumbs(
     <bdi className="name" title={name}>

@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { type Action, actionOf, KEYS } from "./keys.ts";
 
 /** A text field where the arrows with Command move the cursor. */
-const isTextField = (target: EventTarget | null): boolean =>
+export const isTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   target.matches("input, textarea, [contenteditable]") &&
   target.closest(".terminal-pane") === null;

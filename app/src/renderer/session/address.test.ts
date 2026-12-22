@@ -45,6 +45,9 @@ test("what an address wants to have in front", () => {
   expect(wish("thread/t")).toEqual({ kind: "thread", ref: "t" });
   expect(wish("run/r")).toEqual({ kind: "coding_run", ref: "r" });
   expect(wish("terminal/x")).toEqual({ kind: "terminal", ref: "x" });
+  // A session has one plan, so nothing after it counts.
+  expect(wish("plan")).toEqual({ kind: "plan", ref: undefined });
+  expect(wish("plan/x")).toEqual({ kind: "plan", ref: undefined });
   // Without saying which one, or with a word that nobody knows.
   expect(wish("thread")).toBe("as_left");
   expect(wish("coding_run/r")).toBe("as_left");
@@ -59,6 +62,9 @@ test("each tab has an address that leads back to it", () => {
   }
   expect(addressOfTab("s", { kind: "session", ref: "s" })).toBe(
     "#/projects/session/s",
+  );
+  expect(addressOfTab("s", { kind: "plan", ref: "s" })).toBe(
+    "#/projects/session/s/plan",
   );
 });
 

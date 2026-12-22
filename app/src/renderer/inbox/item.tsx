@@ -6,12 +6,18 @@
 // or if it has changed, nothing is answered and it says so.
 
 import type { InboxAnswer, InboxItem } from "@goober/protocol";
-import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { wordsFor } from "../chat/bars.tsx";
-import { ProjectMark } from "../identifiers/marks.tsx";
 import {
   marked,
-  Name,
   plainName,
   SessionName,
   written,
@@ -32,13 +38,16 @@ import {
 import { nameOf } from "../tools/names.ts";
 import { type Answering, Answers } from "./answers.tsx";
 import { Body, useWho } from "./bodies.tsx";
-import { answerItem } from "./data/inbox.ts";
-import { AskedBy, DecisionBody, useNumbers } from "./decision.tsx";
+import { answerItem, putOff, takeBack } from "./data/inbox.ts";
+import { AskedBy, DecisionBody, isPlain, useNumbers } from "./decision.tsx";
+import { backAt, type Choice } from "./later.ts";
+import { LATER_KEY, LaterButton } from "./later-button.tsx";
+import { ProjectOf } from "./line.tsx";
 import { wayTo, wayToQuestion } from "./places.ts";
 import { Words } from "./quote.tsx";
 import { Since, State } from "./state.tsx";
-import type { List } from "./view.ts";
-import { CHANGED, done, OVER, TOO_EARLY } from "./words.ts";
+import { type List, showAgain } from "./view.ts";
+import { CHANGED, done, OVER, TOO_EARLY, UNDER_LATER } from "./words.ts";
 
 export function OpenItem({
   item,
@@ -57,22 +66,26 @@ export function OpenItem({
   const heading = useId();
   const frame = useRef<HTMLElement>(null);
   const block = useRef<HTMLDivElement>(null);
+  const laterButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (turn > 0) focusAfterOpening(frame.current);
   }, [turn]);
 
-  /** What the user was shown first, and what they have tried to answer. */
+  /** What the user was shown first, and what they have done with it since. */
   const [read] = useState(version);
-  const [isTried, setTried] = useState(false);
+  const [did, setDid] = useState<"read" | "tried" | "later">("read");
   const [isEarly, setEarly] = useState(false);
   const held = useWho(heldOf(item));
   const who = held ? plainName(held.agent.name) : "The agent";
-  const { busy, problem, run } = useAction("Not answered.");
+  const answered = useAction("Not answered.");
+  const waited = useAction("Not put off.");
+  const problem = answered.problem ?? waited.problem;
+  const busy = answered.busy || waited.busy;
   const give = (answer: InboxAnswer) => {
     setEarly(false);
-    void run(async () => {
+    void answered.run(async () => {
       const { isDone, inbox } = await answerItem(item, answer);
-      if (!isDone) return setTried(true);
+      if (!isDone) return setDid("tried");
       goOn(id, inbox);
       const { session_id: session, thread_id: thread } = item.about;
       toast({
@@ -87,6 +100,21 @@ export function OpenItem({
       });
     });
   };
+  const wait = (item: InboxItem, { until }: Choice) => {
+    setEarly(false);
+    void waited.run(async () => {
+      const { isDone, inbox } = await putOff(item, until);
+      if (!isDone) return setDid("later");
+      goOn(id, inbox);
+      toast({
+        text: `${backAt(until, Date.now())}. ${UNDER_LATER}`,
+        undo: async () => {
+          await takeBack(item);
+          showAgain(id);
+        },
+      });
+    });
+  };
   const tooEarly = () => {
     setEarly(true);
     announce(TOO_EARLY);
@@ -94,11 +122,21 @@ export function OpenItem({
   const answering: Answering = { busy, give, tooEarly };
   const shown = isOver ? { ...item, answers: [] } : item;
   const numbers = useNumbers(block, shown, answering);
-  const which = isTried ? "tried" : "read";
+  const onKeyDown = (event: KeyboardEvent) => {
+    // In the menu on top of it the keys are the menu's.
+    if (event.target instanceof Element && event.target.closest("[popover]"))
+      return;
+    if (isPlain(event, LATER_KEY) && laterButton.current) {
+      event.preventDefault();
+      if (!event.repeat) laterButton.current.click();
+      return;
+    }
+    numbers.onKeyDown(event);
+  };
   const notice = isOver
-    ? OVER[which]
+    ? OVER[did]
     : version !== read
-      ? CHANGED[which]
+      ? CHANGED[did]
       : undefined;
   useEffect(() => {
     if (notice !== undefined) announce(notice);
@@ -118,7 +156,7 @@ export function OpenItem({
       data-over={isOver || undefined}
       aria-labelledby={heading}
       tabIndex={-1}
-      onKeyDown={numbers.onKeyDown}
+      onKeyDown={onKeyDown}
     >
       {notice !== undefined && <p className="waiting-notice">{notice}</p>}
       <div className="waiting-block" ref={block}>
@@ -137,16 +175,26 @@ export function OpenItem({
       {isOver ? (
         <div className="buttons">
           <Button onClick={() => now && goOn(id, now)}>
-            Show the next one
+            {now?.items.length === 0 ? "Close" : "Show the next one"}
           </Button>
         </div>
       ) : (
-        <Actions item={item} answering={answering} />
+        <Actions item={item} answering={answering}>
+          {numbers.hint !== undefined && (
+            <p className="note waiting-keys">{numbers.hint}</p>
+          )}
+          {item.can_wait !== null && (
+            <LaterButton
+              ref={laterButton}
+              item={item}
+              wait={item.can_wait}
+              busy={busy}
+              choose={wait}
+            />
+          )}
+        </Actions>
       )}
-      {numbers.hint !== undefined && (
-        <p className="note waiting-keys">{numbers.hint}</p>
-      )}
-      {isEarly && <p>{TOO_EARLY}</p>}
+      {isEarly && !isOver && <p>{TOO_EARLY}</p>}
       {problem !== undefined && <Problem>{problem}</Problem>}
     </article>
   );
@@ -195,7 +243,6 @@ function Heading({
 function From({ item }: { item: InboxItem }) {
   const { about, names, detail, project_id } = item;
   const { session_id, thread_id, tool } = about;
-  const project = useOne("projects", project_id ?? "");
   const session = useOne("sessions", session_id ?? "");
   const { problem, run } = useAction();
   const isDecision = "decision" in detail;
@@ -209,12 +256,7 @@ function From({ item }: { item: InboxItem }) {
   return (
     <>
       <p className="soft waiting-from">
-        {project && (
-          <span className="waiting-project">
-            <ProjectMark color={project.color} icon={project.icon} />
-            <Name of={project.name} />
-          </span>
-        )}
+        <ProjectOf id={project_id} />
         <span>
           {isDecision && <AskedBy decision={detail.decision} />}
           {tool !== null && nameOf(tool)}
@@ -247,9 +289,12 @@ function From({ item }: { item: InboxItem }) {
 function Actions({
   item,
   answering,
+  children,
 }: {
   item: InboxItem;
   answering: Answering;
+  /** What is no answer, at the end of the row. */
+  children: ReactNode;
 }) {
   const { detail, answers } = item;
   const { busy, problem, run } = useAction();
@@ -271,7 +316,9 @@ function Actions({
       {way.label}
     </Button>
   );
-  if (isDecision && way === undefined) return null;
+  // Each answer of a decision has its button beside it.
+  if (isDecision && way === undefined)
+    return <div className="buttons">{children}</div>;
   return (
     <>
       <Answers item={item} answering={answering}>
@@ -281,6 +328,7 @@ function Actions({
           </ButtonLink>
         )}
         {go}
+        {children}
       </Answers>
       {problem !== undefined && <Problem>{problem}</Problem>}
     </>

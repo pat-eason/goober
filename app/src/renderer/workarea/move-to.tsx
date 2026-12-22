@@ -2,7 +2,7 @@
 // rather not drag. Only what makes a difference is offered, and what it leads to
 // is decided in layout/plan-drop.ts.
 
-import type { LayoutNode, LayoutTab } from "@goober/protocol";
+import type { LayoutTab } from "@goober/protocol";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -13,10 +13,15 @@ import {
 import { explainCode } from "../nav/data/problems.ts";
 import { Icon } from "../shell/icons.tsx";
 import { newIds } from "./data/ids.ts";
+import { isSameSpot, planFor } from "./drag/places.ts";
+import { Preview, type PreviewProps } from "./drag/preview.tsx";
+import { capital } from "./drag/words.ts";
 import { KindIcon } from "./kinds/icon.tsx";
 import type { Side } from "./layout/panes.ts";
 import {
+  type Move,
   type Moved,
+  type Plan,
   type Spot,
   spotsFor,
   stepInRow,
@@ -46,8 +51,6 @@ interface Cell {
   to: Spot;
   /** What it does, on its own. */
   label: string;
-  /** Said once it is done, after "Moved ". */
-  done: string;
   icon: ReactNode;
 }
 
@@ -61,23 +64,31 @@ interface Row {
 export function MoveTo({
   at,
   what,
-  layout,
+  view,
   nameOf,
   move,
   close,
 }: {
   at: Anchor;
   what: Moved;
-  layout: LayoutNode;
+  view: PreviewProps;
   /** What the user knows a tab by. */
   nameOf: (tab: LayoutTab) => string;
-  move: (to: Spot, done: string) => void;
+  move: (move: Move) => void;
   close: () => void;
 }) {
   const grid = useRef<HTMLTableElement>(null);
-  const { spots, refused } = spotsFor(layout, what, newIds());
-  const offered = (to: Spot) =>
-    spots.some((spot) => JSON.stringify(spot) === JSON.stringify(to));
+  const { layout, room } = view;
+  // The same for as long as this is open, so that what is stored is what is shown.
+  const [ids] = useState(newIds);
+  const planOf = (to: Spot): Plan | undefined => {
+    const plan = planFor(layout, { what, to, ids }, room);
+    return typeof plan === "string" ? undefined : plan;
+  };
+  const { spots, refused } = spotsFor(layout, what, ids);
+  // As for whoever drags: nobody gets a pane that is too small to read.
+  const fit = spots.filter(planOf);
+  const offered = (to: Spot) => fit.some((spot) => isSameSpot(spot, to));
   const from = "stack" in what ? what.stack : stackWith(layout, what.tab)?.id;
 
   const rows: Row[] = [];
@@ -89,7 +100,6 @@ export function MoveTo({
         to && {
           to,
           label: `${word} in its row`,
-          done: `one place ${word.toLowerCase()}`,
           icon: (
             <Icon>
               <path d={by < 0 ? "M9.500 4 5.500 8l4 4" : "M6.500 4l4 4-4 4"} />
@@ -120,9 +130,7 @@ export function MoveTo({
     const more = stack.tabs.length - 1;
     const others = more > 0 && `and ${countOf(more, "other", "others")}`;
     const cell = (to: Spot, label: string, side?: Side) =>
-      offered(to)
-        ? { to, label, done: label, icon: <PartIcon side={side} /> }
-        : undefined;
+      offered(to) ? { to, label, icon: <PartIcon side={side} /> } : undefined;
     rows.push({
       id: stack.id,
       head: isOwn ? (
@@ -162,13 +170,15 @@ export function MoveTo({
           const to: Spot = { at: "outside", side };
           const label = outsideWords(side);
           return offered(to)
-            ? { to, label, done: label, icon: <PartIcon side={side} /> }
+            ? { to, label, icon: <PartIcon side={side} /> }
             : undefined;
         }),
       ],
     });
   const shown = rows.filter(({ cells }) => cells.some(Boolean));
-  const [said, setSaid] = useState<string>();
+  /** The one that the keyboard or the mouse is at. */
+  const [aimed, setAimed] = useState<Cell>();
+  const aim = aimed && { what, to: aimed.to };
   const tab = "tab" in what && tabsOf(layout).find(({ id }) => id === what.tab);
 
   useEffect(() => {
@@ -176,7 +186,7 @@ export function MoveTo({
     (first ?? grid.current)?.focus();
   }, []);
 
-  return (
+  const popover = (
     <Popover
       at={at}
       role="dialog"
@@ -209,14 +219,14 @@ export function MoveTo({
                       className="move-spot"
                       data-column={column}
                       aria-label={capital(cell.label)}
-                      onFocus={() => setSaid(cell.label)}
+                      onFocus={() => setAimed(cell)}
                       // The mouse and the keyboard are at one place together.
                       onPointerMove={({ currentTarget }) =>
                         currentTarget.focus()
                       }
                       onClick={({ currentTarget }) => {
                         hide(currentTarget);
-                        move(cell.to, cell.done);
+                        move({ what, to: cell.to, ids });
                       }}
                     >
                       {cell.icon}
@@ -228,13 +238,19 @@ export function MoveTo({
           ))}
         </tbody>
       </table>
-      {said !== undefined && shown.length > 0 && (
+      {aimed && shown.length > 0 && (
         // A screen reader says it with the button.
         <p className="work-menu-note" aria-hidden="true">
-          {capital(said)}
+          {capital(aimed.label)}
         </p>
       )}
-      {shown.length === 0 && refused === undefined && (
+      {fit.length < spots.length && (
+        <p className="work-menu-note">
+          {shown.length > 0 ? "Some places are" : "Every other place is"} left
+          out, because a pane there would be too small to read.
+        </p>
+      )}
+      {shown.length === 0 && spots.length === 0 && refused === undefined && (
         <p className="work-menu-note">
           There is nowhere else to go yet. Open another tab first.
         </p>
@@ -244,10 +260,13 @@ export function MoveTo({
       )}
     </Popover>
   );
+  return (
+    <>
+      <Preview {...view} move={aim} plan={aimed && planOf(aimed.to)} />
+      {popover}
+    </>
+  );
 }
-
-const capital = (text: string): string =>
-  text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The arrows go to the next one that is there in that direction. */
 function walk(event: KeyboardEvent, grid: HTMLTableElement | null): void {

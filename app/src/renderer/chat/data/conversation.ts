@@ -61,7 +61,12 @@ export interface Source {
 /** A message as it is now. Another object when anything about it has changed. */
 export interface View {
   readonly message: Message;
-  /** What it says. Undefined when it has no text or the text was deleted. */
+  /**
+   * What it says, up to the last piece that has come. Undefined when it has no
+   * text or the text was deleted.
+   */
+  readonly text: string | undefined;
+  /** The same, to be drawn. */
   readonly blocks: readonly Block[] | undefined;
 }
 
@@ -612,6 +617,7 @@ function viewOf(entry: Entry): View {
   if (entry.markdown) blocks = entry.markdown.blocks;
   return {
     message,
+    text,
     get blocks() {
       if (blocks === undefined && text !== undefined) {
         if (entry.markdown === undefined) {

@@ -256,6 +256,25 @@ searches after that, without the app. The report goes to
 `bench/results/search-app.json`. The limits are 150 ms for 19 of 20 keys, both
 times, and 18 ms for 19 of 20 frames.
 
+## Dragging a tab
+
+How well a dragged tab follows the pointer in the built app, in a session with 48
+tabs in six panes, 12 of them terminals with a full screen.
+
+```sh
+pnpm -C app bench:workarea-drag               # in a hidden window
+pnpm -C app bench:workarea-drag --shown       # on the display
+pnpm -C app bench:workarea-drag --times 50    # more often than 20 times
+```
+
+Each time a tab goes over all the panes and their sides, lands along the right
+side, and goes back with Command Z. `frame` is the time between two pictures while
+it is on its way, and `follow` goes from a move of the pointer to the end of the
+picture with it. `drop_to_drawn` goes from letting go to the picture with the new
+panes, and `drop_to_stored` to when the app says that the engine has them. The
+report goes to `bench/results/workarea-drag.json`. There are no limits, but the
+command fails when one of these has no value.
+
 ## Probes
 
 `scripts/probe-notification.sh` and `scripts/probe-keychain.sh` need a person to

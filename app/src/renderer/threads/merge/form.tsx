@@ -25,6 +25,8 @@ import { goTo, placeOf } from "../../nav/places.ts";
 import { announce } from "../../settings/parts/messages.ts";
 import { Button, Problem, TextField } from "../../settings/parts/parts.tsx";
 import { parts } from "../../shell/hidden.ts";
+import { ofMerge } from "../../tasks/data/ended.ts";
+import { useTaskCounts } from "../../tasks/deleted.tsx";
 import { put } from "../data/threads.ts";
 import type { Threads } from "../data/tree.ts";
 import { nameOfLine, nameOfThread } from "../names.tsx";
@@ -60,6 +62,8 @@ export function MergeForm({
   const { session, threads, thread } = where;
   const { ending, state } = useEnding(thread);
   const { mode, look, isOutdated, isLooking, isEnding, error } = state;
+  // Nothing becomes of them, so nobody has to wait until that is known.
+  const { counts } = useTaskCounts("thread", thread.id, session.id);
   const heading = useId();
   const form = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -145,7 +149,12 @@ export function MergeForm({
       {preview && (
         <>
           {/* Before the text, or it could be out of sight. */}
-          <Facts {...where} preview={preview} to={to} />
+          <Facts
+            {...where}
+            preview={preview}
+            to={to}
+            tasks={counts && ofMerge(counts, mode)}
+          />
           {mode === "handoff" && (
             <TextField
               label="What the new session is about"
@@ -387,7 +396,13 @@ export function Facts({
   thread,
   preview,
   to,
-}: Where & { preview: MergePreview; to: string }) {
+  tasks,
+}: Where & {
+  preview: MergePreview;
+  to: string;
+  /** What becomes of the tasks from it, if there are any. */
+  tasks: string | undefined;
+}) {
   const { rerouted, open_children, waiting, busy } = preview;
   const parent = threads.get(thread.parent_thread_id ?? "");
   const left = open_children.map(
@@ -401,6 +416,7 @@ export function Facts({
       `${names.format(left)} ${left.length === 1 ? "stays" : "stay"} open. What comes back from ${left.length === 1 ? "it" : "them"} later goes to ${to}.`,
     waiting > 0 &&
       `${several(waiting, "message")} still ${waiting === 1 ? "waits for its" : "wait for their"} turn here, and will never be sent. Send ${waiting === 1 ? "it" : "them"} first, or take ${waiting === 1 ? "it" : "them"} back, if you want to keep ${waiting === 1 ? "it" : "them"}.`,
+    tasks,
     busy !== null &&
       (busy === "merge_target_busy"
         ? `An agent is writing in ${nameOfLine(session, threads, known(threads, preview.into))}. This can go on once that is done.`

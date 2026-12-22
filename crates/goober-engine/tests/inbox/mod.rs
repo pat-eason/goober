@@ -207,11 +207,11 @@ impl Desk {
         waiting
     }
 
-    /// Runs that ask and agents that are held, as the inbox has them.
+    /// Runs that ask and agents that are held, as the inbox has them, without
+    /// those that are put off.
     pub fn stopped(&mut self) -> usize {
         let inbox = self.app().inbox();
-        let all = ["items", "later"].map(|it| inbox[it].as_array().expect("a list").clone());
-        let all = all.concat().into_iter();
-        all.filter(|it| it["class"] == 1).count()
+        let items = inbox["items"].as_array().expect("a list").iter();
+        items.filter(|it| it["class"] == 1).count()
     }
 }

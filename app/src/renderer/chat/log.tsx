@@ -10,10 +10,13 @@
 // - Anywhere else nothing that happens moves what is being read. What changes
 //   above it is made up for, by the browser or, for an earlier part that is put
 //   in at the very top, here.
+// - When something in a message is opened, as much of it comes into view as there
+//   is room for, but what was pressed never leaves it.
 
 import {
   Component,
   type KeyboardEvent,
+  type MouseEvent,
   memo,
   type ReactNode,
   type RefObject,
@@ -198,11 +201,51 @@ export function Log({
     };
   }, [conversation, goDown, isThere]);
 
+  /** What was pressed in a message, until the page has been drawn with it. */
+  const pressed = useRef<readonly Element[]>([]);
+  const press = ({ target }: MouseEvent) => {
+    if (!(target instanceof Element)) return;
+    const message = target.closest("[data-message]");
+    const button = message && target.closest("button");
+    if (!button) return;
+    // The button can be gone then, and what it is in is still there.
+    const now = [button, button.closest("li"), message].filter((it) => !!it);
+    pressed.current = now;
+    // Whatever makes the page longer later than that has nothing to do with it.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (pressed.current === now) pressed.current = [];
+      }),
+    );
+  };
+  const showOpened = useCallback(
+    (box: HTMLElement, opened: Element) => {
+      const { top, bottom } = box.getBoundingClientRect();
+      const message = opened.closest("[data-message]") ?? opened;
+      const below = follows.current
+        ? box.scrollHeight - box.clientHeight - box.scrollTop
+        : message.getBoundingClientRect().bottom - bottom;
+      const room = opened.getBoundingClientRect().top - top - AT_END;
+      if (below > 0 && room > 0) box.scrollTop += Math.min(below, room);
+      last.current = box.scrollTop;
+      const left = box.scrollHeight - box.clientHeight - box.scrollTop;
+      follows.current = left <= AT_END;
+      tellAway(!follows.current);
+    },
+    [tellAway],
+  );
+
   // Everything that can make it higher or lower: a message, a piece of one, a
   // wider window, a larger text, a higher field below it.
   useLayoutEffect(() => {
     const box = scroller.current as HTMLElement;
     const follow = () => {
+      const opened = pressed.current.find((it) => it.isConnected);
+      pressed.current = [];
+      if (opened) {
+        showOpened(box, opened);
+        return;
+      }
       if (follows.current) look(box);
       if (follows.current) goDown(box);
     };
@@ -210,7 +253,7 @@ export function Log({
     observer.observe(box);
     observer.observe(content.current as Element);
     return () => observer.disconnect();
-  }, [goDown, look]);
+  }, [goDown, look, showOpened]);
 
   return (
     <div className="log-frame">
@@ -221,6 +264,7 @@ export function Log({
         aria-description="Press Enter to go from message to message with the arrow keys."
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, also by keys.
         tabIndex={0}
+        onClickCapture={press}
         onScroll={({ currentTarget }) => look(currentTarget)}
         onKeyDown={(event) => {
           step(event);

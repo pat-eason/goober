@@ -16,7 +16,7 @@ vi.stubGlobal("window", { goober: { onStatus: () => {} } });
 vi.stubGlobal("location", { hash: "" });
 // Ways to a conversation lead by what keeps the text that is typed there.
 vi.mock("../search/go.ts", () => ({ openMessage() {} }));
-vi.mock("../session/address.ts", () => ({ addressOfProgram() {} }));
+vi.mock("../session/address.ts", () => ({ wayToRun() {} }));
 vi.mock(import("../nav/data/workspace.ts"), async (original) => {
   const agents = ["Margo", "Finch"].map((name) => {
     const text = (text: string) => ({ text, needs_marking: false });
@@ -125,7 +125,8 @@ describe("a decision", () => {
   test("each answer has a button, and none looks better than another", () => {
     const opinion = { take: 2, why: text("blue is calm") };
     const html = show(decided(TWO, { opinion }));
-    const buttons = [...html.matchAll(/<button[^>]*class="([^"]*)"[^>]*>/g)];
+    const answer = /<button[^>]*data-answer[^>]*class="([^"]*)"[^>]*>/g;
+    const buttons = [...html.matchAll(answer)];
     expect(buttons).toHaveLength(2);
     expect(new Set(buttons.map(([, look]) => look)).size).toBe(1);
     expect(html).not.toContain("button-main");
@@ -203,7 +204,7 @@ test("a coding tool's question has a way to its terminal and no answer", () => {
     } as InboxItem["detail"],
     open: { place: "run", label: "Open terminal" },
   });
-  const html = show(item);
+  const html = show({ ...item, can_wait: null });
   expect(html).not.toContain("data-answer");
   expect([...html.matchAll(/<button/g)]).toHaveLength(1);
   const read = textOf(html);
@@ -231,9 +232,29 @@ test("one answer alone is the main button, and it says what it runs", () => {
   expect(read).toMatch(/Then this command runs\s+pnpm install/);
 });
 
+test("everything can be put off but what ends by itself", () => {
+  const expires_at = 60_000;
+  const request = made({
+    kind: "request",
+    detail: { request: { from: null, expires_at } } as InboxItem["detail"],
+    open: { place: "request", label: "Open request" },
+    can_wait: null,
+  });
+  expect(show(request)).not.toContain("data-later");
+  expect(textOf(show(request))).toContain("It ends at");
+  expect(show(decided(TWO))).toContain("data-later");
+  // Nothing can be put off that doesn't wait any more.
+  expect(show(decided(TWO), true)).not.toContain("data-later");
+});
+
 test("only what somebody waits for is amber", () => {
   const amber = (kind: InboxItem["kind"]) => !isQuiet(made({ kind }));
-  for (const kind of ["run_finished", "run_failed", "run_cut_off"] as const)
+  for (const kind of [
+    "run_finished",
+    "run_failed",
+    "run_cut_off",
+    "tasks_suggested",
+  ] as const)
     expect([kind, amber(kind)]).toEqual([kind, false]);
   for (const kind of ["run_asks", "burst_asks", "decision_open"] as const)
     expect([kind, amber(kind)]).toEqual([kind, true]);

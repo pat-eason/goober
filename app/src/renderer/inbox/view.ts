@@ -12,6 +12,7 @@ import { goTo, HOME, placeOf } from "../nav/places.ts";
 import { parseRoute } from "../shell/routes.ts";
 import { type Drawn, drawnOf, nextAfter } from "./data/drawn.ts";
 import { readInbox, useInbox } from "./data/inbox.ts";
+import { visit } from "./visit.ts";
 
 // Going there from elsewhere ---------------------------------------------------
 
@@ -23,18 +24,40 @@ interface Wanted {
 let wanted: Wanted | undefined;
 const wanting = new Set<() => void>();
 
-/** Open Home with this item open and the keyboard in it. */
-export function showWaiting(id?: string): void {
+function want(id: string | undefined): void {
   wanted = { id };
   for (const each of [...wanting]) each();
+}
+
+function isHome(): boolean {
   const { screen, rest } = parseRoute(location.hash);
   // The app opens there without an address.
-  const isHome = (screen === HOME || screen === "") && rest.length === 0;
-  if (!isHome) goTo(placeOf.home);
+  return (screen === HOME || screen === "") && rest.length === 0;
+}
+
+/** An item is on the list again. Whoever is on Home gets to it, and only they. */
+export function showAgain(id: string): void {
+  if (wanting.size > 0) want(id);
+}
+
+/** Open Home with this item open and the keyboard in it. */
+export function showWaiting(id?: string): void {
+  want(id);
+  if (!isHome()) visit(() => goTo(placeOf.home));
 }
 
 /** Whether somebody comes here for an item, and not for the message box. */
 export const isWanted = (): boolean => wanted !== undefined;
+
+// Going away and coming back ---------------------------------------------------
+
+/** The item that the user is at. Undefined while they are at something else. */
+let inFront: string | undefined;
+export const itemInFront = (): string | undefined => inFront;
+
+/** The browser keeps it with the step that led to Home, for the way back to it. */
+const asLeft = (): string | undefined =>
+  (history.state as { waiting?: string } | null)?.waiting;
 
 // Looking at it ----------------------------------------------------------------
 
@@ -91,12 +114,13 @@ const UNKNOWN: Inbox = {
 export function useList(isBusy: boolean): List {
   const now = useInbox();
   const isInFront = useIsInFront();
-  const [kept, setState] = useState<State>(() => ({
-    read: now,
-    opened: undefined,
-    stays: false,
-  }));
-  const [turn, setTurn] = useState(0);
+  const [kept, setState] = useState<State>(() => {
+    // Whoever comes back finds it with the same item open.
+    const left = asLeft();
+    const isThere = now?.items.some(({ id }) => id === left) ?? false;
+    return { read: now, opened: isThere ? left : undefined, stays: false };
+  });
+  const [turn, setTurn] = useState(kept.opened === undefined ? 0 : 1);
   let state = kept;
   // While they look somewhere else there is nothing that could move away from
   // under their hand, and they come back to how it is, with the same item open.
@@ -145,10 +169,24 @@ export function useList(isBusy: boolean): List {
     if (isThere) come();
   }, [isThere]);
 
+  const drawn = read && now ? drawnOf(read, now) : NONE;
+  const open =
+    drawn.items.find(({ item }) => item.id === opened) ?? drawn.items[0];
+  // Before they have gone to it, the first one is only open to be seen.
+  const isAt = turn > 0 ? open?.item.id : undefined;
+  useEffect(() => {
+    inFront = isAt;
+    if (isAt !== undefined && isHome())
+      history.replaceState({ ...history.state, waiting: isAt }, "");
+    return () => {
+      inFront = undefined;
+    };
+  }, [isAt]);
+
   return {
     now,
-    drawn: read && now ? drawnOf(read, now) : NONE,
-    opened,
+    drawn,
+    opened: open?.item.id,
     isKnown,
     isShown: stays || (read?.items.length ?? 0) > 0,
     turn,

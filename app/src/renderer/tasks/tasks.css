@@ -1,0 +1,644 @@
+/* The tasks: in the plan, and under the message of the agent that suggests them.
+   A list is there to be read from top to bottom, so a row is a number and a
+   title, and what can be done with it comes once somebody points at it. */
+
+.tasks,
+.task-versions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tasks-part {
+  /* From the edge of a row to where its title begins. */
+  --task-number: calc(28px * var(--text-scale));
+  --task-inset: calc(
+    var(--size-icon-small) +
+    var(--task-number) +
+    2 *
+    var(--space-2)
+  );
+}
+
+.tasks-note,
+.task-soft,
+.task-notes,
+.task-state {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.tasks-note {
+  max-width: var(--size-text-column);
+  padding-block-end: var(--space-2);
+}
+
+.task {
+  position: relative;
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.task-line {
+  display: flex;
+  align-items: start;
+  gap: var(--space-3);
+}
+
+/* The number and the title. The whole of it opens the task. */
+.task-open {
+  display: flex;
+  flex: 1;
+  align-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 7px 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-body);
+  line-height: var(--line-body);
+  text-align: start;
+  cursor: pointer;
+}
+
+/* Close to the row, or the ring runs over the line below the title. */
+.task-open:focus-visible {
+  outline-offset: 0;
+}
+
+:is(.task-open, .task-grip, .under-open) > .icon {
+  flex: none;
+  width: var(--size-icon-small);
+  height: calc(var(--text-body) * var(--line-body));
+  color: var(--color-ink-soft);
+  transition: rotate var(--time-hover);
+}
+
+.task-open:hover > .icon {
+  color: var(--color-ink);
+}
+
+:is(.task-open, .under-open)[aria-expanded="false"] > .icon {
+  rotate: -90deg;
+}
+
+.task-number {
+  flex: none;
+  min-width: var(--task-number);
+  color: var(--color-ink-soft);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(var(--text-body) * var(--line-body));
+}
+
+.task-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-body);
+  font-weight: var(--title-weight, var(--weight-medium));
+}
+
+.task-choice {
+  --title-weight: var(--weight-normal);
+}
+
+.task:is([data-state="done"], [data-state="dropped"]) .task-title {
+  color: var(--color-ink-soft);
+}
+
+.task-state {
+  flex: none;
+  padding-block: 7px;
+  line-height: calc(var(--text-body) * var(--line-body));
+}
+
+/* For whoever points at the task or is in it with the keyboard. Until then it
+   can't be reached, or Tab would stop there in each row. */
+.task-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  visibility: hidden;
+}
+
+/* And not `visible`: all of the page can be hidden behind a tab. While its menu is
+   open the keyboard is there, and has to find its way back. */
+.task-actions:is(.tasks-stay, :has([aria-disabled], [aria-expanded="true"])) {
+  visibility: inherit;
+}
+
+.task:is(:hover, :focus-within) > .task-line > .task-actions {
+  visibility: inherit;
+}
+
+/* As high as the row they are in, at every size of the text. */
+:is(.task-actions, .under-actions, .tasks-more > .task-line) .button {
+  min-height: calc(var(--text-body) * var(--line-body) + 14px);
+  padding-block: 0;
+}
+
+/* One after the other, with a dot in between. */
+.task-notes {
+  display: flex;
+  flex-wrap: wrap;
+  padding-block-end: 7px;
+  padding-inline-start: var(--task-inset);
+  font-size: var(--text-small);
+}
+
+.task-notes > span:not(:last-child)::after {
+  content: "\00b7";
+  padding-inline: var(--space-2);
+}
+
+/* An opened one --------------------------------------------------------------------- */
+
+.task-body {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  max-width: calc(var(--size-text-column) + var(--task-inset));
+  padding-block: var(--space-1) var(--space-4);
+  padding-inline-start: var(--task-inset);
+}
+
+.task-text {
+  font-size: var(--text-body);
+  line-height: var(--line-body);
+  white-space: pre-wrap;
+}
+
+.task-body .plan-link {
+  font-size: inherit;
+}
+
+/* Below its button it needs no more room than that. */
+.task-soft + .task-versions {
+  width: 100%;
+}
+
+.task-versions > li {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding: var(--space-3) 0 var(--space-3) var(--space-4);
+  border-inline-start: var(--edge) solid var(--color-card-edge-strong);
+}
+
+.task-after {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.task-choices {
+  /* What scrolls also cuts, and the ring around a box needs some room. */
+  width: calc(100% + var(--space-2));
+  max-height: 260px;
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding-inline-start: var(--space-2);
+  overflow-y: auto;
+}
+
+.task-choice {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.task-choice > input {
+  margin-block-start: 1px;
+}
+
+.task-trouble {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding-block-end: var(--space-2);
+}
+
+.task > .task-trouble {
+  padding-inline-start: var(--task-inset);
+}
+
+/* Moving one with the mouse ---------------------------------------------------------- */
+
+/* It is in the edge of the page, so the text of a row stays where it is. */
+.task-grip {
+  position: absolute;
+  inset-block-start: 7px;
+  inset-inline-start: calc(-1 * var(--space-4));
+  display: flex;
+  align-items: center;
+  width: var(--space-4);
+  height: calc(var(--text-body) * var(--line-body));
+  color: var(--color-ink-soft);
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.task:hover > .task-grip,
+.task[data-held] > .task-grip {
+  opacity: 1;
+}
+
+.task[data-held] > .task-grip {
+  cursor: grabbing;
+}
+
+.task[data-held] > :not(.task-grip) {
+  opacity: 0.45;
+}
+
+.task[data-drop]::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline: 0;
+  height: 3px;
+  background: var(--color-focus);
+  border-radius: 2px;
+}
+
+.task[data-drop="after"]::before {
+  inset-block: auto -2px;
+}
+
+/* What is written ------------------------------------------------------------------------- */
+
+.task-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.task-body > div:has(> .task-form) {
+  width: 100%;
+}
+
+/* As large as what is in it, up to where the page would be about nothing else. */
+.task-form .area {
+  field-sizing: content;
+  min-height: calc(2 * var(--text-body) * var(--line-body) + 20px);
+  max-height: 45vh;
+}
+
+.task-form .problem {
+  align-self: start;
+}
+
+.task-new {
+  max-width: calc(var(--size-text-column) + var(--task-inset));
+  padding-block: var(--space-3) var(--space-4);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.tasks-note + .task-new {
+  border-block-start: 0;
+}
+
+.task-changed,
+.task-stray {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-card);
+  font-size: var(--text-interface);
+}
+
+.task-stray {
+  margin-block-end: var(--space-4);
+}
+
+.task-changed > blockquote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-height: 40vh;
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--edge-focus) solid var(--color-card-edge-strong);
+  overflow-y: auto;
+}
+
+/* What an agent suggests ------------------------------------------------------------------- */
+
+.suggestions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.suggestion {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.suggestion:focus-visible {
+  outline-offset: 4px;
+  border-radius: var(--radius-inner);
+}
+
+.suggestion-title {
+  --title-weight: var(--weight-strong);
+
+  max-width: 100%;
+  font-size: var(--text-body);
+  font-weight: var(--title-weight);
+  line-height: var(--line-body);
+}
+
+.suggestion-title > .task-number {
+  font-weight: var(--weight-normal);
+}
+
+.suggestion-says {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+/* Two texts beside each other may take all the room there is. */
+.suggestion-says:not(:has(> .compared)) {
+  max-width: calc(var(--size-text-column) + var(--space-5));
+}
+
+/* As much as fits beside others. What is cut can't be said yes to. */
+.suggestion-says[data-cut] .task-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.suggestion-says > blockquote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--edge-focus) solid var(--color-card-edge-strong);
+}
+
+.suggestion > .buttons {
+  align-items: center;
+  margin-block-start: var(--space-1);
+}
+
+.suggestion > div:has(> .task-form) {
+  width: 100%;
+}
+
+/* One line for what became of it, where it was. */
+.suggestion-answered {
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+}
+
+.suggestion-answered > .suggestion-title {
+  --title-weight: var(--weight-normal);
+
+  flex: 1 1 240px;
+  color: var(--color-ink-soft);
+}
+
+/* Both texts of a task, each part of the one beside the same part of the other, or
+   above it where there is no room for two. */
+.suggestion-says:has(> .compared) {
+  container: compared / inline-size;
+}
+
+.compared {
+  display: grid;
+  gap: var(--space-3) var(--space-4);
+}
+
+@container compared (width >= 420px) {
+  .compared {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.compared-side {
+  min-width: 0;
+}
+
+.compared-side[data-both] {
+  grid-column: 1 / -1;
+}
+
+.compared :is(ins, del) {
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.compared ins {
+  text-decoration-color: var(--color-focus);
+}
+
+.compared del {
+  color: var(--color-ink-soft);
+}
+
+/* In a message: one line, and the rest once somebody wants it. */
+.under {
+  margin-block-start: var(--space-2);
+}
+
+.under-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+}
+
+p.under-line {
+  margin-block-start: var(--space-2);
+}
+
+.under-open {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font: inherit;
+  font-size: var(--text-interface);
+  text-align: start;
+  cursor: pointer;
+}
+
+.under-open > .kind-icon {
+  display: flex;
+  flex: none;
+}
+
+/* How many there are, and how many wait, is always there in full. */
+.under-what {
+  min-width: 0;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+/* These have what is left. They are gone before the words above need a second
+   line, which is why they shrink so much faster. */
+.under-titles {
+  flex-shrink: 1000000;
+  min-width: 0;
+  overflow: hidden;
+  padding-inline-start: var(--space-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The titles stay behind what says how many they are. */
+.under-open:hover > .under-what {
+  text-decoration: underline;
+  text-decoration-color: var(--color-ink-soft);
+  text-underline-offset: 3px;
+}
+
+.under-titles > bdi:not(:last-child)::after {
+  content: "\00b7";
+  padding-inline: var(--space-2);
+}
+
+.under-actions {
+  flex: none;
+  margin-inline-start: auto;
+  visibility: hidden;
+}
+
+.under-actions:is([data-stays], :has([aria-disabled])),
+.under-line:is(:hover, :focus-within) > .under-actions {
+  visibility: inherit;
+}
+
+.under-body {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+}
+
+.under-body > .suggestions {
+  width: 100%;
+}
+
+.under-rest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block-start: var(--space-2);
+}
+
+.under-rest .plan-link {
+  color: inherit;
+  font-size: inherit;
+}
+
+.under-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+
+/* An agent looks at the list, when somebody asks for it. */
+.compare {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  max-width: var(--size-text-column);
+  padding-block: var(--space-3);
+  font-size: var(--text-interface);
+}
+
+.compare:focus-visible {
+  outline: none;
+}
+
+.compare:not([data-step]) .button {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+/* Below the list --------------------------------------------------------------------------- */
+
+.tasks-more {
+  padding-block-start: var(--space-3);
+}
+
+.tasks-more h4 {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+}
+
+.tasks-fold {
+  flex: none;
+  font-weight: var(--weight-medium);
+}
+
+@container plan (width < 480px) {
+  /* The words are in the task itself and in its menu. */
+  .task:not(:has(.tasks-stay))
+    .task-actions
+    > .button:not([aria-haspopup]):not(:only-child) {
+    display: none;
+  }
+
+  .task-body,
+  .task:has(> .task-body) > .task-trouble {
+    padding-inline-start: calc(var(--size-icon-small) + var(--space-2));
+  }
+
+  .task-line:has(> .tasks-stay) {
+    flex-wrap: wrap;
+  }
+
+  .tasks-stay {
+    padding-inline-start: calc(var(--size-icon-small) - var(--space-1));
+  }
+}
+
+/* In the header of a session. Where there is little room only the number is left:
+   see threads.css. */
+.to-plan .kind-icon {
+  display: flex;
+}
+
+.to-plan-new::after {
+  content: attr(data-new);
+  color: var(--color-ink-soft);
+  font-weight: var(--weight-normal);
+}

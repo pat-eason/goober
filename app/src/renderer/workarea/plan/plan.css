@@ -1,0 +1,147 @@
+/* The plan of a session. It is one page that is read from top to bottom, with as
+   much room as its pane has, so it goes by that and not by the window. */
+
+.plan {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--color-panel);
+  container: plan / inline-size;
+}
+
+.plan-page {
+  display: flex;
+  flex-direction: column;
+  max-width: 760px;
+  padding: var(--space-4) var(--space-5) calc(2 * var(--space-5));
+  overflow-wrap: anywhere;
+}
+
+@container plan (width < 480px) {
+  .plan-page {
+    padding-inline: var(--space-4);
+  }
+}
+
+.plan h2 {
+  font-size: var(--text-screen);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-tight);
+}
+
+/* The keyboard goes on there, and it is nothing to press. */
+.plan h2:focus-visible {
+  outline: none;
+}
+
+.plan :is(h3, h4) {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.plan-header {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding-block-end: var(--space-4);
+}
+
+.plan-covers {
+  max-width: var(--size-text-column);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.plan-link {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-interface);
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--color-ink-soft);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.plan-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.plan-back {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-ink-soft);
+  text-decoration: none;
+}
+
+.plan-back:hover {
+  color: var(--color-ink);
+}
+
+.plan-back .icon {
+  flex: none;
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+.plan-closed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-block-start: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+  font-size: var(--text-interface);
+}
+
+.plan-closed > p {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.plan-part,
+.plan-group {
+  padding-block: var(--space-4);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.plan-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: calc(var(--size-control) - 4px);
+}
+
+.plan-part-head > h3 {
+  min-width: 0;
+}
+
+.plan-part-head > :last-child:not(h3) {
+  margin-inline-start: auto;
+}
+
+.plan-group-note {
+  margin-block-end: var(--space-3);
+}
+
+.plan-count {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-normal);
+}
+
+.plan-none {
+  padding-block: var(--space-4);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+  color: var(--color-ink-soft);
+}

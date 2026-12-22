@@ -65,6 +65,7 @@ test("drawer_not_a_mode: the lists are in the drawer, and nowhere else", () => {
   expect(kinds).toEqual([
     "workarea/kinds/coding-run.tsx",
     "workarea/kinds/file.tsx",
+    "workarea/kinds/plan.tsx",
     "workarea/kinds/session.tsx",
     "workarea/kinds/terminal.tsx",
     "workarea/kinds/thread.tsx",

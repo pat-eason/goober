@@ -12,7 +12,15 @@
 import type { TabKind } from "@goober/protocol";
 import { useEffect } from "react";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
-import { MAIN, NEW, PROJECTS, placeOf, THREADS } from "../nav/places.ts";
+import {
+  goTo,
+  MAIN,
+  NEW,
+  PLAN,
+  PROJECTS,
+  placeOf,
+  THREADS,
+} from "../nav/places.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf, parseRoute } from "../shell/routes.ts";
@@ -20,6 +28,7 @@ import { TERMINALS } from "../terminal/place.ts";
 import { knownThreads } from "../threads/data/threads.ts";
 import { openThreads } from "../threads/open.ts";
 import type { Area } from "../workarea/data/area.ts";
+import { areaOf } from "../workarea/data/areas.ts";
 import {
   bringBack,
   isSameSight,
@@ -41,7 +50,7 @@ const WORDS: Record<TabKind, string> = {
   thread: "thread",
   terminal: "terminal",
   coding_run: "run",
-  plan: "plan",
+  plan: PLAN,
   file: "file",
 };
 const KINDS = new Map(
@@ -57,18 +66,20 @@ export function wishOf([word = "", ref]: readonly string[]): Wish {
   if (word === THREADS) return "threads";
   const kind = KINDS.get(word);
   if (kind === undefined) return "as_left";
-  if (kind === "session") return { kind, ref: undefined };
+  // There is one of each in a session, and it is the session's.
+  if (kind === "session" || kind === "plan") return { kind, ref: undefined };
   return ref === undefined ? "as_left" : { kind, ref };
 }
 
 /** The session by itself is where its own tab is. */
-export const addressOfTab = (
+export function addressOfTab(
   session: string,
   { kind, ref }: { kind: TabKind; ref: string | null },
-): string =>
-  kind === "session" || ref === null
-    ? placeOf.session(session)
-    : addressOf(PROJECTS, "session", session, WORDS[kind], ref);
+): string {
+  if (kind === "session" || ref === null) return placeOf.session(session);
+  if (kind === "plan") return placeOf.plan(session);
+  return addressOf(PROJECTS, "session", session, WORDS[kind], ref);
+}
 
 const GONE = "This thread isn't here. It may never have been, or not any more.";
 const NO_THREADS = "This session has no threads yet.";
@@ -255,13 +266,21 @@ function follow(area: Area, from: Element | null): () => void {
       return;
     }
     const { kind } = wish;
-    const ref = kind === "session" ? session : (wish.ref ?? "");
+    // Without one it is the session's own, or its plan.
+    const ref = wish.ref ?? session;
     const { layout } = area.state();
     const tab = layout && tabFor(layout, { kind, ref });
     if (tab) return show(tab.id, start);
-    // Nothing here can show one of these yet.
-    if (kind === "session" || kind === "plan" || kind === "file")
-      return asLeft(start);
+    // Nothing here can show a file yet.
+    if (kind === "session" || kind === "file") return asLeft(start);
+    const open = () =>
+      quietly(() => {
+        const keyboard = isFree(start);
+        openTab(kind, ref, "pane_in_use", { area, keyboard }).catch((error) =>
+          say(error, kind),
+        );
+      });
+    if (kind === "plan") return open();
     try {
       const other = await answer(
         kind === "thread"
@@ -270,12 +289,7 @@ function follow(area: Area, from: Element | null): () => void {
       );
       if (!isLast()) return;
       if (other !== undefined) return location.replace(other);
-      quietly(() => {
-        const keyboard = isFree(start);
-        openTab(kind, ref, "pane_in_use", { area, keyboard }).catch((error) =>
-          say(error, kind),
-        );
-      });
+      open();
     } catch (error) {
       if (!isLast()) return;
       say(error, kind);
@@ -361,6 +375,57 @@ export async function addressOfProgram(
   return last === undefined
     ? placeOf.project(project)
     : addressOfTab(last, { kind, ref });
+}
+
+/**
+ * Take the user to a tab of a session, with the keyboard in it. One that was
+ * closed is opened again.
+ */
+export function goToTab(
+  session: string,
+  tab: { kind: TabKind; ref: string },
+): void {
+  const address = addressOfTab(session, tab);
+  // Nothing follows an address that is there already.
+  if (location.hash === address) turnToTab(areaOf({ session }), tab);
+  else goTo(tab.kind === "session" ? placeOf.thread(session) : address);
+}
+
+/**
+ * The same for the terminal of a coding run, wherever its tab is. Finding that
+ * out takes a moment, and the user can go on meanwhile. So this resolves to
+ * what takes them there.
+ */
+export async function wayToRun(
+  ref: string,
+  project: string,
+): Promise<() => void> {
+  const tab = { kind: "coding_run", ref } as const;
+  const { place } = await call("work_layout.find", tab);
+  if (place !== null && place !== "home" && "new" in place) {
+    // The address of a session that is still to begin says nothing of tabs, so
+    // this one comes to the front before it is shown.
+    const area = areaOf(place);
+    await area.ask(() => call("work_layout.get", { place }));
+    return () => {
+      turnToTab(area, tab);
+      goTo(placeOf.newIn(place.new));
+    };
+  }
+  const session =
+    place !== null && place !== "home"
+      ? place.session
+      : await lastSessionOf(project);
+  return () =>
+    session === undefined
+      ? goTo(placeOf.project(project))
+      : goToTab(session, tab);
+}
+
+function turnToTab(area: Area, thing: { kind: TabKind; ref: string }): void {
+  const { layout } = area.state();
+  const tab = layout && tabFor(layout, thing);
+  if (tab) void area.goTo(tab.id, true).catch(say);
 }
 
 /** The address of a program that has its tab somewhere else. */
