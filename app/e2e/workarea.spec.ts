@@ -568,7 +568,8 @@ test("resize_once_at_the_end: a program hears of a move once, when it is over", 
     // The page has drawn it by then.
     await desk.page.evaluate(() => new Promise(requestAnimationFrame));
   }
-  // An answer of each program shows that it had time to hear of anything.
+  // The hand rests, for much longer than the app waits until a size has settled.
+  await desk.page.waitForTimeout(600);
   expect(sizesOf(desk, "left")).toHaveLength(2);
   expect(sizesOf(desk, "right")).toHaveLength(1);
   await desk.page.mouse.up();
@@ -806,6 +807,16 @@ test("keys_only_to_focused_terminal: one of four hears what is typed and pasted"
   await desk.press("Enter");
   await desk.page.keyboard.type("!");
   await expect.poll(heard).toEqual(["a", "bbword", "one\rtwo!", "dd"]);
+
+  // A terminal that another window opens comes into view, and takes nothing.
+  const fifth = await desk.spawn("/bin/sh", "-c", "echo up; exec cat");
+  const { layout } = await desk.stored();
+  await desk.arrange(
+    splitOf("column", layout, paneOf(tabOf("terminal", fifth))),
+  );
+  await desk.reads(/^up/m, desk.terminal("Terminal 5"));
+  await desk.page.keyboard.type("?");
+  await expect.poll(heard).toEqual(["a", "bbword", "one\rtwo!?", "dd"]);
 });
 
 test("ended_tab_start_another: after the engine was killed, in its place and only by a click", async ({
@@ -934,6 +945,14 @@ test("workarea_a11y_tokens: Tab goes from each row to what is below it, and then
       if (tab) return `panel ${rows.findIndex((it) => it.contains(tab)) + 1}`;
       return it?.getAttribute("role") ?? "outside";
     });
+  /** A terminal shows it with its cursor, and everything else with a ring. */
+  const isSeen = () =>
+    desk.page.evaluate(() => {
+      const it = document.activeElement as HTMLElement;
+      const { outlineStyle, outlineWidth } = getComputedStyle(it);
+      const hasRing = outlineStyle !== "none" && outlineWidth !== "0px";
+      return hasRing || it.matches(".xterm-helper-textarea");
+    });
   /** From this tab on, until a terminal has the keyboard, which keeps Tab. */
   const walk = async (from: string) => {
     await desk.tab(from).focus();
@@ -941,6 +960,7 @@ test("workarea_a11y_tokens: Tab goes from each row to what is below it, and then
     while (seen.length < 6 && (await desk.inUse.count()) === 0) {
       await desk.press("Tab");
       const now = await at();
+      expect(await isSeen(), now).toBe(true);
       if (seen.at(-1) !== now) seen.push(now);
     }
     return seen;
