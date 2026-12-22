@@ -26,8 +26,9 @@ const MOST = 20;
 const made = new WeakMap<Area, Made[]>();
 
 /**
- * Show it at once and have it stored. Undefined when it changes nothing. `stored`
- * rejects when the engine did not take it, and then everything is as before.
+ * Show it at once and have it stored. What changes nothing is not sent, and can't
+ * be taken back. `stored` rejects when the engine did not take it, and then
+ * everything is as before. Undefined while the panes are not known yet.
  */
 export function makeMove(
   area: Area,

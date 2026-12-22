@@ -357,7 +357,14 @@ function Panes({
   const putBack = () => {
     if (held?.wasFilled) area.fill(true);
     setHeld(undefined);
-    announce("Put back.");
+    const what = held?.what;
+    const home =
+      what &&
+      ("tab" in what
+        ? stackWith(layout, what.tab)
+        : stackOf(layout, what.stack));
+    // Another window can have closed it meanwhile.
+    announce(home ? "Put back." : "It is no longer there.");
   };
 
   const shut = (stack: string) => {

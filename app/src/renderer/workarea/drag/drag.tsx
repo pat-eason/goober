@@ -294,7 +294,9 @@ export function DragLayer({
       : typeof found === "string"
         ? NO_PLAN[found]
         : capital(spotWords(layout, what, to, isolated(nameOf)));
-  useEffect(() => announce(`${words}.`), [words]);
+  useEffect(() => {
+    if (isThere) announce(`${words}.`);
+  }, [words, isThere]);
   // It has another size with other words.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above.
   useLayoutEffect(() => {

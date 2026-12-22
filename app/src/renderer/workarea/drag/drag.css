@@ -87,6 +87,11 @@
   border: var(--edge-focus) solid var(--color-focus);
 }
 
+/* It is about where the keyboard is now, and that is not in a picture. */
+.drag-frame .tab-hint {
+  display: none;
+}
+
 .drag-frame[data-lands] .tab[data-front] {
   box-shadow: none;
   outline: var(--edge-focus) solid var(--color-focus);

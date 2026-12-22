@@ -316,6 +316,19 @@ test("drag_places: one large on the left and two on the right, in two drags", as
         b: { split: { direction: "column", ratio: 0.5 } },
       },
     });
+
+  // Another session has its own panes, and both are there after a restart.
+  const shape = await desk.stored();
+  const { panes } = await hand.places();
+  const other = await desk.another("Receipts");
+  await other.show();
+  await other.shows("[Receipts, Session]");
+  await ws.goober.close();
+  await ws.launch();
+  await desk.show();
+  await desk.shows(`${SESSION} [Terminal 1] | [Terminal 2] | [Terminal 3]`);
+  expect(await desk.stored()).toEqual(shape);
+  expect((await new Hand(desk).places()).panes).toEqual(panes);
 });
 
 test("drag_places: a tab to every place that there is", async ({ ws }) => {
@@ -897,6 +910,9 @@ test("another window changes the tabs meanwhile, and no tab is lost", async ({
   await desk.arrange({ stack: { ...other, tabs: [session, two, three] } });
   await expect(hand.says).toHaveCount(0);
   await expect(hand.highlights).toHaveCount(0);
+  await expect(desk.page.locator(".unseen[role=status]")).toHaveText(
+    "It is no longer there.",
+  );
   const { version } = await desk.stored();
   await hand.letGo();
   await desk.shows(`${SESSION} [Terminal 2] Terminal 3`);
@@ -1037,6 +1053,32 @@ test("drag_a11y_tokens: it is said in words, stands still if wanted, and can be 
   }
   expect(seen).toEqual([...seen].sort());
   expect(seen).toContain(1);
+});
+
+test("a long name has its tooltip until it is dragged, and is then beside the pointer", async ({
+  ws,
+}) => {
+  const { desk, hand, session, terminals } = await withTerminals(ws, 2);
+  const { page } = desk;
+  const [one, two] = terminals as [LayoutTab, LayoutTab];
+  const name = "watch everything in the packages folder and run its tests";
+  await ws.call("terminal.rename", { id: `${one.ref}`, name });
+  await hand.arrange(splitOf("row", paneOf(session, one), paneOf(two)));
+  const { area } = await hand.places();
+  await desk.tab(name).hover();
+  await expect(desk.tip).toContainText(name);
+  await hand.take(name);
+  // Slowly over its own row and other tabs, which have tooltips too.
+  for (const x of [120, 60, 200, 300]) {
+    await hand.goTo({ x: area.x + x, y: area.y + 18 });
+    await expect(desk.tip).toHaveCount(0);
+  }
+  await page.waitForTimeout(1500);
+  await expect(desk.tip).toHaveCount(0);
+  await expect(page.locator(".drag-thing")).toHaveText(name);
+  await desk.press("Escape");
+  await hand.letGo();
+  await expect(page.locator(".drag-thing")).toHaveCount(0);
 });
 
 // What a program hears of it ------------------------------------------------------------
