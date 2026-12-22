@@ -10,7 +10,7 @@ mod projws;
 mod tasks;
 mod workspace;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::net::TcpListener;
 use std::process::Command;
 
@@ -242,53 +242,10 @@ fn inbox_untrusted_text() {
     assert_eq!(written.found_in(&later[0][0]), [0_usize; 0]);
 }
 
-/// The fields of each entry about the inbox in the registry of tools.
-fn registry() -> BTreeMap<String, BTreeMap<String, String>> {
-    let text = include_str!("../../../tools/registry/U50.toml");
-    let entries = text.split("[[entry]]\n").skip(1).map(|entry| {
-        let lines = entry.lines().filter_map(|line| line.split_once(" = "));
-        let of = |(name, value): (&str, &str)| (name.to_owned(), value.trim_matches('"').into());
-        let fields: BTreeMap<String, String> = lines.map(of).collect();
-        (fields["method"].clone(), fields)
-    });
-    entries.collect()
-}
-
-/// AC9: what a tool can read has no text in it but Goober's own, and what it can
-/// do is what the user can take back or has to click on.
+/// AC9: what a tool can read has no text in it but Goober's own. That tools get
+/// this list and not the other one is in `scripts/lib/tool-registry.test.ts`.
 #[test]
 fn inbox_assistant_coverage() {
-    let registry = registry();
-    let described = describe_protocol();
-    let methods = described["methods"].as_array().expect("a list").iter();
-    let methods = methods.map(|it| it["name"].as_str().expect("a name").to_owned());
-    let methods: Vec<_> = methods.filter(|it| it.starts_with("inbox.")).collect();
-    assert_eq!(registry.keys().cloned().collect::<Vec<_>>(), methods);
-    let field = |method: &str, name: &str| registry[method].get(name).map(String::as_str);
-    for (method, class, undo) in [
-        ("inbox.later", "1", Some("inbox.unlater")),
-        ("inbox.unlater", "1", Some("inbox.later")),
-        ("inbox.answer", "2", None),
-    ] {
-        assert_eq!(field(method, "class"), Some(class));
-        assert_eq!(field(method, "undo"), undo);
-        assert_eq!(field(method, "reads"), None);
-    }
-    let everybody = "{ assistant = true, mcp_look = true, mcp_change = true }";
-    let assistant = "{ assistant = true, mcp_look = false, mcp_change = false }";
-    let nobody = "{ assistant = false, mcp_look = false, mcp_change = false }";
-    for (method, who) in [
-        ("inbox.answer", assistant),
-        ("inbox.count", assistant),
-        ("inbox.items", nobody),
-        ("inbox.later", assistant),
-        ("inbox.list", everybody),
-        ("inbox.news", nobody),
-        ("inbox.unlater", assistant),
-    ] {
-        assert_eq!(field(method, "exposure"), Some(who), "{method}");
-    }
-
     let mut desk = Desk::new();
     let written = Written::new();
     let _tool = written.wait(&mut desk);
