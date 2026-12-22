@@ -93,6 +93,19 @@ export function openIn(
 export const previewIn = (layout: LayoutNode): LayoutTab | undefined =>
   tabsOf(layout).find(({ flags }) => flags?.preview);
 
+/** The layout in which this file is kept, so that the next one gets its own tab. */
+export function keepFile(layout: LayoutNode, file: LayoutTab): LayoutNode {
+  // By what it shows. Another file can have taken its place in the meantime.
+  const tab = tabFor(layout, file);
+  if (!tab?.flags?.preview) return layout;
+  const flags = { ...tab.flags, preview: false };
+  return changeStacks(layout, (stack) =>
+    stack.tabs.includes(tab)
+      ? replace(stack, tab.id, { ...tab, flags })
+      : stack,
+  );
+}
+
 /**
  * The tab of a file shows it in the way that was asked for last. It stays a
  * preview only as long as nobody wants to keep it.

@@ -45,6 +45,7 @@ import {
   useFacts,
 } from "./kinds/kinds.ts";
 import { startTerminal } from "./kinds/terminal.tsx";
+import { keepFile } from "./layout/open.ts";
 import {
   type Divider,
   equalise,
@@ -403,6 +404,8 @@ function Panes({
     show(tab, false);
     setRenaming({ tab: tab.id, from });
   };
+  const keepOpen = (tab: LayoutTab) =>
+    void tell(area.change((now) => keepFile(now, tab), { again: true }));
   const rename = (tab: LayoutTab, name: string | undefined) => {
     setRenaming(undefined);
     if (name !== undefined && tab.ref !== null)
@@ -609,6 +612,7 @@ function Panes({
               else if (tab) open({ is: "tab", at, tab: tab.id });
             }}
             startRenaming={startRenaming}
+            keep={keepOpen}
             rename={rename}
             showAll={fill}
             grab={grab}
@@ -717,6 +721,7 @@ function Panes({
           close={closeOverlay}
           act={{
             rename: () => startRenaming(menuTab),
+            keep: () => keepOpen(menuTab),
             splitRight: () => start("split_right"),
             splitBelow: () => start("split_below"),
             moveTo: () => openMoveTo({ tab: menuTab.id }, overlay.at),

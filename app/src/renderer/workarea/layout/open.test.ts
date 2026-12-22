@@ -5,7 +5,7 @@ import {
 } from "@goober/protocol";
 import { expect, test } from "vitest";
 import { counted, countedIds } from "../testing/layouts.ts";
-import { openIn, type Where } from "./open.ts";
+import { keepFile, openIn, type Where } from "./open.ts";
 import { shownPanes } from "./shown.ts";
 import { stackOf, stacksOf, tabsOf } from "./tree.ts";
 
@@ -168,6 +168,17 @@ test("file_opens_as_preview_tab: one that is kept stays, and none is there twice
   expect(files(more)).toBe("a, b, [y look] | c, d, x keep, [z keep]");
   // Nothing is new, so nothing has to be stored.
   expect(look(more, file("y", false)).layout).toBe(more);
+});
+
+test("file_opens_as_preview_tab: its tab can keep it, and nothing else moves", () => {
+  const { layout, tab } = look(TWO, file("x", false));
+  const other = look(layout, file("y", false), "p");
+  const stays = keepFile(layout, tab);
+  expect(files(stays)).toBe("[a], b | c, d, [x keep]");
+  expect(keepFile(stays, tab)).toBe(stays);
+  // Another file is there by now. Nobody has asked for that one to stay.
+  expect(keepFile(other.layout, tab)).toBe(other.layout);
+  expect(keepFile(TWO, tab)).toBe(TWO);
 });
 
 test("an empty area has nothing to split, so the first one gets all of it", () => {

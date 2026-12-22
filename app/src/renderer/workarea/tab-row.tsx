@@ -68,6 +68,8 @@ export interface RowProps {
     start?: string,
   ) => void;
   startRenaming: (tab: LayoutTab) => void;
+  /** A file that was only looked at stays from now on. */
+  keep: (tab: LayoutTab) => void;
   rename: (tab: LayoutTab, name: string | undefined) => void;
   showAll: () => void;
   /** Take hold of something, which can be the beginning of a drag. */
@@ -433,7 +435,9 @@ function Tab({
           tabIndex={isFront ? 0 : -1}
           onPointerDown={(event) => row.grab({ tab: tab.id }, event)}
           onClick={() => row.show(tab, true)}
-          onDoubleClick={() => row.startRenaming(tab)}
+          onDoubleClick={() =>
+            tab.flags?.preview ? row.keep(tab) : row.startRenaming(tab)
+          }
           onKeyDown={(event) => {
             row.tips.used(tab.id);
             onKeyDown(event);

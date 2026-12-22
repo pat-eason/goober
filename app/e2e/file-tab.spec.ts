@@ -162,6 +162,40 @@ test("file_opens_as_preview_tab: one tab to look at files, and one for each that
   expect(written.filter((path) => !path.startsWith("goober.db"))).toEqual([]);
 });
 
+test("file_opens_as_preview_tab: its own tab can keep it, by a double click or by keys", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const { page } = desk;
+  await put(made, "a.txt", "a\n");
+  await put(made, "b.txt", "b\n");
+  await put(made, "c.txt", "c\n");
+  await toSize(ws, 1440, 900);
+  await toggle(desk);
+
+  await changeOf(page, "a.txt").click();
+  await desk.shows(`${SESSION} [a.txt, File, preview]`);
+  await desk.tab("a.txt").dblclick();
+  await desk.shows(`${SESSION} [a.txt, File]`);
+  await expect
+    .poll(async () => (await tabOfFile(desk, "a.txt")).flags?.preview)
+    .toBe(false);
+
+  await changeOf(page, "b.txt").click();
+  await desk.shows(`${SESSION} a.txt, File [b.txt, File, preview]`);
+  await desk.tab("b.txt").click({ button: "right" });
+  await expect(desk.menu.getByRole("menuitem").first()).toHaveText("Keep open");
+  await desk.press("Enter");
+  await desk.shows(`${SESSION} a.txt, File [b.txt, File]`);
+
+  await changeOf(page, "c.txt").click();
+  await desk.shows(`${SESSION} a.txt, File b.txt, File [c.txt, File, preview]`);
+  // There is nothing to keep of one that stays anyway.
+  await desk.tab("b.txt").click({ button: "right" });
+  await expect(desk.menu).toBeVisible();
+  await expect(desk.menu.getByText("Keep open")).toHaveCount(0);
+});
+
 test("drawer_state_per_session: the file that was opened last is found again", async ({
   ws,
 }) => {
