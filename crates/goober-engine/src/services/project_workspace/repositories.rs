@@ -31,9 +31,12 @@ const REMOVAL: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone)]
 pub(in crate::services) struct Known {
     pub(super) id: Id,
-    pub(super) wire: wire::Repository,
-    pub(super) setup: Option<String>,
+    pub(in crate::services) wire: wire::Repository,
+    pub(in crate::services) setup: Option<String>,
+    /// Another one after each change, also back to what there was before.
+    pub(in crate::services) setup_id: Option<String>,
     pub(in crate::services) copy_files: Vec<String>,
+    pub(in crate::services) copy_id: Option<String>,
     /// None once it was removed, like the next one.
     main_path: Option<String>,
     pub(in crate::services) common_dir: Option<PathBuf>,
@@ -52,6 +55,7 @@ impl Known {
         RepositoryDetails {
             repository: self.wire,
             setup_command: self.setup,
+            setup_command_id: self.setup_id,
             copy_files: self.copy_files,
         }
     }
@@ -67,7 +71,7 @@ fn shown(text: Option<&StoredText>) -> Option<&str> {
 const REPOSITORY: &str = "
     SELECT r.id, r.name_content_id, n.body, r.main_path_content_id, m.body,
       r.default_base_ref_content_id, d.body, s.body, c.body, r.removed_seq IS NOT NULL,
-      r.git_common_dir, r.created_seq
+      r.git_common_dir, r.created_seq, r.setup_content_id, r.copy_content_id
     FROM repository AS r
       LEFT JOIN content AS n ON n.id = r.name_content_id
       LEFT JOIN content AS m ON m.id = r.main_path_content_id
@@ -96,32 +100,28 @@ fn repository(row: &Row<'_>) -> rusqlite::Result<wire::Repository> {
     })
 }
 
-pub(super) fn find(db: &impl Rows, text_id: &str) -> Result<Known, WorkspaceError> {
+pub(in crate::services) fn find(db: &impl Rows, text_id: &str) -> Result<Known, WorkspaceError> {
     let missing = || refused("repository_not_found", "there is no such repository");
     let id = id(text_id).ok_or_else(missing)?;
     let sql = format!("{REPOSITORY} WHERE r.id = ?1");
     let found = db.one(&sql, [id.as_str()], |row| {
         let files: Option<String> = row.get(8)?;
-        Ok((
-            repository(row)?,
-            row.get::<_, Option<String>>(7)?,
-            files,
-            row.get::<_, Option<String>>(4)?,
-            row.get::<_, Option<String>>(10)?,
-        ))
+        let common_dir: Option<String> = row.get(10)?;
+        Ok(Known {
+            id: id.clone(),
+            wire: repository(row)?,
+            setup: row.get(7)?,
+            setup_id: row.get(12)?,
+            // Goober wrote it as a JSON list.
+            copy_files: files
+                .and_then(|files| serde_json::from_str(&files).ok())
+                .unwrap_or_default(),
+            copy_id: row.get(13)?,
+            main_path: row.get(4)?,
+            common_dir: common_dir.map(PathBuf::from),
+        })
     })?;
-    let (wire, setup, files, main_path, common_dir) = found.ok_or_else(missing)?;
-    Ok(Known {
-        id,
-        wire,
-        setup,
-        // Goober wrote it as a JSON list.
-        copy_files: files
-            .and_then(|files| serde_json::from_str(&files).ok())
-            .unwrap_or_default(),
-        main_path,
-        common_dir: common_dir.map(PathBuf::from),
-    })
+    found.ok_or_else(missing)
 }
 
 /// One that new workspaces can be made from.

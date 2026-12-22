@@ -17,6 +17,9 @@
 //! Both steps of the user's need an [`AppOrigin`], which only the app's own
 //! connection has.
 //!
+//! A list that is there all the time is not put here. Everything in it says which
+//! version it is, the screen sends that back, and [`same`] compares.
+//!
 //! The codes that say "this is not what was shown" are made here and nowhere
 //! else, and `scripts/check-bound-action.sh` makes sure of it. A service that
 //! made one itself would have compared in a way of its own.
@@ -53,6 +56,8 @@ pub enum Kind {
     Review,
     /// What the assistant or an outside tool asks for.
     Card,
+    /// Something that waits in the decision inbox, or its command elsewhere.
+    Item,
 }
 
 impl Kind {
@@ -61,11 +66,23 @@ impl Kind {
             Self::TaskReview | Self::TaskConfirmation => "tasks_changed",
             Self::Handoff | Self::Review => "preview_stale",
             Self::Card => "card_stale",
+            Self::Item => "item_stale",
         };
         WorkspaceError::refused(
             code,
             "this is not what was shown any more; look at it again",
         )
+    }
+}
+
+/// Whether what the screen sends back is what there is now. For something with a
+/// version of its own: an id or a number that no other version of it ever has,
+/// and None for what is not there any more. Whoever acts on it has to ask in the
+/// transaction in which that is done.
+pub fn same<T: PartialEq + ?Sized>(kind: Kind, shown: &T, now: &T) -> Result<(), WorkspaceError> {
+    match shown == now {
+        true => Ok(()),
+        false => Err(kind.changed()),
     }
 }
 
@@ -269,7 +286,12 @@ mod tests {
             (Kind::Handoff, "preview_stale"),
             (Kind::Review, "preview_stale"),
             (Kind::Card, "card_stale"),
+            (Kind::Item, "item_stale"),
         ] {
+            assert_eq!(code(same(kind, &Some("7"), &Some("7"))), "ok");
+            for now in [Some("8"), Some("77"), None] {
+                assert_eq!(code(same(kind, &Some("7"), &now)), stale);
+            }
             let id = shown(&previews, kind);
             let taken = previews.remove::<u32>(kind, id.as_str());
             let taken = taken.expect("it is there");

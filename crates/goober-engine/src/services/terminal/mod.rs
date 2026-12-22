@@ -120,6 +120,8 @@ struct Live {
     holder: Mutex<u64>,
     /// Counts input that can be an answer to a question.
     answers: watch::Sender<u64>,
+    /// The user has ended the program, or closed its terminal.
+    let_go: watch::Sender<bool>,
     /// Its end is in the database, or could not be written down.
     recorded: watch::Sender<bool>,
     started: Instant,
@@ -276,6 +278,7 @@ impl Terminals {
             hook_token,
             holder: Mutex::new(connection),
             answers: watch::Sender::new(0),
+            let_go: watch::Sender::new(false),
             recorded: watch::Sender::new(false),
             started: Instant::now(),
             _place: place,
@@ -391,6 +394,7 @@ impl Terminals {
         id: &str,
     ) -> Result<Versioned<wire::Terminal>, WorkspaceError> {
         let live = self.hold(origin, id)?;
+        live.let_go.send_replace(true);
         self.stop(&live).await;
         self.get(id.to_owned()).await
     }
@@ -398,6 +402,7 @@ impl Terminals {
     /// Like [`kill`](Self::kill), and then let go of what the terminal showed.
     pub async fn close(&self, origin: &AppOrigin, id: &str) -> Result<(), WorkspaceError> {
         let live = self.hold(origin, id)?;
+        live.let_go.send_replace(true);
         self.stop(&live).await;
         self.running().terminals.remove(id);
         Ok(())
@@ -470,6 +475,12 @@ impl Terminals {
     /// question: Return, Escape, a digit, "y" or "n". What it was is not told.
     pub fn answers(&self, id: &str) -> Option<watch::Receiver<u64>> {
         Some(self.live(id).ok()?.answers.subscribe())
+    }
+
+    /// Becomes true when the user ends the program of a terminal, which tells
+    /// that apart from one that ends by itself or with the engine.
+    pub(crate) fn let_go(&self, id: &str) -> Option<watch::Receiver<bool>> {
+        Some(self.live(id).ok()?.let_go.subscribe())
     }
 
     /// The terminal whose program is among these processes, and which of them it

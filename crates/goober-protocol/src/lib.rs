@@ -17,6 +17,7 @@ pub mod files;
 pub mod frame;
 pub mod handoff;
 pub mod handshake;
+pub mod inbox;
 pub mod litellm;
 pub mod message;
 pub mod models;

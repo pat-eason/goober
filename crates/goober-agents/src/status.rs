@@ -144,6 +144,9 @@ pub enum Busy {
 pub struct Details {
     pub reason: Option<Reason>,
     pub question: Option<Question>,
+    /// How often it has asked something. Tells two questions apart that say the
+    /// same.
+    pub asked: u64,
     pub tool: Option<String>,
     /// Things that run beside the session, as far as is known.
     pub running: usize,
@@ -159,6 +162,7 @@ pub struct Status {
     state: State,
     reason: Option<Reason>,
     asks: Option<Asks>,
+    asked: u64,
     /// Where to go back to once a question of a subagent was answered, or the
     /// program goes on.
     before: State,
@@ -196,6 +200,7 @@ impl Status {
             state: State::Starting,
             reason: None,
             asks: None,
+            asked: 0,
             before: State::Starting,
             // Nothing runs yet, so this is known.
             background: Background {
@@ -223,6 +228,7 @@ impl Status {
         Details {
             reason: self.reason,
             question: asks.and_then(|it| it.question.clone()),
+            asked: self.asked,
             tool: asks.and_then(|it| it.tool.clone()),
             running: running + self.sent_off,
             wakeups: self.background.wakeups,
@@ -357,6 +363,7 @@ impl Status {
         self.go(State::NeedsYou, now);
         self.reason = Some(Reason::Question);
         self.asks = asks;
+        self.asked += 1;
     }
 
     /// The user typed something that can be an answer, or it is known that they
@@ -555,6 +562,7 @@ mod tests {
 
         // Deny, after which it goes on with something else and ends.
         run.on(asks("Bash", false));
+        assert_eq!(run.status.details().asked, 2, "the same again is another");
         assert_eq!(run.types(), State::Working);
         assert_eq!(run.on(ended(Some(0), 0, 0)), State::Done);
         assert_eq!(run.on(Event::Prompted), State::Working);

@@ -62,6 +62,14 @@ pub(super) enum Message {
     Seen,
 }
 
+/// What a run says about itself, for whoever asks.
+#[derive(Default)]
+struct Shown {
+    live: CodingRunLive,
+    /// The number of the question in it. It changes together with that.
+    asked: u64,
+}
+
 /// A run whose program runs, or is just starting.
 pub(super) struct Live {
     pub(super) run: Id,
@@ -74,7 +82,7 @@ pub(super) struct Live {
     /// What its tool is.
     adapter: Adapter,
     inbox: mpsc::Sender<Message>,
-    shown: Mutex<CodingRunLive>,
+    shown: Mutex<Shown>,
     /// When a second began, and the connections since.
     recent: Mutex<(Instant, u32)>,
     connections: Arc<Semaphore>,
@@ -110,7 +118,15 @@ impl Live {
     }
 
     pub(super) fn shown(&self) -> CodingRunLive {
-        lock(&self.shown).clone()
+        lock(&self.shown).live.clone()
+    }
+
+    /// The same, with the number of the question that it asks. It grows with
+    /// each question of this program.
+    pub(super) fn asks(&self) -> Option<(u64, CodingRunLive)> {
+        let shown = lock(&self.shown);
+        let asks = shown.live.question.is_some();
+        asks.then(|| (shown.asked, shown.live.clone()))
     }
 
     /// How many reports have counted, and how many connections are still being
@@ -195,6 +211,8 @@ impl Agents {
         let terminals = &self.inner.terminals;
         let terminal = live.terminal.as_str();
         let mut keys = terminals.answers(terminal);
+        // The terminal can be gone when its program is.
+        let let_go = terminals.let_go(terminal);
         let ended = terminals.ended(terminal);
         tokio::pin!(ended);
         let mut ticks = interval(limits.tick);
@@ -219,7 +237,7 @@ impl Agents {
                             if let Some(event) = adapter.event(&report) {
                                 status.report(event, report.at, begun.elapsed());
                             }
-                            lock(&live.shown).reported_at = Some(now());
+                            lock(&live.shown).live.reported_at = Some(now());
                             live.taken.fetch_add(1, Ordering::SeqCst);
                         }
                     }
@@ -257,6 +275,7 @@ impl Agents {
         let end = if parking { "parked" } else { "ended" };
         let change = Change {
             state: Some(end),
+            by_user: let_go.is_some_and(|it| *it.borrow()),
             ..Change::default()
         };
         self.write_change(&live, change).await;
@@ -290,11 +309,15 @@ impl Agents {
         });
         let changed = {
             let mut shown = lock(&live.shown);
+            // The same words can be another question.
+            let again = question.is_some() && shown.asked != details.asked;
+            shown.asked = details.asked;
+            let shown = &mut shown.live;
             shown.reason = details.reason.map(|it| it.as_str().to_owned());
             shown.running = count(details.running);
             shown.wakeups = count(details.wakeups);
             shown.last_step = details.last_step.map(step);
-            let changed = shown.question != question;
+            let changed = again || shown.question != question;
             shown.question.clone_from(&question);
             changed
         };
@@ -334,6 +357,7 @@ impl Agents {
             reason: next.reason.map(Reason::as_str),
             running: next.running,
             wakeups: next.wakeups,
+            by_user: false,
         };
         self.write_change(live, change).await;
         *stored_now = next;

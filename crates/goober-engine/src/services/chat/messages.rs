@@ -9,6 +9,7 @@ use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 
+use super::till::Today;
 use super::{Chat, ChatError, Place, history, lock, merges, send};
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
@@ -176,7 +177,10 @@ fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
     })
 }
 
-pub(super) fn one_burst(db: &impl Rows, id: &Id) -> Result<Versioned<Burst>, ChatError> {
+pub(in crate::services) fn one_burst(
+    db: &impl Rows,
+    id: &Id,
+) -> Result<Versioned<Burst>, ChatError> {
     let value = db.one(&format!("{BURST} WHERE b.id = ?1"), [id.as_str()], burst)?;
     let missing = || ChatError::refused("burst_not_found", "there is no such burst");
     Ok(Versioned {
@@ -249,6 +253,11 @@ impl Chat {
 
     pub async fn usage_today(&self) -> Result<UsageToday, ChatError> {
         Ok(self.inner.till.usage_today().await?)
+    }
+
+    /// None when nothing was asked for today.
+    pub(in crate::services) async fn spent_today(&self) -> Result<Option<Today>, StoreError> {
+        self.inner.till.spent_today().await
     }
 
     /// What one agent did on the same day.

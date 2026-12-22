@@ -657,8 +657,9 @@ seed_fail "a service says that a preview is stale" $G $OTHER 'WorkspaceError::re
 seed_fail "a service says that a card is stale" $G $OTHER 'let code = "card_stale";'
 seed_fail "the tasks compare by themselves" $G $TASKS/confirm/x.rs 'Err(refuse("tasks_changed"))'
 seed_fail "another crate does" $G crates/goober-mcp/src/x.rs 'const STALE: &str = "card_stale";'
+seed_fail "the inbox compares by itself" $G crates/goober-engine/src/services/inbox/x.rs 'refused("item_stale", "no")'
 seed_fail "nothing makes the codes any more" $G $TASKS/confirm/mod.rs 'fn x() {}'
-seed_pass "bound.rs makes them" $G $BOUND 'let all = ["preview_stale", "card_stale", "tasks_changed"];'
+seed_pass "bound.rs makes them" $G $BOUND 'let all = ["preview_stale", "card_stale", "tasks_changed", "item_stale"];'
 seed_pass "a comment names one" $G $OTHER '// The answer is "tasks_changed" then.'
 
 # --- check-release-features -------------------------------------------------

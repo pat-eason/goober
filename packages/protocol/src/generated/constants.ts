@@ -141,6 +141,16 @@ export const LAYOUT_LIMITS = {
   drawer: [280, 640],
 } as const;
 
+/** What the decision inbox gives at once. `laterDays` is how far ahead something can be put off. */
+export const INBOX_LIMITS = {
+  items: 500,
+  laterDays: 7,
+  quotes: 2,
+  quote: 280,
+  tasks: 3,
+  news: 50,
+} as const;
+
 /** From the first character to the second, with both, as code points. */
 export type CharacterRange = readonly [first: number, last: number];
 

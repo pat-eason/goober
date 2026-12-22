@@ -14,6 +14,7 @@ use changes::Changes;
 use chat::Chat;
 use chatgpt_tokens::ChatGptTokens;
 use files::Files;
+use inbox::Inbox;
 use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
 use providers_litellm::LiteLlmSettings;
@@ -34,6 +35,7 @@ pub mod chatgpt_tokens;
 mod engine;
 mod events;
 pub mod files;
+pub mod inbox;
 mod models;
 pub mod project_workspace;
 pub mod project_workspace_removal;
@@ -74,6 +76,7 @@ pub struct Context {
     pub threads: Threads,
     pub thread_merges: ThreadMerges,
     pub work_layouts: WorkLayouts,
+    pub inbox: Inbox,
 }
 
 impl Context {
@@ -112,9 +115,17 @@ impl Context {
             files.clone(),
             changes.clone(),
         );
+        let inbox = Inbox::new(
+            database.clone(),
+            subscriptions.clone(),
+            agents.clone(),
+            chat.clone(),
+            project_workspaces.clone(),
+        );
         Self {
             agents,
             work_layouts,
+            inbox,
             terminals,
             search,
             workspace,
@@ -161,5 +172,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     files::register(&mut registry, &context.files);
     changes::register(&mut registry, &context.changes);
     work_layout::register(&mut registry, context);
+    inbox::register(&mut registry, context);
     registry
 }

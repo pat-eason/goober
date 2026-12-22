@@ -1,8 +1,8 @@
 //! What waits for the user.
 //!
 //! [`items`] is the only code that decides it. The mark on a tab, the marks of
-//! the sidebar and any count of what waits are made from what it returns, so
-//! they cannot say different things.
+//! the sidebar, the decision inbox and any count of what waits are made from what
+//! it returns, so they cannot say different things.
 //!
 //! It says that something waits when a coding tool has reported a question, or
 //! when Goober itself has stopped the agents of a chat to ask. Where a tool has
@@ -13,7 +13,7 @@
 use goober_protocol::work_layout::{TabKind, Unsure, UnsureWhy, Waiting, WaitingMark, WaitingWhy};
 use goober_store::StoreError;
 
-use super::agents::{Agents, GOES_ON};
+use super::agents::{Agents, GOES_ON, began};
 use super::workspace::Rows;
 
 /// Something that waits, or of which nobody can say whether it does.
@@ -25,6 +25,8 @@ pub(super) struct Item {
     /// The session of a chat or thread. None for a coding run: its tab can be in
     /// any session of its project.
     pub(super) session: Option<String>,
+    /// The burst that is held. None for a coding run.
+    pub(super) burst: Option<String>,
     pub(super) mark: WaitingMark,
 }
 
@@ -54,8 +56,9 @@ pub(super) fn items(
     let runs = db.rows(
         &format!(
             "SELECT r.id, r.state, e.ts FROM coding_run AS r
-               JOIN events AS e ON e.seq = r.updated_seq
+               JOIN events AS e ON e.seq = {}
              WHERE {} AND {GOES_ON}",
+            began(),
             of("r.project_id"),
         ),
         [project],
@@ -76,13 +79,14 @@ pub(super) fn items(
             kind: TabKind::CodingRun,
             id,
             session: None,
+            burst: None,
         })
     });
     let mut items: Vec<_> = runs.collect();
 
     items.extend(db.rows(
         &format!(
-            "SELECT b.session_id, b.thread_id, e.ts FROM session AS s
+            "SELECT b.session_id, b.thread_id, e.ts, b.id FROM session AS s
                JOIN burst AS b ON b.session_id = s.id AND b.state = 'waiting'
                JOIN events AS e ON e.seq = b.question_seq
              WHERE s.kind = 'chat' AND {}",
@@ -100,6 +104,7 @@ pub(super) fn items(
                 kind,
                 id,
                 session: Some(session),
+                burst: Some(row.get(3)?),
                 mark: WaitingMark::Waiting(Waiting {
                     why: WaitingWhy::BurstAsks,
                     since: row.get(2)?,

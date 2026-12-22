@@ -194,7 +194,7 @@ function Failed({
   const tryAgain = async () => {
     // The command stands above the button, and that one runs or none.
     if (repository?.setup) await checkSetup(repository.id, repository.setup);
-    await retrySetup(project, "run");
+    await retrySetup(project, "run", repository?.setup?.id);
   };
   return (
     <Panel

@@ -729,6 +729,12 @@ fn chatgpt_renewed_tokens_only_in_keychain() {
     // signed out.
     goober.sign_in();
     let access = goober.access().expect("a token");
+    // A request gets its token before it is saved. If the Keychain refused that
+    // already, there would be nothing in it to hold on to.
+    let saved = Some(format!("has {}-r1", first.refresh_token));
+    wait_for("the renewed tokens in the Keychain", || {
+        (goober.log().pop() == saved).then_some(())
+    });
     goober.tell_keychain(json!({"refuse_set": true}));
     let again = goober.ask("test.refused", json!({"id": access["id"]}));
     // The Keychain kept the token, so it was not sent.

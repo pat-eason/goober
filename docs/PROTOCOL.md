@@ -616,9 +616,12 @@ what it made cannot be removed safely. Then there is an answer without an error,
 and the project stays so that the user can find the folder.
 
 After `setup_failed` the folder and the branch are there.
-`workspace.setup_retry` tries again with what the repository says now. Files that
-are there already stay as they are. `workspace.setup_cancel` answers when
-everything has ended.
+`workspace.setup_retry` tries again. `setup_command_id` is that of the command
+that the user has in front of them, from `RepositoryDetails`, or null when they
+were shown that there is none. It is another one after each change, also when the
+words are the same again. If the repository has another one by now, the answer is
+`item_stale` and nothing runs. Files that are there already stay as they are.
+`workspace.setup_cancel` answers when everything has ended.
 
 `failure.code` in a `SetupLog`, which is the `code` of the event:
 
@@ -747,6 +750,7 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `command_characters` | A setup command with characters that hide or reorder text |
 | `copy_path_outside`, `copy_symlink`, `copy_not_regular`, `copy_not_found`, `copy_not_ignored`, `copy_too_large`, `copy_too_many`, `copy_twice`, `copy_failed` | The message says which entry by its number |
 | `setup_running`, `setup_not_failed`, `setup_not_defined`, `workspace_is_folder`, `workspace_busy`, `project_closed` | Nothing can be tried again or cancelled now |
+| `item_stale` | About `workspace.setup_retry`: the command is not the one that the user was shown |
 | `repository_removed` | The files of the workspace are gone, and so is its repository |
 | `workspace_in_use` | The message says what runs in it |
 | `workspace_not_ours`, `workspace_not_recognized`, `workspace_locked`, `workspace_has_nested_worktree`, `workspace_has_other_project` | It is not moved, whatever the user says. See [Removing a workspace](SECURITY.md#removing-a-workspace) |
@@ -1196,6 +1200,7 @@ wait for each other, and neither do threads.
 | `message.completed`, `message.interrupted` | message | The reply has ended, and how is in `end` |
 | `burst.waiting` | burst | A request was held back. See [Questions](#questions) |
 | `burst.continued` | burst | The question was answered |
+| `burst.stopping` | burst | It was answered with a no, in the [inbox](#the-decision-inbox). The burst is `running` until `burst.stopped`, and sends nothing any more |
 | `burst.finished`, `burst.stopped`, `burst.interrupted` | burst | It is over: by itself, by `burst.stop`, or because the engine ended |
 | `message.purged`, `session.purged` | message, session | Text was deleted |
 | `setting.changed`, `price.set` | setting, model | A limit or a price is another one |
@@ -1994,7 +1999,7 @@ Codex (`codex`). A new run uses the project's `coding_tool`, or else the setting
 | `coding_run.start` | `StartCodingRun` | `Versioned<CodingRun>`, once its program was started |
 | `coding_run.get` | `ById` | `Versioned<CodingRun>` |
 | `coding_run.list` | `ListCodingRuns` | `Page<CodingRun>`, newest first |
-| `coding_run.seen` | `ById` | `Empty`. The user has looked: `done` becomes `idle` |
+| `coding_run.seen` | `ById` | `Empty`. The user has looked. See [Looking at a run](#looking-at-a-run) |
 | `coding_run.park` | `ById` | `Versioned<CodingRun>`, once its program has ended |
 | `coding_run.resume` | `ResumeCodingRun` | `Versioned<CodingRun>`, in a new terminal |
 | `coding_tool.check` | `CheckCodingTool` | `CodingToolChecked` |
@@ -2082,6 +2087,19 @@ no time. Its terminal says more. It may go on by itself later, and the run is
 
 Goober does not know what a run costs. Hooks are not told. `usage_event` has
 nothing about coding runs.
+
+### Looking at a run
+
+A run that is `done` or `errored`, or whose program ended while it was at work,
+waits in the [inbox](#the-decision-inbox) until the user has looked at it. Send
+`coding_run.seen` whenever they have its terminal in front of them, and once more
+when the state changes while they do. Nothing else says that they have looked. A
+run that is `done` becomes `idle` then.
+
+If there was something to see, there is an event `coding_run.seen`. Its `left`
+says how the run was left: `done`, `failed` or `cut_off`. When there was nothing,
+nothing happens. A run that the user has ended, in its terminal or by parking it,
+is not one to look at.
 
 ### Parking and resuming
 
@@ -2297,6 +2315,126 @@ session are gone. Neither has a path.
 | `project_not_found`, `session_not_found` | |
 
 `work_layout.file_ref` also has the codes of [files](#errors-of-files).
+
+## The decision inbox
+
+One list of everything that waits for the user, in all projects that are open. The
+types are in `inbox.ts`. What the user reads about it is in [INBOX.md](INBOX.md).
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `inbox.items` | | `Versioned<Inbox>`, for the app's own screen |
+| `inbox.list` | | `Versioned<InboxList>`, for whoever acts for the user |
+| `inbox.count` | | `Versioned<InboxCount>` |
+| `inbox.news` | | `Versioned<InboxNewsList>` |
+| `inbox.answer` | `AnswerInboxItem` | `Versioned<Inbox>` as it is then |
+| `inbox.later` | `PutOffInboxItem` | `Versioned<Inbox>` as it is then |
+| `inbox.unlater` | `TakeBackInboxItem` | `Versioned<Inbox>` as it is then |
+
+### The list
+
+The engine makes the list each time that it is asked, from the state that it has
+anyway. So an item is gone when its reason is, whoever ended it and wherever. Show
+the items in the order in which they come, and sort nothing. A button or a key that leads
+to the next item goes through `items` from the first to the last and has no order of its
+own. `rows` of `inbox.list` has the same order, and after it those that are put off.
+
+`id` stays the same as long as the item is there. `version` is another one as soon
+as anything has changed that the user decides on: the question, the amount, the
+command, the state. It stays when only the age, a count or something beside the
+question has changed. It says nothing about any of these, so do not read it.
+
+| `kind` | It waits as long as | `detail` | `open.place` |
+|---|---|---|---|
+| `run_asks` | A coding run asks something | `question` | `run` |
+| `burst_asks` | Agents want to spend more than the user is asked for | `spending` | `chat` |
+| `burst_day_limit` | Agents are held at the limit of the day | `spending` | `limits` |
+| `burst_held` | Agents are held for any other [reason](#questions) | `spending` | `chat` |
+| `setup_failed` | A workspace is `setup_failed` | `setup` | `project` |
+| `folder_missing` | A workspace is `missing` | `folder` | `project` |
+| `day_limit` | The limit of the day is reached, and no agent is held because of it | `day` | `limits` |
+| `tasks_suggested` | A plan has suggested tasks. One item for each plan, with their `count` | `tasks` | `plan` |
+| `run_failed`, `run_cut_off`, `run_finished` | Nobody has [looked at the run](#looking-at-a-run) | `run` | `run` |
+| `request` | A tool's request is open and its time is not over | `request` | `request` |
+
+`run_asks` and the three `burst_` kinds are those that
+[`work_layout.marks`](#what-waits) has as `waiting`. Both come from the same place in
+the engine.
+
+`about` has the ids that `open` needs. `names` are for showing, and null for one that
+has no name or was deleted. `context` has at most two messages of other agents. They
+are not part of the question, so keep them apart from it. Texts are plain. Whoever
+wrote them can mislead, so show them as theirs and make no link of anything.
+
+What a run asks is in no event and no file. After the engine has ended, a run that was
+asking is a `run_cut_off` with `question_lost`, and the `note` says it.
+
+### Answering
+
+`answers` has what the user can say to an item in the inbox. It is empty when they have
+to go to `open`. `inbox.answer` takes one item, in the `version` that the user has in
+front of them, and one of these:
+
+| `answer` | What it does |
+|---|---|
+| `go_on` | What `burst.continue` does with the question that was shown |
+| `stop` | Ends the burst, if the question that was shown is still open |
+| `run_setup_again` | What `workspace.setup_retry` does with `setup: "run"` and the command that was shown |
+
+If the item is gone or has another version, the answer is `item_stale` and nothing
+happens. Ask for the list again then, and let the user look at it. Never send an answer
+again by yourself with a newer version. Of two windows that answer the same item, one
+gets `item_stale`.
+
+No method answers more than one item, and there will be none.
+
+### Later
+
+`inbox.later` puts an item off in the version that was shown, until a time at most
+`INBOX_LIMITS.laterDays` ahead. `until` can be null for an item whose `can_wait` is
+`time_or_change`: it is back when its version changes. The item is then in `later` and
+does not count. It is back when its time has come, and at once when its version is
+another one. `inbox.unlater` takes it back before that. When its reason ends, it is gone
+from both lists.
+
+Only the kind, the id, the version and the two times are stored, in no event.
+
+### When to ask again
+
+There is no message for each change of the list. Ask again after:
+
+- an event about a `burst`, `coding_run`, `workspace`, `project`, `session`, `task`,
+  `repository`, `thread` or `agent`, and after `setting.changed`
+- the live messages `coding_run.question` and `inbox.changed`. The second one has no
+  fields. It comes when something was put off or taken back, and when the time of
+  something has come that was put off, at most 15 seconds late after the computer slept
+- `expires_at` of a `request`, and midnight while there is a `day_limit` or a
+  `burst_day_limit`, because time makes no event
+
+Several of these come together, so wait a moment and ask once.
+
+### News
+
+`inbox.news` has what is good to know and needs no answer: `run_finished` for a run
+that was done and that the user has looked at, `thread_merged`, and `request_ended` for
+a request that nobody answered in time. It is counted nowhere. Nothing marks it as read.
+
+### Who may read what
+
+`inbox.list` has ids, numbers, times and Goober's own words, and no text of anybody. It
+is what the assistant and outside tools get. `inbox.items` and `inbox.news` have names,
+questions and commands, and are for the app alone.
+
+### Errors of the inbox
+
+| Code | When |
+|---|---|
+| `item_stale` | The item is gone, or not as it was shown. Nothing was done |
+| `not_answered_here` | The item has no such answer. It is decided where `open` goes |
+| `cannot_wait` | A `request` cannot be put off |
+| `later_needs_a_time` | `until` is null, and only the user can change this item |
+| `later_is_over`, `later_is_too_far` | `until` is not ahead, or too far |
+| `workspace_busy`, `engine_stopping` and others | As with `burst.continue` and `workspace.setup_retry` |
 
 ## Searching
 

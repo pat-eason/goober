@@ -160,7 +160,7 @@ fn a_crash_while_a_worktree_is_made() {
         let branch = git(&scene.real.join("shop"), &["branch", "--list", "goober/*"]);
         assert!(branch.contains("goober/one"), "{how}");
 
-        let retry = json!({"id": project["workspace"]["id"], "setup": "run"});
+        let retry = scene.retry(&project);
         if how == "git goes on" {
             scene.app.call("workspace.setup_retry", retry);
             let project = scene.settled(&id(&project));
@@ -208,7 +208,7 @@ fn a_crash_while_a_setup_runs() {
     let _ = nix::sys::signal::killpg(shell, nix::sys::signal::Signal::SIGKILL);
 
     scene.set_setup(&repository, Some("cat work"), &[]);
-    let retry = json!({"id": running["workspace"]["id"], "setup": "run"});
+    let retry = scene.retry(&running);
     scene.app.call("workspace.setup_retry", retry);
     let done = scene.settled(&id(&running));
     assert_eq!(scene.log(&done)["text"], "work\n");

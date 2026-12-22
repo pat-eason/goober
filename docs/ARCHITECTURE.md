@@ -87,6 +87,9 @@ rebuildable from the log.
   each place, with ids and no text, and `work_layout_ref` the one place that a
   terminal or coding run is in. A rebuild leaves both alone. The path of a file in
   a tab is a text like any other, and `work_layout_file` is a projection.
+- The [decision inbox](INBOX.md) is no table. It is made from all of this each time
+  that somebody asks, so it can never say something else than the screens. Only what
+  the user has put off is stored, in `inbox_later`. A rebuild leaves that alone.
 
 ## Workspaces
 
