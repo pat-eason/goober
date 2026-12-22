@@ -15,6 +15,7 @@ use chat::Chat;
 use chatgpt_tokens::ChatGptTokens;
 use decisions::Decisions;
 use files::Files;
+use handoff::Handoffs;
 use inbox::Inbox;
 use pr_status::PrStatuses;
 use project_workspace::ProjectWorkspaces;
@@ -39,6 +40,7 @@ pub mod decisions;
 mod engine;
 mod events;
 pub mod files;
+pub mod handoff;
 pub mod inbox;
 mod models;
 pub mod pr_status;
@@ -79,6 +81,7 @@ pub struct Context {
     pub settings: Settings,
     pub litellm: LiteLlmSettings,
     pub tasks: Tasks,
+    pub handoffs: Handoffs,
     pub threads: Threads,
     pub thread_merges: ThreadMerges,
     pub work_layouts: WorkLayouts,
@@ -142,6 +145,15 @@ impl Context {
             changes.clone(),
             data_dir,
         );
+        let tasks = Tasks::new(database.clone(), chat.clone(), previews.clone());
+        let handoffs = Handoffs::new(
+            database.clone(),
+            previews.clone(),
+            agents.clone(),
+            tasks.clone(),
+            changes.clone(),
+            project_workspaces.clone(),
+        );
         Self {
             pr_statuses,
             decisions,
@@ -153,7 +165,8 @@ impl Context {
             workspace,
             threads,
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
-            tasks: Tasks::new(database.clone(), chat.clone(), previews.clone()),
+            tasks,
+            handoffs,
             previews,
             litellm: LiteLlmSettings::new(database.clone(), secrets.clone(), chat.clone()),
             chatgpt: ChatGptTokens::new(database.clone(), secrets.clone()),
@@ -187,6 +200,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     decisions::register(&mut registry, &context.decisions);
     terminal::register(&mut registry, context);
     agents::register(&mut registry, &context.agents);
+    handoff::register(&mut registry, &context.handoffs);
     settings::register(&mut registry, &context.settings);
     providers_litellm::register(&mut registry, &context.litellm);
     models::register(&mut registry, &context.database);

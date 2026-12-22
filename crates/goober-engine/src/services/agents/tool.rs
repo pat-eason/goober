@@ -12,13 +12,14 @@
 //! argument, never as a part of what it reads.
 //!
 //! Which tool a run uses: the project's own choice, or else the setting
-//! `tools.build_with`. A run that goes on keeps the tool it was started with.
+//! `tools.build_with`. For one build the user can say another. A run that goes on
+//! keeps the tool it was started with.
 
 use std::future::pending;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use goober_agents::{CodingAgentAdapter, Version, registry};
+use goober_agents::{CodingAgentAdapter, Version, prompt, registry};
 use goober_protocol::agents::{
     CheckCodingTool, CodingToolChecked, CodingToolHook, CodingToolHooks, SetCodingToolPath,
     ShowCodingToolHooks,
@@ -71,15 +72,37 @@ pub(super) fn adapter(name: &str) -> Result<Adapter, WorkspaceError> {
     })
 }
 
-/// The tool that a new run of this project uses.
-pub(super) fn chosen(db: &impl Rows, project: &str) -> Result<Adapter, WorkspaceError> {
+impl Found {
+    /// What to call it, for people.
+    pub fn title(&self) -> &'static str {
+        self.adapter.title()
+    }
+
+    /// What it is started as.
+    pub fn program(&self) -> &str {
+        &self.program
+    }
+
+    /// What it takes for a command, and therefore gets written out.
+    pub fn guard(&self) -> prompt::Guard {
+        self.adapter.guard()
+    }
+}
+
+/// The tool that a new run of this project uses: the one that somebody has
+/// `asked` for, or else the project's own, or else that of the settings.
+pub(super) fn chosen(
+    db: &impl Rows,
+    project: &str,
+    asked: Option<&str>,
+) -> Result<Adapter, WorkspaceError> {
     let own = db.one(
         "SELECT coding_tool FROM project WHERE id = ?1",
         [project],
         |row| row.get::<_, Option<String>>(0),
     )?;
     let own = own.ok_or_else(|| refused("project_not_found", "there is no such project"))?;
-    let name = match own {
+    let name = match asked.map(str::to_owned).or(own) {
         Some(name) => name,
         None => {
             let setting = settings::current(db, BUILD_WITH)?;
@@ -312,9 +335,7 @@ impl Agents {
                 last_run_reported: None,
             });
         };
-        let last = self
-            .read(move |r| rows::last_with(r, adapter.name()))
-            .await?;
+        let last_run_reported = self.last_reported(adapter).await?;
         let to_trust = shown.commands.into_iter().map(|(event, command)| {
             let event = event.to_owned();
             CodingToolHook { event, command }
@@ -323,11 +344,31 @@ impl Agents {
             to_trust: to_trust.collect(),
             begins: Some(shown.begins),
             by_hand: Some(shown.by_hand),
-            last_run_reported: last.map(|it| {
-                let live = self.live(&it.run.id).map(|live| live.shown());
-                it.session.is_some() || live.is_some_and(|it| it.reported_at.is_some())
-            }),
+            last_run_reported,
         })
+    }
+
+    /// Whether the newest run with this tool has reported anything. None when there
+    /// was none.
+    async fn last_reported(&self, adapter: Adapter) -> Result<Option<bool>, WorkspaceError> {
+        let last = self
+            .read(move |r| rows::last_with(r, adapter.name()))
+            .await?;
+        Ok(last.map(|it| {
+            let live = self.live(&it.run.id).map(|live| live.shown());
+            it.session.is_some() || live.is_some_and(|it| it.reported_at.is_some())
+        }))
+    }
+
+    /// Whether Goober can count on the reports of its hooks with this tool. A tool
+    /// that asks nobody to trust them always runs them. With another one it can
+    /// only be told from the last run.
+    pub(super) async fn reports_of(&self, tool: &Found) -> Result<bool, WorkspaceError> {
+        let hook = super::lock(&self.inner.tools).0.clone();
+        if tool.adapter.to_trust(&hook).is_none() {
+            return Ok(true);
+        }
+        Ok(self.last_reported(tool.adapter).await? == Some(true))
     }
 }
 

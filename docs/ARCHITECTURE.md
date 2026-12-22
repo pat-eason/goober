@@ -263,6 +263,20 @@ In the app, `app/src/renderer/tools` has what every screen says about a coding
 tool: its name, whether it is here and will do, what the user has to allow in it,
 and what a run of it cannot tell. A tool that is added gets its words there.
 
+### From a plan to a run
+
+- `services/handoff` shows what a build starts with, and starts it. What that is stands
+  in one struct, `Facts` in `facts.rs`. It is read for the preview and again in the
+  transaction that stores the run, and the two have to be the same to the byte.
+- A run can be started for something: an `Errand`, in `services/agents/errand.rs`. It
+  writes what it has to say in the transaction of the run, and hears whether the program
+  started. `services/agents` starts runs and does not know what they are for. A later
+  engine asks the same errand about a run that the last one did not get to start.
+- `bound.rs` keeps what the user was shown, for one use, and is the only place that says
+  that something is not what they saw.
+- Tasks and decisions each write their own rows. `services/tasks/confirm` makes the text
+  of both, from a template with a number that is stored with the run.
+
 ## Search
 
 `goober-search` keeps a full-text index (SQLite FTS5) in the engine's database.

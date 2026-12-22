@@ -28,7 +28,7 @@ use crate::delivery::Follower;
 use crate::workspace::{self, App, id};
 
 pub mod changes;
-mod errand;
+pub mod errand;
 pub mod files;
 pub mod inbox;
 mod pr;

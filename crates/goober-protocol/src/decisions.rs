@@ -13,6 +13,7 @@ use ts_rs::TS;
 
 use crate::inbox::InboxLater;
 use crate::tasks::{OutsideScope, PlanScope};
+use crate::tasks_confirm::KickoffStart;
 use crate::threads::ThreadStatus;
 use crate::workspace::StoredText;
 
@@ -192,6 +193,8 @@ pub struct DecisionBuild {
     /// Where the build was started from. A decision that was moved can have
     /// builds of other sessions, and that stays in their record.
     pub session_id: Option<String>,
+    /// Only one that is `started` was really told. With `unknown` nobody knows.
+    pub start: KickoffStart,
 }
 
 /// Parameters of `decisions.list`.
@@ -415,6 +418,9 @@ pub struct HandoffOpen {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
 pub struct RunDecisions {
+    /// Whether the coding tool has begun, and with that been told of these. With
+    /// `unknown` nobody knows. Null for a run that was given none.
+    pub start: Option<KickoffStart>,
     pub decisions: Vec<RunDecision>,
 }
 

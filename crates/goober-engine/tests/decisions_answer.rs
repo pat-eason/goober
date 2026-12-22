@@ -576,7 +576,8 @@ fn decision_told_open_then_decided() {
     let after = ["Decision 1, open: It was open then and is decided now"];
     assert_eq!(app.of_run_now(&run)[..1], after);
     assert_eq!(app.of_run_now(&run)[1], "Decision 2, decided: the same");
-    let builds = json!([{"run_id": run, "session_id": session}]);
+    // This run was put there by the test, and nobody has said that it began.
+    let builds = json!([{"run_id": run, "session_id": session, "start": "unknown"}]);
     assert_eq!(app.decision(&id(&color))["builds"], builds);
     // The next one is told what was decided.
     let (next, text) = app.build(session);
