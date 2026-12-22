@@ -5,6 +5,7 @@ mod common;
 mod terminal;
 
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -340,13 +341,19 @@ fn terminal_quiet_startup_is_unknown() {
     nix::unistd::mkfifo(&gate, nix::sys::stat::Mode::S_IRWXU).expect("makes a fifo");
     let files = "PS1='ready> '\necho reads\nread line < \"$HOME/gate\"\n";
     fs::write(home.join(".zshrc"), files).expect("writes");
+    // For both ends, or this would wait for ever if the shell was gone.
+    let mut gate = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&gate)
+        .expect("opens the fifo");
     let mut app = App::enter(&engine);
     let id = app.spawn_with(json!({"cols": 80, "rows": 24}));
     let view = app.attach(&id, MUCH);
     app.read_to(view, "reads");
     assert_eq!(activity(&mut app, &id), "unknown");
     is_refused(&mut app, &id, "unknown");
-    fs::write(&gate, "go\n").expect("opens the gate");
+    gate.write_all(b"go\n").expect("opens the gate");
     app.read_to(view, "ready> ");
     becomes(&mut app, &id, "idle");
     closes(&mut app, &id);
@@ -415,8 +422,9 @@ fn terminal_quiet_typing_stops_the_close() {
     let mut app = App::enter(&engine);
     for round in 0..16_u64 {
         let Shell { id, view } = open(&mut app);
-        // Or the engine takes nobody to be at the other end.
-        app.read_to(view, "ready> ");
+        // Or the engine takes nobody to be at the other end. A snapshot has no
+        // blank at the end of a line.
+        app.read_to(view, "ready>");
         let file = format!("made{round}");
         // After a key the engine takes longer. What is typed at the beginning of
         // that has long been done at its end, and was typed all the same.
