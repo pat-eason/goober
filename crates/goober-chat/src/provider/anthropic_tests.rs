@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::context::render;
+use crate::context::{Block, render};
 use crate::provider::http::tests::{drain, key, text_of};
 use crate::provider::{Answer, Stub};
 use crate::testing::{AGENTS, agent, conversation, says, user, viewer};
@@ -72,6 +72,35 @@ fn anthropic_body() {
         json!({"type": "text", "text": viewer("ana").persona})
     );
     assert_eq!(system.len(), 4);
+}
+
+/// What goes to each company, to the byte. A request without tools is what it was
+/// before there were any.
+#[test]
+fn requests_without_tools_golden() {
+    let block = |role, text: &str| Block {
+        role,
+        text: text.to_owned(),
+    };
+    let system = ["You are ana.", "How to read this."].map(str::to_owned);
+    let blocks = vec![
+        block(Role::User, "[@pat]: \"Hello\".\n"),
+        block(Role::Assistant, "Hello to you.\n"),
+        block(Role::User, "[@ben]: And me.\n"),
+        block(Role::User, "[@pat]: Gr\u{fc}n \u{1f331}\n"),
+    ];
+    let request = ProviderRequest::new("a-model".to_owned(), system.into(), blocks, vec![1, 3])
+        .max_tokens(99);
+    let mut shown = String::new();
+    for id in ProviderId::ALL {
+        let body = match id {
+            ProviderId::Anthropic => body(&request),
+            _ => crate::provider::compatible::body(id, &request),
+        };
+        let body = String::from_utf8(body).expect("UTF-8");
+        shown += &format!("{}\n{body}\n", id.as_str());
+    }
+    assert_eq!(shown, include_str!("../../golden/requests.txt"));
 }
 
 #[test]
