@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use super::*;
 use crate::context::{Body, Entry, Render, Speaker, Viewer, render};
-use crate::decision::{Decision, Writer};
+use crate::decision::{Decision, Said, Writer};
 use crate::testing::{AGENTS, Numbers, agent, conversation, handle, says, user, viewer};
 use crate::thread_merge::{Content, Line, Merge};
 use crate::tokens::KnownPrefixes;
@@ -53,7 +53,7 @@ fn everything() -> Vec<Entry> {
             version: 1,
             number: 4,
             question: (Writer::Assistant, text("Which wall?")),
-            answer: (Writer::User, text("The one in the south.")),
+            said: Said::Decided(Writer::User, text("The one in the south.")),
         }),
         says(agent("ben"), "The wall faces north."),
     ]

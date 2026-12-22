@@ -9,7 +9,29 @@ use ts_rs::TS;
 
 use crate::decisions::DecisionState;
 
-/// Parameters of `decisions.drop`: a decision as it is on the screen.
+/// Parameters of `decisions.change`: another answer than the one that counts now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions_change.ts"))]
+pub struct ChangeDecision {
+    pub decision_id: String,
+    /// The one that the user was shown.
+    pub revision: u32,
+    /// The position of the answer that was shown as the one that counts.
+    pub from: u32,
+    /// Which answer counts from now on. Either this or `own_text`, and never
+    /// both. The same as `from` changes nothing.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub position: Option<u32>,
+    /// What the user has written instead, as for `decisions.answer`.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub own_text: Option<String>,
+}
+
+/// Parameters of `decisions.reopen` and `decisions.drop`: a decision as it is on
+/// the screen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "decisions_change.ts"))]
@@ -76,6 +98,25 @@ mod tests {
             assert!(read(without).is_err(), "{part}");
         }
         for more in ["why", "actor", "own_text"] {
+            let mut with = whole.clone();
+            with[more] = json!("x");
+            assert!(read(with).is_err(), "{more}");
+        }
+    }
+
+    /// The answer that is to count no longer has to be said, and nobody can be
+    /// asked to reply.
+    #[test]
+    fn a_change_says_what_it_changes() {
+        let read = |value| serde_json::from_value::<ChangeDecision>(value);
+        let whole = json!({"decision_id": "d", "revision": 1, "from": 1, "position": 2});
+        assert_eq!(read(whole.clone()).expect("reads").own_text, None);
+        for part in ["decision_id", "revision", "from"] {
+            let mut without = whole.clone();
+            without.as_object_mut().expect("an object").remove(part);
+            assert!(read(without).is_err(), "{part}");
+        }
+        for more in ["go_on_with", "written_by", "actor"] {
             let mut with = whole.clone();
             with[more] = json!("x");
             assert!(read(with).is_err(), "{more}");

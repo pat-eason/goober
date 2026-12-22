@@ -463,8 +463,9 @@ pub struct TextCopy {
     /// instructions of a coding run. `thread` when a message was deleted that
     /// showed a whole thread: what was said is still in there. `task` for one
     /// that the user accepted, or that an agent wrote that had read it.
-    /// `decided` for a question that the user decided, and `decision` for a
-    /// message that told agents of it.
+    /// `decided` for a question that the user decided, `undecided` for one that
+    /// has no answer that counts, and `decision` for a message that told agents
+    /// of either.
     pub kind: String,
     /// The message, the coding run, the thread, the task or the decision.
     pub id: String,

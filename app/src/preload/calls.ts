@@ -15,6 +15,7 @@ import type {
   AnswerInboxItem,
   Burst,
   ById,
+  ChangeDecision,
   ChannelPurge,
   ChatChannel,
   ChatPurge,
@@ -304,6 +305,8 @@ export interface Calls {
   "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
   "decisions.add": Call<AddDecision, Versioned<Decision>>;
   "decisions.edit": Call<EditDecision, Versioned<Decision>>;
+  "decisions.change": Call<ChangeDecision, Versioned<Decision>>;
+  "decisions.reopen": Call<ShownDecision, Versioned<Decision>>;
   "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;

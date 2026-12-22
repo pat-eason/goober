@@ -70,7 +70,8 @@ pub struct Decision {
     pub opinion: Option<DecisionOpinion>,
     /// Something in the texts was written out because nobody would see it.
     pub has_hidden: bool,
-    /// The position of the answer that the user chose, and when that was.
+    /// The position of the answer that the user chose, and when that was. For a
+    /// dropped one it is the answer that counted before, and counts no longer.
     pub decided: Option<Decided>,
     /// The session in whose plan it is. The user can move it. Null for none.
     pub plan_session_id: Option<String>,
@@ -85,9 +86,10 @@ pub struct Decision {
     /// The thread was let go. No build is given it until the user wants that, or
     /// has the thread back. See `decisions.restore`.
     pub set_aside: bool,
-    /// Which conversation has been told what was decided. Null while none has,
-    /// as when its session is closed, and when that message was deleted. Then it
-    /// is not told again.
+    /// Which conversation has been told how it is now: what was decided, or that
+    /// no answer counts any more. Null while none has, as when its session is
+    /// closed or nobody was ever told of an answer, and when that message was
+    /// deleted. Then it is not told again.
     pub told: Option<DecisionTold>,
     /// Until when an open one is put off in the inbox. It does not wait then.
     pub later: Option<InboxLater>,
@@ -461,12 +463,47 @@ pub enum DecisionSince {
 pub struct DecisionNotice {
     pub decision_id: String,
     pub number: u32,
+    /// What the user did then. A later message can say something else, and only
+    /// the last one about a decision counts.
+    pub said: DecisionSaid,
     /// As it was when the agents were told, also if it has changed since.
     pub question: StoredText,
     pub asked_by: DecisionWriter,
-    /// The one that the user chose.
-    pub answer: StoredText,
-    pub answer_by: DecisionWriter,
+    /// The one that the user chose. Null when no answer counts any more.
+    pub answer: Option<StoredText>,
+    pub answer_by: Option<DecisionWriter>,
+}
+
+/// What a message tells the agents about a decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
+pub enum DecisionSaid {
+    /// The user has chosen this answer.
+    Decided,
+    /// This one counts now, and the one that they were told before no longer.
+    Changed,
+    /// The answer that they were told no longer counts, and there is none.
+    Reopened,
+    /// The same, and the question needs none any more.
+    Dropped,
+}
+
+impl DecisionSaid {
+    /// As it is stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Decided => "decided",
+            Self::Changed => "changed",
+            Self::Reopened => "reopened",
+            Self::Dropped => "dropped",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let all = [Self::Decided, Self::Changed, Self::Reopened, Self::Dropped];
+        all.into_iter().find(|it| it.as_str() == name)
+    }
 }
 
 /// Parameters of `project.set_decisions_suggest`.
@@ -478,8 +515,9 @@ pub struct SetDecisionsSuggest {
     pub decisions_suggest: bool,
 }
 
-/// What a purge did to decisions. Open ones go with the message that asked. What
-/// the user decided stays, and is one of the copies.
+/// What a purge did to decisions. One without an answer that counts goes with the
+/// message that asked. What the user decided stays, and is one of the copies. So
+/// does one that a deleted message only told of.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
 pub struct DecisionsPurged {
@@ -509,6 +547,11 @@ mod tests {
             let kind = DecisionWriterKind::from_name(name).expect("a kind");
             assert_eq!(serde_json::to_value(kind).expect("writes"), name);
             assert_eq!(kind.as_str(), name);
+        }
+        for name in ["decided", "changed", "reopened", "dropped"] {
+            let said = DecisionSaid::from_name(name).expect("what was said");
+            assert_eq!(serde_json::to_value(said).expect("writes"), name);
+            assert_eq!(said.as_str(), name);
         }
         for outcome in DecisionOutcome::ALL {
             let name = outcome.as_str();

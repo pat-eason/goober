@@ -80,7 +80,8 @@ export type Decision = {
    */
   has_hidden: boolean;
   /**
-   * The position of the answer that the user chose, and when that was.
+   * The position of the answer that the user chose, and when that was. For a
+   * dropped one it is the answer that counted before, and counts no longer.
    */
   decided: Decided | null;
   /**
@@ -107,9 +108,10 @@ export type Decision = {
    */
   set_aside: boolean;
   /**
-   * Which conversation has been told what was decided. Null while none has,
-   * as when its session is closed, and when that message was deleted. Then it
-   * is not told again.
+   * Which conversation has been told how it is now: what was decided, or that
+   * no answer counts any more. Null while none has, as when its session is
+   * closed or nobody was ever told of an answer, and when that message was
+   * deleted. Then it is not told again.
    */
   told: DecisionTold | null;
   /**
@@ -206,15 +208,20 @@ export type DecisionNotice = {
   decision_id: string;
   number: number;
   /**
+   * What the user did then. A later message can say something else, and only
+   * the last one about a decision counts.
+   */
+  said: DecisionSaid;
+  /**
    * As it was when the agents were told, also if it has changed since.
    */
   question: StoredText;
   asked_by: DecisionWriter;
   /**
-   * The one that the user chose.
+   * The one that the user chose. Null when no answer counts any more.
    */
-  answer: StoredText;
-  answer_by: DecisionWriter;
+  answer: StoredText | null;
+  answer_by: DecisionWriter | null;
 };
 
 export type DecisionOpinion = {
@@ -235,6 +242,11 @@ export type DecisionOutcome =
   | "agent_waits";
 
 export type DecisionRef = { id: string; number: number; state: DecisionState };
+
+/**
+ * What a message tells the agents about a decision.
+ */
+export type DecisionSaid = "decided" | "changed" | "reopened" | "dropped";
 
 /**
  * How a decision is now, seen from a build that was given it.
@@ -287,8 +299,9 @@ export type DecisionWriter = {
 export type DecisionWriterKind = "user" | "agent" | "assistant" | "outside";
 
 /**
- * What a purge did to decisions. Open ones go with the message that asked. What
- * the user decided stays, and is one of the copies.
+ * What a purge did to decisions. One without an answer that counts goes with the
+ * message that asked. What the user decided stays, and is one of the copies. So
+ * does one that a deleted message only told of.
  */
 export type DecisionsPurged = {
   /**

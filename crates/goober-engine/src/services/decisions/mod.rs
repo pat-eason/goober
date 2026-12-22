@@ -25,17 +25,18 @@
 //!
 //! The parts: `raise` takes questions in, `rows` reads them back, `version` has
 //! what one says, `answer` has the commands with which the user decides, `change`
-//! those for later, and `own` what they write themselves. `handoff` says what a
-//! build is told, `setting` turns the asking on and off, `follow` says what
-//! happens to decisions when the conversation they came from is let go or
-//! deleted, `outside` is for those who act for the user or are connected to
-//! Goober, and `words` is what Goober says about a message that asked something.
+//! those for later, and `own` what they write themselves. `tell` says what the
+//! agents have to know after each of these, and `handoff` what a build is told.
+//! `setting` turns the asking on and off, `follow` says what happens to decisions
+//! when the conversation they came from is let go or deleted, `outside` is for
+//! those who act for the user or are connected to Goober, and `words` is what
+//! Goober says about a message that asked something.
 
 use goober_protocol::decisions::{
     AnswerDecision, ListDecisionBlocks, ListDecisions, ListPastDecisions, MoveDecision,
     SetDecisionsSuggest,
 };
-use goober_protocol::decisions_change::{AddDecision, EditDecision, ShownDecision};
+use goober_protocol::decisions_change::{AddDecision, ChangeDecision, EditDecision, ShownDecision};
 use goober_protocol::message::ErrorBody;
 use goober_protocol::workspace::ById;
 use goober_store::{ContentKind, Reader, WriteTx};
@@ -56,10 +57,11 @@ mod own;
 mod raise;
 mod rows;
 mod setting;
+mod tell;
 mod version;
 mod words;
 
-pub(super) use answer::{deliver, goes_on_in, is_whole};
+pub(super) use answer::{goes_on_in, is_whole};
 pub(super) use follow::{
     Origin, concerned, copies, forget, plan_is_gone, thread_back, thread_let_go, told_of,
 };
@@ -73,6 +75,7 @@ pub(super) use raise::set_fault;
 pub(super) use raise::{collect, spoken};
 pub(super) use rows::{find, shown, version_of, writer};
 pub(super) use setting::is_on;
+pub(super) use tell::deliver;
 
 /// Why a command was not carried out.
 pub type DecisionError = WorkspaceError;
@@ -152,8 +155,26 @@ const DECISION: ContentKind = ContentKind("decision");
 /// }
 /// ```
 ///
-/// Nor can it make a question go away, give one other words, or ask one in the name
-/// of the user:
+/// Nor can it change what the user has decided, take that back, or make a question
+/// go away:
+///
+/// ```compile_fail
+/// use goober_engine::decisions::{Caller, Decisions};
+/// use goober_protocol::decisions_change::ChangeDecision;
+///
+/// async fn change(decisions: &Decisions, who: &Caller, params: ChangeDecision) {
+///     let _ = decisions.change(who, params).await;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use goober_engine::decisions::{Caller, Decisions};
+/// use goober_protocol::decisions_change::ShownDecision;
+///
+/// async fn reopen(decisions: &Decisions, who: &Caller, shown: ShownDecision) {
+///     let _ = decisions.reopen(who, shown).await;
+/// }
+/// ```
 ///
 /// ```compile_fail
 /// use goober_engine::decisions::Decisions;
@@ -164,6 +185,8 @@ const DECISION: ContentKind = ContentKind("decision");
 ///     let _ = decisions.drop(&Actor::Assistant, shown).await;
 /// }
 /// ```
+///
+/// Nor can it give a question other words, or ask one in the name of the user:
 ///
 /// ```compile_fail
 /// use goober_engine::decisions::{Caller, Decisions};
@@ -186,8 +209,16 @@ const DECISION: ContentKind = ContentKind("decision");
 /// ```
 /// use goober_engine::AppOrigin;
 /// use goober_engine::decisions::Decisions;
-/// use goober_protocol::decisions_change::{AddDecision, EditDecision, ShownDecision};
+/// use goober_protocol::decisions_change::{
+///     AddDecision, ChangeDecision, EditDecision, ShownDecision,
+/// };
 ///
+/// async fn change(decisions: &Decisions, origin: &AppOrigin, params: ChangeDecision) {
+///     let _ = decisions.change(origin, params).await;
+/// }
+/// async fn reopen(decisions: &Decisions, origin: &AppOrigin, shown: ShownDecision) {
+///     let _ = decisions.reopen(origin, shown).await;
+/// }
 /// async fn drop_it(decisions: &Decisions, origin: &AppOrigin, shown: ShownDecision) {
 ///     let _ = decisions.drop(origin, shown).await;
 /// }
@@ -242,6 +273,8 @@ pub(super) fn register(registry: &mut Registry, decisions: &Decisions) {
     on.add("decisions.restore", |it, app, p: ById| async move { it.restore(&app, p.id).await });
     on.add("decisions.add", |it, app, p: AddDecision| async move { it.add(&app, p).await });
     on.add("decisions.edit", |it, app, p: EditDecision| async move { it.edit(&app, p).await });
+    on.add("decisions.change", |it, app, p: ChangeDecision| async move { it.change(&app, p).await });
+    on.add("decisions.reopen", |it, app, p: ShownDecision| async move { it.reopen(&app, p).await });
     on.add("decisions.drop", |it, app, p: ShownDecision| async move { it.drop(&app, p).await });
 
     on.add("project.set_decisions_suggest", |it, app, p: SetDecisionsSuggest| async move { it.set_suggest(&app, p).await });

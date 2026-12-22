@@ -455,6 +455,31 @@ pub trait Decide: Plan {
         Ok(added["value"].clone())
     }
 
+    /// Take another of its answers than the one that is shown as the user's.
+    fn change_to(&mut self, decision: &Value, position: u32) -> Result<Value, String> {
+        self.change_by(decision, &json!({ "position": position }))
+    }
+
+    /// The same in the user's own words.
+    fn change_own(&mut self, decision: &Value, text: &str) -> Result<Value, String> {
+        self.change_by(decision, &json!({ "own_text": text }))
+    }
+
+    fn change_by(&mut self, decision: &Value, how: &Value) -> Result<Value, String> {
+        let mut params = how.clone();
+        params["decision_id"] = decision["id"].clone();
+        params["revision"] = decision["revision"].clone();
+        params["from"] = decision["decided"]["position"].clone();
+        let changed = self.try_run("decisions.change", params)?;
+        Ok(changed["value"].clone())
+    }
+
+    /// Open it again as it is on the screen.
+    fn reopen(&mut self, decision: &Value) -> Result<Value, String> {
+        let open = self.try_run("decisions.reopen", as_shown(decision))?;
+        Ok(open["value"].clone())
+    }
+
     /// Drop it as it is on the screen.
     fn drop_it(&mut self, decision: &Value) -> Result<Value, String> {
         let dropped = self.try_run("decisions.drop", as_shown(decision))?;

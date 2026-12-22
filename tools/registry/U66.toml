@@ -25,11 +25,33 @@ reason = "self_escalation"
 withheld = "An outside tool could give a question another meaning just before the user answers it."
 
 [[entry]]
+method = "decisions.change"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Gives a decision another answer, and tells its agents that the earlier one no longer counts."
+screen = "projects/project"
+field = "decisions"
+reason = "self_escalation"
+withheld = "An outside tool could turn around what you have decided. It can ask you to answer an open question, and nothing more."
+
+[[entry]]
+method = "decisions.reopen"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Takes the answer of a decision back, or brings back a question that was dropped, so that it waits for you again."
+screen = "projects/project"
+field = "decisions"
+reason = "self_escalation"
+withheld = "An outside tool could take back what you have decided, and have you asked again until you give another answer."
+
+[[entry]]
 method = "decisions.drop"
 class = 3
 group = "go"
 exposure = { assistant = true, mcp_look = false, mcp_change = false }
-does = "Drops a question, so that it needs no answer any more and no build is told of it."
+does = "Drops a question, answered or not, so that no answer to it counts and no build is told of it."
 screen = "projects/project"
 field = "decisions"
 reason = "self_escalation"

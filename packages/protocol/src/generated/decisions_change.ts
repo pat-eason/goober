@@ -22,6 +22,30 @@ export type AddDecision = {
 };
 
 /**
+ * Parameters of `decisions.change`: another answer than the one that counts now.
+ */
+export type ChangeDecision = {
+  decision_id: string;
+  /**
+   * The one that the user was shown.
+   */
+  revision: number;
+  /**
+   * The position of the answer that was shown as the one that counts.
+   */
+  from: number;
+  /**
+   * Which answer counts from now on. Either this or `own_text`, and never
+   * both. The same as `from` changes nothing.
+   */
+  position?: number;
+  /**
+   * What the user has written instead, as for `decisions.answer`.
+   */
+  own_text?: string;
+};
+
+/**
  * Parameters of `decisions.edit`: all of the new question. Only an open one can
  * be edited.
  *
@@ -46,7 +70,8 @@ export type EditDecision = {
 };
 
 /**
- * Parameters of `decisions.drop`: a decision as it is on the screen.
+ * Parameters of `decisions.reopen` and `decisions.drop`: a decision as it is on
+ * the screen.
  */
 export type ShownDecision = {
   decision_id: string;
