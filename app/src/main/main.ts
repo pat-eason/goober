@@ -7,6 +7,7 @@ import {
   app,
   BrowserWindow,
   ipcMain,
+  powerMonitor,
   protocol,
   session as sessions,
   shell,
@@ -123,6 +124,8 @@ async function run(): Promise<void> {
     },
   });
   choose = (choice) => pages.menu(choice);
+  powerMonitor.on("suspend", () => pages.sleep(true));
+  powerMonitor.on("resume", () => pages.sleep(false));
   // In memory only. What the user sets is kept by the engine, and nothing of a
   // page, a worker or a cache is left for the next version.
   const session = sessions.fromPartition("goober", { cache: false });

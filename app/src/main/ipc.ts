@@ -216,6 +216,12 @@ export class Pages {
       contents.send(CHANNEL.menu, choice);
   }
 
+  /** The Mac is about to sleep, or has woken up. */
+  sleep(isAsleep: boolean): void {
+    for (const { contents } of this.#pages.values())
+      contents.send(CHANNEL.sleep, isAsleep);
+  }
+
   /**
    * The page a message came from, or undefined if it is not one of ours: some
    * other contents, a frame within the page, or a document from elsewhere.

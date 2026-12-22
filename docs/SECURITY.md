@@ -82,11 +82,12 @@ emits either.
 
 How the Electron app keeps I4, and what it adds to I1 and I2.
 
-**What a page can do.** `window.goober` has nine functions: call a method of the
+**What a page can do.** `window.goober` has ten functions: call a method of the
 engine, follow the event log, get the port of a terminal, be told about the
 connection, let the user choose a folder, let the user sign in with ChatGPT, ask
-how the last window looked, say how this one looks, and be told what the user
-chose in the menu of the app. The main process checks every message: it must come
+how the last window looked, say how this one looks, be told what the user chose in
+the menu of the app, and be told when the Mac goes to sleep and when it wakes. The
+main process checks every message: it must come
 from the top frame of one of the app's own windows, from the origin `app://goober`,
 and a method must be in the list generated from the engine. Parameters must be
 plain JSON. Whether they fit the method is for the engine to decide. A page never

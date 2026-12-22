@@ -170,6 +170,12 @@ export interface GooberApi {
    * whatever the page looks like. Returns a function that ends it.
    */
   onMenu(handler: (choice: MenuChoice) => void): () => void;
+  /**
+   * The Mac is about to sleep, or it has woken up. What was true before that need
+   * not be true after it, and no timer has run in between. Returns a function that
+   * ends it.
+   */
+  onSleep(handler: (isAsleep: boolean) => void): () => void;
 }
 
 /** What the menu of the app has for the page to do. */
@@ -196,6 +202,7 @@ export const CHANNEL = {
   lastLook: "goober:last-look",
   keepLook: "goober:keep-look",
   menu: "goober:menu",
+  sleep: "goober:sleep",
 } as const;
 
 export const appError = (code: AppErrorCode, message: string): ErrorBody => ({

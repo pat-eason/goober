@@ -187,7 +187,7 @@ test("every channel checks who is asking", async () => {
   expect(asked).toEqual([]);
   expect(page.sent).toEqual([]);
   // There is no channel that this test does not know of.
-  const { status: _, menu: __, ...incoming } = CHANNEL;
+  const { status: _, menu: __, sleep: ___, ...incoming } = CHANNEL;
   expect([...handlers.keys()].sort()).toEqual(Object.values(incoming).sort());
 });
 
@@ -574,6 +574,17 @@ test("every page hears what the user chose in the menu", () => {
   for (const each of [page, other])
     expect(each.sent).toEqual([[CHANNEL.menu, "standard_look"]]);
   expect(gone.sent).toEqual([]);
+});
+
+test("every page hears that the Mac goes to sleep, and that it woke up", () => {
+  const other = admit();
+  pages.sleep(true);
+  pages.sleep(false);
+  for (const each of [page, other])
+    expect(each.sent).toEqual([
+      [CHANNEL.sleep, true],
+      [CHANNEL.sleep, false],
+    ]);
 });
 
 test("the status goes to every page that asked, and names no process", () => {
