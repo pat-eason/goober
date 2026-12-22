@@ -74,7 +74,9 @@
 
 .drawer-tabs {
   display: flex;
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
 }
 
 .drawer-tab,
@@ -91,15 +93,23 @@
   cursor: pointer;
 }
 
+/* As wide as it wants to be. If it gave way, nobody could tell that they don't fit. */
 .drawer-tab {
+  flex: none;
   padding: 0 var(--space-3);
   font-weight: var(--weight-medium);
+  white-space: nowrap;
 }
 
 .drawer-tab .icon,
 .drawer-close .icon {
   width: var(--size-icon-small);
   height: var(--size-icon-small);
+}
+
+.drawer-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .drawer-tab:hover {
@@ -611,4 +621,19 @@
 .cut-end {
   position: relative;
   flex: none;
+}
+
+/* There is no room for the parts as they are, so they come closer to each other. */
+.drawer-tabs:is([data-fit="close"], [data-fit="names"]) .drawer-tab {
+  padding-inline: var(--space-2);
+}
+
+/* The names say more than the icons do, and the first one is short as it is. */
+.drawer-tabs[data-fit="names"] .drawer-tab:not(:first-child) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.drawer-tabs[data-fit="names"] .drawer-tab .icon {
+  display: none;
 }

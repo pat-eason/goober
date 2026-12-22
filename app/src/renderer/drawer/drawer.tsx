@@ -39,6 +39,7 @@ import { LEAST_WIDTH, useRoom } from "../workarea/room.ts";
 import { shownOf, useFolders } from "./data/folders.ts";
 import { FIRST_VIEW, isUnused } from "./data/view.ts";
 import { Edge } from "./edge.tsx";
+import { useFit } from "./fit.ts";
 import { Header } from "./header.tsx";
 import {
   allParts,
@@ -330,6 +331,7 @@ function Inside({
   // The keyboard goes along when another part is shown in place of the one that
   // it is on.
   const tabs = useRef<HTMLDivElement>(null);
+  useFit(tabs, part !== undefined);
   const shown = part && tabOf(part.id);
   useEffect(() => {
     if (shown !== undefined && tabs.current?.contains(document.activeElement))
@@ -389,7 +391,7 @@ function Inside({
                   onKeyDown={(event) => onKeyDown(event, at)}
                 >
                   <Icon />
-                  {label}
+                  <span className="drawer-tab-name">{label}</span>
                   {Mark && <Mark folder={folder} drawer={drawer} />}
                 </button>
               );
