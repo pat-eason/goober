@@ -588,6 +588,7 @@ async function withAllKinds(desk: Desk): Promise<Things> {
   const thread = await ws.call("thread.fork", {
     session_id: session,
     at_message_id: message,
+    title: "A thread",
   });
   const project = await ws.call("project.get", { id: desk.project });
   const folder = project.workspace?.id as string;
@@ -803,7 +804,10 @@ test("kind_icons_fixed: one icon for each kind, whatever something is called", a
     await ws.call("terminal.rename", { id, name });
   }
   await ws.call("session.rename", { id: desk.session, title: "Plan" });
-  await callIt(desk, things.thread, `Coding agent ${title}`);
+  await ws.call("thread.rename", {
+    id: things.thread,
+    title: "Coding agent, waiting for you",
+  });
   await callIt(desk, things.plan, "Session");
   await callIt(desk, things.file, "Terminal 1, waiting for you");
   await run.print(title);

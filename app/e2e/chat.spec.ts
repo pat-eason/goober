@@ -1338,6 +1338,7 @@ test("reading: the view goes along with the end, and only with the end", async (
       await page.evaluate(() => new Promise((done) => setTimeout(done, 150)));
       expect(await seen()).toEqual(now);
     }).toPass();
+  await still();
   let before = await seen();
   await ws.more({ text: ["\n\nMore\n\n", long], open: true });
   await expect(messages(page).last()).toContainText("More");

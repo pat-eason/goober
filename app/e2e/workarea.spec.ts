@@ -560,6 +560,28 @@ test("moving_keeps_screens: nothing is attached again, and no line is lost", asy
   );
 });
 
+/** A shell that is made smaller while it draws its first prompt leaves a sign. */
+test("resize_once_at_the_end: a new shell starts with the size that it keeps", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  // How large a character is, is known once there was a terminal.
+  await desk.terminalBy("Meta+t");
+  await atRest(desk.page);
+  await desk.press("Meta+w");
+  await desk.shows(`[${SESSION}]`);
+  // It reads this file before anything else.
+  const note = 'stty size >> "$HOME/sizes-start"';
+  const first = `${note}\nTRAPWINCH() { ${note} }\n`;
+  await writeFile(join(ws.goober.dir, "home/.zshenv"), first);
+  // Now no other one is on the page that could be measured.
+  await desk.terminalBy("Meta+t");
+  await desk.type("stty size");
+  await desk.reads(/^\d+ \d+$/m);
+  const now = (await screenOf(desk.inUse)).match(/^\d+ \d+$/m)?.[0];
+  expect(sizesOf(desk, "start")).toEqual([now]);
+});
+
 test("resize_once_at_the_end: a program hears of a move once, when it is over", async ({
   ws,
 }) => {
@@ -712,6 +734,7 @@ test("layout_restored_and_shared: two sessions, each as it was left", async ({
   await desk.show();
   await desk.shows(first);
   await desk.tab("server").click();
+  await desk.isReady();
   await desk.type("echo $x there");
   await desk.reads(/^kept there$/m);
   await other.show();
@@ -955,6 +978,43 @@ test("running_elsewhere_menu: what has no tab here can be taken, and has one the
   await expect(desk.tabs).toHaveCount(2);
 });
 
+test("running_elsewhere_menu: a session that was only begun goes by its words, also once it is closed", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const { page } = desk;
+  // It gets no title from anybody.
+  const { id } = await ws.call("session.create", { project_id: desk.project });
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
+  await ws.script([{ text: ["Ask the bank."] }]);
+  const text = "Why do cards fail?";
+  await ws.call("session.send_message", { session_id: id, text });
+  await ws.quiet(id);
+  const begun = new Desk(ws, desk.project, id);
+  await begun.show();
+
+  // Whoever closes it is told of what runs there, and of nothing otherwise.
+  const about = page.getByText("Takes it out of the sidebar");
+  const goesOn = /What runs in it goes on, and is under \+/;
+  await ws.open("projects", "session", id, "settings");
+  await expect(about).toBeVisible();
+  await expect(about).not.toHaveText(goesOn);
+  await begun.show();
+  await begun.terminalBy("Meta+t");
+  await ws.open("projects", "session", id, "settings");
+  await expect(about).toHaveText(goesOn);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByText("(closed)")).toBeVisible();
+
+  await desk.show();
+  await page.getByRole("button", { name: "New tab" }).first().click();
+  const running = desk.menu.getByRole("menuitem", { name: /from/ });
+  await expect(running).toHaveText(/^Terminal 1 from .*Why do cards fail\?/);
+  await running.click();
+  await desk.shows(`${SESSION} [Terminal 1]`);
+  await desk.isReady();
+});
+
 test("workarea_a11y_tokens: Tab goes from each row to what is below it, and then on", async ({
   ws,
 }) => {
@@ -976,11 +1036,15 @@ test("workarea_a11y_tokens: Tab goes from each row to what is below it, and then
       if (tab) return `panel ${rows.findIndex((it) => it.contains(tab)) + 1}`;
       return it?.getAttribute("role") ?? "outside";
     });
-  /** A terminal shows it with its cursor, and everything else with a ring. */
+  /**
+   * A terminal shows it with its cursor, and everything else with a ring. That
+   * of the message is around the whole box.
+   */
   const isSeen = () =>
     desk.page.evaluate(() => {
       const it = document.activeElement as HTMLElement;
-      const { outlineStyle, outlineWidth } = getComputedStyle(it);
+      const shows = it.closest(".talk-end:has(textarea:focus)") ?? it;
+      const { outlineStyle, outlineWidth } = getComputedStyle(shows);
       const hasRing = outlineStyle !== "none" && outlineWidth !== "0px";
       return hasRing || it.matches(".xterm-helper-textarea");
     });

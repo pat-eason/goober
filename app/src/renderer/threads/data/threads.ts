@@ -87,12 +87,63 @@ listen((message) => {
     mirror?.refresh("threads", id);
 });
 
+/** Those who want to know of all sessions. */
+const watchers = new Set<() => void>();
+const tellAll = (): void => {
+  for (const watcher of [...watchers]) watcher();
+};
+
 function feedOf(session: string): Threads {
-  const feed = feeds.get(session) ?? new Feed(kindsOf(session), isFollowing());
+  let feed = feeds.get(session);
+  if (feed === undefined) {
+    feed = new Feed(kindsOf(session), isFollowing());
+    feed.mirror.watch(tellAll);
+  }
   feeds.delete(session);
   feeds.set(session, feed);
   for (const id of [...feeds.keys()].slice(0, -KEPT)) feeds.delete(id);
   return feed;
+}
+
+/** Hear of whatever changes in a session that somebody looks at. */
+export function watchThreads(changed: () => void): () => void {
+  watchers.add(changed);
+  return () => watchers.delete(changed);
+}
+
+/** All of a session, once they are known. */
+export function knownThreads(
+  session: string,
+): Promise<ReadonlyMap<string, Thread>> {
+  const { mirror } = feedOf(session);
+  return new Promise((done) => {
+    const look = () => {
+      const { phase, things } = mirror.state();
+      if (phase !== "ready") return;
+      stop();
+      done(things.threads);
+    };
+    const stop = mirror.watch(look);
+    look();
+  });
+}
+
+/** What goes on in the lines of a session, as far as it is known. */
+export const doingIn = (session: string): ReadonlyMap<string, Doing> =>
+  feeds.get(session)?.mirror.state().things.doing ?? new Map();
+
+/** A thread of a session that somebody looks at, with the others in it. */
+export function findThread(
+  id: string,
+):
+  | { thread: Thread; threads: ReadonlyMap<string, Thread>; doing: Doing }
+  | undefined {
+  for (const { mirror } of feeds.values()) {
+    const { threads, doing } = mirror.state().things;
+    const thread = threads.get(id);
+    if (thread) return { thread, threads, doing: doing.get(id) ?? "quiet" };
+  }
+  return undefined;
 }
 
 /** Undefined until they are known. */

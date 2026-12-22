@@ -1,18 +1,23 @@
-// The map of a session: its main line and every thread, each below the one that
-// it branched from. It is how to see where one is, and how to go elsewhere.
+// The map of a session, at the top of each thread tab: its main line and every
+// thread, each below the one that it branched from. It is how to see where one
+// is, and how to go elsewhere. A line leads from the thread that the tab shows to
+// what is said in it, right below.
 
 import type { Session } from "@goober/protocol";
 import {
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import { SessionName } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
-import { WaitingDot } from "../shell/icons.tsx";
+import { DownIcon, MoreIcon, WaitingDot } from "../shell/icons.tsx";
+import { type Anchor, anchorOf, Menu } from "../workarea/menu.tsx";
 import { type Doing, MAIN } from "./data/threads.ts";
 import {
   countOf,
@@ -21,54 +26,127 @@ import {
   rowsOf,
   type Threads,
 } from "./data/tree.ts";
-import { stateOf, ThreadName } from "./names.tsx";
+import { nameOfThread, stateOf, ThreadName } from "./names.tsx";
+import { openApart, toLine } from "./open.ts";
 
 /** Further down they no longer step in, and each row says its level. */
 const MOST_STEPS = 4;
+
+/** Where the map isn't seen: that something in another line waits for the user. */
+export function Asking({
+  doing,
+  but,
+}: {
+  doing: ReadonlyMap<string, Doing> | undefined;
+  /** The line that is on display, which says it itself. */
+  but: string;
+}) {
+  const asks = [...(doing ?? [])].some(
+    ([id, each]) => each === "asking" && id !== but,
+  );
+  if (!asks) return null;
+  return (
+    <span className="map-state" data-doing="asking">
+      <WaitingDot />
+      {stateOf(undefined, "asking")}
+    </span>
+  );
+}
+
+/** How far down the map of a session was. Of this window alone. */
+const scrolled = new Map<string, number>();
+/** Whether the user wants to see the map of a session. The same. */
+const wanted = new Map<string, boolean>();
 
 export function ThreadMap({
   session,
   threads,
   doing,
   at,
+  isLow,
+  path,
 }: {
   session: Session;
   threads: Threads;
   doing: ReadonlyMap<string, Doing>;
-  /** The thread that is open. Undefined is the main line. */
-  at: string | undefined;
+  /** The thread that this tab shows. */
+  at: string;
+  /** There is little room below it, so it is only open when the user says so. */
+  isLow: boolean;
+  /** Says where this thread is while the map doesn't. */
+  path: ReactNode;
 }) {
   const label = useId();
   const tree = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ thread: string; at: Anchor }>();
+  const [chosen, setChosen] = useState(() => wanted.get(session.id));
+  const isOpen = chosen ?? !isLow;
   const rows = rowsOf(threads);
   const { all, open } = countOf(threads);
 
-  // With many threads the one that is open can be out of sight.
+  // With many threads the one that is shown can be out of sight.
   // biome-ignore lint/correctness/useExhaustiveDependencies: whenever it is another one.
-  useEffect(() => {
-    tree.current
-      ?.querySelector("[aria-current]")
-      ?.scrollIntoView({ block: "nearest" });
-  }, [at]);
+  useLayoutEffect(() => {
+    const it = tree.current;
+    if (it === null) return;
+    it.scrollTop = scrolled.get(session.id) ?? 0;
+    it.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [at, isOpen]);
 
+  const head = (
+    <h2 id={label}>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        title={isOpen ? "Hide the map" : "Show the map"}
+        onClick={() => {
+          wanted.set(session.id, !isOpen);
+          setChosen(!isOpen);
+        }}
+      >
+        <DownIcon />
+        <span>
+          {all === 1 ? "1 thread" : `${all} threads`}
+          <span className="soft">, {open} open</span>
+        </span>
+        {!isOpen && <Asking doing={doing} but={at} />}
+      </button>
+    </h2>
+  );
+  if (!isOpen)
+    return (
+      <div className="thread-map" data-closed="">
+        {head}
+        {path}
+      </div>
+    );
+  const asked = menu && threads.get(menu.thread);
+  const here = threads.get(at);
   return (
-    <nav className="thread-map" aria-labelledby={label}>
-      <h2 id={label}>
-        {all === 1 ? "1 thread" : `${all} threads`}
-        <span className="soft">, {open} open</span>
-      </h2>
+    <nav
+      className="thread-map"
+      // Two threads can stand side by side, each below a map.
+      aria-label={
+        here ? `Threads, at ${nameOfThread(threads, here)}` : "Threads"
+      }
+    >
+      {head}
       <div
         ref={tree}
         role="tree"
         aria-labelledby={label}
-        onKeyDown={(event) => step(event)}
+        onKeyDown={step}
+        onScroll={({ currentTarget }) =>
+          scrolled.set(session.id, currentTarget.scrollTop)
+        }
       >
         <MapRow
-          href={placeOf.session(session.id)}
+          href={placeOf.thread(session.id)}
+          go={toLine(session.id, undefined, at)}
           level={1}
           place={1}
           of={1}
-          current={at === undefined}
+          current={false}
           state={stateOf(undefined, doing.get(MAIN))}
           doing={doing.get(MAIN)}
           lanes={<Dot state="main" goesOn={rows.length > 0} />}
@@ -84,6 +162,11 @@ export function ThreadMap({
             <MapRow
               key={id}
               href={placeOf.thread(session.id, id)}
+              go={toLine(session.id, id, at)}
+              more={
+                // The one that is shown is in this tab.
+                at === id ? undefined : (at) => setMenu({ thread: id, at })
+              }
               level={level + 1}
               place={place}
               of={of}
@@ -98,6 +181,26 @@ export function ThreadMap({
           );
         })}
       </div>
+      {menu && asked && (
+        <Menu
+          key={menu.thread}
+          at={menu.at}
+          label={`What to do with ${nameOfThread(threads, asked)}`}
+          groups={[
+            {
+              items: [
+                {
+                  id: "apart",
+                  name: "Open in its own tab",
+                  aside: "⌘ click",
+                  run: () => openApart(session.id, asked.id, at),
+                },
+              ],
+            },
+          ]}
+          close={() => setMenu(undefined)}
+        />
+      )}
     </nav>
   );
 }
@@ -107,6 +210,8 @@ const hasChildren = (threads: Threads, id: string): boolean =>
 
 function MapRow({
   href,
+  go,
+  more,
   level,
   place,
   of,
@@ -118,6 +223,9 @@ function MapRow({
   children,
 }: {
   href: string;
+  go: (event: MouseEvent) => void;
+  /** Opens what else can be done with it. */
+  more?: ((at: Anchor) => void) | undefined;
   level: number;
   place: number;
   of: number;
@@ -128,11 +236,16 @@ function MapRow({
   lanes: ReactNode;
   children: ReactNode;
 }) {
-  return (
+  const row = (
     <a
       className="map-row"
       role="treeitem"
       href={href}
+      onClick={go}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        more?.(anchorOf(event.currentTarget));
+      }}
       aria-level={level}
       aria-posinset={place}
       aria-setsize={of}
@@ -150,6 +263,25 @@ function MapRow({
         {state}
       </span>
     </a>
+  );
+  return (
+    <div className="map-line" role="none">
+      {row}
+      {/* For the mouse. The keyboard has Command and Return, and a tree can have
+          nothing but its rows in it. */}
+      {more && (
+        <button
+          type="button"
+          className="map-more"
+          tabIndex={-1}
+          aria-hidden="true"
+          title="More for this thread"
+          onClick={({ currentTarget }) => more(anchorOf(currentTarget))}
+        >
+          <MoreIcon />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -207,6 +339,16 @@ const Dot = ({ state, goesOn }: { state: Look; goesOn: boolean }) => (
  */
 function step(event: KeyboardEvent<HTMLElement>): void {
   const { key, currentTarget, altKey, ctrlKey, metaKey } = event;
+  if (metaKey && key === "Enter") {
+    event.preventDefault();
+    document.activeElement?.dispatchEvent(
+      new window.MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        metaKey,
+      }),
+    );
+  }
   if (altKey || ctrlKey || metaKey) return;
   const rows = [
     ...currentTarget.querySelectorAll<HTMLElement>("[role=treeitem]"),

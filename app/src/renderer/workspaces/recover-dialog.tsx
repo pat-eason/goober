@@ -12,7 +12,7 @@ import { Dialog } from "./dialog.tsx";
 import { tell } from "./outcomes.tsx";
 import { RunChoice } from "./run-choice.tsx";
 import { useSetup } from "./setup-editor.tsx";
-import { NOT_STAGED } from "./words.ts";
+import { FOLDER, NOT_STAGED } from "./words.ts";
 
 const list = new Intl.ListFormat("en");
 
@@ -37,7 +37,7 @@ export function RecoverDialog({
     tell(id, { did: "recovered", how, branch });
   };
   return (
-    <Dialog title={`Recover ${plainName(name)}?`} closed={closed}>
+    <Dialog title={`${FOLDER.rebuild} ${plainName(name)}?`} closed={closed}>
       {(close) => (
         <>
           <dl className="ways">
@@ -83,7 +83,7 @@ export function RecoverDialog({
                 if (await act(recover)) close();
               }}
             >
-              Recover
+              {FOLDER.rebuild}
             </Button>
             <Button weight="quiet" onClick={close}>
               Not now

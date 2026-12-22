@@ -74,8 +74,8 @@ export interface TalkProps extends Extras {
    * here for the first time gets that as well.
    */
   answered?: ReadonlySet<string> | undefined;
-  /** Take the keyboard when it opens. */
-  focus?: boolean;
+  /** Each time this grows, the keyboard comes here. */
+  turned?: number;
 }
 
 /** A session before its first message: who is here, and that nothing began. */
@@ -145,7 +145,7 @@ function Open({
   buttons,
   foot,
   answered,
-  focus = false,
+  turned = 0,
   actions,
   below,
 }: TalkProps) {
@@ -164,20 +164,39 @@ function Open({
   useSpoken(conversation);
 
   const isOpen = closed === undefined;
+  const talk = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  /** The keyboard goes to a message that is on its way here. */
+  const isShowing = useRef(false);
+  const turns = useRef(0);
+  /** The keyboard is here, or what had it here is gone. */
+  const wasHere = useRef(false);
   useEffect(() => {
-    if (!focus) return;
+    const isTurn = turned > turns.current;
+    turns.current = turned;
+    const { activeElement } = document;
+    const isHere = talk.current?.contains(activeElement) ?? false;
+    const isLost = wasHere.current && activeElement === document.body;
+    // What the user turned to can be a message, and the keyboard is on it. When
+    // the field comes or goes by itself, it takes nothing from another tab.
+    if (isTurn ? isHere : !isLost) return;
     // After the frame around it, which gives the keyboard to the screen.
     queueMicrotask(() => {
+      if (isShowing.current) return;
       if (isOpen) field.current?.focus();
       // What is in the place of the field can have taken it.
       else if (!end.current?.contains(document.activeElement))
         log.current?.focus();
     });
-  }, [focus, isOpen]);
+  }, [turned, isOpen]);
   useWanted(line, async ({ id, place }) => {
-    if (await conversation.reach(place)) await log.current?.toMessage(id);
-    else toast({ text: "Goober can't show this message right now." });
+    isShowing.current = true;
+    try {
+      if (await conversation.reach(place)) await log.current?.toMessage(id);
+      else toast({ text: "Goober can't show this message right now." });
+    } finally {
+      isShowing.current = false;
+    }
   });
 
   const send = useCallback(
@@ -227,7 +246,18 @@ function Open({
     <Members value={handles}>
       <LinkQuestion>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a key for all of it. */}
-        <div className="talk" data-phase={phase} onKeyDown={keyDown}>
+        <div
+          className="talk"
+          data-phase={phase}
+          onKeyDown={keyDown}
+          onFocus={() => {
+            wasHere.current = true;
+          }}
+          onBlur={({ target }) => {
+            wasHere.current = !target.checkVisibility();
+          }}
+          ref={talk}
+        >
           <Log
             ref={log}
             conversation={conversation}

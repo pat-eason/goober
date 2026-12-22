@@ -478,14 +478,14 @@ test("the terminals of a project are its own, and start in its folder", async ({
       name: "Growth",
       agents: [],
     });
-    await call(page, "project.create", {
+    const project = await call<Made>(page, "project.create", {
       channel_id: channel.value.id,
       name: "checkout",
       workspace: { kind: "folder", path: folder },
     });
     await openShell(page);
-    const where = page.getByRole("combobox", { name: "Terminals in" });
-    await where.selectOption({ label: "\u{2068}checkout\u{2069}" });
+    // They are in its sessions, and an address from before leads there.
+    await goTo(page, `#/terminals/${project.value.id}`);
     // A session always has its own tab, also before it begins.
     await expect(tabs(page)).toHaveText(["New session"]);
     await openShell(page);
@@ -493,7 +493,7 @@ test("the terminals of a project are its own, and start in its folder", async ({
     await shows(page, new RegExp(`^${basename(folder)}$`, "m"));
     // They are counted in each project.
     await expect(tabs(page)).toHaveText(["New session", "Terminal 1"]);
-    await where.selectOption({ label: "your home folder" });
+    await goTo(page, "#/terminals");
     await expect(tabs(page)).toHaveText(["Terminal 1"]);
   } finally {
     await goober.stopEngine();

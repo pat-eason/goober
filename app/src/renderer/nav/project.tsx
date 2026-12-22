@@ -1,19 +1,15 @@
 // The page of a project: its sessions, and where its files are.
 
 import type { Project, Session } from "@goober/protocol";
-import { useOwnSession } from "../home/new-session.ts";
 import { ProjectMark } from "../identifiers/marks.tsx";
 import { Name, SessionName, written } from "../identifiers/names.tsx";
 import {
   About,
-  Button,
   ButtonLink,
   GoIcon,
   Page,
-  Problem,
   Section,
 } from "../settings/parts/parts.tsx";
-import { terminalsAddress } from "../terminal/screen.tsx";
 import { WorkspaceDetails } from "../workspaces/details.tsx";
 import { MoveProject } from "../workspaces/move-project.tsx";
 import { WorkspacePanel } from "../workspaces/workspace-panel.tsx";
@@ -27,12 +23,15 @@ const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 export function ProjectPage({ project }: { project: Project }) {
   const { id, name, purpose, color, icon } = project;
   const closed = project.state === "closed";
+  // The first thing to do is then in the panel, and only that stands out.
+  const isStuck = ["setup_failed", "missing", "trashed"].includes(
+    project.workspace.state,
+  );
   const all = newestFirst(useAll("sessions").values()).filter(
     ({ project_id }) => project_id === id,
   );
   const open = all.filter(({ state }) => state === "open");
   const ended = all.filter(({ state }) => state !== "open");
-  const start = useOwnSession(project);
   return (
     <Page
       mark={<ProjectMark color={color} icon={icon} size="page" />}
@@ -48,17 +47,19 @@ export function ProjectPage({ project }: { project: Project }) {
             <SettingsIcon />
           </ButtonLink>
           {!closed && (
-            <>
-              <ButtonLink href={terminalsAddress(id)}>Terminals</ButtonLink>
-              <Button weight="main" busy={start.busy} onClick={start.open}>
-                New session
-              </Button>
-            </>
+            // Another element, because the background of one would fade under
+            // a word that has its new color at once.
+            <ButtonLink
+              key={isStuck ? "second" : "main"}
+              weight={isStuck ? "second" : "main"}
+              href={placeOf.newIn(id)}
+            >
+              New session
+            </ButtonLink>
           )}
         </div>
       }
     >
-      {start.problem !== undefined && <Problem>{start.problem}</Problem>}
       <MoveProject project={project} />
       <WorkspacePanel project={project} />
       {written(purpose) !== "" && (

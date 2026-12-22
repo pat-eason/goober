@@ -1,9 +1,9 @@
-// The screen of a session: who takes part, what it has cost, and its main line.
+// The tab of a session: who takes part, what it has cost, and its main line.
 
 import { LIMITS, type Project, type Session } from "@goober/protocol";
 import { type ReactNode, useRef, useState } from "react";
 import { Who } from "../context-meter/who.tsx";
-import { plainName, SessionName } from "../identifiers/names.tsx";
+import { plainName } from "../identifiers/names.tsx";
 import { setSessionState } from "../nav/data/workspace.ts";
 import { SettingsIcon } from "../nav/icons.tsx";
 import { placeOf } from "../nav/places.ts";
@@ -21,18 +21,11 @@ import { useConversation, useShown } from "./data/talk.ts";
 import { type Joined, JoinedNotice, JoinForm, noticeFor } from "./join.tsx";
 
 interface SessionProps
-  extends Pick<TalkProps, "actions" | "below" | "bar" | "buttons"> {
+  extends Pick<TalkProps, "actions" | "below" | "bar" | "buttons" | "turned"> {
   session: Session;
   project: Project;
   /** In the header, before what it has cost. */
   tools?: ReactNode;
-  /** Beside the main line, such as a thread. It is a flex item. */
-  aside?: ReactNode;
-  /**
-   * The aside has the user's attention. Where there is no room for both it is
-   * what is seen, and the main line keeps its place behind it.
-   */
-  besides?: boolean;
 }
 
 /** From so many agents on, their meters need the header for themselves. */
@@ -42,8 +35,6 @@ export function SessionScreen({
   session,
   project,
   tools,
-  aside,
-  besides = false,
   bar,
   ...extras
 }: SessionProps) {
@@ -72,20 +63,17 @@ export function SessionScreen({
   return (
     <div className="session">
       <header className="session-header">
-        <h1 className="unseen">
-          <SessionName of={session} />
-        </h1>
         <Who session={session} project={isOpen ? project.id : undefined} />
         {room && adding !== id && (
           <Button
             ref={addButton}
             weight="quiet"
             onClick={() => setAdding(id)}
-            title={isCrowded ? "Add agent" : undefined}
+            title="Add agent"
           >
             <PlusIcon />
             {/* Several agents need the room themselves. */}
-            <span className={isCrowded ? "unseen" : undefined}>Add agent</span>
+            <span className={isCrowded ? "unseen" : "word"}>Add agent</span>
           </Button>
         )}
         <div className="session-end">
@@ -104,7 +92,7 @@ export function SessionScreen({
       {room && adding === id && (
         <JoinForm session={session} close={closeForm} joined={setJoined} />
       )}
-      <div className="session-body" data-besides={besides || undefined}>
+      <div className="session-body">
         <Talk
           {...extras}
           bar={
@@ -125,9 +113,7 @@ export function SessionScreen({
           closed={
             isOpen ? undefined : <Closed session={session} project={project} />
           }
-          focus={!besides}
         />
-        {aside}
       </div>
     </div>
   );

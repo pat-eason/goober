@@ -9,12 +9,13 @@ import { toast } from "../settings/parts/messages.ts";
 import { OpenLinks } from "../settings/parts/open-links.tsx";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { useEngineStatus } from "../shell/engine.ts";
+import { watchTokens } from "../shell/tokens/watch.ts";
 import { isFinishing, refreshTerminal, useTerminal } from "./data.ts";
 import { TerminalView, type ViewState } from "./emulator/view.ts";
 import type { Link } from "./input/links.ts";
 import type { Paste } from "./input/paste.ts";
 import { PasteQuestion } from "./input/paste-question.tsx";
-import { readLook, watchTokens } from "./look.ts";
+import { readLook } from "./look.ts";
 import "./terminal.css";
 import { noteOn, untyped } from "./words.ts";
 

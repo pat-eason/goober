@@ -64,6 +64,31 @@ export function usePanels(
   });
 }
 
+/**
+ * How often the user has turned to each panel since it is on the page. One that
+ * comes back can have been turned to before that, and that is over: it would
+ * take the keyboard from whoever types somewhere else.
+ */
+export function useTurns(
+  turned: Readonly<Record<string, number>>,
+  panels: readonly ShownPanel[],
+): (thing: string) => number {
+  /** As it was when the page was last drawn. */
+  const last = useRef(turned);
+  const bases = useRef<ReadonlyMap<string, number>>(new Map());
+  const now = new Map(
+    panels.map(({ thing }) => [
+      thing,
+      bases.current.get(thing) ?? last.current[thing] ?? 0,
+    ]),
+  );
+  useEffect(() => {
+    last.current = turned;
+    bases.current = now;
+  });
+  return (thing) => (turned[thing] ?? 0) - (now.get(thing) ?? 0);
+}
+
 /** The row of tabs is at the top of its pane, and this is below it. */
 const boxOf = ({ x, y, width, height }: Rect) => ({
   marginInlineStart: x,

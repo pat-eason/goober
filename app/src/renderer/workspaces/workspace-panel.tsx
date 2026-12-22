@@ -25,6 +25,7 @@ import { SetupProgress } from "./progress.tsx";
 import { RecoverDialog } from "./recover-dialog.tsx";
 import { SetupEditor } from "./setup-editor.tsx";
 import { useSetupLog } from "./setup-log.tsx";
+import { CAN_TALK, FOLDER, SETUP, WAYS_OUT } from "./words.ts";
 import "./workspaces.css";
 
 export function WorkspacePanel({ project }: { project: Project }) {
@@ -43,10 +44,8 @@ export function WorkspacePanel({ project }: { project: Project }) {
         (state === "ready" && attempt !== undefined)) && (
         <SettingUp project={project} line={line} />
       )}
-      {state === "missing" && (
-        <Missing project={project} line={line} look={look} />
-      )}
-      {state === "trashed" && <InTrash project={project} line={line} />}
+      {state === "missing" && <Missing project={project} look={look} />}
+      {state === "trashed" && <InTrash project={project} />}
       {(state === "removing" || state === "forgotten") && (
         <Panel state={state} line={line} />
       )}
@@ -143,7 +142,7 @@ function SettingUp({
     );
   if (state === "setup_failed")
     return (
-      <Failed project={project} line={line} output={output}>
+      <Failed project={project} output={output}>
         {progress}
       </Failed>
     );
@@ -174,12 +173,10 @@ const NOT_AGAIN = ["workspace_incomplete", "workspace_missing"];
 
 function Failed({
   project,
-  line,
   output: { failure, problem },
   children,
 }: {
   project: Project;
-  line: string | undefined;
   output: ReturnType<typeof useSetupLog>;
   children: ReactNode;
 }) {
@@ -202,8 +199,8 @@ function Failed({
   return (
     <Panel
       state="setup_failed"
-      title={stopped ? "Setup stopped" : "Setup didn't finish"}
-      line={`${line} The folder and its branch are there, and nothing was lost. Terminals and coding sessions wait until the setup works, or until you go on without it.`}
+      title={stopped ? SETUP.stopped : SETUP.failed}
+      line={open ? `${SETUP.fine} ${CAN_TALK}` : SETUP.fine}
       alert
     >
       {failure && (
@@ -240,10 +237,14 @@ function Failed({
         again &&
         open && (
           <div className="buttons">
-            <Button busy={busy} onClick={() => void run(tryAgain)}>
-              Try again
+            <Button
+              weight="main"
+              busy={busy}
+              onClick={() => void run(tryAgain)}
+            >
+              {SETUP.again}
             </Button>
-            <Button onClick={() => setEditing(true)}>Change the setup</Button>
+            <Button onClick={() => setEditing(true)}>{SETUP.change}</Button>
             {/* The files are copied without the command as well. */}
             {failure?.file == null && (
               <Button
@@ -251,7 +252,7 @@ function Failed({
                 busy={busy}
                 onClick={() => void run(() => retrySetup(project, "skip"))}
               >
-                Use it anyway
+                {SETUP.skip}
               </Button>
             )}
           </div>
@@ -264,67 +265,71 @@ function Failed({
 
 function Missing({
   project,
-  line,
   look,
 }: {
   project: Project;
-  line: string | undefined;
   look: () => Promise<void>;
 }) {
   const { busy, problem, run } = useAction();
-  const worktree = project.workspace.kind === "worktree";
+  const { kind } = project.workspace;
+  // Only what has a branch can be made again.
+  const canRebuild = kind === "worktree";
+  const { rebuild, check, forget } = WAYS_OUT;
   return (
     <Panel
       state="missing"
-      title="The folder isn't there"
-      line={`${line} Something outside of Goober may have moved or deleted it.${
-        worktree
-          ? " Everything that was committed is safe in your repository."
-          : ""
-      }`}
+      title={FOLDER.gone}
+      line={
+        project.state === "open"
+          ? `${FOLDER.safe[kind]} ${CAN_TALK}`
+          : FOLDER.safe[kind]
+      }
       alert
     >
       <ul className="fixes">
-        <li className="fix">
-          <p className="about-name">You moved it</p>
-          <p className="note">
-            Put it back where it was. Then Goober takes it just as it is.
-          </p>
-          <Button busy={busy} onClick={() => void run(look)}>
-            Look again
-          </Button>
-        </li>
-        {worktree && (
-          <li className="fix">
-            <p className="about-name">It is gone</p>
-            <p className="note">
-              Goober can make it again from its branch, without what wasn't
-              committed.
-            </p>
-            <RecoverButton project={project} />
-          </li>
+        {canRebuild && (
+          <WayOut title={rebuild.title} text={rebuild.text}>
+            <RebuildButton project={project} weight="main" />
+          </WayOut>
         )}
-        <li className="fix">
-          <p className="about-name">You don't need it</p>
-          <p className="note">
-            The project closes, and its sessions stay to read.
-            {worktree && " The branch stays in your repository."}
-          </p>
+        <WayOut title={check.title} text={check.text}>
+          <Button
+            weight={canRebuild ? "second" : "main"}
+            busy={busy}
+            onClick={() => void run(look)}
+          >
+            {FOLDER.check}
+          </Button>
+        </WayOut>
+        <WayOut title={forget.title} text={forget.text[kind]}>
           <ForgetButton project={project} />
-        </li>
+        </WayOut>
       </ul>
       {problem !== undefined && <Problem>{problem}</Problem>}
     </Panel>
   );
 }
 
-function InTrash({
-  project,
-  line,
+const WayOut = ({
+  title,
+  text,
+  children,
 }: {
-  project: Project;
-  line: string | undefined;
-}) {
+  title: string;
+  text: string;
+  children: ReactNode;
+}) => (
+  <li className="fix">
+    <h3>{title}</h3>
+    <p className="note">{text}</p>
+    {children}
+  </li>
+);
+
+const IN_TRASH =
+  "The branch is still in your repository. As long as you don't empty the Trash, everything in the folder can come back as it was.";
+
+function InTrash({ project }: { project: Project }) {
   const { id, workspace } = project;
   const { busy, problem, run } = useAction();
   const putBack = async () => {
@@ -338,14 +343,14 @@ function InTrash({
   return (
     <Panel
       state="trashed"
-      title="In the Trash"
-      line={`${line} The branch is still in your repository. As long as you don't empty the Trash, everything in the folder can come back as it was.`}
+      title={FOLDER.trashed}
+      line={project.state === "open" ? `${IN_TRASH} ${CAN_TALK}` : IN_TRASH}
     >
       <div className="buttons">
         <Button weight="main" busy={busy} onClick={() => void run(putBack)}>
-          Put it back
+          {FOLDER.restore}
         </Button>
-        <RecoverButton project={project} />
+        <RebuildButton project={project} />
         <ForgetButton project={project} />
       </div>
       {problem !== undefined && <Problem>{problem}</Problem>}
@@ -353,11 +358,19 @@ function InTrash({
   );
 }
 
-function RecoverButton({ project }: { project: Project }) {
+function RebuildButton({
+  project,
+  weight = "second",
+}: {
+  project: Project;
+  weight?: "main" | "second";
+}) {
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <Button onClick={() => setAsking(true)}>Recover</Button>
+      <Button weight={weight} onClick={() => setAsking(true)}>
+        {FOLDER.rebuild}
+      </Button>
       {asking && (
         <RecoverDialog project={project} closed={() => setAsking(false)} />
       )}
@@ -372,12 +385,12 @@ export function ForgetButton({ project }: { project: Project }) {
   return (
     <>
       <Button weight="quiet" onClick={() => setAsking(true)}>
-        Forget it
+        {FOLDER.forget}
       </Button>
       {asking && (
         <Confirm
           title={`Forget the folder of ${plainName(name)}?`}
-          action="Forget it"
+          action={FOLDER.forget}
           run={async () => {
             const rescued = await forgetWorkspace(workspace.id);
             tell(id, { did: "forgotten", rescued });
