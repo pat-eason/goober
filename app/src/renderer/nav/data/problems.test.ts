@@ -11,19 +11,6 @@ const { EngineError } = await import("../../shell/engine.ts");
 
 /** Codes of methods that no screen calls yet. Whoever does takes them off. */
 const LATER = [
-  // The files of a workspace.
-  "file_in_git",
-  "file_is_link",
-  "file_not_a_folder",
-  "file_not_downloaded",
-  "file_not_found",
-  "file_not_readable",
-  "file_not_regular",
-  "file_path_invalid",
-  "files_timeout",
-  "not_subscribed",
-  "watch_failed",
-  "watch_limit",
   // Tasks, and opening a thread again that was let go.
   "check_stale",
   "order_breaks_dependency",
@@ -93,6 +80,7 @@ test("every error that the protocol lists has words of its own", () => {
       /^(setup|engine|workspace|copy_not)_/.test(code),
     ),
     codesUnder("### Errors of files"),
+    codesUnder("### Errors of changes"),
     codesUnder("### Errors of the settings"),
     codesUnder("### Errors of the chat"),
     codesUnder("### Errors of the tasks"),
@@ -118,6 +106,16 @@ test("every error that the protocol lists has words of its own", () => {
     ]);
   const without = codes.filter((code) => UNKNOWN.test(explainCode(code)));
   expect([...new Set(without)].sort()).toEqual(LATER.toSorted());
+});
+
+test("a watch that hasn't begun is told as no trouble with the drive", () => {
+  for (const code of [
+    "files_timeout",
+    "watch_limit",
+    "watch_failed",
+    "not_subscribed",
+  ])
+    expect(explainCode(code)).not.toMatch(/drive|disk|broken|fail/i);
 });
 
 test("it knows whatever can keep a deletion from finishing", () => {

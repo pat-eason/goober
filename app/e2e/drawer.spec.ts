@@ -2,66 +2,32 @@
 // the real engine.
 
 import { existsSync, readFileSync } from "node:fs";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Drawer } from "@goober/protocol";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { Desk } from "./desk.ts";
-import { quietShell } from "./terminals.ts";
 import {
-  checkout,
+  buttonOf,
+  changeOf,
+  changesIn,
+  drawerOf,
+  edgeOf,
+  onBranch,
+  partOf,
+  put,
+  storedIn,
+  TOGGLE,
+  watchedByApp,
+  widthOf,
+} from "./drawer.ts";
+import {
   expect,
   expectReachable,
+  git,
   test,
   toSize,
   violations,
-  type Workspace,
 } from "./workspace.ts";
-
-const TOGGLE = "Alt+Meta+KeyB";
-
-const drawerOf = (page: Page): Locator =>
-  page.getByRole("region", { name: "Files and changes" });
-const buttonOf = (page: Page): Locator =>
-  page.getByRole("button", { name: "Files and changes", exact: true });
-const edgeOf = (page: Page): Locator =>
-  page.getByRole("separator", { name: "Width of files and changes" });
-const widthOf = async (page: Page): Promise<number> =>
-  Math.round((await drawerOf(page).boundingBox())?.width ?? 0);
-
-const storedIn = async (desk: Desk): Promise<Drawer | null> =>
-  (await desk.stored()).drawer;
-
-/** A session of a project that has a branch and a folder of its own. */
-async function onBranch(ws: Workspace): Promise<{ desk: Desk; made: string }> {
-  await quietShell(ws.goober);
-  const { margo } = await ws.onboard();
-  const { id: channel } = await ws.call("channel.create", {
-    name: "Growth",
-    agents: [margo],
-  });
-  const main = await checkout(ws, "shop");
-  const { repository } = await ws.call("repository.add", { main_path: main });
-  const { id: project } = await ws.call("project.create", {
-    channel_id: channel,
-    name: "Gift cards",
-    workspace: {
-      kind: "worktree",
-      repository_id: repository.id,
-      setup: "run",
-    },
-  });
-  const get = () => ws.call("project.get", { id: project });
-  await expect.poll(async () => (await get()).workspace.state).toBe("ready");
-  const { path } = (await get()).workspace;
-  if (path === null || path === "purged") throw new Error("it has no folder");
-  const { id: session } = await ws.call("session.create", {
-    project_id: project,
-    title: "Payment step",
-  });
-  const desk = new Desk(ws, project, session);
-  await desk.show();
-  return { desk, made: path.text };
-}
 
 /** Writes each size that it is told into a file, and the first one too. */
 const COUNTS_SIZES = `
@@ -243,7 +209,7 @@ test("drawer_narrow_overlay: it lies over the tabs, and nothing below it moves",
   const drawer = drawerOf(page);
   await expect(drawer).toBeVisible();
   expect(await area.boundingBox()).toEqual(room);
-  await expect(drawer).toBeFocused();
+  await expect(drawer.getByRole("tab", { selected: true })).toBeFocused();
   await desk.press("Escape");
   await expect(drawer).toHaveCount(0);
   // The keyboard is where it was.
@@ -274,6 +240,221 @@ test("drawer_narrow_overlay: it lies over the tabs, and nothing below it moves",
   await expect(drawer).toHaveCount(0);
   await toSize(ws, 1440, 900);
   await expect(drawer).toBeVisible();
+});
+
+/** What git says about it: for each path the lines that came and went. */
+async function countedByGit(folder: string, commit: string) {
+  const said = await git(folder, "diff", "--no-renames", "--numstat", commit);
+  return said.split("\n").map((line) => {
+    const [added, removed, path] = line.split("\t");
+    return { path, added: Number(added), removed: Number(removed) };
+  });
+}
+
+/** What the drawer says of every file, one line for each. */
+const saidOf = (page: Page): Promise<string[]> =>
+  changesIn(page).evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute("aria-label") ?? ""),
+  );
+
+test("changes_picker: both comparisons have the files and lines that git has", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws, async (main) => {
+    await put(main, "src/cart.ts", "a\nb\nc\nd\n");
+    await put(main, "src/old.ts", "gone\nsoon\n");
+    await put(main, "local.toml", "port = 1\n");
+    await git(main, "add", "src", "local.toml");
+    await git(main, "commit", "-q", "-m", "Second");
+  });
+  const { page } = desk;
+  const base = await git(made, "rev-parse", "HEAD");
+  // One file is in a commit of the branch, and the others aren't yet.
+  await put(made, "src/cart.ts", "a\nB\nc\nd\ne\nf\n");
+  await git(made, "commit", "-q", "-a", "-m", "Cart");
+  await put(made, "page.txt", "two\nthree\n");
+  await rm(join(made, "src/old.ts"));
+  await put(made, "docs/new\u202etxt.md", "1\n2\n3\n");
+  await put(made, "local.toml", "port = 2\n");
+  await git(made, "update-index", "--skip-worktree", "local.toml");
+
+  await toSize(ws, 1440, 900);
+  await desk.press(TOGGLE);
+  const drawer = drawerOf(page);
+  const picker = drawer.getByLabel("Compared with");
+  await expect(drawer).toContainText("4 files changed");
+  await expect(picker).toHaveValue("since_base");
+  await expect(partOf(page, "Changes")).toContainText("4");
+  await expect(drawer.getByTitle(`Commit ${base}`)).toContainText(
+    base.slice(0, 7),
+  );
+  const fresh = "new<U+202E>txt.md, in docs, New, 3 added, not viewed";
+  const hidden = "local.toml, Hidden from git";
+  const said = (path: string, added: number, removed: number) => {
+    const at = path.lastIndexOf("/");
+    return [
+      path.slice(at + 1),
+      ...(at < 0 ? [] : [`in ${path.slice(0, at)}`]),
+      ...(path.endsWith("old.ts") ? ["Deleted"] : []),
+      ...(added > 0 ? [`${added} added`] : []),
+      ...(removed > 0 ? [`${removed} removed`] : []),
+      "not viewed",
+    ].join(", ");
+  };
+  const byGit = await countedByGit(made, base);
+  expect(byGit).toHaveLength(3);
+  const all = byGit.map((it) => said(it.path ?? "", it.added, it.removed));
+  expect((await saidOf(page)).sort()).toEqual([...all, fresh, hidden].sort());
+  // It is the last one, and says that nobody knows more.
+  await expect(changesIn(page).last()).toHaveAttribute("aria-label", hidden);
+  await expect(drawer).toContainText("1 more file is hidden from git");
+  const sum = (of: "added" | "removed") =>
+    byGit.reduce((sum, it) => sum + it[of], 0);
+  await expect(drawer).toContainText(`+${sum("added") + 3}−${sum("removed")}`);
+
+  await picker.selectOption("uncommitted");
+  await expect(drawer).toContainText("3 files changed");
+  const head = await git(made, "rev-parse", "HEAD");
+  await expect(drawer.getByTitle(`Commit ${head}`)).toBeVisible();
+  const now = (await countedByGit(made, head)).map((it) =>
+    said(it.path ?? "", it.added, it.removed),
+  );
+  expect(now).toHaveLength(2);
+  expect((await saidOf(page)).sort()).toEqual([...now, fresh, hidden].sort());
+  await expect
+    .poll(async () => (await storedIn(desk))?.compare)
+    .toBe("uncommitted");
+});
+
+test("viewed_count: a tick is for the contents that were there", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const { page } = desk;
+  for (const name of ["a.txt", "b.txt", "c.txt"]) await put(made, name, "1\n");
+  await toSize(ws, 1440, 900);
+  await desk.press(TOGGLE);
+  const drawer = drawerOf(page);
+  await expect(drawer).toContainText("0 of 3 viewed");
+
+  // With the keys, and with the mouse.
+  await desk.press("ArrowDown", "ArrowDown", "Space");
+  await expect(drawer).toContainText("1 of 3 viewed");
+  await expect(changeOf(page, "b.txt")).toHaveAttribute(
+    "aria-label",
+    /, viewed$/,
+  );
+  await changeOf(page, "a.txt").locator(".change-tick").click();
+  await expect(drawer).toContainText("2 of 3 viewed");
+
+  await put(made, "a.txt", "1\n2\n");
+  await expect(changeOf(page, "a.txt")).toContainText(
+    "Changed since you viewed it",
+  );
+  await expect(drawer).toContainText("1 of 3 viewed");
+  // It is about the contents, so with the old ones it is as viewed as it was.
+  await put(made, "a.txt", "1\n");
+  await expect(drawer).toContainText("2 of 3 viewed");
+  await changeOf(page, "a.txt").locator(".change-tick").click();
+  await expect(drawer).toContainText("1 of 3 viewed");
+
+  // The folder is the project's, and so are the marks.
+  const other = await desk.another("Refunds");
+  await other.show();
+  await desk.press(TOGGLE);
+  await expect(drawer).toContainText("1 of 3 viewed");
+  await expect(drawer).toContainText("3 files changed");
+});
+
+test("drawer_shared_folder: what changes shows up by itself, in every session", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const { page } = desk;
+  await toSize(ws, 1440, 900);
+  await desk.press(TOGGLE);
+  const drawer = drawerOf(page);
+  await expect(drawer).toContainText("Nothing has changed");
+  await put(made, "src/deep/new.ts", "1\n");
+  await expect(changeOf(page, "new.ts, in src/deep, New")).toBeVisible();
+  await expect(drawer).toContainText("1 file changed");
+
+  const other = await desk.another("Refunds");
+  await other.show();
+  await desk.press(TOGGLE);
+  await expect(changeOf(page, "new.ts, in src/deep, New")).toBeVisible();
+  await rm(join(made, "src"), { recursive: true });
+  await expect(drawer).toContainText("Nothing has changed");
+  expect(await drawer.textContent()).not.toMatch(/this session/i);
+});
+
+test("ignored_not_listed: whichever way git was told, and the drawer says so", async ({
+  ws,
+}) => {
+  const { desk, made, main } = await onBranch(ws);
+  const excludes = join(await ws.folder("settings"), "excludes");
+  await writeFile(excludes, "by-me.log\n");
+  await git(main, "config", "core.excludesFile", excludes);
+  await put(main, ".git/info/exclude", "by-info.log\n");
+  await put(made, "src/.gitignore", "by-folder.log\n");
+  for (const name of ["by-me.log", "by-info.log", "src/by-folder.log"])
+    await put(made, name, "1\n");
+  await toSize(ws, 1440, 900);
+  await desk.press(TOGGLE);
+  const drawer = drawerOf(desk.page);
+  await expect(drawer).toContainText("1 file changed");
+  await expect(drawer).toContainText("Files that git ignores aren't listed.");
+  expect(await saidOf(desk.page)).toEqual([
+    ".gitignore, in src, New, 1 added, not viewed",
+  ]);
+});
+
+test("watch_visible_only: one folder at most, and only while it is on display", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const { page } = desk;
+  const projects: string[] = [];
+  const [{ channel_id }] = [await ws.call("project.get", { id: desk.project })];
+  for (let n = 0; n < 19; n++) {
+    const path = await ws.folder(`folder-${n}`);
+    const { id } = await ws.call("project.create", {
+      channel_id,
+      name: `Project ${n}`,
+      workspace: { kind: "folder", path },
+    });
+    projects.push(id);
+  }
+  const [near, ...far] = projects as [string, ...string[]];
+  const spare = far.slice(-2) as [string, string];
+  const { id: session } = await ws.call("session.create", {
+    project_id: near,
+    title: "Next door",
+  });
+  const other = new Desk(ws, near, session);
+  const watched = () => watchedByApp(ws, spare);
+  await toSize(ws, 1440, 900);
+  expect(await watched()).toBe(0);
+
+  await desk.press(TOGGLE);
+  await expect(drawerOf(page)).toBeVisible();
+  await expect.poll(watched).toBe(1);
+  await desk.press(TOGGLE);
+  await expect.poll(watched).toBe(0);
+
+  // The other one has its drawer closed.
+  await desk.press(TOGGLE);
+  await expect.poll(watched).toBe(1);
+  await other.show();
+  await expect.poll(watched).toBe(0);
+  // From one open drawer to the next there is one watch, for the other folder.
+  await desk.press(TOGGLE);
+  await expect.poll(watched).toBe(1);
+  await desk.show();
+  await expect(drawerOf(page)).toBeVisible();
+  await expect.poll(() => watchedByApp(ws, [near, spare[0]])).toBe(1);
+  await ws.open("home");
+  await expect.poll(watched).toBe(0);
 });
 
 test("a11y: the drawer has the keyboard only when the user opened it", async ({

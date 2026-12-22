@@ -14,7 +14,6 @@ import {
   LAYOUT_LIMITS,
   type DrawerPart as PartId,
   type Project,
-  type ProjectFolder,
   type Session,
 } from "@goober/protocol";
 import {
@@ -38,10 +37,19 @@ import { shortcutOf, signsOf } from "../workarea/keys.ts";
 import { frontOf, stackOf } from "../workarea/layout/tree.ts";
 import { LEAST_WIDTH, useRoom } from "../workarea/room.ts";
 import { shownOf, useFolders } from "./data/folders.ts";
+import { FIRST_VIEW, isUnused } from "./data/view.ts";
 import { Edge } from "./edge.tsx";
 import { Header } from "./header.tsx";
-import { allParts, type Part, partOf } from "./parts.ts";
+import {
+  allParts,
+  markOf,
+  type Part,
+  type PartProps,
+  partOf,
+} from "./parts.ts";
+import { FolderState } from "./state.tsx";
 import { DRAWER } from "./words.ts";
+import "./all.ts";
 import "./drawer.css";
 
 const [LEAST, MOST] = LAYOUT_LIMITS.drawer;
@@ -92,7 +100,15 @@ export function WithDrawer({
 }) {
   const { id } = session;
   const area = areaOf(useMemo(() => ({ session: id }), [id]));
-  const { drawer } = useSyncExternalStore(area.watch, area.state, area.state);
+  const { drawer: stored } = useSyncExternalStore(
+    area.watch,
+    area.state,
+    area.state,
+  );
+  // Goober chose what it opened on, and so far the user has left it at that.
+  // `view` has what of it isn't stored.
+  const [guess, setGuess] = useState<{ view: Partial<Drawer> }>();
+  const drawer = stored && { ...stored, ...guess?.view };
   const folders = useFolders(project.id);
   const folder = drawer && folders ? shownOf(folders, drawer) : undefined;
   const row = useRef<HTMLDivElement>(null);
@@ -109,8 +125,9 @@ export function WithDrawer({
   useEffect(() => {
     if (isOver || !isOpenOver) return;
     setOpenOver(false);
-    tell(area.changeDrawer({ open: true }));
-  }, [area, isOver, isOpenOver]);
+    setGuess(undefined);
+    tell(area.changeDrawer({ open: true, ...guess?.view }));
+  }, [area, isOver, isOpenOver, guess]);
 
   const most = Math.min(
     MOST,
@@ -131,10 +148,20 @@ export function WithDrawer({
       )?.focus();
   }, [opened]);
   const show = () => {
-    if (folder === undefined) return;
+    if (folder === undefined || !stored) return;
+    const first = isUnused(stored) ? FIRST_VIEW : undefined;
+    if (first) setGuess({ view: isOver ? first : {} });
     if (isOver) setOpenOver(true);
-    else tell(area.changeDrawer({ open: true }));
+    else tell(area.changeDrawer({ open: true, ...first }));
     setOpened((times) => times + 1);
+  };
+  const choose = (change: Partial<Drawer>) => {
+    setGuess(undefined);
+    tell(area.changeDrawer({ ...guess?.view, ...change }));
+  };
+  const instead = (part: PartId) => {
+    if (isOver) setGuess({ view: { ...guess?.view, part } });
+    else choose({ part });
   };
   const hide = () => {
     const { activeElement } = document;
@@ -202,7 +229,8 @@ export function WithDrawer({
             {...sizes}
           />
           <Inside
-            {...{ area, drawer, folder, project, uid, hide }}
+            {...{ area, drawer, folder, project, uid, hide, choose }}
+            instead={guess && instead}
             session={id}
           />
         </section>
@@ -254,29 +282,44 @@ function useSizes(
 }
 
 function Inside({
-  area,
-  drawer,
-  folder,
   project,
-  session,
   uid,
   hide,
-}: {
-  area: Area;
-  drawer: Drawer;
-  folder: ProjectFolder;
+  ...props
+}: PartProps & {
   project: Project;
-  session: string;
   uid: string;
   hide: () => void;
 }) {
-  const part = partOf(drawer.part);
+  const { drawer, folder, choose, session } = props;
+  // Without the folder there is nothing that they could show.
+  const part = folder.state === "ready" ? partOf(drawer.part) : undefined;
   const tabOf = (id: PartId) => `${uid}${id}`;
-  const go = (to: Part) => tell(area.changeDrawer({ part: to.id }));
+  const inside = useRef<HTMLDivElement>(null);
+  const go = (to: Part) => {
+    if (to !== part) choose({ part: to.id });
+  };
+
+  // The keyboard goes along when another part is shown in place of the one that
+  // it is on.
+  const tabs = useRef<HTMLDivElement>(null);
+  const shown = part && tabOf(part.id);
+  useEffect(() => {
+    if (shown !== undefined && tabs.current?.contains(document.activeElement))
+      document.getElementById(shown)?.focus();
+  }, [shown]);
 
   const onKeyDown = (event: KeyboardEvent, at: number) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
       return;
+    // On to what it shows, as in a row of tabs of the work area.
+    if (event.key === "ArrowDown") {
+      const list = inside.current?.querySelector<HTMLElement>(".rows-list");
+      if (!list) return;
+      event.preventDefault();
+      list.focus();
+      return;
+    }
     const all = allParts();
     const ways: Record<string, Part | undefined> = {
       ArrowLeft: all.at(at - 1),
@@ -288,16 +331,21 @@ function Inside({
     if (to === undefined) return;
     event.preventDefault();
     go(to);
-    document.getElementById(tabOf(to.id))?.focus();
   };
 
   return (
     <>
       <div className="drawer-head">
         {part !== undefined && (
-          <div className="drawer-tabs" role="tablist" aria-label={DRAWER.name}>
+          <div
+            ref={tabs}
+            className="drawer-tabs"
+            role="tablist"
+            aria-label={DRAWER.name}
+          >
             {allParts().map((each, at) => {
-              const { id, label, Icon, Mark } = each;
+              const { id, label, Icon } = each;
+              const Mark = markOf(each, part);
               return (
                 <button
                   key={id}
@@ -313,7 +361,7 @@ function Inside({
                 >
                   <Icon />
                   {label}
-                  {Mark && <Mark folder={folder} />}
+                  {Mark && <Mark folder={folder} drawer={drawer} />}
                 </button>
               );
             })}
@@ -330,17 +378,17 @@ function Inside({
         </button>
       </div>
       <Header project={project} folder={folder} session={session} />
-      {part !== undefined && (
+      {part === undefined ? (
+        <FolderState project={project} folder={folder} />
+      ) : (
         <div
+          ref={inside}
           className="drawer-part"
           role="tabpanel"
           id={`${uid}part`}
           aria-labelledby={tabOf(part.id)}
         >
-          <part.Panel
-            key={`${part.id} ${folder.id}`}
-            {...{ area, drawer, folder, session }}
-          />
+          <part.Panel key={`${part.id} ${folder.id}`} {...props} />
         </div>
       )}
     </>

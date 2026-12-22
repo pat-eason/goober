@@ -189,6 +189,254 @@
   min-height: 0;
 }
 
+.drawer-count {
+  padding-inline: var(--space-2);
+  background: var(--color-raised);
+  border-radius: var(--radius-panel);
+  color: var(--color-ink);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Something to do, in the middle of words. */
+.drawer-link {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.drawer-nothing {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-3);
+  color: var(--color-ink-soft);
+}
+
+.drawer-nothing-title {
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+}
+
+.drawer-note {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+}
+
+.drawer-note > p {
+  flex: 1 1 16ch;
+}
+
+.drawer-note-quiet {
+  padding-block: var(--space-1);
+  border-block: var(--edge) solid var(--color-panel-edge);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.drawer-foot {
+  flex: none;
+  padding: var(--space-2) var(--space-3);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+/* What has changed --------------------------------------------------------------- */
+
+.changes-top {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+}
+
+.changes-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+
+.changes-sum > strong {
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+}
+
+.changes-with {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  color: var(--color-ink-soft);
+}
+
+.changes-picker {
+  min-width: 0;
+  padding: 2px var(--space-1);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.changes-note {
+  margin-block-start: var(--space-1);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.lines {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.lines-added {
+  color: var(--color-added);
+}
+
+.lines-removed {
+  color: var(--color-removed);
+}
+
+/* Rows of which only those on screen are in the page. The first thing in it is
+   as high as each of them. */
+.rows-list {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.rows-list:focus-visible {
+  outline: none;
+}
+
+.rows-probe {
+  position: absolute;
+  visibility: hidden;
+  width: 0;
+}
+
+.rows-list[role="listbox"] > .rows-probe {
+  height: calc(
+    (max(var(--text-interface), var(--text-code)) + var(--text-small)) *
+    var(--line-body) +
+    2 *
+    var(--space-1)
+  );
+}
+
+.rows-all {
+  position: relative;
+}
+
+.rows-place {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+}
+
+.rows-place > * {
+  height: 100%;
+}
+
+/* The ring is on the row that the keys are about, because the list itself is all
+   that is seen. */
+.rows-list:focus-visible [aria-selected="true"] {
+  outline: var(--edge-focus) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.change {
+  display: grid;
+  grid-template-columns: calc(var(--size-control) - 6px) minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--space-2);
+  padding-inline: var(--space-2) var(--space-3);
+}
+
+/* It is only the row that the keys are about while the list has them. */
+.change:hover,
+.rows-list:focus-within .change[aria-selected="true"] {
+  background: var(--color-raised);
+}
+
+.change-name {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.change[data-viewed] .change-name {
+  color: var(--color-ink-soft);
+}
+
+.change-about {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-small);
+}
+
+.change-word {
+  flex: none;
+  color: var(--color-ink);
+}
+
+/* What is seen of it is smaller than what can be hit. */
+.change-tick {
+  position: relative;
+  display: flex;
+  grid-row: 1 / 3;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--size-control) - 6px);
+  cursor: pointer;
+}
+
+.change-tick::before {
+  position: absolute;
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+  border: var(--edge) solid var(--color-ink-soft);
+  border-radius: 4px;
+  content: "";
+}
+
+.change-tick:hover::before {
+  border-color: var(--color-ink);
+}
+
+.change-tick[data-ticked]::before {
+  background: var(--color-raised);
+}
+
+.change-tick > .icon {
+  z-index: 1;
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
 /* A name that is cut in its middle. */
 .cut {
   display: flex;
