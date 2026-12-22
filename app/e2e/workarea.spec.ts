@@ -560,6 +560,28 @@ test("moving_keeps_screens: nothing is attached again, and no line is lost", asy
   );
 });
 
+/** A shell that is made smaller while it draws its first prompt leaves a sign. */
+test("resize_once_at_the_end: a new shell starts with the size that it keeps", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  // How large a character is, is known once there was a terminal.
+  await desk.terminalBy("Meta+t");
+  await atRest(desk.page);
+  await desk.press("Meta+w");
+  await desk.shows(`[${SESSION}]`);
+  // It reads this file before anything else.
+  const note = 'stty size >> "$HOME/sizes-start"';
+  const first = `${note}\nTRAPWINCH() { ${note} }\n`;
+  await writeFile(join(ws.goober.dir, "home/.zshenv"), first);
+  // Now no other one is on the page that could be measured.
+  await desk.terminalBy("Meta+t");
+  await desk.type("stty size");
+  await desk.reads(/^\d+ \d+$/m);
+  const now = (await screenOf(desk.inUse)).match(/^\d+ \d+$/m)?.[0];
+  expect(sizesOf(desk, "start")).toEqual([now]);
+});
+
 test("resize_once_at_the_end: a program hears of a move once, when it is over", async ({
   ws,
 }) => {
