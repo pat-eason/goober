@@ -165,7 +165,7 @@ fn terminal_events_hold_ids_only() {
                 "terminal.started",
                 "user",
                 &id,
-                r#"{"coding_run_id":null,"owner":"shell","project_id":null}"#
+                r#"{"coding_run_id":null,"number":1,"owner":"shell","project_id":null}"#
             ],
             [
                 "terminal.exited",
@@ -175,6 +175,109 @@ fn terminal_events_hold_ids_only() {
             ],
         ]
     );
+}
+
+/// Whether a terminal is idle is found out from numbers, told to whoever asks,
+/// and kept nowhere.
+#[test]
+fn terminal_quiet_reads_no_text() {
+    let engine = tracing_engine();
+    let mut app = App::enter(&engine);
+    let words = ["argument", "variable", "typed"].map(canary);
+    let [argument, variable, typed] = &words;
+    let id = app.spawn_with(json!({"cols": 200, "rows": 24}));
+    let view = app.attach(&id, MUCH);
+    app.input(
+        &id,
+        &format!("X={variable} /bin/sh -c 'echo $0; read x; read y' {argument}\r"),
+    );
+    app.read_until(view, |seen| seen.shows(&format!("\n{argument}")));
+    app.input(&id, typed);
+    app.read_to(view, typed);
+
+    let events = app.query("SELECT count(*), max(seq) FROM events");
+    let log = engine.log().len();
+    let pid = app.look(&id)["pid"].to_string();
+    let mut answers = String::new();
+    for _ in 0..3 {
+        let found = app.call("terminal.get", json!({ "id": id }));
+        assert_eq!(found["value"]["screen"]["activity"], "busy");
+        answers += &found.to_string();
+        let refused = app.call("terminal.close", json!({"id": id, "only_if_idle": true}));
+        assert_eq!(refused, json!({"refused": "busy"}));
+        answers += &refused.to_string();
+    }
+    assert!(!words.iter().any(|word| answers.contains(word.as_str())));
+    assert!(!answers.contains(&pid), "{answers}");
+    assert_eq!(app.query("SELECT count(*), max(seq) FROM events"), events);
+    // The log says that somebody has asked, and not what was found.
+    let log = engine.log().split_off(log);
+    assert!(log.contains("terminal.close"));
+    for found in ["busy", "idle", "unknown", "refused"] {
+        assert!(!log.contains(found), "{log}");
+    }
+    app.call("terminal.close", json!({ "id": id }));
+    // Not in the home folder, where the shell itself keeps what was typed.
+    let words: Vec<_> = words.iter().collect();
+    let found = files_with(&engine.data_dir(), &words);
+    assert_eq!(found, Vec::<String>::new());
+    let log = engine.log();
+    assert!(!words.iter().any(|word| log.contains(word.as_str())));
+}
+
+/// Nothing that finds it out can read what a program is called, what it was
+/// started with or what is in its environment. Nor does it write anything down.
+#[test]
+fn terminal_quiet_asks_for_no_text() {
+    // Without the tests and what is said about it.
+    let code_of = |file: &str| {
+        let code = file.split("#[cfg(test)]").next().expect("a first part");
+        let lines = code.lines().filter(|it| !it.trim_start().starts_with("//"));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let code = [
+        include_str!("../src/services/terminal/quiet.rs"),
+        include_str!("../src/services/terminal/numbers.rs"),
+        include_str!("../src/process.rs"),
+        include_str!("../../goober-pty/src/pty.rs"),
+    ]
+    .map(code_of);
+    let [quiet, ..] = &code;
+    for name in [
+        "pbi_comm",
+        "pbi_name",
+        "pbsi_comm",
+        "pth_name",
+        "proc_name",
+        "proc_pidpath",
+        "PIDPATHINFO",
+        "PROCARGS",
+        "sysctl",
+        "environ",
+        "/bin/ps",
+        "Command::new",
+    ] {
+        for (at, code) in code.iter().enumerate() {
+            assert!(!code.contains(name), "file {at} knows {name}");
+        }
+    }
+    let uses = quiet.lines().filter(|line| line.starts_with("use "));
+    assert_eq!(
+        uses.collect::<Vec<_>>(),
+        [
+            "use std::io;",
+            "use std::time::Duration;",
+            "use goober_protocol::terminal::TerminalActivity;",
+            "use goober_pty::{End, Line};",
+            "use tokio::time::sleep;",
+            "use super::{Live, input};",
+            "use crate::process::{Build, Kernel, Progress};",
+        ],
+        "what it can use decides what it can read"
+    );
+    for word in ["tracing", "screen(", "look(", "store", "database", "append"] {
+        assert!(!quiet.contains(word), "it knows {word}");
+    }
 }
 
 /// Where a terminal was goes with its project.

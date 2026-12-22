@@ -55,7 +55,7 @@ url = "2.5.9"
 nix = { version = "0.32.0", features = ["term"] }
 tempfile = "3.27"
 
-# `deny` rather than the workspace `forbid`: process.rs needs four audited
+# `deny` rather than the workspace `forbid`: process.rs needs five audited
 # calls into libproc, whose safe wrapper crate runs bindgen at build time, and
 # services/chat/clock.rs one into libc for the local date.
 [lints.rust]

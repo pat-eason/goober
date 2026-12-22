@@ -34,12 +34,17 @@ fn terminal_rename() {
 
     // That of a coding run has a name of its own like any other.
     for terminal in [&shell, &of_nobody, &tool.terminal] {
-        let get = json!({"id": terminal});
-        let before = app.value("terminal.get", get.clone());
+        // Without what goes on in it, which only this one is asked for.
+        let get = |app: &mut delivery::Follower| {
+            let mut found = app.value("terminal.get", json!({"id": terminal}));
+            found["screen"]["activity"].take();
+            found
+        };
+        let before = get(app);
         assert_eq!(before["name"], Value::Null, "nobody has named it");
         let named = app.value("terminal.rename", rename(terminal, " dev server\t"));
         assert_eq!(named["name"], json!({"text": "dev server"}));
-        assert_eq!(app.value("terminal.get", get.clone()), named);
+        assert_eq!(get(app), named);
         // Everything else of it is as it was.
         let mut same = before.clone();
         same["name"] = named["name"].clone();
