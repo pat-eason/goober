@@ -63,7 +63,7 @@ BEGIN
       UNION ALL SELECT type, atom FROM json_tree(NEW.drawer))
     WHERE type = 'text'
       AND atom NOT IN ('row', 'column', 'session', 'thread', 'plan', 'coding_run', 'terminal',
-        'file', 'diff', 'whole', 'files', 'changes', 'pull_request', 'base', 'uncommitted')
+        'file', 'diff', 'whole', 'files', 'changes', 'pull_request', 'since_base', 'uncommitted')
       AND (length(atom) <> 26 OR atom GLOB '*[^0-9A-Z]*'));
 END;
 CREATE TRIGGER work_layout_stays_without_text BEFORE UPDATE OF layout, drawer ON work_layout
@@ -74,7 +74,7 @@ BEGIN
       UNION ALL SELECT type, atom FROM json_tree(NEW.drawer))
     WHERE type = 'text'
       AND atom NOT IN ('row', 'column', 'session', 'thread', 'plan', 'coding_run', 'terminal',
-        'file', 'diff', 'whole', 'files', 'changes', 'pull_request', 'base', 'uncommitted')
+        'file', 'diff', 'whole', 'files', 'changes', 'pull_request', 'since_base', 'uncommitted')
       AND (length(atom) <> 26 OR atom GLOB '*[^0-9A-Z]*'));
 END;
 
