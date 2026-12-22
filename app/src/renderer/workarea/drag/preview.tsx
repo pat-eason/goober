@@ -50,6 +50,7 @@ const PICTURE = {
   rename: nothing,
   showAll: nothing,
   grab: nothing,
+  canMove: false,
   held: undefined,
 } satisfies Partial<RowProps>;
 

@@ -36,6 +36,26 @@ export function spotWords(
   return isOwn ? "to the end of its row" : `to the end of the row with ${pane}`;
 }
 
+/**
+ * The same once it is done, for somebody who no longer has a pane in view as
+ * "this" one: beside its own pane is then beside what is still in that.
+ */
+export const landedWords = (
+  { before, after }: { before: LayoutNode; after: LayoutNode },
+  what: Moved,
+  to: Spot,
+  nameOf: NameOf,
+): string => spotWords(to.at === "edge" ? after : before, what, to, nameOf);
+
+/**
+ * A name in the middle of a sentence, which it can't turn around. Names come from
+ * programs and from people who write from right to left.
+ */
+export const isolated =
+  (nameOf: NameOf): NameOf =>
+  (tab) =>
+    `\u2068${nameOf(tab)}\u2069`;
+
 /** What is on its way. A pane is called by the tab that it shows. */
 export function movedWords(
   layout: LayoutNode,

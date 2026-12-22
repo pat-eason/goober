@@ -3,7 +3,12 @@
 // that no program hears of it. What a place is, and what comes of it, is decided in
 // workarea/drag/places.ts and workarea/layout/plan-drop.ts, with tests beside them.
 
-import type { LayoutNode, LayoutTab, WorkLayout } from "@goober/protocol";
+import type {
+  LayoutNode,
+  LayoutStack,
+  LayoutTab,
+  WorkLayout,
+} from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import {
   placePanes,
@@ -25,7 +30,14 @@ import {
   tabsIn,
 } from "./desk.ts";
 import { got, RECORDER, screenOf } from "./terminals.ts";
-import { expect, test, toSize, type Workspace } from "./workspace.ts";
+import { startRun, TOOL } from "./tools.ts";
+import {
+  expect,
+  test,
+  toSize,
+  violations,
+  type Workspace,
+} from "./workspace.ts";
 
 const SESSION = "Payment step, Session";
 
@@ -552,6 +564,479 @@ test("escape_and_leave_restore: whoever changes their mind has everything as bef
   await expect.poll(() => got(ws.goober)).toBe("x");
   await desk.tab(SESSION).click();
   await desk.shows(`[${SESSION}] Terminal 1 | [Terminal 2]`);
+});
+
+// Taking it back -------------------------------------------------------------------------
+
+test("undo_after_drop: by the button and by Command Z, also after another session", async ({
+  ws,
+}) => {
+  const { desk, hand, session, terminals } = await withTerminals(ws, 3);
+  const { page } = desk;
+  const [one, two, three] = terminals as [LayoutTab, LayoutTab, LayoutTab];
+  const layout = splitOf("row", paneOf(session, one, two), paneOf(three), 0.4);
+  const { layout: before } = await hand.arrange(layout);
+  const button = desk.toast.getByRole("button", { name: "Undo" });
+  const { area } = await hand.places();
+  const below = { x: area.x + 200, y: area.y + area.height - 60 };
+  const isBack = async () => {
+    await expect.poll(async () => (await desk.stored()).layout).toEqual(before);
+    await desk.shows(`[${SESSION}] Terminal 1 Terminal 2 | [Terminal 3]`);
+  };
+
+  await hand.drag("Terminal 2", below);
+  await desk.shows(`[${SESSION}] Terminal 1 | [Terminal 2] | [Terminal 3]`);
+  await expect(desk.toast).toContainText(
+    `Moved \u2068Terminal 2\u2069 below \u2068Payment step\u2069.`,
+  );
+  await button.click();
+  await isBack();
+  await expect(desk.toast).toHaveCount(0);
+
+  // With the keyboard in the terminal that was moved.
+  await hand.drag("Terminal 1", below);
+  await desk.shows(`[${SESSION}] Terminal 2 | [Terminal 1] | [Terminal 3]`);
+  await expect(desk.inUse).toHaveCount(1);
+  await expect(button).toBeVisible();
+  await desk.press("Meta+z");
+  await isBack();
+  // The message was about something that is no longer so.
+  await expect(desk.toast).toHaveCount(0);
+  await expect(page.locator(".unseen[role=status]")).toHaveText("Undone.");
+
+  // A look at another session in between changes nothing about it.
+  await hand.drag("Terminal 3", below);
+  await desk.shows(`[${SESSION}] Terminal 1 Terminal 2 | [Terminal 3]`);
+  const other = await desk.another("Receipts");
+  await other.show();
+  await other.shows("[Receipts, Session]");
+  // This session has nothing to take back.
+  await desk.press("Meta+z");
+  await desk.show();
+  await desk.shows(`[${SESSION}] Terminal 1 Terminal 2 | [Terminal 3]`);
+  await desk.press("Meta+z");
+  await isBack();
+
+  // The message stays there for a while, and is still about this session.
+  await hand.drag("Terminal 3", below);
+  await desk.shows(`[${SESSION}] Terminal 1 Terminal 2 | [Terminal 3]`);
+  await expect(button).toBeVisible();
+  await other.show();
+  await button.click();
+  await expect(desk.toast).toHaveCount(0);
+  await other.shows("[Receipts, Session]");
+  await desk.show();
+  await isBack();
+
+  // Two of them, one after the other. Holding the key takes back one.
+  await hand.drag("Terminal 2", below);
+  await desk.shows(`[${SESSION}] Terminal 1 | [Terminal 2] | [Terminal 3]`);
+  await hand.drag("Terminal 1", {
+    x: area.x + area.width - 40,
+    y: area.y + 300,
+  });
+  await desk.shows(`[${SESSION}] | [Terminal 2] | [Terminal 3] | [Terminal 1]`);
+  await page.keyboard.down("Meta");
+  await page.keyboard.down("z");
+  await page.keyboard.down("z");
+  await page.keyboard.up("z");
+  await page.keyboard.up("Meta");
+  await desk.shows(`[${SESSION}] Terminal 1 | [Terminal 2] | [Terminal 3]`);
+  await desk.press("Meta+z");
+  await isBack();
+});
+
+test("undo_after_drop: what was typed since is undone first, and a changed arrangement is left alone", async ({
+  ws,
+}) => {
+  const { desk, hand, session, terminals } = await withTerminals(ws, 2);
+  const { page } = desk;
+  const [one, two] = terminals as [LayoutTab, LayoutTab];
+  const layout = splitOf("row", paneOf(session, one), paneOf(two));
+  const { layout: before } = await hand.arrange(layout);
+  const { area } = await hand.places();
+  const right = { x: area.x + area.width - 8, y: area.y + 300 };
+  const moved = `[${SESSION}] | [Terminal 2] | [Terminal 1]`;
+
+  await hand.drag("Terminal 1", right);
+  await desk.shows(moved);
+  await desk.tab(SESSION).click();
+  const message = page.locator(".talk-end textarea");
+  await message.click();
+  await page.keyboard.type("Rent");
+  await desk.press("Meta+z");
+  await expect(message).not.toHaveValue("Rent");
+  await desk.shows(moved);
+
+  // Another window has put it somewhere else meanwhile.
+  await hand.arrange(splitOf("column", paneOf(session, two), paneOf(one)));
+  const { version } = await desk.stored();
+  await desk.toast.getByRole("button", { name: "Undo" }).click();
+  await expect(desk.toast).toHaveText(
+    "The panes were arranged differently since, so this can't be undone.",
+  );
+  expect((await desk.stored()).version).toBe(version);
+  expect(before).toEqual(layout);
+});
+
+// By the menu and the keys ---------------------------------------------------------------
+
+test("menu_keys_same_preview: a place in the list shows what a drag to it shows", async ({
+  ws,
+}) => {
+  const { desk, hand, session, terminals } = await withTerminals(ws, 2);
+  const { page } = desk;
+  const [one, two] = terminals as [LayoutTab, LayoutTab];
+  const layout = splitOf("row", paneOf(session, one), paneOf(two));
+  await hand.arrange(layout);
+  await desk.tab("Terminal 1").click();
+  const { layout: before } = await hand.arrange({
+    split: {
+      ...(layout as Extract<LayoutNode, { split: unknown }>).split,
+      a: { stack: { ...(stacksIn(layout)[0] as LayoutStack), active: one.id } },
+    },
+  });
+  const { changes, sizes } = await listen(ws);
+  const [left, right] = stacksIn(before).map(({ id }) => id) as [
+    string,
+    string,
+  ];
+  const places: [string, Spot][] = [
+    ["Into the pane with Terminal 2", { at: "middle", stack: right }],
+    ["Above Terminal 2", { at: "edge", stack: right, side: "top" }],
+    ["To the left of this pane", { at: "edge", stack: left, side: "left" }],
+    ["Along the bottom", { at: "outside", side: "bottom" }],
+  ];
+  const dragged = [];
+  for (const [, to] of places) {
+    await hand.take("Terminal 1");
+    await hand.goTo(await hand.pointAt(before, to));
+    dragged.push(await hand.frames());
+    await desk.press("Escape");
+    await hand.letGo();
+  }
+
+  await desk.press("Meta+Alt+KeyM");
+  await expect(desk.menu).toBeVisible();
+  for (const [at, [name]] of places.entries()) {
+    await desk.menu.getByRole("button", { name }).focus();
+    await expect(desk.menu.locator(".work-menu-note")).toHaveText(name);
+    expect(await hand.frames(), name).toEqual(dragged[at]);
+  }
+  await desk.press("Escape");
+  await expect(hand.highlights).toHaveCount(0);
+  await settle(page);
+  expect(await changes()).toEqual([]);
+  expect(await sizes()).toEqual([]);
+
+  // With the arrows alone, and what is seen is what comes of it.
+  await desk.press("Meta+Alt+KeyM", "ArrowDown");
+  const chosen = await desk.menu.locator(".work-menu-note").innerText();
+  const { rects, tabs } = await hand.frames();
+  await desk.press("Enter");
+  await desk.shows(tabs);
+  await expect(hand.highlights).toHaveCount(0);
+  expect((await hand.places()).panes, chosen).toEqual(rects);
+  await expect(desk.toast).toContainText("Moved \u2068Terminal 1\u2069");
+  await desk.press("Meta+z");
+  await expect.poll(async () => (await desk.stored()).layout).toEqual(before);
+  // So does a move in the row, which has no message.
+  await desk.press("Alt+Shift+Meta+ArrowLeft");
+  await desk.shows(`[Terminal 1] ${SESSION} | [Terminal 2]`);
+  await desk.press("Meta+z");
+  await expect.poll(async () => (await desk.stored()).layout).toEqual(before);
+});
+
+// Whole panes -----------------------------------------------------------------------------
+
+test("drag_places: a whole pane to every place that there is", async ({
+  ws,
+}) => {
+  test.slow();
+  const { desk, hand, session, terminals } = await withTerminals(ws, 4);
+  const [one, two, three, four] = terminals as [
+    LayoutTab,
+    LayoutTab,
+    LayoutTab,
+    LayoutTab,
+  ];
+  const layout = splitOf(
+    "row",
+    paneOf(session, one),
+    splitOf("column", paneOf(two, three), paneOf(four)),
+  );
+  const all = stacksIn(layout).map(({ id }) => id) as [string, string, string];
+  const sides: Side[] = ["left", "right", "top", "bottom"];
+  const spots = [
+    ...all.flatMap((stack): Spot[] => [
+      { at: "middle", stack },
+      ...sides.map((side): Spot => ({ at: "edge", stack, side })),
+      { at: "tab", stack, before: null },
+    ]),
+    { at: "tab", stack: all[0], before: one.id } as const,
+    ...sides.map((side): Spot => ({ at: "outside", side })),
+  ];
+  const { changes } = await listen(ws);
+  let drops = 0;
+  for (const to of spots) {
+    const what: Moved = { stack: all[1] };
+    const ids = { split: anId(), stack: anId() };
+    const plan = planDrop(layout, { what, to, ids });
+    const where = JSON.stringify(to);
+    await hand.arrange(layout);
+    const before = (await changes()).length;
+    await hand.take({ row: 1 });
+    await hand.goTo(await hand.pointAt(layout, to));
+    if (plan === undefined || "refused" in plan) {
+      await expect(hand.says, where).toHaveText("It is here already");
+      await expect(hand.highlights, where).toHaveCount(0);
+      await hand.letGo();
+      expect(await changes(), where).toHaveLength(before);
+      continue;
+    }
+    await expect(hand.says, where).toHaveAttribute("data-lands");
+    const { rects, tabs } = await hand.frames();
+    await hand.letGo();
+    await desk.shows(tabs);
+    expect((await hand.places()).panes, where).toEqual(rects);
+    await expect
+      .poll(async () => plain((await desk.stored()).layout), { message: where })
+      .toEqual(plain(plan.layout));
+    drops += 1;
+  }
+  expect(drops).toBeGreaterThanOrEqual(12);
+
+  // A click there goes to the pane, as it always did.
+  await hand.arrange(layout);
+  await hand.take({ row: 1 });
+  await hand.letGo();
+  await expect(
+    desk.page.locator(".tab-bar[data-in-use] [aria-selected=true]"),
+  ).toHaveAccessibleName("Terminal 2");
+  await expect(desk.inUse).toHaveCount(1);
+});
+
+test("drag_places: from a pane that fills the area, which shows the others on the way", async ({
+  ws,
+}) => {
+  const { desk, hand, session, terminals } = await withTerminals(ws, 2);
+  const [one, two] = terminals as [LayoutTab, LayoutTab];
+  const layout = splitOf("row", paneOf(session, one), paneOf(two));
+  const before = await hand.arrange(layout);
+  const { area, panes } = await hand.places();
+  await desk.tab(SESSION).click();
+  await desk.press("Meta+Shift+Enter");
+  await desk.shows(`[${SESSION}] Terminal 1`);
+
+  // In its row it stays alone.
+  await hand.take("Terminal 1");
+  await hand.goTo({ x: area.x + 20, y: area.y + 20 });
+  expect((await hand.frames()).tabs).toBe(`[Terminal 1] ${SESSION}`);
+  // Further on the others come back, and with Escape it fills the area again.
+  await hand.goTo({ x: area.x + area.width - 300, y: area.y + 300 });
+  await expect(desk.rows).toHaveCount(2);
+  await expect(hand.says).toHaveText(
+    "Into the pane with \u2068Terminal 2\u2069",
+  );
+  await desk.press("Escape");
+  await hand.letGo();
+  await desk.shows(`[${SESSION}] Terminal 1`);
+  expect(await desk.stored()).toEqual(before);
+
+  await hand.drag("Terminal 1", {
+    x: area.x + area.width - 300,
+    y: area.y + 300,
+  });
+  await desk.shows(`[${SESSION}] | Terminal 2 [Terminal 1]`);
+  expect((await hand.places()).panes).toEqual(panes);
+  await desk.press("Meta+z");
+  // As before to the last bit, and that is one pane for all.
+  await desk.shows(`[${SESSION}] Terminal 1`);
+  await desk.press("Meta+Shift+Enter");
+  await desk.shows(`[${SESSION}] Terminal 1 | [Terminal 2]`);
+});
+
+// While others do something -----------------------------------------------------------------
+
+test("another window changes the tabs meanwhile, and no tab is lost", async ({
+  ws,
+}) => {
+  const { desk, hand, session, terminals } = await withTerminals(ws, 3);
+  const [one, two, three] = terminals as [LayoutTab, LayoutTab, LayoutTab];
+  const layout = splitOf("row", paneOf(session, one), paneOf(two));
+  await hand.arrange(layout);
+  const { area } = await hand.places();
+  const right = { x: area.x + area.width - 40, y: area.y + 300 };
+  await hand.take("Terminal 1");
+  await hand.goTo(right);
+  expect((await hand.frames()).tabs).toBe(
+    `[${SESSION}] | [Terminal 2] | [Terminal 1]`,
+  );
+  // The frames follow, and it lands in what there is now.
+  const [left, other] = stacksIn(layout) as [LayoutStack, LayoutStack];
+  const more: LayoutNode = {
+    split: {
+      ...(layout as Extract<LayoutNode, { split: unknown }>).split,
+      a: { stack: left },
+      b: { stack: { ...other, tabs: [two, three] } },
+    },
+  };
+  await desk.arrange(more);
+  await desk.shows(`[${SESSION}] Terminal 1 | [Terminal 2] Terminal 3`);
+  expect((await hand.frames()).tabs).toBe(
+    `[${SESSION}] | [Terminal 2] Terminal 3 | [Terminal 1]`,
+  );
+  await hand.letGo();
+  await desk.shows(`[${SESSION}] | [Terminal 2] Terminal 3 | [Terminal 1]`);
+
+  // The tab itself is gone, so there is nothing to drag any more.
+  await hand.arrange(more);
+  await hand.take("Terminal 1");
+  await hand.goTo(right);
+  await expect(hand.highlights).toHaveCount(2);
+  await desk.arrange({ stack: { ...other, tabs: [session, two, three] } });
+  await expect(hand.says).toHaveCount(0);
+  await expect(hand.highlights).toHaveCount(0);
+  const { version } = await desk.stored();
+  await hand.letGo();
+  await desk.shows(`${SESSION} [Terminal 2] Terminal 3`);
+  expect((await desk.stored()).version).toBe(version);
+});
+
+test("the tab of the session goes too, and one that waits goes on saying so", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const { page } = desk;
+  const hand = new Hand(desk);
+  await desk.terminalBy("Meta+t");
+  const run = await startRun(ws, desk.project);
+  await run.works();
+  await desk.takeAll();
+  await run.asks();
+  const waits = `${TOOL}, Coding agent, waiting for you`;
+  await desk.shows(`${SESSION} Terminal 1 [${waits}]`);
+  const { area } = await hand.places();
+  const right = { x: area.x + area.width - 40, y: area.y + 300 };
+
+  await hand.take(TOOL);
+  await hand.goTo(right);
+  // What goes along with the pointer and where it would be both say it.
+  for (const at of [".drag-thing", ".drag-frame[data-lands]"])
+    await expect(page.locator(`${at} .tab-mark[data-waiting]`)).toHaveCount(1);
+  await hand.letGo();
+  await desk.shows(`${SESSION} [Terminal 1] | [${waits}]`);
+  await expect(page.locator(".tab-row .tab-mark[data-waiting]")).toHaveCount(1);
+
+  // Nothing about a session or a run that goes on can be closed on the way.
+  await hand.take(SESSION);
+  await hand.goTo(right);
+  await expect(
+    page.locator(".drag-chip button, .drag-frame[data-lands] .tab-close"),
+  ).toHaveCount(0);
+  await hand.letGo();
+  await desk.shows(`[Terminal 1] | [${waits}] | [${SESSION}]`);
+  expect(await run.state()).toBe("needs_you");
+});
+
+// For everybody -------------------------------------------------------------------------
+
+test("drag_a11y_tokens: it is said in words, stands still if wanted, and can be seen in every look", async ({
+  ws,
+}) => {
+  const { desk, hand, session, terminals } = await withTerminals(ws, 3);
+  const { page } = desk;
+  const [one, two, three] = terminals as [LayoutTab, LayoutTab, LayoutTab];
+  const layout = splitOf("row", paneOf(session, one), paneOf(two, three));
+  await hand.arrange(layout);
+  const { area } = await hand.places();
+  const said = page.locator(".unseen[role=status]");
+  const [left, right] = stacksIn(layout).map(({ id }) => id) as [
+    string,
+    string,
+  ];
+
+  // Where it would go, and where it went.
+  await hand.take("Terminal 1");
+  await hand.goTo(
+    await hand.pointAt(layout, { at: "edge", stack: right, side: "bottom" }),
+  );
+  await expect(said).toHaveText("Below \u2068Terminal 2\u2069.");
+  await hand.goTo(
+    await hand.pointAt(layout, { at: "edge", stack: left, side: "top" }),
+  );
+  await expect(said).toHaveText("Above this pane.");
+  await hand.goTo({ x: 4, y: 4 });
+  await expect(said).toHaveText("Let go to put it back.");
+  await desk.press("Escape");
+  await hand.letGo();
+  await expect(said).toHaveText("Put back.");
+
+  // It takes a moment, and none if the Mac says so.
+  const times = () =>
+    page.evaluate(() => {
+      const frame = document.querySelector(".drag-frame") as Element;
+      return getComputedStyle(frame).transitionDuration;
+    });
+  const below = { x: area.x + 200, y: area.y + area.height - 6 };
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await hand.take("Terminal 1");
+  await hand.goTo(below);
+  expect(Number.parseFloat(await times())).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(times).toMatch(/^0(\.0+1?)?m?s$/);
+
+  // The place has a border and says so in words, whatever the colors are.
+  for (const [key, value] of [
+    ["look.palette", "paper"],
+    ["look.size", 18],
+    ["look.palette", "high_contrast"],
+  ] as const) {
+    await ws.call("settings.set", { key, value });
+    await page.waitForFunction(
+      ([key, value]) =>
+        key !== "look.palette" ||
+        document.documentElement.dataset.palette === value,
+      [key, value] as const,
+    );
+    await expect(hand.says).toHaveText("Along the bottom");
+    const [width, isInside] = await page.evaluate(() => {
+      const place = document.querySelector(".drag-frame[data-lands]");
+      const chip = document.querySelector(".drag-chip") as Element;
+      const { x, y, right, bottom } = chip.getBoundingClientRect();
+      return [
+        getComputedStyle(place as Element, "::after").borderTopWidth,
+        x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight,
+      ] as const;
+    });
+    expect(width).toBe("2px");
+    expect(isInside).toBe(true);
+    expect(await violations(page), `${key} ${value}`).toEqual([]);
+  }
+  await hand.letGo();
+  await expect(said).toContainText("Moved \u2068Terminal 1\u2069");
+  await desk.shows(`[${SESSION}] | [Terminal 2] Terminal 3 | [Terminal 1]`);
+  expect(await violations(page)).toEqual([]);
+
+  // Tab still goes from pane to pane as they stand.
+  await desk.tab(SESSION).focus();
+  const rows = await page.evaluate(() =>
+    [...document.querySelectorAll(".work-row")].map((row) => row.outerHTML),
+  );
+  expect(rows).toHaveLength(3);
+  const seen: number[] = [];
+  for (let step = 0; step < 30 && !seen.includes(1); step++) {
+    await desk.press("Tab");
+    const at = await page.evaluate(() => {
+      const row = document.activeElement?.closest(".work-row");
+      return row
+        ? [...document.querySelectorAll(".work-row")].indexOf(row)
+        : -1;
+    });
+    if (at >= 0) seen.push(at);
+  }
+  expect(seen).toEqual([...seen].sort());
+  expect(seen).toContain(1);
 });
 
 // What a program hears of it ------------------------------------------------------------

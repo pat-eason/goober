@@ -31,9 +31,10 @@ import { newIds } from "./data/ids.ts";
 import { useMarks } from "./data/marks.ts";
 import { DividerLine } from "./divider.tsx";
 import { DragLayer, type Held, useGrab } from "./drag/drag.tsx";
-import { staysInRow } from "./drag/places.ts";
+import { canUndo, type Made, makeMove, undoMove } from "./drag/moves.ts";
 import type { PreviewProps } from "./drag/preview.tsx";
-import { movedWords, spotWords } from "./drag/words.ts";
+import { tellOf, useUndoKey } from "./drag/undo.ts";
+import { isolated, landedWords, movedWords } from "./drag/words.ts";
 import { useKeptFocus, useKeys } from "./keyboard.ts";
 import type { Action } from "./keys.ts";
 import {
@@ -55,10 +56,8 @@ import {
 } from "./layout/panes.ts";
 import {
   closePane,
-  layoutOf,
   type Move,
   type Moved,
-  planDrop,
   stepInRow,
 } from "./layout/plan-drop.ts";
 import { shownPanes } from "./layout/shown.ts";
@@ -294,17 +293,43 @@ function Panes({
     void tell(end().finally(() => leaving.current.delete(tab.id)));
   };
 
-  const move = (it: Move, done: string) => {
+  const undo = (made: Made): Promise<void> => {
+    const before = area.state();
+    const front =
+      before.layout && frontOf(stackOf(before.layout, before.inUse));
+    // The button in the message goes away, and the keyboard has to go somewhere.
+    const from = document.activeElement?.closest(".toast")
+      ? "panel"
+      : front && keyboardAt(front);
+    const undone = undoMove(area, made);
+    // Another session can be on display by now.
+    const isSeen = section.current !== null;
+    if (isSeen && area.state().layout !== before.layout) settle(from);
+    return undone;
+  };
+  useUndoKey(
+    area,
+    (made) => void tell(undo(made).then(() => announce("Undone."))),
+  );
+
+  /** `said` is for whoever sees at once what became of it. */
+  const move = (
+    it: Move,
+    { said, wasFilled }: { said?: string; wasFilled?: boolean } = {},
+  ) => {
     const { what, to } = it;
-    // Where it has gone can only be seen with the others.
-    if (!staysInRow(layout, it)) area.fill(false);
-    void tell(
-      area
-        .change((now) => layoutOf(planDrop(now, it)))
-        .then(() => announce(`Moved ${done}.`)),
-    );
-    const { layout: now } = area.state();
-    if (now === undefined) return;
+    const moved = makeMove(area, it, wasFilled);
+    if (moved === undefined) return;
+    const { made, stored } = moved;
+    const name = isolated(nameOf);
+    const text = `Moved ${movedWords(made.before, what, name)} ${landedWords(made, what, to, name)}.`;
+    const told = () => {
+      if (!canUndo(area, made)) return;
+      if (said) announce(said);
+      else tellOf(made, text, () => undo(made));
+    };
+    void tell(stored.then(told));
+    const { after: now } = made;
     const stack = "stack" in what ? stackOf(now, what.stack) : undefined;
     const into = "tab" in what ? stackWith(now, what.tab) : stack;
     // A pane that went into another one is that one now.
@@ -319,12 +344,11 @@ function Panes({
     else setHeld({ ...next, wasFilled: filled !== undefined });
   });
   const drop = (it: Move) => {
-    const { what, to } = it;
+    const { what } = it;
     const front =
       "tab" in what ? what.tab : stackOf(layout, what.stack)?.active;
-    const done = `${movedWords(layout, what, nameOf)} ${spotWords(layout, what, to, nameOf)}`;
     area.together(() => {
-      move(it, done);
+      move(it, { wasFilled: held?.wasFilled ?? false });
       // As after a click on it.
       if (front) show({ id: front }, true);
     });
@@ -333,6 +357,7 @@ function Panes({
   const putBack = () => {
     if (held?.wasFilled) area.fill(true);
     setHeld(undefined);
+    announce("Put back.");
   };
 
   const shut = (stack: string) => {
@@ -448,7 +473,7 @@ function Panes({
     if (to)
       move(
         { what: { tab: front.id }, to, ids: newIds() },
-        by < 0 ? "one place earlier" : "one place later",
+        { said: `Moved one place ${by < 0 ? "earlier" : "later"}.` },
       );
   };
 
@@ -586,6 +611,7 @@ function Panes({
             rename={rename}
             showAll={fill}
             grab={grab}
+            canMove={stacks.length > 1 && !isNarrow}
             held={held?.what}
           />
         </div>
@@ -716,11 +742,9 @@ function Panes({
           key={overlay.number}
           at={overlay.at}
           what={overlay.what}
-          layout={layout}
+          view={view}
           nameOf={nameOf}
-          move={(to, done) =>
-            move({ what: overlay.what, to, ids: newIds() }, done)
-          }
+          move={move}
           close={closeOverlay}
         />
       )}

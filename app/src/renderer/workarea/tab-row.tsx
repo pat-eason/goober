@@ -72,6 +72,8 @@ export interface RowProps {
   showAll: () => void;
   /** Take hold of something, which can be the beginning of a drag. */
   grab: Grab;
+  /** There is another place for the pane as a whole. */
+  canMove: boolean;
   /** It is on its way somewhere. */
   held: Moved | undefined;
 }
@@ -171,10 +173,13 @@ export function TabRow(props: RowProps) {
     event.preventDefault();
   };
 
+  const isHeld =
+    props.held && "stack" in props.held && props.held.stack === stack.id;
   return (
     <div
       className="tab-bar"
       data-in-use={isInUse || undefined}
+      data-held={isHeld || undefined}
       ref={row}
       style={style}
     >
@@ -225,15 +230,20 @@ export function TabRow(props: RowProps) {
           <StateMark mark={waiting[0]?.mark} />
         </RowButton>
       )}
-      {/* The rest of the row belongs to its pane, as in every other app. The
-          keyboard has the tabs for it. */}
+      {/* The rest of the row belongs to its pane, as in every other app: a click
+          goes there, and a drag takes the pane along. The keyboard has the tabs
+          and the menu for it. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: see above. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above. */}
       <div
         className="tab-rest"
+        data-moves={props.canMove || undefined}
+        title={props.canMove ? "Drag to move this pane" : undefined}
         onPointerDown={(event) => {
-          if (!front || event.button !== 0) return;
-          event.preventDefault();
-          props.show(front.tab, true);
+          if (props.canMove) props.grab({ stack: stack.id }, event);
         }}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => front && props.show(front.tab, true)}
       >
         <span className="tab-hint" aria-hidden="true">
           {`${signsOf("tab_row")} leaves the terminal`}

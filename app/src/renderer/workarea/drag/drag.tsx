@@ -38,7 +38,8 @@ import {
   sidesFor,
 } from "./places.ts";
 import { Preview, type PreviewProps } from "./preview.tsx";
-import { capital, movedWords, NO_PLAN, spotWords } from "./words.ts";
+import { isUndoKey } from "./undo.ts";
+import { capital, isolated, movedWords, NO_PLAN, spotWords } from "./words.ts";
 import "./drag.css";
 
 /** In pixels of the window. */
@@ -253,7 +254,8 @@ export function DragLayer({
       const isEscape = event.key === "Escape";
       // What arranges the tabs waits until this is over. The rest is for whoever
       // has the keyboard.
-      if (!isEscape && actionOf(event) === undefined) return;
+      if (!isEscape && actionOf(event) === undefined && !isUndoKey(event))
+        return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (isEscape) end("cancel", true);
@@ -291,7 +293,7 @@ export function DragLayer({
       ? "Let go to put it back"
       : typeof found === "string"
         ? NO_PLAN[found]
-        : capital(spotWords(layout, what, to, nameOf));
+        : capital(spotWords(layout, what, to, isolated(nameOf)));
   useEffect(() => announce(`${words}.`), [words]);
   // It has another size with other words.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above.
