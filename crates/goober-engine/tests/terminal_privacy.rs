@@ -211,7 +211,7 @@ fn terminal_quiet_reads_no_text() {
     assert!(!answers.contains(&pid), "{answers}");
     assert_eq!(app.query("SELECT count(*), max(seq) FROM events"), events);
     // The log says that somebody has asked, and not what was found.
-    let log = engine.log().split_off(log);
+    let log = engine.log().split_off(log).to_lowercase();
     assert!(log.contains("terminal.close"));
     for found in ["busy", "idle", "unknown", "refused"] {
         assert!(!log.contains(found), "{log}");
