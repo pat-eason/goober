@@ -24,7 +24,7 @@
 #
 # To update: read the pages, change the numbers, the dates and the version.
 
-version = 2
+version = 3
 
 # Anthropic. cache_write is the price for one hour. Models that are retired or
 # have a retirement date are left out. The names are those of
@@ -39,7 +39,7 @@ cache_read = "0.20"
 cache_write = "16"
 output = "40"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -51,7 +51,7 @@ cache_read = "0.25"
 cache_write = "20"
 output = "50"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -63,7 +63,19 @@ cache_read = "1"
 cache_write = "20"
 output = "50"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-opus-5-6"
+name = "Claude Opus 5.6"
+input = "4"
+cache_read = "0.20"
+cache_write = "8"
+output = "20"
+context = 1_000_000
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -75,7 +87,7 @@ cache_read = "0.20"
 cache_write = "8"
 output = "20"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -87,7 +99,7 @@ cache_read = "0.50"
 cache_write = "10"
 output = "25"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -99,7 +111,7 @@ cache_read = "0.50"
 cache_write = "10"
 output = "25"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -111,7 +123,7 @@ cache_read = "0.50"
 cache_write = "10"
 output = "25"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -123,20 +135,32 @@ cache_read = "0.50"
 cache_write = "10"
 output = "25"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
 provider = "anthropic"
-id = "claude-sonnet-5-5"
-name = "Claude Sonnet 5.5"
+id = "claude-sonnet-5-6"
+name = "Claude Sonnet 5.6"
 usual = true
 input = "2"
 cache_read = "0.10"
 cache_write = "4"
 output = "10"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[[model]]
+provider = "anthropic"
+id = "claude-sonnet-5-5"
+name = "Claude Sonnet 5.5"
+input = "2"
+cache_read = "0.10"
+cache_write = "4"
+output = "10"
+context = 1_000_000
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -148,7 +172,7 @@ cache_read = "0.20"
 cache_write = "4"
 output = "10"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -160,7 +184,7 @@ cache_read = "0.30"
 cache_write = "6"
 output = "15"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 [[model]]
@@ -172,7 +196,7 @@ cache_read = "0.01"
 cache_write = "0.20"
 output = "0.50"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [model.long]
 over = 100_000
@@ -190,7 +214,7 @@ cache_read = "0.10"
 cache_write = "2"
 output = "5"
 context = 200_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 # The dated id of the model above. Its name has the date, so that the two can be
@@ -204,7 +228,7 @@ cache_read = "0.10"
 cache_write = "2"
 output = "5"
 context = 200_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 # OpenAI. cache_write is the price for 30 minutes, the only lifetime there is in
@@ -222,7 +246,7 @@ cache_read = "0.40"
 cache_write = "10"
 output = "40"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -240,7 +264,7 @@ cache_read = "0.40"
 cache_write = "10"
 output = "40"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -258,7 +282,7 @@ cache_read = "1"
 cache_write = "12.50"
 output = "50"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -277,7 +301,7 @@ cache_read = "0.10"
 cache_write = "2.50"
 output = "10"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -295,7 +319,7 @@ cache_read = "0.10"
 cache_write = "2.50"
 output = "10"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -313,7 +337,7 @@ cache_read = "0.20"
 cache_write = "2.50"
 output = "10"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -331,7 +355,7 @@ cache_read = "0.05"
 cache_write = "1.25"
 output = "5"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -349,7 +373,7 @@ cache_read = "0.01"
 cache_write = "0.125"
 output = "0.50"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -367,7 +391,7 @@ cache_read = "0.50"
 cache_write = "6.25"
 output = "30"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -385,7 +409,7 @@ cache_read = "0.20"
 cache_write = "2.50"
 output = "12"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -403,7 +427,7 @@ cache_read = "0.02"
 cache_write = "0.25"
 output = "1.20"
 context = 922_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -420,7 +444,7 @@ input = "5"
 cache_read = "0.50"
 output = "30"
 context = 1_050_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -436,7 +460,7 @@ input = "2.50"
 cache_read = "0.25"
 output = "15"
 context = 1_050_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 [model.long]
 over = 272_000
@@ -452,18 +476,7 @@ input = "0.75"
 cache_read = "0.075"
 output = "4.50"
 context = 272_000
-as_of = "2026-12-15"
-source = "https://developers.openai.com/api/docs/pricing"
-
-[[model]]
-provider = "openai"
-id = "gpt-5.4-nano"
-name = "GPT-5.4 nano"
-input = "0.20"
-cache_read = "0.02"
-output = "1.25"
-context = 272_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 
 [[model]]
@@ -474,7 +487,7 @@ input = "1.75"
 cache_read = "0.175"
 output = "14"
 context = 400_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://developers.openai.com/api/docs/pricing"
 
 # Fireworks, serverless. The ids and context lengths are on each model's own
@@ -488,7 +501,7 @@ input = "2"
 cache_read = "0.20"
 output = "10"
 context = 1_040_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -499,7 +512,7 @@ input = "3"
 cache_read = "0.30"
 output = "15"
 context = 1_040_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -511,7 +524,7 @@ input = "1.40"
 cache_read = "0.26"
 output = "4.40"
 context = 1_040_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -522,7 +535,7 @@ input = "0.15"
 cache_read = "0.03"
 output = "0.50"
 context = 1_040_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -533,7 +546,7 @@ input = "0.30"
 cache_read = "0.006"
 output = "1.20"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -544,7 +557,7 @@ input = "0.30"
 cache_read = "0.006"
 output = "1.20"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -555,7 +568,7 @@ input = "0.15"
 cache_read = "0.003"
 output = "0.60"
 context = 1_000_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -566,7 +579,7 @@ input = "3"
 cache_read = "0.30"
 output = "15"
 context = 1_040_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -577,7 +590,7 @@ input = "1.25"
 cache_read = "0.15"
 output = "4.25"
 context = 1_040_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -588,7 +601,7 @@ input = "0.30"
 cache_read = "0.03"
 output = "1"
 context = 1_040_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -599,7 +612,18 @@ input = "0.15"
 cache_read = "0.015"
 output = "0.50"
 context = 1_040_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/ultramarine-1-flash"
+name = "Ultramarine 1 Flash"
+input = "0.15"
+cache_read = "0.03"
+output = "0.50"
+context = 1_040_000
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -610,7 +634,7 @@ input = "0.07"
 cache_read = "0.003"
 output = "0.281"
 context = 524_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -621,7 +645,7 @@ input = "1.50"
 cache_read = "0.075"
 output = "4.50"
 context = 262_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -631,7 +655,29 @@ name = "Qwen 3.8 Max"
 input = "2"
 cache_read = "0.25"
 output = "6"
-as_of = "2026-12-15"
+as_of = "2026-12-22"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/minimax-m4"
+name = "MiniMax M4"
+input = "0.80"
+cache_read = "0.05"
+output = "3.10"
+context = 1_040_000
+as_of = "2026-12-22"
+source = "https://docs.fireworks.ai/serverless/pricing"
+
+[[model]]
+provider = "fireworks"
+id = "accounts/fireworks/models/minimax-m3p1-flash"
+name = "MiniMax M3.1 Flash"
+input = "0.15"
+cache_read = "0.015"
+output = "0.60"
+context = 1_040_000
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -642,7 +688,7 @@ input = "0.30"
 cache_read = "0.06"
 output = "1.20"
 context = 512_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -653,7 +699,7 @@ input = "0.05"
 cache_read = "0.01"
 output = "0.20"
 context = 262_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
 
 [[model]]
@@ -664,5 +710,5 @@ input = "0.60"
 cache_read = "0.12"
 output = "2.40"
 context = 262_000
-as_of = "2026-12-15"
+as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
