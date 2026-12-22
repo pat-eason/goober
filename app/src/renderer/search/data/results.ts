@@ -47,6 +47,8 @@ export interface Entry {
   synonyms: readonly Searchable[];
   /** Where it is or what it does. */
   about: Searchable;
+  /** A page of settings, and not one of them. */
+  isPage?: boolean;
 }
 
 /** Whom one can ask, once there is somebody. */
@@ -143,13 +145,21 @@ function rankEntries(
   const found = entries.flatMap((entry) => {
     const ranked = rankEntry(entry, words, isInName);
     if (ranked === undefined) return [];
-    const { label } = entry;
-    // Of two names that have the words, the shorter one is more about them.
-    const by = label.hasAll(words) ? label.text.length : Number.MAX_VALUE;
-    return [{ ...ranked, by }];
+    // A word that is in many names means the place that has all of them.
+    const isNamed = entry.label.hasAll(words);
+    const by = isNamed ? (entry.isPage ? 0 : 1) : 2;
+    const isBegun = entry.label.begins(words) && !entry.label.is(words);
+    return [{ ...ranked, by, isBegun }];
   });
-  found.sort((a, b) => byRank(a.rank, b.rank) || a.by - b.by);
-  return Map.groupBy(found, ({ row }) => row.kind as "setting" | "action");
+  // The shortest name is on top only once it is complete. Until then they stay
+  // as the app has them: "New session" is before "New agent" everywhere.
+  const begun = found.filter(({ isBegun }) => isBegun);
+  const shortest = Math.min(...begun.map(({ rank }) => rank[1]));
+  const ranked = found.map((each) =>
+    each.isBegun ? { ...each, rank: [0, shortest] as const } : each,
+  );
+  ranked.sort((a, b) => byRank(a.rank, b.rank) || a.by - b.by);
+  return Map.groupBy(ranked, ({ row }) => row.kind as "setting" | "action");
 }
 
 function rankEntry(

@@ -101,6 +101,7 @@ function page(
   return {
     id: `page ${id}`,
     kind: "setting",
+    isPage: true,
     label: new Searchable(label),
     synonyms: words(synonyms),
     about: new Searchable(about),

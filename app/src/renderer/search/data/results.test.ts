@@ -225,19 +225,45 @@ describe("settings and actions", () => {
   });
 });
 
+describe("two that begin the same", () => {
+  const own = [
+    entry("action", "new-session", "New session", []),
+    entry("action", "new-agent", "New agent", []),
+    entry("action", "new", "New", []),
+  ];
+
+  test("stay in the order of the app, until one is complete", () => {
+    const ids = (text: string, entries: Entry[]) =>
+      rowsOf(list(text, { entries })).map(({ key }) => key);
+    expect(ids("ne", own)).toEqual([
+      "action new-session",
+      "action new-agent",
+      "action new",
+    ]);
+    expect(ids("new", own)[0]).toBe("action new");
+    expect(ids("new a", own)).toEqual(["action new-agent"]);
+  });
+});
+
 describe("two that are called the same", () => {
   const limits = [
     entry("setting", "coding.most", "Warn me above this many", ["limit"]),
     entry("setting", "notify.limit", "A spending limit is reached", []),
-    entry("setting", "page limits", "Spending limits", []),
+    entry("setting", "notify.day", "The limit", []),
+    {
+      ...entry("setting", "page limits", "All spending limits", []),
+      isPage: true,
+    },
     entry("setting", "limits.day", "Stop for the day", [], "Spending limits"),
   ];
 
   test("the name counts more than another word for it", () => {
     const listing = list("limit", { entries: limits });
     expect(rowsOf(listing).map(({ key }) => key)).toEqual([
+      // The page that has them, and then as they stand in the settings.
       "setting page limits",
       "setting notify.limit",
+      "setting notify.day",
       "setting coding.most",
       "setting limits.day",
     ]);
@@ -251,6 +277,7 @@ describe("two that are called the same", () => {
         : [],
     );
     expect(marks).toEqual([
+      [1, 0, 0],
       [1, 0, 0],
       [1, 0, 0],
       [0, 1, 0],
