@@ -72,14 +72,15 @@ function NewSessionButton() {
   return (
     <ButtonLink
       href={address}
-      title="Command and N"
+      aria-label="New session"
+      title="New session, Command and N"
       aria-keyshortcuts="Meta+N"
       onClick={(event) => {
         if (toMessageBox()) event.preventDefault();
       }}
     >
       <PlusIcon />
-      New session
+      <span className="new-session-word">New session</span>
     </ButtonLink>
   );
 }

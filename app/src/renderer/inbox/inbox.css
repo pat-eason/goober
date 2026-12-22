@@ -56,6 +56,21 @@
   }
 }
 
+/* The number and the plus say enough there, and both have their whole name for
+   who listens. Of where the user is, the place itself stays and not what it is
+   in. Without anything that waits there is room for all of it. */
+@media (width < 800px) {
+  .top-bar .waiting-word,
+  .top-bar:has([data-waiting-count]) .new-session-word,
+  .top-bar:has([data-waiting-count]) .trail > :not([aria-current]) {
+    display: none;
+  }
+
+  .top-bar:has([data-waiting-count]) .trail > [aria-current] {
+    min-width: 0;
+  }
+}
+
 /* Amber as long as it waits, and an empty ring for what is only good to know. */
 .waiting-state {
   flex: none;

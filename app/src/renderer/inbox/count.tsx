@@ -53,7 +53,10 @@ export function WaitingCount() {
             }}
           >
             <StateOfAll of={inbox.items} />
-            {says}
+            <span>
+              {open.toLocaleString("en")}
+              <span className="waiting-word"> waiting</span>
+            </span>
           </ButtonLink>
           <Step
             data-next=""

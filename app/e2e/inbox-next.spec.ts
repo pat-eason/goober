@@ -382,3 +382,45 @@ test("inbox_next_button: beside the number on every screen, and there is room fo
   await nextOn(page).click();
   await expect(heading(page)).toHaveText("Which color?");
 });
+
+test("inbox_next_narrow: all of the top bar fits into the smallest window, with the largest text", async ({
+  ws,
+}) => {
+  const desk = await deskAway(ws);
+  const { page } = desk;
+  await askDecision(ws, desk.session, "Which color?");
+  await askToSpend(ws, desk.session);
+  await knows(ws, 2);
+  // From somewhere else, so that it leads to their chat.
+  await ws.open("agents");
+  await desk.press(NEXT);
+  await expect(backOn(page)).toBeVisible();
+  const bar = page.locator(".top-bar");
+  const count = bar.getByRole("link", { name: "2 waiting for you" });
+  const newSession = bar.getByRole("link", { name: "New session" });
+  const textSize = () =>
+    count.evaluate((it) => Number.parseFloat(getComputedStyle(it).fontSize));
+  const small = await textSize();
+  for (const text of ["usual", "largest"]) {
+    if (text === "largest") {
+      await ws.call("settings.set", { key: "look.size", value: 18 });
+      await expect.poll(textSize).toBeGreaterThan(1.2 * small);
+    }
+    for (const width of [860, 800, 799, 480]) {
+      await toSize(ws, width, 400);
+      for (const button of [backOn(page), count, nextOn(page), newSession])
+        await expect(button).toBeInViewport({ ratio: 1 });
+      const isWider = await page.evaluate(() => {
+        const { scrollWidth, clientWidth } = document.documentElement;
+        return scrollWidth > clientWidth;
+      });
+      expect(isWider, `${text}, ${width}`).toBe(false);
+      // Where they are can still be read, and is not cut by what is beside it.
+      const place = bar.locator("[aria-current]");
+      await expect(place).toHaveText("Payment step");
+      await expect(place).toBeInViewport({ ratio: 0.98 });
+      const { width: room } = (await place.boundingBox()) ?? {};
+      expect(room, `${text}, ${width}`).toBeGreaterThan(60);
+    }
+  }
+});
