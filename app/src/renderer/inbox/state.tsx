@@ -8,6 +8,7 @@ import { waiting } from "./words.ts";
 
 /** Nobody waits for these. They are good to know, so they are not amber. */
 const QUIET: ReadonlySet<InboxKind> = new Set([
+  "tasks_suggested",
   "run_failed",
   "run_cut_off",
   "run_finished",

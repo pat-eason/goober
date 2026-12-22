@@ -5,6 +5,7 @@ import type { LayoutTab } from "@goober/protocol";
 import { Desk, paneOf, tabOf } from "./desk.ts";
 import { STAND_INS, TEST_ENGINE } from "./goober.ts";
 import { addTask, Plan, suggest } from "./plan.ts";
+import { chooseInMenu, countOn } from "./waiting.ts";
 import { expect, test, toSize, violations } from "./workspace.ts";
 
 const SESSION = "Payment step, Session";
@@ -220,6 +221,30 @@ test("plan_never_amber: a question to decide on is marked at the conversation, a
   });
   await desk.shows(`${SESSION}, waiting for you [${PLAN}]`);
   await expect(desk.tab(PLAN).locator(".tab-mark")).toHaveCount(0);
+});
+
+test("plan_next: Command U leads from anywhere to the plan with suggestions, and they are never amber", async ({
+  ws,
+}) => {
+  const { session, project } = await ws.answered();
+  const desk = new Desk(ws, project, session);
+  const { page } = desk;
+  await suggest(ws, { session_id: session }, "Yes.", { title: "Paint it" });
+  await ws.open("agents");
+  await expect(countOn(page)).toHaveText("1 waiting");
+  await expect(countOn(page).locator("[data-waiting]")).toHaveCount(0);
+  const mark = page.locator(".tree-waiting");
+  await expect(mark).toHaveCount(1);
+  await expect(page.locator(".tree [data-waiting]")).toHaveCount(0);
+
+  await desk.press("Meta+u");
+  await desk.shows(`${SESSION} [${PLAN}]`);
+  await expect(new Plan(page).at).toContainText("Paint it");
+  // Back, and then once more to a plan that is open by now.
+  await chooseInMenu(ws, "back");
+  await expect(page.locator("h1")).toHaveText("Margo");
+  await desk.press("Meta+u");
+  await desk.shows(`${SESSION} [${PLAN}]`);
 });
 
 test("plan_name_safe: a name can't look like another kind of tab, or like a question", async ({

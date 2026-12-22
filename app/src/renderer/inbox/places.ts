@@ -11,7 +11,7 @@ import { addressOf } from "../shell/routes.ts";
 /** A tab where something is answered. */
 export type AnsweredIn =
   | { kind: "coding_run"; ref: string; project: string }
-  | { kind: "session" | "thread"; ref: string; session: string };
+  | { kind: "session" | "thread" | "plan"; ref: string; session: string };
 
 /**
  * Where an item is answered, for the key that leads to the next one. Undefined
@@ -27,6 +27,8 @@ export function answeredIn({
   const { session_id: session, thread_id: thread, run_id: run } = about;
   if (open.place === "run" && run !== null && project !== null)
     return { kind: "coding_run", ref: run, project };
+  if (open.place === "plan" && session !== null)
+    return { kind: "plan", ref: session, session };
   // Above the message box of the chat are the same buttons as on Home.
   if ("spending" in detail && session !== null)
     return thread === null

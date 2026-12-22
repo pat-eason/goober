@@ -91,6 +91,7 @@ It leads to where you answer:
 
 - a build that waits: its terminal, with the keyboard in it. Nothing is typed there.
 - agents that wait for your yes to spend: their chat.
+- suggested tasks: the plan of their session.
 - everything else: Home, with that item open.
 
 **Back** at the top, or Command and [, takes you to where you were, with what you had
@@ -103,8 +104,8 @@ What waits in a tab has a mark on that tab and on the row of its session. What h
 such row, for example a setup that failed, is marked on the row of its project. A click
 on that mark opens it on Home. Nothing is marked in both places.
 
-The mark is amber when somebody waits for you. A build that is over isn't waiting for
-anything, so its mark is an empty ring.
+The mark is amber when somebody waits for you. Nobody waits for you to look at a build
+that is over or at suggested tasks, so their mark is an empty ring.
 
 ## Later
 

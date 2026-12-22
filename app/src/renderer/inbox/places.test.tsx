@@ -69,6 +69,7 @@ const CASES: Record<InboxKind, Case> = {
     detail: "tasks",
     open: "plan",
     about: CHAT,
+    next: { kind: "plan", ref: "a-session", session: "a-session" },
     there: "#/projects/session/a-session/plan",
   },
   run_failed: { detail: "run", open: "run", about: RUN, ...inRun },

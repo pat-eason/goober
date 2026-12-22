@@ -249,7 +249,12 @@ test("everything can be put off but what ends by itself", () => {
 
 test("only what somebody waits for is amber", () => {
   const amber = (kind: InboxItem["kind"]) => !isQuiet(made({ kind }));
-  for (const kind of ["run_finished", "run_failed", "run_cut_off"] as const)
+  for (const kind of [
+    "run_finished",
+    "run_failed",
+    "run_cut_off",
+    "tasks_suggested",
+  ] as const)
     expect([kind, amber(kind)]).toEqual([kind, false]);
   for (const kind of ["run_asks", "burst_asks", "decision_open"] as const)
     expect([kind, amber(kind)]).toEqual([kind, true]);

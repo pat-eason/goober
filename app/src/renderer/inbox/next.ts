@@ -1,8 +1,8 @@
 // Command and U: to the next thing that waits for the user, from every screen and
 // over a terminal, where Command is never for the program. It leads to where it
 // is answered: to its terminal for a coding run, to their chat for agents that
-// are held, and to Home for everything else, with that item open. Nothing is
-// answered on the way and nothing is typed.
+// are held, to the plan for suggested tasks, and to Home for everything else, with
+// that item open. Nothing is answered on the way and nothing is typed.
 //
 // The order is the engine's, and after the last one comes the first.
 
