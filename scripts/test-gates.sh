@@ -423,6 +423,7 @@ resolver = "3"
 members = ["crates/*"]'
   manifest "$r" goober-pty ''
   manifest "$r" goober-agents ''
+  manifest "$r" goober-files ''
   manifest "$r" between '[dependencies]
 goober-pty = { path = "../goober-pty" }'
   manifest "$r" goober-chat "$1"
@@ -437,6 +438,23 @@ expect_fail "depends on goober-pty" "$(chat_repo "[dependencies]
 $PTY")" $G
 expect_fail "depends on goober-agents" "$(chat_repo '[dependencies]
 goober-agents = { path = "../goober-agents" }')" $G
+expect_fail "depends on goober-files" "$(chat_repo '[dependencies]
+goober-files = { path = "../goober-files" }')" $G
+chat_source() { # chat_source FILE CODE: goober-chat with this in it
+  local r; r=$(chat_repo '')
+  put "$r" "crates/goober-chat/src/$1" "$2"
+  echo "$r"
+}
+expect_fail "reads a file" "$(chat_source tools.rs 'fn read() { let _ = std::fs::read("x"); }')" $G
+expect_fail "reads a file by another name" "$(chat_source tools.rs 'use std::fs as disk;')" $G
+expect_fail "reads files, among others" "$(chat_source tools.rs 'use std::{fmt, fs};')" $G
+expect_fail "reads a file while others go on" "$(chat_source a/b.rs 'use tokio::fs::File;')" $G
+expect_fail "starts a program" "$(chat_source tools.rs 'use std::process::Command;')" $G
+expect_fail "looks at its environment" "$(chat_source tools.rs 'fn home() { let _ = std::env::var("HOME"); }')" $G
+expect_fail "opens a connection" "$(chat_source tools.rs 'use tokio::net::TcpStream;')" $G
+expect_pass "words are no code" "$(chat_source tools.rs '// Never std::fs::read.
+use std::fmt;')" $G
+expect_pass "tests read the sources" "$(chat_source tools_tests.rs 'use std::fs;')" $G
 expect_fail "through another crate" "$(chat_repo '[dependencies]
 between = { path = "../between" }')" $G
 expect_fail "behind a feature" "$(chat_repo '[dependencies]
