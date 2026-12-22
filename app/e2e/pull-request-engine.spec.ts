@@ -89,13 +89,12 @@ test("while it is off no program is started for it, whatever the user looks at",
   await toggle(desk);
   await prTab(page).click();
   const notice = drawerOf(page).locator(".drawer-nothing");
-  await expect(notice).toContainText(
+  await expect.soft(notice).toContainText(
     NOTICE.replace(
       "goober/gift-cards",
       await git(made, "branch", "--show-current"),
     ),
   );
-  await expect(prButton(page)).toHaveCount(0);
   // Everything that makes it ask again where it is on.
   await ws.goober.app.evaluate(({ powerMonitor }) => {
     powerMonitor.emit("suspend");
@@ -104,11 +103,14 @@ test("while it is off no program is started for it, whatever the user looks at",
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await ws.open("projects", "project", desk.project, "settings");
   const setting = page.getByRole("checkbox", { name: /pull requests/ });
-  await expect(setting).not.toBeChecked();
-  // The engine has answered all of it by now, and would have started one before.
+  await expect.soft(setting).not.toBeChecked();
+  await desk.show();
+  await expect.soft(prButton(page)).toHaveCount(0);
+  // The engine has answered all of it by now. Where it is on it starts one as soon as
+  // somebody looks.
   const { workspace } = await ws.call("project.get", { id: desk.project });
   const status = await ws.call("pr.status", { folder_id: workspace.id });
-  expect(status.state).toBe("off");
+  expect.soft(status.state).toBe("off");
   expect(await standIn.starts()).toEqual([]);
 });
 
