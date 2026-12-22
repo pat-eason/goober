@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { Installed } from "./stand-ins.ts";
 import { expect, expectReachable, test, violations } from "./workspace.ts";
 
 /** A model that comes with a price, and one that nobody has heard of. */
@@ -396,10 +397,11 @@ test("notifications_settings: each switch is a setting that stays", async ({
 test("tools: the tool for new builds, and a number in its range", async ({
   ws,
 }) => {
+  await new Installed(ws).install("codex");
   await ws.onboard();
   const { page } = ws;
   await ws.open("settings", "tools");
-  await page.getByRole("radio", { name: "opencode" }).click();
+  await page.getByRole("radio", { name: "Codex" }).click();
   const warn = page.getByLabel("Warn me above this many running at once");
   await expect(warn).toHaveValue("6");
   for (const wrong of ["100", "0", "many", "2.5"]) {
@@ -417,7 +419,7 @@ test("tools: the tool for new builds, and a number in its range", async ({
   const keys = ["tools.build_with", "tools.warn_above"];
   await expect
     .poll(() => ws.call("settings.get", { keys }))
-    .toEqual({ "tools.build_with": "opencode", "tools.warn_above": 12 });
+    .toEqual({ "tools.build_with": "codex", "tools.warn_above": 12 });
 });
 
 test("profile: a text is saved when the user is done with it", async ({
@@ -476,6 +478,9 @@ test("a11y: every section of the settings, with and without choices", async ({
     await ws.open("settings", section);
     if (section === "keys")
       await expect(page.getByRole("button", { name: "Test" })).toBeVisible();
+    // What can be done about a tool comes once Goober has looked for it.
+    if (section === "tools")
+      await expect(page.getByText("You don't have one yet")).toBeVisible();
     expect(await violations(page), section).toEqual([]);
     await expectReachable(page);
   }

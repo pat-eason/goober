@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { COLORS, ICONS, type WorkspaceState } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import { StubEngine } from "../src/main/engine/testing/stub-engine.ts";
+import { Installed } from "./stand-ins.ts";
 import {
   expect,
   expectReachable,
@@ -334,6 +335,7 @@ test("identifiers_ui: the next colour and icon, and another one everywhere at on
 test("channel_project_settings: what is changed stays, and archiving only hides", async ({
   ws,
 }) => {
+  await new Installed(ws).install("codex");
   const { margo } = await ws.onboard();
   const { agent } = await ws.call("agent.create", {
     handle: "finch",
@@ -360,7 +362,7 @@ test("channel_project_settings: what is changed stays, and archiving only hides"
   await expect(tree(page)).toContainText("checkout-redesign");
   await purpose.fill("Fewer steps.\nNo surprises.");
   await page.getByRole("radio", { name: "Lilac" }).click();
-  await page.getByLabel("Coding tool for new builds").selectOption("opencode");
+  await page.getByLabel("Coding tool for new builds").selectOption("codex");
   await page.getByLabel("Channel", { exact: true }).selectOption(other);
   await expect(page.getByText("There is nobody in")).toBeVisible();
 
@@ -379,7 +381,7 @@ test("channel_project_settings: what is changed stays, and archiving only hides"
       name: { text: "checkout-redesign" },
       purpose: { text: "Fewer steps.\nNo surprises." },
       color: "lilac",
-      coding_tool: "opencode",
+      coding_tool: "codex",
     });
     expect(await ws.call("channel.get", { id: channel })).toMatchObject({
       name: { text: "Growing" },
@@ -398,7 +400,7 @@ test("channel_project_settings: what is changed stays, and archiving only hides"
     "Fewer steps.\nNo surprises.",
   );
   await expect(page.getByLabel("Coding tool for new builds")).toHaveValue(
-    "opencode",
+    "codex",
   );
   await expect(page.getByLabel("Channel", { exact: true })).toHaveValue(other);
 
