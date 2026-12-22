@@ -1,6 +1,6 @@
 // Everything about one project.
 
-import type { CodingTool, Project, Session } from "@goober/protocol";
+import type { Project, Session } from "@goober/protocol";
 import { ProjectMark } from "../identifiers/marks.tsx";
 import {
   Name,
@@ -18,10 +18,10 @@ import {
   setProjectOpen,
   updateProject,
   useAll,
-  useSetting,
 } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
 import { call } from "../shell/engine.ts";
+import { ProjectTool } from "../tools/project.tsx";
 import { WorkspaceLine } from "../workspaces/folder-line.tsx";
 import { RemoveRow, WorkspaceSetup } from "../workspaces/project-setup.tsx";
 import { PutAwayRow } from "./parts/archive-row.tsx";
@@ -35,7 +35,6 @@ import {
 import { PurgeRow } from "./parts/purge-row.tsx";
 import { SavedChoice, SavedText, UNCHANGED } from "./parts/saved.tsx";
 import { ProjectAgents } from "./project-agents.tsx";
-import { TOOL_NAMES } from "./tools.tsx";
 
 export function ProjectSettings({ project }: { project: Project }) {
   const { id, name, purpose, color, icon, channel_id, workspace } = project;
@@ -136,7 +135,7 @@ export function ProjectSettings({ project }: { project: Project }) {
       {!purged && (
         <>
           <Section title="Building">
-            <Tool project={project} disabled={closed} />
+            <ProjectTool project={project} disabled={closed} />
           </Section>
           <WorkspaceSetup project={project} />
           <ProjectAgents project={project} />
@@ -182,20 +181,6 @@ function useLastUsed(project: string): Session | undefined {
     if (session) return session;
   }
   return open[0];
-}
-
-function Tool({ project, disabled }: { project: Project; disabled: boolean }) {
-  const usual = useSetting("tools.build_with") ?? "claude";
-  const tools = Object.entries(TOOL_NAMES) as [CodingTool, string][];
-  return (
-    <SavedChoice<CodingTool | "">
-      label="Coding tool for new builds"
-      disabled={disabled}
-      value={project.coding_tool ?? ""}
-      options={[["", `${TOOL_NAMES[usual]}, from Settings`], ...tools]}
-      save={(coding_tool) => updateProject({ id: project.id, coding_tool })}
-    />
-  );
 }
 
 /** Deletes what the project is called and where it is. The rest stays. */

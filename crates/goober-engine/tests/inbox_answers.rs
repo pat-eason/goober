@@ -34,7 +34,7 @@ fn spent(desk: &mut Desk) -> (usize, u64) {
     (requests, desk.app().number(cost))
 }
 
-/// AC4: the yes counts for the question that was shown. It goes the way that the
+/// The yes counts for the question that was shown. It goes the way that the
 /// chat's own button goes, with the same limits.
 #[test]
 fn inbox_answer_bound() {
@@ -285,7 +285,7 @@ fn what_the_others_said() {
     assert_eq!(in_thread.expect("waits")["context"], json!([]));
 }
 
-/// AC13: the command runs that was on the screen, or none.
+/// The command runs that was on the screen, or none.
 #[test]
 fn inbox_setup_answer() {
     let mut desk = Desk::new();

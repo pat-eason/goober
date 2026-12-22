@@ -1,0 +1,49 @@
+// What the coding tools are called, and what differs between them. A sentence
+// takes the name from here, by the tool that a run or a setting has, and never
+// has one of its own in it: names.test.ts finds one that somebody wrote out.
+
+import type { CodingTool } from "@goober/protocol";
+
+/** What each program calls itself. */
+export const TOOL_NAMES: Readonly<Record<CodingTool, string>> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "opencode",
+  pi: "pi",
+};
+
+/**
+ * Those that Goober can start, in the order that they are shown in. The engine
+ * stores the other two as well, for later.
+ */
+export const RUNNABLE = ["claude", "codex"] as const;
+export type Runnable = (typeof RUNNABLE)[number];
+
+export const isRunnable = (tool: string): tool is Runnable =>
+  (RUNNABLE as readonly string[]).includes(tool);
+
+/** What to type in a terminal. */
+export const PROGRAMS: Readonly<Record<Runnable, string>> = {
+  claude: "claude",
+  codex: "codex",
+};
+
+/** Where its makers say how to install it. */
+export const MAKERS: Readonly<Record<Runnable, string>> = {
+  claude: "https://code.claude.com/docs",
+  codex: "https://github.com/openai/codex",
+};
+
+/** The one that reports only once the user has allowed it in the tool itself. */
+export const ASKS_FOR_TRUST: Runnable = "codex";
+
+/** Those that don't say what goes on after a turn, so nobody can park them. */
+const NEVER_PARKED: ReadonlySet<string> = new Set(["codex"]);
+export const canPark = (tool: string): boolean => !NEVER_PARKED.has(tool);
+
+/**
+ * The name for a sentence. A run has its tool as text, and an engine that is
+ * newer than this window can have one that is not in the table.
+ */
+export const nameOf = (tool: string): string =>
+  Object.hasOwn(TOOL_NAMES, tool) ? TOOL_NAMES[tool as CodingTool] : tool;

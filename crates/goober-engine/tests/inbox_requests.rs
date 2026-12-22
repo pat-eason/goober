@@ -25,7 +25,7 @@ fn news(scene: &mut Scene) -> Vec<Value> {
     news.as_array().expect("a list").clone()
 }
 
-/// AC14: they wait for ten minutes, cannot be put off, and leave a trace when
+/// They wait for ten minutes, cannot be put off, and leave a trace when
 /// nobody has answered.
 #[test]
 fn inbox_requests_end_as_news() {

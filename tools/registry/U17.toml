@@ -65,9 +65,9 @@ class = 1
 group = "find"
 exposure = { assistant = true, mcp_look = false, mcp_change = false }
 reads = true
-does = "Says whether your coding tool is installed, and which version it is."
-withheld = "It says which programs are on this Mac."
-note = "It starts the login shell and asks the tool for its version, so it can take some seconds."
+does = "Says whether your coding tool is installed, which version it is, and whether Goober can start it."
+withheld = "It says which programs are on this Mac, and where."
+note = "It starts the login shell and asks the tool for its version, so it can take some seconds. Leave out the path."
 
 [[entry]]
 method = "coding_tool.set_path"

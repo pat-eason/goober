@@ -181,7 +181,7 @@ mod tests {
             .0
     }
 
-    /// AC1: the rules that a user can read are the ones that the code has.
+    /// The rules that a user can read are the ones that the code has.
     #[test]
     fn inbox_order_in_the_document() {
         let document = include_str!("../../../../../docs/INBOX.md");

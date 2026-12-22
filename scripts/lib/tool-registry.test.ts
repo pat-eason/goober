@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { TOOL_NAMES } from "../../app/src/renderer/tools/names.ts";
 import {
   checkRegistry,
   GROUPS,
@@ -83,6 +84,18 @@ describe("registry_classes_closed", () => {
     for (const name of [...GROUPS, ...REASONS])
       expect(schema).toContain(`| \`${name}\` |`);
   });
+});
+
+test("a text is right for any coding tool", () => {
+  // "pi" is in too many words.
+  const names = Object.values(TOOL_NAMES).filter((name) => name.length > 2);
+  expect(names.length).toBeGreaterThan(2);
+  for (const name of [...names, "Claude"])
+    for (const field of ["does", "note", "withheld"])
+      expect(problemsOf({ [field]: `"It starts ${name}."` }).join()).toContain(
+        `${field} has ${name}, and it has to be right for any coding tool`,
+      );
+  expect(problemsOf({ note: '"It is for Claude Opus."' })).toEqual([]);
 });
 
 test("only what the files use is read", () => {

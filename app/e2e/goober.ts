@@ -40,6 +40,13 @@ declare global {
   }
 }
 
+/**
+ * What the login shell of a test finds. The Mac's own start-up files come before
+ * this and add folders where a coding tool can be, and none that somebody has
+ * installed is ever to be found or started by a test.
+ */
+export const PROGRAMS = `export PATH="$HOME/bin:/usr/bin:/bin"\n`;
+
 /** The app with a page full of terminals in it. See bench/prod/stage.ts. */
 export const STAGE = join(APP, "dist/stage/main.cjs");
 /** The app with kinds of tabs that it doesn't have yet. */
@@ -190,6 +197,7 @@ export const test = base.extend<{ goober: Goober }>({
   goober: async ({}, use) => {
     const dir = await tempDir();
     await mkdir(join(dir, "home"));
+    await writeFile(join(dir, "home/.zprofile"), PROGRAMS);
     const goober = new Goober(dir);
     await use(goober);
     await goober.end();

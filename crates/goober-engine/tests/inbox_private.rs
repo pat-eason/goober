@@ -32,7 +32,7 @@ fn all_logged() -> Desk {
     Desk::of(yard)
 }
 
-/// AC3: the next engine has the list again, and says that it does not know what
+/// The next engine has the list again, and says that it does not know what
 /// was asked. That is nowhere.
 #[test]
 fn inbox_restart_honest() {
@@ -168,7 +168,7 @@ impl Written {
     }
 }
 
-/// AC8: text that somebody else wrote comes back as plain text in which nothing
+/// Text that somebody else wrote comes back as plain text in which nothing
 /// is hidden, and goes nowhere else.
 #[test]
 fn inbox_untrusted_text() {
@@ -242,7 +242,7 @@ fn inbox_untrusted_text() {
     assert_eq!(written.found_in(&later[0][0]), [0_usize; 0]);
 }
 
-/// AC9: what a tool can read has no text in it but Goober's own. That tools get
+/// What a tool can read has no text in it but Goober's own. That tools get
 /// this list and not the other one is in `scripts/lib/tool-registry.test.ts`.
 #[test]
 fn inbox_assistant_coverage() {
@@ -299,7 +299,7 @@ fn inbox_assistant_coverage() {
     assert_eq!(refused, Err("not_answered_here".to_owned()));
 }
 
-/// AC10: nobody is asked what comes first, and nothing leaves the computer.
+/// Nobody is asked what comes first, and nothing leaves the computer.
 #[test]
 fn inbox_no_model() {
     let mut desk = Desk::new();
