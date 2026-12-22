@@ -26,6 +26,11 @@ export const stackOf = (
   id: string,
 ): LayoutStack | undefined => stacksOf(node).find((stack) => stack.id === id);
 
+/** The tab on display in it. */
+export const frontOf = (
+  stack: LayoutStack | undefined,
+): LayoutTab | undefined => stack?.tabs.find(({ id }) => id === stack.active);
+
 export const stackWith = (
   node: LayoutNode,
   tab: string,
