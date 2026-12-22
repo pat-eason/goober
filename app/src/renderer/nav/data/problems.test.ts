@@ -34,7 +34,6 @@ const LATER = [
   "task_wrong_state",
   "thread_not_discarded",
   // Confirming tasks, and starting a build with them.
-  "coding_run_not_found",
   "confirmation_not_found",
   "handoff_too_large",
   "no_tasks",
@@ -82,11 +81,12 @@ test("every error that the protocol lists has words of its own", () => {
     codesUnder("### Errors of the chat"),
     codesUnder("### Errors of the tasks"),
     codesUnder("### Errors of the search"),
+    codesUnder("### Errors of the work area"),
     // What `provider.test` answers with. The others are ends of a reply.
     codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
   ];
   // So a change of the document cannot make this pass by finding nothing.
-  expect(found.map((codes) => codes.length > 4)).toEqual(Array(9).fill(true));
+  expect(found.map((codes) => codes.length > 4)).toEqual(Array(10).fill(true));
   const codes = found
     .flat()
     .concat([

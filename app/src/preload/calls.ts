@@ -19,6 +19,7 @@ import type {
   CheckPalette,
   CheckTasks,
   CheckWorkspaces,
+  CodingRun,
   ConfirmMerge,
   ConfirmTasks,
   ContextMeter,
@@ -34,12 +35,17 @@ import type {
   Empty,
   FileContent,
   FileList,
+  FindProgram,
   ForkThread,
   GetSettings,
   GetSetupLog,
+  InPlace,
+  LastSession,
   LeaveOutTask,
   ListAll,
   ListChannels,
+  ListCodingRuns,
+  ListElsewhere,
   ListFiles,
   ListMessages,
   ListModels,
@@ -66,11 +72,15 @@ import type {
   ModelPrice,
   MoveProject,
   MoveTask,
+  OfProject,
   Page,
   PaletteCheck,
+  PlaceMarks,
   PreviewOf,
   PreviewTaskCheck,
   Profile,
+  ProgramElsewhere,
+  ProgramPlace,
   Project,
   ProjectPurge,
   ProviderTest,
@@ -82,6 +92,7 @@ import type {
   RemoveWorkspace,
   RenameProject,
   RenameSession,
+  RenameTerminal,
   RenameThread,
   ReorderTask,
   Repository,
@@ -119,9 +130,11 @@ import type {
   SettingValues,
   SetupLog,
   SetupSaved,
+  SetWorkLayout,
   SetWorkspacesRoot,
   SpawnTerminal,
   SpendLimits,
+  TakeProgram,
   Task,
   TaskAt,
   TaskBlock,
@@ -147,6 +160,7 @@ import type {
   UsageToday,
   Versioned,
   WatchFiles,
+  WorkLayout,
   WorkspaceForgotten,
   WorkspaceRecovery,
   WorkspaceRemoval,
@@ -286,6 +300,18 @@ export interface Calls {
   "terminal.resize": Call<ResizeTerminal, Empty>;
   "terminal.kill": Call<ById, Versioned<Terminal>>;
   "terminal.close": Call<ById, Empty>;
+  "terminal.rename": Call<RenameTerminal, Versioned<Terminal>>;
+  "coding_run.get": Call<ById, Versioned<CodingRun>>;
+  "coding_run.list": Call<ListCodingRuns, Page<CodingRun>>;
+  "work_layout.get": Call<InPlace, WorkLayout>;
+  "work_layout.set": Call<SetWorkLayout, WorkLayout>;
+  "work_layout.touch": Call<InPlace, Empty>;
+  "work_layout.last": Call<OfProject, LastSession>;
+  "work_layout.marks": Call<OfProject, PlaceMarks[]>;
+  "work_layout.elsewhere": Call<ListElsewhere, ProgramElsewhere[]>;
+  "work_layout.find": Call<FindProgram, ProgramPlace>;
+  // Only for something that the user clicked.
+  "work_layout.take": Call<TakeProgram, WorkLayout>;
   "repository.add": Call<AddRepository, Versioned<RepositoryDetails>>;
   "repository.get": Call<ById, Versioned<RepositoryDetails>>;
   "repository.list": Call<ListAll, Page<Repository>>;

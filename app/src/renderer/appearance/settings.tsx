@@ -75,6 +75,9 @@ function Appearance({ rest }: { rest: readonly string[] }) {
           session list. Both show as chosen here once the window is wider.
         </p>
       </Part>
+      <Part title="Tabs">
+        <WaitingStill look={look} />
+      </Part>
       <Part title="Home picture">
         <Scenes look={look} />
         <Animated look={look} />
@@ -362,6 +365,22 @@ function Segments({
   );
 }
 
+// Tabs ----------------------------------------------------------------------------------
+
+function WaitingStill({ look }: { look: Look }) {
+  return (
+    <Toggle
+      name="Keep waiting tabs still"
+      note="A tab that waits for you has a ring that pulses. With this on the ring stays, and it doesn't move."
+      on={look["look.waiting_still"]}
+      save={keepStill}
+      data-setting-id="look.waiting_still"
+    />
+  );
+}
+
+const keepStill = (on: boolean) => choose("look.waiting_still", on);
+
 // The home picture ------------------------------------------------------------------------
 
 const SCENE_NAMES: readonly (readonly [SceneChoice, name: string])[] = [
@@ -581,6 +600,14 @@ const CONTROLS: readonly Control[] = [
     synonyms: ["banner", "animation", "motion", "movement"],
     kind: "switch",
     apply: animateHome,
+  },
+  {
+    id: "look.waiting_still",
+    itself: here((look) => <WaitingStill look={look} />),
+    label: "Keep waiting tabs still",
+    synonyms: ["pulse", "blinking", "flashing", "ring", "animation", "motion"],
+    kind: "switch",
+    apply: keepStill,
   },
   {
     id: STANDARD_LOOK,

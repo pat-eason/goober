@@ -143,6 +143,7 @@ describe("what Return does", () => {
       "action search-again",
       "setting look.home_animate",
       "setting look.standard",
+      "setting look.waiting_still",
       "setting notify.sound",
     ]);
   });

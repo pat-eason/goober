@@ -251,6 +251,12 @@ function useMirror<T>(select: (state: State) => T): T {
 
 export const usePhase = (): State["phase"] => useMirror(({ phase }) => phase);
 
+/** For what is no component. Those have `useAll` and `useOne`. */
+export const watchThings = (changed: () => void): (() => void) =>
+  mirror.watch(changed);
+export const readAll = <N extends KindName>(name: N): Things[N] =>
+  mirror.state().things[name];
+
 /** All of a kind, by id. */
 export const useAll = <N extends KindName>(name: N): Things[N] =>
   useMirror(({ things }) => things[name]);

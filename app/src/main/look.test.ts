@@ -93,6 +93,7 @@ test("only names, numbers and colours that a setting can have get through", () =
     "look.names": ["icons"],
     "look.home_scene": "off",
     "look.home_animate": "false",
+    "look.waiting_still": 1,
     "limits.daily_stop": "off",
     constructor: "x",
   };

@@ -3,6 +3,7 @@
 // and that it is true in the tests of the engine.
 
 import type { Locator, Page } from "@playwright/test";
+import { run } from "./terminals.ts";
 import {
   expect,
   expectReachable,
@@ -270,18 +271,10 @@ test("meter_none_for_coding_runs: a shell, a program and a project for a coding 
   await page.evaluate(() => {
     location.hash = "#/terminals";
   });
-  await page.locator(".tab-open").click();
+  await page.getByRole("button", { name: "Open a terminal" }).click();
   await expect(page.locator(".terminal-pane:visible")).toHaveCount(1);
-  const spawned = await page.evaluate(() =>
-    window.goober.invoke("terminal.spawn", {
-      argv: ["/bin/sh", "-c", "exec cat"],
-      cols: 80,
-      rows: 24,
-    }),
-  );
-  expect(spawned).not.toHaveProperty("error");
+  await run(page, "exec cat");
   await expect(page.getByRole("tab")).toHaveCount(2);
-  await page.getByRole("tab").last().click();
   await expect(page.locator(".terminal-pane:visible")).toHaveCount(1);
   await expect(page.locator(".context-chip")).toHaveCount(0);
 });

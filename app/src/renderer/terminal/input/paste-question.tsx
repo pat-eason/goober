@@ -4,10 +4,13 @@ import { type Paste, previewOf } from "./paste.ts";
 /** Shows a paste before the program gets it. */
 export function PasteQuestion({
   paste,
+  into,
   insert,
   close,
 }: {
   paste: Paste;
+  /** What the user knows the terminal by that gets it. */
+  into: string;
   insert: () => void;
   close: () => void;
 }) {
@@ -21,8 +24,12 @@ export function PasteQuestion({
       close={close}
     >
       <p>
-        A shell runs each line as soon as it gets it, unless it knows that this
-        is a paste.
+        It goes to{" "}
+        <strong>
+          <bdi>{into}</bdi>
+        </strong>
+        . A shell runs each line as soon as it gets it, unless it knows that
+        this is a paste.
       </p>
       {removed > 0 && (
         <p>
