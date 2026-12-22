@@ -417,6 +417,14 @@ const BRITISH =
 const FINE =
   /\b(otherwise|likewise|wise|promis(e|ed|ing)|rais(e|ed|ing)|precise|exercis(e|ed|ing)|revis(e|ed|ing)|advis(e|ed|ing)|surpris(e|ed|ing)|nois(e|ed)|compris(e|ed|ing)|rise|arise)\b/gi;
 
+/**
+ * A coding tool by its name. Whoever uses another one would read about a program
+ * that they don't have. The families of models are none, and neither is a folder
+ * such as `.codex`.
+ */
+const CODING_TOOL =
+  /\b(Codex|opencode|Claude(?! (Opus|Sonnet|Haiku|Fable)\b)( Code)?)\b/;
+
 function checkWords(
   text: string,
   name: string,
@@ -434,4 +442,7 @@ function checkWords(
   const british = BRITISH.exec(text.replace(FINE, ""));
   if (british)
     tell(`${name} has ${british[0]}, which is not American spelling`);
+  const tool = CODING_TOOL.exec(text);
+  if (tool)
+    tell(`${name} has ${tool[0]}, and it has to be right for any coding tool`);
 }

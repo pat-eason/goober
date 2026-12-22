@@ -76,7 +76,6 @@ export class Goober {
       HOME: join(this.dir, "home"),
       TMPDIR: process.env.TMPDIR ?? "/tmp",
       PATH: "/usr/bin:/bin",
-      SHELL: "/bin/zsh",
       GOOBER_DATA_DIR: this.dir,
       GOOBER_ENGINE_BIN: engine,
       GOOBER_WINDOW: "hidden",

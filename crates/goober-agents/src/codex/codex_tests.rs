@@ -264,7 +264,7 @@ fn codex_argv_exact() {
 #[test]
 fn what_is_shown_is_what_is_passed() {
     let long = format!(
-        "/Users/ann/My \"apps\" and 'more'/{}goober-hook",
+        "/Applications/My \"apps\" and 'more'/{}goober-hook",
         "x/".repeat(40)
     );
     for hook in [HOOK, &long] {

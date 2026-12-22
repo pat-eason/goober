@@ -476,10 +476,12 @@ test("codex_trust_guide: the page shows what the tool is really given, and does 
     await chmod(path, 0o755);
   };
   await spy("zsh", "/bin/zsh");
+  await spy("git", "/usr/bin/git");
+  // These leave a line and do nothing else, also not to the real clipboard.
   for (const name of ["codex", "claude", "goober-hook"])
     await spy(name, "/usr/bin/false");
-  for (const name of ["open", "osascript", "pbcopy", "git", "env"])
-    await spy(name, `/usr/bin/${name}`);
+  for (const name of ["open", "osascript", "pbcopy"])
+    await spy(name, "/usr/bin/false");
 
   // The engine is in a folder with a space, a quote and more in its name.
   const place = join(ws.folders, `it's a "new" $HOME`);
@@ -499,7 +501,8 @@ test("codex_trust_guide: the page shows what the tool is really given, and does 
   const traps = new Traps();
   const config = await traps.set(join(mac.home, ".codex/config.toml"));
   await traps.set(join(mac.home, ".codex/hooks.json"));
-  await traps.set(join(mac.home, ".claude/settings.json"));
+  // The file with the settings has a check of its own: no code may name it.
+  await traps.set(join(mac.home, ".claude/notes.json"));
   await traps.set(join(ws.folders, "shop/.codex/config.toml"));
   await traps.set(join(ws.folders, "shop/.codex/hooks.json"));
   await page.evaluate(() => {

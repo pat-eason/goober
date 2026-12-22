@@ -21,7 +21,8 @@ relying on it, and expect it may change before a public release.
 - A sentence in the app never has the name of a coding tool written out. It
   takes the name from the run or the setting that it is about, through
   `app/src/renderer/tools/names.ts`. `names.test.ts` beside it fails when it finds
-  one in a sentence of the app, the engine or the tool registry.
+  one in a sentence of the app or the engine, and `scripts/check-tool-registry.sh`
+  when one is in the tool registry.
 - "LiteLLM" may name the place in the settings where a user sets up their own
   proxy, and the provider in the code that talks to it. It must not be in Goober's
   product name, app id, window title or package names.

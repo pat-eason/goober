@@ -1,6 +1,7 @@
 // No sentence has the name of a coding tool in it: whoever uses another one
 // would read about a program that they don't have. The names are in names.ts,
-// and in each tool's own part of the engine.
+// and in each tool's own part of the engine. What outside tools are told has a
+// check of its own, scripts/check-tool-registry.sh.
 
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -48,11 +49,6 @@ function inEngine(text: string): string[] {
   );
 }
 
-const inRegistry = (text: string): string[] =>
-  text
-    .split("\n")
-    .filter((line) => !line.startsWith("#") && WRITTEN_OUT.test(line));
-
 async function filesIn(folder: string, name: RegExp): Promise<string[]> {
   const all = await readdir(join(REPO, folder), { recursive: true });
   return all
@@ -96,12 +92,6 @@ describe("no sentence has the name of a coding tool written out", () => {
     expect(await search(paths, inEngine)).toEqual([]);
   });
 
-  test("in what tools outside of Goober are told", async () => {
-    const paths = await filesIn("tools/registry", /\.toml$/);
-    expect(paths.length).toBeGreaterThan(5);
-    expect(await search(paths, inRegistry)).toEqual([]);
-  });
-
   test.each([
     [inApp, `<p>Codex needs you.</p>`],
     [inApp, `      Start Claude Code in a project`],
@@ -113,7 +103,6 @@ describe("no sentence has the name of a coding tool written out", () => {
       inEngine,
       `match c { '"' => 1, _ => 2 }; let text = "ask\\n Claude Code";`,
     ],
-    [inRegistry, `description = "Start Claude Code"`],
   ])("%o finds %s", (find, text) => {
     expect(find(text)).toHaveLength(1);
   });
@@ -129,7 +118,6 @@ describe("no sentence has the name of a coding tool written out", () => {
       inEngine,
       `fn a() {}\n#[cfg(test)]\nmod tests { const A: &str = "Codex"; }`,
     ],
-    [inRegistry, `# What a tool may do with Codex.`],
   ])("%o leaves %s alone", (find, text) => {
     expect(find(text)).toEqual([]);
   });

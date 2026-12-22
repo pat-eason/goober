@@ -1013,7 +1013,8 @@ expect_registry fails "a long text" "$(changed 'Moves no folder.' "Moves no fold
   'more than 140 characters'
 expect_registry fails "a dash" "$(changed 'Moves no folder.' "Moves nothing $(printf '\342\200\224') no folder.")" 'only plain ASCII'
 expect_registry fails "British spelling" "$(changed 'Moves no folder.' 'Changes no colour.')" 'not American spelling'
-expect_registry fails "a placeholder" "$(changed 'Moves no folder.' 'Moves no {folder}.')" 'signs that belong to code'
+expect_registry fails "the name of a coding tool" "$(changed 'Moves no folder.' 'Starts no Codex.')" 'right for any coding tool'
+expect_registry fails "a placeholder""$(changed 'Moves no folder.' 'Moves no {folder}.')" 'signs that belong to code'
 r=$(registry_repo "$ALL"); put "$r" tools/registry/run.sh 'true'
 expect_registry fails "a program beside it" "$r" 'run.sh: only README.md'
 r=$(registry_repo "$ALL"); chmod +x "$r/tools/registry/U1.toml"
