@@ -2,7 +2,7 @@
 // how it is, what follows says why, and nothing here changes anything at GitHub.
 
 import type { PrProblem, PrRead, PullRequest } from "@goober/protocol";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { marked } from "../../identifiers/names.tsx";
 import { explain } from "../../nav/data/problems.ts";
 import { Button, Problem, useAction } from "../../settings/parts/parts.tsx";
@@ -165,6 +165,7 @@ function Read({
   return (
     <section
       className="pr"
+      onKeyDown={onArrow}
       aria-label={[
         firstLine(read),
         !isFresh && asOfWords,
@@ -202,6 +203,29 @@ function Read({
       {checks && <Checks checks={checks} at={isFresh ? now : checks.read_at} />}
     </section>
   );
+}
+
+/**
+ * Up and down through everything that can be opened, as in the other lists. Where
+ * there is no more of that they scroll, as they do everywhere.
+ */
+function onArrow(event: KeyboardEvent<HTMLElement>): void {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  const { activeElement } = document;
+  const all = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>("a, button"),
+  ];
+  const at = all.findIndex((it) => it === activeElement);
+  const ways: Record<string, HTMLElement | undefined> = {
+    ArrowUp: all[at - 1],
+    ArrowDown: all[at + 1],
+    Home: all[0],
+    End: all.at(-1),
+  };
+  const to = ways[event.key];
+  if (at < 0 || to === undefined || to === activeElement) return;
+  event.preventDefault();
+  to.focus();
 }
 
 /** Everything that speaks against taking it for the state of things. */

@@ -2,7 +2,7 @@
 // line, which can be opened: whoever looks here wants to know what didn't.
 
 import type { PrBucket, PrCheck, PrChecks } from "@goober/protocol";
-import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { marked } from "../../identifiers/names.tsx";
 import { Cut } from "../cut.tsx";
 import { InRow } from "../rows.tsx";
@@ -32,8 +32,7 @@ export function Checks({
     ));
   const seen = inOrder(list.filter(({ bucket }) => !isFolded(bucket)));
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the arrows go through what is in it.
-    <div className="pr-checks" onKeyDown={onArrow}>
+    <div className="pr-checks">
       {seen.length > 0 && <ul aria-label="Checks">{rows(seen)}</ul>}
       {(["pass", "skipping"] as const).map(
         (bucket) =>
@@ -124,21 +123,4 @@ function Row({ check, at }: { check: PrCheck; at: number }) {
       )}
     </li>
   );
-}
-
-/** Up and down through everything that can be opened, as in the other lists. */
-function onArrow(event: KeyboardEvent<HTMLElement>): void {
-  const { key, currentTarget } = event;
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  const all = [...currentTarget.querySelectorAll<HTMLElement>("a, button")];
-  const at = all.indexOf(document.activeElement as HTMLElement);
-  const ways: Record<string, HTMLElement | undefined> = {
-    ArrowUp: all[at - 1],
-    ArrowDown: all[at + 1],
-    Home: all[0],
-    End: all.at(-1),
-  };
-  if (!(key in ways)) return;
-  event.preventDefault();
-  ways[key]?.focus();
 }

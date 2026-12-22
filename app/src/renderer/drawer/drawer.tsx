@@ -341,10 +341,12 @@ function Inside({
       return;
     // On to what it shows, as in a row of tabs of the work area.
     if (event.key === "ArrowDown") {
-      const list = inside.current?.querySelector<HTMLElement>(".rows-list");
-      if (!list) return;
+      const find = (what: string) =>
+        inside.current?.querySelector<HTMLElement>(what);
+      const first = find(".rows-list") ?? find("a, button");
+      if (!first) return;
       event.preventDefault();
-      list.focus();
+      first.focus();
       return;
     }
     const all = allParts();
