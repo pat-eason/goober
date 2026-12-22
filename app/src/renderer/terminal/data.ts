@@ -122,8 +122,8 @@ export async function closeTerminal(id: string): Promise<void> {
     // Somebody was faster, or it was lost with its engine.
     if (!hasCode(error, "terminal_not_found")) throw error;
   }
-  if (all().get(id)?.state === "lost") mirror.put("terminals", id, GONE);
-  else refreshTerminal(id);
+  // It is still one of those that there were, and the others keep their numbers.
+  refreshTerminal(id);
 }
 
 /** The program has ended, and some of its output has not been taken yet. */

@@ -46,7 +46,9 @@ function facts(id: string | null): TabFacts {
   if (terminal === undefined && !terminals.areKnown())
     return { ...name, closes: "not_now" };
   if (terminal?.state === "running") return { ...name, closes: "asks" };
-  const status = terminal?.exit_code;
+  // An engine that is told to stop ends all shells, and each says that it failed.
+  // Their screens are gone with it, so there is nothing to look into either.
+  const status = terminal?.screen ? terminal.exit_code : undefined;
   return {
     ...name,
     over: true,

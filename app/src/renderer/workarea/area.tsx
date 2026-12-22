@@ -383,7 +383,8 @@ function Panes({
     pane_right: () => goTowards("right"),
     pane_above: () => goTowards("top"),
     pane_below: () => goTowards("bottom"),
-    tab_row: () => front && focusTab(idOf(front)),
+    // At once, because the next key can come before the next frame.
+    tab_row: () => front && document.getElementById(idOf(front))?.focus(),
     list: () =>
       setOverlay({ is: "list", at: atRow(".tab-more"), start: undefined }),
     next_waiting: nextWaiting,

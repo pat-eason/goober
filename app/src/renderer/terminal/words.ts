@@ -54,10 +54,11 @@ export function noteOn(
         text: "Goober isn't connected to its engine right now. This goes on by itself when it is.",
       };
     case "refused":
-      // It ended, and then the engine did, which had its screen.
+      // Then the engine ended too, which had its screen. It may have been the
+      // reason, so the exit status says nothing about the program.
       if (view.code === "terminal_not_found" && terminal?.state === "exited")
         return {
-          text: `${howItEnded(terminal)} What was on its screen is gone.`,
+          text: "What ran here has ended, and its screen is gone.",
           over: true,
         };
       return {

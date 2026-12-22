@@ -22,7 +22,9 @@ export function useKeys(
       if (action === undefined || event.defaultPrevented) return;
       const { isForText, repeats } = KEYS[action];
       if (isForText && isTextField(event.target)) return;
-      const asks = document.querySelector("dialog[open], .work-popover");
+      const asks = document.querySelector(
+        "dialog[open], .work-popover:popover-open",
+      );
       // With nothing to close here it is for the window.
       if (action === "close_tab" && !now.current.hasTab && !asks) return;
       event.preventDefault();
