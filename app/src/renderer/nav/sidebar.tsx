@@ -48,10 +48,15 @@ function NewSessionButton() {
   const address = placeOf.newSession(here.project);
   const choose = useEffectEvent((choice: MenuChoice) => {
     if (choice === "new_session" && !toMessageBox()) goTo(address);
+    if (choice === "home") goTo(placeOf.home);
   });
   useEffect(() => window.goober.onMenu((choice) => choose(choice)), []);
   const some = [...projects.values()].some(({ state }) => state === "open");
-  if (!some) return null;
+  // The page of an open project has its own, right below this one.
+  const own =
+    location.hash === placeOf.project(here.project ?? "") &&
+    projects.get(here.project ?? "")?.state === "open";
+  if (!some || own) return null;
   return (
     <ButtonLink
       href={address}
@@ -94,12 +99,21 @@ function Tree() {
   return (
     <div className="tree" data-tour-part="nav-tree">
       <Ready>
-        {branches.length === 0 && (
-          <p className="empty">
-            Channels hold your projects, and the agents who work on them. Start
-            with one.
-          </p>
-        )}
+        {branches.length === 0 &&
+          (channels.size === 0 ? (
+            <p className="empty">
+              Your channels and projects will be here. A new project makes the
+              first channel too.
+            </p>
+          ) : (
+            <div className="empty tree-archived">
+              <p>
+                All your channels are archived, so there is nothing to show
+                here.
+              </p>
+              <ButtonLink href={placeOf.everything}>Show archived</ButtonLink>
+            </div>
+          ))}
         <ul>
           {branches.map(({ channel, projects }) => (
             <li key={channel.id}>
@@ -130,12 +144,10 @@ function Tree() {
           ))}
         </ul>
         <div className="tree-new">
-          {branches.length > 0 && (
-            <ButtonLink weight="quiet" href={placeOf.newProject(here.channel)}>
-              <PlusIcon />
-              New project
-            </ButtonLink>
-          )}
+          <ButtonLink weight="quiet" href={placeOf.newProject(here.channel)}>
+            <PlusIcon />
+            New project
+          </ButtonLink>
           <ButtonLink weight="quiet" href={placeOf.newChannel}>
             <PlusIcon />
             New channel

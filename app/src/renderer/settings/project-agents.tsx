@@ -12,7 +12,9 @@ import {
   useAll,
   useOne,
 } from "../nav/data/workspace.ts";
-import { placeOf } from "../nav/places.ts";
+import { PROJECTS, placeOf } from "../nav/places.ts";
+import { useKnownModels } from "../providers/model-list.tsx";
+import { type KnownModels, modelName } from "../providers/model-names.ts";
 import { toast } from "./parts/messages.ts";
 import {
   About,
@@ -33,6 +35,7 @@ export function ProjectAgents({ project }: { project: Project }) {
   const { id, name, channel_id, agents: own, state } = project;
   const channel = useOne("channels", channel_id);
   const agents = useAll("agents");
+  const known = useKnownModels();
   const everybody = [...agents.values()];
   const [adding, setAdding] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -79,6 +82,7 @@ export function ProjectAgents({ project }: { project: Project }) {
               project={id}
               projectName={plainName(name)}
               agent={agents.get(agent)}
+              known={known}
               place={everybody.findIndex(({ id }) => id === agent)}
               shared={shared.includes(agent) ? from : undefined}
               editable={open}
@@ -101,6 +105,7 @@ export function ProjectAgents({ project }: { project: Project }) {
           <AddAgent
             project={id}
             others={others}
+            alone={everybody.filter((it) => !it.archived).length < 2}
             close={() => {
               setAdding(false);
               wentAway();
@@ -136,6 +141,7 @@ function Own({
   project,
   projectName,
   agent,
+  known,
   place,
   shared,
   editable,
@@ -144,6 +150,7 @@ function Own({
   project: string;
   projectName: string;
   agent: AgentEntry | undefined;
+  known: KnownModels | undefined;
   place: number;
   /** The name of the channel, if the agent is in that as well. */
   shared: string | undefined;
@@ -152,7 +159,7 @@ function Own({
 }) {
   const { busy, problem, run } = useAction(UNCHANGED);
   if (agent === undefined) return null;
-  const { id, name, model, archived } = agent;
+  const { id, name, provider, model, archived } = agent;
   const remove = async () => {
     const said = `${plainName(name)} isn't in ${projectName} any more.`;
     const back = await removeProjectAgent(project, id);
@@ -179,7 +186,8 @@ function Own({
         <About
           name={
             <>
-              <Name of={name} /> <span className="model">{model}</span>
+              <Name of={name} />{" "}
+              <span className="model">{modelName(known, provider, model)}</span>
             </>
           }
           note={
@@ -199,24 +207,45 @@ function Own({
 function AddAgent({
   project,
   others,
+  alone,
   close,
 }: {
   project: string;
   others: readonly AgentEntry[];
+  /** There is at most one agent at all. */
+  alone: boolean;
   close: () => void;
 }) {
   const [chosen, setChosen] = useState<string>();
   const { busy, problem, run } = useAction("Not added.");
   const form = useRef<HTMLFormElement>(null);
   // The form comes after a click on "Add agent", so this is next.
-  useEffect(() => form.current?.querySelector("select")?.focus(), []);
+  const make = useRef<HTMLAnchorElement>(null);
+  useEffect(
+    () => (form.current?.querySelector("select") ?? make.current)?.focus(),
+    [],
+  );
   const agent = others.find(({ id }) => id === chosen) ?? others[0];
+  // It joins this project, and the way back leads here.
+  const newAgent = placeOf.newAgentFor([
+    PROJECTS,
+    "project",
+    project,
+    "settings",
+  ]);
   if (agent === undefined)
     return (
       <div className="stack">
-        <p className="soft">Every agent takes part here already.</p>
+        <p className="soft">
+          {alone
+            ? "There is no other agent yet."
+            : "Every agent takes part here already."}{" "}
+          A new one joins this project.
+        </p>
         <div className="buttons">
-          <ButtonLink href={placeOf.newAgent}>New agent</ButtonLink>
+          <ButtonLink href={newAgent} ref={make}>
+            New agent
+          </ButtonLink>
           <Button weight="quiet" onClick={close}>
             Cancel
           </Button>
@@ -246,6 +275,7 @@ function AddAgent({
         <Button type="submit" weight="main" busy={busy}>
           Add
         </Button>
+        <ButtonLink href={newAgent}>New agent</ButtonLink>
         <Button weight="quiet" onClick={close}>
           Cancel
         </Button>
