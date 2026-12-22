@@ -325,6 +325,33 @@ test("inbox_next_asked: a window of the app is answered first, and the search is
   await expect(toast(page)).toContainText("Nothing else is waiting for you.");
 });
 
+test("inbox_next_closed: right after a session was closed, not to what was asked in it", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session, project, margo } = await talkAway(ws);
+  const { id: other } = await ws.call("session.create", {
+    project_id: project,
+    title: "Receipts",
+    agents: [margo],
+  });
+  await askDecision(ws, session, "Which color?");
+  await askDecision(ws, other, "Which size?");
+  await knows(ws, 2);
+  await ws.open("projects", "session", session, "settings");
+  const close = page.getByRole("button", { name: "Close", exact: true });
+  await close.evaluate(async (button: HTMLElement) => {
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve));
+    const key = { key: "u", metaKey: true, bubbles: true };
+    document.body.dispatchEvent(new KeyboardEvent("keydown", key));
+  });
+  await expect(heading(page)).toHaveText("Which size?");
+  await expect(itemOn(page)).toBeFocused();
+  await expect(itemOn(page)).not.toContainText("This doesn't wait any more.");
+  await knows(ws, 1);
+});
+
 test("inbox_next_button: beside the number on every screen, and there is room for it", async ({
   ws,
 }) => {

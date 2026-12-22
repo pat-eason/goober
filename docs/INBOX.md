@@ -97,6 +97,15 @@ It leads to where you answer:
 typed there still in place. If a window of the app asks you something, that comes
 first, and Command and U says so.
 
+## Marks in the sidebar
+
+What waits in a tab has a mark on that tab and on the row of its session. What has no
+such row, for example a setup that failed, is marked on the row of its project. A click
+on that mark opens it on Home. Nothing is marked in both places.
+
+The mark is amber when somebody waits for you. A build that is over isn't waiting for
+anything, so its mark is an empty ring.
+
 ## Later
 
 **Later** takes an item off the list for a while, for a week at most.

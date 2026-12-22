@@ -19,7 +19,7 @@ import { toast } from "../settings/parts/messages.ts";
 import { areaOnDisplay } from "../workarea/data/areas.ts";
 import { frontOf, stackOf, tabFor } from "../workarea/layout/tree.ts";
 import { nextAfter } from "./data/drawn.ts";
-import { lookAgain, readInbox } from "./data/inbox.ts";
+import { inboxNow } from "./data/now.ts";
 import { answeredIn } from "./places.ts";
 import { isWanted, itemInFront, showWaiting } from "./view.ts";
 import { visit } from "./visit.ts";
@@ -65,7 +65,7 @@ export async function goToNext(): Promise<void> {
   const mine = turn;
   const isLast = () => mine === turn;
   try {
-    const now = readInbox() ?? (await lookAgain());
+    const now = await inboxNow();
     if (!isLast()) return;
     const [first] = now.items;
     if (first === undefined) return toast({ text: NOTHING });

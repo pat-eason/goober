@@ -32,6 +32,7 @@ import {
 import { useEngineStatus } from "../shell/engine.ts";
 import { Icon } from "../shell/icons.tsx";
 import { useFolder } from "../workspaces/folder-line.tsx";
+import { giveKeys, keepPlace } from "./edge.ts";
 import { type Need, needOf } from "./needs.ts";
 import { begin, NEW, useNewSession } from "./new-session.ts";
 import { useTroubles } from "./troubles.ts";
@@ -51,7 +52,7 @@ export function toMessageBox(): boolean {
   );
   // Another tab can be in front of it.
   if (!box?.checkVisibility()) return false;
-  box.focus();
+  giveKeys(box);
   return true;
 }
 
@@ -102,9 +103,16 @@ export function Start({
   const begins = useEffectEvent(() => {
     if (isAside || isWanted()) return;
     // After the frame around it, which gives the keyboard to the screen.
-    queueMicrotask(() => field.current?.focus());
+    queueMicrotask(() => {
+      const box = card.current?.querySelector("textarea");
+      if (box) giveKeys(box);
+    });
   });
   useEffect(() => begins(), []);
+  useEffect(() => {
+    if (isBelow && card.current) return keepPlace(card.current);
+    return undefined;
+  }, [isBelow]);
 
   const start = useAction("Not started.");
   const { state } = useEngineStatus();

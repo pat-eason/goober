@@ -175,7 +175,7 @@ export function OpenItem({
       {isOver ? (
         <div className="buttons">
           <Button onClick={() => now && goOn(id, now)}>
-            Show the next one
+            {now?.items.length === 0 ? "Close" : "Show the next one"}
           </Button>
         </div>
       ) : (
@@ -194,7 +194,7 @@ export function OpenItem({
           )}
         </Actions>
       )}
-      {isEarly && <p>{TOO_EARLY}</p>}
+      {isEarly && !isOver && <p>{TOO_EARLY}</p>}
       {problem !== undefined && <Problem>{problem}</Problem>}
     </article>
   );

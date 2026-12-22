@@ -11,6 +11,7 @@ import {
   answerOn,
   askDecision,
   askToSpend,
+  chooseInMenu,
   come,
   countOn,
   failSetup,
@@ -233,6 +234,44 @@ test("inbox_elsewhere: one that is over says so, and answers nothing", async ({
   await expect(heading(page)).toHaveText("Which size?");
   await expect(linesOn(page)).toHaveCount(0);
   expect(await chosen(ws, first)).toBe(2);
+
+  // After the last one there is no next one.
+  const [last] = (await inboxOf(ws)).items;
+  if (last === undefined) throw new Error("the second one is gone");
+  await ws.call("inbox.answer", {
+    id: last.id,
+    version: last.version,
+    answer: { choose: 2 },
+  });
+  await itemOn(page).getByRole("button", { name: "Close" }).click();
+  await expect(itemOn(page)).toHaveCount(0);
+  await expect(listOn(page)).toHaveAccessibleName("Nothing is waiting for you");
+});
+
+test("inbox_low_window: whoever is at an item has the whole height for it", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  await toSize(ws, 860, 600);
+  const item = await askDecision(
+    ws,
+    session,
+    "Where do we keep the card number while somebody pays?",
+    [
+      "- Nowhere: the payment company gives us a token, and we keep that",
+      "- In our own database, for as long as the order is open | by @finch",
+      "take: 1 | because: what we never have can't be stolen from us",
+    ],
+  );
+  await goHome(ws);
+  // Whoever only wants to begin something new sees the field.
+  expect(await inView(page, ".home-card textarea")).toBe(true);
+  await chooseInMenu(ws, "next-waiting");
+  await expect(itemOn(page)).toBeFocused();
+  await expect(itemOn(page)).toContainText("to choose.");
+  await page.keyboard.press("2");
+  await isChosen(ws, item, 2);
 });
 
 test("inbox_over_in_view: why nothing can be answered is seen wherever they are in it", async ({
@@ -515,11 +554,24 @@ test("inbox_many: the first ones are whole, and the number of the rest is true",
     for (const what of ["color", "size"])
       await askDecision(ws, id, `Which ${what} for ${name}?`);
   }
+  await toSize(ws, 1024, 700);
   await goHome(ws);
   await expect(listOn(page)).toHaveAccessibleName(
     "Eight things are waiting for you",
   );
   await expect(linesOn(page)).toHaveCount(5);
+  // It is longer than the window, and begins at its beginning. The message box
+  // has the keyboard and stays where it is, also for whoever types.
+  await expect(box(page)).toBeFocused();
+  const fromTop = () =>
+    page.locator(".screen").evaluate((it) => [it.scrollTop, it.scrollHeight]);
+  const [top, height] = await fromTop();
+  expect(top).toBe(0);
+  expect(height).toBeGreaterThan(700);
+  await page.keyboard.type("A new idea");
+  await expect(box(page)).toHaveValue("A new idea");
+  expect((await fromTop())[0]).toBe(0);
+  expect(await inView(page, ".home-card textarea")).toBe(true);
   await page.getByRole("button", { name: "Show 2 more" }).click();
   await expect(linesOn(page)).toHaveCount(7);
   await page.getByRole("button", { name: "Show fewer" }).click();
