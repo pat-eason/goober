@@ -60,6 +60,7 @@ test("hidden characters are named, wherever they are", () => {
     "- x",
     "> x",
     "```\nx\n```",
+    "```x\nls\n```",
     "| x |\n| :-- |\n| x |",
   ])
     expect(take(around.replaceAll("x", hidden))).toEqual({
