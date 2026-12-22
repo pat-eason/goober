@@ -264,7 +264,7 @@ export const CHECK = {
   atMost: "at most",
   unknown: "Goober doesn't know what it costs",
   nobody: "No agent of this session can do it, because all are archived.",
-  looking: "Looking what it costs.",
+  looking: "Looking up what it costs.",
   isGoingOn: (agent: string) =>
     `${agent} is comparing the list with the conversation. You can go on in the meantime.`,
   isRight: (agent: string) => `${agent} found nothing to change.`,
@@ -288,7 +288,7 @@ export const SETTING = {
     "Changing this makes agents read their open conversations again once. What that costs is unknown, because one of the models has no price.",
   nothing:
     "No agent has said anything in an open session here, so changing this costs nothing.",
-  looking: "Looking what a change costs.",
+  looking: "Looking up what a change costs.",
 } as const;
 
 /** What becomes of tasks when what was said is deleted for good. */

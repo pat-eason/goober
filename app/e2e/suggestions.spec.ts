@@ -495,7 +495,7 @@ test("tasks_setting_cost: a change says what it costs, and works at once", async
   // Before the amount is there, nobody can change it.
   const price = await holdBack(ws.goober, "project.tasks_suggest_price");
   await settings();
-  await expect(row).toContainText("Looking what a change costs.");
+  await expect(row).toContainText("Looking up what a change costs.");
   await expect(box).toBeDisabled();
   await price.letThrough();
   await expect(box).toBeChecked();
