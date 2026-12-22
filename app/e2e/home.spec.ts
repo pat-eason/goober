@@ -78,7 +78,8 @@ test("new_session_flow: the project and the agents that were chosen, and one mes
   expect(await ws.requests()).toEqual([]);
 
   // Whoever presses it twice has not started two.
-  await box(page).press("Enter");
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   const id = await ws.begun();
   expect(await ws.call("session.get", { id })).toMatchObject({
