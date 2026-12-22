@@ -19,6 +19,8 @@ import type {
   CheckPalette,
   CheckTasks,
   CheckWorkspaces,
+  ClosedTerminal,
+  CloseTerminal,
   CodingRun,
   ConfirmMerge,
   ConfirmTasks,
@@ -299,7 +301,7 @@ export interface Calls {
   "terminal.input": Call<TerminalInput, Empty>;
   "terminal.resize": Call<ResizeTerminal, Empty>;
   "terminal.kill": Call<ById, Versioned<Terminal>>;
-  "terminal.close": Call<ById, Empty>;
+  "terminal.close": Call<CloseTerminal, ClosedTerminal>;
   "terminal.rename": Call<RenameTerminal, Versioned<Terminal>>;
   "coding_run.get": Call<ById, Versioned<CodingRun>>;
   "coding_run.list": Call<ListCodingRuns, Page<CodingRun>>;

@@ -17,10 +17,11 @@ const terminal = (change: Partial<Terminal> = {}): Terminal => ({
   owner: "shell",
   cwd: { text: "/" },
   name: null,
+  number: 1,
   state: "running",
   exit_code: null,
   created_at: 0,
-  screen: { cols: 80, rows: 24, finishing: false },
+  screen: { cols: 80, rows: 24, finishing: false, activity: null },
   ...change,
 });
 
