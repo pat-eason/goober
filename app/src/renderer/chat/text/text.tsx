@@ -128,7 +128,11 @@ function CopyCode({ code }: { code: Code }) {
   if (!useContext(Links)) return null;
   return (
     <div className="code-actions">
-      <CopyButton label="Copy this code" what={() => copiedCode(code)} />
+      <CopyButton
+        label="Copy this code"
+        word="Copy"
+        what={() => copiedCode(code)}
+      />
     </div>
   );
 }

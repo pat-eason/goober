@@ -459,6 +459,10 @@ nav.thread-map + .thread .thread-title::before {
   border-block-start: var(--edge) solid var(--color-well-edge);
 }
 
+.thread-actions .button[data-brings-back] {
+  color: var(--color-ink);
+}
+
 /* What it begins with ----------------------------------------------------------- */
 
 .begins {

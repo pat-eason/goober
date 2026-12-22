@@ -221,6 +221,23 @@
   content: "";
 }
 
+/* An agent stops there with its own mark, the one that it has in the header. The
+   name beside it says the same, and a ring is left for everybody else. */
+.message > header > .avatar {
+  --size: min(calc(22px * var(--text-scale)), 30px);
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--log-reach) - var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  margin-block: auto;
+  font-size: calc(var(--size) * 0.55);
+}
+
+.message:has(> :where(header) > .avatar)::before {
+  display: none;
+}
+
 /* Pointed at from elsewhere, also for somebody who uses the mouse. */
 .message[data-pointed] {
   outline: var(--edge-focus) solid var(--color-focus);
@@ -232,6 +249,7 @@
 }
 
 .message > header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;

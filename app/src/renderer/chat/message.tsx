@@ -2,6 +2,7 @@
 
 import type { Message } from "@goober/protocol";
 import { memo, type ReactNode, useId, useState } from "react";
+import { Avatar } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { useAll } from "../nav/data/workspace.ts";
@@ -28,7 +29,7 @@ const full = new Intl.DateTimeFormat("en", {
 
 /** What other parts of the app put beside and below a message. */
 export interface Extras {
-  /** Buttons, before those that every message has. */
+  /** Buttons, between the one that copies and the one that deletes. */
   actions?: ((message: Message) => ReactNode) | undefined;
   /**
    * What an agent has said, when some of that is shown in another way than as a
@@ -60,7 +61,8 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const { id, author, agent_id, body, state, note } = message;
   const { actions, says, below } = props;
   const heading = useId();
-  const agent = useAll("agents").get(agent_id ?? "");
+  const agents = useAll("agents");
+  const agent = agents.get(agent_id ?? "");
   // With what it was when the dialog opened, which can change that.
   const [asking, setAsking] = useState<"there" | "gone">();
   if (note !== null) return <Note message={message} view={view} />;
@@ -78,6 +80,12 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
       tabIndex={-1}
     >
       <header>
+        {author === "agent" && (
+          <Avatar
+            name={written(agent?.name)}
+            place={[...agents.keys()].indexOf(agent_id ?? "")}
+          />
+        )}
         <h2 id={heading}>
           <Author message={message} />
           <time
@@ -92,7 +100,6 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           {time.format(message.created_at)}
         </span>
         <div className="message-actions">
-          {actions?.(message)}
           {!isStreaming && some && (
             <CopyButton
               label="Copy this message"
@@ -103,6 +110,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
               }
             />
           )}
+          {actions?.(message)}
           {body === "purged" && (
             <Button weight="quiet" onClick={() => setAsking("gone")}>
               What was made from it

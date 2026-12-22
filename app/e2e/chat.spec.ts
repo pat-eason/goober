@@ -737,10 +737,13 @@ test("purge_message: it asks, the text is gone everywhere, and its place stays",
   await page.keyboard.press("ArrowUp");
   await expect(messages(page).first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Tab");
-  await expect(
-    reply.getByRole("button", { name: "Delete this message" }),
-  ).toBeFocused();
+  // Those that change nothing come first.
+  for (const name of ["Copy", "Branch from", "Delete"]) {
+    await page.keyboard.press("Tab");
+    await expect(
+      reply.getByRole("button", { name: `${name} this message` }),
+    ).toBeFocused();
+  }
   await page.keyboard.press("Enter");
   await expect(dialog).toContainText("What goes: the text of this message");
   await expect(dialog).toContainText("What stays:");

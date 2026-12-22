@@ -385,7 +385,8 @@ function Actions({
   return (
     <div className="thread-actions">
       {isOpen && !isEmpty && (
-        <Button weight="main" data-brings-back="" onClick={bringBack}>
+        // Quiet, because it ends the thread. Sending is what people come for.
+        <Button weight="quiet" data-brings-back="" onClick={bringBack}>
           Bring it back
         </Button>
       )}

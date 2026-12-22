@@ -42,13 +42,16 @@ const NAMED = "Copied with hidden characters shown";
 
 /**
  * `what` is asked once somebody presses it. `named` is whether hidden characters
- * are in the text, each as its name.
+ * are in the text, each as its name. With a `word` the button shows that and no
+ * picture, for a place where a picture could be taken for a part of the text.
  */
 export function CopyButton({
   label,
+  word,
   what,
 }: {
   label: string;
+  word?: string;
   what: () => { text: string; named: boolean };
 }) {
   const [said, setSaid] = useState<{ text: string }>();
@@ -77,7 +80,13 @@ export function CopyButton({
         announce(`${words}.`);
       }}
     >
-      {said ? <CopiedIcon /> : <CopyIcon />}
+      {word !== undefined ? (
+        <span aria-hidden={said !== undefined}>{word}</span>
+      ) : said ? (
+        <CopiedIcon />
+      ) : (
+        <CopyIcon />
+      )}
       {said && <span className="copy-said">{said.text}</span>}
     </Button>
   );
