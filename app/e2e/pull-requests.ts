@@ -18,8 +18,8 @@ import type {
 import type { Locator, Page } from "@playwright/test";
 import { Between } from "./between.ts";
 import { Desk } from "./desk.ts";
-import { drawerOf, type OnBranch, onBranch } from "./drawer.ts";
-import { test as base, expect } from "./workspace.ts";
+import { drawerOf, type OnBranch, onBranch, toggle } from "./drawer.ts";
+import { test as base, expect, toSize } from "./workspace.ts";
 
 export const SECOND = 1_000;
 export const MINUTE = 60 * SECOND;
@@ -318,6 +318,8 @@ export const earlierCommit = (): PrStatus =>
 export class PullRequests {
   readonly between: Between;
   readonly desk: Desk;
+  /** The id of the folder that it is about. */
+  readonly folder: string;
   /** What `pr.status` answers, worked out when it is asked. */
   status: () => PrStatus | { error: string } = () => OFF;
   /** What turning it on leads to. */
@@ -325,7 +327,8 @@ export class PullRequests {
   /** What a click on "Look again" gets. */
   refreshed = { started: true, wait_ms: 0 };
 
-  constructor(between: Between, { desk }: OnBranch) {
+  constructor(between: Between, { desk }: OnBranch, folder: string) {
+    this.folder = folder;
     this.between = between;
     this.desk = new Desk(between.ws, desk.project, desk.session);
     between.instead = (method, params) => {
@@ -353,13 +356,35 @@ export class PullRequests {
   }
 
   /** From now on it is like this, and those who watch are told. */
-  becomes(status: PullRequests["status"], folder_id: string): void {
+  becomes(status: PullRequests["status"]): void {
     this.status = status;
     this.between.tell({
       push: "live",
       kind: "pr.changed",
-      payload: { folder_id },
+      payload: { folder_id: this.folder },
     });
+  }
+
+  /** The session is on display, and beside it the drawer with this part in it. */
+  async open(width = 1440, height = 900): Promise<void> {
+    await toSize(this.between.ws, width, height);
+    await this.desk.show();
+    await toggle(this.desk);
+    await prTab(this.page).click();
+  }
+
+  /** What goes to the browser from now on, instead of going there. */
+  async opened(): Promise<() => Promise<string[]>> {
+    const { app } = this.between.ws.goober;
+    await app.evaluate(({ shell }) => {
+      const opened: string[] = [];
+      Object.assign(globalThis, { opened });
+      shell.openExternal = async (url) => void opened.push(url);
+    });
+    return () =>
+      app.evaluate(
+        () => (globalThis as unknown as { opened: string[] }).opened,
+      );
   }
 
   /** What was asked about pull requests so far, in that order. */
@@ -378,6 +403,10 @@ export const prTab = (page: Page): Locator =>
   drawerOf(page).getByRole("tab", { name: "Pull request" });
 /** All of it that is about one that was read. */
 export const pane = (page: Page): Locator => drawerOf(page).locator(".pr");
+/** What is read first. */
+export const firstLine = (page: Page): Locator =>
+  drawerOf(page).locator(".pr-sentence");
+export const rowsIn = (page: Page): Locator => pane(page).locator(".pr-row");
 
 export const test = base.extend<{
   /** A session whose project has a branch, with these in between. */
@@ -387,9 +416,12 @@ export const test = base.extend<{
     const all: Between[] = [];
     await use(async (made) => {
       const on = made ?? (await onBranch(ws));
+      const { workspace } = await ws.call("project.get", {
+        id: on.desk.project,
+      });
       const between = await Between.start(ws);
       all.push(between);
-      return new PullRequests(between, on);
+      return new PullRequests(between, on, workspace.id);
     });
     for (const between of all) await between.end();
   },

@@ -97,3 +97,43 @@ test("nothing of a file is stored by the page, and none is more than text", () =
       /localStorage|sessionStorage|indexedDB|caches\.|document\.cookie|innerHTML|InnerHTML|console\./,
     );
 });
+
+// The pull request ------------------------------------------------------------------
+
+const PR = "drawer/pull-request/";
+const ofPr = own.filter(([path]) => path.startsWith(PR));
+
+test("to turn it on has one way, which starts with a click on what says so", () => {
+  expect(using(/"project\.set_pr_status"/)).toEqual([`${PR}data/switch.ts`]);
+  // The button below the notice, and the switch in the settings.
+  expect(using(/\bsetPullRequestStatus\(\s*project\b/)).toEqual([
+    `${PR}pane.tsx`,
+    `${PR}setting.tsx`,
+  ]);
+  expect(using(/\bsetPullRequestStatus\b/)).toHaveLength(3);
+  expect(using(/"pr\.(watch|unwatch|refresh)"/)).toEqual([`${PR}data/open.ts`]);
+});
+
+test("check_makes_no_noise: nothing of it gets to the inbox, to a tab or out of the window", () => {
+  expect(ofPr.length).toBeGreaterThan(10);
+  for (const [path, code] of ofPr) {
+    // Only the clock that everything on the screen shares.
+    const inbox = [...code.matchAll(/import ([^;]*?) from "[^"]*\/inbox\//g)];
+    for (const [, names] of inbox) expect(names, path).toBe("{ useTime }");
+    expect(code, path).not.toMatch(
+      /Notification|\btoast\b|data-waiting|\bbadge\b|document\.title|workarea\/(data|kinds)/i,
+    );
+  }
+  // Amber says that somebody waits for the user, and a check does not.
+  const css = readFileSync(join(RENDERER, `${PR}pull-request.css`), "utf8");
+  expect(css).not.toMatch(/waiting/);
+});
+
+test("row_click_opens_link_safely: there is one link in it, and nothing else opens an address", () => {
+  const links = ofPr.filter(([, code]) => /<a\b|\bhref=/.test(code));
+  expect(links.map(([path]) => path)).toEqual([`${PR}link.tsx`]);
+  for (const [path, code] of ofPr)
+    expect(code, path).not.toMatch(
+      /window\.open|location\b|openLink|openExternal|ButtonLink|\.click\(/,
+    );
+});

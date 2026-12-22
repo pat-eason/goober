@@ -32,6 +32,8 @@ export class Between {
   /** Answers in place of the engine. Undefined leaves it to the engine. */
   instead: (method: Method, params: Params) => Instead | undefined = () =>
     undefined;
+  /** What `instead` has comes when this is over. The answer is made only then. */
+  later: (method: Method) => Promise<void> | undefined = () => undefined;
   /** What the app gets for the result of the engine. */
   changed: (method: Method, result: unknown) => unknown = (_, result) => result;
   readonly #real: Workspace;
@@ -87,6 +89,7 @@ export class Between {
     const { id, params } = request;
     const method = request.method as Method;
     this.calls.push({ method, params: params as Params });
+    await this.later(method);
     const instead =
       this.instead(method, params as Params) ??
       (isForGitHub(method) ? { error: "not_in_a_test" } : undefined);
