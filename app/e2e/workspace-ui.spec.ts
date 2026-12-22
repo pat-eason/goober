@@ -45,6 +45,8 @@ const tick = (page: Page) =>
   dialog(page).getByRole("checkbox", { name: /looked at what's in this/ });
 const command = (page: Page) => page.getByLabel(/^Run this/);
 const files = (page: Page) => page.getByLabel(/^Copy these ignored files/);
+/** Both are folded away in the form for a project. */
+const openSetup = (page: Page) => page.getByText("Setup (optional)").click();
 
 const projectIn = (page: Page): Promise<string> =>
   page.evaluate(() => decodeURIComponent(location.hash.split("/")[3] ?? ""));
@@ -103,7 +105,7 @@ async function make(
 }
 
 async function nameIt(page: Page, name: string): Promise<void> {
-  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Project name").fill(name);
 }
 
 /** Once the form knows the branches and the setup of the repository. */
@@ -140,6 +142,7 @@ test("project_from_repository: from a folder on the drive to a workspace that is
   await expect(made).toContainText(
     join(ws.goober.dir, "workspaces/shop/gift-cards"),
   );
+  await openSetup(page);
   await command(page).fill("echo ok");
   await button(page, "Create project").click();
 
@@ -148,7 +151,8 @@ test("project_from_repository: from a folder on the drive to a workspace that is
   await expect(panel(page)).toHaveAttribute("data-workspace", "ready");
   await expect(panel(page)).toContainText("The workspace is ready");
   await expect(log(page)).toContainText("ok");
-  await expect(panel(page).locator('[data-stop="done"]')).toHaveCount(3);
+  // There was nothing to copy, so it doesn't say that it did.
+  await expect(panel(page).locator('[data-stop="done"]')).toHaveCount(2);
   await expect(page.locator(".facts")).toContainText("goober/gift-cards");
 
   const id = await projectIn(page);
@@ -700,6 +704,7 @@ test("setup_text_user_entered: what is stored is what was typed, and nothing els
   await expect(command(page)).toHaveValue("");
   await expect(files(page)).toHaveValue("");
   await ws.open("projects", "new-project");
+  await openSetup(page);
   await expect(command(page)).toHaveValue("");
   await expect(files(page)).toHaveValue("");
   await expect(page.getByText(ABOUT_SETUP)).toBeVisible();
@@ -766,6 +771,10 @@ test("setup_text_user_entered: what runs is what is on the screen", async ({
   // Another window changes it while somebody types here. What they typed is what
   // they see, so that counts.
   await known(page, "echo first");
+  await expect(
+    page.getByText(/^Runs echo first\. You wrote this/),
+  ).toBeVisible();
+  await openSetup(page);
   await command(page).fill("echo mine");
   await ws.call("repository.set_setup", {
     id: made.repository,
@@ -784,6 +793,7 @@ test("setup_text_user_entered: what runs is what is on the screen", async ({
   await ws.open("projects", "new-project", made.channel);
   await nameIt(page, "Taxes");
   await known(page, "touch ran");
+  await openSetup(page);
   await page.getByRole("radio", { name: "Skip" }).check();
   await button(page, "Create project").click();
   await expect(heading(page)).toHaveText("Taxes");
@@ -885,6 +895,7 @@ test("workspaces_a11y_tokens: every screen, and everything by keyboard", async (
     ["settings", "workspaces", "repository", made.repository],
   ]) {
     await ws.open(...address);
+    if (address.includes("new-project")) await openSetup(page);
     // Everything that is asked for is there.
     if (address.includes("new-project") || address.includes("settings"))
       await expect(
@@ -970,8 +981,9 @@ test("workspace_findings_ui: use it anyway, and a terminal opens there", async (
   await page.evaluate((id) => {
     location.hash = `#/terminals/${id}`;
   }, project.id);
-  await page.locator(".tab-open").click();
-  await expect(page.getByRole("tab")).toHaveCount(1);
+  await page.getByRole("button", { name: "Open a terminal" }).click();
+  // Beside the tab of the session.
+  await expect(page.getByRole("tab")).toHaveCount(2);
   await expect(page.locator(".terminal-pane:visible")).toBeVisible();
   const { items } = await ws.call("terminal.list", {});
   expect(items).toHaveLength(1);

@@ -18,7 +18,7 @@ import {
 import { Talk, type TalkProps } from "./conversation.tsx";
 import { SessionCost } from "./cost.tsx";
 import { useConversation, useShown } from "./data/talk.ts";
-import { type Joined, JoinedNotice, JoinForm } from "./join.tsx";
+import { type Joined, JoinedNotice, JoinForm, noticeFor } from "./join.tsx";
 
 interface SessionProps
   extends Pick<TalkProps, "actions" | "below" | "bar" | "buttons"> {
@@ -51,9 +51,14 @@ export function SessionScreen({
   const isOpen = state === "open" && project.state === "open";
   // Whoever opens it wants to talk to somebody. A closed one is only to read.
   useLimitsFirst(isOpen);
-  const { burst } = useShown(useConversation({ session: id }));
+  const conversation = useConversation({ session: id });
+  const { burst } = useShown(conversation);
   const [adding, setAdding] = useState<string>();
-  const [joined, setJoined] = useState<Joined>();
+  const [joined, setJoined] = useState<Joined | undefined>(() => noticeFor(id));
+  // Once it was asked, its provider has had what was said.
+  const wasAsked = [...conversation.messages()].some(
+    ({ agent_id }) => agent_id === joined?.agent,
+  );
   const room = isOpen && session.agents.length < LIMITS.agents;
   const isCrowded = session.agents.length >= CROWD;
   const addButton = useRef<HTMLButtonElement>(null);
@@ -104,7 +109,7 @@ export function SessionScreen({
           {...extras}
           bar={
             <>
-              {joined?.session === id && (
+              {joined?.session === id && !wasAsked && (
                 <JoinedNotice
                   joined={joined}
                   dismiss={() => setJoined(undefined)}

@@ -1,5 +1,5 @@
-// The making of a workspace as three stops on a track, and what the command
-// prints.
+// The making of a workspace as stops on a track, and what the command prints. A
+// step that has nothing to do is no stop.
 
 import type { Project } from "@goober/protocol";
 import { marked, written } from "../identifiers/names.tsx";
@@ -46,26 +46,20 @@ export function SetupProgress({
             name="Make the branch and its folder"
             note={marked(written(workspace.branch))}
           />
-          <One
-            stop={at.files}
-            name="Copy your ignored files"
-            note={
-              files.length > 0
-                ? list.format(files.map(marked))
-                : "There are none on the list"
-            }
-          />
-          <One
-            stop={at.command}
-            name="Run the setup command"
-            note={
-              command === ""
-                ? "There is none"
-                : runs
-                  ? markedCommand(command)
-                  : "You left it out this time"
-            }
-          />
+          {files.length > 0 && (
+            <One
+              stop={at.files}
+              name="Copy your ignored files"
+              note={list.format(files.map(marked))}
+            />
+          )}
+          {command !== "" && (
+            <One
+              stop={at.command}
+              name="Run the setup command"
+              note={runs ? markedCommand(command) : "You left it out this time"}
+            />
+          )}
         </ol>
       )}
       {workspace.state !== "creating" && (runs || printed) && (

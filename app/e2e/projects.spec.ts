@@ -266,7 +266,7 @@ test("a project leads to its terminals for as long as it is open", async ({
   const link = page.locator("main").getByRole("link", { name: "Terminals" });
   await link.click();
   await expect(page).toHaveURL(new RegExp(`#/terminals/${project}$`));
-  await expect(page.locator("main")).toContainText("checkout");
+  await expect(page.getByLabel("Terminals in")).toHaveValue(project);
   await ws.call("project.close", { id: project });
   await ws.open("projects", "project", project);
   await expect(page.getByText("Closed. Nothing new can start")).toBeVisible();
@@ -313,9 +313,8 @@ test("worktree: a project in one can be used, whatever became of its folder", as
   await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await page
     .getByRole("main")
-    .getByRole("link", { name: "New session" })
+    .getByRole("button", { name: "New session" })
     .click();
-  await ws.begin();
   await expect(page.locator(".session-who")).toContainText("Margo");
   // It is back, and nobody has to load anything again.
   await ws.open("projects", "project", fine.id);

@@ -1,0 +1,104 @@
+// What must stay out of the work area, read from the code itself. A tab leads the
+// user to a program. It never speaks for one, and never answers one.
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+
+const RENDERER = join(import.meta.dirname, "..");
+
+/** The code of the app without its tests, by where it is. */
+const sources = new Map(
+  readdirSync(RENDERER, { recursive: true, encoding: "utf8" })
+    .filter((path) => /\.tsx?$/.test(path))
+    .filter((path) => !/\.test\.tsx?$|\/testing\//.test(path))
+    .sort()
+    .map((path) => [path, readFileSync(join(RENDERER, path), "utf8")]),
+);
+const within = (folder: string) =>
+  [...sources].filter(([path]) => path.startsWith(`${folder}/`));
+/** Comments can name what the code must not do. */
+const codeOf = (source: string) =>
+  source.replaceAll(/\/\*[\s\S]*?\*\//g, "").replaceAll(/^\s*\/\/.*$/gm, "");
+const using = (what: RegExp, files: Iterable<[string, string]> = sources) =>
+  [...files]
+    .filter(([, source]) => what.test(codeOf(source)))
+    .map(([path]) => path);
+
+test("the code is where these tests look for it", () => {
+  expect(sources.size).toBeGreaterThan(100);
+  expect(within("workarea").length).toBeGreaterThan(20);
+});
+
+test("kind_icons_fixed: only one component draws the icon of a kind", () => {
+  const icon = sources.get("workarea/kinds/icon.tsx") ?? "";
+  const drawn = [...icon.matchAll(/ d="([^"]+)"/g)].map((it) => it[1]);
+  expect(drawn.length).toBeGreaterThanOrEqual(6);
+  for (const path of drawn) {
+    const found = [...sources].filter(([, it]) => it.includes(path as string));
+    expect(found.map(([path]) => path)).toEqual(["workarea/kinds/icon.tsx"]);
+  }
+  expect(using(/className=[^>]*kind-icon/)).toEqual([
+    "workarea/kinds/icon.tsx",
+  ]);
+  // It takes the kind, and nothing that somebody wrote.
+  for (const [path, source] of within("workarea"))
+    for (const [, props] of source.matchAll(/<KindIcon\s([^/]*)\/>/g))
+      expect(props?.trim(), path).toMatch(/^kind=(\{[\w.]+\}|"\w+")( named)?$/);
+});
+
+test("open_tab_places: only what the user does opens a tab or starts a terminal", () => {
+  // Whoever is new in these lists says in a review which click or key it is. An
+  // event, a program or an agent never is a reason.
+  expect(using(/\bopenTab\(/)).toEqual([
+    "workarea/kinds/terminal.tsx",
+    "workarea/open-tab.ts",
+  ]);
+  expect(using(/\bstartTerminal\(/)).toEqual([
+    "workarea/area.tsx",
+    "workarea/kinds/terminal.tsx",
+  ]);
+  expect(using(/\bopenShell\(/)).toEqual([
+    "terminal/data.ts",
+    "workarea/kinds/terminal.tsx",
+  ]);
+  expect(using(/"terminal\.spawn"/)).toEqual(["terminal/data.ts"]);
+  expect(using(/"work_layout\.take"/)).toEqual(["workarea/area.tsx"]);
+  // Whatever hears events knows nothing about opening.
+  const hears = using(/\b(listen|follow|onEvent)\(/, within("workarea"));
+  expect(hears.length).toBeGreaterThan(0);
+  for (const path of hears)
+    expect(sources.get(path), path).not.toMatch(/open-tab|openIn|goTo\(/);
+});
+
+test("tab_never_answers: the work area sends no text and no decision to a run", () => {
+  const ASKED = [
+    "coding_run.get",
+    "coding_run.list",
+    "work_layout.elsewhere",
+    "work_layout.find",
+    "work_layout.get",
+    "work_layout.marks",
+    "work_layout.set",
+    "work_layout.take",
+  ];
+  const asked = new Set<string | undefined>();
+  for (const [path, source] of within("workarea")) {
+    const code = codeOf(source);
+    const literal = [...code.matchAll(/\bcall\(\s*"([\w.]+)"/g)];
+    // One that is put together could be any.
+    expect(code.match(/\bcall\(/g) ?? [], path).toHaveLength(literal.length);
+    for (const it of literal) asked.add(it[1]);
+    expect(code, path).not.toMatch(/goober\.(invoke|terminalPort)|\.input\(/);
+    // What is typed into a terminal goes there from its own pane alone.
+    expect(code, path).not.toMatch(/\b(paste|sendText|typeInto)\(/);
+  }
+  expect([...asked].sort()).toEqual(ASKED);
+});
+
+test("program_titles_off: nobody listens to what a program calls itself", () => {
+  expect(using(/\bon(TitleChange|Bell|IconNameChange)\b/)).toEqual([]);
+  // The kinds have their names from the user, the engine's ids and closed lists.
+  for (const [path, source] of within("workarea/kinds"))
+    expect(codeOf(source), path).not.toMatch(/\b(argv|command|prompt)\b/);
+});

@@ -67,6 +67,7 @@ export const METHODS = [
   "message.get",
   "message.list",
   "message.purge",
+  "models.list",
   "price.get",
   "price.set",
   "profile.get",

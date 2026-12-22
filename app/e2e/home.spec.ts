@@ -36,6 +36,12 @@ async function openHome(ws: Workspace): Promise<void> {
   await ws.open("home");
 }
 
+/** The same box on the screen that asks for a project first. */
+async function openNew(ws: Workspace): Promise<void> {
+  await ws.open("agents");
+  await ws.open("projects", "new-session");
+}
+
 const ON = { pressed: true } as const;
 
 type Look = Partial<SettingValues>;
@@ -116,11 +122,11 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
   test.slow();
   const { page } = ws;
   const text = "Where does the total come from?";
-  await openHome(ws);
+  await openNew(ws);
   await box(page).fill(text);
   /** Return in the box leads to the button, and so to where it can be done. */
   const leads = async (code: string, title: string | RegExp, place: string) => {
-    await openHome(ws);
+    await openNew(ws);
     await expect(need(page)).toHaveAttribute("data-need", code);
     await expect(need(page)).toContainText(title);
     await expect(box(page)).toHaveValue(text);
@@ -130,7 +136,7 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
     await expect(greeting(page)).toHaveText(place);
   };
 
-  await leads("no_channel", "Start with a channel.", "New channel");
+  await leads("no_project", "There is no project yet.", "New project");
   const { id: channel_id } = await ws.call("channel.create", {
     name: "Growth",
     agents: [],
@@ -151,17 +157,15 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
     provider,
     model,
   });
-  await leads("limits_not_set", "Choose your spending", "Spending limits");
-  await ws.call("limits.set", {
-    burst_ask: { micro_usd: 2_000_000 },
-    daily_stop: { micro_usd: 10_000_000 },
-  });
-  await page.getByRole("link", { name: "Go back to where you were" }).click();
+  // One step away from the session, so Return goes there at once.
+  await openNew(ws);
+  await expect(need(page)).toHaveAttribute("data-need", "limits_not_set");
+  await box(page).press("Enter");
+  await expect(greeting(page)).toHaveText("Spending limits");
+  await page.getByRole("button", { name: "Use these limits" }).click();
   await expect(box(page)).toHaveValue(text);
   await leads("no_key", /Finch\S? has no key/, "Models and keys");
-  await expect(
-    page.getByRole("button", { name: "Add key for Fireworks" }),
-  ).toBeFocused();
+  await expect(page.getByLabel("Fireworks key", { exact: true })).toBeFocused();
   await ws.call("secrets.set", { provider, key: "x" });
   await leads("price_unknown", /doesn't know what \S?Finch/, "Finch");
   await ws.call("price.set", { provider, model, input: 1, output: 1 });
@@ -177,7 +181,7 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
 
   // A key can come from elsewhere. That is seen when the window is used again.
   await ws.call("secrets.delete", { provider });
-  await openHome(ws);
+  await openNew(ws);
   await expect(need(page)).toHaveAttribute("data-need", "no_key");
   await ws.call("secrets.set", { provider, key: "x" });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -307,7 +311,8 @@ test("new_session_keys: Command and N, the menu, and the button lead to the mess
   expect(await hash(page)).toBe(address);
   // From a project it begins in that project.
   await ws.open("projects", "project", checkout);
-  await button.click();
+  await expect(button).toHaveCount(0);
+  await choose();
   await expect(project(page)).toHaveValue(checkout);
   expect(await hash(page)).toContain(checkout);
 });
@@ -427,7 +432,7 @@ test("banner_clock_boundaries: the picture and the greeting are of the hour in w
   ws,
 }) => {
   const { page } = ws;
-  await ws.onboard();
+  await ws.answered();
   const [morning, afternoon] = [
     ["valley-morning", "Morning, Robin. Where should we start?"],
     ["coast-afternoon", "Hi, Robin. Ready for the next one?"],
@@ -481,7 +486,7 @@ test("greeting_name: with the name the user goes by, and well without one", asyn
 }) => {
   const { page } = ws;
   await page.clock.setFixedTime(at("08:00:00"));
-  await openHome(ws);
+  await openNew(ws);
   await expect(greeting(page)).toHaveText("Morning. Where should we start?");
   await ws.call("profile.update", { name: "Robin Example" });
   await expect(greeting(page)).toHaveText(
@@ -831,10 +836,11 @@ for (const palette of ["paper", "high_contrast"] as const)
 test("home_picture: a scene, another one each day or none, and the way back", async ({
   ws,
 }) => {
-  await ws.talk();
+  await ws.answered();
   const { page } = ws;
   await page.clock.setFixedTime(at("08:00:00"));
   const KEYS = ["look.home_scene", "look.home_animate"] as const;
+  // A choice shows before it is stored.
   const stored = async () =>
     Object.values(await ws.call("settings.get", { keys: [...KEYS] } as never));
   const animate = page.getByLabel("Animate the home picture");
@@ -866,7 +872,9 @@ test("home_picture: a scene, another one each day or none, and the way back", as
     page.getByRole("radio", { name: "A new one each day" }),
   ).toBeChecked();
   await expect(animate).toBeChecked();
-  expect(new Set(await stored())).toEqual(new Set(["rotate", true]));
+  await expect
+    .poll(async () => new Set(await stored()))
+    .toEqual(new Set(["rotate", true]));
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("radio", { name: "No picture" })).toBeChecked();
   await expect(animate).not.toBeChecked();

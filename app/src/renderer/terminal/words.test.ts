@@ -62,6 +62,20 @@ test("one that was lost with its engine says that, whatever the view knows", () 
     });
 });
 
+test("one that ended with its engine does not say that it failed", () => {
+  // The engine ends a shell when it is told to stop, and then this is what the
+  // shell says.
+  const note = noteOn(
+    { is: "refused", code: "terminal_not_found" },
+    terminal({ state: "exited", exit_code: 1, screen: null }),
+    false,
+  );
+  expect(note).toEqual({
+    text: "What ran here has ended, and its screen is gone.",
+    over: true,
+  });
+});
+
 test("what can be tried again offers it", () => {
   const of = (code: string) =>
     noteOn({ is: "refused", code }, terminal(), false);

@@ -15,7 +15,7 @@ use workspace::{App, start};
 
 /// Everything the assistant may change without a click. Written out, so that
 /// nobody makes this longer without changing a test that says so.
-const RIGHT_AWAY: [&str; 14] = [
+const RIGHT_AWAY: [&str; 15] = [
     "look.palette",
     "look.own_base",
     "look.own_track",
@@ -29,6 +29,7 @@ const RIGHT_AWAY: [&str; 14] = [
     "look.session_side",
     "look.home_scene",
     "look.home_animate",
+    "look.waiting_still",
     "notify.sound",
 ];
 
@@ -119,7 +120,12 @@ fn another(key: &str) -> Value {
         | "notify.done"
         | "notify.limit"
         | "providers.chatgpt.enabled" => json!(false),
-        "notify.sound" | "mcp.enabled" | "onboarding.done" | "onboarding.tour_seen" => json!(true),
+        "look.waiting_still"
+        | "notify.sound"
+        | "mcp.enabled"
+        | "onboarding.done"
+        | "onboarding.tour_seen" => json!(true),
+        "ui.last_place" => json!("settings"),
         _ => panic!("{key} is new: say here what else it can be"),
     }
 }
@@ -177,6 +183,12 @@ fn registry_validation() {
         (
             "assistant.model",
             json!("openai/sk-x"),
+            "setting_out_of_range",
+        ),
+        ("ui.last_place", json!(1), "setting_wrong_type"),
+        (
+            "ui.last_place",
+            json!("session/payment-step"),
             "setting_out_of_range",
         ),
     ] {

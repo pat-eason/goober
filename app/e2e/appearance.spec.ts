@@ -92,6 +92,7 @@ const UNREADABLE: Look = {
   "look.session_side": "right",
   "look.home_scene": "none",
   "look.home_animate": false,
+  "look.waiting_still": true,
 };
 
 const LOOKS_STANDARD = {

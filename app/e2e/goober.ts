@@ -42,6 +42,8 @@ declare global {
 
 /** The app with a page full of terminals in it. See bench/prod/stage.ts. */
 export const STAGE = join(APP, "dist/stage/main.cjs");
+/** The app with kinds of tabs that it doesn't have yet. */
+export const STAND_INS = join(APP, "dist/stand-ins/main.cjs");
 
 export interface Launch {
   /** The app itself if left out. */
@@ -95,6 +97,11 @@ export class Goober {
     await expect
       .poll(() => this.page.evaluate(() => window.statuses.at(-1)?.state))
       .toMatch(/^(connected|reconnecting)$/);
+    // The app waits a moment for the place that it opens at, and a test that
+    // looks at the page without waiting for something in it would find nothing.
+    await this.page.waitForFunction(
+      () => document.getElementById("root")?.childElementCount !== 0,
+    );
     return this.page;
   }
 

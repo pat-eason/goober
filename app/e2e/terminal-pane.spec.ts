@@ -478,6 +478,25 @@ function colourful(colors: number, lines: number, seed: number): string {
   return text;
 }
 
+test("no character stays away wherever the output stops", async ({
+  goober,
+}) => {
+  const page = await start(goober);
+  const pane = await mount(page, await spawn(page, ["/bin/cat"]), {
+    fontSize: 13,
+  });
+  await live(page, pane);
+  // Each fills the screen. After a few of them the pictures of the characters
+  // are moved together, in the middle of drawing.
+  const texts = Array.from({ length: 40 }, (_, i) => colourful(512, 40, i + 1));
+  const stopped = await page.evaluate(
+    ([pane, texts]) => window.stage.printEach(pane, texts),
+    [pane, texts] as const,
+  );
+  expect(stopped).toBeUndefined();
+  expect(await errors(page)).toEqual([]);
+});
+
 for (const [name, colors, lines] of [
   ["512 colours", 512, 6_000],
   ["any colour there is", 160 ** 3, 12_000],
@@ -487,9 +506,13 @@ for (const [name, colors, lines] of [
   }) => {
     const page = await start(goober);
     const panes: number[] = [];
+    const sizes: number[] = [];
     for (let i = 0; i < 3; i++) {
       const file = join(goober.dir, `home/text-${i}`);
-      await writeFile(file, colourful(colors, lines, i + 1));
+      const text = colourful(colors, lines, i + 1);
+      await writeFile(file, text);
+      // The terminal puts a return before each end of a line.
+      sizes.push(text.length + lines);
       const program = sh('read go; cat "$1"; exec cat > /dev/null', file);
       const pane = await mount(page, await spawn(page, program), {
         fontSize: 13,
@@ -498,11 +521,12 @@ for (const [name, colors, lines] of [
       panes.push(pane);
     }
     for (const pane of panes) await type(page, pane, "\r");
-    for (const pane of panes) {
+    for (const [i, pane] of panes.entries()) {
       const feed = () => page.evaluate((pane) => window.stage.feed(pane), pane);
+      // All of it. A slow machine can pause in the middle for any time.
       await expect
-        .poll(async () => (await feed()).received)
-        .toBeGreaterThan(lines * 100);
+        .poll(async () => (await feed()).received, { timeout: 120_000 })
+        .toBeGreaterThanOrEqual(sizes[i] as number);
       await quiet(page, pane);
       const picture = await page.evaluate(
         (pane) => window.stage.picture(pane),

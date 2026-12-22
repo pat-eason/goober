@@ -6,7 +6,7 @@ import { type MouseEvent, useEffect, useState } from "react";
 import { shareOf, type Use } from "../context-meter/words.ts";
 import { plainName } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
-import { placeOf } from "../nav/places.ts";
+import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
 import { roundDollars, showDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
@@ -183,7 +183,10 @@ function wordsFor(question: Question, who: Participant | undefined): Asked {
         title: `${name} has no key to answer with.`,
         text: `Add a key for ${who ? providerName(who.agent.provider) : "its provider"}, and try again.`,
         yes: "Try again",
-        link: { href: placeOf.keys, label: "Add a key" },
+        link: {
+          href: placeOf.addKey(who?.agent.provider, here()),
+          label: "Add a key",
+        },
       };
     default:
       return {

@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect } from "react";
 import { SettingsIcon } from "../nav/icons.tsx";
 import { Ready } from "../nav/ready.tsx";
+import { BackLink, useWayBack } from "../nav/way-back.tsx";
 import { addressOf, go, parseRoute, useRoute } from "../shell/routes.ts";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
@@ -66,13 +67,25 @@ function Settings({ rest }: { rest: readonly string[] }) {
   const page = pageAt(section, wanted);
   if (page)
     return (
-      <Frame key={page.id} title={page.title} lead={page.lead} wanted={wanted}>
+      <Frame
+        key={page.id}
+        title={page.title}
+        lead={page.lead}
+        wanted={wanted}
+        from={rest.slice(2)}
+      >
         <page.Component />
       </Frame>
     );
   const { id, title, lead, Component } = section;
   return (
-    <Frame key={id} title={title} lead={lead} wanted={wanted}>
+    <Frame
+      key={id}
+      title={title}
+      lead={lead}
+      wanted={wanted}
+      from={rest.slice(2)}
+    >
       <Component rest={rest.slice(1)} />
     </Frame>
   );
@@ -82,13 +95,17 @@ function Frame({
   title,
   lead,
   wanted,
+  from,
   children,
 }: {
   title: string;
   lead: string;
   wanted: string | undefined;
+  /** Where somebody was sent from. */
+  from: readonly string[];
   children: ReactNode;
 }) {
+  const way = useWayBack(from);
   return (
     <>
       <Slot name="crumbs">Settings</Slot>
@@ -96,7 +113,7 @@ function Frame({
       <div className="settings-nav-place">
         <SettingsNav />
       </div>
-      <Page title={title} lead={lead}>
+      <Page title={title} lead={lead} before={<BackLink way={way} />}>
         <Ready>
           {children}
           <Opened setting={wanted} />

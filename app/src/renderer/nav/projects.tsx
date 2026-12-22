@@ -33,11 +33,8 @@ function Projects({ rest }: { rest: readonly string[] }) {
   );
 }
 
-function Place({
-  rest: [kind, id = "", part, thread],
-}: {
-  rest: readonly string[];
-}) {
+function Place({ rest }: { rest: readonly string[] }) {
+  const [kind, id = "", part, thread] = rest;
   switch (kind) {
     case undefined:
       return <Everything />;
@@ -50,7 +47,7 @@ function Place({
     case "new-channel":
       return <NewChannel />;
     case "new-project":
-      return <NewProject channel={id} />;
+      return <NewProject channel={id} from={rest.slice(2)} />;
     case "new-session":
       return <StartScreen name="New session" project={id || undefined} />;
     default:

@@ -1001,6 +1001,7 @@ about one setting, whose key is the `entity_id`.
 | `look.session_side` | left, right | `"left"` | at once | no | yes |
 | `look.home_scene` | rotate, valley, coast, lake, none | `"rotate"` | at once | no | yes |
 | `look.home_animate` | on or off | `true` | at once | no | yes |
+| `look.waiting_still` | on or off | `false` | at once | no | yes |
 | `notify.need` | on or off | `true` | card | no | yes |
 | `notify.done` | on or off | `true` | card | no | yes |
 | `notify.limit` | on or off | `true` | card | no | yes |
@@ -1032,6 +1033,7 @@ about one setting, whose key is the `entity_id`.
 | `limits.daily_stop` | see `limits.get` | none | no | yes | no |
 | `onboarding.done` | on or off | `false` | no | no | no |
 | `onboarding.tour_seen` | on or off | `false` | no | no | no |
+| `ui.last_place` | home, projects, agents, settings, or with an id channel, project, session, agent | none | no | no | no |
 
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
@@ -1039,6 +1041,10 @@ it belongs to has a method of its own for it. So far those are `limits.set`,
 `links.allow_site`, `links.remove_site`, `workspace.set_root`,
 `coding_tool.set_path`, and `litellm.set`, `litellm.set_models` and
 `litellm.remove`. The others come with the services that use them.
+
+The app writes `ui.last_place` by itself, a moment after the user went somewhere,
+and opens there again: `session/` and the id of a session, for example. It has a
+screen and an id and never a name.
 
 A value of another version of Goober that does not fit this list counts as if
 nobody had chosen one, and a key that is not in it is ignored. Neither is an
@@ -1164,6 +1170,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `limits.get` | | `SpendLimits` |
 | `limits.set` | `SetLimits` | `SpendLimits` |
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
+| `models.list` | `ListModels` | `ModelList`, see [Models by name](#models-by-name) |
 | `usage.today` | | `UsageToday` |
 | `usage.session` | `ById` | `UsageSession` |
 | `context.meter` | `ReadContext` | `Versioned<ContextMeter>` |
@@ -1485,6 +1492,18 @@ the clock is set back or the user travels west, the day goes on. A date that was
 three days or more ahead is corrected, and the total stays. What was set aside is
 stored before a request leaves, so the total is never too low after a crash. Only
 a power cut can undo the last moments of it, like everything else in the log.
+
+### Models by name
+
+`models.list` gives the models of one provider that Goober knows by name, in the
+order in which people see them. The types are in `models.ts`. The list comes with
+the app, and nobody is asked for it: `as_of` is the day on which the price of a
+model was read from the provider's page. One model of each provider is `usual`,
+the one to start with. The `rates` are the user's own where they entered a price.
+
+An agent stores the `id`. An id that is not in the list works just as well. The
+list of `litellm` is empty, because what a proxy calls its models is up to whoever
+runs it.
 
 ### Questions
 

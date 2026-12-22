@@ -41,18 +41,19 @@ export function Everything() {
               <PlusIcon />
               New channel
             </ButtonLink>
-            {listed.length > 0 && (
-              <ButtonLink href={placeOf.newProject()}>
-                <PlusIcon />
-                New project
-              </ButtonLink>
-            )}
+            <ButtonLink href={placeOf.newProject()}>
+              <PlusIcon />
+              New project
+            </ButtonLink>
           </div>
         }
       >
         {channels.length === 0 && (
           <Empty>
-            <p>There is nothing here yet. Start with a channel.</p>
+            <p>
+              There is nothing here yet. Start with a project. It makes the
+              first channel too.
+            </p>
           </Empty>
         )}
         {listed.length > 0 && (

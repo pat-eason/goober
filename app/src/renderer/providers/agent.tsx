@@ -1,7 +1,7 @@
 // What is different about an agent whose model comes from LiteLLM: which models
 // there are to pick from, and where its text goes and what that costs.
 
-import { type ReactNode, useCallback, useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useAnswer } from "../nav/data/answer.ts";
 import { placeOf } from "../nav/places.ts";
 import { showDollars } from "../settings/money.ts";
@@ -11,7 +11,6 @@ import {
   Problem,
   Section,
 } from "../settings/parts/parts.tsx";
-import { SavedChoice } from "../settings/parts/saved.tsx";
 import { LITELLM } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import {
@@ -21,8 +20,6 @@ import {
   usePriceChanges,
   useSetup,
 } from "./data.ts";
-
-const LABEL = "Model";
 
 const NO_MODELS = (
   <>
@@ -41,7 +38,6 @@ function useOptions(now: string): [string, string][] {
   return options;
 }
 
-/** For an agent that is being made. */
 export function PickModel({
   value,
   onChoose,
@@ -55,38 +51,12 @@ export function PickModel({
   const none = useModels().length === 0;
   return (
     <Choice
-      label={LABEL}
+      label="Model from LiteLLM"
       value={value}
       options={options}
       onChoose={onChoose}
       problem={problem}
       {...(none && { note: NO_MODELS })}
-    />
-  );
-}
-
-/** For one that is there. */
-export function SavedModel({
-  value,
-  note,
-  save,
-}: {
-  value: string;
-  note?: ReactNode;
-  save: (model: string) => Promise<unknown>;
-}) {
-  const options = useOptions(value);
-  const none = useModels().length === 0;
-  const below = none ? NO_MODELS : note;
-  return (
-    <SavedChoice
-      label={LABEL}
-      value={value}
-      options={options}
-      save={async (model) => {
-        if (model !== "") await save(model);
-      }}
-      {...(below !== undefined && { note: below })}
     />
   );
 }

@@ -407,6 +407,8 @@ fn workspace_nothing_logged() {
         json!({"key": "look.palette", "value": word}),
         json!({"key": "look.own_base", "value": word}),
         json!({"key": "look.size", "value": word}),
+        json!({"key": "ui.last_place", "value": word}),
+        json!({"key": "ui.last_place", "value": format!("session/{word}")}),
         json!({"key": "workspaces_root", "value": word}),
         json!({"key": word, "value": word}),
     ] {
@@ -428,6 +430,9 @@ fn workspace_nothing_logged() {
         ask("links.allow_site", json!({ "host": host }));
         ask("links.remove_site", json!({ "host": host }));
     }
+
+    ask("models.list", json!({"provider": word}));
+    ask("models.list", json!({"provider": "openai", word: word}));
 
     ask("profile.purge_about", json!({}));
     ask("profile.purge_about", json!({ word: word }));

@@ -19,7 +19,15 @@ const ANSWERS: Record<string, unknown> = {
 const EMPTY = { seq: 1, items: [], next: null };
 const loaded = Promise.withResolvers<void>();
 const called: unknown[][] = [];
+// What was written and not sent yet is looked for there.
+vi.stubGlobal("localStorage", {
+  length: 0,
+  key: () => null,
+  getItem: () => null,
+});
+vi.stubGlobal("document", { addEventListener() {} });
 vi.stubGlobal("window", {
+  addEventListener() {},
   goober: {
     onStatus(handler: (status: EngineStatus) => void) {
       handler({ state: "connected", version: "0", services: [] });
@@ -117,7 +125,11 @@ test("look_registry_entries: other words for how Goober looks lead to it", () =>
   expect(found("font")).toEqual(["look.font", "look.mono"]);
   expect(found("high contrast")).toEqual(["look.palette"]);
   expect(found("banner")).toEqual(["look.home_scene", "look.home_animate"]);
-  expect(found("animation")).toEqual(["look.home_animate"]);
+  expect(found("animation")).toEqual([
+    "look.home_animate",
+    "look.waiting_still",
+  ]);
+  expect(found("blink")).toEqual(["look.waiting_still"]);
   expect(found("no picture")).toEqual(["look.home_scene"]);
   expect(found("reset")).toContain("look.standard");
 });

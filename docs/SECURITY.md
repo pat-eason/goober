@@ -440,8 +440,12 @@ What an answer there can do, and who can read it. What it is like to use is in
   request against the user's limits, whatever it is for, and stores the most the
   request can cost before it leaves. `scripts/check-provider-calls.sh` fails when
   other code gets hold of a provider.
-- Nothing is sent until the user has chosen both limits. Goober has no amount of
-  its own, and sends nothing because it was started.
+- Nothing is sent until the user has chosen both limits. The engine has no amount
+  of its own, and sends nothing because it was started. The app fills in two
+  amounts, marked as suggestions. They are stored by the user's click and by
+  nothing else.
+- The models that can be picked by name come with the app. No provider is asked
+  for its list, because that would use the user's key without a click.
 - Saying yes to a request above a limit, and changing a limit or a price, are for
   the user's own click. Nothing that acts for the user may be given them.
 - The text of a conversation is in the database and, while a reply is being

@@ -26,7 +26,12 @@ import {
   idleFrameRate,
   recovery,
 } from "../renderer/measure.ts";
-import { cellsOf, checkPicture, nextPaint } from "../renderer/picture.ts";
+import {
+  cellsOf,
+  checkPicture,
+  nextPaint,
+  printed,
+} from "../renderer/picture.ts";
 import { type Cell, epoch, percentile, round, sleep } from "../shared.ts";
 
 declare global {
@@ -48,8 +53,6 @@ interface Seen {
   /** What xterm.js wanted to send, whether a user did it or not. */
   sent: string[];
   states: ViewState[];
-  titles: string[];
-  bells: number;
   pastes: Paste[];
   links: Link[];
   untyped: string[];
@@ -135,8 +138,6 @@ const stage = {
     const seen: Seen = {
       sent: [],
       states: [],
-      titles: [],
-      bells: 0,
       pastes: [],
       links: [],
       untyped: [],
@@ -153,10 +154,6 @@ const stage = {
             void nextPaint(view.term).then((time) =>
               painted.resolve(time + performance.timeOrigin),
             );
-        },
-        title: (title) => seen.titles.push(title),
-        bell: () => {
-          seen.bells += 1;
         },
         paste: (paste) => seen.pastes.push(paste),
         link: (link) => seen.links.push(link),
@@ -229,6 +226,19 @@ const stage = {
   },
 
   picture: (index: number) => checkPicture(at(index).view.term, background()),
+
+  /**
+   * Print one text after the other. Returns the first after which characters
+   * stay away from the screen, and how many.
+   */
+  async printEach(index: number, texts: string[]) {
+    const { term } = at(index).view;
+    for (const [text, printing] of texts.entries()) {
+      const missing = await printed(term, printing, background());
+      if (missing > 0) return { text, missing };
+    }
+    return undefined;
+  },
 
   /** What goes through the feed of a pane. */
   feed(index: number) {

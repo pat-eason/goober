@@ -7,28 +7,19 @@ import type { ChatChannel, Project } from "@goober/protocol";
 import {
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useId,
-  useMemo,
   useRef,
   useState,
 } from "react";
-import {
-  Composer,
-  type ComposerHandle,
-  type Participant,
-} from "../chat/composer.tsx";
+import { Composer, type ComposerHandle } from "../chat/composer.tsx";
 import { stillToAnswer } from "../chat/data/mentions.ts";
 import { outbox, useDraft, useToday } from "../chat/data/talk.ts";
 import { Avatar, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
-import {
-  type AgentEntry,
-  createSession,
-  useAll,
-  useLimits,
-} from "../nav/data/workspace.ts";
-import { goTo, placeOf } from "../nav/places.ts";
-import { chooseLimits } from "../settings/limits-first.ts";
+import { explainCode } from "../nav/data/problems.ts";
+import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
+import { goTo, here, placeOf } from "../nav/places.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -37,34 +28,20 @@ import {
   Problem,
   useAction,
 } from "../settings/parts/parts.tsx";
+import { useEngineStatus } from "../shell/engine.ts";
 import { Icon } from "../shell/icons.tsx";
 import { useFolder } from "../workspaces/folder-line.tsx";
-import {
-  leadOf,
-  offeredAgents,
-  offeredProjects,
-  usualAgents,
-  usualProject,
-} from "./choices.ts";
 import { type Need, needOf } from "./needs.ts";
+import { begin, NEW, useNewSession } from "./new-session.ts";
 import { useTroubles } from "./troubles.ts";
-
-/** Where the draft is kept. No session has this id. */
-const NEW = { session: "new-session" };
 
 /** So many agents are all shown. Of more, only those who are usual here. */
 const FEW = 6;
 
 const NOBODY = "Choose who answers you.";
 
-/** What the user has chosen. The rest follows from what they did last. */
-interface Choice {
-  project?: string | undefined;
-  agents?: readonly string[] | undefined;
-}
-
-/** Kept like the draft, for when the user has to go and add a key first. */
-let kept: Choice = {};
+/** The end of a problem that is over once the engine is there again. */
+const NOT_CONNECTED = explainCode("not_connected");
 
 /** Puts the keyboard into the box, where there is one already. */
 export function toMessageBox(): boolean {
@@ -87,37 +64,9 @@ export function Start({
 }) {
   const heading = useId();
   const [channels, projects] = [useAll("channels"), useAll("projects")];
-  const [agents, sessions] = [useAll("agents"), useAll("sessions")];
-  const [choice, setChoice] = useState(() => {
-    if (wanted !== undefined && wanted !== kept.project)
-      kept = { project: wanted };
-    return kept;
-  });
-  const choose = (change: Choice) => {
-    kept = { ...choice, ...change };
-    setChoice(kept);
-  };
-
-  const offered = offeredProjects(projects, channels, wanted);
-  const project =
-    offered.find(({ id }) => id === choice.project) ??
-    usualProject(offered, sessions);
-  const channel = channels.get(project?.channel_id ?? "");
-  const all = offeredAgents(agents, channel, project);
-  const usual = usualAgents(all, sessions, channel, project);
-  const chosen = choice.agents ?? usual;
-  const places = useMemo(() => [...agents.keys()], [agents]);
-  const participants = all.flatMap((agent): Participant[] => {
-    const { id, handle } = agent;
-    // Nobody can answer before there is a project to talk about.
-    if (project === undefined || !chosen.includes(id)) return [];
-    return [{ id, handle: written(handle), agent, place: places.indexOf(id) }];
-  });
-  const leader = leadOf(
-    participants.map(({ id }) => id),
-    channel,
-  );
-  const lead = participants.find(({ id }) => id === leader);
+  const agents = useAll("agents");
+  const { offered, project, choose, ...who } = useNewSession(wanted);
+  const { all, usual, chosen, places, participants, lead } = who;
 
   const text = useDraft(NEW);
   const [limits, today] = [useLimits(), useToday()];
@@ -131,7 +80,10 @@ export function Start({
     today,
     asked: stillToAnswer(text, participants, lead).map(({ agent }) => agent),
     troubles,
+    from: here(),
   });
+  // Whoever has everything else is one step away from their session.
+  const limitsMissing = need?.code === "limits_not_set";
 
   const card = useRef<HTMLElement>(null);
   const field = useRef<ComposerHandle>(null);
@@ -141,12 +93,19 @@ export function Start({
   }, []);
 
   const start = useAction("Not started.");
+  const { state } = useEngineStatus();
+  const connected = useEffectEvent(() => {
+    if (start.problem?.endsWith(NOT_CONNECTED)) start.forget();
+  });
+  useEffect(() => {
+    if (state === "connected") connected();
+  }, [state]);
   /** Whoever was sent to the agents goes on in the box after that. */
   const comesBack = useRef(false);
   const send = (text: string): boolean => {
     const to = (selector: string) =>
       card.current?.querySelector<HTMLElement>(selector)?.focus();
-    if (need || project === undefined) {
+    if ((need && !limitsMissing) || project === undefined) {
       to(".home-need .button");
       return false;
     }
@@ -156,18 +115,11 @@ export function Start({
       to(".agent-choice");
       return false;
     }
-    void start.run(async () => {
-      const id = await createSession({
-        project_id: project.id,
-        agents: participants.map(({ id }) => id),
-        ...(lead ? { lead: lead.id } : {}),
-      });
-      outbox.setDraft(NEW, "");
-      kept = {};
-      void outbox.send({ session: id }, text);
-      announce("Sent.");
-      goTo(placeOf.session(id));
-    });
+    if (limitsMissing) {
+      goTo(placeOf.firstLimits(here()));
+      return false;
+    }
+    void start.run(() => begin(project.id, participants, lead, text));
     // The text stays until the session is there.
     return false;
   };
@@ -186,7 +138,7 @@ export function Start({
         action={{
           name: "Start",
           busy: start.busy,
-          ready: need === undefined && participants.length > 0,
+          ready: (!need || limitsMissing) && participants.length > 0,
         }}
         // What else is missing is said above the field.
         nobody={project && all.length > 0 ? NOBODY : ""}
@@ -242,15 +194,9 @@ function Missing({ need: { title, text, label, href, code } }: { need: Need }) {
         <p className="home-need-title">{title}</p>
         <p className="soft">{text}</p>
       </div>
-      {href === "limits" ? (
-        <Button weight="main" onClick={chooseLimits}>
-          {label}
-        </Button>
-      ) : (
-        <ButtonLink weight="main" href={href}>
-          {label}
-        </ButtonLink>
-      )}
+      <ButtonLink weight="main" href={href}>
+        {label}
+      </ButtonLink>
     </div>
   );
 }

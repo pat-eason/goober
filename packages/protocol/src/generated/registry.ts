@@ -133,6 +133,14 @@ export const SETTINGS = {
     user_only: false,
     undoable: true,
   },
+  "look.waiting_still": {
+    group: "look",
+    type: "switch",
+    default: false,
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
   "notify.need": {
     group: "notify",
     type: "switch",
@@ -423,6 +431,15 @@ export const SETTINGS = {
     user_only: false,
     undoable: false,
   },
+  "ui.last_place": {
+    group: "window",
+    type: "place",
+    screens: ["home", "projects", "agents", "settings"],
+    things: ["channel", "project", "session", "agent"],
+    tool_access: "none",
+    user_only: false,
+    undoable: false,
+  },
 } as const satisfies Record<string, SettingInfo>;
 
 export type SettingKey = keyof typeof SETTINGS;
@@ -454,6 +471,7 @@ export interface SettingValues {
   "look.session_side": "left" | "right";
   "look.home_scene": "rotate" | "valley" | "coast" | "lake" | "none";
   "look.home_animate": boolean;
+  "look.waiting_still": boolean;
   "notify.need": boolean;
   "notify.done": boolean;
   "notify.limit": boolean;
@@ -496,4 +514,5 @@ export interface SettingValues {
   "providers.chatgpt.enabled": boolean;
   "onboarding.done": boolean;
   "onboarding.tour_seen": boolean;
+  "ui.last_place": string | null;
 }

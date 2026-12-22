@@ -4,7 +4,7 @@ import type { Message } from "@goober/protocol";
 import { type ReactNode, useEffect, useState } from "react";
 import { explainCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
-import { placeOf } from "../nav/places.ts";
+import { here, placeOf } from "../nav/places.ts";
 import { explainLiteLlm } from "../providers/data.ts";
 import { Button, ButtonLink } from "../settings/parts/parts.tsx";
 import { LITELLM } from "../settings/providers.ts";
@@ -137,14 +137,14 @@ export function EndNote({
             Open LiteLLM
           </ButtonLink>
         ) : (
-          <ButtonLink key={way} href={placeOf.keys}>
+          <ButtonLink key={way} href={placeOf.addKey(agent?.provider, here())}>
             Models and keys
           </ButtonLink>
         );
       case "agent":
         return (
           message.agent_id !== null && (
-            <ButtonLink key={way} href={placeOf.agent(message.agent_id)}>
+            <ButtonLink key={way} href={placeOf.agentModel(message.agent_id)}>
               Change the model
             </ButtonLink>
           )

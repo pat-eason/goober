@@ -47,6 +47,14 @@ export function setMenu(
     },
   ];
   const view: MenuItemConstructorOptions[] = [
+    // The page hears of the keys first. A field there that uses them keeps them.
+    {
+      id: "home",
+      label: "Home",
+      accelerator: "Shift+Command+H",
+      click: () => choose("home"),
+    },
+    { type: "separator" },
     { role: "resetZoom" },
     { role: "zoomIn" },
     { role: "zoomOut" },

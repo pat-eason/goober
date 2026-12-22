@@ -15,7 +15,6 @@ import { Typing } from "../input/typing.ts";
 import { CREDIT, Feed } from "./feed.ts";
 import { type Drawer, graphics } from "./graphics.ts";
 import { silence } from "./silence.ts";
-import { cleanTitle } from "./title.ts";
 import { takeTurn } from "./turns.ts";
 import { setWidths } from "./widths.ts";
 
@@ -38,8 +37,6 @@ const SCROLL_BAR = 14;
 const SMALLEST = { cols: 2, rows: 1 };
 /** Each change of the size makes a program draw all of its screen again. */
 const SETTLE_MS = 80;
-/** Titles can change thousands of times in a second. */
-const TITLE_MS = 250;
 /** The old connection of this app may not be gone yet. */
 const IN_USE_MS = 500;
 /** The app says these, and not the engine. */
@@ -56,6 +53,23 @@ const MOST_HIDDEN_LINKS = 50;
  */
 export let usualSize = { cols: 80, rows: 24 };
 
+/** Pixels of one character, once there was one. */
+let cell: { width: number; height: number } | undefined;
+
+/** How many rows and columns fit. Undefined while nobody can say. */
+export const sizeIn = (
+  width: number,
+  height: number,
+): typeof usualSize | undefined =>
+  cell && {
+    cols: between((width - SCROLL_BAR) / cell.width, "cols"),
+    rows: between(height / cell.height, "rows"),
+  };
+
+/** A little more, for what is just enough and was divided. */
+const between = (room: number, side: "cols" | "rows"): number =>
+  clamp(Math.floor(room + 1e-6), SMALLEST[side], TERMINAL_LIMITS[side]);
+
 export type ViewState =
   | { is: "opening" }
   /** Its screen is there, and it goes on. */
@@ -67,11 +81,13 @@ export type ViewState =
   /** The engine did not let this view have it. `code` says why. */
   | { is: "refused"; code: string };
 
+/**
+ * Not the title that a program gives itself, and not its bell. Whatever is
+ * printed can have them in it, also a file that somebody else wrote, so nobody
+ * hears of them.
+ */
 export interface ViewEvents {
   state(state: ViewState): void;
-  /** A name that the program gave itself, with nothing in it but text. */
-  title(title: string): void;
-  bell(): void;
   /** The user has to look at this before it goes in. See `insert`. */
   paste(paste: Paste): void;
   /** The user clicked an address. */
@@ -97,7 +113,9 @@ export class TerminalView implements Drawer {
   #look: Look;
   #place: HTMLElement | undefined;
   #webgl: WebglAddon | undefined;
+  #drawsAgain = false;
   #shown = false;
+  #held = false;
   /** Lets the next view open, until this one has drawn its screen. */
   #opened: (() => void) | undefined;
   #wantsFocus = false;
@@ -105,7 +123,6 @@ export class TerminalView implements Drawer {
   #restored = false;
   #attempt = 0;
   #settling: ReturnType<typeof setTimeout> | undefined;
-  #titleAt: ReturnType<typeof setTimeout> | undefined;
   /** The mouse event under way is for the app, so no program hears of it. */
   #mouseIsOurs = false;
   #disposed = false;
@@ -164,14 +181,6 @@ export class TerminalView implements Drawer {
     term.onBinary((data) => {
       if (/^\p{ASCII}*$/u.test(data)) this.#fromUser(data);
     });
-    term.onBell(() => events.bell());
-    term.onTitleChange((title) => {
-      clearTimeout(this.#titleAt);
-      this.#titleAt = setTimeout(
-        () => events.title(cleanTitle(title)),
-        TITLE_MS,
-      );
-    });
     term.attachCustomKeyEventHandler((event) => this.#forProgram(event));
   }
 
@@ -211,7 +220,13 @@ export class TerminalView implements Drawer {
     );
     this.#resizes.observe(place);
     if (this.#shown) graphics.use(this);
-    if (this.#wantsFocus) this.focus();
+    // Also one that has ended says what the next one will have room for.
+    this.#measure();
+    // Whoever has gone on typing somewhere else meanwhile stays there.
+    const { activeElement } = document;
+    if (this.#wantsFocus && (activeElement?.contains(place) ?? true))
+      this.focus();
+    this.#wantsFocus = false;
     void this.connect();
   }
 
@@ -224,6 +239,17 @@ export class TerminalView implements Drawer {
       graphics.use(this);
       this.#fit();
     } else graphics.hide(this);
+  }
+
+  /**
+   * Keep the size that it has while its place is being made larger and smaller
+   * by hand. The program hears of one change when that is over, and of none if
+   * it has as much room as before.
+   */
+  hold(held: boolean): void {
+    if (held === this.#held) return;
+    this.#held = held;
+    this.#fit();
   }
 
   /** Take the keyboard there, now or as soon as it is open. */
@@ -249,7 +275,6 @@ export class TerminalView implements Drawer {
     this.#opened?.();
     this.feed?.close();
     clearTimeout(this.#settling);
-    clearTimeout(this.#titleAt);
     this.#resizes.disconnect();
     graphics.hide(this);
     this.term.dispose();
@@ -261,27 +286,24 @@ export class TerminalView implements Drawer {
     this.#settling = setTimeout(() => this.#fit(), SETTLE_MS);
   }
 
+  /** How large a character is. False while nothing is on display. */
+  #measure(): boolean {
+    const { cols, rows, element } = this.term;
+    const screen = element?.querySelector(".xterm-screen");
+    const { width = 0, height = 0 } = screen?.getBoundingClientRect() ?? {};
+    if (width === 0 || height === 0) return false;
+    cell = { width: width / cols, height: height / rows };
+    return true;
+  }
+
   /** As many rows and columns as there is room for, here and in the engine. */
   #fit(): void {
     const { term } = this;
-    const screen = term.element?.querySelector(".xterm-screen");
-    if (!this.#shown || !this.#restored || !screen || !this.#place) return;
-    const { width, height } = screen.getBoundingClientRect();
+    if (!this.#shown || !this.#restored || this.#held || !this.#place) return;
     const { clientWidth, clientHeight } = this.#place;
-    if (width === 0 || height === 0 || clientWidth === 0) return;
-    const room = (pixels: number, size: number, count: number) =>
-      Math.floor((pixels * count) / size);
-    const cols = clamp(
-      room(clientWidth - SCROLL_BAR, width, term.cols),
-      SMALLEST.cols,
-      TERMINAL_LIMITS.cols,
-    );
-    const rows = clamp(
-      room(clientHeight, height, term.rows),
-      SMALLEST.rows,
-      TERMINAL_LIMITS.rows,
-    );
-    usualSize = { cols, rows };
+    if (clientWidth === 0 || !this.#measure()) return;
+    usualSize = sizeIn(clientWidth, clientHeight) ?? usualSize;
+    const { cols, rows } = usualSize;
     if (cols === term.cols && rows === term.rows) return;
     term.resize(cols, rows);
     if (this.state.is !== "live") return;
@@ -399,6 +421,8 @@ export class TerminalView implements Drawer {
   }
 
   #offer(text: string): void {
+    // Nobody is there who could get it, so there is nothing to ask.
+    if (this.state.is === "finished") return;
     const paste = inspectPaste(text);
     if (paste.ask) this.#events.paste(paste);
     else this.insert(paste);
@@ -460,9 +484,10 @@ export class TerminalView implements Drawer {
     const addon = new WebglAddon();
     addon.onChangeTextureAtlas((sheet) => graphics.atlasChanged(this, sheet));
     addon.onAddTextureAtlasCanvas((sheet) => graphics.sheetAdded(this, sheet));
-    addon.onRemoveTextureAtlasCanvas((sheet) =>
-      graphics.sheetRemoved(this, sheet),
-    );
+    addon.onRemoveTextureAtlasCanvas((sheet) => {
+      graphics.sheetRemoved(this, sheet);
+      this.#drawAgain();
+    });
     try {
       this.term.loadAddon(addon);
     } catch {
@@ -474,6 +499,21 @@ export class TerminalView implements Drawer {
     const sheet = addon.textureAtlas;
     if (sheet) graphics.atlasChanged(this, sheet);
     return true;
+  }
+
+  /**
+   * Sheets that are full become one in the middle of a frame. What was placed
+   * before that is looked for where it was, and is missing from the picture.
+   * xterm.js makes up for it in the next frame, and when the output has just
+   * stopped there would be none.
+   */
+  #drawAgain(): void {
+    if (this.#drawsAgain) return;
+    this.#drawsAgain = true;
+    setTimeout(() => {
+      this.#drawsAgain = false;
+      if (!this.#disposed) this.term.refresh(0, this.term.rows - 1);
+    });
   }
 
   stopWebgl(): void {

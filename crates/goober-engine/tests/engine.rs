@@ -73,7 +73,7 @@ fn auth_right_token() {
             "capabilities": [
                 "agent", "burst", "channel", "chatgpt", "coding_run", "coding_tool", "context",
                 "engine", "events", "fake", "fake_chatgpt", "files", "inbox", "limits", "links",
-                "litellm", "message", "price",
+                "litellm", "message", "models", "price",
                 "profile", "project", "provider",
                 "repository", "search", "secrets", "session", "settings", "tasks", "terminal",
                 "thread", "usage", "work_layout", "workspace", "worktree",

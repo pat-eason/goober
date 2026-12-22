@@ -58,8 +58,8 @@ function Known({
     <div className="card" data-price={entered ? "entered" : "known"}>
       <span>
         {entered ? "You entered " : "It costs "}
-        {showDollars(rates.input)} in and {showDollars(rates.output)} out, for a
-        million tokens
+        {showDollars(rates.input)} reading and {showDollars(rates.output)}{" "}
+        writing, for a million tokens
       </span>
       <Button weight="quiet" onClick={change}>
         Change price

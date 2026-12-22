@@ -1,0 +1,129 @@
+/* What is left before the first answer. It stands where the message box will be. */
+.setup {
+  padding-block-end: var(--space-2);
+}
+
+.setup-head-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+
+.setup-lead {
+  padding-block: var(--space-1) var(--space-3);
+}
+
+.setup-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-steps > li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.setup-steps > li + li {
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.setup-about {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Below the words where there is no room beside them. */
+.setup-steps .button-main {
+  margin-inline-start: calc(18px * var(--text-scale) + var(--space-3));
+}
+
+.setup-name {
+  padding-inline-end: 6px;
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+}
+
+.setup-steps > li[data-state="next"] .setup-about > .note {
+  color: var(--color-ink);
+}
+
+.setup-steps > li[data-state="later"] .setup-name {
+  color: var(--color-ink-soft);
+}
+
+/* A stop on the track. A tick is in the ones that are behind the user. */
+.setup-mark {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(18px * var(--text-scale));
+  height: calc(18px * var(--text-scale));
+  border: var(--edge-focus) solid var(--color-branch);
+  border-radius: 50%;
+}
+
+[data-state="next"] > .setup-mark {
+  border-color: var(--color-track);
+}
+
+[data-state="done"] > .setup-mark {
+  border-color: var(--color-track);
+  color: var(--color-track);
+}
+
+.setup-mark .icon {
+  width: 100%;
+  height: 100%;
+}
+
+.setup-note {
+  width: min(720px, 100% - 2 * var(--space-4));
+  margin-inline: auto;
+  padding-block-start: var(--space-4);
+}
+
+.setup-done {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: var(--space-3) 0 0;
+  list-style: none;
+}
+
+.setup-done > * {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The limits, one step before a session starts. */
+.waiting-message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+/* Enough to know it again. */
+.waiting-message > .said {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
