@@ -24,7 +24,7 @@ import {
   seeded,
 } from "../src/renderer/workarea/testing/layouts.ts";
 import { Desk, paneOf, splitOf, tabOf } from "./desk.ts";
-import { got, paste, screenOf } from "./terminals.ts";
+import { atRest, got, paste, screenOf } from "./terminals.ts";
 import { startRun, TOOL } from "./tools.ts";
 import { expect, test, toSize, violations } from "./workspace.ts";
 
@@ -627,7 +627,7 @@ test("narrow_window_one_stack: one row for all, and the arrangement comes back",
   expect(await violations(desk.page)).toEqual([]);
   await toSize(ws, 1440, 900);
   await expect(desk.rows).toHaveCount(4);
-  await desk.isReady();
+  await atRest(desk.page);
   await desk.press("Meta+w");
   await desk.shows(wide);
   expect((await desk.stored()).layout).toEqual(before.layout);

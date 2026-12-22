@@ -117,7 +117,23 @@ export const paste = (page: Page, text: string) =>
     );
   }, text);
 
+const listed = async (page: Page) =>
+  (await call<{ items: Terminal[] }>(page, "terminal.list")).items;
+
 export const states = async (page: Page) =>
-  (await call<{ items: Terminal[] }>(page, "terminal.list")).items.map(
-    ({ state }) => state,
-  );
+  (await listed(page)).map(({ state }) => state);
+
+/**
+ * Until all shells wait for a command and have nothing left to do. A prompt can
+ * be read a moment earlier, and by then nobody can be sure of it.
+ */
+export async function atRest(page: Page): Promise<void> {
+  const areIdle = async () => {
+    const running = (await listed(page)).filter((it) => it.state === "running");
+    const look = ({ id }: Terminal) =>
+      call<Versioned<Terminal>>(page, "terminal.get", { id });
+    const all = await Promise.all(running.map(look));
+    return all.every(({ value }) => value.screen?.activity === "idle");
+  };
+  await expect.poll(areIdle).toBe(true);
+}

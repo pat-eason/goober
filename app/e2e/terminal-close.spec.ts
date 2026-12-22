@@ -11,6 +11,7 @@ import type { KnownMethod } from "../src/preload/calls.ts";
 import { Desk } from "./desk.ts";
 import { type Goober, STAND_INS, TEST_ENGINE } from "./goober.ts";
 import {
+  atRest,
   call,
   dialog,
   field,
@@ -66,15 +67,18 @@ test("quiet_idle_shell_closes_at_once: with the mouse, by a key and in the row o
   // What was done in it before is over.
   await page.keyboard.type("echo do''ne\n");
   await shows(page, /^done$/m);
+  await atRest(page);
 
   await page.locator(".tab-close").click();
   await expect(tabs(page)).toHaveText(named(1, 2, 3, 4));
+  await atRest(page);
   await page.keyboard.press("Meta+w");
   await expect(tabs(page)).toHaveText(named(1, 2, 3));
   // Whoever closed it by a key is where the next one can go on.
   await expect(field(page)).toBeFocused();
   await page.keyboard.press("Meta+ArrowUp");
   await expect(tabs(page).last()).toBeFocused();
+  await atRest(page);
   await page.keyboard.press("Delete");
   await expect(tabs(page)).toHaveText(named(1, 2));
   await expect(tabs(page).last()).toBeFocused();
@@ -86,6 +90,7 @@ test("quiet_idle_shell_closes_at_once: with the mouse, by a key and in the row o
   await openShell(page);
   await expect(tabs(page)).toHaveText(named(1, 2, 3));
   await tabs(page).first().click();
+  await atRest(page);
   await page.locator(".tab-close").click();
   await expect(tabs(page)).toHaveText(named(2, 3));
   await openShell(page);
@@ -139,6 +144,7 @@ test("quiet_busy_cases: whatever still runs is asked about, and goes on", async 
     await dialog(page).getByRole("button", { name: "End it" }).click();
     count -= 1;
     await expect(tabs(page)).toHaveCount(count);
+    await expect(dialog(page)).toHaveCount(0);
   }
   const over = () => states(page).then((all) => all.includes("running"));
   await expect.poll(over).toBe(false);
@@ -158,6 +164,7 @@ test("quiet_unknown_still_asks: half a command at the prompt is not thrown away"
   await page.keyboard.type(" and half\n");
   await shows(page, /^half and half$/m);
   // It was sent, so there is nothing at the prompt any more.
+  await atRest(page);
   const before = await questions(page);
   await page.keyboard.press("Meta+w");
   await expect(tabs(page)).toHaveCount(0);
@@ -190,6 +197,7 @@ test("number_stable: the same after the app and the engine were started again", 
   await tabs(page).nth(2).dblclick();
   await page.keyboard.type("server\n");
   await tabs(page).first().click();
+  await atRest(page);
   await page.keyboard.press("Meta+w");
   const names = ["Terminal 2", "server", "Terminal 4"];
   await expect(tabs(page)).toHaveText(names);
@@ -305,6 +313,7 @@ test("keyboard_stays: whoever goes on elsewhere while a tab closes is left there
   await desk.shows(`${left} Terminal 1 Terminal 2 Terminal 3 [Terminal 4]`);
 
   // The shell has ended, and the app doesn't know it yet.
+  await atRest(page);
   let slow = await holdBack(ws.goober, "terminal.close");
   await desk.press("Meta+w");
   await slow.isHeld();
@@ -321,6 +330,7 @@ test("keyboard_stays: whoever goes on elsewhere while a tab closes is left there
   await desk.tab("Terminal 3").click();
   await desk.press("Meta+ArrowUp");
   await expect(desk.tab("Terminal 3")).toBeFocused();
+  await atRest(page);
   slow = await holdBack(ws.goober, "work_layout.set");
   await desk.press("Delete");
   await desk.shows(`${left} Terminal 1 [Terminal 2]`);
@@ -335,6 +345,7 @@ test("keyboard_stays: whoever goes on elsewhere while a tab closes is left there
 
   // A name that is being typed is in the same row of tabs.
   await desk.terminal("Terminal 2").click();
+  await atRest(page);
   slow = await holdBack(ws.goober, "terminal.close");
   await desk.press("Meta+w");
   await slow.isHeld();
@@ -364,6 +375,7 @@ test("keyboard_stays: whoever stays goes on in the next terminal, also after two
   );
 
   // The second key means the same tab as long as that is there.
+  await atRest(desk.page);
   let slow = await holdBack(ws.goober, "terminal.close");
   await desk.press("Meta+w", "Meta+w");
   await slow.isHeld();
@@ -373,10 +385,12 @@ test("keyboard_stays: whoever stays goes on in the next terminal, also after two
   await expect(desk.terminal("Terminal 4").and(desk.inUse)).toHaveCount(1);
 
   // And the next one when it is gone, before the engine has stored anything.
+  await atRest(desk.page);
   slow = await holdBack(ws.goober, "work_layout.set");
   await desk.press("Meta+w");
   await row("Terminal 1", "Terminal 2", "[Terminal 3]");
   await expect(desk.terminal("Terminal 3").and(desk.inUse)).toHaveCount(1);
+  await atRest(desk.page);
   await desk.press("Meta+w");
   await row("Terminal 1", "[Terminal 2]");
   await expect(desk.terminal("Terminal 2").and(desk.inUse)).toHaveCount(1);
