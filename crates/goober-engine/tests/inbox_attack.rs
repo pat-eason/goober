@@ -587,7 +587,9 @@ impl World {
     fn read_by_a_tool(&mut self, inbox: &Value) {
         let list = self.app().got("inbox.list", json!({}));
         let items = all_of(inbox);
-        for (row, item) in list["rows"].as_array().expect("a list").iter().zip(&items) {
+        let rows = list["rows"].as_array().expect("a list");
+        assert_eq!(rows.len(), items.len());
+        for (row, item) in rows.iter().zip(&items) {
             for (name, value) in row.as_object().expect("an object") {
                 assert_eq!(*value, item[name], "{name}");
             }

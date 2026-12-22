@@ -20,7 +20,7 @@ use goober_engine::describe_protocol;
 use goober_protocol::inbox::InboxKind;
 use inbox::{Desk, FAILS};
 use layout::{another_window, sources};
-use projws::inbox::{Decide, ids, one_of};
+use projws::inbox::{DAY, Decide, ids, now, one_of};
 use projws::path;
 use serde_json::{Value, json};
 use tasks::Plan;
@@ -145,6 +145,58 @@ fn inbox_order() {
     // Every kind that there is was in one of the two lists.
     let all: BTreeSet<_> = all.into_iter().chain(expected).collect();
     assert_eq!(all.len(), InboxKind::ALL.len());
+}
+
+/// There is one order, for every window and for tools. The user goes from the
+/// first item to the next, and after each step all of them name the same one.
+#[test]
+fn one_order_one_list() {
+    let mut desk = Desk::new();
+    let mut other = another_window(&desk.yard.scene.engine);
+    desk.suggest(&["Plant the beans"]);
+    let (_, _finished) = desk.run_finished("finished");
+    desk.setup_failed("broken", FAILS);
+    desk.folder_missing("gone");
+    desk.asks_to_spend();
+    let (_, _asks) = desk.run_asks("asks", "make all");
+    let expected = [
+        ("burst_asks", 1),
+        ("run_asks", 1),
+        ("setup_failed", 2),
+        ("folder_missing", 2),
+        ("tasks_suggested", 3),
+        ("run_finished", 3),
+    ];
+    for step in 0..=expected.len() {
+        let inbox = desk.app().inbox();
+        let items = inbox["items"].as_array().expect("a list");
+        let those: Vec<_> = items
+            .iter()
+            .map(|it| (it["kind"].as_str().expect("a kind"), it["class"].clone()))
+            .collect();
+        let left: Vec<_> = expected[step..]
+            .iter()
+            .map(|(kind, class)| (*kind, json!(class)))
+            .collect();
+        assert_eq!(those, left);
+        assert_eq!(other.inbox(), inbox);
+        // Those that are put off come after all that wait.
+        let list = desk.app().got("inbox.list", json!({}));
+        let mut all = ids(&inbox["items"]);
+        all.extend(ids(&inbox["later"]));
+        assert_eq!(ids(&list["rows"]), all);
+
+        let Some(next) = items.first() else {
+            continue;
+        };
+        if step == 0 {
+            desk.app().click(next, "stop").expect("answers");
+        } else {
+            let until = Some(now() + DAY);
+            desk.app().later(next, until).expect("puts it off");
+        }
+    }
+    assert_eq!(desk.app().put_off().len(), expected.len() - 1);
 }
 
 /// AC2: whoever ends it and wherever, it is gone for both windows, and both are

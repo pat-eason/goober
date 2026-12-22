@@ -2316,7 +2316,9 @@ types are in `inbox.ts`. What the user reads about it is in [INBOX.md](INBOX.md)
 
 The engine makes the list each time that it is asked, from the state that it has
 anyway. So an item is gone when its reason is, whoever ended it and wherever. Show
-the items in the order in which they come, and sort nothing.
+the items in the order in which they come, and sort nothing. Whatever leads the user to
+the next item takes the first of `items`. In `inbox.list` that is the first of `rows`,
+as those that are put off come after all others.
 
 `id` stays the same as long as the item is there. `version` is another one as soon
 as anything has changed that the user decides on: the question, the amount, the
