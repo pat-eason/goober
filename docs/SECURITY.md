@@ -1147,6 +1147,12 @@ details are in [PROTOCOL.md](PROTOCOL.md#the-work-area).
   database ensures. One that runs in no open session is in the list that
   `work_layout.elsewhere` gives. A layout that comes from an old window is
   refused, and so is one that takes a program from another open session.
+- **Only your pointer drags (I3).** A drag begins with a press on a tab, or on the
+  empty part of a row, and an event that a script has made is no press. The page
+  takes no drops: a file or a text from another app opens nothing and moves
+  nothing, and nobody reads its path. Until you let go, no layout is stored and no
+  program is told of a new size. `workarea/sources.test.ts` looks at who can begin
+  a drag.
 - **What waits.** `services/waiting.rs` is the only code that decides it. A run
   waits when its tool has reported a question. When a tool does not report,
   Goober says that it cannot tell. A program that rings the bell or prints a
