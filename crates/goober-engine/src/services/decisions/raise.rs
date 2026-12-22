@@ -12,6 +12,7 @@ use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use goober_tasks::decisions::{self, Block, Found, key};
 use goober_tasks::limits;
 
+use super::version::{By, Line, Opinion, Version};
 use super::{DECISION, DecisionError};
 use crate::database::Database;
 #[cfg(feature = "test-providers")]
@@ -22,6 +23,8 @@ use crate::services::workspace::Rows;
 /// Whose words they are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Writer {
+    /// Who has the app in front of them. See [`Decisions::add`](super::Decisions::add).
+    User,
     /// With the message that has them.
     Agent {
         id: Id,
@@ -34,37 +37,48 @@ pub(super) enum Writer {
 
 impl Writer {
     fn kind(&self) -> &'static str {
-        match self {
-            Self::Agent { .. } => DecisionWriterKind::Agent,
-            Self::Assistant => DecisionWriterKind::Assistant,
-            Self::Outside(_) => DecisionWriterKind::Outside,
-        }
-        .as_str()
+        self.by().kind.as_str()
     }
 
     fn agent(&self) -> Option<&Id> {
         match self {
             Self::Agent { id, .. } => Some(id),
-            Self::Assistant | Self::Outside(_) => None,
+            Self::User | Self::Assistant | Self::Outside(_) => None,
         }
     }
 
     fn message(&self) -> Option<&Id> {
         match self {
             Self::Agent { message, .. } => Some(message),
-            Self::Assistant | Self::Outside(_) => None,
+            Self::User | Self::Assistant | Self::Outside(_) => None,
         }
     }
 
     fn pairing(&self) -> Option<&Id> {
         match self {
             Self::Outside(pairing) => Some(pairing),
-            Self::Agent { .. } | Self::Assistant => None,
+            Self::User | Self::Agent { .. } | Self::Assistant => None,
+        }
+    }
+
+    /// As it is stored with each text.
+    fn by(&self) -> By {
+        By {
+            kind: match self {
+                Self::User => DecisionWriterKind::User,
+                Self::Agent { .. } => DecisionWriterKind::Agent,
+                Self::Assistant => DecisionWriterKind::Assistant,
+                Self::Outside(_) => DecisionWriterKind::Outside,
+            },
+            agent: self.agent().cloned(),
+            pairing: self.pairing().cloned(),
+            message: self.message().cloned(),
         }
     }
 
     fn actor(&self) -> Actor {
         match self {
+            Self::User => Actor::User,
             Self::Agent { .. } => Actor::Agent,
             Self::Assistant => Actor::Assistant,
             Self::Outside(_) => Actor::Mcp,
@@ -180,7 +194,7 @@ fn read(tx: &mut WriteTx<'_>, message: &Id) -> Result<(), DecisionError> {
 /// The agents that a question names, for each of its answers. None when it names
 /// somebody who is not an agent of the session: the user, or nobody at all. Then
 /// the line is not in the form.
-fn named(
+pub(super) fn named(
     db: &impl Rows,
     session: &str,
     block: &Block,
@@ -217,7 +231,7 @@ pub(super) fn raise(
     block: Block,
     named: &[Option<Id>],
 ) -> Result<(DecisionOutcome, Option<Id>), DecisionError> {
-    if let Some(known) = known(tx, &asks.project, &block.question)? {
+    if let Some(known) = known(tx, &asks.project, &block.question, None)? {
         return Ok((DecisionOutcome::Repeated, Some(known)));
     }
     if let Some(full) = full(tx, asks)? {
@@ -231,14 +245,19 @@ pub(super) fn raise(
 
 /// The decision that asks or ever asked the same, whatever became of it. So
 /// nothing comes back that the user has decided or dropped. What was deleted
-/// cannot be compared any more.
-fn known(db: &impl Rows, project: &str, question: &str) -> Result<Option<Id>, StoreError> {
+/// cannot be compared any more. `but` is one that is left out.
+pub(super) fn known(
+    db: &impl Rows,
+    project: &str,
+    question: &str,
+    but: Option<&Id>,
+) -> Result<Option<Id>, StoreError> {
     let asked = db.rows(
         "SELECT d.id, c.body FROM decision AS d
            JOIN decision_version AS v ON v.decision_id = d.id
            JOIN content AS c ON c.id = v.question_content_id
-         WHERE d.project_id = ?1 ORDER BY d.number, v.revision",
-        [project],
+         WHERE d.project_id = ?1 AND d.id IS NOT ?2 ORDER BY d.number, v.revision",
+        (project, but.map(Id::as_str)),
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
     let new = key(question);
@@ -282,7 +301,8 @@ fn full(db: &impl Rows, asks: &Asks) -> Result<Option<DecisionOutcome>, StoreErr
     })
 }
 
-fn insert(
+/// Store a question. The caller has made sure that there is room for it.
+pub(super) fn insert(
     tx: &mut WriteTx<'_>,
     asks: &Asks,
     block: Block,
@@ -296,16 +316,7 @@ fn insert(
     let number = last.unwrap_or(0) + 1;
     let (id, project) = (Id::new(), Id::parse(&asks.project)?);
     let writer = &asks.writer;
-    let revision = 1i64;
-    let written = || {
-        [
-            ("written_by", Value::from(writer.kind())),
-            ("agent_id", writer.agent().into()),
-            ("pairing_id", writer.pairing().into()),
-            ("source_message_id", writer.message().into()),
-            ("created_seq", Value::SEQ),
-        ]
-    };
+    let revision = 1u32;
     let decision = RowChange::insert(
         "decision",
         [("id", (&id).into())],
@@ -321,53 +332,40 @@ fn insert(
             ("agent_id", writer.agent().into()),
             ("pairing_id", writer.pairing().into()),
             ("source_message_id", writer.message().into()),
-            ("current_revision", revision.into()),
+            ("current_revision", i64::from(revision).into()),
             ("created_seq", Value::SEQ),
             ("updated_seq", Value::SEQ),
         ],
     );
-    let question = tx.text(DECISION, block.question);
-    let take = block.opinion.as_ref().map(|it| it.take);
-    let take = take.and_then(|take| i64::try_from(take).ok());
-    let why = block.opinion.map(|it| tx.text(DECISION, it.why));
-    let version = [
-        ("decision_id", Value::from(&id)),
-        ("revision", revision.into()),
-        ("question_content_id", (&question).into()),
-        ("recommended_position", take.into()),
-        ("why_content_id", why.as_ref().into()),
-    ];
-    let mut event = NewEvent::new(writer.actor(), "decision.raised", "decision", &id)
-        .data("project_id", &project)
-        .data("session_id", asks.session.as_ref())
-        .data("thread_id", asks.thread.as_ref())
-        .data("message_id", writer.message())
-        .row(decision)
-        .row(RowChange::insert(
-            "decision_version",
-            [("id", (&Id::new()).into())],
-            version.into_iter().chain(written()),
-        ));
-    for ((answer, named), position) in block.answers.into_iter().zip(named).zip(1i64..) {
+    let question = Line::new(tx, block.question, writer.by());
+    let mut answers = Vec::new();
+    for (answer, named) in block.answers.into_iter().zip(named) {
         // Who names themselves says nothing by it.
         let named = named
             .as_ref()
             .filter(|named| Some(*named) != writer.agent());
-        let text = tx.text(DECISION, answer.text);
-        let option = [
-            ("decision_id", Value::from(&id)),
-            ("revision", revision.into()),
-            ("position", position.into()),
-            ("text_content_id", (&text).into()),
-            ("named_agent_id", named.into()),
-        ];
-        event = event.row(RowChange::insert(
-            "decision_option",
-            [("id", (&Id::new()).into())],
-            option.into_iter().chain(written()),
-        ));
+        answers.push(Line {
+            named: named.cloned(),
+            ..Line::new(tx, answer.text, writer.by())
+        });
     }
-    tx.append(event)?;
+    let opinion = block.opinion.map(|it| Opinion {
+        take: u32::try_from(it.take).unwrap_or(u32::MAX),
+        why: Some(tx.text(DECISION, it.why)),
+    });
+    let version = Version {
+        question,
+        answers,
+        opinion,
+    };
+    let event = NewEvent::new(writer.actor(), "decision.raised", "decision", &id)
+        .data("project_id", &project)
+        .data("session_id", asks.session.as_ref())
+        .data("thread_id", asks.thread.as_ref())
+        .data("message_id", writer.message())
+        .row(decision);
+    let rows = version.rows(&id, revision).into_iter();
+    tx.append(rows.fold(event, NewEvent::row))?;
     Ok(id)
 }
 

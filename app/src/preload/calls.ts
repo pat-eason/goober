@@ -3,6 +3,7 @@
 
 import type {
   AcceptSuggestion,
+  AddDecision,
   AddRepository,
   AddSessionAgent,
   AddTask,
@@ -10,9 +11,11 @@ import type {
   Agent,
   AgentDetails,
   AllowedSite,
+  AnswerDecision,
   AnswerInboxItem,
   Burst,
   ById,
+  ChangeDecision,
   ChangeList,
   ChannelPurge,
   ChatChannel,
@@ -38,8 +41,10 @@ import type {
   CreateChannel,
   CreateProject,
   CreateSession,
+  Decision,
   DecisionBlock,
   DraftMerge,
+  EditDecision,
   EditTask,
   Empty,
   FileContent,
@@ -157,6 +162,7 @@ import type {
   SetWorkLayout,
   SetWorkspacesRoot,
   ShowCodingToolHooks,
+  ShownDecision,
   SpawnTerminal,
   SpendLimits,
   TakeBackInboxItem,
@@ -307,6 +313,12 @@ export interface Calls {
   "tasks.confirm": Call<ConfirmTasks, Versioned<TasksConfirmed>>;
   "tasks.of_run": Call<ById, Versioned<RunTasks>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
+  "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
+  "decisions.add": Call<AddDecision, Versioned<Decision>>;
+  "decisions.edit": Call<EditDecision, Versioned<Decision>>;
+  "decisions.change": Call<ChangeDecision, Versioned<Decision>>;
+  "decisions.reopen": Call<ShownDecision, Versioned<Decision>>;
+  "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;

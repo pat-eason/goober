@@ -719,10 +719,11 @@ fn decisions_schema() {
         }
     };
 
-    // Two to four answers, counted from one.
+    // Two to four answers and one that the user wrote, counted from one. That
+    // nobody else brings a fifth is for the engine to say.
     refused("FOREIGN KEY", &new(&[]).sql());
     refused("FOREIGN KEY", &new(&[1]).sql());
-    refused("CHECK", &new(&[1, 2, 3, 4, 5]).sql());
+    refused("CHECK", &new(&[1, 2, 3, 4, 5, 6]).sql());
     refused("CHECK", &new(&[0, 1, 2]).sql());
     refused("answers are counted without a gap", &new(&[1, 3]).sql());
     refused("answers are counted without a gap", &new(&[2, 1]).sql());

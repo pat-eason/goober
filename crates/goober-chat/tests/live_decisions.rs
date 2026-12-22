@@ -10,7 +10,7 @@
 
 use goober_chat::call::{Call, Terms};
 use goober_chat::context::{Body, Entry, Speaker, Viewer, render};
-use goober_chat::decision::{self, Decision, Writer};
+use goober_chat::decision::{self, Decision, Said, Writer};
 use goober_chat::money::MicroUsd;
 use goober_chat::prices::Prices;
 use goober_chat::provider::{Anthropic, Chunk, StopReason};
@@ -112,12 +112,13 @@ impl Agents {
 
 /// What the agents are told when the user takes the first answer.
 fn decided(number: u32, name: &str, block: &Block) -> Entry {
-    let wrote = |text: &str| (Writer::Agent(handle(name)), Body::Text(text.to_owned()));
+    let writer = || Writer::Agent(handle(name));
+    let text = |text: &str| Body::Text(text.to_owned());
     Entry::Decision(Decision {
         version: decision::VERSION,
         number,
-        question: wrote(&block.question),
-        answer: wrote(&block.answers[0].text),
+        question: (writer(), text(&block.question)),
+        said: Said::Decided(writer(), text(&block.answers[0].text)),
     })
 }
 

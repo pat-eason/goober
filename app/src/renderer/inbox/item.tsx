@@ -282,7 +282,11 @@ function From({ item }: { item: InboxItem }) {
               </a>
             </>
           ) : (
-            isDecision && ", in no session"
+            isDecision &&
+            session_id === null &&
+            (detail.decision.session_id === null
+              ? ", in no session"
+              : ", in a thread that you let go")
           )}
           {isDecision && "."}
         </span>

@@ -15,6 +15,7 @@ use goober_store::{Id, InboxVersion, Row, StoreError};
 use goober_tasks::decisions::{self, Found, key};
 use goober_text::{has_hidden, visible};
 
+use super::tell::STILL_TRUE;
 use super::words::below;
 use super::{DecisionError, Decisions, no_decision};
 use crate::services::chat::now_ms;
@@ -58,8 +59,8 @@ type Answer = (
     Option<String>,
 );
 
-/// The message that told the agents: its id, its session and thread, whether it
-/// waits, and the agents there.
+/// The last message that told the agents, if they are told how it is now: its id,
+/// its session and thread, whether it waits, and the agents there.
 type Told = (String, String, Option<String>, u32, Vec<String>);
 
 /// How many builds a decision is shown with.
@@ -76,13 +77,13 @@ fn decision_sql(rest: &str) -> String {
             WHERE o.decision_id = d.id AND o.revision = d.current_revision),
            d.decided_position, chosen.ts, d.plan_session_id, d.session_id, d.thread_id,
            thread.status, d.source_message_id, d.set_aside_seq IS NOT NULL,
-           (SELECT json_array(t.message_id, m.session_id, m.thread_id, m.state = 'queued',
+           (SELECT iif({STILL_TRUE},
+              json_array(t.message_id, m.session_id, m.thread_id, m.state = 'queued',
               json((SELECT json_group_array(h.agent_id ORDER BY h.position)
                FROM session_agent AS h JOIN agent AS a ON a.id = h.agent_id AND a.archived = 0
-               WHERE h.session_id = m.session_id)))
+               WHERE h.session_id = m.session_id))), NULL)
             FROM decision_told AS t JOIN message AS m ON m.id = t.message_id AND m.purged = 0
-            WHERE t.decision_id = d.id AND t.created_seq > d.decided_seq
-            ORDER BY t.created_seq DESC LIMIT 1),
+            WHERE t.decision_id = d.id ORDER BY t.created_seq DESC LIMIT 1),
            l.version, l.put_off_ts, l.until_ts,
            (SELECT json_group_array(json_array(b.coding_run_id, b.session_id)
               ORDER BY b.created_seq DESC, b.coding_run_id)

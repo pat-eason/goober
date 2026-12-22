@@ -18,17 +18,25 @@ import { Quote, Words } from "./quote.tsx";
 import { isByOne, KEYS, NOBODY_GOES_ON, wroteAll } from "./words.ts";
 
 /** Who asked or wrote something. Of a tool Goober knows no name here. */
-export function Writer({ of: { kind, agent_id } }: { of: DecisionWriter }) {
+export function Writer({
+  of: { kind, agent_id },
+  first = true,
+}: {
+  of: DecisionWriter;
+  /** Whether a sentence begins with it. */
+  first?: boolean;
+}) {
   const agent = useAll("agents").get(agent_id ?? "");
   switch (kind) {
     case "user":
-      return "You";
+      return first ? "You" : "you";
     case "assistant":
       return "Goober's assistant";
     case "outside":
-      return "An outside tool";
+      return first ? "An outside tool" : "an outside tool";
     case "agent":
-      return agent === undefined ? "An agent" : <Name of={agent.name} />;
+      if (agent !== undefined) return <Name of={agent.name} />;
+      return first ? "An agent" : "an agent";
   }
 }
 
@@ -49,7 +57,7 @@ function Origin({
     if (isKnown) return null;
     return (
       <p className="note">
-        Written by <Writer of={written_by} />
+        Written by <Writer of={written_by} first={false} />
       </p>
     );
   }
@@ -61,7 +69,7 @@ function Origin({
         </>
       ) : (
         <>
-          Written by <Writer of={written_by} />, who says
+          Written by <Writer of={written_by} first={false} />, who says
         </>
       )}{" "}
       it is {plainName(named.name)}'s idea
@@ -78,7 +86,9 @@ export function DecisionBody({
   decision: Decision;
   answering: Answering;
 }) {
-  const { answers, opinion, asked_by, session_id } = decision;
+  const { answers, opinion, asked_by } = decision;
+  // Where the conversation is that asked. A thread that was let go is nowhere.
+  const { session_id } = item.about;
   const byOne = isByOne(decision);
   const why = written(opinion?.why);
   const does = item.answers[0]?.does;

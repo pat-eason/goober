@@ -36,9 +36,11 @@ Within a group, what has waited the longest is on top.
 | 3 | A tool asks for something | It ends by itself when you don't answer. |
 <!-- end of order -->
 
-Each decision is an item of its own, and a project never has more than a few of them
-open. When you close a session, what was asked in it leaves the list until you open the
-session again. You can still find it with the project's [decisions](DECISIONS.md).
+Each decision is an item of its own. A project has 30 of them open at most, and while
+five wait no agent can add one. If you [open one again](DECISIONS.md#changing-your-mind)
+it waits from then on, like a new one. When you close a session, what was asked in it
+leaves the list until you open the session again. You can still find it with the
+project's decisions.
 
 Suggested tasks are one item for each session, however many there are. A build that
 stopped, ended or finished leaves the list when you open it. A thread that you parked
@@ -54,7 +56,13 @@ isn't in the inbox. It stays in the parking lot.
 | A decision waits for you | **Choose answer 1**, **Choose answer 2** and so on. Goober tells the agents who talk there what you decided, and none of them has to reply |
 
 You can only choose an answer here when the question, every answer and the reason fit
-into the item. If they don't, the item leads you to the decision.
+into the item. If they don't, the item leads you to the decision. The item has no place
+yet for an [answer of your own](DECISIONS.md#an-answer-of-your-own), and none to drop the
+question. If you had written one before you opened the question again, it is there with
+the others, as the fifth.
+
+Where no agent is told, the item says so: nobody in a session has asked, or you let go of
+the thread that did.
 
 Everything else opens the place where you can see all of it:
 
@@ -116,7 +124,7 @@ that is over or at suggested tasks, so their mark is an empty ring.
 - It comes back at the time you chose. If your Mac was asleep then, it is back soon
   after it wakes up. Restarting Goober changes nothing about it.
 - It comes back at once when there is something new, such as another question from the
-  same build.
+  same build, or a decision that you have edited or opened again.
 - If the reason ends while it is put off, it is gone and doesn't come back.
 - A build that waits for an answer and suggested tasks can also wait until something
   about them changes. For everything else only you can change something, so you choose a

@@ -166,15 +166,33 @@ fn to_stop() -> InboxOffer {
     offer(InboxAnswer::Stop, "Stop", does)
 }
 
+/// Who hears of a decision once it is made.
+pub(super) enum Hears {
+    /// The agents of the conversation that asked.
+    Agents,
+    /// Nobody, because no conversation asked for it.
+    NobodyAsked,
+    /// Nobody as long as the thread that asked is let go. The user has opened the
+    /// question again alone.
+    ThreadIsGone,
+}
+
 /// For a decision, one for each answer. The button has its number and not what
 /// it says: that is somebody's text, and it stands above with who wrote it.
 pub(super) fn to_choose(
     positions: impl IntoIterator<Item = u32>,
-    tells_agents: bool,
+    hears: &Hears,
 ) -> Vec<InboxOffer> {
-    let does = match tells_agents {
-        true => "Makes this your decision and tells the agents there. None of them has to reply.",
-        false => "Makes this your decision. No session asked for it, so no agent is told.",
+    let does = match hears {
+        Hears::Agents => {
+            "Makes this your decision and tells the agents there. None of them has to reply."
+        }
+        Hears::NobodyAsked => {
+            "Makes this your decision. No session asked for it, so no agent is told."
+        }
+        Hears::ThreadIsGone => {
+            "Makes this your decision. You let go of the thread that asked, so no agent is told now."
+        }
     };
     let positions = positions.into_iter();
     let offers = positions.map(|position| {
@@ -237,7 +255,9 @@ mod tests {
             let words = of(kind);
             assert!(words.waits.ends_with('.') && !words.title.ends_with('.'));
         }
-        let to_choose = [to_choose(1..=2, true), to_choose(1..=2, false)].concat();
+        let to_choose = [Hears::Agents, Hears::NobodyAsked, Hears::ThreadIsGone];
+        let to_choose = to_choose.map(|hears| super::to_choose(1..=2, &hears));
+        let to_choose = to_choose.concat();
         for offer in [to_spend(), to_try_again(), to_set_up(true, true), to_choose].concat() {
             assert!(offer.does.ends_with('.') && !offer.label.ends_with('.'));
         }

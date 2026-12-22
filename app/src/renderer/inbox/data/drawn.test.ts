@@ -1,6 +1,6 @@
 import type { Inbox, InboxItem } from "@goober/protocol";
 import { expect, test } from "vitest";
-import { drawnOf, nextAfter } from "./drawn.ts";
+import { drawnOf, followed, nextAfter } from "./drawn.ts";
 
 const item = (id: string, version = "1") => ({ id, version }) as InboxItem;
 const inbox = (...items: InboxItem[]): Inbox => ({
@@ -36,6 +36,20 @@ test("what has changed is there as it is now", () => {
     ["a", "1", false],
     ["b", "2", false],
   ]);
+});
+
+test("what has changed and is over then is there as it was last", () => {
+  const then = inbox(a, b);
+  const changed = followed(then, inbox(c, item("b", "2"), a));
+  // Nothing comes in with it, and nothing moves.
+  expect(changed.items.map(({ id }) => id)).toEqual(["a", "b"]);
+  expect(lines(changed, inbox(a))).toEqual([
+    ["a", "1", false],
+    ["b", "2", true],
+  ]);
+  // The very same list, so that the page isn't drawn again for nothing.
+  expect(followed(then, inbox(b, a, c))).toBe(then);
+  expect(followed(then, inbox())).toBe(then);
 });
 
 test("next is the one below that still waits, and after the last the first", () => {
