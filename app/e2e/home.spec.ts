@@ -499,8 +499,10 @@ declare global {
   }
 }
 
-/** From here on time only passes in the page when the test says so. */
+/** From here on the page has a clock that a test can move on and stop. */
 async function counted(ws: Workspace): Promise<void> {
+  // A timer that began before can't be ended after that, and would go on.
+  await ws.open("agents");
   await ws.page.clock.install({ time: at("08:00:00") });
   await ws.page.evaluate(() => {
     const motion = { timers: new Map<number, number>(), draws: 0, frames: 0 };
@@ -542,16 +544,16 @@ async function during(page: Page, time: number) {
     page.evaluate(() => {
       const { timers, draws, frames } = window.motion;
       const animations = document.getAnimations().length;
-      return { timers: [...timers.values()], draws, frames, animations };
+      return { timers: timers.size, draws, frames, animations };
     });
   const before = await now();
   await page.clock.runFor(time);
-  const { timers, animations, draws, frames } = await now();
+  const after = await now();
   return {
-    timers: timers.length,
-    animations,
-    draws: draws - before.draws,
-    frames: frames - before.frames,
+    timers: after.timers,
+    animations: after.animations,
+    draws: after.draws - before.draws,
+    frames: after.frames - before.frames,
   };
 }
 
@@ -576,10 +578,12 @@ test("banner_12hz: one timer draws 120 pictures in ten seconds", async ({
   await counted(ws);
   await expectMoving(page);
   await page.clock.pauseAt(at("09:00:00"));
-  const { draws, ...rest } = await during(page, 10_000);
-  expect(rest).toEqual({ timers: 1, animations: 0, frames: 0 });
-  // It depends on when the first of them comes.
-  expect([120, 121]).toContain(draws);
+  expect(await during(page, 10_000)).toEqual({
+    timers: 1,
+    draws: 120,
+    animations: 0,
+    frames: 0,
+  });
 });
 
 test("banner_stops: when the window is hidden, and when another one is in front", async ({
