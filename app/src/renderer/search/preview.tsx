@@ -262,7 +262,7 @@ function Thing({
       return (
         <>
           <h2>
-            <Name of={thread.title} none="Thread" />
+            <SessionName of={thread} none="Thread" />
           </h2>
           <p className="note">
             Thread in {plainSession(session)}
@@ -285,9 +285,7 @@ function Thing({
             <SessionName of={session} />
           </h2>
           <p className="note">
-            {thread && (
-              <>{plainName(thread.title, "A thread")}, in this session</>
-            )}
+            {thread && <>{plainSession(thread, "A thread")}, in this session</>}
             {!thread && "Session"}
             <InProject id={session.project_id} known={known} />
           </p>

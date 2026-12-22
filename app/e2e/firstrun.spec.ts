@@ -200,7 +200,9 @@ test("model_list_age: it says from which day it is, and when that is long ago", 
   await ws.open("projects", "session", session);
   await ws.call("session.send_message", { session_id: session, text: "Hm?" });
   await link(page, "Change the model").click();
-  expect(await hash(page)).toBe(`#/agents/${margo}/model`);
+  // The conversation is in the address, for the way back.
+  const from = `projects/session/${session}`;
+  expect(await hash(page)).toBe(`#/agents/${margo}/model/${from}`);
   await expect(model(page, "Claude Opus 5.5")).toBeFocused();
   await model(page, "Claude Sonnet 5.6").check();
   await button(page, "Use Claude Sonnet 5.6").click();
@@ -208,6 +210,10 @@ test("model_list_age: it says from which day it is, and when that is long ago", 
   await stored(async () => (await agentsIn(ws))[0]?.model).toBe(
     "claude-sonnet-5-6",
   );
+  await main(page)
+    .getByRole("link", { name: /^Back to / })
+    .click();
+  expect(await hash(page)).toBe(`#/${from}`);
 });
 
 // Who takes part -------------------------------------------------------------------

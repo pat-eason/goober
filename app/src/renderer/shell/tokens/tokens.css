@@ -19,6 +19,8 @@
      it, a little smaller, because it stands among other text. */
   --code-size: 13;
   --text-code: calc(12.5px * var(--code-size) / 13);
+  /* The same within a text, where it goes with the size of that as well. */
+  --text-code-inside: calc(12.5em / 15 * var(--code-size) / 13);
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 600;

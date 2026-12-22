@@ -4,17 +4,31 @@
 import type { Cost, UsageSession } from "@goober/protocol";
 import { useCallback } from "react";
 import { useLimits } from "../nav/data/workspace.ts";
-import { formatDollars, roundDollars, showDollars } from "../settings/money.ts";
+import {
+  formatDollars,
+  roundDollars,
+  showDollars,
+  spentDollars,
+} from "../settings/money.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
+import type { Conversation } from "./data/conversation.ts";
 import { useAmount, useToday } from "./data/talk.ts";
 
 /**
  * A cost at a glance. All of its digits are there for whoever points at it, and
  * beside it once the keyboard is in the message.
  */
-export function Amount({ micro }: { micro: number }) {
-  const [short, exact] = [roundDollars(micro), showDollars(micro)];
+export function Amount({
+  micro,
+  isMost = false,
+}: {
+  micro: number;
+  /** It says "at most" beside it. */
+  isMost?: boolean;
+}) {
+  const short = isMost ? roundDollars(micro) : spentDollars(micro);
+  const exact = showDollars(micro);
   if (short === exact) return <span className="amount">{short}</span>;
   return (
     <span className="amount" title={`Exactly ${exact}`}>
@@ -32,7 +46,7 @@ export function ReplyCost({ cost }: { cost: Cost }) {
   if (basis === "measured") return <Amount micro={micro_usd} />;
   return (
     <span title="The provider did not say everything that it used">
-      At most <Amount micro={micro_usd} />
+      At most <Amount micro={micro_usd} isMost />
     </span>
   );
 }
@@ -40,14 +54,25 @@ export function ReplyCost({ cost }: { cost: Cost }) {
 const replies = (count: number) =>
   `${count} ${count === 1 ? "reply has" : "replies have"} no known price`;
 
+/** So far. With "and more" or "up to" beside it, it is no less than it says. */
+const soFar = (micro: number, unpriced: number, isMost = false): string =>
+  unpriced > 0
+    ? `${roundDollars(micro)} and more`
+    : isMost
+      ? roundDollars(micro)
+      : spentDollars(micro);
+
 /**
  * Of everything in a session, with its threads. While somebody is writing, the
  * engine counts the most that this can cost.
  */
 export function SessionCost({
+  conversation,
   session,
   writing,
 }: {
+  /** The main line, in which each reply says what it has cost. */
+  conversation: Conversation;
   session: string;
   writing: boolean;
 }) {
@@ -59,14 +84,22 @@ export function SessionCost({
   if (used === undefined) return null;
   const { cost_micro_usd, unpriced } = used;
   if (cost_micro_usd === 0 && unpriced === 0) return null;
+  // One reply is all that it was for, and says so itself.
+  const costs = [...conversation.messages()].flatMap(({ cost }) => cost ?? []);
+  if (
+    !writing &&
+    unpriced === 0 &&
+    costs.length === 1 &&
+    costs[0]?.micro_usd === cost_micro_usd
+  )
+    return null;
   return (
     <span
       className="session-cost"
       title={`This session has cost ${writing ? "up to " : ""}${showDollars(cost_micro_usd)}${unpriced > 0 ? `, and ${replies(unpriced)}` : ""}`}
     >
       {writing && "up to "}
-      {roundDollars(cost_micro_usd)}
-      {unpriced > 0 && " and more"}
+      {soFar(cost_micro_usd, unpriced, writing)}
     </span>
   );
 }
@@ -100,10 +133,10 @@ export function TodayMeter() {
         />
       )}
       <span className="code">
-        {roundDollars(spent)}
-        {/* With its cents, as the amount beside it has them. */}
-        {most !== undefined && ` of $${formatDollars(most)}`}
-        {unpriced > 0 && " and more"}
+        {most === undefined
+          ? soFar(spent, unpriced)
+          : // With its cents, as the amount before it has them.
+            `${soFar(spent, unpriced)} of $${formatDollars(most)}`}
       </span>
     </a>
   );

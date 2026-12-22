@@ -20,17 +20,20 @@ import type { Provider } from "./providers.ts";
 export function AgentModel({
   agent,
   changing,
+  from,
 }: {
   agent: AgentEntry;
   /** As in the address, so that a link can open the list. */
   changing: boolean;
+  /** For the way back, which stays in the address. */
+  from: readonly string[];
 }) {
   const { id, provider, model } = agent;
   const offer = useOffer();
   const place = usePlace();
   const known = offer.state === "answered" ? offer.value.known : undefined;
   const name = modelName(known, provider, model);
-  const from = nameWithPlace(provider, place);
+  const source = nameWithPlace(provider, place);
   const button = useRef<HTMLButtonElement>(null);
   const was = useRef(changing);
   useEffect(() => {
@@ -38,22 +41,22 @@ export function AgentModel({
     if (was.current && !changing) button.current?.focus();
     was.current = changing;
   }, [changing]);
-  if (changing) return <Change agent={agent} offer={offer} />;
+  if (changing) return <Change agent={agent} offer={offer} from={from} />;
   return (
     <div className="card" data-model={model}>
       <About
         name={name}
         note={
           name === model ? (
-            `The model, from ${from}`
+            `The model, from ${source}`
           ) : (
             <>
-              The model, from {from}: <span className="code">{model}</span>
+              The model, from {source}: <span className="code">{model}</span>
             </>
           )
         }
       />
-      <Button ref={button} onClick={() => goTo(placeOf.agentModel(id))}>
+      <Button ref={button} onClick={() => goTo(placeOf.agentModel(id, from))}>
         Change model
       </Button>
     </div>
@@ -63,9 +66,11 @@ export function AgentModel({
 function Change({
   agent: { id, name, provider, model },
   offer,
+  from,
 }: {
   agent: AgentEntry;
   offer: ReturnType<typeof useOffer>;
+  from: readonly string[];
 }) {
   const known = offer.state === "answered" ? offer.value.known : undefined;
   const [picked, setPicked] = useState<Chosen>();
@@ -88,7 +93,7 @@ function Change({
   const wrong = wrongModel(chosen);
   const next = modelName(known, chosen.provider, chosen.model.trim());
   const who = plainName(name);
-  const close = () => goTo(placeOf.agent(id));
+  const close = () => goTo(placeOf.agent(id, from));
   return (
     <form
       ref={form}

@@ -2,9 +2,11 @@
 // there, and below it the threads that did.
 
 import type { Message, Thread } from "@goober/protocol";
+import { participantsOf } from "../chat/conversation.tsx";
 import type { Line } from "../chat/data/conversation.ts";
-import { useConversation, useShown } from "../chat/data/talk.ts";
+import { outbox, useConversation, useShown } from "../chat/data/talk.ts";
 import { explainUndone } from "../nav/data/problems.ts";
+import { readAll } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Button, useAction } from "../settings/parts/parts.tsx";
@@ -18,6 +20,19 @@ import { openThread, toLine } from "./open.ts";
 const isSaid = ({ place, state, body }: Message): boolean =>
   place !== null && state !== "streaming" && body !== null;
 
+/**
+ * A thread from an answer goes on with whoever gave it. Without a mention the
+ * lead agent answers there as everywhere, so it is in the field from the start.
+ */
+function mentionAuthor({ agent_id }: Message, { session_id, id }: Thread) {
+  const session = readAll("sessions").get(session_id);
+  if (!session) return;
+  const { all, lead } = participantsOf(session, readAll("agents"));
+  const author = all.find((each) => each.id === agent_id);
+  if (author && author !== lead && author.handle !== "")
+    outbox.begin({ session: session_id, thread: id }, `@${author.handle} `);
+}
+
 /** Begins a thread and goes there. What goes wrong is said at the window's end. */
 function useBranch() {
   const { busy, run } = useAction();
@@ -26,7 +41,9 @@ function useBranch() {
     branch: (message: Message) =>
       void run(async () => {
         try {
-          openThread(await branch(message));
+          const thread = await branch(message);
+          mentionAuthor(message, thread);
+          openThread(thread);
           announce("A new thread. It begins with everything said up to there.");
         } catch (error) {
           // There is no room beside a message to say why.

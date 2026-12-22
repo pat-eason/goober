@@ -1,8 +1,9 @@
-// What threads are called. One without a title has its number in the session,
-// which is also what the agents are told.
+// What threads are called: their title, or else how the user began them. One in
+// which nothing was said has its number in the session. That is also what the
+// agents are told about one without a title.
 
 import type { Session, Thread, ThreadStatus } from "@goober/protocol";
-import { Name, plainName } from "../identifiers/names.tsx";
+import { plainName, plainSession, SessionName } from "../identifiers/names.tsx";
 import { Icon } from "../shell/icons.tsx";
 import type { Doing } from "./data/threads.ts";
 import type { Threads } from "./data/tree.ts";
@@ -11,8 +12,8 @@ const numbered = (threads: Threads, id: string): string =>
   `Thread ${[...threads.keys()].indexOf(id) + 1}`;
 
 /** As part of a sentence. */
-export const nameOfThread = (threads: Threads, { id, title }: Thread): string =>
-  plainName(title, numbered(threads, id));
+export const nameOfThread = (threads: Threads, thread: Thread): string =>
+  plainSession(thread, numbered(threads, thread.id));
 
 /** The same for a line. Without a thread it is the main one. */
 export const nameOfLine = (
@@ -26,11 +27,11 @@ export const nameOfLine = (
 
 export const ThreadName = ({
   threads,
-  thread: { id, title },
+  thread,
 }: {
   threads: Threads;
   thread: Thread;
-}) => <Name of={title} none={numbered(threads, id)} />;
+}) => <SessionName of={thread} none={numbered(threads, thread.id)} />;
 
 const STATUS: Record<ThreadStatus, string> = {
   open: "Open",

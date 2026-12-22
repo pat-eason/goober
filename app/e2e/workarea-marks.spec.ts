@@ -312,6 +312,8 @@ test("tab_pulse: on the button for the tabs that have no room, and in the list",
       const thread = await ws.call("thread.fork", {
         session_id: desk.session,
         at_message_id: things.message,
+        // Without one its name would be what is asked in it.
+        title: "Asks something",
       });
       await ws.call("session.send_message", {
         session_id: desk.session,

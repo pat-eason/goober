@@ -46,8 +46,8 @@ use goober_store::{
 use super::chat::{Chat, Draft, DraftPurpose, Place, Shown, changed_since, merges, stored_message};
 use super::decisions;
 use super::tasks;
-use super::threads::{find, find_all, is_closed, parse, session_state, title_id};
-use super::workspace::{Rows, WorkspaceError, create_session, participants, versioned};
+use super::threads::{find, find_all, is_closed, look_up, parse, session_state, title_id};
+use super::workspace::{FirstWords, Rows, WorkspaceError, create_session, participants, versioned};
 use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::registry::Registry;
@@ -61,6 +61,8 @@ pub struct ThreadMerges {
     database: Database,
     chat: Chat,
     drafts: Arc<Drafts>,
+    /// As with [`Threads`](super::threads::Threads): only the app is told.
+    first_words: FirstWords,
 }
 
 /// Tells whether a text is a draft that this engine gave out, without keeping
@@ -118,13 +120,23 @@ impl ThreadMerges {
             database,
             chat,
             drafts: Arc::new(Drafts::new()),
+            first_words: FirstWords::UNTOLD,
+        }
+    }
+
+    fn for_app(&self, origin: &AppOrigin) -> Self {
+        Self {
+            first_words: FirstWords::for_app(origin),
+            ..self.clone()
         }
     }
 
     /// What ending this thread now would do, and what a draft costs.
     pub async fn preview(&self, id: String) -> Result<Versioned<MergePreview>, MergeError> {
         let id = parse(&id)?;
-        let mut preview = self.read(move |r| versioned(r, preview(r, &id)?)).await?;
+        let told = self.first_words;
+        let job = move |r: &Reader<'_>| versioned(r, preview(r, &id, told)?);
+        let mut preview = self.read(job).await?;
         let found = &mut preview.value;
         if found.messages > 0 {
             let place = place(&found.thread)?;
@@ -177,8 +189,10 @@ impl ThreadMerges {
         params: ConfirmMerge,
     ) -> Result<Versioned<Merged>, MergeError> {
         let drafts = Arc::clone(&self.drafts);
+        let told = self.first_words;
         self.write(move |tx| {
-            let merged = confirm(tx, actor, &drafts, params)?;
+            let mut merged = confirm(tx, actor, &drafts, params)?;
+            merged.thread = look_up(tx, &parse(&merged.thread.id)?, told)?;
             versioned(tx, merged)
         })
         .await
@@ -187,10 +201,11 @@ impl ThreadMerges {
     /// End a thread without a result. Its messages stay, and so do the threads
     /// that branched from it. Letting it go again is no error.
     pub async fn discard(&self, actor: Actor, id: String) -> Result<Versioned<Thread>, MergeError> {
+        let told = self.first_words;
         self.write(move |tx| {
             let id = parse(&id)?;
             discard(tx, actor, &id)?;
-            versioned(tx, find(tx, &id)?)
+            versioned(tx, look_up(tx, &id, told)?)
         })
         .await
     }
@@ -278,8 +293,8 @@ pub(super) fn discard(tx: &mut WriteTx<'_>, actor: Actor, id: &Id) -> Result<(),
     Ok(())
 }
 
-fn preview(db: &impl Rows, id: &Id) -> Result<MergePreview, MergeError> {
-    let thread = find(db, id)?;
+fn preview(db: &impl Rows, id: &Id, told: FirstWords) -> Result<MergePreview, MergeError> {
+    let thread = look_up(db, id, told)?;
     if thread.status.is_closed() {
         return Err(is_closed());
     }
@@ -301,6 +316,7 @@ fn preview(db: &impl Rows, id: &Id) -> Result<MergePreview, MergeError> {
     // threads that are over.
     let open_children = find_all(
         db,
+        told,
         "WITH RECURSIVE behind (id) AS (
            SELECT id FROM thread WHERE parent_thread_id = ?1
            UNION ALL
@@ -313,7 +329,7 @@ fn preview(db: &impl Rows, id: &Id) -> Result<MergePreview, MergeError> {
     )?;
     let into = route.into.thread.as_ref();
     Ok(MergePreview {
-        into: into.map(|into| find(db, into)).transpose()?,
+        into: into.map(|into| look_up(db, into, told)).transpose()?,
         rerouted: route.rerouted,
         open_children,
         messages: size.messages,
@@ -610,8 +626,8 @@ impl Methods<'_> {
     {
         let merges = self.merges.clone();
         self.registry
-            .method(name, move |_origin: AppOrigin, params: P| {
-                let done = job(merges.clone(), params);
+            .method(name, move |origin: AppOrigin, params: P| {
+                let done = job(merges.for_app(&origin), params);
                 async move { done.await.map_err(ErrorBody::from) }
             });
     }

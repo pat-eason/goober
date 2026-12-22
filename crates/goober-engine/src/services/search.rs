@@ -54,12 +54,13 @@ pub struct Search {
     /// What it says about sessions is what this one says: how one without a
     /// title began, only to the app. See [`Search::for_app`].
     pub(super) workspace: Workspace,
+    /// The same for threads.
+    pub(super) threads: Threads,
 }
 
 struct Inner {
     database: Database,
     chat: Chat,
-    threads: Threads,
     /// The index is being made again.
     rebuilding: AtomicBool,
     /// Held while that is done. One at a time.
@@ -92,7 +93,6 @@ impl Search {
             inner: Arc::new(Inner {
                 database,
                 chat,
-                threads,
                 rebuilding: AtomicBool::new(false),
                 turn: Arc::new(Mutex::new(())),
                 hopeless: AtomicBool::new(false),
@@ -100,15 +100,18 @@ impl Search {
                 files: Mutex::new(()),
             }),
             workspace,
+            threads,
         }
     }
 
-    /// The same service, whose answers also say how a session without a title
-    /// began. As in [`Workspace::for_app`], it takes a request of the app.
+    /// The same service, whose answers also say how a session or a thread
+    /// without a title began. As in [`Workspace::for_app`], it takes a request
+    /// of the app.
     fn for_app(&self, origin: &AppOrigin) -> Self {
         Self {
             inner: Arc::clone(&self.inner),
             workspace: self.workspace.for_app(origin),
+            threads: self.threads.for_app(origin),
         }
     }
 
@@ -338,8 +341,8 @@ impl Search {
 
     /// What to show beside a result.
     pub async fn preview(&self, of: PreviewOf) -> Result<Versioned<SearchPreview>, WorkspaceError> {
-        let Inner { chat, threads, .. } = &*self.inner;
-        let workspace = &self.workspace;
+        let chat = &self.inner.chat;
+        let (workspace, threads) = (&self.workspace, &self.threads);
         let PreviewOf { kind, id } = of;
         // Each part is read by itself, the thing first. Its number is the one
         // to follow the log from, as with the pages of a list.

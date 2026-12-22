@@ -136,6 +136,15 @@ user can say that a site need not ask again, and take that back in the settings.
 Goober compares the whole name of the site. The assistant and other tools cannot
 change that list.
 
+**Copying.** A page has no permission for the clipboard and gets none, so it can't
+read what the user copied somewhere else. A button that copies marks a text in a
+field and does what Command and C does, which the browser allows only while the user
+presses something. The text is made from what the app shows. What it doesn't show,
+such as the title of a link, does not go along, and hidden characters go as their
+number, with a word about it at the button. Nothing that is copied ends with a line
+break, because pasted into a terminal that would run its last line. A text of several
+lines still has the breaks between them.
+
 **What the user is still writing** is kept in the memory of the app and in no
 file: drafts, messages that the engine has not confirmed, and the recap or note of a
 thread that has not come back yet. It is there again
@@ -285,9 +294,11 @@ its sessions, nor the instructions of coding runs. Both can repeat a task.
   user, and the assistant's conversation with everything its tools returned. The
   list is `crates/goober-search/src/catalog.rs`, and a text that is not on it
   fails the tests.
-- A session without a title is shown by how it began, which is something that was
-  said. Only the app is told, in results and previews too. It is read from the
-  first message each time, and the index has no copy of it for the session.
+- A session or a thread without a title is shown by how it began, which is
+  something that was said. Only the app is told, in results and previews too. It
+  is read from the first message each time, and the index has no copy of it for
+  the session or the thread. No event has it, and neither has the title of a
+  window.
 - What somebody searches for is turned into words before it gets to the database,
   and is in no log, no event and no error. The app keeps neither the words nor
   what was found once the search is closed, and asks nobody but the engine.

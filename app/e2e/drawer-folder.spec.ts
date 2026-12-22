@@ -2,7 +2,7 @@
 // takes its time to watch it.
 
 import { rename } from "node:fs/promises";
-import type { WorkspaceState } from "@goober/protocol";
+import type { FileList, WorkspaceState } from "@goober/protocol";
 import { Between } from "./between.ts";
 import { Desk } from "./desk.ts";
 import {
@@ -116,6 +116,39 @@ test("drawer_folder_states: each is one sentence, and nothing of the files is th
   between.tell(changed(++seq, workspace.id));
   await expect(changeOf(page, "note.txt")).toBeVisible();
   await expect(text).toHaveText("one");
+});
+
+test("files_marks_come_later: git was too slow, and nothing changes in the folder", async ({
+  ws,
+  stand,
+}) => {
+  const made = await onBranch(ws);
+  await put(made.made, "page.txt", "another\n");
+  const { between, desk } = await stand(made);
+  let isBusy = true;
+  between.changed = (method, result) => {
+    if (method !== "files.list" || !isBusy) return result;
+    const { entries, ...list } = result as FileList;
+    const unmarked = entries.map((entry) => ({ ...entry, mark: null }));
+    return { ...list, entries: unmarked, marks: "unknown" };
+  };
+  const { page } = desk;
+  await toSize(between.ws, 1440, 900);
+  await desk.show();
+  await toggle(desk);
+  await partOf(page, "Files").click();
+  const note = drawerOf(page).getByText("Git couldn't say what has changed");
+  await expect(note).toBeVisible();
+  await expect(fileOf(page, "page.txt, Changed")).toHaveCount(0);
+  // It is told of changes by now, and has looked once more because of that. So
+  // from here on only time can bring the marks.
+  await hasTried({ between, desk }, 1);
+  await expect.poll(() => between.asked("files.list")).toBeGreaterThan(1);
+  await page.evaluate(() => window.goober.invoke("engine.ping"));
+
+  isBusy = false;
+  await expect(fileOf(page, "page.txt, Changed")).toBeVisible();
+  await expect(note).toHaveCount(0);
 });
 
 test("drawer_folder_states: a folder that is moved away in Finder, and back", async ({

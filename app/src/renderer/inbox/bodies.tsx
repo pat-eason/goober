@@ -11,7 +11,7 @@ import type {
   InboxSpending,
   InboxTasks,
 } from "@goober/protocol";
-import { exactly, wordsFor } from "../chat/bars.tsx";
+import { exactly, useWordsFor } from "../chat/bars.tsx";
 import type { Participant } from "../chat/composer.tsx";
 import { Avatar } from "../identifiers/marks.tsx";
 import { written } from "../identifiers/names.tsx";
@@ -84,11 +84,12 @@ function Spending({
 }) {
   const { question, replies, today_micro_usd, day_limit_micro_usd } = spending;
   const who = useWho(question.agent_id);
+  const { text } = useWordsFor(question, who);
   const exact = exactly(question);
   const today = showDollars(today_micro_usd);
   return (
     <>
-      <p>{wordsFor(question, who).text}</p>
+      <p>{text}</p>
       <p className="note">
         {exact !== undefined && `${exact} `}
         {replies > 0 &&
