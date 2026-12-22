@@ -251,6 +251,7 @@
 }
 
 .message-actions {
+  position: relative;
   display: flex;
   gap: var(--space-1);
   margin-block: calc(-1 * var(--space-2));
@@ -259,19 +260,25 @@
 
 /* There for whoever points at the message or is in it with the keyboard. Until
    then it cannot be reached, or Tab would stop at each of them. */
-.message :is(.message-actions, .message-time) {
+.message :is(.message-actions, .message-time, .code-actions) {
   visibility: hidden;
 }
 
-.message:is(:hover, :focus-within) :is(.message-actions, .message-time),
+.message:is(:hover, :focus-within)
+  :is(.message-actions, .message-time, .code-actions),
 .message-waiting .message-actions {
   /* And not `visible`: all of the conversation can be hidden behind a tab. */
   visibility: inherit;
 }
 
-.message-actions .button {
-  min-height: 28px;
+:is(.message-actions, .code-actions) .button {
+  min-width: 32px;
+  min-height: 32px;
   padding-inline: 7px;
+}
+
+.message-actions .button[data-deletes] {
+  margin-inline-start: var(--space-4);
 }
 
 .message-cost {
@@ -426,10 +433,16 @@
 }
 
 .code-block {
-  overflow: clip;
   background: var(--color-well);
   border: var(--edge) solid var(--color-panel-edge);
   border-radius: var(--radius-card);
+}
+
+/* Its room is always there, so the code never lies below it and never moves. */
+.code-actions {
+  position: relative;
+  float: inline-end;
+  margin: var(--space-1);
 }
 
 .code-block figcaption {

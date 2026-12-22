@@ -228,11 +228,11 @@ class OpenCode {
     this.#last = "";
   }
 
-  /** Without what the fence itself is set in by. */
+  /** Without what the fence itself is set in by, and the half of a line end. */
   #setIn(line: string): string {
     let at = 0;
     while (at < this.#fence.indent && line[at] === " ") at++;
-    return line.slice(at);
+    return line.slice(at, line.endsWith("\r") ? -1 : undefined);
   }
 
   /** `rest` is the line that is still being written, unless it `ended`. */

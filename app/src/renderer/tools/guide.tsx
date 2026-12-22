@@ -10,6 +10,7 @@
 
 import type { CodingToolHook, CodingToolHooks } from "@goober/protocol";
 import { type ReactNode, useRef, useState } from "react";
+import { copyField } from "../settings/parts/copy.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -151,10 +152,7 @@ function ByHand({ name, lines }: { name: string; lines: string }) {
   const area = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [copied, setCopied] = useState<boolean>();
   const copy = () => {
-    area.current?.select();
-    // The page may not ask for the clipboard. This is what Command and C does,
-    // and like that it works only while the user presses something.
-    const done = document.execCommand("copy");
+    const done = copyField(area.current);
     setCopied(done);
     announce(done ? "Copied." : "Not copied.");
   };

@@ -10,6 +10,35 @@
   white-space: nowrap;
 }
 
+/* Holds a text while it is copied. Its line breaks go along only if it has them. */
+.copy-field {
+  white-space: pre;
+}
+
+/* What came of it, beside the button. It lies above what is there, so that
+   nothing moves when it comes and goes. The box around the button is the place
+   that it goes by. */
+.copy-said {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: calc(100% + var(--space-1));
+  z-index: 1;
+  width: max-content;
+  max-width: min(260px, 70cqi);
+  padding: var(--space-1) var(--space-2);
+  translate: 0 -50%;
+  background: var(--color-raised);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font-family: var(--font-interface);
+  font-size: var(--text-small);
+  line-height: var(--line-tight);
+  text-align: start;
+  white-space: normal;
+  pointer-events: none;
+}
+
 /* A page in the middle of the screen. */
 .page {
   display: flex;

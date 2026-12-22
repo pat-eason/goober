@@ -130,6 +130,15 @@ user can say that a site need not ask again, and take that back in the settings.
 Goober compares the whole name of the site. The assistant and other tools cannot
 change that list.
 
+**Copying.** A page has no permission for the clipboard and gets none, so it can't
+read what the user copied somewhere else. A button that copies marks a text in a
+field and does what Command and C does, which the browser allows only while the user
+presses something. The text is made from what the app shows. What it doesn't show,
+such as the title of a link, does not go along, and hidden characters go as their
+number, with a word about it at the button. Nothing that is copied ends with a line
+break, because pasted into a terminal that would run its last line. A text of several
+lines still has the breaks between them.
+
 **What the user is still writing** is kept in the memory of the app and in no
 file: drafts, messages that the engine has not confirmed, and the recap or note of a
 thread that has not come back yet. It is there again
