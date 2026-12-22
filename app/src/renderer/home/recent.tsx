@@ -1,110 +1,92 @@
 // The sessions to go on with, and what goes on in them. Their order stays as it
 // was when the screen opened, so that no row moves away from under the pointer.
 
-import type { RecentSession, Session, SessionDoing } from "@goober/protocol";
-import { useEffect, useId, useRef, useState } from "react";
-import { marked, SessionName, written } from "../identifiers/names.tsx";
-import { listen, useAll } from "../nav/data/workspace.ts";
+import type { RecentSession, Session, StoredText } from "@goober/protocol";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import {
+  marked,
+  plainName,
+  SessionName,
+  written,
+} from "../identifiers/names.tsx";
+import { useAll } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
-import { call, useEngineStatus } from "../shell/engine.ts";
-import { WaitingDot } from "../shell/icons.tsx";
+import { recentSessions, useSessionState } from "../session/state.tsx";
+import { Mark } from "../workarea/state-mark.tsx";
 import { ago } from "./when.ts";
 
 /** Rows on the screen. */
 const SHOWN = 5;
-/** Several events come at once. */
-const TOGETHER = 200;
+/** Agents that are named in a row, and the rest is a number. */
+const NAMED = 2;
 
 const full = new Intl.DateTimeFormat("en", {
   dateStyle: "full",
   timeStyle: "short",
 });
-
-const DOING: Record<SessionDoing, string | undefined> = {
-  quiet: undefined,
-  writing: "an agent is writing",
-  asking: "waits for your answer",
-};
-
-interface Recent {
-  at: number;
-  items: readonly RecentSession[];
-}
+const list = new Intl.ListFormat("en");
 
 /** Undefined until it is known, and what was known stays. */
-function useRecent(): Recent | undefined {
-  const connected = useEngineStatus().state === "connected";
-  const [recent, setRecent] = useState<Recent>();
-  const order = useRef<readonly string[]>([]);
+function useRecent() {
+  const recent = useSyncExternalStore(recentSessions.watch, recentSessions.now);
+  /** Of the first answer that counts, and what came since. */
+  const [order, setOrder] = useState<readonly string[]>([]);
+  /** One from before this doesn't count: something may have changed since. */
+  const [from] = useState(() => (recentSessions.isFresh() ? 0 : Date.now()));
   useEffect(() => {
-    if (!connected) return;
-    let wanted = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const ask = async () => {
-      timer = undefined;
-      try {
-        const { value } = await call("session.recent", {});
-        if (!wanted) return;
-        const place = ({ id }: RecentSession) => {
-          const at = order.current.indexOf(id);
-          return at < 0 ? order.current.length : at;
-        };
-        const items = value.toSorted((a, b) => place(a) - place(b));
-        order.current = items.map(({ id }) => id);
-        setRecent({ at: Date.now(), items });
-      } catch {
-        // The next event asks again, and so does a new connection.
-      }
-    };
-    const later = () => {
-      timer ??= setTimeout(ask, TOGETHER);
-    };
-    void ask();
-    const stop = listen((message) => {
-      if (message.push === "event" && isAbout(message.kind)) later();
-    });
     // What "6 min" means has changed as well by then.
-    window.addEventListener("focus", later);
-    return () => {
-      wanted = false;
-      clearTimeout(timer);
-      stop();
-      window.removeEventListener("focus", later);
-    };
-  }, [connected]);
-  return recent;
+    const again = () => recentSessions.soon();
+    again();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, []);
+  if (recent === undefined) return undefined;
+  const items = inOrder(recent.items, order);
+  const ids = items.map(({ id }) => id);
+  const isInPlace = recent.at >= from;
+  if (isInPlace && ids.join() !== order.join()) setOrder(ids);
+  return { at: recent.at, items, isInPlace };
 }
 
-/** Those of a closed project or an archived channel are not to go on with. */
-const isAbout = (kind: string): boolean =>
-  ["message.", "burst.", "session.", "project.", "channel."].some((each) =>
-    kind.startsWith(each),
-  );
+/** New ones come after those that have a place. */
+function inOrder(
+  items: readonly RecentSession[],
+  order: readonly string[],
+): readonly RecentSession[] {
+  const place = ({ id }: RecentSession) => {
+    const at = order.indexOf(id);
+    return at < 0 ? order.length : at;
+  };
+  return items.toSorted((a, b) => place(a) - place(b));
+}
 
 export function RecentSessions() {
   const heading = useId();
   const recent = useRecent();
   const sessions = useAll("sessions");
   const projects = useAll("projects");
-  const items = (recent?.items ?? []).filter(({ id }) => sessions.has(id));
+  const agents = useAll("agents");
+  const items = (recent?.items ?? []).flatMap((item) => {
+    const session = sessions.get(item.id);
+    return session === undefined ? [] : [{ item, session }];
+  });
   if (recent === undefined || items.length === 0) return null;
   return (
     <section className="home-recent" aria-labelledby={heading}>
       <h2 id={heading}>Pick up where you left off</h2>
-      <ul>
-        {items.slice(0, SHOWN).map((item) => {
-          const session = sessions.get(item.id);
-          const project = projects.get(session?.project_id ?? "");
-          return (
-            <Row
-              key={item.id}
-              item={item}
-              session={session}
-              project={written(project?.name)}
-              now={recent.at}
-            />
-          );
-        })}
+      <ul aria-busy={!recent.isInPlace}>
+        {items.slice(0, SHOWN).map(({ item, session }) => (
+          <Row
+            key={item.id}
+            session={session}
+            project={written(projects.get(session.project_id)?.name)}
+            agents={namesOf(
+              session.agents.flatMap((id) => agents.get(id)?.name ?? []),
+            )}
+            last={item.last_at}
+            now={recent.at}
+          />
+        ))}
       </ul>
       {items.length > SHOWN && (
         <a className="home-more" href={placeOf.everything}>
@@ -115,23 +97,34 @@ export function RecentSessions() {
   );
 }
 
+/** "Margo and Finch", and with more of them "Margo, Finch, and 2 others". */
+function namesOf(names: readonly StoredText[]): string {
+  const shown = names.slice(0, NAMED).map((name) => plainName(name));
+  const rest = names.length - shown.length;
+  if (rest > 0) shown.push(rest === 1 ? "1 other" : `${rest} others`);
+  return list.format(shown);
+}
+
 function Row({
-  item: { id, doing, last_at },
   session,
   project,
+  agents,
+  last,
   now,
 }: {
-  item: RecentSession;
-  session: Session | undefined;
+  session: Session;
   project: string;
+  agents: string;
+  /** When something was last said in it. */
+  last: number;
   now: number;
 }) {
-  const state = DOING[doing];
+  const state = useSessionState(session);
   return (
     <li>
-      <a href={placeOf.session(id)} data-doing={doing}>
+      <a href={placeOf.session(session.id)}>
         <span className="home-track">
-          {doing === "asking" && <WaitingDot />}
+          {state !== undefined && <Mark state={state.mark} />}
         </span>
         <span className="home-what">
           <SessionName of={session} />{" "}
@@ -141,15 +134,22 @@ function Row({
                 in <bdi>{marked(project)}</bdi>
               </>
             )}
-            {state !== undefined && `${project === "" ? "" : ", "}${state}`}
+            {agents !== "" && ` with ${agents}`}
           </span>
         </span>
+        {/* It is never cut, however long the name is. */}
+        {state !== undefined && (
+          <span className="home-state">
+            <span className="unseen">, </span>
+            {state.words}
+          </span>
+        )}
         <time
           className="code soft"
-          dateTime={new Date(last_at).toISOString()}
-          title={full.format(last_at)}
+          dateTime={new Date(last).toISOString()}
+          title={full.format(last)}
         >
-          {ago(last_at, now)}
+          {ago(last, now)}
         </time>
       </a>
     </li>

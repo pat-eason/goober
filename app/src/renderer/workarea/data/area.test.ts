@@ -244,6 +244,47 @@ test("the pane in use and the last tabs are always ones that are there", async (
   expect(area.state().filled).toBeUndefined();
 });
 
+test("address_steps: only what the user goes to counts as a turn", async () => {
+  const { engine, area } = await start();
+  area.use("q");
+  await area.change(show("b"));
+  engine.store(showTab(engine.now.layout, "a"));
+  area.heard(engine.now.version);
+  await settle();
+  expect(fronts(area.state().layout)).toEqual(["a", "c"]);
+  expect(area.state().turns).toBe(0);
+  await area.goTo("b", false);
+  expect(area.state()).toMatchObject({ turns: 1, inUse: "p", turned: {} });
+  await area.goTo("c", true);
+  expect(area.state()).toMatchObject({ turns: 2, turned: { "terminal/c": 1 } });
+  // One that was closed meanwhile is nowhere to go to.
+  await area.goTo("gone", true);
+  expect(area.state().turns).toBe(2);
+});
+
+test("address_steps: what is done together is told once, when all of it is done", async () => {
+  const { area } = await start();
+  const seen: unknown[] = [];
+  area.watch(() => {
+    const { layout, inUse, turns } = area.state();
+    seen.push([fronts(layout), inUse, turns]);
+  });
+  const stored = area.together(() => {
+    void area.change((now) => withoutTab(now, "a"), { again: true });
+    return area.goTo("c", true);
+  });
+  expect(seen).toEqual([[["b", "c"], "q", 1]]);
+  await stored;
+  // Also when one of them fails.
+  expect(() =>
+    area.together(() => {
+      area.use("p");
+      throw new Error("no");
+    }),
+  ).toThrow("no");
+  expect(seen.at(-1)).toEqual([["b", "c"], "p", 1]);
+});
+
 test("the engine is asked to do something, which another window can delay", async () => {
   const { engine, area } = await start();
   let asked = 0;

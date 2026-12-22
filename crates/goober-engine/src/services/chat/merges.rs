@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 
 use goober_chat::context::{Body, Speaker};
+use goober_chat::decision::Decision;
 use goober_chat::thread_merge::{Content, Line, Merge, Quoted};
 use goober_protocol::thread_merge::{MergeMode, MergeNotice};
 use goober_protocol::workspace::StoredText;
@@ -20,6 +21,7 @@ use serde_json::json;
 
 use super::history::{Place, speaker};
 use super::names::Names;
+use super::told;
 use crate::services::workspace::{Rows, text};
 
 /// Which messages `m` of a thread come back when it does as a whole: what the
@@ -34,7 +36,8 @@ macro_rules! of_the_thread {
 
 /// What thread `?2` of session `?1` would bring back as a whole: how many
 /// messages it has itself, how many there are with those inside of them, and how
-/// many bytes all of these say.
+/// many bytes all of these say. One that tells of a decision has no text of its
+/// own. It says about 800 bytes, and never many more.
 const SIZE: &str = concat!(
     "WITH RECURSIVE inside (session_id, thread_id, own) AS (
        SELECT ?1, ?2, 1
@@ -45,7 +48,8 @@ const SIZE: &str = concat!(
            JOIN thread AS t ON t.id = m.source_thread_id
          WHERE m.kind = 'merge' AND t.merge_mode = 'full' AND m.purged = 0
      )
-     SELECT count(*) FILTER (WHERE i.own), count(*), coalesce(sum(octet_length(c.body)), 0)
+     SELECT count(*) FILTER (WHERE i.own), count(*),
+       coalesce(sum(octet_length(c.body) + iif(m.kind = 'decision', 800, 0)), 0)
      FROM inside AS i CROSS JOIN message AS m
          ON m.session_id = i.session_id AND m.thread_id = i.thread_id
        LEFT JOIN content AS c ON c.id = m.body_content_id
@@ -92,7 +96,7 @@ const INSIDE: &str = concat!(
            JOIN thread AS t ON t.id = m.source_thread_id
          WHERE m.kind = 'merge' AND t.merge_mode = 'full' AND m.purged = 0
      )
-     SELECT i.merge_id, m.id, m.author, m.agent_id, m.created_seq, c.body, m.kind = 'merge'
+     SELECT i.merge_id, m.id, m.author, m.agent_id, m.created_seq, c.body, m.kind
      FROM inside AS i CROSS JOIN message AS m
          ON m.session_id = i.session_id AND m.thread_id = i.thread_id
            AND m.placed_seq < i.up_to
@@ -154,10 +158,12 @@ struct Inside {
     speaker: Speaker,
     body: Body,
     is_merge: bool,
+    /// What the user decided, for a message that tells of it.
+    decided: Option<Decision>,
 }
 
 /// What these messages are, by their ids. With `whole` also what is in the
-/// threads they stand for. Two queries, however many there are and however deep
+/// threads they stand for. A few queries, however many there are and however deep
 /// they go. A message that is missing in the answer did not come out of a
 /// thread.
 pub(super) fn read(
@@ -180,14 +186,19 @@ pub(super) fn read(
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, i64>(4)?,
                 row.get::<_, Option<String>>(5)?,
-                row.get::<_, bool>(6)?,
+                row.get::<_, String>(6)?,
             ))
         })?;
-        for (merge, id, author, agent, seq, body, is_merge) in rows {
+        let tell = rows.iter().filter(|row| row.6 == told::KIND);
+        let tell: Vec<_> = tell.map(|row| row.1.clone()).collect();
+        let mut told = told::read(db, &tell)?;
+        for (merge, id, author, agent, seq, body, kind) in rows {
+            let is_merge = kind == "merge";
             if is_merge {
                 all.push(id.clone());
             }
             inside.entry(merge).or_default().push(Inside {
+                decided: told.remove(&id).map(|it| it.decision),
                 id,
                 speaker: speaker(names, &author, agent.as_deref(), seq)?,
                 body: body.map_or(Body::Purged, Body::Text),
@@ -234,9 +245,10 @@ fn put_together(
                     true => put_together(&message.id, facts, inside),
                     false => None,
                 };
-                match merge {
-                    Some(merge) => Quoted::Merge(merge),
-                    None => Quoted::Message {
+                match (merge, message.decided) {
+                    (Some(merge), _) => Quoted::Merge(merge),
+                    (None, Some(decided)) => Quoted::Decision(decided),
+                    (None, None) => Quoted::Message {
                         speaker: message.speaker,
                         body: message.body,
                     },

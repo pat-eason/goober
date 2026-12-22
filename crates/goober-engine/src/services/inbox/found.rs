@@ -5,20 +5,22 @@
 //! ends, whoever ended it and wherever. The order is a sum of fixed rules: no
 //! model has a say in it, and nothing is sent anywhere for it.
 //!
-//! That a coding run asks something or that agents of a chat are held is not
-//! looked up here. [`waiting::items`] says it, as it does for the tabs.
+//! That a coding run asks something, that agents of a chat are held or that a
+//! decision is open is not looked up here. [`waiting`] says it, as it does for
+//! the tabs.
 
 use std::collections::HashMap;
 
 use goober_protocol::chat::Burst;
 use goober_protocol::inbox::{InboxKind, InboxLater};
-use goober_protocol::work_layout::WaitingMark;
+use goober_protocol::work_layout::{TabKind, WaitingMark};
 use goober_store::{Id, InboxKey, InboxVersion, StoreError};
 
 use crate::services::agents::{self, Agents, Asks, Left};
 use crate::services::chat::{self, Today};
+use crate::services::decisions::version_of;
 use crate::services::project_workspace::{self, Known};
-use crate::services::waiting;
+use crate::services::waiting::{self, hides};
 use crate::services::workspace::{Rows, WorkspaceError};
 
 use super::words;
@@ -51,6 +53,12 @@ pub(super) enum Matter {
     Day {
         day: Today,
         limit: u64,
+    },
+    Decision {
+        id: Id,
+        revision: u32,
+        /// Where the agents are who are told the answer.
+        place: Option<chat::Place>,
     },
     Tasks {
         session: Option<String>,
@@ -96,13 +104,15 @@ pub(super) struct Now {
 /// Nothing may be asked of `db` before this. See [`waiting::items`].
 pub(super) fn all(db: &impl Rows, agents: &Agents, now: Now) -> Result<Vec<Found>, WorkspaceError> {
     let mut found = Vec::new();
-    for item in waiting::items(db, agents, None)? {
+    for item in waiting::items(db, agents, None, now.at)? {
         let WaitingMark::Waiting(mark) = item.mark else {
             continue;
         };
-        found.extend(match &item.burst {
-            Some(burst) => Some(held(db, burst, mark.since)?),
-            None => asks(db, agents, &item.id, mark.since)?,
+        found.extend(match (&item.burst, item.tab) {
+            (Some(burst), _) => Some(held(db, burst, mark.since)?),
+            (None, Some((TabKind::CodingRun, run))) => asks(db, agents, &run, mark.since)?,
+            // A decision, which comes below with those that are put off.
+            (None, _) => None,
         });
     }
     setups(db, &mut found)?;
@@ -110,6 +120,7 @@ pub(super) fn all(db: &impl Rows, agents: &Agents, now: Now) -> Result<Vec<Found
     if !found.iter().any(|it| it.kind == InboxKind::BurstDayLimit) {
         found.extend(day_limit(db, now.day)?);
     }
+    decisions(db, now.at, &mut found)?;
     tasks(db, &mut found)?;
     runs(db, &mut found)?;
     requests(db, now.at, &mut found)?;
@@ -292,6 +303,26 @@ fn day_limit(db: &impl Rows, day: Option<Today>) -> Result<Option<Found>, Worksp
     }))
 }
 
+/// The decisions that the user has not made, each for itself.
+fn decisions(db: &impl Rows, now: i64, found: &mut Vec<Found>) -> Result<(), WorkspaceError> {
+    for open in waiting::decisions(db, None, now)? {
+        found.push(Found {
+            kind: InboxKind::DecisionOpen,
+            version: version_of(&open.id, open.revision),
+            since: open.since,
+            project: Some(open.project),
+            matter: Matter::Decision {
+                id: open.id.clone(),
+                revision: open.revision,
+                place: open.place,
+            },
+            about: Some(open.id),
+            later: None,
+        });
+    }
+    Ok(())
+}
+
 /// Suggested tasks, all of a plan together. Those of a session that is closed
 /// wait there until it is opened again.
 fn tasks(db: &impl Rows, found: &mut Vec<Found>) -> Result<(), WorkspaceError> {
@@ -421,27 +452,4 @@ fn put_off(db: &impl Rows, now: i64, found: &mut [Found]) -> Result<(), StoreErr
             .map(|(_, later)| *later);
     }
     Ok(())
-}
-
-/// Whether the time has not come yet. A clock that was set back, to before the
-/// item was put off, hides nothing: it could take years until it is there again.
-fn hides(later: InboxLater, now: i64) -> bool {
-    later
-        .until
-        .is_none_or(|until| (later.since..until).contains(&now))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn put_off_until_its_time() {
-        let since = 1_000;
-        let until = |until| InboxLater { since, until };
-        for (now, hidden) in [(999, false), (1_000, true), (1_999, true), (2_000, false)] {
-            assert_eq!(hides(until(Some(2_000)), now), hidden, "{now}");
-        }
-        assert!(hides(until(None), 5_000_000) && hides(until(None), 0));
-    }
 }

@@ -8,12 +8,12 @@ import type {
   ProgramElsewhere,
 } from "@goober/protocol";
 import { useEffect, useState } from "react";
+import { plainSession } from "../identifiers/names.tsx";
 import { readAll } from "../nav/data/workspace.ts";
 import { call } from "../shell/engine.ts";
 import { signsOf } from "./keys.ts";
 import { KindIcon } from "./kinds/icon.tsx";
 import { factsOf, fullName, kindOf } from "./kinds/kinds.ts";
-import { ownName } from "./kinds/names.ts";
 import { stacksOf } from "./layout/tree.ts";
 import { type Anchor, Menu, type MenuGroup, type MenuItem } from "./menu.tsx";
 import { StateMark } from "./state-mark.tsx";
@@ -109,8 +109,8 @@ export function NewMenu({
 export function sessionOf(place: Place | null): string | undefined {
   if (place === null || place === "home" || !("session" in place))
     return undefined;
-  const title = readAll("sessions").get(place.session)?.title;
-  return ownName(title) ?? "a session without a name";
+  const session = readAll("sessions").get(place.session);
+  return plainSession(session, "an untitled session");
 }
 
 export interface TabActions {

@@ -11,14 +11,20 @@ import { Name, written } from "../identifiers/names.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
+import { openLine } from "../threads/open.ts";
 import { Plain } from "./text/text.tsx";
 
 export function MergeText({
   merge: { notice, mode, messages, title, thread_id },
   body,
+  session,
+  thread,
 }: {
   merge: MergeNotice;
   body: StoredText | null;
+  /** Where this is said. Without a thread it is the main line. */
+  session: string;
+  thread: string | undefined;
 }) {
   const { busy, problem, run } = useAction();
   const text = written(body);
@@ -26,7 +32,8 @@ export function MergeText({
   // A note can be in another session than its thread, which the engine knows.
   const go = async () => {
     const { value } = await call("thread.get", { id: thread_id });
-    goTo(placeOf.thread(value.session_id, thread_id));
+    if (value.session_id === session) openLine(session, thread_id, thread);
+    else goTo(placeOf.thread(value.session_id, thread_id));
   };
   return (
     <div className="merge" data-mode={mode}>

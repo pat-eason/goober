@@ -3,6 +3,7 @@
 
 import { CHAT_LIMITS, type Thread } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
+import { sideBySide } from "./desk.ts";
 import {
   expect,
   expectReachable,
@@ -127,9 +128,15 @@ test("rollup_tree: how many there are, how they hang together, and how each is",
 }) => {
   const { session } = await ws.talk();
   const page = await open(ws, session);
-  await expect(tree(page)).toHaveCount(0);
   const said = await talk(ws, session, "Hello", "Hello");
+  await expect(messages(main(page))).toHaveCount(2);
+  const toThreads = page.locator(".session-header .to-threads");
+  await expect(toThreads).toHaveCount(0);
   const refunds = await fork(ws, session, said, "Refunds");
+  await expect(toThreads).toHaveText("1 thread");
+  // The map is in the tab of a thread.
+  await expect(tree(page)).toHaveCount(0);
+  await sideBySide(ws, session, refunds.id);
   await expect(tree(page)).toBeVisible();
   await expect(page.getByRole("heading", { name: /thread/ })).toHaveText(
     "1 thread, 1 open",
@@ -178,6 +185,8 @@ test("rollup_tree: how many there are, how they hang together, and how each is",
 
   // Titles go with everything said in the session, wherever they are shown.
   await ws.call("session.purge", { id: session });
+  await expect(thread(page)).toHaveCount(0);
+  await sideBySide(ws, session, refunds.id);
   await expect(tree(page)).not.toContainText("Refunds");
   await expect(tree(page)).toContainText("Deleted name");
   await expect(thread(page).locator("h2").first()).toHaveText("Deleted name");
@@ -195,10 +204,12 @@ test("thread_switch: each line keeps its draft and its place", async ({
   const inA = await talk(ws, session, "First", long("First"), a.id);
   const b = await fork(ws, session, inA, "Second", a.id);
   await talk(ws, session, "Second", long("Second"), b.id);
-  const page = await open(ws, session);
+  // The threads have their tabs beside the main line, which stays in view.
+  await sideBySide(ws, session, a.id);
+  const { page } = ws;
 
   const lines = [
-    { at: [session], line: main(page), draft: "for the main line" },
+    { at: [session, "main"], line: main(page), draft: "for the main line" },
     { at: [session, "thread", a.id], line: thread(page), draft: "for first" },
     { at: [session, "thread", b.id], line: thread(page), draft: "for second" },
   ];
@@ -283,11 +294,7 @@ test("threads_nested_offered: as deep as they go, and then it says why not", asy
   await expect(button.last()).toBeVisible();
   await expect(thread(page)).not.toContainText("none can branch");
 
-  // Where am I: the way up, and the place on the map.
-  const path = thread(page).getByRole("navigation", { name: /Where/ });
-  await expect(path).toContainText(
-    /Payment step.*and 13 threads in between.*Thread at 14/,
-  );
+  // Where am I: the place on the map.
   const here = tree(page).locator("[aria-current]");
   await expect(here).toHaveText(/Thread at 15.*Level 15, Open/);
   await expect(here).toHaveAttribute("aria-level", "16");
@@ -299,18 +306,26 @@ test("threads_nested_offered: as deep as they go, and then it says why not", asy
   );
   await messages(thread(page)).last().hover();
   await expect(button).toHaveCount(0);
-  // In a narrow window only the thread is there, with the same way back.
-  await page.setViewportSize({ width: 500, height: 700 });
-  await expect(tree(page)).toBeHidden();
-  await expect(main(page)).toBeHidden();
+  // In a small window the map would leave no room for what is said, so there is
+  // only the way up.
+  await page.setViewportSize({ width: 500, height: 560 });
+  await expect(tree(page)).toHaveCount(0);
+  const path = page.getByRole("navigation", { name: /^Where .* is$/ });
+  await expect(path).toContainText(
+    /Payment step.*and 14 threads in between.*Thread at 15/,
+  );
   await path.getByRole("link", { name: /Back to .*Thread at 15/ }).click();
   await expect(thread(page).locator("h2").first()).toHaveText("Thread at 15");
-  await page.getByRole("link", { name: "16 threads" }).click();
-  await expect(tree(page)).toBeVisible();
-  await expect(tree(page).getByRole("treeitem").first()).toBeFocused();
-  await page.getByRole("link", { name: "Back to the main" }).click();
+  await path.getByRole("link", { name: "Payment step" }).click();
   await expect(main(page)).toBeVisible();
   await expect(field(main(page))).toBeFocused();
+  // And back to where one was, with the map for whoever wants it.
+  await page.getByRole("link", { name: "16 threads" }).click();
+  await expect(thread(page).locator("h2").first()).toHaveText("Thread at 15");
+  await page.getByRole("button", { name: /^16 threads/ }).click();
+  await expect(path).toHaveCount(0);
+  await expect(here).toHaveText(/Thread at 15/);
+  await expect(here).toBeInViewport();
 });
 
 test("what it begins with leads there, and follows what is deleted", async ({
@@ -330,16 +345,22 @@ test("what it begins with leads there, and follows what is deleted", async ({
   await expect(begins.locator(".hidden-character")).toHaveText("U+202E");
   const there = main(page).locator(`[data-message="${said}"]`);
   await expect(there).toHaveCount(0);
+  await sideBySide(ws, session, id);
+  await expect(there).toHaveCount(0);
 
   await begins.click();
   await expect(there).toBeFocused();
   await expect(there).toBeInViewport();
   // The thread is still open beside it.
-  await expect(page).toHaveURL(new RegExp(`/thread/${id}$`));
+  await expect(thread(page)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/session/${session}$`));
   await expect(there.getByRole("link", { name: /Bold/ })).toBeVisible();
 
   // Where there is room for one, it goes to the other.
   await page.setViewportSize({ width: 600, height: 700 });
+  await expect(thread(page)).toHaveCount(0);
+  await open(ws, session, "thread", id);
+  await expect(main(page)).toHaveCount(0);
   await begins.click();
   await expect(page).toHaveURL(new RegExp(`/session/${session}$`));
   await expect(there).toBeFocused();
@@ -356,7 +377,8 @@ test("what it begins with leads there, and follows what is deleted", async ({
   const other = await fork(ws, session, next, "Other");
   await open(ws, session, "thread", other.id);
   await expect(begins).toContainText("canary-in-a-beginning");
-  await open(ws, session);
+  await open(ws, session, "thread", id);
+  await expect(begins).not.toContainText("canary-in-a-beginning");
   await ws.call("message.purge", { id: next });
   await expect(main(page)).not.toContainText("canary-in-a-beginning");
   const pid = (await ws.goober.enginePid()) as number;
@@ -387,7 +409,8 @@ test("a question in one thread is seen from everywhere", async ({ ws }) => {
   const said = await talk(ws, session, "Hello", "Hello");
   const asking = await fork(ws, session, said, "Costly");
   const other = await fork(ws, session, said, "Other");
-  const page = await open(ws, session, "thread", other.id);
+  await sideBySide(ws, session, other.id);
+  const { page } = ws;
   await ws.call("limits.set", { burst_ask: { micro_usd: 1 } });
   await ws.call("session.send_message", {
     session_id: session,
@@ -403,8 +426,13 @@ test("a question in one thread is seen from everywhere", async ({ ws }) => {
   // Also after the page was loaded again, and where the map is not seen.
   await page.reload();
   await expect(row).toHaveText(/Asks you/);
-  await page.setViewportSize({ width: 600, height: 700 });
+  await page.setViewportSize({ width: 600, height: 560 });
+  const toMap = page.getByRole("button", { name: /2 threads.*Asks you/ });
+  await expect(toMap).toHaveAttribute("aria-expanded", "false");
+  await expect(row).toHaveCount(0);
+  await open(ws, session, "main");
   await page.getByRole("link", { name: /2 threads.*Asks you/ }).click();
+  await toMap.click();
   await row.click();
   await ws.call("limits.set", { burst_ask: "off" });
   await ws.script([{ text: ["Here"], open: true }]);
@@ -456,7 +484,8 @@ test("thread_error_sentences: why no thread was begun, and a name that can chang
   const { session } = await ws.talk();
   const said = await talk(ws, session, "Hello", "Hello");
   const { id } = await fork(ws, session, said);
-  const page = await open(ws, session, "thread", id);
+  await sideBySide(ws, session, id);
+  const { page } = ws;
   const heading = thread(page).locator("h2").first();
   const rename = thread(page).getByRole("button", { name: "Rename" });
   const name = thread(page).getByLabel("What this thread is called");
@@ -506,7 +535,8 @@ test("threads_keyboard_a11y: all of it without a mouse, at every size", async ({
   const inside = await talk(ws, session, "How?", "So", refunds.id);
   await fork(ws, session, inside, "How long?", refunds.id);
   await fork(ws, session, said, "Apple Pay");
-  const page = await open(ws, session);
+  await sideBySide(ws, session, refunds.id);
+  const { page } = ws;
   const row = (name: RegExp) => tree(page).getByRole("treeitem", { name });
   await expect(row(/Apple Pay/)).toBeVisible();
 

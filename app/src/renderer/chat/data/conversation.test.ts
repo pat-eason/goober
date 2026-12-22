@@ -57,6 +57,7 @@ class FakeEngine implements Source {
       created_at: this.seq,
       place: this.seq,
       merge: null,
+      decision: null,
       ...change,
     };
     this.all.push(message);
@@ -258,6 +259,26 @@ test("it loads as far up as a message is", async () => {
   expect(await talk.reach(1)).toBe(true);
   // Before everything there is nothing.
   expect(await talk.reach(0)).toBe(false);
+});
+
+test("draft_survives: a line that was let go comes back where the reader was", async () => {
+  for (let i = 1; i <= 400; i++) engine.say(`m${i}`);
+  const again = new Conversation({ session: "s" }, engine, {
+    id: "m200",
+    place: 200,
+    offset: -12,
+  });
+  const shown: (string | undefined)[] = [];
+  again.watch(() => shown.push(again.shown().chunks[0]?.ids[0]));
+  await again.load();
+  const first = again.shown().chunks[0]?.ids[0];
+  expect(again.shown().chunks.flatMap(({ ids }) => ids)).toContain("m200");
+  expect(again.position?.id).toBe("m200");
+  // It is there at once. The end alone was never shown.
+  expect(new Set(shown.filter((id) => id !== undefined))).toEqual(
+    new Set([first]),
+  );
+  again.close();
 });
 
 test("a part that could not be had can be asked for again", async () => {

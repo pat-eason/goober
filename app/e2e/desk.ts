@@ -3,7 +3,12 @@
 
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { LayoutNode, LayoutTab, WorkLayout } from "@goober/protocol";
+import type {
+  LayoutNode,
+  LayoutStack,
+  LayoutTab,
+  WorkLayout,
+} from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "./goober.ts";
 import { quietShell, screenOf } from "./terminals.ts";
@@ -55,7 +60,7 @@ export class Desk {
   async show(): Promise<void> {
     await this.page.evaluate((hash) => {
       location.hash = hash;
-    }, `#/terminals/${this.project}/${this.session}`);
+    }, `#/projects/session/${this.session}`);
     await expect(this.tabs).not.toHaveCount(0);
   }
 
@@ -120,6 +125,34 @@ export class Desk {
 
   async stored(): Promise<WorkLayout> {
     return this.ws.call("work_layout.get", { place: this.place });
+  }
+  /**
+   * The same once the page shows it. The page is ahead of the engine after what
+   * the user did, and behind it after what another client did.
+   */
+  async settled(): Promise<WorkLayout> {
+    let found: WorkLayout | undefined;
+    await expect(async () => {
+      found = await this.stored();
+      const stored = stacksIn(found.layout).map(({ tabs, active }) => [
+        tabs.length,
+        tabs.findIndex(({ id }) => id === active),
+      ]);
+      expect(await this.#rowsDrawn()).toEqual(stored);
+    }).toPass({ timeout: 10_000 });
+    return found as WorkLayout;
+  }
+  /** For each row, how many tabs it has and which one is in front. */
+  #rowsDrawn(): Promise<number[][]> {
+    return this.rows.evaluateAll((rows) =>
+      rows.map((row) => {
+        const tabs = [...row.querySelectorAll('[role="tab"]')];
+        return [
+          tabs.length,
+          tabs.findIndex((tab) => tab.ariaSelected === "true"),
+        ];
+      }),
+    );
   }
   get place() {
     return { session: this.session };
@@ -230,6 +263,14 @@ export const tabOf = (
   flags: LayoutTab["flags"] = null,
 ): LayoutTab => ({ id: anId(), kind, ref, flags });
 
+/** The panes of a layout, from the left and from the top. */
+export const stacksIn = (layout: LayoutNode): LayoutStack[] =>
+  "stack" in layout
+    ? [layout.stack]
+    : [layout.split.a, layout.split.b].flatMap(stacksIn);
+export const tabsIn = (layout: LayoutNode): LayoutTab[] =>
+  stacksIn(layout).flatMap(({ tabs }) => tabs);
+
 export const paneOf = (...tabs: LayoutTab[]): LayoutNode => ({
   stack: { id: anId(), tabs, active: tabs[0]?.id ?? null },
 });
@@ -240,3 +281,25 @@ export const splitOf = (
   b: LayoutNode,
   ratio = 0.5,
 ): LayoutNode => ({ split: { id: anId(), direction, ratio, a, b } });
+
+/** A session and one of its threads, as somebody who reads both has them. */
+export async function sideBySide(
+  ws: Workspace,
+  session: string,
+  thread: string,
+): Promise<void> {
+  const place = { session };
+  const { version } = await ws.call("work_layout.get", { place });
+  await ws.call("work_layout.set", {
+    place,
+    layout: splitOf(
+      "row",
+      paneOf(tabOf("session", session)),
+      paneOf(tabOf("thread", thread)),
+    ),
+    base_version: version,
+  });
+  await ws.open("projects", "session", session, "thread", thread);
+  await expect(ws.page.locator(".session-body > .talk")).toBeVisible();
+  await expect(ws.page.locator(".thread")).toBeVisible();
+}

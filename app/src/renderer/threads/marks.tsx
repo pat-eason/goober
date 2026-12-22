@@ -5,13 +5,14 @@ import type { Message, Thread } from "@goober/protocol";
 import type { Line } from "../chat/data/conversation.ts";
 import { useConversation, useShown } from "../chat/data/talk.ts";
 import { explainUndone } from "../nav/data/problems.ts";
-import { goTo, placeOf } from "../nav/places.ts";
+import { placeOf } from "../nav/places.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Button, useAction } from "../settings/parts/parts.tsx";
 import { WaitingDot } from "../shell/icons.tsx";
 import { branch, useThreads } from "./data/threads.ts";
 import { canBranch, isOver, type Threads } from "./data/tree.ts";
 import { BranchIcon, stateOf, ThreadName } from "./names.tsx";
+import { openThread, toLine } from "./open.ts";
 
 /** Whether agents are shown this message, so that a thread can begin with it. */
 const isSaid = ({ place, state, body }: Message): boolean =>
@@ -25,8 +26,7 @@ function useBranch() {
     branch: (message: Message) =>
       void run(async () => {
         try {
-          const thread = await branch(message);
-          goTo(placeOf.thread(thread.session_id, thread.id));
+          openThread(await branch(message));
           announce("A new thread. It begins with everything said up to there.");
         } catch (error) {
           // There is no room beside a message to say why.
@@ -76,7 +76,7 @@ export function StartThread({ line }: { line: Line }) {
       onClick={() => branch(last)}
     >
       <BranchIcon />
-      Start a thread
+      <span className="word">Start a thread</span>
     </Button>
   );
 }
@@ -94,7 +94,7 @@ function branchesAt(threads: Threads): Map<string | null, Thread[]> {
 
 /** Below a message: the threads that begin with it. */
 export function Branches({
-  message: { id, session_id },
+  message: { id, session_id, thread_id },
 }: {
   message: Message;
 }) {
@@ -111,6 +111,7 @@ export function Branches({
             <a
               className="branch"
               href={placeOf.thread(session_id, thread.id)}
+              onClick={toLine(session_id, thread.id, thread_id ?? undefined)}
               data-status={thread.status}
             >
               <ThreadName threads={known.threads} thread={thread} />

@@ -17,6 +17,9 @@ const heading = (page: Page) => page.locator("main h1");
 const tree = (page: Page) => page.locator('[data-tour-part="nav-tree"]');
 const idIn = (page: Page) =>
   page.evaluate(() => location.hash.split("/").at(-1) as string);
+/** Of the project whose page or new session it is. */
+const projectIn = (page: Page) =>
+  page.evaluate(() => location.hash.split("/")[3] as string);
 
 test("settings_flow: an agent, a channel, a project in a folder and a session", async ({
   ws,
@@ -68,9 +71,12 @@ test("settings_flow: an agent, a channel, a project in a folder and a session", 
   await page.getByLabel("Project name").fill("checkout");
   await page.getByRole("button", { name: "Choose folder" }).click();
   await expect(page.locator(".path")).toHaveText(folder);
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(heading(page)).toHaveText("checkout");
-  const project = await idIn(page);
+  // The first session can begin right away.
+  await expect(heading(page)).toHaveText("New session");
+  await expect(page.locator("main textarea")).toBeFocused();
+  const project = await projectIn(page);
   expect(await ws.call("project.get", { id: project })).toMatchObject({
     channel_id: channel,
     workspace: {
@@ -81,12 +87,10 @@ test("settings_flow: an agent, a channel, a project in a folder and a session", 
 
   // Until here nobody was asked anything. The first message is the first cost.
   expect(await ws.requests()).toEqual([]);
-  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
-  await page.getByRole("button", { name: "New session" }).click();
-  const session = await ws.begun();
-  expect(await ws.requests()).toEqual([]);
+  expect((await ws.call("session.list", {})).items).toEqual([]);
   await page.locator("main textarea").fill("Where do we start?");
   await page.keyboard.press("Enter");
+  const session = await ws.begun();
   await expect(
     tree(page).getByRole("link", { name: "Where do we start?" }),
   ).toHaveAttribute("aria-current", "page");
@@ -268,8 +272,8 @@ test("identifiers_ui: the next colour and icon, and another one everywhere at on
     await page.getByRole("button", { name: "Choose folder" }).click();
     await expect(page.locator(".path")).toBeVisible();
     await page.getByRole("button", { name: "Create project" }).click();
-    await expect(heading(page)).toHaveText(`project-${name}`);
-    made.project.push(await idIn(page));
+    await expect(heading(page)).toHaveText("New session");
+    made.project.push(await projectIn(page));
   }
   for (const [at, name] of ["First", "Second"].entries()) {
     const look = `${COLORS[at]} ${ICONS[at]}`;
@@ -475,7 +479,7 @@ test("followup_controls: what was put away comes back", async ({ ws }) => {
   await expect(tree(page)).not.toContainText("Payment step");
   await expect(toast).toContainText("Payment step⁩ is closed");
   expect((await ws.call("session.get", { id: session })).state).toBe("closed");
-  await ws.open("projects", "project", project);
+  await ws.open("projects", "project", project, "page");
   await page.getByRole("main").getByText("Payment step").click();
   await page.getByRole("link", { name: "Session settings" }).click();
   await page.getByRole("button", { name: "Open again" }).click();
@@ -624,7 +628,7 @@ test("names: somebody's text is text, whatever is in it", async ({ ws }) => {
   expect(await page.evaluate(() => document.title)).toBe("Goober");
 
   // It runs the other way, inside its own place and nowhere else.
-  await ws.open("projects", "project", project);
+  await ws.open("projects", "project", project, "page");
   const name = heading(page).locator(".name");
   expect(await name.evaluate((name) => name.tagName)).toBe("BDI");
   expect(await name.evaluate((name) => getComputedStyle(name).direction)).toBe(
@@ -647,7 +651,8 @@ test("names: somebody's text is text, whatever is in it", async ({ ws }) => {
     for (const address of [
       ["projects"],
       ["projects", "session", session],
-      ["projects", "project", project],
+      ["projects", "project", project, "page"],
+      ["projects", "project", project, "new"],
       ["projects", "channel", channel],
       ["agents", margo],
       ["settings", "keys"],
@@ -704,7 +709,8 @@ async function everyScreen(ws: Workspace): Promise<string[][]> {
     ["projects", "channel", channel],
     ["projects", "channel", archived],
     ["projects", "channel", purged],
-    ["projects", "project", project],
+    ["projects", "project", project, "page"],
+    ["projects", "project", project, "new"],
     ["projects", "project", project, "settings"],
     ["projects", "session", session],
     ["projects", "session", session, "settings"],
@@ -739,6 +745,7 @@ test("a11y: every screen, empty and not, and everything by keyboard", async ({
     // begins in its first field, or with the first thing to do.
     const isTalk =
       (address[1] === "session" && address.length === 3) ||
+      (address[1] === "project" && address[3] === "new") ||
       address[1] === "new-session";
     const isForm =
       address.includes("new") ||
@@ -1018,12 +1025,14 @@ test("worktree: each state is one line, and follows the engine", async ({
     creating: "still making",
     setup_running: "is running",
     setup_failed: "didn't finish",
-    missing: "isn't where it was",
     removing: "to the Trash",
     trashed: "is in the Trash",
     forgotten: "doesn't know",
   };
   for (const settings of ["", "/settings"]) {
+    // The page of the project has a heading for it, and other pages a line.
+    if (settings === "") said.missing = "folder is gone";
+    else said.missing = "isn't where it was";
     await page.evaluate((settings) => {
       location.hash = `#/projects/project/p${settings}`;
     }, settings);

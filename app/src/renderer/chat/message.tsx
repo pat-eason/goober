@@ -107,7 +107,12 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           </span>
         </p>
       ) : message.merge ? (
-        <MergeText merge={message.merge} body={body} />
+        <MergeText
+          merge={message.merge}
+          body={body}
+          session={message.session_id}
+          thread={message.thread_id ?? undefined}
+        />
       ) : (
         blocks && blocks.length > 0 && <Text blocks={blocks} />
       )}

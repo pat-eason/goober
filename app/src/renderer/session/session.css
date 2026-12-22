@@ -1,0 +1,71 @@
+/* A session fills the screen, and only what is in its tabs scrolls. */
+
+.screen:has(.workspace) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.screen:has(.workspace) main {
+  gap: 0;
+  height: 100%;
+}
+
+.workspace {
+  display: flex;
+  flex: 1 1 0px;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A session that is still to begin. What it says is right above the field. */
+.new-session {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: safe end;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.new-session-about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: var(--size-text-column);
+  padding: var(--space-5);
+}
+
+.new-session-about h2 {
+  font-size: var(--text-screen);
+  line-height: var(--line-tight);
+  overflow-wrap: anywhere;
+}
+
+.new-session > .talk-end {
+  max-height: none;
+}
+
+/* What goes on in a session, at the end of its row in the sidebar. It stands
+   still there: what moves is the tab that the row leads to. */
+.row-state {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  margin-inline: auto var(--space-1);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.row-state, .home-track) > .tab-mark[data-state] {
+  position: relative;
+  flex: none;
+  inset: 0;
+}
+
+/* The state of the folder or what is missing, as on Home. */
+.new-session-need > .home-need {
+  margin: var(--space-3) var(--space-3) 0;
+}

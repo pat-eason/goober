@@ -194,12 +194,14 @@ impl Desk {
     }
 
     pub fn message_of_kind(&self, session: &Id, kind: &'static str, text: &str) -> Id {
+        // Only Goober writes what tells of a decision.
+        let author = if kind == "decision" { "system" } else { "user" };
         self.add(
             "message",
             vec![
                 ("session_id", To::Value(session.into())),
                 ("kind", To::Value(kind.into())),
-                ("author", To::Value("user".into())),
+                ("author", To::Value(author.into())),
                 ("body_content_id", To::Text(ContentKind::MESSAGE, text)),
                 ("state", To::Value("complete".into())),
                 ("placed_seq", To::Value(Value::SEQ)),

@@ -8,10 +8,11 @@ import { outbox } from "../chat/data/talk.ts";
 import { offeredProjects, usualProject } from "../home/choices.ts";
 import { NEW } from "../home/new-session.ts";
 import { plainName, plainSession } from "../identifiers/names.tsx";
+import { draftOfNew } from "../session/begin.ts";
 import { SetupCount } from "../setup/left.tsx";
 import { addressOf } from "../shell/routes.ts";
 import { useAll } from "./data/workspace.ts";
-import { AGENTS, HOME, PROJECTS } from "./places.ts";
+import { AGENTS, HOME, NEW as NEW_IN, PROJECTS } from "./places.ts";
 
 /** What an agent joins who is made for the place that the user came from. */
 export interface Joins {
@@ -78,7 +79,11 @@ export function useWayBack(from: readonly string[]): WayBack | undefined {
   const project = kind === "project" ? projects.get(id) : undefined;
   if (project) {
     const name = plainName(project.name);
-    return { href, name, joins: { what: "project", id, name } };
+    const joins = { what: "project", id, name } as const;
+    // One that is still to begin there. What was written is in it.
+    if (from[3] !== NEW_IN) return { href, name, joins };
+    const isWritten = outbox.draft(draftOfNew(id)).trim() !== "";
+    return { href, name: isWritten ? "your message" : "New session", joins };
   }
   const session = kind === "session" ? sessions.get(id) : undefined;
   if (session) {

@@ -76,6 +76,7 @@ class LongTalk {
       created_at: 1_700_000_000_000 + place * 1_000,
       place,
       merge: null,
+      decision: null,
     };
   }
 
@@ -229,6 +230,14 @@ class LongTalk {
         };
         return { seq, value: { agents: [reading] } };
       }
+      case "work_layout.get": {
+        const tab = { id: "t", kind: "session", ref: "s", flags: null };
+        const layout = { stack: { id: "k", tabs: [tab], active: tab.id } };
+        const place = { session: "s" };
+        return { place, version: 0, layout, drawer: null, files: [] };
+      }
+      case "work_layout.marks":
+        return [];
       case "message.get": {
         const value = this.all.find(({ id }) => id === params.id);
         return value && { seq, value };

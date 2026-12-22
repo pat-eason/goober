@@ -14,6 +14,7 @@ use goober_protocol::threads::ThreadStatus;
 use goober_protocol::workspace::{ById, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, Value, WriteTx};
 
+use super::decisions;
 use super::tasks;
 use super::thread_merge::route;
 use super::threads::{ThreadError, find, parse};
@@ -23,7 +24,8 @@ use crate::database::Database;
 use crate::registry::Registry;
 
 /// In one transaction. The tasks that were set aside with the thread are back on
-/// the list. Suggestions that were skipped with it stay skipped.
+/// the list. Suggestions that were skipped with it stay skipped. Questions that
+/// were open are open again, and builds are told again what was decided.
 pub(super) fn restore(
     tx: &mut WriteTx<'_>,
     actor: Actor,
@@ -47,6 +49,10 @@ pub(super) fn restore(
             .row(RowChange::update("thread", [("id", id.into())], row)),
     )?;
     let (tasks, tasks_elsewhere) = tasks::thread_back(tx, actor, id)?;
+    decisions::thread_back(tx, actor, id)?;
+    // The session can have been closed when the user decided, and the thread let
+    // go when it was opened again.
+    decisions::deliver(tx, &session)?;
     let route = route(tx, id)?;
     let into = route.into.thread.as_ref();
     Ok(RestoredThread {

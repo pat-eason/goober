@@ -11,7 +11,7 @@
 
 use goober_text::fence::Fences;
 
-use crate::{Text, limits};
+use crate::{Text, decisions, limits};
 
 /// Stands alone above the list.
 pub const HEADER: &str = "TASKS:";
@@ -30,8 +30,12 @@ pub struct Block {
 }
 
 /// The list at the end of a message. None when there is none, or when there is
-/// any doubt that the author meant it as one.
+/// any doubt that the author meant it as one. That is also when the message has
+/// the header of a question: [`decisions`] says so then.
 pub fn read(message: &str) -> Option<Block> {
+    if Headers::of(message).decisions.all > 0 {
+        return None;
+    }
     let mut block = Block::default();
     for line in lines_in(message)? {
         match task(line) {
@@ -43,27 +47,73 @@ pub fn read(message: &str) -> Option<Block> {
     Some(block)
 }
 
+/// The lines of a message, and whether each is the author's own: in no code and
+/// in no quote.
+fn lines(message: &str) -> impl Iterator<Item = (&str, bool)> {
+    let mut fences = Fences::default();
+    let mut quoted = false;
+    message.split('\n').map(move |line| {
+        let outside = fences.is_outside(line);
+        // A quote goes on until an empty line, also without its mark.
+        quoted = line.trim_start().starts_with('>') || (quoted && !line.trim().is_empty());
+        (line, outside && !quoted)
+    })
+}
+
+/// How often a header stands in a message.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Seen {
+    /// As a line of the author's own.
+    pub(crate) own: usize,
+    /// Anywhere, so also where the author only shows it.
+    pub(crate) all: usize,
+}
+
+/// The headers of a message, of both kinds.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Headers {
+    pub(crate) tasks: Seen,
+    pub(crate) decisions: Seen,
+}
+
+impl Headers {
+    pub(crate) fn of(message: &str) -> Self {
+        let mut headers = Self::default();
+        for (line, own) in lines(message) {
+            let asks = |line: &str| line.starts_with(decisions::HEADER);
+            headers.tasks.own += usize::from(own && line == HEADER);
+            headers.decisions.own += usize::from(own && asks(line));
+            // Something in it can end a line for somebody, who then sees more
+            // than one.
+            for line in line.split(ends_a_line) {
+                let start = line.trim_start();
+                let shown = match start.starts_with('>') {
+                    true => start.trim_start_matches(|it: char| it == '>' || it.is_whitespace()),
+                    false => line,
+                };
+                headers.tasks.all += usize::from(shown == HEADER);
+                headers.decisions.all += usize::from(asks(shown));
+            }
+        }
+        headers
+    }
+}
+
 /// The lines under the header, without their dash. The header is alone on its
 /// line, and there only once. A line like it in code or in a quote means that
 /// somebody shows a list, and then none is read. After the list there can only
 /// be empty lines.
 pub(crate) fn lines_in(message: &str) -> Option<Vec<&str>> {
-    let mut fences = Fences::default();
-    let mut quoted = false;
     let mut found: Option<Vec<&str>> = None;
     let mut over = false;
-    for line in message.split('\n') {
-        let outside = fences.is_outside(line);
-        let empty = line.trim().is_empty();
-        // A quote goes on until an empty line, also without its mark.
-        quoted = line.trim_start().starts_with('>') || (quoted && !empty);
+    for (line, own) in lines(message) {
         if line == HEADER {
-            if found.is_some() || !outside || quoted {
+            if found.is_some() || !own {
                 return None;
             }
             found = Some(Vec::new());
         } else if let Some(lines) = &mut found {
-            if empty {
+            if line.trim().is_empty() {
                 over = true;
             } else if over {
                 return None;
@@ -92,12 +142,16 @@ pub(crate) fn task(line: &str) -> Option<Text> {
 /// A part of a line without the spaces around it. None when it is too long, or
 /// has something in it that ends a line for somebody.
 pub(crate) fn part(text: &str, most: usize) -> Option<String> {
-    let ends = |it: char| matches!(it, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}');
-    if text.contains(ends) {
+    if text.contains(ends_a_line) {
         return None;
     }
     let text = text.trim();
     text.chars().nth(most).is_none().then(|| text.to_owned())
+}
+
+/// Whether some program goes to the next line here.
+pub(crate) fn ends_a_line(it: char) -> bool {
+    matches!(it, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
 #[cfg(test)]

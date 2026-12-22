@@ -10,8 +10,15 @@ import { begin, NEW, useNewSession } from "../home/new-session.ts";
 import { useTroubles } from "../home/troubles.ts";
 import { plainName } from "../identifiers/names.tsx";
 import { setLimits, useLimits, useOne } from "../nav/data/workspace.ts";
-import { addressFrom, goTo, PROJECTS, placeOf } from "../nav/places.ts";
+import {
+  addressFrom,
+  goTo,
+  NEW as INSIDE,
+  PROJECTS,
+  placeOf,
+} from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
+import { beginIn, draftOfNew, useWho } from "../session/begin.ts";
 import { ASK, DAY } from "../settings/limits.tsx";
 import { bothChosen } from "../settings/limits-first.ts";
 import { formatDollars, parseDollars } from "../settings/money.ts";
@@ -195,15 +202,21 @@ const TWO =
 
 /** What comes after this, which is what the button says. */
 function useWay(from: readonly string[]): Way {
-  const [screen, kind, id = ""] = from;
+  const [screen, kind, id = "", part] = from;
   const isSession = screen === PROJECTS && kind === "session";
   const isNew = screen === PROJECTS && kind === "new-session";
+  /** One that is still to begin in the workspace of its project. */
+  const isInside = screen === PROJECTS && kind === "project" && part === INSIDE;
   const session = useOne("sessions", isSession ? id : "");
-  const its = useOne("projects", session?.project_id ?? "");
+  const its = useOne("projects", isInside ? id : (session?.project_id ?? ""));
+  const own = useWho(isInside ? its : undefined);
+  const draft = useDraft(draftOfNew(isInside ? id : ""));
+  const ownTroubles = useTroubles(own.all.map(({ agent }) => agent));
   const next = useNewSession(isNew && id !== "" ? id : undefined);
+  const leader = (isInside ? own : next).lead?.id ?? "";
   const agent = useOne(
     "agents",
-    session ? (session.lead ?? session.agents[0] ?? "") : (next.lead?.id ?? ""),
+    session ? (session.lead ?? session.agents[0] ?? "") : leader,
   );
   const text = useDraft(NEW);
   const waits = text.trim() !== "";
@@ -218,8 +231,34 @@ function useWay(from: readonly string[]): Way {
   const lead = `${paid} ${TWO}`;
   const title = "One step before your session starts";
 
+  if (its && !session) {
+    const { all, lead: who } = own;
+    const name = plainName(its.name);
+    const place = { name, href: placeOf.projectPage(its.id) };
+    const back = addressFrom(from);
+    // Whoever only looked around has nothing to send yet.
+    const isWaiting = draft.trim() !== "";
+    const canStart = isWaiting && ownTroubles.size === 0 && who !== undefined;
+    return {
+      title: canStart ? title : NAME,
+      lead,
+      place,
+      waiting: isWaiting ? { to: name, text: draft } : undefined,
+      ...(canStart ? { starts: `Start your session in ${name}` } : {}),
+      go: async () =>
+        goTo(
+          canStart
+            ? placeOf.session(await beginIn(its.id, { all, lead: who }, draft))
+            : back,
+        ),
+      no: back,
+    };
+  }
   if (session && its) {
-    const place = { name: plainName(its.name), href: placeOf.project(its.id) };
+    const place = {
+      name: plainName(its.name),
+      href: placeOf.projectPage(its.id),
+    };
     return {
       title,
       lead,
@@ -234,7 +273,7 @@ function useWay(from: readonly string[]): Way {
   const about =
     project !== undefined && (waits || isNew)
       ? {
-          place: { name, href: placeOf.project(project.id) },
+          place: { name, href: placeOf.projectPage(project.id) },
           waiting: waits ? { to: name, text } : undefined,
         }
       : { place: { name: "Home", href: placeOf.home } };

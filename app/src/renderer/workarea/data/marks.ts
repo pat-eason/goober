@@ -1,118 +1,180 @@
-// Which tabs wait for the user, as the engine says it and from nothing else. No
-// output of a program, no title and no file can change a mark.
+// What waits for the user and what is at work, in each tab and in each place, as
+// the engine says it and from nothing else. No output of a program, no title and
+// no file can change a mark.
 //
 // The engine sends no message when it changes. So it is asked again after
-// everything that can change it.
+// everything that can change it. The tabs, the sidebar and Home all read this.
 
-import type { Place, PlaceMarks, WaitingMark } from "@goober/protocol";
+import type {
+  Place,
+  PlaceMarks,
+  WaitingMark,
+  WorkLayoutChanged,
+} from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
-import { listen } from "../../nav/data/workspace.ts";
+import { Asked } from "../../nav/data/asked.ts";
+import { readAll } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
 import { thingOf } from "../layout/tree.ts";
 import { placeKey } from "./area.ts";
 
 /** By what the tab shows: see `thingOf`. */
 export type Marks = ReadonlyMap<string, WaitingMark>;
-const NONE: Marks = new Map();
 
-const ABOUT = ["coding_run", "burst", "terminal", "session", "thread"];
-const LIVE = ["coding_run.question", "work_layout.changed"];
+/** What goes on in all tabs of a place together. */
+export interface Activity {
+  /** Tabs that wait for the user, as many as have the amber mark. */
+  waiting: number;
+  /** Tabs where nobody can tell. */
+  unsure: number;
+  /** Coding agents at work. */
+  runs: number;
+  terminals: number;
+}
 
-/** Many events can come at once, and one answer is good for all of them. */
+interface PlaceState {
+  marks: Marks;
+  activity: Activity;
+}
+
+const NOTHING: PlaceState = {
+  marks: new Map(),
+  activity: { waiting: 0, unsure: 0, runs: 0, terminals: 0 },
+};
+
+const ABOUT = [
+  "coding_run",
+  "burst",
+  "decision",
+  "terminal",
+  "session",
+  "thread",
+];
+/** The inbox changes when something that was put off is due again. */
+const LIVE = ["coding_run.question", "inbox.changed", "work_layout.changed"];
 const TOGETHER_MS = 60;
 
-const canChange = (message: Delivery): boolean =>
-  (message.push === "event" && ABOUT.includes(message.entity_type)) ||
-  (message.push === "live" && LIVE.includes(message.kind)) ||
-  message.push === "subscribed";
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
+
+/** Undefined when the message doesn't say, and then it can be any of them. */
+function projectOf(message: Delivery): string | undefined {
+  const ofSession = (id = "") => readAll("sessions").get(id)?.project_id;
+  if (message.push === "live" && message.kind === "work_layout.changed") {
+    const { place } = message.payload as WorkLayoutChanged;
+    if (place === "home") return undefined;
+    return "new" in place ? place.new : ofSession(place.session);
+  }
+  if (message.push !== "event") return undefined;
+  const { data, entity_id, entity_type } = message;
+  return (
+    text(data.project_id) ??
+    ofSession(entity_type === "session" ? entity_id : text(data.session_id))
+  );
+}
+
+export const activityOf = ({
+  tabs,
+  runs_working,
+  terminals_running,
+}: PlaceMarks): Activity => {
+  const waiting = tabs.filter((mark) => "waiting" in mark).length;
+  return {
+    waiting,
+    unsure: tabs.length - waiting,
+    runs: runs_working,
+    terminals: terminals_running,
+  };
+};
 
 class ProjectMarks {
-  readonly #project: string;
-  readonly #listeners = new Set<() => void>();
-  #places = new Map<string, Marks>();
-  #stop: (() => void) | undefined;
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #asking = false;
-  #again = false;
+  readonly #asked: Asked<ReadonlyMap<string, PlaceState>>;
+  /** As the engine said it, to tell whether a place has changed. */
+  #said = new Map<string, string>();
 
   constructor(project: string) {
-    this.#project = project;
-  }
-
-  readonly of = (place: Place): Marks =>
-    this.#places.get(placeKey(place)) ?? NONE;
-
-  readonly watch = (changed: () => void): (() => void) => {
-    this.#listeners.add(changed);
-    if (this.#stop === undefined) {
-      this.#stop = listen((message) => {
-        if (canChange(message)) this.#soon();
-      });
-      void this.#ask();
-    }
-    return () => {
-      this.#listeners.delete(changed);
-      if (this.#listeners.size > 0) return;
-      this.#stop?.();
-      this.#stop = undefined;
-      clearTimeout(this.#timer);
-      this.#timer = undefined;
-    };
-  };
-
-  #soon(): void {
-    this.#timer ??= setTimeout(() => {
-      this.#timer = undefined;
-      void this.#ask();
-    }, TOGETHER_MS);
-  }
-
-  async #ask(): Promise<void> {
-    // What is on its way can be from before this.
-    this.#again = this.#asking;
-    if (this.#asking) return;
-    this.#asking = true;
-    try {
-      const found = await call("work_layout.marks", {
-        project_id: this.#project,
-      });
-      this.#keep(found);
-    } catch {
-      // There is no connection, and `subscribed` comes once there is.
-    } finally {
-      this.#asking = false;
-    }
-    if (this.#again) void this.#ask();
-  }
-
-  #keep(found: readonly PlaceMarks[]): void {
-    this.#places = new Map(
-      found.flatMap(({ place, tabs }) =>
-        place === null
-          ? []
-          : [
-              [
-                placeKey(place),
-                new Map(tabs.map((mark) => [thingOf(mark), mark])),
-              ] as const,
-            ],
-      ),
+    this.#asked = new Asked(
+      async () =>
+        this.#keep(await call("work_layout.marks", { project_id: project })),
+      (message) =>
+        (message.push === "live"
+          ? LIVE.includes(message.kind)
+          : message.push === "event" && ABOUT.includes(message.entity_type)) &&
+        (projectOf(message) ?? project) === project,
+      TOGETHER_MS,
     );
-    for (const listener of this.#listeners) listener();
+    this.watch = this.#asked.watch;
+  }
+
+  readonly watch: Asked<unknown>["watch"];
+
+  readonly of = (place: Place): PlaceState =>
+    this.#asked.now()?.get(placeKey(place)) ?? NOTHING;
+
+  /** Where nothing is new it stays the same object, and nobody draws again. */
+  #keep(found: readonly PlaceMarks[]): ReadonlyMap<string, PlaceState> {
+    const before = this.#asked.now();
+    const said = new Map<string, string>();
+    const places = new Map<string, PlaceState>();
+    for (const each of found) {
+      if (each.place === null) continue;
+      const key = placeKey(each.place);
+      const words = JSON.stringify(each);
+      const old = this.#said.get(key) === words ? before?.get(key) : undefined;
+      said.set(key, words);
+      places.set(
+        key,
+        old ?? {
+          marks: new Map(each.tabs.map((mark) => [thingOf(mark), mark])),
+          activity: activityOf(each),
+        },
+      );
+    }
+    this.#said = said;
+    return places;
   }
 }
 
 const projects = new Map<string, ProjectMarks>();
 const ignore = () => () => {};
 
-/** Those of the tabs in one place. Nothing waits where there is no project. */
-export function useMarks(place: Place, project: string | undefined): Marks {
-  let marks = projects.get(project ?? "");
-  if (marks === undefined && project !== undefined) {
-    marks = new ProjectMarks(project);
-    projects.set(project, marks);
-  }
-  const read = () => marks?.of(place) ?? NONE;
+function marksOf(project: string): ProjectMarks {
+  const marks = projects.get(project) ?? new ProjectMarks(project);
+  projects.set(project, marks);
+  return marks;
+}
+
+/** Nothing goes on where there is no project. */
+function usePlace<T>(
+  place: Place,
+  project: string | undefined,
+  part: (state: PlaceState) => T,
+): T {
+  const marks = project === undefined ? undefined : marksOf(project);
+  const read = () => part(marks?.of(place) ?? NOTHING);
   return useSyncExternalStore(marks?.watch ?? ignore, read, read);
+}
+
+/** Those of the tabs in one place. */
+export const useMarks = (place: Place, project: string | undefined): Marks =>
+  usePlace(place, project, ({ marks }) => marks);
+
+export const useActivity = (
+  place: Place,
+  project: string | undefined,
+): Activity => usePlace(place, project, ({ activity }) => activity);
+
+/** Tabs that wait in any of these sessions of a project. */
+export function useWaitingIn(
+  sessions: readonly { id: string }[],
+  project: string,
+): number {
+  const marks = marksOf(project);
+  const read = () =>
+    sessions.reduce(
+      (all, { id }) => all + marks.of({ session: id }).activity.waiting,
+      0,
+    );
+  return useSyncExternalStore(marks.watch, read, read);
 }

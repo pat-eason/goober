@@ -3,6 +3,7 @@
 
 import { LAYOUT_LIMITS } from "@goober/protocol";
 import { EngineError } from "../../shell/engine.ts";
+import { DRAG_IT_BACK, FOLDER } from "../../workspaces/words.ts";
 
 const KEYCHAIN =
   "The Mac Keychain didn't let Goober in. Unlock it, or allow Goober when macOS asks, and try again.";
@@ -302,16 +303,11 @@ const SENTENCES: Record<string, string> = {
 
   // Getting one back.
   workspace_not_trashed: "The folder isn't in the Trash.",
-  trash_place_unknown:
-    "Goober doesn't know where in the Trash the folder is. Drag it back to where it was, and choose Recover.",
-  not_in_trash:
-    "The folder isn't in the Trash any more. If you put it back yourself, choose Recover. If it was deleted, Recover makes a new one from the branch.",
-  trash_not_allowed:
-    "macOS doesn't let Goober into the Trash. Drag the folder back to where it was, and choose Recover.",
-  not_restored:
-    "The folder couldn't be put back, so it is still in the Trash. Drag it to where it was, and choose Recover.",
-  reattach_unavailable:
-    "Git can't take this folder back as it is. Nothing in it has changed. Move it somewhere else, choose Recover for a new one from the branch, and copy over what you need.",
+  trash_place_unknown: `Goober doesn't know where in the Trash the folder is. ${DRAG_IT_BACK}`,
+  not_in_trash: `The folder isn't in the Trash any more. If you put it back yourself, choose ${FOLDER.rebuild}, and Goober takes it as it is. If it was deleted, that makes a new one from the branch.`,
+  trash_not_allowed: `macOS doesn't let Goober into the Trash. ${DRAG_IT_BACK}`,
+  not_restored: `The folder couldn't be put back, so it is still in the Trash. ${DRAG_IT_BACK}`,
+  reattach_unavailable: `Git can't take this folder back as it is. Nothing in it has changed. Move it somewhere else, choose ${FOLDER.rebuild} for a new one from the branch, and copy over what you need.`,
   workspace_unfinished_work:
     "Git is in the middle of a rebase or a merge here, or has submodules of it. Put the folder back to go on with that. A new one would lose it.",
 

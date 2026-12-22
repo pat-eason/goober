@@ -90,7 +90,8 @@ fn envelope_decisions_section() {
     let outside: Vec<_> = outside.filter(|line| !line.is_empty()).collect();
     assert!(!fences.is_open());
     let label = review["tasks"][0]["label"].as_str().expect("a label");
-    assert!(outside[0].starts_with("Brief, ") && outside[1].starts_with("Decisions "));
+    let from_the_plan = "Goober added this from this session's plan. ";
+    assert!(outside[0].starts_with("Brief, ") && outside[1].starts_with(from_the_plan));
     assert_eq!(
         outside[2..],
         [

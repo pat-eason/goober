@@ -95,6 +95,36 @@
   color: var(--color-ink-soft);
 }
 
+.tree-line {
+  position: relative;
+}
+
+/* On the row that the pointer or the keyboard is at. Without room for it on all
+   of them the names would be cut for it. */
+.tree-plus {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  opacity: 0;
+}
+
+.tree-plus:hover {
+  color: var(--color-ink);
+}
+
+.tree-line:is(:hover, :focus-within) > .tree-plus {
+  opacity: 1;
+}
+
+.tree-line:is(:hover, :focus-within) > .tree-project {
+  padding-inline-end: 34px;
+}
+
 .tree-session {
   padding-inline-start: 33px;
 }

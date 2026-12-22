@@ -148,6 +148,7 @@ export const INBOX_LIMITS = {
   quotes: 2,
   quote: 280,
   tasks: 3,
+  decision: 1400,
   news: 50,
 } as const;
 

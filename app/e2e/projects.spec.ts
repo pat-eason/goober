@@ -4,6 +4,7 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { LIMITS } from "@goober/protocol";
 import type { Page } from "@playwright/test";
+import { quietShell } from "./terminals.ts";
 import {
   checkout,
   expect,
@@ -260,17 +261,28 @@ async function repository(ws: Workspace): Promise<string> {
 test("a project leads to its terminals for as long as it is open", async ({
   ws,
 }) => {
+  await quietShell(ws.goober);
   const { project } = await ws.project();
   const { page } = ws;
+  // They are tabs beside its session, and a session is where a project leads.
   await ws.open("projects", "project", project);
-  const link = page.locator("main").getByRole("link", { name: "Terminals" });
-  await link.click();
-  await expect(page).toHaveURL(new RegExp(`#/terminals/${project}$`));
-  await expect(page.getByLabel("Terminals in")).toHaveValue(project);
+  await expect(page).toHaveURL(new RegExp(`/project/${project}/new$`));
+  await page.getByRole("button", { name: "New tab" }).click();
+  await page.getByRole("menuitem", { name: "Terminal", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Terminal 1" })).toBeVisible();
+  const terminals = async () =>
+    (await ws.call("terminal.list", {})).items.map((each) => [
+      each.project_id,
+      each.state,
+    ]);
+  await expect.poll(terminals).toEqual([[project, "running"]]);
+  await page.locator(".xterm-helper-textarea").focus();
+  await page.keyboard.type("exit\n");
+  await expect.poll(terminals).toEqual([[project, "exited"]]);
   await ws.call("project.close", { id: project });
   await ws.open("projects", "project", project);
   await expect(page.getByText("Closed. Nothing new can start")).toBeVisible();
-  await expect(link).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New tab" })).toHaveCount(0);
 });
 
 test("worktree: a project in one can be used, whatever became of its folder", async ({
@@ -293,7 +305,7 @@ test("worktree: a project in one can be used, whatever became of its folder", as
   // Ready: nothing to say, apart from the branch.
   const fine = await create("pricing");
   await expect.poll(() => state(fine.id)).toBe("ready");
-  await ws.open("projects", "project", fine.id);
+  await ws.open("projects", "project", fine.id, "page");
   await expect(page.locator(".facts")).toContainText("goober/pricing");
   await expect(page.getByText("not isolated")).toHaveCount(0);
   await expect(line).toHaveCount(0);
@@ -306,28 +318,35 @@ test("worktree: a project in one can be used, whatever became of its folder", as
   await expect(line).toContainText("isn't where it was");
   expect(await violations(page)).toEqual([]);
   await line.getByRole("link", { name: "See what you can do" }).click();
-  await page.getByRole("button", { name: "Look again" }).click();
+  await page.getByRole("button", { name: "Check again" }).click();
   await expect(alert(page)).toContainText("doesn't find the workspace there");
   // Sessions need no folder.
   await expect(line).toContainText("Sessions still work.");
   await ws.call("secrets.set", { provider: "anthropic", key: "x" });
+  await ws.script([{ text: ["I am."] }]);
   await page
     .getByRole("main")
-    .getByRole("button", { name: "New session" })
+    .getByRole("link", { name: "New session" })
     .click();
+  const first = page.getByRole("textbox", {
+    name: "Message for a new session",
+  });
+  await first.fill("Is anybody there?");
+  await first.press("Enter");
   await expect(page.locator(".session-who")).toContainText("Margo");
+  await expect(page.locator(".log")).toContainText("I am.");
   // It is back, and nobody has to load anything again.
-  await ws.open("projects", "project", fine.id);
+  await ws.open("projects", "project", fine.id, "page");
   await expect(line).toBeVisible();
   await rename(`${path.text}-away`, path.text);
-  await page.getByRole("button", { name: "Look again" }).click();
+  await page.getByRole("button", { name: "Check again" }).click();
   await expect(line).toHaveCount(0);
 
   // The setup fails, because a file to copy is missing.
   await rm(join(ws.folders, "shop-repo", ".env"));
   const broken = await create("taxes");
   await expect.poll(() => state(broken.id)).toBe("setup_failed");
-  await tree(page).getByRole("link", { name: "taxes" }).click();
+  await tree(page).getByRole("link", { name: "taxes", exact: true }).click();
   await expect(line).toContainText("didn't finish");
   await ws.open("projects", "project", broken.id, "settings");
   await expect(line).toContainText("didn't finish");
@@ -349,9 +368,12 @@ test("worktree: the folder of a project can be gone as well", async ({
   const { page } = ws;
   const line = page.locator("[data-workspace]");
   await rename(join(ws.folders, "shop"), join(ws.folders, "elsewhere"));
-  await ws.open("projects", "project", project);
-  await expect(line).toContainText("isn't where it was");
+  await ws.open("projects", "project", project, "page");
+  await expect(line).toContainText("This workspace's folder is gone");
+  // What has no branch can't be made again, and nobody is told that it can.
+  await expect(page.getByText("Rebuild")).toHaveCount(0);
+  await expect(line).not.toContainText("everything you committed");
   await mkdir(join(ws.folders, "shop"));
-  await page.getByRole("button", { name: "Look again" }).click();
+  await page.getByRole("button", { name: "Check again" }).click();
   await expect(line).toHaveCount(0);
 });

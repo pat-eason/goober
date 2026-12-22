@@ -6,7 +6,7 @@ method = "inbox.answer"
 class = 2
 group = "build"
 exposure = { assistant = true, mcp_look = false, mcp_change = false }
-does = "Answers one question of the inbox: agents may go on, or have to stop, or a setup runs again. The card shows the question."
+does = "Answers one question of the inbox: agents go on or stop, a setup runs again, or a decision gets its answer. The card shows the question."
 does_not = "Answers nothing that a coding tool asks, and never more than this one question."
 withheld = "The card has an amount of money or a command on it, and an outside tool gets neither."
 note = "The card shows what the app has for this item, with the amount or the exact command, and sends its version. What a tool knows of an item is not enough to show it. For a run that asks, open its terminal."

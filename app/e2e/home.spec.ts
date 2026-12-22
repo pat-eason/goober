@@ -217,7 +217,7 @@ test("new_session_folder: a project whose folder is gone can be talked about", a
   await expect(line).toContainText("isn't where it was. Sessions still work.");
   await expect(line.getByRole("link")).toHaveAttribute(
     "href",
-    `#/projects/project/${checkout}`,
+    `#/projects/project/${checkout}/page`,
   );
   await ws.script([{ text: ["Yes."] }]);
   await box(page).fill("Is the cart done?");
@@ -310,7 +310,7 @@ test("new_session_keys: Command and N, the menu, and the button lead to the mess
   await expect(box(page)).toHaveValue("Half a ");
   expect(await hash(page)).toBe(address);
   // From a project it begins in that project.
-  await ws.open("projects", "project", checkout);
+  await ws.open("projects", "project", checkout, "page");
   await expect(button).toHaveCount(0);
   await choose();
   await expect(project(page)).toHaveValue(checkout);
@@ -339,6 +339,8 @@ test("recent_sessions: they are named by what is in them, and one that asks says
     /^Payment step in/,
   ]);
   await expect(page.locator("main [data-waiting]")).toHaveCount(0);
+  // From here on every row has its place.
+  await expect(page.locator(".home-recent [aria-busy='false']")).toBeVisible();
 
   // Before something expensive the engine asks. No row moves away for that.
   await ws.call("limits.set", { burst_ask: { micro_usd: 1 } });
@@ -387,8 +389,11 @@ test("session_names: one without a title is called by how it began, wherever it 
   const said = message?.id as string;
   await ws.call("thread.fork", { session_id: id, at_message_id: said });
   await ws.open("projects", "session", id, "threads");
-  await expect(page.getByRole("treeitem").first()).toContainText(words);
-  await ws.open("projects", "project", checkout);
+  // The map can have so little room that it is folded, and the way back is there.
+  await expect(page.getByRole("navigation", { name: /^Where / })).toContainText(
+    words,
+  );
+  await ws.open("projects", "project", checkout, "page");
   await expect(page.locator("main .row", { hasText: words })).toHaveCount(1);
   await ws.open("projects", "project", checkout, "settings");
   await expect(page.locator(".preview-title")).toHaveText(words);
@@ -542,6 +547,10 @@ async function counted(ws: Workspace): Promise<void> {
   });
   // The screen has to come again, with what is counted.
   await openHome(ws);
+  // The strip shows where the user is now, and that takes a moment to fade in.
+  await expect
+    .poll(() => ws.page.evaluate(() => document.getAnimations().length))
+    .toBe(0);
 }
 
 /** What was drawn while so much time passed, and how many timers there are. */

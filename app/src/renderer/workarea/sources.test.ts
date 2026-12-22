@@ -51,9 +51,20 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   // Whoever is new in these lists says in a review which click or key it is. An
   // event, a program or an agent never is a reason.
   expect(using(/\bopenTab\(/)).toEqual([
+    // Somebody followed a link, or typed an address.
+    "session/address.ts",
+    // A click on a thread: on the map, below a message, or "Start a thread".
+    "threads/open.ts",
     "workarea/kinds/terminal.tsx",
     "workarea/open-tab.ts",
   ]);
+  // The same for those that show a thread in a tab that is there.
+  expect(using(/\bturnTab\(/)).toEqual([
+    "threads/open.ts",
+    "workarea/open-tab.ts",
+  ]);
+  // A session that begins with a message takes its tabs along, and none other.
+  expect(using(/"work_layout\.adopt"/)).toEqual(["session/begin.ts"]);
   expect(using(/\bstartTerminal\(/)).toEqual([
     "workarea/area.tsx",
     "workarea/kinds/terminal.tsx",

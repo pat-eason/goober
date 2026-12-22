@@ -21,7 +21,8 @@ use super::clock::Clock;
 use super::{Chat, settings};
 use crate::connection::AppOrigin;
 use crate::registry::Registry;
-use crate::services::tasks::{Fault, collect, set_fault};
+use crate::services::tasks::Fault;
+use crate::services::{decisions, tasks};
 
 pub(super) struct Providers {
     all: [Fake; 3],
@@ -253,23 +254,35 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     let it = chat.clone();
-    registry.method("fake.tasks", move |_: AppOrigin, params: Tasks| {
-        set_fault(params.fault);
+    registry.method("fake.tasks", move |_: AppOrigin, params: Reading| {
+        tasks::set_fault(params.fault);
         let it = it.clone();
         async move {
             if let Some(message) = params.read.and_then(|id| Id::parse(&id).ok()) {
-                collect(&it.inner.database, message).await;
+                tasks::collect(&it.inner.database, message).await;
+            }
+            Ok::<_, ErrorBody>(Empty {})
+        }
+    });
+    let it = chat.clone();
+    registry.method("fake.decisions", move |_: AppOrigin, params: Reading| {
+        decisions::set_fault(params.fault);
+        let it = it.clone();
+        async move {
+            if let Some(message) = params.read.and_then(|id| Id::parse(&id).ok()) {
+                decisions::collect(&it.inner.database, message).await;
             }
             Ok::<_, ErrorBody>(Empty {})
         }
     });
 }
 
-/// Parameters of `fake.tasks`: what goes wrong from now on when suggestions are
-/// taken out of a message, and one to read now.
+/// Parameters of `fake.tasks` and `fake.decisions`: what goes wrong from now on
+/// when suggestions, or a question, are taken out of a message, and one to read
+/// now.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Tasks {
+struct Reading {
     fault: Fault,
     #[serde(default)]
     read: Option<String>,

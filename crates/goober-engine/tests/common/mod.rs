@@ -37,7 +37,7 @@ pub fn temp_dir() -> TempDir {
 pub fn is_of_the_chat(method: &str) -> bool {
     let (service, verb) = method.split_once('.').expect("service.verb");
     match service {
-        _ if is_of_the_tasks(method) => false,
+        _ if is_of_the_tasks(method) || is_of_the_decisions(method) => false,
         "burst" | "context" | "fake" | "limits" | "message" => true,
         "price" | "provider" | "thread" | "usage" => true,
         "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
@@ -60,6 +60,16 @@ pub fn is_of_the_tasks(method: &str) -> bool {
         "thread.restore",
     ];
     method.starts_with("tasks.") || others.contains(&method)
+}
+
+/// Those about decisions have one in `decisions_private.rs`.
+pub fn is_of_the_decisions(method: &str) -> bool {
+    let others = [
+        "fake.decisions",
+        "project.decisions_suggest_price",
+        "project.set_decisions_suggest",
+    ];
+    method.starts_with("decisions.") || others.contains(&method)
 }
 
 /// So have those about repositories and worktrees.

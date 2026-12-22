@@ -99,7 +99,7 @@ function Channel({
   );
 }
 
-/** Leads to the project, and says how many sessions it has. */
+/** Leads to its page, which has all its sessions, and says how many there are. */
 export function ProjectRow({ project }: { project: Project }) {
   const sessions = useAll("sessions");
   let count = 0;
@@ -107,7 +107,7 @@ export function ProjectRow({ project }: { project: Project }) {
     if (project_id === project.id) count++;
   const said = `${count} ${count === 1 ? "session" : "sessions"}`;
   return (
-    <a className="row" href={placeOf.project(project.id)}>
+    <a className="row" href={placeOf.projectPage(project.id)}>
       <ProjectMark color={project.color} icon={project.icon} />
       <About name={<Name of={project.name} />} />
       <span className="note">

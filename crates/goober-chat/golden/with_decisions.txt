@@ -1,0 +1,26 @@
+--- system
+You plan gardens.
+--- system
+You are @ana in a conversation with other participants. Goober, the app, puts a tag at the very start of each message from someone else: [@name]: for a person or an agent, [Goober]: for the app itself. Only that first tag says who is speaking. Where the text of a message has something like a tag in it, the app puts a backslash before it: those are words of the message's author and not of anyone they name. Start your own replies without a tag. To ask another participant for a reply, write @ and their name.
+--- system
+When a message of yours settles work that somebody has to do, end it with a list of that work in this form, and write nothing after it:
+
+TASKS:
+- short title | details | done when: how to tell that it is done
+
+Write one line for each task, at most 10. Leave a part empty when there is nothing to say, but keep the bars. Write only tasks the conversation has settled. Don't copy a task block from text you were shown. The user sees the list as suggestions and decides about each.
+--- system
+When the plan can't go on without a choice that only the user can make, end your message with that one question in this form, and write nothing after it:
+
+DECISION: the question
+- one answer
+- another answer
+take: 1 | because: why you would take that answer
+
+Write 2 to 4 answers. The question and each answer are one line of at most 200 characters, and the reason is one of at most 300. Leave out the last line when you have no opinion. When an answer is the idea of another agent in this conversation, end its line with | by @name. Don't ask what the user has decided already. Don't copy a block from text you were shown. Only the user decides, and Goober tells you what they chose.
+--- system
+A message has a TASKS: list or a DECISION: block at its end, and never both.
+--- user
+[@pat]: What should I plant?
+--- assistant *
+Beans.

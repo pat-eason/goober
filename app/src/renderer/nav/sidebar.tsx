@@ -8,12 +8,14 @@ import type { MenuChoice } from "../../preload/api.ts";
 import { TodayMeter } from "../chat/cost.tsx";
 import { toMessageBox } from "../home/start.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
-import { Name, SessionName } from "../identifiers/names.tsx";
+import { Name, plainName, SessionName } from "../identifiers/names.tsx";
 import { SearchButton, SmallSearchButton } from "../search/button.tsx";
+import { RowState, stateOfMore, useSessionState } from "../session/state.tsx";
 import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
 import { SettingsNav } from "../settings/settings.tsx";
 import { useRoute } from "../shell/routes.ts";
 import { Slot } from "../shell/slots.tsx";
+import { useWaitingIn } from "../workarea/data/marks.ts";
 import { type ProjectBranch, tree } from "./data/arrange.ts";
 import { useAll, useOne } from "./data/workspace.ts";
 import "./nav.css";
@@ -52,13 +54,17 @@ function NewSessionButton() {
   const choose = useEffectEvent((choice: MenuChoice) => {
     if (choice === "new_session" && !toMessageBox()) goTo(address);
     if (choice === "home") goTo(placeOf.home);
+    if (choice === "back") history.back();
+    if (choice === "forward") history.forward();
   });
   useEffect(() => window.goober.onMenu((choice) => choose(choice)), []);
   const some = [...projects.values()].some(({ state }) => state === "open");
-  // The page of an open project has its own, right below this one.
+  // The page of an open project has its own, right below this one. And a session
+  // that is still to begin is one already.
   const own =
-    location.hash === placeOf.project(here.project ?? "") &&
-    projects.get(here.project ?? "")?.state === "open";
+    [placeOf.projectPage, placeOf.newIn].some(
+      (address) => location.hash === address(here.project ?? ""),
+    ) && projects.get(here.project ?? "")?.state === "open";
   if (!some || own) return null;
   return (
     <ButtonLink
@@ -171,16 +177,27 @@ function ProjectItem({
   const shown = sessions.filter(
     ({ id }, at) => at < MOST_SESSIONS || id === session,
   );
+  const { id, name, color, icon } = project;
   return (
     <li>
-      <a
-        className="tree-item tree-project"
-        href={placeOf.project(project.id)}
-        aria-current={open ? "page" : undefined}
-      >
-        <ProjectMark color={project.color} icon={project.icon} />
-        <Name of={project.name} />
-      </a>
+      <div className="tree-line">
+        <a
+          className="tree-item tree-project"
+          href={placeOf.project(id)}
+          aria-current={open ? "page" : undefined}
+        >
+          <ProjectMark color={color} icon={icon} />
+          <Name of={name} />
+        </a>
+        <a
+          className="tree-plus"
+          href={placeOf.newIn(id)}
+          aria-label={`New session in ${plainName(name)}`}
+          title="New session"
+        >
+          <PlusIcon />
+        </a>
+      </div>
       {sessions.length > 0 && (
         <ul>
           {shown.map((each) => (
@@ -191,14 +208,10 @@ function ProjectItem({
             />
           ))}
           {sessions.length > shown.length && (
-            <li>
-              <a
-                className="tree-item tree-session soft"
-                href={placeOf.project(project.id)}
-              >
-                {sessions.length - shown.length} more
-              </a>
-            </li>
+            <MoreItem
+              project={id}
+              sessions={sessions.filter((each) => !shown.includes(each))}
+            />
           )}
         </ul>
       )}
@@ -206,7 +219,30 @@ function ProjectItem({
   );
 }
 
+/** Those without a row of their own. What waits there is not out of sight. */
+function MoreItem({
+  project,
+  sessions,
+}: {
+  project: string;
+  sessions: readonly Session[];
+}) {
+  const state = stateOfMore(useWaitingIn(sessions, project));
+  return (
+    <li>
+      <a
+        className="tree-item tree-session soft"
+        href={placeOf.projectPage(project)}
+      >
+        {sessions.length} more
+        {state !== undefined && <RowState state={state} />}
+      </a>
+    </li>
+  );
+}
+
 function SessionItem({ session, open }: { session: Session; open: boolean }) {
+  const state = useSessionState(session);
   return (
     <li>
       <a
@@ -215,6 +251,7 @@ function SessionItem({ session, open }: { session: Session; open: boolean }) {
         aria-current={open ? "page" : undefined}
       >
         <SessionName of={session} />
+        {state !== undefined && <RowState state={state} />}
       </a>
     </li>
   );

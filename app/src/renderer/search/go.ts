@@ -2,9 +2,9 @@
 // so that nothing says one thing and does another.
 
 import type { Message, SearchHit, SearchKind } from "@goober/protocol";
+import { showMessage } from "../chat/data/talk.ts";
 import { addToMessageBox } from "../home/start.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
-import { goToMessage } from "../threads/begins.tsx";
 import type { Row } from "./data/results.ts";
 import { type Here, ownOf } from "./entries.ts";
 
@@ -70,10 +70,12 @@ export function addressOfThing(
   }
 }
 
+/** Its line is shown first, and goes to it as soon as it is on the screen. */
 export function openMessage(message: Message): void {
-  const { session_id, thread_id, place } = message;
-  if (place === null) goTo(placeOf.thread(session_id, thread_id ?? undefined));
-  else goToMessage(session_id, thread_id, message);
+  const { id, session_id: session, thread_id, place } = message;
+  const thread = thread_id ?? undefined;
+  if (place !== null) showMessage({ session, thread }, { id, place });
+  goTo(placeOf.thread(session, thread));
 }
 
 /** The words of somebody who found nothing go where they can become a session. */

@@ -10,6 +10,7 @@ use ts_rs::TS;
 
 use crate::agents::{CodingQuestion, CodingStep};
 use crate::chat::Question;
+use crate::decisions::Decision;
 use crate::project_workspace::SetupFailure;
 use crate::tasks::SuggestionKind;
 
@@ -27,12 +28,14 @@ impl InboxLimits {
     pub const QUOTE: usize = 280;
     /// Suggested tasks that are named.
     pub const TASKS: u32 = 3;
+    /// Characters of a question with all its answers and the reason, as they
+    /// are shown. One that is longer is answered where there is room for it.
+    pub const DECISION: usize = 1_400;
     pub const NEWS: u32 = 50;
 }
 
 /// What waits. The list is closed: a kind is added here, and the engine does not
-/// compile until it has a class, words and a version. That is also how questions
-/// of a plan come in, once there are any.
+/// compile until it has a class, words and a version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "inbox.ts"))]
@@ -49,6 +52,8 @@ pub enum InboxKind {
     FolderMissing,
     /// The limit of the day is reached, and no agent waits for it.
     DayLimit,
+    /// A question of a plan that the user has not decided.
+    DecisionOpen,
     /// All that wait in the plan of one session.
     TasksSuggested,
     /// A run ended its turn with an error, and nobody has looked.
@@ -62,7 +67,7 @@ pub enum InboxKind {
 }
 
 impl InboxKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::RunAsks,
         Self::BurstAsks,
         Self::BurstDayLimit,
@@ -70,6 +75,7 @@ impl InboxKind {
         Self::SetupFailed,
         Self::FolderMissing,
         Self::DayLimit,
+        Self::DecisionOpen,
         Self::TasksSuggested,
         Self::RunFailed,
         Self::RunCutOff,
@@ -87,6 +93,7 @@ impl InboxKind {
             Self::SetupFailed => "setup_failed",
             Self::FolderMissing => "folder_missing",
             Self::DayLimit => "day_limit",
+            Self::DecisionOpen => "decision_open",
             Self::TasksSuggested => "tasks_suggested",
             Self::RunFailed => "run_failed",
             Self::RunCutOff => "run_cut_off",
@@ -204,6 +211,7 @@ pub struct InboxAbout {
     pub terminal_id: Option<String>,
     /// The id of the coding tool, as in a coding run.
     pub tool: Option<String>,
+    pub decision_id: Option<String>,
 }
 
 /// One line each. Null without a name, and for one that was deleted.
@@ -228,6 +236,9 @@ pub enum InboxDetail {
     Setup(InboxSetup),
     Folder(InboxFolder),
     Day(InboxDay),
+    /// A question of a plan, with every answer and the reason in full, and who
+    /// wrote each. When `answers` is empty, there is no room for it here.
+    Decision(Box<Decision>),
     Tasks(InboxTasks),
     Run(InboxRun),
     Request(InboxRequest),
@@ -334,6 +345,8 @@ pub enum InboxAnswer {
     /// End the burst.
     Stop,
     RunSetupAgain,
+    /// Decide for the answer at this position: `{"choose": 2}`.
+    Choose(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -365,6 +378,8 @@ pub enum InboxPlace {
     Chat,
     /// The plan of the session. Without a session, the tasks of the project.
     Plan,
+    /// The decision, in the plan that it is in.
+    Decision,
     Project,
     /// The spending limits in the settings.
     Limits,

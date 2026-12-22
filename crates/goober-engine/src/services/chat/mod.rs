@@ -15,6 +15,8 @@
 //! - `context_meter` says how much each agent has to read by now.
 //! - `merges` reads what came out of threads. Ending a thread is the business of
 //!   [`thread_merge`](super::thread_merge).
+//! - `told` is how the agents learn what the user decided. Deciding is the
+//!   business of [`decisions`](super::decisions).
 //!
 //! A conversation is the main line of a session or a thread in it, and all of
 //! this is the same for both. `history` knows what a thread begins with, and
@@ -67,6 +69,7 @@ mod settings;
 #[cfg(test)]
 mod threads_tests;
 mod till;
+pub(super) mod told;
 mod turn;
 
 pub(super) use clock::now_ms;
@@ -74,6 +77,8 @@ pub use drafts::{Draft, DraftPurpose, Drafted, Shown};
 pub use history::Place;
 pub(super) use history::changed_since;
 pub(super) use messages::{one_burst as stored_burst, stored as stored_message};
+pub(super) use purge::purge_told;
+pub(super) use send::can_go_on;
 pub use send::{NewMessage, store_message};
 pub(crate) use settings::{BURST_ASK, DAILY_STOP};
 pub(super) use settings::{day_limit, day_limit_since, prices as model_prices};

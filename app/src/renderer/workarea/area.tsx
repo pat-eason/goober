@@ -24,6 +24,7 @@ import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import { useSetting } from "../nav/data/workspace.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { call } from "../shell/engine.ts";
+import { SlotGate } from "../shell/slots.tsx";
 import type { Area } from "./data/area.ts";
 import { useArea, useOnDisplay } from "./data/areas.ts";
 import { newIds } from "./data/ids.ts";
@@ -72,7 +73,7 @@ import { type Anchor, anchorOf } from "./menu.tsx";
 import { NewMenu, sessionOf, TabList, TabMenu } from "./menus.tsx";
 import { MoveTo } from "./move-to.tsx";
 import type { OpenWhere } from "./open-tab.ts";
-import { Panel, PanelFrame, turnOf, usePanels } from "./panels.tsx";
+import { Panel, PanelFrame, turnOf, usePanels, useTurns } from "./panels.tsx";
 import { useIsNarrow, useRoom, useRoomIn } from "./room.ts";
 import { canClose, type DrawnTab, focusTab, TabRow } from "./tab-row.tsx";
 import { Tip, useTips } from "./tooltip.tsx";
@@ -85,6 +86,7 @@ export function WorkArea({
   project,
   label,
   empty,
+  children,
 }: {
   place: Place;
   /** Whose terminals start here. Undefined for those of the home folder. */
@@ -92,7 +94,9 @@ export function WorkArea({
   /** For a screen reader. */
   label: string;
   /** Shown while no tab is open. */
-  empty: ReactNode;
+  empty?: ReactNode;
+  /** Once the tabs are on the page, and after them in it. */
+  children?: ReactNode;
 }) {
   const { area, state } = useArea(place);
   const section = useRef<HTMLElement>(null);
@@ -111,14 +115,19 @@ export function WorkArea({
       data-narrow={isNarrow || undefined}
     >
       {layout === undefined && (
-        <p className="empty">
+        <p className="empty work-looking">
           {problem === undefined || problem === "not_connected"
             ? "Looking for what is open here."
             : explainCode(problem)}
         </p>
       )}
       {layout !== undefined && room !== undefined && (
-        <Panes {...{ area, layout, project, empty, isNarrow, room, section }} />
+        <>
+          <Panes
+            {...{ area, layout, project, empty, isNarrow, room, section }}
+          />
+          {children}
+        </>
       )}
     </section>
   );
@@ -447,7 +456,7 @@ function Panes({
     if (front) document.getElementById(idOf(front))?.focus();
   });
   const panels = usePanels(layout, shown.panes);
-  const startOf = useRef(turned).current;
+  const turnsOf = useTurns(turned, panels);
 
   // Parts of the page -------------------------------------------------------------
 
@@ -557,7 +566,7 @@ function Panes({
       ))}
       {panels.map(({ tab, thing, rect, at }) => {
         const each = draw(tab);
-        const turns = (turned[thing] ?? 0) - (startOf[thing] ?? 0);
+        const turns = turnsOf(thing);
         return (
           <PanelFrame
             key={thing}
@@ -571,15 +580,18 @@ function Panes({
               if (stack) area.use(stack.id);
             }}
           >
-            <Panel
-              each={each}
-              place={place}
-              project={project}
-              shown={rect !== undefined}
-              held={sizing !== undefined}
-              turned={turns}
-              close={canClose(each.facts) ? () => close(tab) : undefined}
-            />
+            {/* The frame of the window belongs to the tab that the user is in. */}
+            <SlotGate open={tab.id === front?.id}>
+              <Panel
+                each={each}
+                place={place}
+                project={project}
+                shown={rect !== undefined}
+                held={sizing !== undefined}
+                turned={turns}
+                close={canClose(each.facts) ? () => close(tab) : undefined}
+              />
+            </SlotGate>
           </PanelFrame>
         );
       })}

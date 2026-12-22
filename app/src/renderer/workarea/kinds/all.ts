@@ -4,3 +4,4 @@
 import "./coding-run.tsx";
 import "./session.tsx";
 import "./terminal.tsx";
+import "./thread.tsx";

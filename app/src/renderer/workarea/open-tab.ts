@@ -15,6 +15,7 @@ import { areaOnDisplay } from "./data/areas.ts";
 import { newId, newIds } from "./data/ids.ts";
 import { type Opened, openIn, type Where } from "./layout/open.ts";
 import { layoutOf } from "./layout/plan-drop.ts";
+import { showInTab } from "./layout/seen.ts";
 import { tabFor, tabsOf } from "./layout/tree.ts";
 
 /**
@@ -58,15 +59,36 @@ export async function openTab(
   const tab = { id: newId(), kind, ref, flags };
   const ids = newIds();
   const at = placeFor(where, area);
-  const done = area.change((now) => layoutOf(openIn(now, tab, at, ids)), {
-    again: true,
+  await area.together(() => {
+    const done = area.change((now) => layoutOf(openIn(now, tab, at, ids)), {
+      again: true,
+    });
+    const { layout } = area.state();
+    const shown = layout && tabFor(layout, tab);
+    // In a narrow window there is one pane, and what was asked for is seen.
+    if (shown === undefined || !(keyboard || area.state().isNarrow))
+      return done;
+    return Promise.all([done, area.goTo(shown.id, keyboard)]);
   });
-  const { layout } = area.state();
-  const shown = layout && tabFor(layout, tab);
-  // In a narrow window there is one pane, and what was asked for is seen.
-  if (shown !== undefined && (keyboard || area.state().isNarrow))
-    await Promise.all([done, area.goTo(shown.id, keyboard)]);
-  else await done;
+}
+
+/**
+ * Show another one of its kind in a tab that is there, as a link does in a
+ * page. If that has a tab of its own, the user is taken there instead. Resolves
+ * once it is stored.
+ */
+export async function turnTab(
+  id: string,
+  to: Pick<LayoutTab, "kind" | "ref">,
+  area: Area,
+): Promise<void> {
+  await area.together(() => {
+    const done = area.change((now) => showInTab(now, id, to), { again: true });
+    const { layout } = area.state();
+    const shown = layout && tabFor(layout, to);
+    if (shown === undefined) return done;
+    return Promise.all([done, area.goTo(shown.id, true)]);
+  });
 }
 
 function placeFor(where: OpenWhere, area: Area): Where {

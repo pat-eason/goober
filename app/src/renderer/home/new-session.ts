@@ -3,21 +3,13 @@
 // is in memory only, and it is still there after the user went to get a key, an
 // agent or their limits first.
 
-import type { Project } from "@goober/protocol";
 import { useMemo, useState } from "react";
 import type { Participant } from "../chat/composer.tsx";
 import { outbox } from "../chat/data/talk.ts";
 import { written } from "../identifiers/names.tsx";
-import {
-  createSession,
-  useAll,
-  useLimits,
-  useOne,
-} from "../nav/data/workspace.ts";
-import { goTo, PROJECTS, placeOf } from "../nav/places.ts";
-import { bothChosen } from "../settings/limits-first.ts";
+import { createSession, useAll } from "../nav/data/workspace.ts";
+import { goTo, placeOf } from "../nav/places.ts";
 import { announce } from "../settings/parts/messages.ts";
-import { useAction } from "../settings/parts/parts.tsx";
 import {
   leadOf,
   offeredAgents,
@@ -105,32 +97,4 @@ export async function begin(
     announce("Sent.");
   }
   goTo(placeOf.session(id));
-}
-
-/**
- * The project's own way to a conversation, with everybody who takes part in the
- * project and nothing in between. No agent is asked anything by that. When
- * something has to be chosen first, it leads to where that is.
- */
-export function useOwnSession({ id, channel_id, agents: own }: Project) {
-  const channel = useOne("channels", channel_id);
-  const agents = useAll("agents");
-  const limits = useLimits();
-  const { run, busy, problem } = useAction("Not started.");
-  return {
-    busy,
-    problem,
-    open() {
-      const somebody = [...(channel?.agents ?? []), ...own].some(
-        (id) => agents.get(id)?.archived === false,
-      );
-      if (!somebody) return goTo(placeOf.newSession(id));
-      if (limits !== undefined && !bothChosen(limits))
-        return goTo(placeOf.firstLimits([PROJECTS, "new-session", id]));
-      // Without a list the engine takes those of the channel and the project.
-      void run(async () =>
-        goTo(placeOf.session(await createSession({ project_id: id }))),
-      );
-    },
-  };
 }

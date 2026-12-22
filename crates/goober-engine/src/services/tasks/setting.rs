@@ -49,57 +49,63 @@ impl Tasks {
         &self,
         project: String,
     ) -> Result<Versioned<TasksSuggestPrice>, TaskError> {
-        self.read(move |r| {
-            project_is_open(r, &project)?;
-            let lines = r.rows(
-                "SELECT m.session_id, a.provider, a.model, m.context_tokens
-                 FROM session AS s
-                   JOIN session_agent AS here ON here.session_id = s.id
-                   JOIN agent AS a ON a.id = here.agent_id AND a.archived = 0
-                   JOIN message AS m ON m.session_id = s.id AND m.agent_id = a.id
-                     AND m.context_tokens IS NOT NULL
-                   LEFT JOIN thread AS t ON t.id = m.thread_id
-                 WHERE s.project_id = ?1 AND s.state = 'open'
-                   AND coalesce(t.status, 'open') IN ('open', 'parked')
-                   AND NOT EXISTS (SELECT 1 FROM message AS later
-                     WHERE later.session_id = m.session_id AND later.thread_id IS m.thread_id
-                       AND later.agent_id = m.agent_id AND later.context_tokens IS NOT NULL
-                       AND later.placed_seq > m.placed_seq)
-                 ORDER BY m.session_id",
-                [&project],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, i64>(3)?,
-                    ))
-                },
-            )?;
-            let mut all = Some(0u64);
-            let mut sessions: Vec<&str> = Vec::new();
-            for (session, provider, model, tokens) in &lines {
-                if sessions.last() != Some(&session.as_str()) {
-                    sessions.push(session);
-                }
-                let price = match ProviderId::from_name(provider) {
-                    Some(provider) => {
-                        let model = model_prices(r, provider, model)?.model(provider, model);
-                        let tokens = tokens.unsigned_abs();
-                        model.price.map(|it| it.reading(provider, tokens))
-                    }
-                    None => None,
-                };
-                all = all.zip(price.map(MicroUsd::get)).map(|(all, it)| all + it);
-            }
-            let price = TasksSuggestPrice {
-                sessions: u32::try_from(sessions.len()).unwrap_or(u32::MAX),
-                micro_usd: all,
-            };
-            versioned(r, price)
-        })
-        .await
+        self.read(move |r| versioned(r, reading_anew(r, &project)?))
+            .await
     }
+}
+
+/// About what it costs when every agent of a project reads each of its open
+/// conversations from the start once.
+pub(in crate::services) fn reading_anew(
+    db: &impl Rows,
+    project: &str,
+) -> Result<TasksSuggestPrice, TaskError> {
+    project_is_open(db, project)?;
+    let lines = db.rows(
+        "SELECT m.session_id, a.provider, a.model, m.context_tokens
+         FROM session AS s
+           JOIN session_agent AS here ON here.session_id = s.id
+           JOIN agent AS a ON a.id = here.agent_id AND a.archived = 0
+           JOIN message AS m ON m.session_id = s.id AND m.agent_id = a.id
+             AND m.context_tokens IS NOT NULL
+           LEFT JOIN thread AS t ON t.id = m.thread_id
+         WHERE s.project_id = ?1 AND s.state = 'open'
+           AND coalesce(t.status, 'open') IN ('open', 'parked')
+           AND NOT EXISTS (SELECT 1 FROM message AS later
+             WHERE later.session_id = m.session_id AND later.thread_id IS m.thread_id
+               AND later.agent_id = m.agent_id AND later.context_tokens IS NOT NULL
+               AND later.placed_seq > m.placed_seq)
+         ORDER BY m.session_id",
+        [project],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        },
+    )?;
+    let mut all = Some(0u64);
+    let mut sessions: Vec<&str> = Vec::new();
+    for (session, provider, model, tokens) in &lines {
+        if sessions.last() != Some(&session.as_str()) {
+            sessions.push(session);
+        }
+        let price = match ProviderId::from_name(provider) {
+            Some(provider) => {
+                let model = model_prices(db, provider, model)?.model(provider, model);
+                let tokens = tokens.unsigned_abs();
+                model.price.map(|it| it.reading(provider, tokens))
+            }
+            None => None,
+        };
+        all = all.zip(price.map(MicroUsd::get)).map(|(all, it)| all + it);
+    }
+    Ok(TasksSuggestPrice {
+        sessions: u32::try_from(sessions.len()).unwrap_or(u32::MAX),
+        micro_usd: all,
+    })
 }
 
 /// Whether the agents in this project are asked for suggestions.

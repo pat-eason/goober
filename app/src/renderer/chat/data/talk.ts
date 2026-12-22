@@ -19,6 +19,7 @@ import {
   keyOf,
   type Line,
   lineOf,
+  type Position,
   type Shown,
   type Source,
   type View,
@@ -82,6 +83,8 @@ window.addEventListener("storage", ({ key }) => outbox.changed(key));
 /** The one used last is the last. */
 const conversations = new Map<string, Conversation>();
 const users = new Map<string, number>();
+/** Where the reader was in those that were let go. It is in no file. */
+const positions = new Map<string, Position>();
 
 function receive(message: Delivery): void {
   switch (message.push) {
@@ -109,7 +112,11 @@ function receive(message: Delivery): void {
 function about(event: Event): void {
   const { kind, entity_type, entity_id, data } = event;
   if (kind.startsWith("call.") || MONEY.has(kind)) money.changed();
-  if (kind === "session.purged") outbox.forget(entity_id);
+  if (kind === "session.purged") {
+    outbox.forget(entity_id);
+    for (const key of positions.keys())
+      if (key.split("/")[0] === entity_id) positions.delete(key);
+  }
   // What was read out last can be what is gone now.
   if (kind === "session.purged" || kind === "message.purged") forgetMessages();
   if (entity_type === "session") {
@@ -139,7 +146,12 @@ export function useConversation({ session, thread }: Line): Conversation {
   const [conversation] = useState(() => {
     const known = conversations.get(key);
     if (known) return known;
-    const made = new Conversation({ session, thread }, source);
+    const made = new Conversation(
+      { session, thread },
+      source,
+      positions.get(key),
+    );
+    positions.delete(key);
     conversations.set(key, made);
     if (isFollowing()) refresh(made);
     return made;
@@ -160,6 +172,7 @@ export function useConversation({ session, thread }: Line): Conversation {
 function tidy(): void {
   const idle = [...conversations].filter(([key]) => !users.get(key));
   for (const [key, conversation] of idle.slice(0, -KEPT)) {
+    if (conversation.position) positions.set(key, conversation.position);
     conversation.close();
     conversations.delete(key);
     users.delete(key);

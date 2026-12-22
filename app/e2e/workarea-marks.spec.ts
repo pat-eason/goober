@@ -4,7 +4,14 @@
 
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { LayoutTab, TabKind } from "@goober/protocol";
+import type {
+  Decision,
+  DecisionList,
+  Inbox,
+  LayoutTab,
+  Method,
+  TabKind,
+} from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import type {
   OpenOptions,
@@ -190,6 +197,70 @@ test("tab_pulse: whatever waits, wherever it is, and nothing else", async ({
   // Of one that is stopped nobody knows. It has a gray ring that never moves.
   await asks.stops();
   await unsureMark(desk);
+});
+
+test("tab_pulse: a decision waits until it is made, put off, or gone", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  await desk.page.emulateMedia({ reducedMotion: "no-preference" });
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
+  const name = `${SESSION}, waiting for you`;
+  // The app has no page for these yet.
+  const call = async <T>(method: Method, params = {}): Promise<T> => {
+    const outcome = await ws.goober.call(method, params);
+    if ("error" in outcome) throw new Error(JSON.stringify(outcome.error));
+    return (outcome.result as { value: T }).value;
+  };
+  const ask = async (question: string) => {
+    const text = `Yours.\n\nDECISION: ${question}\n- Red\n- Blue`;
+    await ws.script([{ text: [text] }]);
+    const { session } = desk;
+    await ws.call("session.send_message", {
+      session_id: session,
+      text: "@margo ask",
+    });
+    // The agent is done, so it is the question that waits.
+    await ws.quiet(session);
+    await pulses(desk.page, name);
+    const { open } = await call<DecisionList>("decisions.list", {
+      project_id: desk.project,
+      scope: "all",
+    });
+    return open[0] as Decision;
+  };
+
+  // Nothing else happens in the session when it is made.
+  const first = await ask(`Which color, ${CANARY}?`);
+  expect(await desk.page.locator(".tab-bar").innerText()).not.toContain(CANARY);
+  await call("decisions.answer", {
+    decision_id: first.id,
+    revision: first.revision,
+    position: 1,
+  });
+  await pulses(desk.page);
+
+  // It is back as soon as the user takes it back.
+  const { id } = await ask("How big?");
+  const inInbox = async () => {
+    const { items, later } = await call<Inbox>("inbox.items");
+    const item = [...items, ...later].find(
+      (item) => item.id === `decision_open:${id}`,
+    );
+    return { id: item?.id as string, version: item?.version as string };
+  };
+  const until = Date.now() + 3_600_000;
+  await call("inbox.later", { ...(await inInbox()), until });
+  await pulses(desk.page);
+  await call("inbox.unlater", await inInbox());
+  await pulses(desk.page, name);
+
+  const { messages } = await ws.call("message.list", {
+    session_id: desk.session,
+  });
+  const asked = messages.at(-1)?.id as string;
+  await ws.call("message.purge", { id: asked });
+  await pulses(desk.page);
 });
 
 /** The only tab with a coding tool has the mark of those that can't be told. */
@@ -588,6 +659,7 @@ async function withAllKinds(desk: Desk): Promise<Things> {
   const thread = await ws.call("thread.fork", {
     session_id: session,
     at_message_id: message,
+    title: "A thread",
   });
   const project = await ws.call("project.get", { id: desk.project });
   const folder = project.workspace?.id as string;
@@ -803,7 +875,10 @@ test("kind_icons_fixed: one icon for each kind, whatever something is called", a
     await ws.call("terminal.rename", { id, name });
   }
   await ws.call("session.rename", { id: desk.session, title: "Plan" });
-  await callIt(desk, things.thread, `Coding agent ${title}`);
+  await ws.call("thread.rename", {
+    id: things.thread,
+    title: "Coding agent, waiting for you",
+  });
   await callIt(desk, things.plan, "Session");
   await callIt(desk, things.file, "Terminal 1, waiting for you");
   await run.print(title);

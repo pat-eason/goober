@@ -353,7 +353,7 @@ export type Waiting = {
 
 export type WaitingMark = { waiting: Waiting } | { unsure: Unsure };
 
-export type WaitingWhy = "run_asks" | "burst_asks";
+export type WaitingWhy = "run_asks" | "burst_asks" | "decision_open";
 
 /**
  * The layout of a place. What `work_layout.get` answers, and every method that

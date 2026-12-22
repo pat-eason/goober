@@ -14,6 +14,7 @@ use super::error::not_found;
 use super::rows::{Window, content_id, id, ids, same, text, versioned};
 use super::{Rows, Workspace, WorkspaceError, profile, projects, words};
 use crate::connection::AppOrigin;
+use crate::services::decisions;
 
 /// Whether an answer says how the user began a session that has no title. That
 /// is something they said, so whoever is given titles is not given this. Only
@@ -218,6 +219,8 @@ impl Workspace {
                     let row = RowChange::update("session", [("id", (&id).into())], open);
                     let event = NewEvent::new(actor, "session.reopened", "session", &id);
                     tx.append(event.data("project_id", &project).row(row))?;
+                    // Its agents hear what was decided while it was closed.
+                    decisions::deliver(tx, &id)?;
                 }
                 answer(tx, &id, told)
             })

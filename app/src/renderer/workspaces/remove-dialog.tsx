@@ -8,10 +8,11 @@ import type { Project, ReportGroup, WorkspaceReport } from "@goober/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { marked, plainName, written } from "../identifiers/names.tsx";
 import { explain, hasCode } from "../nav/data/problems.ts";
+import { goTo } from "../nav/places.ts";
+import { addressOfProgram } from "../session/address.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
-import { Button, ButtonLink, Problem } from "../settings/parts/parts.tsx";
+import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { useTerminals } from "../terminal/data.ts";
-import { terminalsAddress } from "../terminal/screen.tsx";
 import { readReport, removeWorkspace } from "./data.ts";
 import { Dialog } from "./dialog.tsx";
 import { tell } from "./outcomes.tsx";
@@ -276,19 +277,30 @@ function Stopped({ error }: { error: unknown }) {
 
 /** Said before the user looks at everything, because it would be for nothing. */
 function Running({ project }: { project: Project }) {
-  const open = [...useTerminals().values()].filter(
+  const running = [...useTerminals().values()].filter(
     ({ project_id, state }) => project_id === project.id && state === "running",
-  ).length;
-  if (open === 0) return null;
+  );
+  const { busy, problem, run } = useAction();
+  const [first] = running;
+  if (first === undefined) return null;
+  const { length: open } = running;
   return (
     <div className="workspace-warning" role="status">
       <p>
         {counted(open, "terminal is", "terminals are")} open in this project. As
         long as one works in this folder, it can't be moved.
       </p>
-      <ButtonLink href={terminalsAddress(project.id)}>
-        {open === 1 ? "Open the terminal" : "Open the terminals"}
-      </ButtonLink>
+      <Button
+        busy={busy}
+        onClick={() =>
+          void run(async () =>
+            goTo(await addressOfProgram("terminal", first.id, project.id)),
+          )
+        }
+      >
+        {open === 1 ? "Open the terminal" : "Open one of the terminals"}
+      </Button>
+      {problem !== undefined && <Problem>{problem}</Problem>}
     </div>
   );
 }
