@@ -4,7 +4,8 @@
 // Every tab keeps its icon, and the one in front the beginning of its name. The
 // names are given back one after the other: the one in front, and then those of
 // the tabs that were used last. Tabs leave the row only when not even their icons
-// fit.
+// fit. In a pane that is narrower still the one in front is only its icon too, so
+// that the buttons after the tabs always have their room.
 
 export interface RowTab {
   id: string;
@@ -31,6 +32,8 @@ export interface RowSizes {
   longName: number;
   /** The button for the tabs that are not in the row. */
   more: number;
+  /** The same button without words. */
+  count: number;
 }
 
 export interface ShownTab {
@@ -43,6 +46,8 @@ export interface TabRow {
   tabs: ShownTab[];
   /** In the order that they would have in the row. */
   hidden: string[];
+  /** The button for them has no room for words. */
+  isTight: boolean;
 }
 
 export function fitTabs(
@@ -58,6 +63,8 @@ export function fitTabs(
     least(tab) + sizes.gap + name + tab.after;
   const whole = (tab: RowTab) => named(tab, Math.min(tab.name, sizes.longName));
   const short = (tab: RowTab) => named(tab, Math.min(tab.name, tab.short));
+  /** With less of its name than this it only looks broken. */
+  const scrap = (tab: RowTab) => named(tab, Math.min(tab.name, tab.short / 3));
 
   const isFront = ({ id }: RowTab) => id === front;
   const rank = (tab: RowTab) => {
@@ -73,7 +80,8 @@ export function fitTabs(
   );
   const taken = () => [...widths.values()].reduce((sum, it) => sum + it, 0);
   let room = width - taken();
-  if (room < 0) {
+  let isTight = false;
+  if (room < 0 && tabs.length > 1) {
     room -= sizes.more;
     const leaving = byUse.filter((tab) => !isFront(tab)).reverse();
     for (const waits of [false, true])
@@ -82,6 +90,9 @@ export function fitTabs(
         room += widths.get(tab.id) ?? 0;
         widths.delete(tab.id);
       }
+    const first = byUse.find(isFront);
+    isTight = first !== undefined && short(first) + room < scrap(first);
+    if (isTight) room += sizes.more - sizes.count;
   }
 
   const shown = new Map<string, ShownTab>();
@@ -95,12 +106,18 @@ export function fitTabs(
     }
     // Even alone, the one in front can have too little room for that.
     const most = whole(tab);
-    const now = Math.max(least(tab), Math.min(most, base + room));
+    const now = Math.max(sizes.icon, Math.min(most, base + room));
     room = Math.max(0, room - (now - base));
+    // Or for anything beside its icon.
+    if (now < scrap(tab)) {
+      const width = now < least(tab) ? sizes.icon : least(tab);
+      shown.set(id, { id, width, name: "none" });
+      continue;
+    }
     const isWhole = tab.name <= sizes.longName && now === most;
     shown.set(id, { id, width: now, name: isWhole ? "whole" : "cut" });
   }
   const row = tabs.flatMap(({ id }) => shown.get(id) ?? []);
   const hidden = tabs.filter(({ id }) => !shown.has(id)).map(({ id }) => id);
-  return { tabs: row, hidden };
+  return { tabs: row, hidden, isTight };
 }

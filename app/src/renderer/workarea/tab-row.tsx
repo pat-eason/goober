@@ -77,6 +77,8 @@ const CLOSE = 18;
 const BUTTON = 28;
 const MARGIN = 6;
 const NAME_FIELD = 150;
+/** On both sides of the number of hidden tabs. */
+const BESIDE_COUNT = 26;
 /** For what a browser rounds in another way than its canvas. */
 const SPARE = 1;
 const LONG_NAME = 230;
@@ -93,6 +95,7 @@ export function TabRow(props: RowProps) {
     close: CLOSE,
     longName: Math.round(LONG_NAME * measure.scale),
     more: measure(countOf(tabs.length, "more", "more")) + ICON,
+    count: measure(`+${tabs.length}`) + BESIDE_COUNT,
   };
   const all = isFilled ? measure(ALL_PANES) + ICON : 0;
   const fitted = fitTabs(
@@ -115,8 +118,14 @@ export function TabRow(props: RowProps) {
     width - 2 * MARGIN - 2 * BUTTON - all,
     sizes,
   );
-  const shown = fitted.tabs;
   const hidden = new Set(fitted.hidden);
+  // A name is written with all the room of a narrow pane, if it needs that.
+  const field = ICON + GAP + NAME_FIELD;
+  const named = fitted.tabs.find(({ id }) => id === renaming);
+  const isAlone = named !== undefined && named.width < field;
+  const shown = isAlone
+    ? [{ ...named, width: Math.min(field, width - 2 * MARGIN) }]
+    : fitted.tabs;
 
   const byId = new Map(tabs.map((each) => [each.tab.id, each]));
   const waiting = tabs.filter(
@@ -188,7 +197,7 @@ export function TabRow(props: RowProps) {
           })}
         </div>
       )}
-      {hidden.size > 0 && (
+      {hidden.size > 0 && !isAlone && (
         <RowButton
           className="tab-more"
           label={
@@ -204,7 +213,9 @@ export function TabRow(props: RowProps) {
             props.openMenu("list", at, undefined, [...hidden][0])
           }
         >
-          {countOf(hidden.size, "more", "more")}
+          {fitted.isTight
+            ? `+${hidden.size}`
+            : countOf(hidden.size, "more", "more")}
           <StateMark mark={waiting[0]?.mark} />
         </RowButton>
       )}
@@ -222,7 +233,7 @@ export function TabRow(props: RowProps) {
           {`${signsOf("tab_row")} leaves the terminal`}
         </span>
       </div>
-      <div className="tab-tools">
+      <div className="tab-tools" hidden={isAlone}>
         {isFilled && (
           <RowButton
             className="tab-more"
@@ -339,7 +350,9 @@ function Tab({
   onKeyDown: (event: KeyboardEvent) => void;
   row: RowProps;
 }) {
-  const isWhole = shown.name === "whole";
+  const closes = canClose(facts) && shown.width >= ICON + CLOSE;
+  // What its name leaves out, or what its mark means.
+  const hasMore = shown.name !== "whole" || mark !== undefined;
   const inside = (
     <>
       <span className="tab-icon">
@@ -374,7 +387,7 @@ function Tab({
       }}
       onPointerEnter={(event) => row.tips.enter(tab.id, event)}
       onPointerMove={({ currentTarget }) => {
-        if (!isWhole && !isNamed) row.tips.over(tab.id, currentTarget);
+        if (hasMore && !isNamed) row.tips.over(tab.id, currentTarget);
       }}
       onPointerLeave={row.tips.out}
       onPointerDown={() => row.tips.used(tab.id)}
@@ -405,7 +418,7 @@ function Tab({
             onKeyDown(event);
           }}
           onFocus={({ currentTarget }) => {
-            if (!isWhole && currentTarget.matches(":focus-visible"))
+            if (hasMore && currentTarget.matches(":focus-visible"))
               row.tips.focus(tab.id, currentTarget);
           }}
           onBlur={({ currentTarget }) =>
@@ -415,7 +428,7 @@ function Tab({
           {inside}
         </button>
       )}
-      {isFront && canClose(facts) && !isNamed && (
+      {isFront && closes && !isNamed && (
         // The keyboard has a key for it, and this is for the mouse. So the
         // keyboard stays where it is.
         <button

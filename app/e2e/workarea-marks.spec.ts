@@ -470,6 +470,15 @@ test("tab_tooltip: the whole name, where the tab has no room for it", async ({
   await rests(page);
   await expect(tip).toHaveCount(0);
 
+  // But a mark is explained there too, or nobody could learn what it means.
+  await pointAway(page);
+  await desk.tab(TOOL).click();
+  await pointAway(page);
+  await pointAt(page, desk.tab(TOOL));
+  await expect(tip).toHaveText(
+    `${TOOL}The coding tool is asking you something.`,
+  );
+
   // With the keyboard it comes at once, and goes with it. What it comes to is in
   // front, so only a very long name has no room there.
   await pointAway(page);

@@ -8,6 +8,7 @@ const SIZES: RowSizes = {
   close: 20,
   longName: 200,
   more: 70,
+  count: 30,
 };
 const SHORT = 56;
 
@@ -87,9 +88,43 @@ test("the tab in front keeps the beginning of its name, however long it is", () 
   expect(drawn(row(225, "c"))).toBe("a b c~");
   expect(drawn(row(192, "c"))).toBe("a b c~");
   expect(drawn(row(191, "c"))).toBe("c~ 2");
-  expect(row(150, "c").tabs).toEqual([{ id: "c", width: 80, name: "cut" }]);
-  expect(row(0, "c").tabs).toEqual([{ id: "c", width: 56, name: "cut" }]);
-  expect(fitTabs([], [], null, 100, SIZES)).toEqual({ tabs: [], hidden: [] });
+  expect(row(150, "c").tabs).toEqual([{ id: "c", width: 120, name: "cut" }]);
+  expect(fitTabs([], [], null, 100, SIZES)).toEqual({
+    tabs: [],
+    hidden: [],
+    isTight: false,
+  });
+});
+
+test("narrow_pane_keeps_buttons: words go first, then the name, then the button to close", () => {
+  const front = { closes: true, after: 24, short: 57 };
+  const tabs = [tab("a"), tab("b"), tab("c", 80, front)];
+  const at = (width: number) => {
+    const {
+      tabs: shown,
+      hidden,
+      isTight,
+    } = fitTabs(tabs, [], "c", width, SIZES);
+    expect(hidden).toEqual(["a", "b"]);
+    return [shown[0]?.name, shown[0]?.width, isTight];
+  };
+  // Its icon, the button to close it, what is never cut, and a third of what
+  // says something. Then the button for the others.
+  const least = 36 + 20 + 8 + 24 + 19;
+  expect(at(least + 70)).toEqual(["cut", least, false]);
+  expect(at(least + 69)).toEqual(["cut", least + 39, true]);
+  expect(at(least + 30)).toEqual(["cut", least, true]);
+  expect(at(least + 29)).toEqual(["none", 56, true]);
+  expect(at(56 + 30)).toEqual(["none", 56, true]);
+  expect(at(56 + 29)).toEqual(["none", 36, true]);
+  expect(at(0)).toEqual(["none", 36, true]);
+  // One that is alone needs no room for others.
+  const alone = [tab("a", 80, { closes: true })];
+  expect(fitTabs(alone, [], "a", 100, SIZES)).toEqual({
+    tabs: [{ id: "a", width: 100, name: "cut" }],
+    hidden: [],
+    isTight: false,
+  });
 });
 
 test("a name that is short needs no more room than it has", () => {
@@ -116,7 +151,7 @@ test("tab_row_overflow: any tabs at any width, and the same again", () => {
       .map(({ id }) => id)
       .sort(() => random() - 0.5);
     const front = String(upTo(count));
-    const width = 150 + upTo(1_400);
+    const width = SIZES.icon + SIZES.count + upTo(1_400);
     const row = fitTabs(tabs, used, front, width, SIZES);
     // Wide, narrow and back again makes no difference.
     fitTabs(tabs, used, front, 2_000, SIZES);
@@ -124,10 +159,11 @@ test("tab_row_overflow: any tabs at any width, and the same again", () => {
 
     const by = new Map(tabs.map((it) => [it.id, it]));
     const sum = row.tabs.reduce((all, { width }) => all + width, 0);
-    const more = row.hidden.length > 0 ? SIZES.more : 0;
-    const frontOf = row.tabs.find(({ id }) => id === front);
-    expect(frontOf?.name).not.toBe("none");
-    if (row.tabs.length > 1) expect(sum + more).toBeLessThanOrEqual(width);
+    const button = row.isTight ? SIZES.count : SIZES.more;
+    const more = row.hidden.length > 0 ? button : 0;
+    if (row.isTight) expect(row.hidden.length).toBe(count - 1);
+    // What comes after the tabs is never pushed out of the pane.
+    expect(sum + more).toBeLessThanOrEqual(width);
     expect(row.tabs.length + row.hidden.length).toBe(count);
 
     const left = width - more - sum;

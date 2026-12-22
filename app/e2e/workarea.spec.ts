@@ -1101,6 +1101,56 @@ test("tab_row_overflow: names go one by one, icons stay, and a width always look
   expect(await violations(desk.page)).toEqual([]);
 });
 
+test("narrow_pane_keeps_buttons: four panes side by side, each still has its menu", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const { page } = desk;
+  const term = async (name?: string) => {
+    const ref = await desk.spawn("/bin/cat");
+    if (name) await ws.call("terminal.rename", { id: ref, name });
+    return tabOf("terminal", ref);
+  };
+  const side = async (name: string) =>
+    paneOf(await term(name), await term(), await term());
+  const first = paneOf(await term("First"), tabOf("session", desk.session));
+  await desk.arrange(
+    splitOf(
+      "row",
+      splitOf("row", first, await side("Server")),
+      splitOf("row", await side("Logs"), paneOf(await term())),
+    ),
+  );
+  await toSize(ws, 980, 700);
+  await expect(desk.rows).toHaveCount(4);
+
+  const row = desk.rows.nth(1);
+  const inside = async (name: string) => {
+    const [pane, it] = await Promise.all([
+      row.boundingBox(),
+      row.getByRole("button", { name }).boundingBox(),
+    ]);
+    if (pane === null || it === null) throw new Error("it is not there");
+    return it.x > pane.x && it.x + it.width <= pane.x + pane.width;
+  };
+  await desk.tab("Server").click();
+  for (const name of ["2 more tabs", "New tab", "More for this tab"])
+    expect(await inside(name)).toBe(true);
+  await expect(row.locator(".tab-more")).toHaveText("+2");
+
+  // There is room to write a name, and what made way for it comes back.
+  await desk.choose("Rename");
+  const field = row.getByRole("textbox", { name: "Name for this tab" });
+  await expect(field).toBeFocused();
+  expect((await field.boundingBox())?.width).toBeGreaterThan(90);
+  await page.keyboard.type("Proxy");
+  await desk.press("Enter");
+  await expect(row.getByRole("tab")).toHaveAccessibleName("Proxy, Terminal");
+  await expect(desk.inUse).toHaveCount(0);
+  await expect(row.locator(".tab-more")).toHaveText("+2");
+  expect(await violations(page)).toEqual([]);
+});
+
 test("plan_drop_pure: whatever comes of a move, the real engine takes it", async ({
   ws,
 }) => {

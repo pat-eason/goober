@@ -219,6 +219,10 @@
   transition: opacity var(--time-hover);
 }
 
+.tab-tools[hidden] {
+  display: none;
+}
+
 .tab-bar:not([data-in-use], :hover, :focus-within) .tab-tools {
   opacity: 0;
 }
