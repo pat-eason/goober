@@ -2,7 +2,7 @@
 // counts is how much work the page does for it: elements that are there, and
 // elements that are touched. Never how long it takes.
 
-import type { Message } from "@goober/protocol";
+import type { ContextReading, Message } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import { StubEngine } from "../src/main/engine/testing/stub-engine.ts";
 import { expect, type Goober, test } from "./goober.ts";
@@ -22,6 +22,8 @@ class LongTalk {
   finished = false;
   /** What each purge was asked to do with the copies. */
   readonly purges: unknown[] = [];
+  /** How much the agent has to read. Without it nobody can tell. */
+  tokens: number | undefined;
   readonly all: Message[];
   stub!: StubEngine;
 
@@ -90,6 +92,13 @@ class LongTalk {
     this.all.push(reply);
     this.tell("turn.started", reply.id);
     return reply;
+  }
+
+  /** How often it was asked how full the agents are. */
+  get readings(): number {
+    return this.stub.clients
+      .flatMap(({ requests }) => requests)
+      .filter(({ method }) => method === "context.meter").length;
   }
 
   tell(kind: string, id: string): void {
@@ -196,6 +205,29 @@ class LongTalk {
         const first = messages[0]?.place ?? null;
         const earlier = placed.length > messages.length ? first : null;
         return { seq, messages, earlier, waiting: [], burst: null };
+      }
+      case "context.meter": {
+        const { tokens } = this;
+        if (tokens === undefined) return undefined;
+        const reading: ContextReading = {
+          agent_id: "a",
+          provider: "anthropic",
+          model: "some-model",
+          window: 1_000_000,
+          tokens,
+          basis: "estimate",
+          count: null,
+          last_reply: null,
+          nearly_full: tokens >= 800_000,
+          parts: {
+            instructions: 0,
+            profile: 0,
+            conversation: tokens,
+            threads: 0,
+            plan: 0,
+          },
+        };
+        return { seq, value: { agents: [reading] } };
       }
       case "message.get": {
         const value = this.all.find(({ id }) => id === params.id);
@@ -479,6 +511,58 @@ test("nearly_full: a new session is suggested when little room is left", async (
     "href",
     "#/projects/new-session/p",
   );
+  await goober.close();
+  await talk.stub.stop();
+});
+
+test("context_asked_rarely: not for a key, a piece of a reply or a session out of sight", async ({
+  goober,
+}) => {
+  const talk = await LongTalk.start(goober.dir);
+  talk.tokens = 620_000;
+  const page = await openTalk(goober);
+  const number = page.locator(".session-header .context-number");
+  await expect(number).toHaveText("62%");
+  /** Change the number, say so, and see it. One question has to be enough. */
+  const after = async (tokens: number, say: () => void) => {
+    const before = talk.readings;
+    talk.tokens = tokens;
+    say();
+    await expect(number).toHaveText(`${tokens / 10_000}%`);
+    expect(talk.readings).toBe(before + 1);
+  };
+
+  let reply: Message | undefined;
+  await after(630_000, () => {
+    reply = talk.begin();
+  });
+  const writing = reply as Message;
+  // Whatever comes of these has been asked for by the time of the next number.
+  await page
+    .getByRole("textbox", { name: /^Message/ })
+    .pressSequentially("What if nobody comes to the party? ".repeat(5));
+  for (let piece = 0; piece < 300; piece++) {
+    talk.piece(writing, `${piece} `);
+    if (piece % 20 === 0) talk.tell("message.part_saved", writing.id);
+  }
+  await expect(page.getByText(/298 299/)).toBeVisible();
+  await after(640_000, () => talk.tell("message.completed", writing.id));
+
+  // Nobody sees it, so nobody asks, however much happens there.
+  const before = talk.readings;
+  await page.evaluate(() => {
+    location.hash = "#/projects";
+  });
+  await expect(page.locator(".session-header")).toHaveCount(0);
+  talk.tokens = 830_000;
+  for (let time = 0; time < 50; time++)
+    talk.tell("message.completed", writing.id);
+  // Answered after all of that was heard, on the same connection.
+  await page.evaluate(() => window.goober.invoke("profile.get", {}));
+  expect(talk.readings).toBe(before);
+  await openTalk(goober, page);
+  await expect(number).toHaveText("83%");
+  expect(talk.readings).toBe(before + 1);
   await goober.close();
   await talk.stub.stop();
 });
