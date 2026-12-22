@@ -8,18 +8,19 @@ import type {
 import { expect, test } from "vitest";
 import {
   agoWords,
-  asOf,
   atWords,
   durationOf,
-  firstLine,
   hasTime,
   inOrder,
   isFresh,
+  linesOf,
   notNow,
   outcomeOf,
   resultOf,
   shortened,
   shortWords,
+  updated,
+  updatedAt,
 } from "./words.ts";
 
 const SECOND = 1_000;
@@ -55,6 +56,7 @@ function read(
       mergeable: "yes",
       merge_state: "clean",
       review: "none",
+      holds: [],
       ...pull_request,
     },
     checks,
@@ -115,10 +117,45 @@ test("one that is over says that, whatever became of its checks", () => {
   expect(shortWords(read({ pass: 1 }, { state: "unknown" }))).toBe("Unknown");
 });
 
-test("the first line is the engine's, but for when there is no pull request", () => {
-  expect(firstLine(read({ fail: 1 }))).toBe("The engine's sentence");
-  expect(firstLine(read(null, null))).toBe("No pull request yet");
-  expect(shortWords(read(null, null))).toBe("No pull request");
+test("each line has its own mark, and the first one says what the button says", () => {
+  const drawn = (it: PrRead) => {
+    const lines = linesOf(it);
+    expect(outcomeOf(it)).toBe(lines[0].mark);
+    return lines.map(({ mark, words }) => `${mark}: ${words}`);
+  };
+  const both = {
+    mergeable: "no",
+    review: "changes_requested",
+    holds: ["Draft", "Has conflicts", "Changes requested"],
+  } as const;
+  const some = { ...both, holds: [...both.holds] };
+  const checks = "The engine's sentence";
+  expect(drawn(read({ pass: 9 }, some))).toEqual([
+    "conflicts: Has conflicts",
+    "changes: Changes requested",
+    `passed: ${checks}`,
+    "other: Draft",
+  ]);
+  for (const [counts, mark] of [
+    [{ fail: 1 }, "failed"],
+    [{ pending: 1 }, "running"],
+    [null, "unknown"],
+  ] as const)
+    expect(drawn(read(counts, some))).toEqual([
+      `${mark}: ${checks}`,
+      "conflicts: Has conflicts",
+      "changes: Changes requested",
+      "other: Draft",
+    ]);
+  const fine = { review: "approved", holds: ["Approved"] } as const;
+  expect(drawn(read({ pass: 9 }, { ...fine, holds: ["Approved"] }))).toEqual([
+    `passed: ${checks}`,
+    "approved: Approved",
+  ]);
+  expect(drawn(read({ pass: 9 }, { state: "merged" }))).toEqual([
+    `merged: ${checks}`,
+  ]);
+  expect(drawn(read(null, null))).toEqual(["none: No pull request yet"]);
 });
 
 test("nothing here calls a pull request ready", () => {
@@ -183,7 +220,8 @@ test("times are in words, with the day when it was not today", () => {
   expect(agoWords(NOW + 5 * SECOND, NOW)).toBe("just now");
   expect(agoWords(NOW - 47 * MINUTE, NOW)).toBe("47 min ago");
   expect(agoWords(NOW - 120 * MINUTE, NOW)).toBe("at 10:00 AM");
-  expect(asOf(NOW - 120 * MINUTE, NOW)).toBe("10:00 AM");
+  expect(updated(NOW - 47 * MINUTE, NOW)).toBe("Updated 47 min ago");
+  expect(updatedAt(NOW - 47 * MINUTE, NOW)).toBe("Updated at 11:13 AM");
   expect(atWords(NOW - 24 * 60 * MINUTE, NOW)).toMatch(/^yesterday at /);
 });
 

@@ -7,13 +7,13 @@ import { useTime } from "../../inbox/state.tsx";
 import type { Known } from "./data/status.ts";
 import type { MarkName } from "./marks.tsx";
 import {
-  agoWords,
-  asOf,
   hasTime,
   isFresh,
+  linesOf,
   notNow,
-  outcomeOf,
   shortWords,
+  updated,
+  updatedAt,
 } from "./words.ts";
 
 export interface Glance {
@@ -73,13 +73,13 @@ export function glanceOf(known: Known, now: number): Glance | undefined {
 
 function ofReading({ read, isFresh, isSure }: Reading, now: number): Glance {
   const { read_at } = read.freshness;
-  const holds = read.pull_request?.holds ?? [];
   const word = shortWords(read);
-  const said = [read.summary, ...holds];
+  const lines = linesOf(read);
+  const said = lines.map(({ words }) => words);
   if (isFresh)
     return {
-      mark: outcomeOf(read),
-      ...inWords(word, [...said, `Read ${agoWords(read_at, now)}`]),
+      mark: lines[0].mark,
+      ...inWords(word, [...said, updated(read_at, now)]),
       isSure,
     };
   const { note } = read.freshness;
@@ -87,7 +87,7 @@ function ofReading({ read, isFresh, isSure }: Reading, now: number): Glance {
     mark: "old",
     ...inWords(word + notNow(read, now), [
       ...said,
-      `As of ${asOf(read_at, now)}`,
+      updatedAt(read_at, now),
       ...(note ? [note] : []),
     ]),
     isSure,

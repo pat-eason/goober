@@ -77,8 +77,8 @@ test("it is sure of what was read a short time ago, and says when that was", () 
   expect(glanceOf(known(read()), NOW)).toEqual({
     mark: "passed",
     word: "Passed",
-    said: "All 2 checks passed. Approved. Read 3 min ago",
-    name: "Passed. All 2 checks passed. Approved. Read 3 min ago",
+    said: "All 2 checks passed. Approved. Updated 3 min ago",
+    name: "Passed. All 2 checks passed. Approved. Updated 3 min ago",
     isSure: true,
   });
 });
@@ -98,8 +98,8 @@ test("stale_never_fresh: whatever speaks against it takes the mark and the color
   expect(glanceOf(known(other), NOW)).toEqual({
     mark: "old",
     word: "Passed, earlier commit",
-    said: `All 2 checks passed. Approved. As of 11:57 AM. ${note}`,
-    name: `Passed, earlier commit. All 2 checks passed. Approved. As of 11:57 AM. ${note}`,
+    said: `All 2 checks passed. Approved. Updated at 11:57 AM. ${note}`,
+    name: `Passed, earlier commit. All 2 checks passed. Approved. Updated at 11:57 AM. ${note}`,
     isSure: false,
   });
 });
@@ -112,12 +112,11 @@ test("what is seen on it is in its name, and no sentence is there twice", () => 
     return glanceOf(known(all), NOW)?.name;
   };
   expect(nameOf({ mergeable: "no", holds: ["Has conflicts"] })).toBe(
-    "Has conflicts. All 2 checks passed. Read 3 min ago",
+    "Has conflicts. All 2 checks passed. Updated 3 min ago",
   );
-  const none = { ...(read() as object), summary: "No pull request for this" };
-  const without = { ...none, pull_request: null } as unknown as PrStatus;
-  expect(glanceOf(known(without), NOW)?.name).toBe(
-    "No pull request for this. Read 3 min ago",
+  const without = { ...(read() as object), pull_request: null };
+  expect(glanceOf(known(without as unknown as PrStatus), NOW)?.name).toBe(
+    "No pull request yet. Updated 3 min ago",
   );
 });
 

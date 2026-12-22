@@ -97,25 +97,25 @@ test("one_look_sentence: the first line, the button and what is heard say the sa
       someRun,
       "Running: 5 of 9 done",
       "5 of 9 done",
-      /: Running: 5 of 9 done\. Read/,
+      /: Running: 5 of 9 done\. Updated/,
       true,
     ],
     [
       conflicts,
-      "All 9 checks passed",
+      "Has conflicts",
       "Has conflicts",
       /: Has conflicts\. All 9/,
       true,
     ],
     [
       changesRequested,
-      "All 9 checks passed",
+      "Changes requested",
       "Changes requested",
       /: Changes requested\. All 9/,
       true,
     ],
-    [merged, "Merged", "Merged", /: Merged\. Read/, true],
-    [closed, "Closed", "Closed", /: Closed\. Read/, true],
+    [merged, "Merged", "Merged", /: Merged\. Updated/, true],
+    [closed, "Closed", "Closed", /: Closed\. Updated/, true],
     [noChecks, "No checks reported", "No checks", /: No checks rep/, true],
     [noneYet, "No pull request yet", "No pull request", /: No pull re/, true],
     [unreadable, "Checks are unreadable", /^Unknown at /, /unreadable/, false],
@@ -128,9 +128,15 @@ test("one_look_sentence: the first line, the button and what is heard say the sa
     await expect(pane(page)).toHaveAccessibleName(new RegExp(`^${line}`));
     await expect(page.locator(".pr[data-sure]")).toHaveCount(sure ? 1 : 0);
   }
+  // Below it is the rest, each with the mark that belongs to it.
+  const others = pane(page).locator(".pr-holds > li");
   it.becomes(failedOnes);
-  await expect(pane(page).getByRole("list", { name: "Merging" })).toHaveText(
-    "Review required",
+  await expect(others).toHaveText(["Review required"]);
+  it.becomes(conflicts);
+  await expect(others).toHaveText(["All 9 checks passed"]);
+  await expect(others.locator(".pr-mark")).toHaveAttribute(
+    "data-mark",
+    "passed",
   );
 });
 
@@ -181,7 +187,8 @@ test("the button in a narrow window: two marks, and all of it in a tooltip", asy
   await desk.show();
   await expect(prButton(page)).toBeVisible();
   await expect(prButton(page).locator(".pr-button-word")).toBeHidden();
-  const all = "Pull request: 2 checks failed. Review required. Read just now";
+  const all =
+    "Pull request: 2 checks failed. Review required. Updated just now";
   await expect(prButton(page)).toHaveAccessibleName(
     all.replace("2 checks", "2 failed. 2 checks"),
   );
@@ -562,8 +569,10 @@ test("stale_never_fresh: what is old says so, and has no color and no other mark
   await expect(markOf()).toHaveAttribute("data-mark", "old");
   await expect.poll(colorOf).toBe(await soft());
   await expect(prButton(page)).toHaveText(/^Passed at \d+:\d\d [AP]M$/);
-  await expect(prButton(page)).toHaveAccessibleName(/As of \d+:\d\d/);
-  await expect(pane(page)).toHaveAccessibleName(/checks passed\. As of \d/);
+  await expect(prButton(page)).toHaveAccessibleName(/Updated at \d+:\d\d/);
+  await expect(pane(page)).toHaveAccessibleName(
+    /checks passed\. Updated at \d/,
+  );
   await expect(pane(page)).toContainText("took too long");
 
   it.becomes(earlierCommit);
@@ -715,9 +724,11 @@ test("check_makes_no_noise: a check that fails changes the button, and nothing e
   await expect(prButton(page)).toHaveText("2 failed");
   expect(await around()).toEqual(before);
   expect(await page.locator("[data-waiting]").count()).toBe(0);
-  expect(new Set(between.calls.map(({ method }) => method))).toEqual(
-    new Set(["pr.status"]),
-  );
+  // The app reads the inbox by itself now and then. It has the same as before.
+  const others = between.calls
+    .map(({ method }) => method)
+    .filter((it) => it !== "pr.status" && it !== "inbox.items");
+  expect(others).toEqual([]);
 });
 
 // For everybody ------------------------------------------------------------------------
@@ -811,6 +822,6 @@ test("what others wrote is text, whatever is in it", async ({ pulls }) => {
   await expect(rowsIn(page)).toContainText("<U+202E>");
   // It is in nothing that is seen outside of the drawer.
   await expect(prButton(page)).toHaveAccessibleName(
-    /^Pull request: 1 failed\. 1 check failed\. Read [^.]*$/,
+    /^Pull request: 1 failed\. 1 check failed\. Updated [^.]*$/,
   );
 });

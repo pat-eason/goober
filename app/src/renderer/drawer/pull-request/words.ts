@@ -42,19 +42,52 @@ function ofChecks(counts: PrCounts): Outcome {
   return skipping > 0 ? "skipped" : "unchecked";
 }
 
-/**
- * Checks that have all passed say nothing about conflicts, or about somebody who
- * wants something changed. So where there is room for one thing it is that.
- */
-export function outcomeOf({ pull_request, checks }: PrRead): Outcome {
-  if (pull_request === null) return "none";
-  const { state, mergeable, merge_state, review } = pull_request;
-  if (state !== "open") return state;
-  const outcome = checks === null ? "unknown" : ofChecks(checks.counts);
-  if (!["passed", "skipped", "unchecked"].includes(outcome)) return outcome;
-  if (mergeable === "no" || merge_state === "conflicts") return "conflicts";
-  return review === "changes_requested" ? "changes" : outcome;
+/** One thing that is known of it, with the mark that belongs to these words. */
+export interface Line<Mark = Outcome | "approved" | "other"> {
+  mark: Mark;
+  words: string;
 }
+
+const CONFLICTS = "Has conflicts";
+const CHANGES = "Changes requested";
+
+/**
+ * All that is known of it, and what matters most is first. Checks that have all
+ * passed say nothing about conflicts, or about somebody who wants something changed,
+ * so these come before them. The sentence about the checks is the engine's.
+ */
+export function linesOf(read: PrRead): [Line<Outcome>, ...Line[]] {
+  const { pull_request, checks, summary } = read;
+  // The engine says why below it, in a sentence that begins the same.
+  if (pull_request === null)
+    return [{ mark: "none", words: "No pull request yet" }];
+  const { state, mergeable, merge_state, review, holds } = pull_request;
+  const others = holds
+    .filter((words) => words !== CONFLICTS && words !== CHANGES)
+    .map(
+      (words): Line => ({
+        mark: words === "Approved" ? "approved" : "other",
+        words,
+      }),
+    );
+  if (state !== "open") return [{ mark: state, words: summary }, ...others];
+
+  const inTheWay: Line<Outcome>[] = [];
+  if (mergeable === "no" || merge_state === "conflicts")
+    inTheWay.push({ mark: "conflicts", words: CONFLICTS });
+  if (review === "changes_requested")
+    inTheWay.push({ mark: "changes", words: CHANGES });
+  const mark = checks === null ? "unknown" : ofChecks(checks.counts);
+  const ofThem = { mark, words: summary };
+  const [first, ...rest] = inTheWay;
+  const isFine = ["passed", "skipped", "unchecked"].includes(mark);
+  return first !== undefined && isFine
+    ? [first, ...rest, ofThem, ...others]
+    : [ofThem, ...inTheWay, ...others];
+}
+
+/** Where there is room for one thing. */
+export const outcomeOf = (read: PrRead): Outcome => linesOf(read)[0].mark;
 
 const allOf = (counts: PrCounts): number =>
   Object.values(counts).reduce((sum, each) => sum + each, 0);
@@ -83,8 +116,8 @@ const SHORT: Readonly<
   Record<Exclude<Outcome, "failed" | "running" | "canceled">, string>
 > = {
   unknown: "Unknown",
-  conflicts: "Has conflicts",
-  changes: "Changes requested",
+  conflicts: CONFLICTS,
+  changes: CHANGES,
   passed: "Passed",
   skipped: "Skipped",
   unchecked: "No checks",
@@ -92,13 +125,6 @@ const SHORT: Readonly<
   merged: "Merged",
   closed: "Closed",
 };
-
-/**
- * The first line. It is the engine's sentence, except where there is no pull
- * request: then the engine says why below it, in a sentence that begins the same.
- */
-export const firstLine = ({ pull_request, summary }: PrRead): string =>
-  pull_request === null ? "No pull request yet" : summary;
 
 /** Before the branch that it is for. */
 export function stateWords({ state }: PullRequest): string {
@@ -138,7 +164,14 @@ export function durationOf(ms: number): string {
   return `${Math.floor(whole / 60)} ${large}${rest > 0 ? ` ${rest} ${small}` : ""}`;
 }
 
-/** The end of "Read …". */
+/** When somebody last looked. Whoever sees it could take "Read" for themselves. */
+export const updated = (then: number, now: number): string =>
+  `Updated ${agoWords(then, now)}`;
+
+/** For what is old, with the same time that the button has. */
+export const updatedAt = (then: number, now: number): string =>
+  `Updated ${atWords(then, now)}`;
+
 export function agoWords(then: number, now: number): string {
   const passed = now - then;
   if (passed < MINUTE) return "just now";
@@ -152,10 +185,6 @@ export function atWords(then: number, now: number): string {
   const at = `at ${clock.format(then)}`;
   return day === "today" ? at : `${day} ${at}`;
 }
-
-/** The end of "as of …". */
-export const asOf = (then: number, now: number): string =>
-  atWords(then, now).replace(/^at /, "");
 
 const isLongAgo = (at: number, now: number): boolean =>
   now - at > OLD || at - now > MINUTE;

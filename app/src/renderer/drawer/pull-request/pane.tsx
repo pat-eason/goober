@@ -14,18 +14,18 @@ import type { Known } from "./data/status.ts";
 import { setPullRequestStatus } from "./data/switch.ts";
 import { type Reading, readingOf, useNow } from "./glance.ts";
 import { Host, Out, WayQuestion } from "./link.tsx";
-import { Mark, type MarkName, PullRequestIcon } from "./marks.tsx";
+import { Mark, PullRequestIcon } from "./marks.tsx";
 import { isUnusual, saidOf, wayTo } from "./way.ts";
 import {
   ASKS,
-  agoWords,
-  asOf,
-  firstLine,
   isOfAnotherCommit,
-  outcomeOf,
+  type Line,
+  linesOf,
   PULL_REQUEST,
   shortened,
   stateWords,
+  updated,
+  updatedAt,
 } from "./words.ts";
 import "./pull-request.css";
 
@@ -70,7 +70,7 @@ function Pane({ folder, project }: PartProps) {
     <WayQuestion>
       <Read reading={reading} known={known} now={now} />
       <p className="drawer-foot pr-foot">
-        <span>Read {agoWords(reading.read.freshness.read_at, now)}</span>
+        <span>{updated(reading.read.freshness.read_at, now)}</span>
         <LookAgain known={known}>
           {(props) => (
             <button
@@ -161,14 +161,16 @@ function Read({
   now: number;
 }) {
   const { pull_request, checks, freshness } = read;
-  const asOfWords = `As of ${asOf(freshness.read_at, now)}`;
+  const [first, ...others] = linesOf(read);
+  const time = updatedAt(freshness.read_at, now);
   return (
     <section
       className="pr"
       onKeyDown={onArrow}
       aria-label={[
-        firstLine(read),
-        !isFresh && asOfWords,
+        first.words,
+        ...others.map(({ words }) => words),
+        !isFresh && time,
         pull_request && `Pull request ${pull_request.number}`,
       ]
         .filter(Boolean)
@@ -177,17 +179,20 @@ function Read({
     >
       <div className="pr-top">
         <p className="pr-sentence" role="status">
-          <Mark of={isFresh ? outcomeOf(read) : "old"} />
-          <strong>{firstLine(read)}</strong>
+          <Mark of={isFresh ? first.mark : "old"} />
+          <strong>{first.words}</strong>
         </p>
         {!isFresh && (
           <div className="pr-why">
-            {whyOld(read, known, asOfWords, now).map((why) => (
+            {whyOld(read, known, time, now).map((why) => (
               <p key={why}>{why}</p>
             ))}
           </div>
         )}
-        {pull_request && <Holds of={pull_request} />}
+        <Others
+          lines={others}
+          more={pull_request?.state === "open" && pull_request.holds_unknown}
+        />
       </div>
       {pull_request && <About of={pull_request} />}
       {read.notes.length > 0 && (
@@ -232,13 +237,13 @@ function onArrow(event: KeyboardEvent<HTMLElement>): void {
 function whyOld(
   read: PrRead,
   { problem }: Known,
-  asOf: string,
+  time: string,
   now: number,
 ): string[] {
   const { note } = read.freshness;
   const why = [
     // It is as new as can be then, so the time explains nothing.
-    ...(isOfAnotherCommit(read, now) ? [note, asOf] : [asOf]),
+    ...(isOfAnotherCommit(read, now) ? [note, time] : [time]),
     problem === undefined ? undefined : explain(problem),
     read.problem?.message,
     read.checks_problem?.message,
@@ -247,25 +252,25 @@ function whyOld(
   return [...new Set(why)].filter((it) => typeof it === "string");
 }
 
-const HOLD_MARKS: Readonly<Record<string, MarkName>> = {
-  "Has conflicts": "conflicts",
-  "Changes requested": "changes",
-  Approved: "approved",
-};
-
-/** What else GitHub says about merging it. It never says that it is ready. */
-function Holds({ of: { holds, holds_unknown, state } }: { of: PullRequest }) {
-  const isOpen = state === "open";
-  if (holds.length === 0 && !(isOpen && holds_unknown)) return null;
+/** What else is known about merging it. Nothing says that it is ready. */
+function Others({
+  lines,
+  more,
+}: {
+  lines: readonly Line[];
+  /** GitHub can have reasons that nobody was told. */
+  more: boolean;
+}) {
+  if (lines.length === 0 && !more) return null;
   return (
-    <ul className="pr-holds" aria-label="Merging">
-      {holds.map((hold) => (
-        <li key={hold}>
-          <Mark of={HOLD_MARKS[hold] ?? "other"} />
-          {hold}
+    <ul className="pr-holds">
+      {lines.map(({ mark, words }) => (
+        <li key={words}>
+          <Mark of={mark} />
+          {words}
         </li>
       ))}
-      {isOpen && holds_unknown && (
+      {more && (
         <li className="soft">
           <Mark of="unknown" />
           GitHub may have more to say about merging it
