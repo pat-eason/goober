@@ -316,8 +316,8 @@ export interface Calls {
   "files.watch": Call<WatchFiles, Empty>;
   "files.unwatch": Call<WatchFiles, Empty>;
   "files.diff": Call<GetDiff, FileDiff>;
-  // Only for what the user ticked. It says so of what was on screen, and of
-  // nothing that came after.
+  // Only for what the user ticked. It is for the contents of that moment, and not
+  // for what comes after them.
   "files.mark_viewed": Call<MarkViewed, Empty>;
   "files.unmark_viewed": Call<UnmarkViewed, Empty>;
   "files.viewed_list": Call<ListViewed, ViewedFiles>;
