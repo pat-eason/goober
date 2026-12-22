@@ -104,9 +104,12 @@ test("foreign_drops_ignored: only the pointer of the user drags, and the page ta
   // Whatever hears the pointer asks first whether it is one.
   const drag = codeOf(sources.get("workarea/drag/drag.tsx") ?? "");
   expect(drag.match(/isTrusted/g)?.length).toBeGreaterThanOrEqual(3);
-  // What another app or a page drags has no way in. Neither has its data.
+  // What another app or a page drags has no way in. Neither has its data. A drop
+  // comes only where "dragover" is heard, and a task can be dropped from a list,
+  // so that word alone means nothing.
   expect(using(/\bon(Drag|Drop)\w*=|\bdraggable\b/)).toEqual([]);
-  expect(using(/"(drag\w*|drop)"|\bDataTransfer\b/)).toEqual([]);
+  expect(using(/"drag\w*"|\bDataTransfer\b/)).toEqual([]);
+  expect(using(/\b(addEventListener|listen|on)\(\s*"drop"/)).toEqual([]);
   // One place decides where something lands, and one stores it.
   expect(using(/\bplanDrop\(/)).toEqual([
     "workarea/drag/moves.ts",
