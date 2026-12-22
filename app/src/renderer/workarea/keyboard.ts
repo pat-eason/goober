@@ -1,0 +1,68 @@
+// Where the keyboard is, and what its keys do in the work area.
+
+import { useEffect, useRef } from "react";
+import { type Action, actionOf, KEYS } from "./keys.ts";
+
+/** A text field where the arrows with Command move the cursor. */
+const isTextField = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  target.matches("input, textarea, [contenteditable]") &&
+  target.closest(".terminal-pane") === null;
+
+/** They work wherever the keyboard is, and not while something else is asked. */
+export function useKeys(
+  act: Readonly<Record<Action, () => void>>,
+  hasTab: boolean,
+): void {
+  const now = useRef({ act, hasTab });
+  now.current = { act, hasTab };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const action = actionOf(event);
+      if (action === undefined || event.defaultPrevented) return;
+      const { isForText, repeats } = KEYS[action];
+      if (isForText && isTextField(event.target)) return;
+      const asks = document.querySelector("dialog[open], .work-popover");
+      // With nothing to close, it closes the window, as everywhere else.
+      if (action === "close_tab" && !now.current.hasTab && !asks) return;
+      event.preventDefault();
+      if (asks || (event.repeat && !repeats)) return;
+      now.current.act[action]();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
+/**
+ * What has the keyboard can be gone from one moment to the next, when a tab is
+ * moved here or another window shows another one. Then it goes to the `rest`,
+ * and never into another terminal, where somebody would type on.
+ *
+ * `turned` is another one when the user has just gone somewhere.
+ */
+export function useKeptFocus(turned: unknown, rest: () => void) {
+  const last = useRef<HTMLElement>(undefined);
+  const before = useRef(turned);
+  // After every change, because any of them can take it away.
+  useEffect(() => {
+    const isTurning = before.current !== turned;
+    before.current = turned;
+    const it = last.current;
+    if (it === undefined || it.checkVisibility()) return;
+    last.current = undefined;
+    const { activeElement } = document;
+    const isLost = activeElement === document.body || activeElement === it;
+    // A field for a name says itself where the keyboard goes after it.
+    if (isLost && !isTurning && !it.matches(".tab-field")) rest();
+  });
+  return {
+    onFocus: ({ target }: { target: EventTarget }) => {
+      last.current = target as HTMLElement;
+    },
+    onBlur: ({ target }: { target: EventTarget }) => {
+      // The user went somewhere else.
+      if ((target as HTMLElement).checkVisibility()) last.current = undefined;
+    },
+  };
+}

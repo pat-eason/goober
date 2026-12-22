@@ -96,16 +96,27 @@
   margin: calc(-1 * var(--pad-screen));
 }
 
+.terminal-choices,
 .terminal-where {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-width: 0;
   white-space: nowrap;
 }
 
+/* One width for all, so that nothing jumps when another one is chosen. The bar
+   around it moves the window, and would keep the clicks for itself. */
 .terminal-where .input {
-  min-width: 0;
-  max-width: 260px;
+  width: clamp(84px, 15vw, 220px);
   font-weight: var(--weight-normal);
+  text-overflow: ellipsis;
+  -webkit-app-region: no-drag;
+}
+
+/* The words around them have no room, and a screen reader still says them. */
+@media (width < 640px) {
+  .terminal-where > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }

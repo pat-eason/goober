@@ -1,0 +1,556 @@
+/* The work area fills what it is put into. The rows of tabs, the lines between
+   the panes and what is in the tabs all lie next to each other in one layer, and
+   layout/panes.ts says where. */
+.work-area {
+  --tab-row: calc(var(--size-control) + 6px);
+
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.work-panes {
+  display: contents;
+}
+
+.work-row,
+.tab-panel,
+.work-divider {
+  position: absolute;
+}
+
+.tab-bar {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: var(--tab-row);
+  padding-inline: var(--tab-margin);
+  overflow: hidden;
+  background: var(--color-panel);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.tab-row {
+  display: flex;
+  flex: none;
+  min-width: 0;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  margin-block-start: 5px;
+  border-start-start-radius: var(--radius-inner);
+  border-start-end-radius: var(--radius-inner);
+  transition: background-color var(--time-hover);
+}
+
+.tab:hover,
+.tab[data-front] {
+  background: var(--color-raised);
+}
+
+.tab[data-front] {
+  color: var(--color-ink);
+}
+
+/* Which tab is in front, and in which pane the user is. */
+.tab[data-front]::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--color-card-edge-strong);
+  content: "";
+}
+
+[data-in-use] .tab[data-front]::after {
+  background: var(--color-track);
+}
+
+.tab-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  border-radius: inherit;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Inside, because the row cuts off what is around a tab. */
+:is(.tab-open, .tab-button, .tab-more):focus-visible {
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.tab-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.kind-icon {
+  display: flex;
+  flex: none;
+}
+
+.tab-name {
+  min-width: 0;
+  margin-inline-start: var(--tab-gap);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-tail {
+  flex: none;
+  white-space: pre;
+}
+
+.tab-over {
+  flex: none;
+  margin-inline-start: var(--tab-gap);
+  color: var(--color-ink-soft);
+  font-weight: var(--weight-normal);
+}
+
+.tab-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  justify-content: center;
+  width: var(--tab-close);
+  height: calc(var(--tab-close) + 4px);
+  margin-inline: -6px 6px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+
+.tab-close:hover {
+  background: var(--color-control);
+  color: var(--color-ink);
+}
+
+.tab-close .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+.tab-field {
+  min-width: 0;
+  height: calc(var(--size-control) - 8px);
+  margin-inline-start: var(--tab-gap);
+  padding: 0 6px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-focus);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+/* The buttons of a row. */
+.tab-more,
+.tab-button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  justify-content: center;
+  height: calc(var(--size-control) - 6px);
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab-more {
+  position: relative;
+  /* Its words stand on the line of the names. */
+  margin-block-start: 5px;
+  padding-inline: 9px 17px;
+  font-weight: var(--weight-medium);
+}
+
+.tab-button {
+  position: relative;
+  width: var(--tab-button);
+}
+
+:is(.tab-more, .tab-button):hover {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+/* They have their room in every pane, so that nothing moves when the user goes
+   to another one, and are seen in the one that is in use. */
+.tab-tools {
+  display: flex;
+  flex: none;
+  transition: opacity var(--time-hover);
+}
+
+.tab-bar:not([data-in-use], :hover, :focus-within) .tab-tools {
+  opacity: 0;
+}
+
+/* For whoever came in with the keyboard and wants out again. */
+.tab-rest {
+  container: rest / size;
+  flex: 1;
+  min-width: 0;
+}
+
+.tab-hint {
+  display: none;
+  height: 100%;
+  align-items: center;
+  justify-content: end;
+  padding-inline: var(--space-3);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+@container rest (width > 200px) {
+  .work-panes:has(.tab-panel textarea:focus) [data-in-use] .tab-hint {
+    display: flex;
+  }
+}
+
+/* What goes on in a tab, at the upper corner of its icon. */
+.tab-mark {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-end: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.tab-mark[data-state="works"] {
+  inset-block-start: -2px;
+  inset-inline-end: -3px;
+  width: 6px;
+  height: 6px;
+  background: var(--color-track);
+}
+
+.tab-mark[data-state="unsure"] {
+  background: var(--color-panel);
+  border: 1.5px solid var(--color-ink-soft);
+}
+
+.tab-mark[data-waiting] {
+  background: var(--color-waiting);
+  box-shadow: 0 0 0 1.5px var(--color-panel);
+}
+
+.tab-mark[data-waiting]::after {
+  position: absolute;
+  inset: -4px;
+  border: 1.5px solid var(--color-waiting);
+  border-radius: 50%;
+  content: "";
+}
+
+/* About one in two seconds, and the ring fades before the next one. Whoever has
+   turned on Reduce motion gets the ring as it is: see tokens.css. */
+.work-area:not([data-still]) .tab-mark[data-waiting]::after {
+  animation: waits 2s linear infinite;
+}
+
+@keyframes waits {
+  0% {
+    opacity: 1;
+    transform: scale(0.55);
+  }
+
+  75%,
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
+:is(.tab-more, .tab-button) .tab-mark {
+  inset-block-start: 3px;
+  inset-inline-end: 4px;
+}
+
+/* What is in the tab that is in front. */
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: var(--color-well);
+}
+
+.tab-panel[hidden] {
+  display: none;
+}
+
+.tab-panel:focus-visible {
+  outline: none;
+}
+
+.work-divider {
+  background: var(--color-card-edge-strong);
+}
+
+.work-divider::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  content: "";
+  cursor: col-resize;
+}
+
+.work-divider[data-direction="row"]::before {
+  inset-inline: -4px;
+}
+
+.work-divider[data-direction="column"]::before {
+  inset-block: -4px;
+  cursor: row-resize;
+}
+
+.work-divider:is(:hover, :focus-visible, :active)::before {
+  background: var(--color-focus);
+  opacity: 0.55;
+}
+
+.work-divider:focus-visible {
+  outline: none;
+}
+
+.work-divider:focus-visible::before {
+  opacity: 1;
+}
+
+/* Below the row, where there is nothing else. */
+.work-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  max-width: var(--size-text-column);
+  padding: var(--pad-screen);
+}
+
+.work-panes > .work-empty {
+  position: absolute;
+  inset-block-start: var(--tab-row);
+}
+
+.work-empty h2 {
+  font-size: var(--text-screen);
+  line-height: var(--line-tight);
+  overflow-wrap: anywhere;
+}
+
+.work-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Menus, and other things that lie on top. */
+.work-popover,
+.work-tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-card);
+  color: var(--color-ink);
+  font-size: var(--text-interface);
+}
+
+.work-popover {
+  box-sizing: border-box;
+  min-width: 220px;
+  max-width: min(420px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  padding: var(--space-2);
+  overflow-y: auto;
+}
+
+.work-popover:focus-visible {
+  outline: none;
+}
+
+.work-menu-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  color: var(--color-ink-soft);
+}
+
+.work-menu-head bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-menu-part + .work-menu-part,
+.work-menu-head + .work-menu {
+  margin-block-start: var(--space-1);
+  padding-block-start: var(--space-1);
+  border-block-start: var(--edge) solid var(--color-card-edge);
+}
+
+.work-menu-title {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.work-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: calc(var(--size-control) - 4px);
+  padding: 0 var(--space-3);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.work-menu-item:focus {
+  background: var(--color-raised);
+}
+
+.work-menu-item:focus-visible {
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.work-menu-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.work-menu-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-menu-item[aria-current] .work-menu-name {
+  font-weight: var(--weight-strong);
+}
+
+.work-menu-aside,
+.work-menu-note {
+  flex: none;
+  color: var(--color-ink-soft);
+}
+
+/* As wide as the rest makes the menu, and never the reason that it is wider. */
+.work-menu-note {
+  width: 0;
+  min-width: 100%;
+  margin-block-start: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-block-start: var(--edge) solid var(--color-card-edge);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+/* Where something can move to: a row for each pane, a column for each side. */
+.work-move {
+  border-collapse: collapse;
+}
+
+.work-move:focus-visible {
+  outline: none;
+}
+
+.work-move th {
+  max-width: 220px;
+  padding: 0 var(--space-4) 0 var(--space-3);
+  font-weight: var(--weight-medium);
+  text-align: start;
+}
+
+.move-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.move-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-move td {
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 1px;
+}
+
+.move-spot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+
+.move-spot:is(:hover, :focus) {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.work-tip {
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.work-tip:popover-open {
+  display: flex;
+}
