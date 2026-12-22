@@ -583,8 +583,13 @@ test("stale_never_fresh: what is old says so, and has no color and no other mark
     /checks passed\. Updated at \d/,
   );
   await expect(pane(page)).toContainText("took too long");
+  // Once is enough, and there it says why.
+  const times = () => drawerOf(page).getByText(/^Updated /);
+  await expect(times()).toHaveCount(1);
+  await expect(times()).toHaveText(/^Updated at \d/);
 
   it.becomes(earlierCommit);
+  await expect(times()).toHaveCount(1);
   await expect(prButton(page)).toHaveText("Passed, earlier commit");
   await expect(pane(page)).toContainText(
     "Your folder has commits that are not on GitHub yet.",

@@ -191,3 +191,33 @@ test("a check fails while somebody types in a terminal, who just goes on", async
   await desk.reads(/^one two$/m);
   await expect(drawerOf(page)).toHaveCount(0);
 });
+
+test("another branch in the folder is named, and it is the one that is looked for", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const standIn = await onlyStandIn(ws, made);
+  const { page } = desk;
+  await toSize(ws, 1440, 900);
+  await desk.show();
+  await toggle(desk);
+  await prTab(page).click();
+  await page.getByRole("button", { name: "Turn on for this project" }).click();
+  await expect(prButton(page)).toContainText("Passed");
+  await expect(drawerOf(page)).not.toContainText("The folder is on");
+
+  await standIn.says("list.json", "[]");
+  await git(made, "switch", "-qc", "other");
+  const other = drawerOf(page).getByText("The folder is on other now.");
+  await expect(other).toBeVisible();
+  // GitHub is asked only so often, so this can take a minute.
+  await expect(drawerOf(page)).toContainText("No pull request yet", {
+    timeout: 90_000,
+  });
+  await expect(other).toBeVisible();
+  expect((await standIn.starts()).at(-1)).toContain("--head other ");
+  expect(await violations(page)).toEqual([]);
+
+  await git(made, "switch", "-q", "-");
+  await expect(other).toHaveCount(0);
+});

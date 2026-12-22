@@ -1,7 +1,13 @@
 // The pull request of the branch in the folder, and its checks. The first line says
 // how it is, what follows says why, and nothing here changes anything at GitHub.
 
-import type { PrProblem, PrRead, PullRequest } from "@goober/protocol";
+import type {
+  PrAsked,
+  ProjectFolder,
+  PrProblem,
+  PrRead,
+  PullRequest,
+} from "@goober/protocol";
 import type { KeyboardEvent, ReactNode } from "react";
 import { marked } from "../../identifiers/names.tsx";
 import { explain } from "../../nav/data/problems.ts";
@@ -49,28 +55,39 @@ function Pane({ folder, project }: PartProps) {
         done={() => status.askAgain()}
       />
     );
+  const other = <OtherBranch asked={answer.asked} folder={folder} />;
   if (answer.state === "problem")
     return (
-      <CannotSay problem={answer.problem}>
-        {answer.asked && (
-          <LookAgain known={known}>
-            {(props) => <Button {...props} onClick={again} />}
-          </LookAgain>
-        )}
-      </CannotSay>
+      <>
+        {other}
+        <CannotSay problem={answer.problem}>
+          {answer.asked && (
+            <LookAgain known={known}>
+              {(props) => <Button {...props} onClick={again} />}
+            </LookAgain>
+          )}
+        </CannotSay>
+      </>
     );
   const reading = readingOf(known, now);
   if (reading === undefined)
     return (
-      <Nothing title="Looking for the pull request…">
-        <p>This can take up to a minute.</p>
-      </Nothing>
+      <>
+        {other}
+        <Nothing title="Looking for the pull request…">
+          <p>This can take up to a minute.</p>
+        </Nothing>
+      </>
     );
   return (
     <WayQuestion>
+      {other}
       <Read reading={reading} known={known} now={now} />
       <p className="drawer-foot pr-foot">
-        <span>{updated(reading.read.freshness.read_at, now)}</span>
+        {/* An old one says it above, where it says why. */}
+        {reading.isFresh && (
+          <span>{updated(reading.read.freshness.read_at, now)}</span>
+        )}
         <LookAgain known={known}>
           {(props) => (
             <button
@@ -83,6 +100,27 @@ function Pane({ folder, project }: PartProps) {
         </LookAgain>
       </p>
     </WayQuestion>
+  );
+}
+
+/**
+ * The drawer names the branch that Goober made for the project. Somebody can have
+ * changed to another one in the folder, and everything here is about that one.
+ */
+function OtherBranch({
+  asked,
+  folder: { branch },
+}: {
+  asked: PrAsked | null;
+  folder: ProjectFolder;
+}) {
+  if (asked === null || branch === "purged" || branch?.text === asked.branch)
+    return null;
+  return (
+    <p className="pr-branch">
+      The folder is on{" "}
+      <bdi className="code">{shortened(marked(asked.branch))}</bdi> now.
+    </p>
   );
 }
 
