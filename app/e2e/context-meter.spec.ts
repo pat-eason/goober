@@ -187,6 +187,56 @@ test("context_updates_ui: with a message, an agent who joins, and another model"
   await expect(details(page).getByRole("link")).toHaveCount(0);
 });
 
+test("context_narrow_ui: the one who is nearly full is not the one cut off", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session, finch } = await small(ws, 124_000);
+  // With every number there would be a row for each of them.
+  await ws.call("agent.update", { id: finch, name: "Finch Atwater" });
+  const { agent } = await ws.call("agent.create", {
+    handle: "ivy",
+    name: "Ivy",
+    provider: "anthropic",
+    model: SMALL,
+  });
+  await ws.call("session.add_agent", {
+    session_id: session,
+    agent_id: agent.id,
+  });
+  const usage = { input: 172_000, output: 20, cache_read: 0, cache_write: 0 };
+  await ws.script([{ text: ["Fine by me."], usage }]);
+  await ws.call("session.send_message", {
+    session_id: session,
+    text: "@ivy and you?",
+  });
+  const { messages } = await ws.quiet(session);
+  // The button for the threads takes some of the room.
+  await ws.call("thread.fork", {
+    session_id: session,
+    at_message_id: messages.at(-1)?.id as string,
+  });
+  await toSize(ws, 860, 600);
+  await ws.open("projects", "session", session);
+  await expect(meter(header(page), "")).toHaveCount(3);
+  await expect(number(header(page), "Ivy")).toHaveText("86%");
+  for (const name of ["Margo", "Finch", "Ivy"])
+    await expect(meter(header(page), name)).toBeInViewport({ ratio: 1 });
+  await expect(number(header(page), "Ivy")).toBeInViewport({ ratio: 1 });
+  await expect(
+    header(page).getByRole("button", {
+      name: /Margo.*62% of what it can read/,
+    }),
+  ).toBeVisible();
+  const width = (name: string) =>
+    number(header(page), name).evaluate((it) => it.clientWidth);
+  expect(await width("Margo")).toBeLessThan(2);
+
+  // There is room again, and all of them have it back.
+  await toSize(ws, 1440, 900);
+  await expect.poll(() => width("Margo")).toBeGreaterThan(10);
+});
+
 test("context_window_unknown_ui: tokens, and no percentage anywhere", async ({
   ws,
 }) => {

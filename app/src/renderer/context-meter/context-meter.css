@@ -239,3 +239,21 @@ button.context-chip:is(:hover, [aria-expanded="true"]) {
     width: 3ch;
   }
 }
+
+/* With even less room, the one who is nearly full keeps the number and is not
+   cut off for the sake of the others. For a screen reader all of them have it,
+   and a click shows it. */
+@container session (width < 600px) {
+  .session-header [data-level="calm"] > .context-number {
+    position: fixed;
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .session-header .context-coming {
+    display: none;
+  }
+}
