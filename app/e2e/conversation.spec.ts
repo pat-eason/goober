@@ -816,3 +816,40 @@ test("zoom_200_notices_and_limits: at twice the size, the next step is in view",
   const log = await page.locator(".log").boundingBox();
   expect(log?.height).toBeGreaterThan(40);
 });
+
+test("zoom_200_in_a_thread: at twice the size, what sends is in view there too", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  await toSize(ws, 1440, 900);
+  await ws.goober.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.setZoomFactor(2),
+  );
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(720);
+  const { margo, project } = await ws.talk();
+  const { id: session } = await ws.call("session.create", {
+    project_id: project,
+    title: "Only Margo",
+    agents: [margo],
+  });
+  await open(ws, session);
+  await ask(ws, session, "Yes.");
+  const { messages } = await ws.quiet(session);
+  const { id: thread } = await ws.call("thread.fork", {
+    session_id: session,
+    at_message_id: messages.at(-1)?.id ?? "",
+  });
+  await ws.open("projects", "session", session, "thread", thread);
+  const tab = page.locator(".thread");
+  await tab.getByRole("textbox", { name: /^Message/ }).fill("@finch and you?");
+  await expect(bar(tab, "outside")).toBeVisible();
+  await expectInside(
+    page,
+    bar(tab, "outside"),
+    tab.getByRole("textbox", { name: /^Message/ }),
+    tab.locator(".composer-row"),
+  );
+  const log = await tab.locator(".log").boundingBox();
+  expect(log?.height).toBeGreaterThan(40);
+  expect(await violations(page)).toEqual([]);
+});
