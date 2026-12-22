@@ -62,6 +62,23 @@ export function useTasks(project: string): TaskList | undefined {
   return useSyncExternalStore(watch, now)?.value;
 }
 
+/** One of them, also when it is over. Undefined until it is known. */
+export function useTask(id: string): Task | undefined {
+  const { watch, now } = useMemo(
+    () =>
+      new Asked(
+        async () => (await call("tasks.get", { id })).value,
+        (message) =>
+          message.push === "event" &&
+          message.kind.startsWith("task.") &&
+          message.entity_id === id,
+        TOGETHER_MS,
+      ),
+    [id],
+  );
+  return useSyncExternalStore(watch, now);
+}
+
 /**
  * Carry out a command and wait until the list says the same. So what is drawn
  * after it has what came of it, and the keyboard can go there.

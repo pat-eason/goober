@@ -63,7 +63,7 @@
   cursor: pointer;
 }
 
-:is(.task-open, .task-grip) > .icon {
+:is(.task-open, .task-grip, .under-open) > .icon {
   flex: none;
   width: var(--size-icon-small);
   height: calc(var(--text-body) * var(--line-body));
@@ -75,7 +75,7 @@
   color: var(--color-ink);
 }
 
-.task-open[aria-expanded="false"] > .icon {
+:is(.task-open, .under-open)[aria-expanded="false"] > .icon {
   rotate: -90deg;
 }
 
@@ -93,11 +93,11 @@
   flex: 1;
   min-width: 0;
   font-size: var(--text-body);
-  font-weight: var(--weight-medium);
+  font-weight: var(--title-weight, var(--weight-medium));
 }
 
-.task-choice .task-title {
-  font-weight: var(--weight-normal);
+.task-choice {
+  --title-weight: var(--weight-normal);
 }
 
 .task:is([data-state="done"], [data-state="dropped"]) .task-title {
@@ -129,7 +129,7 @@
   visibility: inherit;
 }
 
-.task-actions .button {
+:is(.task-actions, .under-actions) .button {
   min-height: calc(var(--text-body) * var(--line-body) + 14px);
   padding-block: 0;
 }
@@ -332,13 +332,271 @@
   overflow-y: auto;
 }
 
+/* What an agent suggests ------------------------------------------------------------------- */
+
+.suggestions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.suggestion {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.suggestion:focus-visible {
+  outline-offset: 4px;
+  border-radius: var(--radius-inner);
+}
+
+.suggestion-title {
+  --title-weight: var(--weight-strong);
+
+  max-width: 100%;
+  font-size: var(--text-body);
+  font-weight: var(--title-weight);
+  line-height: var(--line-body);
+}
+
+.suggestion-title > .task-number {
+  font-weight: var(--weight-normal);
+}
+
+.suggestion-says {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+/* Two texts beside each other may take all the room there is. */
+.suggestion-says:not(:has(> .compared)) {
+  max-width: calc(var(--size-text-column) + var(--space-5));
+}
+
+/* As much as fits beside others. What is cut can't be said yes to. */
+.suggestion-says[data-cut] .task-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.suggestion-says > blockquote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--edge-focus) solid var(--color-card-edge-strong);
+}
+
+.suggestion > .buttons {
+  align-items: center;
+  margin-block-start: var(--space-1);
+}
+
+.suggestion > div:has(> .task-form) {
+  width: 100%;
+}
+
+/* One line for what became of it, where it was. */
+.suggestion-answered {
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+}
+
+.suggestion-answered > .suggestion-title {
+  --title-weight: var(--weight-normal);
+
+  flex: 1 1 240px;
+  color: var(--color-ink-soft);
+}
+
+/* Both texts of a task, each part of the one beside the same part of the other, or
+   above it where there is no room for two. */
+.suggestion-says:has(> .compared) {
+  container: compared / inline-size;
+}
+
+.compared {
+  display: grid;
+  gap: var(--space-3) var(--space-4);
+}
+
+@container compared (width >= 420px) {
+  .compared {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.compared-side {
+  min-width: 0;
+}
+
+.compared-side[data-both] {
+  grid-column: 1 / -1;
+}
+
+.compared :is(ins, del) {
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.compared ins {
+  text-decoration-color: var(--color-focus);
+}
+
+.compared del {
+  color: var(--color-ink-soft);
+}
+
+/* In a message: one line, and the rest once somebody wants it. */
+.under {
+  margin-block-start: var(--space-2);
+}
+
+.under-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+}
+
+p.under-line {
+  margin-block-start: var(--space-2);
+}
+
+.under-open {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font: inherit;
+  font-size: var(--text-interface);
+  text-align: start;
+  cursor: pointer;
+}
+
+.under-open > .kind-icon {
+  display: flex;
+  flex: none;
+}
+
+.under-what,
+.under-titles {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* How many there are is always there. Only a very long name is cut. */
+.under-what {
+  flex-shrink: 0;
+  max-width: calc(100% - 3 * var(--space-5));
+  color: var(--color-ink);
+}
+
+.under-titles {
+  padding-inline-start: var(--space-1);
+}
+
+.under-open[aria-expanded="true"] > .under-what {
+  white-space: normal;
+}
+
+/* The titles stay behind what says how many they are. */
+.under-open:hover > .under-what {
+  text-decoration: underline;
+  text-decoration-color: var(--color-ink-soft);
+  text-underline-offset: 3px;
+}
+
+.under-titles > bdi:not(:last-child)::after {
+  content: "\00b7";
+  padding-inline: var(--space-2);
+}
+
+.under-actions {
+  flex: none;
+  margin-inline-start: auto;
+  visibility: hidden;
+}
+
+.under-actions:is([data-stays], :has([aria-disabled])),
+.under-line:is(:hover, :focus-within) > .under-actions {
+  visibility: inherit;
+}
+
+.under-body {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+}
+
+.under-body > .suggestions {
+  width: 100%;
+}
+
+.under-rest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block-start: var(--space-2);
+}
+
+.under-rest .plan-link {
+  color: inherit;
+  font-size: inherit;
+}
+
+.under-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+
+/* An agent looks at the list, when somebody asks for it. */
+.compare {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  max-width: var(--size-text-column);
+  padding-block: var(--space-3);
+  font-size: var(--text-interface);
+}
+
+.compare:focus-visible {
+  outline: none;
+}
+
+.compare:not([data-step]) .button {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
 /* Below the list --------------------------------------------------------------------------- */
 
 .tasks-more {
   padding-block-start: var(--space-3);
 }
 
-.tasks-more > h4 {
+.tasks-more h4 {
   margin: 0;
   color: var(--color-ink);
   font-size: var(--text-body);
@@ -377,7 +635,8 @@
   display: flex;
 }
 
-.to-plan-new {
+.to-plan-new::after {
+  content: attr(data-new);
   color: var(--color-ink-soft);
   font-weight: var(--weight-normal);
 }

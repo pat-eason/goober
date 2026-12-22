@@ -28,10 +28,12 @@ export const numberOf = (number: number): string => `#${number}`;
 
 /** In the header of a session, and more of it in the tooltip. */
 export const PLAN = "Plan";
-export const planTip = (tasks: number, waiting: number): string =>
-  waiting === 0
-    ? `${tasksOf(tasks)} in this session's plan`
-    : `${tasksOf(tasks)} in this session's plan, and ${suggestionsOf(waiting)} for you to look at`;
+export const planTip = (tasks: number, waiting: number): string => {
+  const plan = `${tasks === 0 ? "No tasks" : tasksOf(tasks)} in this session's plan`;
+  return waiting === 0
+    ? plan
+    : `${plan}, and ${suggestionsOf(waiting)} for you to look at`;
+};
 
 export const MOST = {
   title: TASK_LIMITS.title,
@@ -161,6 +163,133 @@ export const FORM = {
     `${numberOf(number)} isn't on the list any more. You were changing it, and this is what you wrote.`,
   addAsNew: "Add as a new task",
   discard: "Discard",
+} as const;
+
+/** What an agent suggests, under its message and in the plan. */
+export const SUGGESTION = {
+  // One line under the message.
+  isComing: (agent: string) => `${agent} is writing down tasks for the plan.`,
+  suggests: (agent: string, of: number) => `${agent} suggests ${tasksOf(of)}`,
+  suggested: (agent: string, of: number, waiting: number) =>
+    waiting === 0
+      ? `${agent} suggested ${tasksOf(of)}`
+      : `${agent} suggested ${tasksOf(of)}, and ${amount.format(waiting)} ${waiting === 1 ? "waits" : "wait"} for your yes`,
+  nothingNew: (agent: string) => `${agent} suggested nothing new`,
+  notTaken: (agent: string) =>
+    `Goober couldn't take the tasks that ${agent} wrote`,
+  repeated: (of: number) =>
+    `${amount.format(of)} more ${of === 1 ? "is or was" : "are or were"} on the list already.`,
+  unread: (of: number) =>
+    `${several(of, "line isn't", "lines aren't")} in a form that Goober can read.`,
+  noRoom: (of: number) =>
+    `There was no room for ${amount.format(of)} more. Answer some that wait first.`,
+  asWritten: "The list as it was written",
+  onTheList: "On the list",
+  offTheList: "Not on the list",
+  toPlan: "Open the plan",
+
+  // In the plan.
+  title: "Suggestions",
+  why: "Agents suggest these. Nothing is on the list until you add it.",
+  wait: (of: number) =>
+    `${suggestionsOf(of)} ${of === 1 ? "waits" : "wait"} for your yes`,
+
+  // One of them.
+  add: "Add",
+  saveAndAdd: "Save and add",
+  skip: "Skip",
+  skipAll: "Skip all",
+  isSkipped: `Skipped. Its words are kept in the plan, under "${OFF.title}".`,
+  areSkipped: (of: number) =>
+    `You skipped ${suggestionsOf(of)}. The words are kept in the plan, under "${OFF.title}".`,
+  showAll: "Show all of it",
+  addLater: "Add works once you have seen all of it.",
+  isNamed: (number: number) =>
+    `The agent named task ${numberOf(number)}, which can't be changed. So this would be a new task.`,
+  isNamedElsewhere: (number: number) =>
+    `The agent named task ${numberOf(number)}, which is in another plan. So this would be a new task here.`,
+
+  // One that is about a task on the list.
+  change: (number: number) => `Change ${numberOf(number)}`,
+  replace: (number: number) => `Replace task ${numberOf(number)}`,
+  isReplaced: (number: number) => `${numberOf(number)} says the new text now.`,
+  takeOff: (number: number) => `Take ${numberOf(number)} off the list`,
+  dropIt: (number: number) => `Drop task ${numberOf(number)}`,
+  because: "Why",
+  now: (field: string) => `${field} now`,
+  after: (field: string) => `${field} with this change`,
+  isSame: (field: string) => `${field}, not changed`,
+  nothing: "Nothing.",
+  hasMoved: (number: number) =>
+    `${numberOf(number)} is in another plan now, so you can only skip this.`,
+  isOver: (number: number) =>
+    `${numberOf(number)} isn't to do any more, so you can only skip this.`,
+  hasChanged: (number: number) =>
+    `${numberOf(number)} was changed after the agent read it. What you see is what it says now.`,
+} as const;
+
+/** An agent compares the plan with what was said, when the user asks for it. */
+export const CHECK = {
+  ask: "Compare with the conversation",
+  what: (agent: string) =>
+    `${agent} reads the conversation and says what the list misses, what has changed and what can go. Nothing changes until you say so.`,
+  go: (agent: string) => `Let ${agent} compare`,
+  notNow: "Not now",
+  atMost: "at most",
+  unknown: "Goober doesn't know what it costs",
+  nobody: "No agent of this session can do it, because all are archived.",
+  looking: "Looking what it costs.",
+  isGoingOn: (agent: string) =>
+    `${agent} is comparing the list with the conversation. You can go on in the meantime.`,
+  isRight: (agent: string) => `${agent} found nothing to change.`,
+  isFound: (agent: string, of: number) =>
+    `${agent} has ${suggestionsOf(of)} for this plan.`,
+  brokeOff: (agent: string) =>
+    `${agent} didn't get to the end, so nothing was taken from it.`,
+  notDone: "Not compared.",
+  dearer:
+    "By now this can cost more than you were shown, so nothing was sent. This is the new price.",
+  close: "Close",
+} as const;
+
+/** In the settings of a project. */
+export const SETTING = {
+  name: "Collect task suggestions from agents",
+  what: "When a message settles work, the agent ends it with the tasks that come of it. You add the ones that you want.",
+  about: (dollars: string) =>
+    `Changing this makes agents read their open conversations again once: about ${dollars}.`,
+  unknown:
+    "Changing this makes agents read their open conversations again once. What that costs is unknown, because one of the models has no price.",
+  nothing:
+    "No agent has said anything in an open session here, so changing this costs nothing.",
+  looking: "Looking what a change costs.",
+} as const;
+
+/** What becomes of tasks when what was said is deleted for good. */
+export const DELETED = {
+  /** Of one message. */
+  stay: (of: number) =>
+    of === 1
+      ? "The task that you added from it stays. You can delete that too, in the next step."
+      : `The ${tasksOf(of)} that you added from it stay. You can delete those too, in the next step.`,
+  go: (of: number) =>
+    of === 1
+      ? "One suggestion in it still waits for your yes. That one is deleted too."
+      : `${suggestionsOf(of)} in it still wait for your yes. Those are deleted too.`,
+  /** Of a whole session. */
+  inPlan: (of: number) =>
+    of === 1
+      ? "The task in its plan stays, and is in no plan then."
+      : `The ${tasksOf(of)} in its plan stay, and are in no plan then.`,
+  waiting: (of: number) =>
+    of === 1
+      ? "One suggestion from it still waits for your yes. That one is deleted too."
+      : `${suggestionsOf(of)} from it still wait for your yes. Those are deleted too.`,
+  /** What can repeat what was deleted, one and several. */
+  copies: [
+    "task, with all that it ever said",
+    "tasks, with all that they ever said",
+  ],
 } as const;
 
 /** From a thread that was let go. */

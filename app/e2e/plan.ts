@@ -29,6 +29,10 @@ export const allTasks = (
   project_id: string,
 ): Promise<TaskList> => ws.call("tasks.list", { project_id, scope: "all" });
 
+/** The title of one, as somebody wrote it. */
+export const taskText = ({ title }: Task): string =>
+  title === "purged" ? title : title.text;
+
 /** What an agent writes at the end of a message to suggest these. */
 export const listed = (...tasks: Said[]): string =>
   [

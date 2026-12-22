@@ -30,13 +30,25 @@ test("tasks_copy: every text is looked at", () => {
 
 test("tasks_copy: a suggestion is skipped, and a task is dropped", () => {
   // The list has both, as the engine doesn't tell them apart.
-  expect(having(/\bskip/i)).toEqual(["OFF.why"]);
+  expect(having(/\bskip/i)).toEqual([
+    "OFF.why",
+    "SUGGESTION.skip",
+    "SUGGESTION.skipAll",
+    "SUGGESTION.isSkipped",
+    "SUGGESTION.areSkipped",
+    "SUGGESTION.hasMoved",
+    "SUGGESTION.isOver",
+  ]);
+  // Also where an agent suggests that a task goes.
   expect(having(/\bdrop/i)).toEqual([
     "OFF.why",
     "TASK.drop",
     "TASK.isDropped",
+    "SUGGESTION.dropIt",
     "REFUSED.limit",
   ]);
+  // There is a yes for each one, and none for several.
+  expect(having(/\b(add|replace|accept) (all|both|every)/i)).toEqual([]);
 });
 
 test("tasks_copy: it is the user who marks a task done", () => {

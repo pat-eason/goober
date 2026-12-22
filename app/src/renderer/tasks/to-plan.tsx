@@ -39,7 +39,12 @@ export function ToPlan({ session }: { session: Session }) {
           </span>
         )}
         {waiting > 0 && (
-          <span className="to-plan-new">+{waiting.toLocaleString("en")}</span>
+          // In words it is in the name of the link, and "+2" is no part of what
+          // somebody would call it by.
+          <span
+            className="to-plan-new"
+            data-new={`+${waiting.toLocaleString("en")}`}
+          />
         )}
       </ButtonLink>
     </span>

@@ -17,7 +17,9 @@ function soon(find: () => HTMLElement | null | undefined): void {
 }
 
 const rowIn = (root: Element | null, id: string) =>
-  root?.querySelector<HTMLElement>(`[data-task="${id}"] .task-open`);
+  root?.querySelector<HTMLElement>(
+    `[data-task="${id}"] .task-open, [data-suggestion="${id}"]`,
+  );
 
 export const focusTask = (root: Element | null, id: string): void =>
   soon(() => rowIn(root, id));
@@ -41,6 +43,45 @@ export const focusForm = (root: Element | null, id: string): void =>
     const form = root?.querySelector<HTMLElement>(`[data-form="${id}"]`);
     form?.scrollIntoView({ block: "nearest" });
     return form?.querySelector("input");
+  });
+
+/**
+ * The suggestion after this one, or before it, for when this one is answered. It
+ * goes to the suggestion and not to one of its buttons: whoever presses Return
+ * again adds nothing that they haven't seen. After the last one it goes to what
+ * they are all under.
+ */
+export function focusNextSuggestion(
+  root: Element | null,
+  id: string,
+): () => void {
+  const all = [
+    ...(root?.querySelectorAll<HTMLElement>("[data-suggestion]") ?? []),
+  ].map((it) => it.dataset.suggestion);
+  const at = all.indexOf(id);
+  const next = [all[at + 1], all[at - 1]];
+  return () =>
+    soon(() => {
+      for (const id of next) {
+        const card = root?.querySelector<HTMLElement>(
+          `[data-suggestion="${id}"]`,
+        );
+        if (card) return card;
+      }
+      return (
+        root?.querySelector<HTMLElement>("[data-suggestions]") ??
+        rowIn(root, id) ??
+        root?.querySelector<HTMLElement>("[data-add-task]")
+      );
+    });
+}
+
+/** They can be far below the tasks. */
+export const focusSuggestions = (root: Element | null): void =>
+  soon(() => {
+    const it = root?.querySelector<HTMLElement>("[data-suggestions]");
+    it?.scrollIntoView({ block: "start" });
+    return it;
   });
 
 export const focusAdd = (root: Element | null): void =>

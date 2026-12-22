@@ -21,7 +21,10 @@ import { useConversation, useShown } from "./data/talk.ts";
 import { type Joined, JoinedNotice, JoinForm, noticeFor } from "./join.tsx";
 
 interface SessionProps
-  extends Pick<TalkProps, "actions" | "below" | "bar" | "buttons" | "turned"> {
+  extends Pick<
+    TalkProps,
+    "actions" | "says" | "below" | "bar" | "buttons" | "turned"
+  > {
   session: Session;
   project: Project;
   /** In the header, before what it has cost. */

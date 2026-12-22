@@ -7,6 +7,7 @@ import { announce, toast } from "../settings/parts/messages.ts";
 import { Button, PlusIcon } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
 import type { PlanPartProps } from "../workarea/plan/parts.ts";
+import { Compare } from "./check.tsx";
 import {
   change,
   type InPlan,
@@ -17,13 +18,14 @@ import {
 import { move } from "./data/move.ts";
 import { useDrafts, useOpened } from "./data/writing.ts";
 import { type Held, useDrag } from "./drag.tsx";
-import { focusNext, rootOf } from "./focus.ts";
+import { focusNext, focusSuggestions, rootOf } from "./focus.ts";
 import { beginNew, NewForm, StrayForm } from "./form.tsx";
 import { Past } from "./past.tsx";
 import { Head, TaskRow, walk } from "./row.tsx";
 import { Rest, Source } from "./text.tsx";
 import { Trouble, useDoing } from "./trouble.tsx";
-import { ASIDE, TASK } from "./words.ts";
+import { Waiting } from "./waiting.tsx";
+import { ASIDE, SUGGESTION, TASK } from "./words.ts";
 import "./tasks.css";
 
 /** Beside the heading. In an empty plan the form itself is on the page. */
@@ -65,7 +67,7 @@ export function TasksPanel({
   const plan: Plan = session?.id ?? null;
   if (list === undefined) return <p className="tasks-note">{TASK.looking}</p>;
   const here = planIn(list, plan);
-  const { tasks, setAside } = here;
+  const { tasks, setAside, suggestions } = here;
   const tab = isAll ? undefined : session?.id;
   return (
     <div
@@ -76,7 +78,20 @@ export function TasksPanel({
         <p className="tasks-note">{isOpen ? TASK.empty : TASK.emptyClosed}</p>
       )}
       {!isAll && tasks.length > 0 && (
-        <p className="tasks-note">{TASK.inOrder}</p>
+        <p className="tasks-note">
+          {TASK.inOrder}{" "}
+          {suggestions.length > 0 && (
+            <button
+              type="button"
+              className="plan-link"
+              onClick={({ currentTarget }) =>
+                focusSuggestions(rootOf(currentTarget))
+              }
+            >
+              {SUGGESTION.wait(suggestions.length)}
+            </button>
+          )}
+        </p>
       )}
       {!isAll && <Strays project={project} session={session} />}
       <Ordered
@@ -89,6 +104,17 @@ export function TasksPanel({
       />
       {!isAll && isOpen && session && (
         <NewForm project={project} session={session} isAlways={isEmpty(here)} />
+      )}
+      <Waiting
+        suggestions={suggestions}
+        all={list.tasks}
+        project={project}
+        tab={tab}
+        isOpen={isOpen}
+        isAll={isAll}
+      />
+      {!isAll && isOpen && session && tasks.length > 0 && (
+        <Compare session={session} />
       )}
       {setAside.length > 0 && (
         <SetAside

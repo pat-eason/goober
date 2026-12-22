@@ -28,6 +28,13 @@ const full = new Intl.DateTimeFormat("en", {
 export interface Extras {
   /** Buttons, after the one that deletes. */
   actions?: ((message: Message) => ReactNode) | undefined;
+  /**
+   * What an agent has said, when some of that is shown in another way than as a
+   * text. `whole` is all of it as a text.
+   */
+  says?:
+    | ((message: Message, text: string, whole: ReactNode) => ReactNode)
+    | undefined;
   /** Below what it says, such as a thread that branches off there. */
   below?: ((message: Message) => ReactNode) | undefined;
 }
@@ -47,9 +54,9 @@ export const MessageItem = memo(function MessageItem(props: MessageProps) {
 });
 
 function Shown({ view, ...props }: MessageProps & { view: View }) {
-  const { message, blocks } = view;
+  const { message, blocks, text } = view;
   const { id, author, agent_id, body, state, note } = message;
-  const { actions, below } = props;
+  const { actions, says, below } = props;
   const heading = useId();
   const agent = useAll("agents").get(agent_id ?? "");
   // With what it was when the dialog opened, which can change that.
@@ -57,6 +64,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   if (note !== null) return <Note message={message} view={view} />;
   const isStreaming = state === "streaming";
   const some = body !== null && body !== "purged" && body.text.trim() !== "";
+  const whole = blocks && blocks.length > 0 && <Text blocks={blocks} />;
   return (
     <article
       className="message"
@@ -113,8 +121,10 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           session={message.session_id}
           thread={message.thread_id ?? undefined}
         />
+      ) : says && author === "agent" && text !== undefined ? (
+        says(message, text, whole)
       ) : (
-        blocks && blocks.length > 0 && <Text blocks={blocks} />
+        whole
       )}
       {isStreaming && !some && (
         <p className="soft">Nothing has come from the model yet.</p>

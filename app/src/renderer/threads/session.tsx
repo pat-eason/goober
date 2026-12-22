@@ -4,6 +4,7 @@
 
 import type { Message, Project, Session } from "@goober/protocol";
 import {
+  type ReactNode,
   type RefObject,
   useEffect,
   useLayoutEffect,
@@ -17,6 +18,7 @@ import { useLimitsFirst } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
 import { watchTokens } from "../shell/tokens/watch.ts";
 import { ToPlan } from "../tasks/to-plan.tsx";
+import { MessageWithTasks } from "../tasks/under.tsx";
 import { MAIN, useThreads } from "./data/threads.ts";
 import { countOf, type Threads } from "./data/tree.ts";
 import { Asking, ThreadMap } from "./map.tsx";
@@ -27,6 +29,11 @@ import { Path, ThreadView } from "./thread.tsx";
 import "./threads.css";
 
 const actions = (message: Message) => <BranchHere message={message} />;
+const says = (message: Message, text: string, whole: ReactNode) => (
+  <MessageWithTasks message={message} text={text}>
+    {whole}
+  </MessageWithTasks>
+);
 const below = (message: Message) => <Branches message={message} />;
 
 const NONE: Threads = new Map();
@@ -49,6 +56,7 @@ export function MainLine(props: TabProps) {
     <SessionScreen
       {...props}
       actions={isOpenIn(props) ? actions : undefined}
+      says={says}
       below={below}
       buttons={<StartThread line={line} />}
       tools={
@@ -97,6 +105,7 @@ export function OneThread({
           thread={thread}
           isOpen={isOpen}
           actions={isOpen ? actions : undefined}
+          says={says}
           below={below}
           turned={turned}
         />

@@ -195,11 +195,20 @@ export function EditForm({
   project,
   session,
   draft,
+  adds,
 }: {
   task: Task;
   project: Project;
   session: string | undefined;
   draft: Draft;
+  /** Of a suggestion: saving it says yes to it as well. */
+  adds?: {
+    label: string;
+    /** With the words that were just written. */
+    job: (saved: Task) => Promise<unknown>;
+    /** Where the keyboard goes on. */
+    next: () => void;
+  };
 }) {
   const box = useRef<HTMLDivElement>(null);
   const doing = useDoing(project);
@@ -222,22 +231,30 @@ export function EditForm({
   const save = async () => {
     const root = rootOf(box.current);
     const isOver = state === "asked" || state === "done";
-    if (!isOver && isSame(words, now)) return leave();
-    let saved: Task | undefined;
-    const isDone = await doing.run(async () => {
-      saved = await change(project.id, () =>
-        call("tasks.edit", {
-          task_id: id,
-          revision,
-          title: words.title,
-          details: words.details,
-          done_when: words.doneWhen,
-        }),
-      );
-    }, FORM.notSaved);
-    if (!isDone || saved === undefined) return;
-    announce(FORM.isSaved(number));
-    if (settle(project.id, words, saved)) focusTask(root, id);
+    const isAsBefore = !isOver && isSame(words, now);
+    if (isAsBefore && adds === undefined) return leave();
+    let saved = task;
+    const isDone = await doing.run(
+      async () => {
+        if (!isAsBefore)
+          saved = await change(project.id, () =>
+            call("tasks.edit", {
+              task_id: id,
+              revision,
+              title: words.title,
+              details: words.details,
+              done_when: words.doneWhen,
+            }),
+          );
+        await adds?.job(saved);
+      },
+      adds ? FORM.notAdded : FORM.notSaved,
+    );
+    if (!isDone) return;
+    if (!adds) announce(FORM.isSaved(number));
+    if (!settle(project.id, words, saved)) return;
+    if (adds) adds.next();
+    else focusTask(root, id);
   };
   return (
     <div ref={box}>
@@ -249,7 +266,9 @@ export function EditForm({
         doing={doing}
         project={project}
         session={session}
-        action={state === "asked" ? FORM.saveAndOpen : FORM.save}
+        action={
+          adds?.label ?? (state === "asked" ? FORM.saveAndOpen : FORM.save)
+        }
         isOff={isChoice}
         save={() => void save()}
         leave={leave}

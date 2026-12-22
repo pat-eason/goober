@@ -460,6 +460,18 @@ export const updateProject = (change: UpdateProject): Promise<void> =>
     () => call("project.update", change),
   );
 
+/** Whether its agents suggest tasks. What that costs is said before. */
+export const setTasksSuggest = (
+  id: string,
+  tasks_suggest: boolean,
+): Promise<void> =>
+  mirror.change(
+    "projects",
+    id,
+    (now) => ({ ...now, tasks_suggest }),
+    () => call("project.set_tasks_suggest", { id, tasks_suggest }),
+  );
+
 export const moveProject = (id: string, channel_id: string): Promise<void> =>
   mirror.change(
     "projects",
