@@ -23,7 +23,7 @@ export function useKeys(
       const { isForText, repeats } = KEYS[action];
       if (isForText && isTextField(event.target)) return;
       const asks = document.querySelector("dialog[open], .work-popover");
-      // With nothing to close, it closes the window, as everywhere else.
+      // With nothing to close here it is for the window.
       if (action === "close_tab" && !now.current.hasTab && !asks) return;
       event.preventDefault();
       if (asks || (event.repeat && !repeats)) return;

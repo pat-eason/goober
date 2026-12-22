@@ -62,6 +62,18 @@ test("one that was lost with its engine says that, whatever the view knows", () 
     });
 });
 
+test("one that ended before its engine did still says how, and that its screen is gone", () => {
+  const note = noteOn(
+    { is: "refused", code: "terminal_not_found" },
+    terminal({ state: "exited", exit_code: 3, screen: null }),
+    false,
+  );
+  expect(note).toEqual({
+    text: "Ended with exit status 3. What was on its screen is gone.",
+    over: true,
+  });
+});
+
 test("what can be tried again offers it", () => {
   const of = (code: string) =>
     noteOn({ is: "refused", code }, terminal(), false);
