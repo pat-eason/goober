@@ -55,7 +55,7 @@ async fn record_needs_its_commondir() {
     let file = record.join("commondir");
     let right = fs::read_to_string(&file).expect("reads");
     let write_it = |text: &str| fs::write(&file, text).expect("write");
-    let wrong: [(&str, &dyn Fn()); 10] = [
+    let wrong: [(&str, &dyn Fn()); 11] = [
         ("another repository", &|| {
             write_it(&format!("{}\n", other.display()));
         }),
@@ -68,15 +68,28 @@ async fn record_needs_its_commondir() {
             fs::write(record.join("text"), &right).expect("write");
             symlink("text", &file).expect("link");
         }),
+        ("a link to nothing", &|| {
+            symlink("text", &file).expect("link")
+        }),
         ("a pipe", &|| projws::changes::pipe(&file)),
         ("a folder", &|| fs::create_dir(&file).expect("create")),
         ("no file", &|| {}),
     ];
     let refs = || git(&main, &["for-each-ref"]);
     let (refs_before, other_before) = (refs(), snapshot(&other));
-    for (what, change) in wrong {
+    // While git makes a record it has a lock of git's own, and so could one that
+    // was changed later. That only counts for a record without the file.
+    let begun = record.join("locked");
+    let cases = wrong.iter().flat_map(|it| [(it, false), (it, true)]);
+    for (&(what, change), is_locked) in cases {
+        if is_locked && what == "no file" {
+            continue;
+        }
         let _ = fs::remove_file(&file);
         change();
+        if is_locked {
+            fs::write(&begun, "initializing").expect("write");
+        }
         let before = snapshot(&record);
         let cleared = tool.clear_record(&shop, &tree, RESCUE).await;
         let refused = cleared.expect_err(what);
@@ -91,6 +104,7 @@ async fn record_needs_its_commondir() {
         let _ = fs::remove_file(&file);
         let _ = fs::remove_dir(&file);
         let _ = fs::remove_file(record.join("text"));
+        let _ = fs::remove_file(&begun);
     }
 
     // Both spellings are right. The commit gets its branch, here.

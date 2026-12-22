@@ -465,8 +465,11 @@ test("report_filters_sentence_once: a file can be listed only because of a filte
     await writeFile(`${file}.new`, "a picture\n");
     await rename(`${file}.new`, file);
   }
+  // No filter has anything to do with this one.
+  await writeFile(join(pathOf(project), "draft.txt"), "mine\n");
   await ws.open("projects", "project", project.id, "page");
   await button(page, "Move workspace to the Trash").click();
+  await expect(group(page, "untracked")).toContainText("draft.txt");
   await expect(group(page, "changed").locator("li")).toHaveText(names);
   await expect(group(page, "changed").getByText(ABOUT_FILTERS)).toBeVisible();
   await expect(dialog(page).getByText(ABOUT_FILTERS)).toHaveCount(1);
