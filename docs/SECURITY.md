@@ -795,6 +795,14 @@ How the invariants hold for programs in terminals. The details are in
 - **What is kept.** What a terminal shows, what is typed and what was started are
   in no log, no event and no database. The folder is in the database as text that
   a purge removes. Buffers that held a frame from the app are overwritten.
+- **Whether something runs.** To close an idle terminal without a question, the
+  engine reads ids of processes and groups, counts of what a process has done,
+  how many bytes wait in the terminal, and which build of the shell it is. It
+  reads no name of a process, no argument, no environment and nothing of what the
+  screen shows. Of what is typed it keeps in memory when the last of it came, how
+  often something came, and whether that was after the last Return. Nothing of
+  this is in a log, an event or the database. When any of it cannot be read, the
+  user is asked.
 - **Escape sequences (I7).** The engine's own screen drops requests for the
   clipboard and the window, and what it draws for a new view holds none. Live
   output is passed on unchanged, so a view has to ignore them too.
@@ -931,7 +939,8 @@ details are in [PROTOCOL.md](PROTOCOL.md#the-work-area).
   and the code for it reads no output, no hook report and no answer of an agent.
   So a program that draws the screen of a coding agent stays in the tab of a plain
   terminal.
-- **Names.** Only `terminal.rename` writes the name of a terminal. A title that a
+- **Names.** Only `terminal.rename` writes the name of a terminal, and one that
+  is started in the place of another takes its name over. A title that a
   program asks for is in no name, no event and no database. Signs that are not
   seen or that reorder text are written out in a name, so it shows all that is in
   it.
