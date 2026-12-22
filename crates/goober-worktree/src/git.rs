@@ -200,7 +200,13 @@ impl Answer {
         // The second is all it says when the disk fills up within a file.
         if has(b"No space left on device") || has(b"unable to write file") {
             DISK_FULL
-        } else if has(b"smudge filter") || has(b"external filter") {
+        // The last is all it says when the program of a filter isn't there, or
+        // ends before it has said who it is. Git means the program by that. No
+        // command here reaches another computer, so nobody else can be meant.
+        } else if has(b"smudge filter")
+            || has(b"external filter")
+            || has(b"the remote end hung up unexpectedly")
+        {
             Refused::new(
                 "checkout_filter_failed",
                 "a filter that this repository uses for its files failed, for example Git LFS",
