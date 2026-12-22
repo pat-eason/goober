@@ -68,7 +68,10 @@ export async function goToNext(): Promise<void> {
     const now = await inboxNow();
     if (!isLast()) return;
     const [first] = now.items;
-    if (first === undefined) return toast({ text: NOTHING });
+    if (first === undefined) {
+      toast({ text: NOTHING });
+      return;
+    }
     const here = hereIn(now.items);
     const isThere = now.items.some(({ id }) => id === here);
     const then = !isThere && last?.item.id === here ? last?.list : now;
