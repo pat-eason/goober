@@ -8,7 +8,11 @@ import type {
   EngineStatus,
   TerminalMessage,
 } from "../../preload/api.ts";
-import { MAX_WAITING_BYTES, MAX_WAITING_MESSAGES } from "./follower.ts";
+import {
+  MAX_ASKED,
+  MAX_WAITING_BYTES,
+  MAX_WAITING_MESSAGES,
+} from "./follower.ts";
 import { Link, type LinkOptions, MAX_OPEN_REQUESTS } from "./link.ts";
 import { FakeOutlet } from "./testing/fake-outlet.ts";
 import {
@@ -197,6 +201,77 @@ test("a subscription whose own connection breaks goes on, and the rest is not to
   await until(() => expect(stub.followers()).toHaveLength(2));
   expect(stub.followers()[1]?.requests[0]?.params).toEqual({ since_seq: 1 });
   expect(causes()).toEqual([]);
+});
+
+test("what a page asks over its subscription is answered there, and nowhere else", async () => {
+  const WATCH = "files.watch" as Method;
+  const stub = await engine({
+    request(client, { id, method }) {
+      if (method === "events.subscribe") client.answer(id, { seq: 0 });
+    },
+  });
+  open();
+  await connected();
+  const outlet = follow();
+  const other = follow();
+  // It is taken on only when the engine has said so.
+  expect(await link.invokeOver(outlet, WATCH, {})).toMatchObject({
+    error: { code: "not_connected" },
+  });
+  await until(() => {
+    for (const each of [outlet, other]) expect(each.posted).toHaveLength(1);
+  });
+  const first = link.invokeOver(outlet, WATCH, { n: 1 });
+  const second = link.invokeOver(outlet, WATCH, { n: 2 });
+  const asked = () =>
+    stub
+      .followers()
+      .filter(({ requests }) => requests.some((it) => it.method === WATCH));
+  await until(() => expect(asked()[0]?.requests).toHaveLength(3));
+  expect(asked()).toHaveLength(1);
+  const [client] = asked();
+  const [, one, two] = client?.requests ?? [];
+  client?.fail(two?.id as number, "watch_limit");
+  client?.answer(one?.id as number, {});
+  expect(await first).toEqual({ result: {} });
+  expect(await second).toMatchObject({ error: { code: "watch_limit" } });
+  // The page was told that it follows, and got none of the answers.
+  expect(outlet.posted).toEqual([{ push: "subscribed", seq: 0 }]);
+
+  // What is open when the connection goes is lost, and the page hears it.
+  const lost = link.invokeOver(outlet, WATCH, { n: 3 });
+  await until(() => expect(client?.requests).toHaveLength(4));
+  client?.socket.destroy();
+  expect(await lost).toMatchObject({ error: { code: "connection_lost" } });
+  await until(() => expect(outlet.posted).toHaveLength(2));
+
+  outlet.leave();
+  expect(await link.invokeOver(outlet, WATCH, {})).toMatchObject({
+    error: { code: "not_connected" },
+  });
+  expect(await link.invokeOver(undefined, WATCH, {})).toMatchObject({
+    error: { code: "not_connected" },
+  });
+});
+
+test("only so many requests can be open over a subscription", async () => {
+  await engine({
+    request(client, { id, method }) {
+      if (method === "events.subscribe") client.answer(id, { seq: 0 });
+    },
+  });
+  open();
+  const outlet = follow();
+  await until(() => expect(outlet.posted).toHaveLength(1));
+  const all = Array.from({ length: MAX_ASKED }, () =>
+    link.invokeOver(outlet, PING, {}),
+  );
+  expect(await link.invokeOver(outlet, PING, {})).toMatchObject({
+    error: { code: "too_many_requests" },
+  });
+  outlet.leave();
+  for (const outcome of await Promise.all(all))
+    expect(outcome).toMatchObject({ error: { code: "connection_lost" } });
 });
 
 test("resync_required is passed on and ends the subscription", async () => {
