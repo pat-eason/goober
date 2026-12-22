@@ -10,7 +10,7 @@ use crate::agents::{Tool, Yard};
 use crate::chat::{MODEL, Room, Talk};
 use crate::delivery::Follower;
 use crate::layout::Shop;
-use crate::projws::inbox::{Decide, MINUTE, now};
+use crate::projws::inbox::{Decide, MINUTE, later_than_before, now};
 use crate::projws::{self, Scene};
 use crate::tasks::{Plan, line, with_list};
 use crate::workspace::{App, id};
@@ -68,6 +68,7 @@ impl Desk {
     /// The code for which the agents in a new session wait. Returns that, and
     /// the session.
     fn held(&mut self, agent: &str) -> (String, String) {
+        later_than_before();
         let session = self.session(&[agent]);
         self.app().say(&session, "Go on.");
         let waiting = self.app().until("burst.waiting");
@@ -105,6 +106,7 @@ impl Desk {
 
     /// A run in a folder of its own that works.
     pub fn works(&mut self, name: &str) -> (String, Tool) {
+        later_than_before();
         let (run, mut tool) = self.shop.start(&mut self.yard, name);
         tool.prompted();
         self.yard.until(&run, "working");
@@ -142,6 +144,7 @@ impl Desk {
 
     /// Agents suggest these tasks in the room's session.
     pub fn suggest(&mut self, titles: &[&str]) {
+        later_than_before();
         let lines: Vec<_> = titles.iter().map(|title| line(title)).collect();
         let list = with_list(&lines.iter().map(String::as_str).collect::<Vec<_>>());
         let session = self.room.session.clone();
@@ -150,6 +153,7 @@ impl Desk {
 
     /// A project whose setup has failed, and its repository.
     pub fn setup_failed(&mut self, name: &str, command: &str) -> (Value, String) {
+        later_than_before();
         let scene = self.scene();
         let (_, repository) = scene.repository(name);
         scene.set_setup(&repository, Some(command), &[]);
@@ -160,6 +164,7 @@ impl Desk {
 
     /// A project whose folder was taken away, and where that is now.
     pub fn folder_missing(&mut self, name: &str) -> (Value, PathBuf) {
+        later_than_before();
         let scene = self.scene();
         let (_, repository) = scene.repository(name);
         let project = scene.project(&repository, name, json!({}));
@@ -170,6 +175,7 @@ impl Desk {
     }
 
     pub fn request(&mut self, from: Option<&str>) -> String {
+        later_than_before();
         let params = json!({
             "session": null, "from": from, "paired": true, "text": "Change the limit",
             "expires_at": now() + 10 * MINUTE,

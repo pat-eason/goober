@@ -1,6 +1,8 @@
 //! What the tests of the decision inbox share: another time, requests that no
 //! service makes yet, and how to read and answer it the way an app does.
 
+use std::time::Duration;
+
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as V};
@@ -39,6 +41,20 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     on_store(context, registry, "test.request", request);
+    // Whoever wants to write something waits meanwhile. Reading goes on.
+    on_store(
+        context,
+        registry,
+        "test.busy",
+        |store, milliseconds: Value| {
+            let time = Duration::from_millis(milliseconds.as_u64().expect("a number"));
+            store.write(move |_| {
+                std::thread::sleep(time);
+                Ok::<_, StoreError>(())
+            })?;
+            Ok(Value::Null)
+        },
+    );
     on_store(
         context,
         registry,
@@ -115,6 +131,16 @@ fn request(store: &Store, it: Request) -> Result<Value, StoreError> {
 pub fn now() -> i64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     i64::try_from(now.expect("after 1970").as_millis()).expect("fits")
+}
+
+/// Until the next millisecond. What is written from then on is later than all
+/// that was written before. Of two things in the same one, nobody could say here
+/// which is first: they are in the order of their ids.
+pub fn later_than_before() {
+    let before = now();
+    while now() <= before {
+        std::thread::sleep(Duration::from_micros(200));
+    }
 }
 
 /// What the app does with the inbox.

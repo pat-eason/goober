@@ -7,10 +7,11 @@ mod projws;
 mod workspace;
 
 use projws::Scene;
-use projws::inbox::{Decide, MINUTE, ids, now};
+use projws::inbox::{Decide, MINUTE, ids, later_than_before, now};
 use serde_json::{Value, json};
 
 fn request(scene: &mut Scene, from: Option<&str>, paired: bool, expires_at: i64) -> String {
+    later_than_before();
     let params = json!({
         "session": null, "from": from, "paired": paired, "text": "Change the limit",
         "expires_at": expires_at,
