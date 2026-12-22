@@ -47,8 +47,10 @@ test("tab_row_overflow: names come back one by one, those used last first", () =
   // Then in the order of the row.
   expect(at(least + 5 * 88)).toBe("a+ b+ c+ d+ e f g h+ i j k l m+ n");
   expect(at(least + 13 * 88)).toBe("a+ b+ c+ d+ e+ f+ g+ h+ i+ j+ k+ l+ m+ n+");
-  // One pixel less than the icons need.
-  expect(at(least - 1)).toBe("a b c d+ e f g h i j k m 2");
+  // The icons, and as much of the name in front as says something.
+  expect(at(least - 1)).toBe("a b c d~ e f g h i j k l m n");
+  expect(at(least - 24)).toBe("a b c d~ e f g h i j k l m n");
+  expect(at(least - 25)).toBe("a b c d~ e f g h i j k m 2");
 });
 
 test("tab_row_overflow: what was used longest ago leaves first, and what waits last", () => {
@@ -69,7 +71,7 @@ test("tab_row_overflow: what was used longest ago leaves first, and what waits l
   expect(at(room(0)).hidden).toHaveLength(13);
 });
 
-test("the tab in front keeps its name, and is cut only when it is alone", () => {
+test("the tab in front keeps the beginning of its name, however long it is", () => {
   const tabs = [tab("a", 500), tab("b", 40), tab("c", 90, { closes: true })];
   const row = (width: number, front: string) =>
     fitTabs(tabs, [], front, width, SIZES);
@@ -80,7 +82,11 @@ test("the tab in front keeps its name, and is cut only when it is alone", () => 
     width: 154,
     name: "whole",
   });
-  expect(drawn(row(225, "c"))).toBe("c+ 2");
+  // It gives way before another tab has to leave.
+  expect(drawn(row(226, "c"))).toBe("a b c+");
+  expect(drawn(row(225, "c"))).toBe("a b c~");
+  expect(drawn(row(192, "c"))).toBe("a b c~");
+  expect(drawn(row(191, "c"))).toBe("c~ 2");
   expect(row(150, "c").tabs).toEqual([{ id: "c", width: 80, name: "cut" }]);
   expect(row(0, "c").tabs).toEqual([{ id: "c", width: 56, name: "cut" }]);
   expect(fitTabs([], [], null, 100, SIZES)).toEqual({ tabs: [], hidden: [] });
@@ -132,6 +138,12 @@ test("tab_row_overflow: any tabs at any width, and the same again", () => {
       expect(left).toBeLessThan(SIZES.gap + after + Math.min(whole, SHORT));
     }
     if (row.hidden.length === 0) continue;
+    // Not even the icons would have fitted.
+    const icons = tabs.reduce((all, { id, name, after, closes }) => {
+      const kept = id === front ? SIZES.gap + after + Math.min(name, SHORT) : 0;
+      return all + SIZES.icon + (closes ? SIZES.close : 0) + kept;
+    }, 0);
+    expect(icons).toBeGreaterThan(width);
     // Something waits in the row only once nothing else could leave it.
     const isWaiting = (id: string) => by.get(id)?.waits === true;
     if (row.hidden.some(isWaiting))

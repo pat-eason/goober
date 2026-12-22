@@ -420,6 +420,8 @@ export class TerminalView implements Drawer {
   }
 
   #offer(text: string): void {
+    // Nobody is there who could get it, so there is nothing to ask.
+    if (this.state.is === "finished") return;
     const paste = inspectPaste(text);
     if (paste.ask) this.#events.paste(paste);
     else this.insert(paste);

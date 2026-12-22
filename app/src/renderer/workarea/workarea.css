@@ -5,20 +5,36 @@
   --tab-row: calc(var(--size-control) + 6px);
 
   position: relative;
-  flex: 1;
+  flex: 1 1 0px;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
 
+/* What is in a tab comes after the row of its pane for the keyboard and a screen
+   reader, though it is somewhere else in the document: see panels.tsx.
+
+   All of them are in the one cell of a grid, and a margin takes each to its place.
+   None has `position: absolute`: when only such an element gets another size,
+   Chromium forgets the `reading-flow` of the whole window. */
 .work-panes {
-  display: contents;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100%;
+  reading-flow: source-order;
 }
 
 .work-row,
-.tab-panel,
+.work-panel,
 .work-divider {
-  position: absolute;
+  position: relative;
+  grid-area: 1 / 1;
+  place-self: start;
+  reading-order: var(--turn);
+}
+
+.work-divider {
+  z-index: 1;
 }
 
 .tab-bar {
@@ -61,17 +77,12 @@
 }
 
 /* Which tab is in front, and in which pane the user is. */
-.tab[data-front]::after {
-  position: absolute;
-  inset-block-end: 0;
-  inset-inline: 0;
-  height: 2px;
-  background: var(--color-card-edge-strong);
-  content: "";
+.tab[data-front] {
+  box-shadow: inset 0 -2px var(--color-card-edge-strong);
 }
 
-[data-in-use] .tab[data-front]::after {
-  background: var(--color-track);
+[data-in-use] .tab[data-front] {
+  box-shadow: inset 0 -2px var(--color-track);
 }
 
 .tab-open {
@@ -212,27 +223,37 @@
   opacity: 0;
 }
 
-/* For whoever came in with the keyboard and wants out again. */
+/* For whoever came in with the keyboard and wants out again. With too little room
+   it goes to a second line, which nobody sees. It keeps its room while it is
+   hidden, because Chromium forgets the `reading-flow` of the window otherwise. */
 .tab-rest {
-  container: rest / size;
-  flex: 1;
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: end;
   min-width: 0;
+  overflow: hidden;
+}
+
+.tab-rest::before {
+  flex: none;
+  width: var(--space-4);
+  height: 100%;
+  content: "";
 }
 
 .tab-hint {
-  display: none;
+  flex: none;
   height: 100%;
-  align-items: center;
-  justify-content: end;
   padding-inline: var(--space-3);
   font-size: var(--text-small);
+  line-height: calc(var(--tab-row) - 2 * var(--edge));
+  visibility: hidden;
   white-space: nowrap;
 }
 
-@container rest (width > 200px) {
-  .work-panes:has(.tab-panel textarea:focus) [data-in-use] .tab-hint {
-    display: flex;
-  }
+.work-panes:has(.tab-panel textarea:focus) [data-in-use] .tab-hint {
+  visibility: visible;
 }
 
 /* What goes on in a tab, at the upper corner of its icon. */
@@ -299,12 +320,9 @@
 .tab-panel {
   display: flex;
   flex-direction: column;
+  height: 100%;
   overflow: auto;
   background: var(--color-well);
-}
-
-.tab-panel[hidden] {
-  display: none;
 }
 
 .tab-panel:focus-visible {
@@ -332,17 +350,10 @@
   cursor: row-resize;
 }
 
-.work-divider:is(:hover, :focus-visible, :active)::before {
+/* Wide enough to be seen, and not as wide as what the mouse can take hold of. */
+.work-divider:is(:hover, :focus-visible, :active) {
   background: var(--color-focus);
-  opacity: 0.55;
-}
-
-.work-divider:focus-visible {
-  outline: none;
-}
-
-.work-divider:focus-visible::before {
-  opacity: 1;
+  outline: var(--edge) solid var(--color-focus);
 }
 
 /* Below the row, where there is nothing else. */
@@ -356,8 +367,8 @@
 }
 
 .work-panes > .work-empty {
-  position: absolute;
-  inset-block-start: var(--tab-row);
+  grid-area: 1 / 1;
+  margin-block-start: var(--tab-row);
 }
 
 .work-empty h2 {

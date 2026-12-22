@@ -90,7 +90,8 @@
 /* The screen of terminals has no space around it. */
 .terminals {
   display: flex;
-  flex: 1;
+  /* It is as high as there is room, whatever is in it. */
+  flex: 1 1 0px;
   flex-direction: column;
   min-height: 220px;
   margin: calc(-1 * var(--pad-screen));

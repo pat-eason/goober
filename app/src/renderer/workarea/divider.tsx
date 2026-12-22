@@ -9,6 +9,7 @@ import {
   useRef,
 } from "react";
 import { type Divider, LINE } from "./layout/panes.ts";
+import { LAST_TURN } from "./panels.tsx";
 
 const STEP = 0.02;
 const LARGE_STEP = 0.1;
@@ -89,8 +90,9 @@ export function DividerLine({
       aria-valuemax={95}
       title="Drag to resize. Double-click to make them equal."
       style={{
-        insetInlineStart: line.x,
-        insetBlockStart: line.y,
+        ...LAST_TURN,
+        marginInlineStart: line.x,
+        marginBlockStart: line.y,
         width: line.width,
         height: line.height,
       }}

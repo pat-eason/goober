@@ -102,7 +102,9 @@ export function TabRow(props: RowProps) {
       return {
         id: tab.id,
         name: isNamed ? NAME_FIELD : measure(facts.name),
-        short: measure(`${facts.name.slice(0, SHORT)}\u2026`),
+        short: isNamed
+          ? NAME_FIELD
+          : measure(`${facts.name.slice(0, SHORT)}\u2026`),
         after: isNamed ? 0 : tail + (facts.over ? over : 0),
         closes: tab.id === stack.active && canClose(facts),
         waits: mark !== undefined && "waiting" in mark,

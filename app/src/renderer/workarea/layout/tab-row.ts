@@ -1,9 +1,10 @@
 // What a row of tabs shows in the room that it has. The same width and the same
 // tabs always look the same: nothing here knows how wide the row was before.
 //
-// Every tab keeps its icon. The one in front keeps its name. The other names are
-// given back one after the other, those of the tabs that were used last first.
-// Tabs leave the row only when not even their icons fit.
+// Every tab keeps its icon, and the one in front the beginning of its name. The
+// names are given back one after the other: the one in front, and then those of
+// the tabs that were used last. Tabs leave the row only when not even their icons
+// fit.
 
 export interface RowTab {
   id: string;
@@ -68,7 +69,7 @@ export function fitTabs(
   const byUse = [...tabs].sort((a, b) => rank(a) - rank(b));
 
   const widths = new Map(
-    tabs.map((tab) => [tab.id, isFront(tab) ? whole(tab) : least(tab)]),
+    tabs.map((tab) => [tab.id, isFront(tab) ? short(tab) : least(tab)]),
   );
   const taken = () => [...widths.values()].reduce((sum, it) => sum + it, 0);
   let room = width - taken();
@@ -88,27 +89,16 @@ export function fitTabs(
     const { id } = tab;
     const base = widths.get(id);
     if (base === undefined) continue;
-    const isWhole = tab.name <= sizes.longName;
-    if (isFront(tab)) {
-      // Alone, and there is still too little room.
-      const now = Math.max(least(tab), base + Math.min(0, room));
-      room = Math.max(0, room);
-      const name = isWhole && now === base ? "whole" : "cut";
-      shown.set(id, { id, width: now, name });
+    if (!isFront(tab) && short(tab) - base > room) {
+      shown.set(id, { id, width: base, name: "none" });
       continue;
     }
-    const more = whole(tab) - base;
-    if (more <= room) {
-      room -= more;
-      shown.set(id, {
-        id,
-        width: base + more,
-        name: isWhole ? "whole" : "cut",
-      });
-    } else if (short(tab) - base <= room) {
-      shown.set(id, { id, width: base + room, name: "cut" });
-      room = 0;
-    } else shown.set(id, { id, width: base, name: "none" });
+    // Even alone, the one in front can have too little room for that.
+    const most = whole(tab);
+    const now = Math.max(least(tab), Math.min(most, base + room));
+    room = Math.max(0, room - (now - base));
+    const isWhole = tab.name <= sizes.longName && now === most;
+    shown.set(id, { id, width: now, name: isWhole ? "whole" : "cut" });
   }
   const row = tabs.flatMap(({ id }) => shown.get(id) ?? []);
   const hidden = tabs.filter(({ id }) => !shown.has(id)).map(({ id }) => id);

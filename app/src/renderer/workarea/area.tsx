@@ -66,7 +66,7 @@ import { type Anchor, anchorOf } from "./menu.tsx";
 import { NewMenu, sessionOf, TabList, TabMenu } from "./menus.tsx";
 import { MoveTo } from "./move-to.tsx";
 import type { OpenWhere } from "./open-tab.ts";
-import { Panel, PanelFrame, usePanels } from "./panels.tsx";
+import { Panel, PanelFrame, turnOf, usePanels } from "./panels.tsx";
 import { useIsNarrow, useRoom, useRoomIn } from "./room.ts";
 import { canClose, type DrawnTab, focusTab, TabRow } from "./tab-row.tsx";
 import { Tip, useTips } from "./tooltip.tsx";
@@ -444,12 +444,12 @@ function Panes({
       onBlur={onBlur}
       data-moving={sizing ? "" : undefined}
     >
-      {shown.panes.map(({ stack, rect }) => (
+      {shown.panes.map(({ stack, rect }, at) => (
         // biome-ignore lint/a11y/noStaticElementInteractions: it only hears which pane is in use.
         <div
           key={stack.id}
           className="work-row"
-          style={rowBox(rect)}
+          style={{ ...rowBox(rect), ...turnOf(at, "row") }}
           onFocus={() => {
             if (!isNarrow) area.use(stack.id);
           }}
@@ -502,7 +502,7 @@ function Panes({
           }}
         />
       ))}
-      {panels.map(({ tab, thing, rect }) => {
+      {panels.map(({ tab, thing, rect, at }) => {
         const each = draw(tab);
         const turns = (turned[thing] ?? 0) - (startOf[thing] ?? 0);
         return (
@@ -511,6 +511,7 @@ function Panes({
             id={idOf(tab, "panel")}
             label={each.spoken}
             rect={rect}
+            at={at}
             turned={turns}
             use={() => {
               const stack = stackWith(layout, tab.id);
@@ -614,8 +615,8 @@ function Panes({
 
 /** At the top of its pane. What is in the tabs is below it: see panels.tsx. */
 const rowBox = ({ x, y, width }: Rect) => ({
-  insetInlineStart: x,
-  insetBlockStart: y,
+  marginInlineStart: x,
+  marginBlockStart: y,
   width,
 });
 
