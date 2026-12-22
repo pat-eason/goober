@@ -239,11 +239,29 @@ The inbox does not list it. When the program ends it is `ended`.
 ## Trusting the hook
 
 1. Start a Codex run from Goober and send it something.
-2. In that terminal, type `/hooks`. Codex lists the hooks it found and where
-   each comes from.
-3. Trust the six whose command starts with the path of Goober's `goober-hook`
-   and `--tool codex`, and only those. Others come from this project or your own
-   settings.
+2. In that terminal, type `/hooks`. Codex lists the events and how many hooks
+   each has. Don't press `t` on this first page: there it trusts everything that
+   Codex found, also what the project brings
+   ([tui/src/bottom_pane/hooks_browser_view.rs#L612](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/bottom_pane/hooks_browser_view.rs#L612)).
+3. Open each of the six events. Trust the hook whose source is `Session flags`,
+   and only that one. Goober passes its hooks with `-c`, so this is their source.
+   Those of a project say `Project config`, and those of your own settings `User
+   config`
+   ([#L744](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/bottom_pane/hooks_browser_view.rs#L744)).
+   A project can't change that.
+4. Compare the command with the one in the settings of the app, from its first
+   character to its last. A project can bring a program that is also called
+   `goober-hook`, in a folder of its own, and a command can begin like Goober's
+   and go on with `;`. Codex shows only three lines of a long command
+   ([#L44](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/bottom_pane/hooks_browser_view.rs#L44)),
+   so the source counts for more than the command.
+
+The settings of the app show the six in full, under Coding tools, Turn on
+reporting. They are the ones that the next run gets: the engine makes the list for
+the page from the same code that writes the `-c` value (`to_trust` in
+`goober-agents`), and a test compares the page with what a stand-in for Codex was
+started with. The page starts nothing and opens no file. It copies on a click, and
+only the lines for somebody who wants to put the hooks into Codex's own settings.
 
 ## What a state is worth
 

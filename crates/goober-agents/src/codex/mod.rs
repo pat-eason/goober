@@ -27,8 +27,8 @@ use std::fmt::Write;
 use std::path::Path;
 
 use crate::{
-    Asks, Background, CodingAgentAdapter, Event, Launch, Report, Session, Step, ToolUse, Version,
-    prompt::Guard,
+    Asks, Background, CodingAgentAdapter, Event, Launch, Report, Session, Step, ToTrust, ToolUse,
+    Version, prompt::Guard,
 };
 
 /// What hooks are for. The second says whether Codex goes on without waiting
@@ -169,6 +169,16 @@ impl CodingAgentAdapter for Codex {
         false
     }
 
+    fn to_trust(&self, hook: &Path) -> Option<ToTrust> {
+        Some(ToTrust {
+            commands: EVENTS
+                .map(|(event, _)| (event, hook_command(hook, event)))
+                .to_vec(),
+            begins: hook_begins(hook),
+            by_hand: by_hand(hook),
+        })
+    }
+
     fn project_folder(&self) -> Option<&'static str> {
         Some(".codex")
     }
@@ -221,8 +231,13 @@ fn step(tool: &str) -> Step {
 /// then words that need none. The same string on each launch, so that the user
 /// trusts it once; the token is in the environment.
 pub fn hook_command(hook: &Path, event: &str) -> String {
+    format!("{} {event}", hook_begins(hook))
+}
+
+/// The part of it that is the same for all events.
+fn hook_begins(hook: &Path) -> String {
     let path = hook.to_string_lossy().replace('\'', r"'\''");
-    format!("'{path}' --tool codex {event}")
+    format!("'{path}' --tool codex")
 }
 
 /// The value of `-c`: one handler for each event, and nothing else.
@@ -232,16 +247,36 @@ pub fn hooks(hook: &Path) -> String {
         if at > 0 {
             value.push(',');
         }
-        let command = toml_string(&hook_command(hook, event));
-        let goes_on = if goes_on { ",async=true" } else { "" };
         // Writing into a string does not fail.
         let _ = write!(
             value,
-            "{event}=[{{hooks=[{{type=\"command\",command={command},timeout={TIMEOUT}{goes_on}}}]}}]"
+            "{event}=[{{hooks=[{}]}}]",
+            handler(hook, event, goes_on)
         );
     }
     value.push('}');
     value
+}
+
+/// The same hooks for the end of a settings file. Each begins with a header of
+/// its own, so it does not matter what the file ends with.
+fn by_hand(hook: &Path) -> String {
+    let mut lines = String::new();
+    for (event, goes_on) in EVENTS {
+        let _ = writeln!(
+            lines,
+            "[[hooks.{event}]]\nhooks = [{}]",
+            handler(hook, event, goes_on)
+        );
+    }
+    lines
+}
+
+/// What an event runs, as an inline table of TOML.
+fn handler(hook: &Path, event: &str, goes_on: bool) -> String {
+    let command = toml_string(&hook_command(hook, event));
+    let goes_on = if goes_on { ",async=true" } else { "" };
+    format!("{{type=\"command\",command={command},timeout={TIMEOUT}{goes_on}}}")
 }
 
 /// A TOML basic string.

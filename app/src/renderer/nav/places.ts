@@ -74,6 +74,10 @@ export const placeOf = {
       provider === undefined ? "add" : `keys.${provider}`,
       ...from,
     ),
+  tools: addressOf("settings", "tools"),
+  /** How a coding tool is allowed to report, and the way back. */
+  toolReports: (from: readonly string[] = []) =>
+    addressOf("settings", "tools", "reporting", ...from),
   litellm: addressOf("settings", "keys", "litellm"),
   litellmFor: (from: readonly string[]) =>
     addressOf("settings", "keys", "litellm", ...from),

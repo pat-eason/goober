@@ -27,7 +27,7 @@ fn stored(desk: &mut Desk) -> u64 {
     desk.app().number("SELECT count(*) FROM inbox_later")
 }
 
-/// AC6: it is gone from the list and from the count until its time, and can be
+/// It is gone from the list and from the count until its time, and can be
 /// found all the while.
 #[test]
 fn inbox_later() {

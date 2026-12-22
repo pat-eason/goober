@@ -1,0 +1,12 @@
+# What a tool may do with the page about coding tools. schema.md explains the
+# fields. The texts in `does` and `does_not` are shown to people.
+
+[[entry]]
+method = "coding_tool.hooks"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows which hooks of Goober's you have to trust in a coding tool yourself, and whether its last run has reported."
+withheld = "It has the folder that Goober is in, and an outside tool has no part in what you trust."
+note = "Say where the page with the commands is, and do not write one out: the user compares with what the page shows. Never say to trust a folder, or all hooks at once."

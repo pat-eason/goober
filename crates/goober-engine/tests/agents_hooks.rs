@@ -418,6 +418,7 @@ fn methods_tell_nothing() {
     let path = json!({"tool": "claude", "path": tool_path});
     ask(&mut yard, "coding_tool.set_path", path);
     ask(&mut yard, "coding_tool.check", json!({"tool": "claude"}));
+    ask(&mut yard, "coding_tool.hooks", json!({"tool": "codex"}));
     let more = json!({"brief": word, "folder": folder.join("inside")});
     let run = ask(&mut yard, "coding_run.start", start(more));
     let id = run["value"]["id"].as_str().expect("a run").to_owned();

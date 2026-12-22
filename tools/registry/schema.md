@@ -104,6 +104,7 @@ gets an entry, even when no tool may have it.
   that purges or forgets is in another class than 3.
 - A line has a path on somebody's Mac, something like a key, or a sign that is not
   plain ASCII.
-- A text is no whole sentence, has a dash, British spelling or signs of code.
+- A text is no whole sentence, has a dash, British spelling, signs of code or the
+  name of a coding tool: it has to be right for each of them.
 - The folder has another file in it, a link or a program.
 - Other code than `crates/goober-tools` reads the registry.

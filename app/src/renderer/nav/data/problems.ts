@@ -124,7 +124,29 @@ const SENTENCES: Record<string, string> = {
   model_invalid:
     "Enter the provider's own id of the model, without spaces. An API key doesn't belong here.",
   identifier_unknown: "Goober doesn't know this color or icon.",
-  coding_tool_unknown: "Goober doesn't know this coding tool.",
+
+  // Coding tools. The same words for each of them, because an error doesn't say
+  // which one it is about.
+  coding_tool_unknown: "Goober can't start this coding tool.",
+  coding_tool_not_found:
+    "Goober doesn't find this coding tool on this Mac. Settings, Coding tools says how to go on.",
+  coding_tool_silent:
+    "This coding tool didn't say which version it is. Settings, Coding tools says how to go on.",
+  coding_tool_too_old:
+    "This coding tool is too old for Goober. Update it, and try again.",
+  codex_version_unsupported:
+    "This version of the coding tool doesn't take what Goober passes to it. Update it, and try again.",
+  login_shell_silent:
+    "Your login shell didn't finish starting, so Goober couldn't look for anything. Open a new terminal window to see what it waits for.",
+  coding_tool_path_invalid:
+    "Enter the full path. It begins with / or ~/, and has no quotes around it.",
+  coding_tool_path_missing:
+    "There is nothing at this path. Check the spelling, and leave out quotes and backslashes.",
+  coding_tool_path_folder:
+    "That's a folder. Add the name of the program that is in it.",
+  coding_tool_path_not_program: "This file isn't a program that you can run.",
+  coding_tool_path_other_program:
+    "This file isn't named like the tool's own program, and Goober would start whatever it is. Enter the path of the tool itself.",
 
   // Agents of a channel or session.
   too_many_agents: "That's more agents than can take part.",

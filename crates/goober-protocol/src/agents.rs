@@ -282,8 +282,48 @@ pub struct CodingToolChecked {
     /// It is older than what Goober needs, which is `oldest`.
     pub too_old: bool,
     pub oldest: String,
+    /// It is new enough and still does not take what Goober passes to it.
+    pub unsupported: bool,
+    /// Where it is. Null when the shell started it and did not say where.
+    pub path: Option<String>,
     /// It was found at the path that the user set, and not by their shell.
     pub at_path: bool,
+}
+
+/// Parameters of `coding_tool.hooks`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "agents.ts"))]
+pub struct ShowCodingToolHooks {
+    pub tool: String,
+}
+
+/// The answer of `coding_tool.hooks`: what the user has to trust in the tool
+/// itself before it reports anything. Goober can neither do that nor see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "agents.ts"))]
+pub struct CodingToolHooks {
+    /// All that Goober passes to the tool, exactly as it does. Empty for a tool
+    /// that runs them without asking.
+    pub to_trust: Vec<CodingToolHook>,
+    /// How each of the commands begins. The word after it is the event, and then
+    /// the command is over.
+    pub begins: Option<String>,
+    /// The same hooks as lines for the tool's own settings file, for a user who
+    /// wants to put them there. Goober does not open that file.
+    pub by_hand: Option<String>,
+    /// Whether the newest run with this tool has reported anything. Null when
+    /// there was none.
+    pub last_run_reported: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "agents.ts"))]
+pub struct CodingToolHook {
+    /// In the tool's own words, such as `Stop`.
+    pub event: String,
+    /// Shell text, as the tool gets it and shows it.
+    pub command: String,
 }
 
 /// Parameters of `coding_tool.set_path`.
@@ -292,8 +332,9 @@ pub struct CodingToolChecked {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "agents.ts", optional_fields))]
 pub struct SetCodingToolPath {
     pub tool: String,
-    /// An absolute path to the program. It is used only when the user's shell
-    /// does not find the tool. Left out, there is none.
+    /// An absolute path to the program, or one that begins with `~/`. The name of
+    /// the file has to begin with that of the tool's program. It is used only
+    /// when the user's shell does not find the tool. Left out, there is none.
     #[serde(default)]
     pub path: Option<String>,
 }

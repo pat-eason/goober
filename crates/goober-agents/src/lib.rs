@@ -152,6 +152,18 @@ impl fmt::Debug for Launch<'_> {
     }
 }
 
+/// Hooks that a tool runs only once its user has said there that they trust
+/// them. For showing to the user, and made from what is passed to the tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToTrust {
+    /// Each event and its command, exactly as the tool gets it.
+    pub commands: Vec<(&'static str, String)>,
+    /// How each of the commands begins. The event follows, and nothing else.
+    pub begins: String,
+    /// The same hooks as lines at the end of the tool's own settings file.
+    pub by_hand: String,
+}
+
 /// How the engine uses a coding tool.
 pub trait CodingAgentAdapter: Send + Sync {
     /// As it is stored.
@@ -218,6 +230,12 @@ pub trait CodingAgentAdapter: Send + Sync {
     /// Whether the tool reports a start as soon as its program runs. If not,
     /// silence says nothing, and the run is not taken to be asking something.
     fn reports_start(&self) -> bool;
+
+    /// What the user has to trust in the tool before it reports anything. None
+    /// for a tool that runs Goober's hooks without asking.
+    fn to_trust(&self, _hook: &Path) -> Option<ToTrust> {
+        None
+    }
 
     /// The folder in a project that has settings of the tool's own, which can
     /// add hooks. None when Goober does not look for one.
