@@ -1,17 +1,20 @@
-//! Reading suggestions of tasks out of what an agent wrote.
+//! Reading suggestions of tasks, and questions for the user, out of what an
+//! agent wrote.
 //!
 //! All of it is text that somebody else may have had a hand in. So there is one
-//! form, [`block`] takes nothing that is not in it, and nothing is ever
-//! repaired or cut: half of a task can say the opposite of the whole.
+//! form for each, [`block`] and [`decisions`] take nothing that is not in it, and
+//! nothing is ever repaired or cut: half of a task can say the opposite of the
+//! whole.
 //!
 //! [`envelope`] goes the other way: it makes the text for a coding tool out of
-//! the tasks that the user has confirmed.
+//! the tasks that the user has confirmed and what they have decided.
 //!
-//! What comes out is data. Nothing in here adds a task, and nothing can: that
-//! takes a click of the user's, which is the engine's business.
+//! What comes out is data. Nothing in here adds a task or decides anything, and
+//! nothing can: that takes a click of the user's, which is the engine's business.
 
 pub mod block;
 pub mod check;
+pub mod decisions;
 pub mod envelope;
 pub mod limits;
 
