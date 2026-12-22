@@ -339,53 +339,56 @@ impl Chat {
         actor: Actor,
         params: ContinueBurst,
     ) -> Result<Versioned<WireBurst>, ChatError> {
+        let yes = |active: &mut Active| {
+            if let Some(answer) = active.answer.take() {
+                // Fails when the burst has just been stopped.
+                let _ = answer.send(());
+            }
+        };
+        self.answer(actor, "burst.continued", params, yes).await
+    }
+
+    /// The user's no to a question, which ends the burst. Unlike [`stop`], which
+    /// ends whatever goes on by now, it is for this question alone. When that is
+    /// not open any more it changes nothing.
+    ///
+    /// [`stop`]: Self::stop
+    pub async fn stop_asked(
+        &self,
+        actor: Actor,
+        params: ContinueBurst,
+    ) -> Result<Versioned<WireBurst>, ChatError> {
+        let id = params.id.clone();
+        let no = move |active: &mut Active| end(&active.stop, actor);
+        self.answer(actor, "burst.stopping", params, no).await?;
+        self.stop(actor, id).await
+    }
+
+    /// Close a question and tell the burst how. Whoever closes it in the
+    /// database is the one who has answered it.
+    async fn answer(
+        &self,
+        actor: Actor,
+        kind: &'static str,
+        params: ContinueBurst,
+        tell: impl FnOnce(&mut Active) + Send + 'static,
+    ) -> Result<Versioned<WireBurst>, ChatError> {
         let id = Id::parse(&params.id).map_err(|_| no_burst())?;
-        let burst = id.clone();
-        let done = self
-            .write(move |tx| {
-                let asked = tx.one(
-                    "SELECT session_id, thread_id, state, question_seq FROM burst WHERE id = ?1",
-                    [burst.as_str()],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, Option<String>>(1)?,
-                            row.get::<_, String>(2)?,
-                            row.get::<_, Option<i64>>(3)?,
-                        ))
-                    },
-                )?;
-                let (session, thread, state, question) = asked.ok_or_else(no_burst)?;
-                if state != "waiting" || question.map(i64::unsigned_abs) != Some(params.question) {
-                    return Err(ChatError::refused(
-                        "question_answered",
-                        "this question is no longer open",
-                    ));
-                }
-                let place = Place::stored(&session, thread.as_deref())?;
-                let running = std::iter::once(("state", "running".into())).chain(no_question());
-                tx.append(
-                    NewEvent::new(actor, "burst.continued", "burst", &burst)
-                        .data("session_id", &place.session)
-                        .data("thread_id", place.thread.as_ref())
-                        .row(RowChange::update(
-                            "burst",
-                            [("id", (&burst).into())],
-                            running,
-                        )),
-                )?;
-                messages::one_burst(tx, &burst)
-            })
-            .await?;
-        // Only one caller gets here for each question.
-        let mut traffic = lock(&self.inner.traffic);
-        let mut lines = traffic.lines.values_mut();
-        let active = lines.find_map(|line| line.active.as_mut().filter(|it| it.id == id));
-        if let Some(answer) = active.and_then(|active| active.answer.take()) {
-            // Fails when the burst has just been stopped.
-            let _ = answer.send(());
-        }
-        Ok(done.value)
+        let chat = self.clone();
+        // Both in one job, which goes on when the client is gone. A question
+        // that is closed and a burst that was not told would wait for ever.
+        let job = move |store: &goober_store::Store| {
+            let burst = id.clone();
+            let done = store.write(move |tx| close(tx, actor, kind, &burst, params.question))?;
+            let mut traffic = lock(&chat.inner.traffic);
+            let mut lines = traffic.lines.values_mut();
+            let active = lines.find_map(|line| line.active.as_mut().filter(|it| it.id == id));
+            if let Some(active) = active {
+                tell(active);
+            }
+            Ok(done.value)
+        };
+        self.inner.database.run(job).await
     }
 
     /// Ends a burst and waits until what there is of the reply is stored. The
@@ -399,11 +402,7 @@ impl Chat {
             active.find(|it| it.id == id).map(|it| it.stop.clone())
         };
         if let Some(stop) = stop {
-            stop.send_if_modified(|by| {
-                let first = by.is_none();
-                by.get_or_insert(actor);
-                first
-            });
+            end(&stop, actor);
             stop.closed().await;
         }
         self.read(move |r| messages::one_burst(r, &id)).await
@@ -462,6 +461,54 @@ impl Drop for Gone<'_> {
 
 fn no_burst() -> ChatError {
     ChatError::refused("burst_not_found", "there is no such burst")
+}
+
+/// Whoever was first has stopped it.
+fn end(stop: &watch::Sender<Option<Actor>>, by: Actor) {
+    stop.send_if_modified(|now| {
+        let first = now.is_none();
+        now.get_or_insert(by);
+        first
+    });
+}
+
+/// Close a question that is still open. The burst goes on from here, also if
+/// that is only to its end.
+fn close(
+    tx: &mut WriteTx<'_>,
+    actor: Actor,
+    kind: &'static str,
+    burst: &Id,
+    question: u64,
+) -> Result<Versioned<WireBurst>, ChatError> {
+    let asked = tx.one(
+        "SELECT session_id, thread_id, state, question_seq FROM burst WHERE id = ?1",
+        [burst.as_str()],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+            ))
+        },
+    )?;
+    let (session, thread, state, open) = asked.ok_or_else(no_burst)?;
+    if state != "waiting" || open.map(i64::unsigned_abs) != Some(question) {
+        return Err(ChatError::refused(
+            "question_answered",
+            "this question is no longer open",
+        ));
+    }
+    let place = Place::stored(&session, thread.as_deref())?;
+    let running = std::iter::once(("state", "running".into())).chain(no_question());
+    tx.append(
+        NewEvent::new(actor, kind, "burst", burst)
+            .data("session_id", &place.session)
+            .data("thread_id", place.thread.as_ref())
+            .row(RowChange::update("burst", [("id", burst.into())], running)),
+    )?;
+    messages::one_burst(tx, burst)
 }
 
 /// What the request may cost, if that was the question.
