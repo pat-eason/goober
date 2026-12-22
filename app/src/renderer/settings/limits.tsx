@@ -15,12 +15,12 @@ import {
 } from "./parts/parts.tsx";
 import type { Section } from "./section.ts";
 
-const ASK = {
+export const ASK = {
   id: "limits.burst_ask",
   label: "Ask me first",
   note: "When one message and its replies would pass this",
 } as const;
-const DAY = {
+export const DAY = {
   id: "limits.daily_stop",
   label: "Stop for the day",
   note: "Nothing more is sent until you raise it",

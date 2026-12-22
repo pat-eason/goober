@@ -29,6 +29,7 @@ const fine: Known = {
   today: { spent_micro_usd: 0 } as UsageToday,
   asked: [margo],
   troubles: new Map(),
+  from: ["home"],
 };
 const need = (change: Partial<Known>) => needOf({ ...fine, ...change });
 const none = { all: 0, open: 0 };
@@ -42,20 +43,27 @@ test("nothing is said when nothing is missing", () => {
   expect(need({ limits: undefined, today: undefined })).toBeUndefined();
 });
 
-test("what comes first is said first, with the way to it", () => {
+test("what comes first is said first, with the way to it and back", () => {
   const nothing = { channels: { all: 0, open: [] }, projects: none };
+  const unset = { burst_ask: null, daily_stop: "off" } as const;
   const steps: [Partial<Known>, string, string][] = [
-    [{ ...nothing, agents: none }, "no_channel", "#/projects/new-channel"],
+    // The form for a project makes the first channel.
+    [
+      { ...nothing, agents: none },
+      "no_project",
+      "#/projects/new-project/any/home",
+    ],
     [
       { projects: none, agents: none },
       "no_project",
-      "#/projects/new-project/c1",
+      "#/projects/new-project/c1/home",
     ],
-    [{ agents: none }, "no_agent", "#/agents/new"],
+    [{ agents: none }, "no_agent", "#/agents/new/home"],
+    [{ limits: unset }, "limits_not_set", "#/home/limits"],
     [
-      { limits: { burst_ask: null, daily_stop: "off" } },
+      { limits: unset, from: ["projects", "new-session", "p1"] },
       "limits_not_set",
-      "limits",
+      "#/home/limits/projects/new-session/p1",
     ],
   ];
   for (const [change, code, href] of steps)
@@ -95,7 +103,7 @@ describe("an agent who can't answer", () => {
     expect(trouble(margo, "no_key")).toMatchObject({
       title: expect.stringContaining("margo"),
       text: expect.stringContaining("Anthropic"),
-      href: "#/settings/keys/keys.anthropic",
+      href: "#/settings/keys/keys.anthropic/home",
     });
     expect(trouble(margo, "price_unknown")?.href).toBe("#/agents/margo");
     for (const each of [

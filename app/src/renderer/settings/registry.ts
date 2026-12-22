@@ -61,4 +61,5 @@ export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
   "mcp.enabled": "connecting other tools",
   "providers.chatgpt.enabled": "agents on a ChatGPT plan",
   "onboarding.": "the first run",
+  "ui.last_place": "nothing: the app writes it when the user goes somewhere",
 };
