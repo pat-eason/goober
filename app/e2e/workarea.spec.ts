@@ -309,6 +309,16 @@ test("arrange_by_menu_keys: in its row, into another pane and to every edge", as
   await desk.press("Meta+Alt+KeyM");
   const chosen = desk.menu.locator("button:focus");
   await expect(chosen).toHaveAccessibleName("Into the pane with Payment step");
+  // Opened again before the browser has told anybody that it was closed, it has
+  // the keyboard like the first time.
+  await desk.menu.evaluate((menu) => {
+    (menu as HTMLElement).hidePopover();
+    const key = { code: "KeyM", key: "m", metaKey: true, altKey: true };
+    const init = { ...key, bubbles: true, cancelable: true };
+    document.body.dispatchEvent(new KeyboardEvent("keydown", init));
+  });
+  await expect(desk.menu).toBeVisible();
+  await expect(chosen).toHaveAccessibleName("Into the pane with Payment step");
   await desk.press("Enter");
   await desk.shows(`${SESSION} Terminal 1 Terminal 2 [Terminal 3]`);
 

@@ -153,7 +153,14 @@ function Panes({
   const tipId = `${uid}tip`;
   const [sizing, setSizing] = useState<{ id: string; ratio: number }>();
   const sized = useRef(sizing);
-  const [overlay, setOverlay] = useState<Overlay>();
+  // Each has a number of its own. The same menu can be opened again before the
+  // browser has told that it was closed, and has to begin anew then.
+  const [overlay, setOverlay] = useState<Overlay & { number: number }>();
+  const opened = useRef(0);
+  const open = (next: Overlay) => {
+    opened.current += 1;
+    setOverlay({ ...next, number: opened.current });
+  };
   const [renaming, setRenaming] = useState<{ tab: string; from: Keyboard }>();
   const [closing, setClosing] = useState<{ tab: LayoutTab; from: Keyboard }>();
 
@@ -342,7 +349,7 @@ function Panes({
         section.current?.querySelector(".tab-bar[data-in-use]"),
     );
   const openMoveTo = (what: Moved, at?: Anchor) =>
-    setOverlay({ is: "move", at: at ?? atRow("[aria-selected=true]"), what });
+    open({ is: "move", at: at ?? atRow("[aria-selected=true]"), what });
 
   const inRow = shown.panes.find(({ stack }) => stack.id === inUse)?.stack.tabs;
   const step = (by: -1 | 1) => {
@@ -385,8 +392,7 @@ function Panes({
     pane_below: () => goTowards("bottom"),
     // At once, because the next key can come before the next frame.
     tab_row: () => front && document.getElementById(idOf(front))?.focus(),
-    list: () =>
-      setOverlay({ is: "list", at: atRow(".tab-more"), start: undefined }),
+    list: () => open({ is: "list", at: atRow(".tab-more"), start: undefined }),
     next_waiting: nextWaiting,
   };
   useKeys(act, front !== undefined);
@@ -437,7 +443,9 @@ function Panes({
   const tipTab = tip && draw(tip);
   const menuTab = overlay?.is === "tab" ? tabOf(overlay.tab) : undefined;
   const Closing = closing && kindOf(closing.tab.kind)?.Closing;
-  const closeOverlay = () => setOverlay(undefined);
+  /** This one, and not one that was opened since. */
+  const closeOverlay = () =>
+    setOverlay((now) => (now?.number === overlay?.number ? undefined : now));
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: it only hears where the keyboard is.
@@ -474,10 +482,10 @@ function Panes({
             menu={stack.id === inUse ? overlay?.is : undefined}
             openMenu={(what, at, tab, startAt) => {
               if (!isNarrow) area.use(stack.id);
-              if (what === "new") setOverlay({ is: "new", at });
+              if (what === "new") open({ is: "new", at });
               else if (what === "list")
-                setOverlay({ is: "list", at, start: startAt });
-              else if (tab) setOverlay({ is: "tab", at, tab: tab.id });
+                open({ is: "list", at, start: startAt });
+              else if (tab) open({ is: "tab", at, tab: tab.id });
             }}
             startRenaming={startRenaming}
             rename={rename}
@@ -543,6 +551,7 @@ function Panes({
       )}
       {overlay?.is === "new" && (
         <NewMenu
+          key={overlay.number}
           at={overlay.at}
           project={project}
           isNarrow={isNarrow}
@@ -553,6 +562,7 @@ function Panes({
       )}
       {overlay?.is === "tab" && menuTab && (
         <TabMenu
+          key={overlay.number}
           at={overlay.at}
           each={draw(menuTab)}
           hasOthers={stacks.length > 1}
@@ -579,6 +589,7 @@ function Panes({
       )}
       {overlay?.is === "list" && (
         <TabList
+          key={overlay.number}
           at={overlay.at}
           layout={layout}
           draw={draw}
@@ -590,6 +601,7 @@ function Panes({
       )}
       {overlay?.is === "move" && (
         <MoveTo
+          key={overlay.number}
           at={overlay.at}
           what={overlay.what}
           layout={layout}
