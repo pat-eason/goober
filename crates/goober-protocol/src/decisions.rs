@@ -85,7 +85,8 @@ pub struct Decision {
     /// has the thread back. See `decisions.restore`.
     pub set_aside: bool,
     /// Which conversation has been told what was decided. Null while none has,
-    /// as when its session is closed.
+    /// as when its session is closed, and when that message was deleted. Then it
+    /// is not told again.
     pub told: Option<DecisionTold>,
     /// Until when an open one is put off in the inbox. It does not wait then.
     pub later: Option<InboxLater>,

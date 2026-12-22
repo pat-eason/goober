@@ -102,7 +102,8 @@ export type Decision = {
   set_aside: boolean;
   /**
    * Which conversation has been told what was decided. Null while none has,
-   * as when its session is closed.
+   * as when its session is closed, and when that message was deleted. Then it
+   * is not told again.
    */
   told: DecisionTold | null;
   /**
