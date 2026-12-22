@@ -600,6 +600,12 @@ test("chat_polish: one amount is said once, in one way", async ({ ws }) => {
       });
   expect(await gap(0)).toBeGreaterThanOrEqual((await gap(1)) + 4);
 
+  // Where a thread begins with it, it is one line without the marks around it.
+  await branchFrom(answers(page).first());
+  await expect(page.locator(".begins-text")).toHaveText("npm test");
+  await page.locator(".tab-close").click();
+  await expect(page.locator(".thread")).toHaveCount(0);
+
   // Code within a text has its size, whatever that is.
   await ask(ws, session, "Set `a` to one.\n\n# Then `b`");
   const sizes = () =>
