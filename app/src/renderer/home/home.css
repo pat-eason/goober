@@ -12,6 +12,7 @@
 
 /* As high as the screen. What does not fit goes over its end and scrolls. */
 .home {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100cqh;
@@ -50,13 +51,69 @@
   border-radius: var(--radius-panel);
 }
 
-.home-picture + .home-card {
+/* Without a picture there is only some air above it. The line about what came in
+   takes no room, so the box is where it was. */
+.home-card:first-child,
+.waiting-came ~ .home-card {
+  margin-block-start: max(var(--space-5), 12cqh);
+}
+
+.home-picture ~ .home-card {
   margin-block-start: -30px;
 }
 
-/* Without a picture there is only some air above it. */
-.home-card:first-child {
-  margin-block-start: max(var(--space-5), 12cqh);
+.home-waiting ~ .home-card {
+  margin-block-start: 0;
+}
+
+/*
+ * Something waits. The list of it takes the place of the picture and can be as
+ * long as it wants. The message box stays at the lower edge of the screen until
+ * its own place comes into view: whoever only wants to begin something new
+ * doesn't have to look for it.
+ */
+.home:has(> .home-waiting) {
+  height: auto;
+  min-height: 100cqh;
+}
+
+.home:has(> .home-waiting) > .home-picture {
+  display: none;
+}
+
+.home-card[data-below] {
+  position: sticky;
+  inset-block-end: var(--space-3);
+  z-index: 1;
+  padding-block-start: var(--space-3);
+  box-shadow: 0 0 0 var(--space-3) var(--color-panel);
+}
+
+/* In a low window the answers need the room more. The heading is still there for
+   who listens, and who answers is said as soon as there is something to answer. */
+@container screen (height < 560px) {
+  .home-card[data-below] .home-greeting {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .home-card[data-below]:has(textarea:placeholder-shown) .composer-note {
+    display: none;
+  }
+
+  .home-card[data-below]:has(textarea:placeholder-shown) .composer-end {
+    flex-basis: auto;
+    justify-content: end;
+  }
+}
+
+/* What has the keyboard is not to be under the message box. */
+.screen:has(.home-card[data-below]) {
+  scroll-padding-block: var(--space-4)
+    calc(var(--size-control) + 8 * var(--text-reading));
 }
 
 /* The field has no frame of its own, so the card shows that it has the keys. */
@@ -70,23 +127,33 @@
   text-wrap: balance;
 }
 
+.home-card[data-below] .home-greeting {
+  font-size: var(--text-body);
+}
+
 .home-card .composer form {
   gap: var(--space-3);
   padding: 9px 0 0;
 }
 
-/* Three lines, or two in a low window. It grows with what is written. */
+.home-card[data-below] .composer form {
+  gap: var(--space-2);
+  padding-block-start: var(--space-1);
+}
+
+/* Three lines, or two in a low window. It grows with what is written. What is
+   for a mention goes over what is below it, so that the text stays in place. */
 .home-card .composer textarea {
   min-height: clamp(
     calc(2 * var(--text-reading) * 1.5),
     14cqh,
     calc(3 * var(--text-reading) * 1.5)
   );
+  anchor-name: --home-field;
 }
 
-/* Over what is below the field, so that the text stays where it is. */
-.home-card .composer textarea {
-  anchor-name: --home-field;
+.home-card[data-below] .composer textarea {
+  min-height: calc(var(--text-reading) * 1.5);
 }
 
 .home-card .mentions {
@@ -97,6 +164,12 @@
   z-index: 1;
   width: min(340px, anchor-size(inline));
   margin: var(--space-1) 0 0;
+}
+
+/* Below this one there is no room. */
+.home-card[data-below] .mentions {
+  inset-block: auto anchor(start);
+  margin-block: 0 var(--space-1);
 }
 
 .home-card .composer-row {

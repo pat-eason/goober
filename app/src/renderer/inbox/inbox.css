@@ -1,0 +1,346 @@
+/* What waits for the user, at the top of the home screen. */
+.home-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(720px, 100% - 2 * var(--space-4));
+  margin-inline: auto;
+  padding-block: var(--space-4) calc(var(--space-3) + var(--space-4));
+  font-size: var(--text-interface);
+}
+
+/* As high as the button that comes when there is something new, so that nothing
+   below it moves then. */
+.waiting-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-control);
+}
+
+.waiting-top h2 {
+  font-size: var(--text-screen);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-tight);
+}
+
+.waiting-top h2:focus-visible {
+  outline: none;
+}
+
+.waiting-top .button {
+  flex: none;
+}
+
+.home-waiting ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.waiting-group {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+.home-waiting > .button {
+  align-self: start;
+}
+
+/* Amber as long as it waits, and an empty ring for what is only good to know. */
+.waiting-state {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--color-ink-soft);
+  border-radius: 50%;
+}
+
+.waiting-state[data-waiting] {
+  background: var(--color-waiting);
+  border-color: var(--color-waiting);
+}
+
+.waiting-state[data-over] {
+  border-style: dotted;
+}
+
+/* A closed one is a line. Its words begin where those of the open one do. */
+.waiting-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 40px;
+  padding: var(--space-1) var(--space-3);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--time-hover);
+}
+
+.waiting-line:hover {
+  background: var(--color-raised);
+}
+
+.waiting-what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waiting-title {
+  font-weight: var(--weight-medium);
+}
+
+.waiting-line[data-over] .waiting-title {
+  color: var(--color-ink-soft);
+}
+
+/* Words of others. In a line there is no room for line breaks. */
+.waiting-words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.waiting-line .waiting-words {
+  white-space: nowrap;
+}
+
+.waiting-project {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.waiting-line .waiting-project {
+  flex: 0 1 auto;
+  max-width: 30%;
+}
+
+.waiting-line .waiting-project .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waiting-line time {
+  flex: none;
+  min-width: calc(5 * var(--text-interface));
+  text-align: end;
+}
+
+/* The one that is open. */
+.waiting-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-block: var(--space-1);
+  padding: var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-panel);
+  overflow-wrap: anywhere;
+}
+
+.waiting-item p {
+  max-width: var(--size-text-column);
+}
+
+.waiting-block,
+.waiting-block > header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.waiting-block > header {
+  gap: var(--space-1);
+}
+
+.waiting-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.waiting-kind > :is(p, h3) {
+  flex: 1;
+}
+
+/* The time is at the end of the line, however long the words may be. */
+.waiting-kind > p {
+  max-width: none;
+  color: var(--color-ink-soft);
+}
+
+.waiting-item h3 {
+  margin: 0;
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-body);
+}
+
+.waiting-from {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+.waiting-from a {
+  text-underline-offset: 3px;
+}
+
+.waiting-from a:hover {
+  color: var(--color-ink);
+}
+
+/* A frame tells the words of others from Goober's. */
+.waiting-quote {
+  max-height: 40cqh;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-y: auto;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-inner);
+}
+
+.waiting-quote[data-code] {
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+}
+
+.waiting-context li,
+.waiting-tasks li {
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* A decision: its answers one below the other, each with its own button. */
+.waiting-answers {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block: var(--edge) solid var(--color-card-edge);
+}
+
+.waiting-answers > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-2);
+}
+
+.waiting-answers > li + li {
+  border-block-start: var(--edge) solid var(--color-card-edge);
+}
+
+.waiting-number {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: start;
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.waiting-answer {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.waiting-answers .button {
+  flex: none;
+}
+
+/* What each button does, in a column of its own beside its name. */
+.waiting-does {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.waiting-does b {
+  font-weight: var(--weight-medium);
+}
+
+.waiting-opinion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The number keys work while the keyboard is in the item, so only then is it
+   said. The place is kept, or the buttons would move. */
+.waiting-item:not(:focus, :focus-within) .waiting-keys {
+  visibility: hidden;
+}
+
+/* A button counts after it has been in view for a moment. */
+.waiting-item .button[data-answer]:not([data-ready], [aria-disabled]) {
+  color: var(--color-ink-soft);
+}
+
+.waiting-item .button-main[data-answer]:not([data-ready], [aria-disabled]) {
+  background: var(--color-control);
+}
+
+.waiting-notice {
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-raised);
+  border-radius: var(--radius-inner);
+}
+
+.waiting-context,
+.waiting-context ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.waiting-tasks li > .note {
+  flex: none;
+  width: calc(5 * var(--text-interface));
+}
+
+/* Something came in while there was no list. It is over the picture, so that
+   nothing moves. */
+.waiting-came {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline: var(--space-4);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  margin-inline: auto;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-panel);
+}
+
+.waiting-came p {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}

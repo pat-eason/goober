@@ -59,6 +59,12 @@ export class Asked<T> {
     };
   };
 
+  /** One that came another way, such as with the answer to a change. */
+  put(answer: T): void {
+    this.#answer = answer;
+    for (const listener of [...this.#listeners]) listener();
+  }
+
   soon(): void {
     this.#timer ??= setTimeout(() => {
       this.#timer = undefined;
@@ -72,8 +78,7 @@ export class Asked<T> {
     if (this.#isAsking) return;
     this.#isAsking = true;
     try {
-      this.#answer = await this.#ask();
-      for (const listener of [...this.#listeners]) listener();
+      this.put(await this.#ask());
     } catch {
       // There is no connection, and `subscribed` comes once there is.
     } finally {

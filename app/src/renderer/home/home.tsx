@@ -1,10 +1,14 @@
-// Where the app opens, and where "New session" leads: a picture and a greeting
-// for this time of day, the message box that begins a session, and the sessions
-// to go on with.
+// Where the app opens, and where "New session" leads. If something waits for the
+// user, Home begins with that. Otherwise it is a picture and a greeting for this
+// time of day. The message box that begins a session is always in view, and below
+// it are the sessions to go on with.
 
 import { type ReactNode, useState } from "react";
 import { useLook } from "../appearance/look.tsx";
+import { useDraft } from "../chat/data/talk.ts";
 import { written } from "../identifiers/names.tsx";
+import { Waiting } from "../inbox/list.tsx";
+import { useList } from "../inbox/view.ts";
 import { usePhase, useProfile } from "../nav/data/workspace.ts";
 import { Ready } from "../nav/ready.tsx";
 import { Trail } from "../nav/trail.tsx";
@@ -15,6 +19,7 @@ import { HomeIcon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { greetingFor, pictureFor } from "./day.ts";
 import "./home.css";
+import { NEW } from "./new-session.ts";
 import { HomePicture } from "./picture.tsx";
 import { RecentSessions } from "./recent.tsx";
 import { Start } from "./start.tsx";
@@ -46,27 +51,25 @@ export function StartScreen({
       {after}
     </>
   );
-  const start = <Start wanted={project} greeting={greeting} />;
   return (
     <>
       <Trail parts={[{ name }]} />
       <div className="home">
+        {/* Not to be seen beside a list of what waits. */}
         {picture && <HomePicture picture={picture} animate={animate} />}
-        {usePhase() === "ready" ? (
-          name === "Home" ? (
-            <Begin who={who} greeting={greeting} start={start} />
-          ) : (
-            <>
-              {start}
-              <Below />
-            </>
-          )
-        ) : (
+        {usePhase() !== "ready" ? (
           // The app opens here, also when its engine doesn't.
           <section className="home-card">
             <h1 className="home-greeting">{greeting}</h1>
             <Ready>{null}</Ready>
           </section>
+        ) : name === "Home" ? (
+          <Begin who={who} greeting={greeting} />
+        ) : (
+          <>
+            <Start wanted={project} greeting={greeting} />
+            <Below />
+          </>
         )}
       </div>
     </>
@@ -77,35 +80,28 @@ export function StartScreen({
  * Until an agent has answered for the first time, Home shows what is left before
  * that. The message box comes once nothing is.
  */
-function Begin({
-  who,
-  greeting,
-  start,
-}: {
-  who: string;
-  greeting: ReactNode;
-  start: ReactNode;
-}) {
+function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
   const setup = useSetup();
-  if (setup.state === "asking")
+  const list = useList(useDraft(NEW) !== "");
+  if (setup.state === "asking" || !list.isKnown)
     return (
       <section className="home-card" aria-busy="true">
         <h1 className="home-greeting">{greeting}</h1>
       </section>
     );
-  if (setup.state === "over")
-    return (
-      <>
-        {start}
-        <Below />
-      </>
-    );
-  const isLeft = setup.steps.some(({ state }) => state !== "done");
+  const { isShown, turn } = list;
+  // The keyboard is in what waits, and nothing below takes it from there.
+  const isAside = turn > 0;
+  const isLeft =
+    setup.state !== "over" && setup.steps.some(({ state }) => state !== "done");
   return (
     <>
+      {isShown && !isLeft && <h1 className="unseen">Home</h1>}
+      <Waiting list={list} />
       {isLeft ? (
         <SetupLeft
           setup={setup}
+          isAside={isAside}
           who={
             who !== "" && (
               <>
@@ -115,9 +111,14 @@ function Begin({
           }
         />
       ) : (
-        start
+        <Start
+          wanted={undefined}
+          greeting={greeting}
+          isBelow={isShown}
+          isAside={isAside}
+        />
       )}
-      <SetupNote setup={setup} />
+      {setup.state !== "over" && <SetupNote setup={setup} />}
       <Below />
     </>
   );
