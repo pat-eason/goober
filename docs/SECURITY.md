@@ -36,8 +36,16 @@ enforced by:
 
 - the `AppOrigin` type, which only app connections can obtain and which the
   process-starting and terminal-input operations require;
-- `goober-chat` having no dependency on `goober-pty` or `goober-agents`;
-- chat agents having no tools;
+- `goober-chat` having no dependency on `goober-pty`, `goober-agents` or
+  `goober-files`, and no way of its own to files, programs or the network but for
+  the client that talks to the providers;
+- chat agents having no tools that start a program or change anything. All tools
+  that there are stand in one closed list, `goober-chat/src/tools.rs`, and only
+  look at files of the project. So far no agent is given any of them. An agent asks
+  for one in a field that its provider has for that, never in the text of a reply;
+- no chat agent having a tool that sends anything to anybody but the agent's own
+  provider. A change of that needs a security review first, because an agent that
+  has read the user's files could send them away;
 - terminal output never producing input, and pasted escape characters being
   stripped;
 - handoff briefs being passed as a command-line argument, never as keystrokes.

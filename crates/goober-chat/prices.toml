@@ -22,9 +22,19 @@
 #   [model.long]  the prices of the whole request once its prompt has more than
 #                 `over` tokens
 #
+# At the end are the models that can use tools, and those that can't, in the way
+# in which Goober talks to their provider:
+#
+#   can           false if the provider refuses tools there. Agents with these
+#                 models are not given any.
+#   models        by their ids
+#
+# A model that is in neither list is given tools, and does without them if they
+# are refused.
+#
 # To update: read the pages, change the numbers, the dates and the version.
 
-version = 3
+version = 4
 
 # Anthropic. cache_write is the price for one hour. Models that are retired or
 # have a retirement date are left out. The names are those of
@@ -712,3 +722,63 @@ output = "2.40"
 context = 262_000
 as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
+
+# Tools. Fireworks says it of each model on a page of its own, and not of all of
+# them, so none of its models are here.
+
+[[tools]]
+provider = "anthropic"
+can = true
+models = [
+    "claude-fable-5-2",
+    "claude-fable-5-1",
+    "claude-fable-5",
+    "claude-opus-5-6",
+    "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-opus-4-8",
+    "claude-opus-4-7",
+    "claude-opus-4-6",
+    "claude-sonnet-5-6",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5",
+    "claude-sonnet-4-6",
+    "claude-haiku-5-5",
+    "claude-haiku-4-5",
+    "claude-haiku-4-5-20251001",
+]
+as_of = "2026-12-22"
+source = "https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use"
+
+# OpenAI's Chat Completions, which is how Goober talks to it, takes tools from
+# GPT-5.4 on only for a model that does not think before it answers. These don't
+# unless they are told to.
+
+[[tools]]
+provider = "openai"
+can = true
+models = ["gpt-5.4", "gpt-5.4-mini", "gpt-5.2"]
+as_of = "2026-12-22"
+source = "https://developers.openai.com/api/docs/models/gpt-5.4"
+
+# These do. They take tools through OpenAI's Responses API.
+
+[[tools]]
+provider = "openai"
+can = false
+models = [
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-sol",
+    "gpt-6-sol",
+    "gpt-6.1-terra",
+    "gpt-6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-5.5",
+]
+as_of = "2026-12-22"
+source = "https://developers.openai.com/api/docs/guides/migrate-to-responses"

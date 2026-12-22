@@ -1,0 +1,8 @@
+anthropic
+{"model":"a-model","max_tokens":99,"stream":true,"service_tier":"standard_only","system":[{"type":"text","text":"You are ana."},{"type":"text","text":"How to read this."}],"messages":[{"role":"user","content":[{"type":"text","text":"[@pat]: \"Hello\".\n"}]},{"role":"assistant","content":[{"type":"text","text":"Hello to you.\n","cache_control":{"type":"ephemeral","ttl":"1h"}}]},{"role":"user","content":[{"type":"text","text":"[@ben]: And me.\n"},{"type":"text","text":"[@pat]: Grün 🌱\n","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}
+openai
+{"model":"a-model","max_completion_tokens":99,"stream":true,"stream_options":{"include_usage":true},"service_tier":"default","store":false,"messages":[{"role":"developer","content":"You are ana.\n\nHow to read this."},{"role":"user","content":"[@pat]: \"Hello\".\n"},{"role":"assistant","content":"Hello to you.\n"},{"role":"user","content":"[@ben]: And me.\n"},{"role":"user","content":"[@pat]: Grün 🌱\n"}]}
+fireworks
+{"model":"a-model","max_completion_tokens":99,"stream":true,"stream_options":{"include_usage":true},"service_tier":"default","messages":[{"role":"system","content":"You are ana.\n\nHow to read this."},{"role":"user","content":"[@pat]: \"Hello\".\n"},{"role":"assistant","content":"Hello to you.\n"},{"role":"user","content":"[@ben]: And me.\n"},{"role":"user","content":"[@pat]: Grün 🌱\n"}]}
+litellm
+{"model":"a-model","max_tokens":99,"stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"system","content":"You are ana.\n\nHow to read this."},{"role":"user","content":"[@pat]: \"Hello\".\n"},{"role":"assistant","content":"Hello to you.\n"},{"role":"user","content":"[@ben]: And me.\n"},{"role":"user","content":"[@pat]: Grün 🌱\n"}]}

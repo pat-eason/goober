@@ -4,11 +4,13 @@
 //! What it says is not to be trusted like the word of a company. It can be
 //! broken, and on this Mac any program can be the one that answers.
 
+use std::collections::BTreeMap;
+
 use goober_secrets::Secret;
 use serde_json::Value;
 
 use super::address::Address;
-use super::compatible::{body, stream};
+use super::compatible::stream;
 use super::http::{Http, SetupError};
 use super::{BoxFuture, ChatProvider, ChatStream, ProviderError, ProviderId, ProviderRequest};
 
@@ -60,6 +62,17 @@ impl LiteLlm {
     pub async fn models(&self, key: &Secret) -> Result<ModelList, ProviderError> {
         list(&self.0.list(key).await?)
     }
+
+    /// Asks which models can use tools, by the names of the list. Models of which
+    /// the proxy doesn't know are left out. Costs nothing, and many proxies
+    /// refuse it to a key that may use the models. It is a hint and no more: see
+    /// [`Support::of`](crate::tools::Support::of).
+    pub async fn can_use_tools(
+        &self,
+        key: &Secret,
+    ) -> Result<BTreeMap<String, bool>, ProviderError> {
+        tools(&self.0.about(key).await?)
+    }
 }
 
 impl ChatProvider for LiteLlm {
@@ -72,7 +85,7 @@ impl ChatProvider for LiteLlm {
         request: &ProviderRequest,
         key: &'a Secret,
     ) -> BoxFuture<'a, Result<ChatStream, ProviderError>> {
-        Box::pin(stream(&self.0, body(self.id(), request), key))
+        stream(&self.0, request, key)
     }
 }
 
@@ -91,6 +104,23 @@ fn list(body: &[u8]) -> Result<ModelList, ProviderError> {
         left_out: data.len() - names.len(),
         names,
     })
+}
+
+/// Reads `{"data": [{"model_name", "model_info": {"supports_function_calling"}}]}`.
+/// A name can stand for several models, and one that can is enough.
+fn tools(body: &[u8]) -> Result<BTreeMap<String, bool>, ProviderError> {
+    let body: Value = serde_json::from_slice(body).map_err(|_| ProviderError::BadResponse)?;
+    let data = body.get("data").and_then(Value::as_array);
+    let data = data.ok_or(ProviderError::BadResponse)?;
+    let mut found = BTreeMap::new();
+    for model in data.iter().take(LiteLlm::MOST_MODELS) {
+        let name = model.get("model_name").and_then(Value::as_str);
+        let can = model.pointer("/model_info/supports_function_calling");
+        if let (Some(name), Some(can)) = (name, can.and_then(Value::as_bool)) {
+            *found.entry(name.to_owned()).or_default() |= can;
+        }
+    }
+    Ok(found)
 }
 
 #[cfg(test)]

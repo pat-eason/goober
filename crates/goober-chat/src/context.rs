@@ -136,6 +136,20 @@ pub enum Part {
     Threads,
     /// Tasks and decisions.
     Plan,
+    /// What tools brought for the reply that is being written, with what the
+    /// agent wrote in between. Nothing once the reply is there.
+    Files,
+}
+
+impl Part {
+    pub const ALL: [Self; 6] = [
+        Self::Instructions,
+        Self::Profile,
+        Self::Conversation,
+        Self::Threads,
+        Self::Plan,
+        Self::Files,
+    ];
 }
 
 /// The view of one agent. It starts out empty.

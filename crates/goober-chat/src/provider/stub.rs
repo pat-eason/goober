@@ -18,6 +18,8 @@ pub(crate) enum Answer {
     Hang(Vec<u8>),
     /// Closes the connection without a word.
     Close,
+    /// Looks at what the request says first.
+    Depends(fn(&Value) -> Answer),
 }
 
 impl Answer {
@@ -152,11 +154,13 @@ async fn serve(mut connection: TcpStream, answers: Arc<Vec<Answer>>, state: Arc<
     while let Some(seen) = read(&mut connection, &mut rest).await {
         let answer = {
             let mut state = lock(&state);
+            let answer = answers.get(state.seen.len()).or(answers.last());
+            let answer = match answer {
+                Some(Answer::Depends(on)) => Some(on(&seen.json())),
+                answer => answer.cloned(),
+            };
             state.seen.push(seen);
-            answers
-                .get(state.seen.len() - 1)
-                .or(answers.last())
-                .cloned()
+            answer
         };
         match answer {
             Some(Answer::Pieces(pieces)) => {
@@ -177,7 +181,7 @@ async fn serve(mut connection: TcpStream, answers: Arc<Vec<Answer>>, state: Arc<
                 let _ = connection.read(&mut [0]).await;
                 break;
             }
-            Some(Answer::Close) | None => return,
+            Some(Answer::Close | Answer::Depends(_)) | None => return,
         }
     }
     lock(&state).closed += 1;

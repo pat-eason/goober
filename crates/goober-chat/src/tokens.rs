@@ -28,6 +28,8 @@ use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::provider::ProviderRequest;
+use crate::rounds::Round;
+use crate::tools;
 
 /// For what surrounds the whole conversation.
 const PER_REQUEST: u64 = 512;
@@ -35,6 +37,10 @@ const PER_REQUEST: u64 = 512;
 const PER_BLOCK: u64 = 16;
 /// English and code have three to four bytes per token, Chinese three or less.
 const LIKELY_BYTES_PER_TOKEN: u64 = 3;
+/// For what a provider tells its model about tools beside the tools themselves.
+/// Anthropic publishes 285 to 675 tokens, the others nothing.
+const FOR_TOOLS: u64 = 1_024;
+const LIKELY_FOR_TOOLS: u64 = 500;
 
 /// The number of tokens of a prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +58,7 @@ pub struct Estimate {
 /// an outdated one does no harm. After a restart there is none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownPrefix {
+    /// Of the conversation, and then the rounds after it, each for one.
     pub(crate) blocks: usize,
     /// None for one from the books, which nobody can compare with the request.
     fingerprint: Option<u64>,
@@ -60,7 +67,7 @@ pub struct KnownPrefix {
 
 impl KnownPrefix {
     pub(crate) fn new(request: &ProviderRequest, tokens: u64) -> Self {
-        let blocks = request.blocks.len();
+        let blocks = pieces(request);
         Self {
             blocks,
             fingerprint: Some(fingerprint(request, blocks)),
@@ -81,7 +88,7 @@ impl KnownPrefix {
         tokens: u64,
         told_anew: bool,
     ) -> Option<Self> {
-        let system = bytes(&request.system);
+        let system = bytes(&request.system).saturating_add(bytes_of_tools(request));
         let shown = request.blocks.get(..blocks)?;
         let shown = shown.iter().map(|block| length(&block.text)).sum::<u64>();
         (!told_anew || system.saturating_mul(10) <= shown).then_some(Self {
@@ -103,7 +110,7 @@ impl KnownPrefix {
     }
 
     pub(crate) fn begins(&self, request: &ProviderRequest) -> bool {
-        self.blocks <= request.blocks.len()
+        self.blocks <= pieces(request)
             && self
                 .fingerprint
                 .is_none_or(|it| it == fingerprint(request, self.blocks))
@@ -155,18 +162,28 @@ fn fingerprint(request: &ProviderRequest, blocks: usize) -> u64 {
     fingerprints(request).nth(blocks).unwrap_or_default()
 }
 
-/// One for each number of blocks at the start of the request, from 0 on. Not
-/// secure, and only compared within this process.
+/// How many blocks and rounds a request has.
+fn pieces(request: &ProviderRequest) -> usize {
+    request.blocks.len() + request.rounds.len()
+}
+
+/// One for each number of blocks at the start of the request, from 0 on, and
+/// then for its rounds. Not secure, and only compared within this process.
 fn fingerprints(request: &ProviderRequest) -> impl Iterator<Item = u64> {
     let mut hasher = DefaultHasher::new();
     request.model.hash(&mut hasher);
     request.system.hash(&mut hasher);
+    request.tools.map(|offer| offer.set).hash(&mut hasher);
     let none = hasher.finish();
-    let blocks = request.blocks.iter().map(move |block| {
-        (block.role, &block.text).hash(&mut hasher);
+    let blocks = request.blocks.len();
+    let all = (0..pieces(request)).map(move |at| {
+        match request.blocks.get(at) {
+            Some(block) => (block.role, &block.text).hash(&mut hasher),
+            None => request.rounds[at - blocks].hash(&mut hasher),
+        }
         hasher.finish()
     });
-    std::iter::once(none).chain(blocks)
+    std::iter::once(none).chain(all)
 }
 
 pub(crate) fn length(text: &str) -> u64 {
@@ -177,28 +194,86 @@ fn bytes(texts: &[String]) -> u64 {
     texts.iter().map(|text| length(text)).sum()
 }
 
+/// The tools of a request, as if they were text. So the meter can put them
+/// beside the texts.
+pub(crate) fn bytes_of_tools(request: &ProviderRequest) -> u64 {
+    let around = LIKELY_FOR_TOOLS * LIKELY_BYTES_PER_TOKEN;
+    request.tools.map_or(0, |offer| offer.set.size() + around)
+}
+
+/// The sentence that ends the last request of a reply.
+pub(crate) fn bytes_of_the_end(request: &ProviderRequest) -> u64 {
+    let last = request.is_last().then(tools::last);
+    last.map_or(0, |last| length(&last))
+}
+
+/// A round, as if all of it were text. A model can have thought more than it
+/// gave back, and that is read again as well.
+pub(crate) fn bytes_of_a_round(request: &ProviderRequest, round: &Round) -> u64 {
+    let wrote = round.wrote.unwrap_or(0).min(request.max_tokens.into());
+    let written = round.written().max(wrote * LIKELY_BYTES_PER_TOKEN);
+    written.saturating_add(round.answers())
+}
+
+/// The most tokens that a round can add. What the model wrote was at most as
+/// long as it was allowed to be, also if nobody said how long it was.
+fn most_of_a_round(request: &ProviderRequest, round: &Round) -> u64 {
+    let longest = u64::from(request.max_tokens);
+    let written = round.written().max(round.wrote.unwrap_or(longest));
+    let around = round.pieces() * PER_BLOCK;
+    written.min(longest) + around + round.answers()
+}
+
+/// The most that any one round can add beside what its tools bring. A request
+/// that goes by what the provider counted before has a new allowance on top.
+pub(crate) fn most_of_any_round(max_tokens: u32) -> u64 {
+    let around = Round::MOST_PIECES * PER_BLOCK + Round::MOST_OF_OURS;
+    u64::from(max_tokens) + around + PER_REQUEST
+}
+
+/// The most that allowing no more calls can add.
+pub(crate) fn most_of_the_end() -> u64 {
+    length(&tools::last()) + PER_BLOCK
+}
+
 pub(crate) fn estimate(request: &ProviderRequest, known: Option<&KnownPrefix>) -> Estimate {
     let known = known.filter(|known| known.begins(request));
-    // What is known of the request, and how many bytes and blocks there are
-    // beside that.
-    let read = |known: Option<&KnownPrefix>| {
-        let (tokens, new, before) = match known {
-            Some(known) => (known.tokens, &request.blocks[known.blocks..], 0),
-            None => (0, &request.blocks[..], bytes(&request.system)),
-        };
-        let texts = new.iter().map(|block| length(&block.text));
-        let bytes = texts.fold(before, u64::saturating_add);
-        (tokens, bytes, u64::try_from(new.len()).unwrap_or(u64::MAX))
+    let tools = request.tools.map_or(0, |offer| offer.set.size());
+    // What is known of the request, and what there is beside that.
+    let new = |known: Option<&KnownPrefix>| {
+        let from = known.map_or(0, |known| known.blocks);
+        let (blocks, rounds) = (&request.blocks, &request.rounds);
+        let blocks_at = from.min(blocks.len());
+        (&blocks[blocks_at..], &rounds[from - blocks_at..])
     };
-    let (tokens, bytes, blocks) = read(known.filter(|known| known.is_certain()));
-    let at_most = tokens
-        .saturating_add(bytes)
-        .saturating_add(blocks.saturating_mul(PER_BLOCK))
-        .saturating_add(PER_REQUEST);
-    let (tokens, bytes, _) = read(known);
+
+    let certain = known.filter(|known| known.is_certain());
+    let (blocks, rounds) = new(certain);
+    let mut at_most = match certain {
+        Some(known) => known.tokens,
+        None if request.tools.is_none() => bytes(&request.system),
+        None => bytes(&request.system) + tools + FOR_TOOLS,
+    };
+    let blocks = blocks.iter().map(|it| length(&it.text) + PER_BLOCK);
+    let rounds = rounds.iter().map(|it| most_of_a_round(request, it));
+    let end = request.is_last().then(most_of_the_end);
+    for more in blocks.chain(rounds).chain(end).chain([PER_REQUEST]) {
+        at_most = at_most.saturating_add(more);
+    }
+
+    let (blocks, rounds) = new(known);
+    let (tokens, mut size) = match known {
+        Some(known) => (known.tokens, 0),
+        None => (0, bytes(&request.system) + bytes_of_tools(request)),
+    };
+    let blocks = blocks.iter().map(|it| length(&it.text));
+    let rounds = rounds.iter().map(|it| bytes_of_a_round(request, it));
+    for more in blocks.chain(rounds).chain([bytes_of_the_end(request)]) {
+        size += more;
+    }
     Estimate {
         at_most,
-        likely: tokens.saturating_add(bytes.div_ceil(LIKELY_BYTES_PER_TOKEN)),
+        likely: tokens.saturating_add(size.div_ceil(LIKELY_BYTES_PER_TOKEN)),
     }
 }
 

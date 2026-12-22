@@ -297,7 +297,8 @@ impl End {
                     StopReason::MaxTokens => Some("max_tokens"),
                     StopReason::ContextWindow => Some("context_window"),
                     StopReason::Refusal => Some("refusal"),
-                    StopReason::Other => Some("other"),
+                    // What it asked for came right before, and ended it.
+                    StopReason::ToolUse | StopReason::Other => Some("other"),
                 },
             ),
             How::Stopped(Actor::System) => end(false, Some(ENGINE_STOPPED)),
