@@ -2541,8 +2541,11 @@ refuses it.
 
 **The switch** is one for a project, and off at first. Then `pr.status` answers with
 `off`, a `notice` to show before the user turns it on, and what GitHub would be
-asked about in `asks`. The notice names every folder of the project that has its
-repository at GitHub. The event `project.pr_status_set` tells the other windows.
+asked about in `asks`. Both name the repository and the branch of the project's own
+folders, and of the folder that was asked for. They leave out the other folders of
+builds, those that cannot be read now, and those that are not at GitHub. The switch
+goes for all of them, also for the ones that are added later, and the notice says
+that. The event `project.pr_status_set` tells the other windows.
 Turning it off ends what goes on and forgets what was read. It can be turned off
 for a closed project, and not on.
 
@@ -2571,9 +2574,10 @@ those who watch get a live message, and call `pr.status` again:
 
 **Asking now.** `pr.refresh` is for a click. It works for a folder that is watched,
 once in 10 seconds. If it comes too early, `started` is false and `wait_ms` says
-when to try again. All folders together get six starts of `gh` in a minute, one at
-a time. So a look can wait for up to a minute after `started`. `pr.changed` comes
-when it has ended, whether it worked or not.
+when to try again. All folders together get six questions to GitHub in a minute, one
+at a time. A look asks up to three, and begins when there is room for all of them.
+So it can wait for up to a minute after `started`. `pr.changed` comes when it has
+ended, whether it worked or not.
 
 **What `pr.status` says:**
 
@@ -2587,9 +2591,9 @@ when it has ended, whether it worked or not.
 **Never show `read` without its `freshness`.** Only with `is_current` may it look
 like the state of things. It is false when what was read is older than 10 minutes
 (`is_old`), when it stayed from before because the last look did not work
-(`is_from_before`), when there is a `checks_problem`, and when an open pull request
-is at another commit than the folder. `note` is a sentence about that last one, and
-`commit` says how they stand to each other:
+(`is_from_before`), when there is a `checks_problem`, and when the pull request is at
+another commit than the folder, unless it is closed or merged. `note` is a sentence
+about that last one, and `commit` says how they stand to each other:
 
 | `commit` | The commit that GitHub has |
 |---|---|
@@ -2605,14 +2609,17 @@ Beyond a `summary` in one line there are these:
   none, and `notes` then says so. `notes` also names other open ones and says how
   many come from a fork and were left out. `other_open` has their numbers.
 - `holds` are words for what is in the way of a merge. When `holds_unknown` is
-  true there can be more. No word in there means that it is ready, and Goober
-  never says that.
+  true there can be more. That is also so when all checks have passed and GitHub
+  says that one has not: then there is one that is not in the list. No word in
+  there means that it is ready, and Goober never says that.
 - `checks` is null when they were not asked for, because the pull request is not
   open, or could not be read. Then `checks_problem` says why. The list has 200 at
   most, the ones that failed first. `more` is a sentence when there are others, and
   `counts` has all of them. `checks.read_at` can be earlier than
-  `freshness.read_at`: when all checks have ended, they are read again after 10
-  minutes, on a click, or for a new commit.
+  `freshness.read_at`: checks that have settled are read again after 10 minutes, on
+  a click, or for a new commit. They have when all of them ended five minutes before
+  they were read or earlier. When all have passed, and `merge_state` is `unstable`,
+  `blocked` or `unknown`, another one may be missing, and they are read at each look.
 - A check is in one of six buckets. `unknown` is one that Goober does not know, and
   never counts as passed.
 
@@ -2639,14 +2646,14 @@ A folder that is not there now has the codes of
 | Code | When |
 |---|---|
 | `gh_not_found` | Neither the login shell nor the usual folders have it |
-| `gh_not_safe` | Somebody else on this Mac can change it |
+| `gh_not_safe` | It belongs to somebody else on this Mac, or they can change it |
 | `gh_no_version`, `gh_too_old` | It does not say which version it is, or is older than 2.50.0 |
 | `gh_not_signed_in` | |
 | `gh_timeout`, `gh_output_too_large` | It took too long, or printed too much. It was stopped |
 | `gh_cancelled` | It was ended before it had an answer |
 | `gh_failed` | It ended with an error. It does not say more to a program |
 | `pr_unreadable` | Its answer about pull requests is not what its manual says |
-| `checks_unreadable` | The same about checks. It seems to end like this when there are none, too |
+| `checks_unreadable` | The same about checks, or it ended with an error that they do not explain. It seems to end like this when there are none, too |
 | `pr_too_many` | More than Goober reads have a branch of this name, and none of those is this one's |
 | `pr_input_refused` | The repository or the branch has a name that is not passed on |
 | `remote_not_github` | The remote is not at github.com |

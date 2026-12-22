@@ -832,7 +832,8 @@ signed in to. It only reads. The methods are in
 
 - **You turn it on, for each project.** Until then Goober does not start `gh`, not
   even to ask for its version. Before you do, it says which repositories and
-  branches GitHub will be asked about. No tool can turn it on.
+  branches GitHub will be asked about, and that this also goes for those that you
+  add later. No tool can turn it on.
 - **What is sent.** `gh` sends GitHub the owner and the name of the repository, the
   name of the branch and the number of the pull request. Nothing else comes from
   Goober. The repository and the branch are read from the repository's own
@@ -845,27 +846,37 @@ signed in to. It only reads. The methods are in
   sign in with `gh auth login`.
 - **Three lists of arguments (I5).** They are in one file of `goober-pr`: the pull
   requests of a branch, the checks of one, and which of these have to pass.
-  Besides those, `gh` is only asked for its version. A repository check fails the
-  build when there is another command or flag, or when other code starts `gh`.
-  There is no shell. Names and numbers go in only when they have none but a few
-  plain characters, and nothing can begin with a dash. Anything else is refused
-  and nothing is started.
+  Besides those, `gh` is only asked for its version. There is no shell. Names and
+  numbers go in only when they have none but a few plain characters, and nothing
+  can begin with a dash. Anything else is refused and nothing is started.
+- **What holds this.** Tests compare the lists, and the environment below, with what
+  they have to be. `scripts/check-gh-calls.sh` is a second net: it knows the file
+  with the lists word for word, and looks for the usual ways to start `gh` from
+  other code. It cannot find every way.
 - **The program is yours.** It is looked for as your login shell finds it, and then
   in `/opt/homebrew/bin` and `/usr/local/bin`. It is not started when somebody else
-  could have changed the file or its folder. A link to it may be in a folder that
-  administrators of the Mac can change, because Homebrew does it like that. It is
-  looked at again right before each start.
+  could have put it there or changed it. So the file, its folder, the folder of a
+  link to it and every folder above them have to belong to you or to the system.
+  A Homebrew that another account has installed is not used. Nobody else may write
+  to the file and its folder. In the other folders administrators of the Mac may,
+  because Homebrew does it like that, and so may others where the system keeps
+  them from replacing what is not theirs, as in `/tmp`. Right before each start it
+  has to be the same file still.
 - **What it is given.** For each start the environment of `gh` is a fixed list: your
   home folder, your name, the language, the folder for temporary files, a plain
-  `PATH`, and switches that turn off its questions, colors, pager, browser, update
-  notes and telemetry. It runs in a new and empty folder, gets no input, and is
-  the first of a process group of its own.
+  `PATH`, switches that turn off its questions, colors, pager, browser, update
+  notes and telemetry, and a line that keeps `git` from looking for a repository
+  further up. It runs in a new and empty folder, gets no input, and is the first of
+  a process group of its own.
 - **Limits.** One start takes at most 15 seconds, and at most 1 MiB of what it
   prints is read. After that it is stopped, together with what it has started, and
-  nothing of it is used. What it says about errors is not read. One runs at a
-  time, six in a minute at most, and one folder is looked at once a minute at most.
-  After an error it takes longer, up to 15 minutes. When nobody has it on the
-  screen, nothing runs.
+  nothing of it is used. What it says about errors is not read. One runs at a time,
+  and GitHub gets six questions in a minute at most. That `gh` is asked for its
+  version, and your login shell for where it is, comes on top: it asks nobody else,
+  and happens again only when the file has changed or there was none to use. One
+  folder is looked at once a minute at most, and when you click, which counts once
+  in 10 seconds. After an error it takes longer, up to 15 minutes. When nobody has
+  it on the screen, nothing runs.
 - **What others wrote stays text (I3).** Titles, names of checks, descriptions and
   links are cut, and what hides in them is written out. They are in the answer for
   the app and nowhere else: in no log, event, notification, decision, task or
@@ -874,10 +885,15 @@ signed in to. It only reads. The methods are in
   password or port. The app opens none without a click.
 - **It never looks better than it is.** What Goober does not know counts as unknown,
   and never as passed or ready. No answer is not the same as no checks. What was
-  read before says so, and what is about another commit than yours says that.
+  read before says so, and what is about another commit than yours says that. An
+  answer that does not fit how `gh` ended is not used. GitHub lists a slow check, or
+  one that waits for another, only later. So checks are read again each minute until
+  the last one has been over for five minutes, and longer when all have passed and
+  GitHub says that something is missing.
 - **What is kept.** What was read is kept in memory only, and is gone when you turn
-  it off or when the engine ends. The database has the switch, and an event that
-  says it was turned, without any name.
+  it off or when the engine ends. When a project is closed or a folder is gone, it
+  is forgotten as soon as somebody asks for it or watches another folder. The
+  database has the switch, and an event that says it was turned, without any name.
 
 What stays open:
 
@@ -893,6 +909,15 @@ What stays open:
   not waited for either.
 - When the engine is killed, nobody stops a `gh` that runs at that moment. It goes on
   until it ends by itself.
+- When you close a project, a `gh` that runs for it goes on for 15 seconds at most,
+  and no other one starts. Its answer is dropped.
+- Which commit is the newest is in the first answer, and the checks are in the
+  second, which comes seconds later. When somebody pushes in between, the checks of
+  the new commit are shown for the one before it, until the next look a minute
+  later.
+- When a check ended is what GitHub says, and what time it is now is what this Mac
+  says. When its clock is wrong by minutes, a check that is listed later can go
+  unseen for 10 minutes.
 - An administrator of your repository, or anybody who can open a pull request, can
   write what they like into a title or a check. The words can still try to fool
   whoever reads them.
@@ -907,8 +932,11 @@ its public source:
   other error and waits longer.
 - Which words GitHub uses for whether a pull request can be merged. A new word counts
   as unknown.
-- Whether `gh` reads settings of git in the folder that it runs in. That folder is
-  empty, so there should be none.
+- Whether `gh` lets `git` read settings. The folder that it runs in is empty, and
+  `git` is told not to look for a repository further up. The settings in your home
+  folder and those of the system it can still read.
+- Whether each check says when it ended. One that does not is read again each
+  minute.
 
 ## Terminals
 
