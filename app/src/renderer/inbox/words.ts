@@ -35,6 +35,11 @@ export function headline(open: number): string {
   return `${number} things are waiting for you`;
 }
 
+/** Command and U where there is nowhere to go. */
+export const NOTHING = "Nothing is waiting for you.";
+export const NOTHING_ELSE = "Nothing else is waiting for you.";
+export const NEXT_LATER = "Goober takes you to what waits once this is closed.";
+
 /** Above the items of each class. */
 export const GROUPS: Readonly<Record<number, string>> = {
   1: "Work has stopped",

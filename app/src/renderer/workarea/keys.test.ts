@@ -72,6 +72,8 @@ test("new_terminal_placement: no key is there twice, in the menu bar or here", (
     expect(twice).toEqual([]);
   }
   expect(keysOf(menu)).toContain("Meta+N");
+  // The way to what waits is one for the whole app, and not another one here.
+  expect(keysOf(menu).filter((key) => key === "Meta+U")).toHaveLength(1);
 });
 
 test("new_terminal_placement: Command and D is to the right, with Shift below", () => {

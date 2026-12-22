@@ -95,9 +95,7 @@ test("waiting_tab_amber: behind other tabs, and Command U goes there", async ({
   await expect(desk.tab(TOOL)).toHaveAttribute("aria-selected", "true");
   await desk.tab("Terminal 1").click();
   await desk.press("Meta+u");
-  await expect(desk.toast.last()).toHaveText(
-    /Nothing here is waiting for you\./,
-  );
+  await expect(desk.toast.last()).toHaveText(/Nothing is waiting for you\./);
   await run.asks();
   await desk.shows(
     `${SESSION} [Terminal 1] ${TOOL}, Coding agent, waiting for you`,

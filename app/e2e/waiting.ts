@@ -9,7 +9,10 @@ import type {
   Versioned,
 } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
+import { Desk } from "./desk.ts";
 import { expect } from "./goober.ts";
+import { quietShell } from "./terminals.ts";
+import { installTool } from "./tools.ts";
 import { checkout, type Workspace } from "./workspace.ts";
 
 /** What an agent writes to ask for a decision. */
@@ -132,6 +135,28 @@ export async function talkAway(
   const talk = await ws.answered();
   await ws.open("agents");
   return talk;
+}
+
+/**
+ * The same with coding tools and a work area. The user is in the session, and its
+ * agents answer.
+ */
+export async function deskAway(ws: Workspace): Promise<Desk> {
+  await quietShell(ws.goober);
+  await installTool(ws);
+  const { session, project } = await ws.answered("Payment step");
+  const desk = new Desk(ws, project, session);
+  await desk.show();
+  return desk;
+}
+
+/** Choose something from the menu of the Mac. No key gets there from a test. */
+export function chooseInMenu(ws: Workspace, id: string): Promise<void> {
+  return ws.goober.app.evaluate(({ Menu }, id) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(id);
+    if (!item) throw new Error(`no ${id} in the menu`);
+    item.click();
+  }, id);
 }
 
 /**

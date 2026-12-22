@@ -66,6 +66,12 @@ export function setMenu(
       accelerator: "Command+]",
       click: () => choose("forward"),
     },
+    {
+      id: "next-waiting",
+      label: "Next thing that waits for you",
+      accelerator: "Command+U",
+      click: () => choose("next_waiting"),
+    },
     { type: "separator" },
     { role: "resetZoom" },
     { role: "zoomIn" },

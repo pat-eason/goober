@@ -102,7 +102,7 @@ export const useInbox = (): Inbox | undefined =>
   useSyncExternalStore(watchInbox, readInbox, readInbox);
 
 /** Ask at once. Resolves to how it is now. */
-async function look(): Promise<Inbox> {
+export async function lookAgain(): Promise<Inbox> {
   const answer = newest(await call("inbox.items", {}));
   asked.put(answer);
   return answer.value;
@@ -145,6 +145,6 @@ async function change(sent: Promise<Versioned<Inbox>>): Promise<Done> {
     return { isDone: true, inbox: done.value };
   } catch (error) {
     if (!STALE.some((code) => hasCode(error, code))) throw error;
-    return { isDone: false, inbox: await look() };
+    return { isDone: false, inbox: await lookAgain() };
   }
 }

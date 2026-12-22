@@ -12,7 +12,7 @@
 import type { TabKind } from "@goober/protocol";
 import { useEffect } from "react";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
-import { MAIN, NEW, PROJECTS, placeOf, THREADS } from "../nav/places.ts";
+import { goTo, MAIN, NEW, PROJECTS, placeOf, THREADS } from "../nav/places.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf, parseRoute } from "../shell/routes.ts";
@@ -20,6 +20,7 @@ import { TERMINALS } from "../terminal/place.ts";
 import { knownThreads } from "../threads/data/threads.ts";
 import { openThreads } from "../threads/open.ts";
 import type { Area } from "../workarea/data/area.ts";
+import { areaOf } from "../workarea/data/areas.ts";
 import {
   bringBack,
   isSameSight,
@@ -361,6 +362,57 @@ export async function addressOfProgram(
   return last === undefined
     ? placeOf.project(project)
     : addressOfTab(last, { kind, ref });
+}
+
+/**
+ * Take the user to a tab of a session, with the keyboard in it. One that was
+ * closed is opened again.
+ */
+export function goToTab(
+  session: string,
+  tab: { kind: TabKind; ref: string },
+): void {
+  const address = addressOfTab(session, tab);
+  // Nothing follows an address that is there already.
+  if (location.hash === address) turnToTab(areaOf({ session }), tab);
+  else goTo(tab.kind === "session" ? placeOf.thread(session) : address);
+}
+
+/**
+ * The same for the terminal of a coding run, wherever its tab is. Finding that
+ * out takes a moment, and the user can go on meanwhile. So this resolves to
+ * what takes them there.
+ */
+export async function wayToRun(
+  ref: string,
+  project: string,
+): Promise<() => void> {
+  const tab = { kind: "coding_run", ref } as const;
+  const { place } = await call("work_layout.find", tab);
+  if (place !== null && place !== "home" && "new" in place) {
+    // The address of a session that is still to begin says nothing of tabs, so
+    // this one comes to the front before it is shown.
+    const area = areaOf(place);
+    await area.ask(() => call("work_layout.get", { place }));
+    return () => {
+      turnToTab(area, tab);
+      goTo(placeOf.newIn(place.new));
+    };
+  }
+  const session =
+    place !== null && place !== "home"
+      ? place.session
+      : await lastSessionOf(project);
+  return () =>
+    session === undefined
+      ? goTo(placeOf.project(project))
+      : goToTab(session, tab);
+}
+
+function turnToTab(area: Area, thing: { kind: TabKind; ref: string }): void {
+  const { layout } = area.state();
+  const tab = layout && tabFor(layout, thing);
+  if (tab) void area.goTo(tab.id, true).catch(say);
 }
 
 /** The address of a program that has its tab somewhere else. */

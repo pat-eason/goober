@@ -49,6 +49,13 @@
   align-self: start;
 }
 
+/* Where the user is has to be read as well, and there the room is short. */
+@media (width < 860px) {
+  .top-bar .waiting-key {
+    display: none;
+  }
+}
+
 /* Amber as long as it waits, and an empty ring for what is only good to know. */
 .waiting-state {
   flex: none;

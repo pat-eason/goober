@@ -52,7 +52,7 @@ function Items({ list }: { list: List }) {
     if (isEmpty && turn > 0) focusAfterOpening(heading.current);
   }, [isEmpty, turn]);
 
-  const open = items.find(({ item }) => item.id === list.opened) ?? items[0];
+  const open = items.find(({ item }) => item.id === list.opened);
   const few = items.filter((each, at) => at < FEW || each === open);
   const shown = isAll ? items : few;
   const rest = items.length - few.length;

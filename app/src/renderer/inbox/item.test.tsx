@@ -16,7 +16,7 @@ vi.stubGlobal("window", { goober: { onStatus: () => {} } });
 vi.stubGlobal("location", { hash: "" });
 // Ways to a conversation lead by what keeps the text that is typed there.
 vi.mock("../search/go.ts", () => ({ openMessage() {} }));
-vi.mock("../session/address.ts", () => ({ addressOfProgram() {} }));
+vi.mock("../session/address.ts", () => ({ wayToRun() {} }));
 vi.mock(import("../nav/data/workspace.ts"), async (original) => {
   const agents = ["Margo", "Finch"].map((name) => {
     const text = (text: string) => ({ text, needs_marking: false });

@@ -4,9 +4,36 @@
 import type { InboxItem, InboxNews } from "@goober/protocol";
 import { goTo, PROJECTS, placeOf } from "../nav/places.ts";
 import { openMessage } from "../search/go.ts";
-import { addressOfProgram } from "../session/address.ts";
+import { wayToRun } from "../session/address.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
+
+/** A tab where something is answered. */
+export type AnsweredIn =
+  | { kind: "coding_run"; ref: string; project: string }
+  | { kind: "session" | "thread"; ref: string; session: string };
+
+/**
+ * Where an item is answered, for the key that leads to the next one. Undefined
+ * is on Home: for a decision, also when it was asked in the tab in front, and
+ * for everything that has no tab.
+ */
+export function answeredIn({
+  about,
+  open,
+  detail,
+  project_id: project,
+}: InboxItem): AnsweredIn | undefined {
+  const { session_id: session, thread_id: thread, run_id: run } = about;
+  if (open.place === "run" && run !== null && project !== null)
+    return { kind: "coding_run", ref: run, project };
+  // Above the message box of the chat are the same buttons as on Home.
+  if ("spending" in detail && session !== null)
+    return thread === null
+      ? { kind: "session", ref: session, session }
+      : { kind: "thread", ref: thread, session };
+  return undefined;
+}
 
 export interface WayThere {
   /** On its button. */
@@ -28,8 +55,7 @@ export function wayTo(item: InboxItem): WayThere | undefined {
       return {
         label: open.label,
         // By the run, because it has no terminal any more once it is over.
-        go: async () =>
-          goTo(await addressOfProgram("coding_run", run, project)),
+        go: async () => (await wayToRun(run, project))(),
       };
     case "chat":
       if (session === null) return undefined;
@@ -58,7 +84,7 @@ export function wayToNews({
 }: InboxNews): WayThere["go"] | undefined {
   const { session_id: session, thread_id: thread, run_id: run } = about;
   if (run !== null && project !== null)
-    return async () => goTo(await addressOfProgram("coding_run", run, project));
+    return async () => (await wayToRun(run, project))();
   if (session === null) return undefined;
   return async () => goTo(placeOf.thread(session, thread ?? undefined));
 }
