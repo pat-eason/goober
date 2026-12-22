@@ -2,6 +2,7 @@
 // when.
 
 import type { InboxItem, InboxKind } from "@goober/protocol";
+import { useEffect, useState } from "react";
 import { ago } from "../home/when.ts";
 import { waiting } from "./words.ts";
 
@@ -38,6 +39,24 @@ export const StateOfAll = ({ of }: { of: readonly InboxItem[] }) => (
     aria-hidden="true"
   />
 );
+
+/** How often "6 min" is looked at again. */
+const A_WHILE = 30_000;
+
+export function useTime(): number {
+  const [time, setTime] = useState(() => Date.now());
+  useEffect(() => {
+    const again = () => setTime(Date.now());
+    const timer = setInterval(again, A_WHILE);
+    // A window that was hidden for long is behind.
+    window.addEventListener("focus", again);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", again);
+    };
+  }, []);
+  return time;
+}
 
 const full = new Intl.DateTimeFormat("en", {
   dateStyle: "full",

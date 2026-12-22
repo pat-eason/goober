@@ -226,6 +226,16 @@
   gap: var(--space-3);
 }
 
+/* It is no answer, so it is at the other end of the row. */
+.waiting-item [data-later] {
+  margin-inline-start: auto;
+}
+
+.waiting-key {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
 /* A decision: its answers one below the other, each with its own button. */
 .waiting-answers {
   display: flex;
@@ -290,7 +300,7 @@
 
 /* The number keys work while the keyboard is in the item, so only then is it
    said. The place is kept, or the buttons would move. */
-.waiting-item:not(:focus, :focus-within) .waiting-keys {
+.waiting-item:not(:focus, :focus-within) :is(.waiting-keys, .waiting-key) {
   visibility: hidden;
 }
 
@@ -319,6 +329,75 @@
 .waiting-tasks li > .note {
   flex: none;
   width: calc(5 * var(--text-interface));
+}
+
+/* At the end of the home screen: what was put off, and news. */
+.home-kept {
+  padding-block-end: var(--pad-screen);
+  font-size: var(--text-interface);
+}
+
+.home-kept > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  padding-block-end: var(--space-2);
+}
+
+.kept-title {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.home-kept ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The words begin where the headings do, and the ground of a row goes further. */
+.kept-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: calc(100% + 2 * var(--space-3));
+  min-height: 40px;
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.kept-line {
+  cursor: pointer;
+  transition: background-color var(--time-hover);
+}
+
+button.kept-line:hover {
+  background: var(--color-raised);
+}
+
+.kept-text {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
+/* So wide that its words say something. The rest goes below it otherwise. */
+.kept-text > .waiting-what {
+  flex-basis: 260px;
+}
+
+.kept-line :is(time, .button) {
+  flex: none;
 }
 
 /* Something came in while there was no list. It is over the picture, so that

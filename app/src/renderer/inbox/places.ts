@@ -1,7 +1,7 @@
 // Where an item leads: the place that the engine names, as an address. Going
 // there is all that happens. Nothing is typed there and nothing is answered.
 
-import type { InboxItem } from "@goober/protocol";
+import type { InboxItem, InboxNews } from "@goober/protocol";
 import { goTo, PROJECTS, placeOf } from "../nav/places.ts";
 import { openMessage } from "../search/go.ts";
 import { addressOfProgram } from "../session/address.ts";
@@ -49,6 +49,18 @@ export function wayTo(item: InboxItem): WayThere | undefined {
     case "request":
       return undefined;
   }
+}
+
+/** To what a piece of news is about. Undefined when that is nowhere. */
+export function wayToNews({
+  about,
+  project_id: project,
+}: InboxNews): WayThere["go"] | undefined {
+  const { session_id: session, thread_id: thread, run_id: run } = about;
+  if (run !== null && project !== null)
+    return async () => goTo(await addressOfProgram("coding_run", run, project));
+  if (session === null) return undefined;
+  return async () => goTo(placeOf.thread(session, thread ?? undefined));
 }
 
 /**

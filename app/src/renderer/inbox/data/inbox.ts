@@ -38,8 +38,17 @@ const A_LITTLE_LATER = 250;
 /** What the user has not been shown, or not like this. Nothing was done. */
 const STALE = ["item_stale", "decision_stale", "question_answered"];
 
-const asked = new Asked<Versioned<Inbox>>(
-  async () => newest(await call("inbox.items", {})),
+/** How often the user has changed something here. */
+let changes = 0;
+
+const asked: Asked<Versioned<Inbox>> = new Asked(
+  async () => {
+    const before = changes;
+    const answer = await call("inbox.items", {});
+    // Putting something off is no event, so `seq` doesn't tell which is newer.
+    const known = before === changes ? undefined : asked.now();
+    return newest(known ?? answer);
+  },
   (message) => canChange(message),
   TOGETHER_MS,
 );
@@ -99,24 +108,39 @@ async function look(): Promise<Inbox> {
   return answer.value;
 }
 
-export interface Answered {
+export interface Done {
   /** False when it was not as the user had read it, and nothing was done. */
   isDone: boolean;
   /** How it is since. */
   inbox: Inbox;
 }
 
-/**
- * Give one of the answers that the engine has offered for an item, in the
- * version that the user had in front of them. If it is another one by now they
- * get to see that, and nothing is ever sent again from here.
- */
-export async function answerItem(
+/** Give one of the answers that the engine has offered for an item. */
+export const answerItem = (
   { id, version }: InboxItem,
   answer: InboxAnswer,
-): Promise<Answered> {
+): Promise<Done> => change(call("inbox.answer", { id, version, answer }));
+
+/** Off the list until then, or until it changes. It is under Later meanwhile. */
+export const putOff = (
+  { id, version }: InboxItem,
+  until: number | null,
+): Promise<Done> => change(call("inbox.later", { id, version, until }));
+
+/** On the list again. */
+export const takeBack = ({ id, version }: InboxItem): Promise<Done> =>
+  change(call("inbox.unlater", { id, version }));
+
+/**
+ * All of these go with the version that the user had in front of them. If it is
+ * another one by now they get to see that, and nothing is ever sent again from
+ * here.
+ */
+async function change(sent: Promise<Versioned<Inbox>>): Promise<Done> {
   try {
-    const done = newest(await call("inbox.answer", { id, version, answer }));
+    const answer = await sent;
+    changes += 1;
+    const done = newest(answer);
     asked.put(done);
     return { isDone: true, inbox: done.value };
   } catch (error) {

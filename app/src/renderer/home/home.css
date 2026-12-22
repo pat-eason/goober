@@ -37,7 +37,7 @@
   image-rendering: pixelated;
 }
 
-:is(.home-card, .home-recent) {
+:is(.home-card, .home-recent, .home-kept) {
   width: min(720px, 100% - 2 * var(--space-4));
   margin-inline: auto;
 }

@@ -11,12 +11,16 @@ import {
   answerOn,
   askDecision,
   askToSpend,
+  come,
   countOn,
   failSetup,
+  headingOn as heading,
   inboxOf,
   itemOn,
   linesOn,
   listOn,
+  talkAway,
+  toastOn as toast,
   waitsFor,
 } from "./waiting.ts";
 import {
@@ -27,13 +31,6 @@ import {
   violations,
   type Workspace,
 } from "./workspace.ts";
-
-/** Everything is set up, and the user is not on Home, where a list would wait. */
-async function talkAway(ws: Workspace): ReturnType<Workspace["answered"]> {
-  const talk = await ws.answered();
-  await ws.open("agents");
-  return talk;
-}
 
 /** What the engine has, asked by another client. */
 async function decisionOf(ws: Workspace, item: InboxItem): Promise<Decision> {
@@ -49,14 +46,7 @@ const chosen = async (ws: Workspace, item: InboxItem) =>
 const isChosen = (ws: Workspace, item: InboxItem, position: number) =>
   expect.poll(() => chosen(ws, item)).toBe(position);
 
-/** Come for what waits, by the number in the top bar. */
-async function come(page: Page): Promise<void> {
-  await countOn(page).click();
-  await expect(itemOn(page)).toBeFocused();
-}
-const heading = (page: Page) => itemOn(page).getByRole("heading");
 const box = (page: Page) => page.locator(".home-card textarea");
-const toast = (page: Page) => page.locator(".toast");
 const inView = (page: Page, selector: string) =>
   page.locator(selector).evaluate((it) => {
     const { x, y, width, height } = it.getBoundingClientRect();

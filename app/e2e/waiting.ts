@@ -2,7 +2,12 @@
 // ask or are held back, a setup that failed, and coding runs. All of it comes
 // from the engine as it would in use, and nothing is put into the list by hand.
 
-import type { Inbox, InboxItem } from "@goober/protocol";
+import type {
+  Inbox,
+  InboxItem,
+  MergePreview,
+  Versioned,
+} from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "./goober.ts";
 import { checkout, type Workspace } from "./workspace.ts";
@@ -61,6 +66,31 @@ export async function failSetup(
   return waitsFor(ws, "setup_failed");
 }
 
+/** A thread that came back to its session with all it has, which is news. */
+export async function mergeThread(
+  ws: Workspace,
+  session_id: string,
+  title: string,
+): Promise<string> {
+  const say = async (text: string, thread_id?: string) => {
+    await ws.script([{ text: ["Yes."] }]);
+    const line = thread_id === undefined ? {} : { thread_id };
+    await ws.call("session.send_message", { session_id, ...line, text });
+    const { messages } = await ws.quiet(session_id, thread_id);
+    return messages.at(-1)?.id as string;
+  };
+  const at_message_id = await say("@margo Is that so?");
+  const params = { session_id, at_message_id, title };
+  const { id } = await ws.call("thread.fork", params);
+  await say("@margo Really?", id);
+  const outcome = await ws.goober.call("thread.merge.preview", { id });
+  if ("error" in outcome) throw new Error(JSON.stringify(outcome.error));
+  const { seq } = outcome.result as Versioned<MergePreview>;
+  const how = { mode: "full", into_thread_id: null } as const;
+  await ws.call("thread.merge.confirm", { id, seq, how });
+  return id;
+}
+
 /** Until one of this kind is on the engine's list. */
 export async function waitsFor(
   ws: Workspace,
@@ -90,6 +120,25 @@ export const linesOn = (page: Page): Locator => page.locator(".waiting-line");
 /** In the top bar. */
 export const countOn = (page: Page): Locator =>
   page.locator("[data-waiting-count]");
+/** The question of the open one, or what it is. */
+export const headingOn = (page: Page): Locator =>
+  itemOn(page).getByRole("heading");
+export const toastOn = (page: Page): Locator => page.locator(".toast");
+
+/** Everything is set up, and the user is not on Home, where a list would wait. */
+export async function talkAway(
+  ws: Workspace,
+): ReturnType<Workspace["answered"]> {
+  const talk = await ws.answered();
+  await ws.open("agents");
+  return talk;
+}
+
+/** Come for what waits, by the number in the top bar. */
+export async function come(page: Page): Promise<void> {
+  await countOn(page).click();
+  await expect(itemOn(page)).toBeFocused();
+}
 
 /** A button for an answer, once it takes a click. */
 export async function answerOn(page: Page, name: string): Promise<Locator> {

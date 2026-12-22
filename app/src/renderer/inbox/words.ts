@@ -116,12 +116,24 @@ export const spends = (label: string, most: number | null): string =>
 export const CHANGED = {
   tried:
     "This changed before your answer arrived, so nothing was answered. This is how it is now.",
+  later:
+    "This changed at the same moment, so it wasn't put off. This is how it is now.",
   read: "This has changed since you opened it. This is how it is now.",
 } as const;
 
 export const OVER = {
   tried: "Nothing was answered, because this doesn't wait any more.",
-  read: "This doesn't wait any more. It was answered somewhere else, or it ended.",
+  later: "Nothing was put off, because this doesn't wait any more.",
+  read: "This doesn't wait any more. It was answered or put off somewhere else, or it ended.",
+} as const;
+
+/** After "Back at 4:08 PM", once something is put off. */
+export const UNDER_LATER = "Until then it is under Later.";
+
+/** Beside the headings of what isn't in the number. */
+export const NOT_COUNTED = {
+  later: "Not counted until they are back",
+  news: "Nothing here needs an answer",
 } as const;
 
 /** What became of an answer. `who` is the agent that it is about. */

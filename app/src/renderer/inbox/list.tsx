@@ -2,41 +2,20 @@
 // the engine's order, with one of them open. The others are a line each, so that
 // one look says what there is. Nothing here moves by itself, see data/drawn.ts.
 
-import type { Inbox, InboxItem } from "@goober/protocol";
+import type { Inbox } from "@goober/protocol";
 import { useEffect, useId, useRef, useState } from "react";
-import { ProjectMark } from "../identifiers/marks.tsx";
-import { Name, written } from "../identifiers/names.tsx";
-import { useOne } from "../nav/data/workspace.ts";
 import { focusAfterOpening } from "../settings/parts/messages.ts";
 import { Button } from "../settings/parts/parts.tsx";
-import { nameOf } from "../tools/names.ts";
 import type { DrawnItem } from "./data/drawn.ts";
 import "./inbox.css";
 import { OpenItem } from "./item.tsx";
-import { Words } from "./quote.tsx";
-import { Since, State, StateOfAll } from "./state.tsx";
+import { gistOf, ProjectOf, What } from "./line.tsx";
+import { Since, State, StateOfAll, useTime } from "./state.tsx";
 import type { List } from "./view.ts";
 import { GROUPS, headline } from "./words.ts";
 
 /** So many lines at first. More of them would push everything else away. */
 const FEW = 6;
-/** How often "6 min" is looked at again. */
-const A_WHILE = 30_000;
-
-function useTime(): number {
-  const [time, setTime] = useState(() => Date.now());
-  useEffect(() => {
-    const again = () => setTime(Date.now());
-    const timer = setInterval(again, A_WHILE);
-    // A window that was hidden for long is behind.
-    window.addEventListener("focus", again);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", again);
-    };
-  }, []);
-  return time;
-}
 
 export function Waiting({ list }: { list: List }) {
   const { drawn, isShown, now } = list;
@@ -128,8 +107,6 @@ function Line({
   time,
   open,
 }: DrawnItem & { time: number; open: (id: string) => void }) {
-  const project = useOne("projects", item.project_id ?? "");
-  const about = gistOf(item);
   return (
     <button
       type="button"
@@ -141,21 +118,8 @@ function Line({
       onClick={() => open(item.id)}
     >
       <State item={item} isOver={isOver} />
-      <span className="waiting-what">
-        <span className="waiting-title">{item.title}</span>
-        {about !== "" && (
-          <span className="soft">
-            {" "}
-            <Words of={about} />
-          </span>
-        )}
-      </span>
-      {project && (
-        <span className="waiting-project soft">
-          <ProjectMark color={project.color} icon={project.icon} />
-          <Name of={project.name} />
-        </span>
-      )}
+      <What title={item.title} about={gistOf(item)} />
+      <ProjectOf id={item.project_id} />
       {isOver ? (
         <span className="soft">over</span>
       ) : (
@@ -163,16 +127,4 @@ function Line({
       )}
     </button>
   );
-}
-
-/** What tells it from others of its kind, as far as there is room for it. */
-function gistOf({ detail, about, count, names }: InboxItem): string {
-  if ("decision" in detail) return written(detail.decision.question);
-  if ("tasks" in detail) {
-    const first = detail.tasks.first[0]?.title ?? "";
-    const more = (count ?? 1) - 1;
-    return more > 0 ? `${first} and ${more} more` : first;
-  }
-  if ("spending" in detail) return names.agent ?? "";
-  return about.tool === null ? "" : nameOf(about.tool);
 }

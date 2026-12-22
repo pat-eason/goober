@@ -23,6 +23,13 @@ interface Wanted {
 let wanted: Wanted | undefined;
 const wanting = new Set<() => void>();
 
+/** An item is on the list again. Whoever is on Home gets to it, and only they. */
+export function showAgain(id: string): void {
+  if (wanting.size === 0) return;
+  wanted = { id };
+  for (const each of [...wanting]) each();
+}
+
 /** Open Home with this item open and the keyboard in it. */
 export function showWaiting(id?: string): void {
   wanted = { id };

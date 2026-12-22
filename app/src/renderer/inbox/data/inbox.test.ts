@@ -90,6 +90,40 @@ test("any other problem is one, and says so", async () => {
   expect(methods()).toEqual(["inbox.answer"]);
 });
 
+test("putting off and taking back go with the version as well", async () => {
+  const { putOff, takeBack, readInbox } = await fresh();
+  const later = { ...inbox(b), later: [a] };
+  call.mockResolvedValueOnce({ seq: 5, value: later });
+  expect(await putOff(a, 42)).toEqual({ isDone: true, inbox: later });
+  expect(readInbox()).toEqual(later);
+  call.mockResolvedValueOnce({ seq: 5, value: inbox(a, b) });
+  expect((await takeBack(a)).inbox.items).toEqual([a, b]);
+  call.mockRejectedValueOnce(new Refused("item_stale"));
+  call.mockResolvedValueOnce({ seq: 6, value: inbox(b) });
+  expect(await putOff(a, null)).toEqual({ isDone: false, inbox: inbox(b) });
+  expect(call.mock.calls).toEqual([
+    ["inbox.later", { id: "a", version: "1", until: 42 }],
+    ["inbox.unlater", { id: "a", version: "1" }],
+    ["inbox.later", { id: "a", version: "1", until: null }],
+    ["inbox.items", {}],
+  ]);
+});
+
+test("a list from before something was put off doesn't bring it back", async () => {
+  const { putOff, readInbox, watchInbox } = await fresh();
+  let arrive = (_: unknown): void => {};
+  call.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+  const stop = watchInbox(() => {});
+  const later = { ...inbox(b), later: [a] };
+  call.mockResolvedValueOnce({ seq: 5, value: later });
+  await putOff(a, 42);
+  // Putting off is no event, so this one has the same number.
+  arrive({ seq: 5, value: inbox(a, b) });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(readInbox()).toEqual(later);
+  stop();
+});
+
 test("an older answer that arrives late changes nothing", async () => {
   const { answerItem, readInbox } = await fresh();
   call.mockResolvedValueOnce({ seq: 9, value: inbox(b) });

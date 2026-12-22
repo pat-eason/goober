@@ -47,6 +47,7 @@ import type {
   GetSettings,
   GetSetupLog,
   Inbox,
+  InboxNewsList,
   InPlace,
   LastSession,
   LeaveOutTask,
@@ -95,6 +96,7 @@ import type {
   ProjectToolSettingsFound,
   ProviderTest,
   PurgeText,
+  PutOffInboxItem,
   ReadContext,
   ReadFile,
   RecentSession,
@@ -146,6 +148,7 @@ import type {
   ShowCodingToolHooks,
   SpawnTerminal,
   SpendLimits,
+  TakeBackInboxItem,
   TakeProgram,
   Task,
   TaskAt,
@@ -327,6 +330,9 @@ export interface Calls {
   "inbox.items": Call<Empty, Versioned<Inbox>>;
   // Only for a button that the user pressed, or the number of a decision.
   "inbox.answer": Call<AnswerInboxItem, Versioned<Inbox>>;
+  "inbox.later": Call<PutOffInboxItem, Versioned<Inbox>>;
+  "inbox.unlater": Call<TakeBackInboxItem, Versioned<Inbox>>;
+  "inbox.news": Call<Empty, Versioned<InboxNewsList>>;
   "work_layout.get": Call<InPlace, WorkLayout>;
   "work_layout.set": Call<SetWorkLayout, WorkLayout>;
   "work_layout.touch": Call<InPlace, Empty>;
