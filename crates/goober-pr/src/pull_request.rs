@@ -3,7 +3,8 @@
 use crate::Limits;
 use crate::input::Number;
 use crate::link::{Link, link};
-use crate::problem::{Ended, Printed, Problem, objects, printed};
+use crate::problem::{Ended, Problem, objects, went_well};
+use crate::summary::Counts;
 use crate::text::short;
 use crate::time::moment;
 use crate::value::{Fields, text, yes};
@@ -84,11 +85,8 @@ pub struct PullRequests {
 /// Read what `gh pr list` has printed. When it cannot be told which of them is
 /// the user's, none is given: a wrong one would be worse.
 pub fn read_pull_requests(ended: Ended, output: &[u8]) -> Result<PullRequests, Problem> {
-    let (output, why) = match printed(ended, output, Problem::Unreadable) {
-        Printed::Read(output, why) => (output, why),
-        Printed::Nothing(why) => return Err(why),
-    };
-    let found = objects(ended, output).ok_or(why)?;
+    went_well(ended)?;
+    let found = objects(ended, output).ok_or(Problem::Unreadable)?;
     let list: Option<Vec<_>> = found.iter().map(read).collect();
     let list = list.ok_or(Problem::Unreadable)?;
     Ok(PullRequests {
@@ -183,13 +181,17 @@ impl PullRequest {
         words
     }
 
-    /// Whether something about merging it is not known.
-    pub fn holds_unknown(&self) -> bool {
+    /// Whether something about merging it is not known. That is also so when GitHub
+    /// says that some check has not passed, and none of these is such a one.
+    pub fn holds_unknown(&self, checks: Option<&Counts>) -> bool {
+        let is_missing_one =
+            self.merge_state == MergeState::Unstable && checks.is_some_and(Counts::are_all_good);
         self.state == State::Open
             && (self.draft.is_none()
                 || self.mergeable == Mergeable::Unknown
                 || self.merge_state == MergeState::Unknown
-                || self.review == Review::Unknown)
+                || self.review == Review::Unknown
+                || is_missing_one)
     }
 }
 
@@ -299,16 +301,16 @@ pub(crate) mod tests {
     fn exit_codes_pull_requests() {
         let good = Value::from(vec![one(41, json!({}))]).to_string();
         let read = |ended, output: &str| read_pull_requests(ended, output.as_bytes());
-        for code in [0, 1, 8] {
-            assert_eq!(read(Ended::Exit(code), &good).expect("reads").list.len(), 1);
-        }
+        assert_eq!(read(Ended::Exit(0), &good).expect("reads").list.len(), 1);
         assert!(read(Ended::Exit(0), "[]").expect("none").list.is_empty());
         for (ended, output, why) in [
-            // "There is none" never comes from a failure.
+            // "There is none" never comes from a failure, and neither does one.
             (Ended::Exit(1), "[]", Problem::Failed(Some(1))),
             (Ended::Exit(1), "", Problem::Failed(Some(1))),
             (Ended::Exit(1), "oh no", Problem::Failed(Some(1))),
-            (Ended::Exit(8), "[]", Problem::Unreadable),
+            (Ended::Exit(1), &good, Problem::Failed(Some(1))),
+            (Ended::Exit(8), "[]", Problem::Failed(Some(8))),
+            (Ended::Exit(8), &good, Problem::Failed(Some(8))),
             (Ended::Exit(2), &good, Problem::Cancelled),
             (Ended::Exit(4), &good, Problem::NotSignedIn),
             (Ended::Exit(3), &good, Problem::Failed(Some(3))),
@@ -353,7 +355,7 @@ pub(crate) mod tests {
         ] {
             let found = only(json!({ field: value }));
             assert_eq!(found.holds(), [word], "{field}");
-            assert!(!found.holds_unknown(), "{field}");
+            assert!(!found.holds_unknown(None), "{field}");
         }
         assert_eq!(
             words(json!({
@@ -367,10 +369,41 @@ pub(crate) mod tests {
             for odd in [json!("SOMETHING_NEW"), json!("UNKNOWN"), json!(null)] {
                 let found = only(json!({ field: odd }));
                 assert_eq!(found.holds(), [""; 0], "{field}");
-                assert!(found.holds_unknown(), "{field}");
+                assert!(found.holds_unknown(None), "{field}");
             }
         }
         let merged = only(json!({"state": "MERGED", "isDraft": true, "mergeable": "UNKNOWN"}));
-        assert!(merged.holds().is_empty() && !merged.holds_unknown());
+        assert!(merged.holds().is_empty() && !merged.holds_unknown(None));
+    }
+
+    /// GitHub says that some check has not passed. When all that are there have,
+    /// there is one that Goober has not seen.
+    #[test]
+    fn unstable_beside_passed() {
+        let good = Counts {
+            pass: 2,
+            skipping: 1,
+            ..Counts::default()
+        };
+        let but = |change: fn(&mut Counts)| {
+            let mut counts = good;
+            change(&mut counts);
+            counts
+        };
+        let unstable = only(json!({"mergeStateStatus": "UNSTABLE"}));
+        assert!(unstable.holds_unknown(Some(&good)));
+        assert!(unstable.holds_unknown(Some(&Counts::default())));
+        assert!(!unstable.holds_unknown(None));
+        for explained in [
+            but(|it| it.fail = 1),
+            but(|it| it.unknown = 1),
+            but(|it| it.pending = 1),
+            but(|it| it.cancel = 1),
+        ] {
+            assert!(!unstable.holds_unknown(Some(&explained)), "{explained:?}");
+        }
+        assert!(!only(json!({})).holds_unknown(Some(&good)));
+        let merged = only(json!({"state": "MERGED", "mergeStateStatus": "UNSTABLE"}));
+        assert!(!merged.holds_unknown(Some(&good)));
     }
 }

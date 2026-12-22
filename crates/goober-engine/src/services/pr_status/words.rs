@@ -46,7 +46,8 @@ pub(super) fn notice(asks: &[PrAsked]) -> String {
     };
     format!(
         "To show the pull request and its checks, Goober asks GitHub, through your own gh \
-         program, about {about}. Nothing else is sent, and Goober never sees your GitHub sign-in."
+         program, about {about}. Nothing else is sent, and Goober never sees your GitHub sign-in. \
+         This also goes for branches and folders that you add later."
     )
 }
 
@@ -83,7 +84,9 @@ pub(super) fn read(
         checks,
     } = good;
     let state = found.shown.as_ref().map(|it| it.state);
-    let is_open = state == Some(State::Open);
+    // What is over does not wait for a commit, and where there is none there is
+    // nothing to compare. One whose state is unknown can be open.
+    let is_over = matches!(state, None | Some(State::Closed | State::Merged));
     let commit = match standing {
         Some(Standing::Same) => PrCommit::Same,
         Some(Standing::Ahead) => PrCommit::Ahead,
@@ -97,13 +100,13 @@ pub(super) fn read(
     let is_old = is_old(read_at, now) || checks_read_at.is_some_and(|it| is_old(it, now));
     let is_from_before =
         problem.is_some() || (checks_problem.is_some() && checks_read_at.is_some());
-    // What is over does not wait for a commit, and where there is none there is
-    // nothing to compare.
-    let is_about_this = commit == PrCommit::Same || !is_open;
+    let is_about_this = commit == PrCommit::Same || is_over;
+    let counts = checks.as_ref().and_then(|it| it.good.as_ref());
+    let counts = counts.map(|(checks, _)| checks.counts);
     let freshness = PrFreshness {
         is_current: is_about_this && !is_old && !is_from_before && checks_problem.is_none(),
         commit,
-        note: is_open
+        note: (!is_over)
             .then(|| note(commit, checks_read_at.is_some()))
             .flatten()
             .map(str::to_owned),
@@ -117,7 +120,7 @@ pub(super) fn read(
         freshness,
         notes: found.sentences(repo),
         other_open: found.other_open.clone(),
-        pull_request: found.shown.map(pull_request),
+        pull_request: found.shown.map(|it| pull_request(it, counts.as_ref())),
         checks: checks.and_then(|it| it.good).map(of_checks),
         checks_problem: checks_problem.map(of),
         problem: problem.map(of),
@@ -165,11 +168,11 @@ fn note(commit: PrCommit, has_checks: bool) -> Option<&'static str> {
     })
 }
 
-fn pull_request(it: goober_pr::PullRequest) -> PullRequest {
+fn pull_request(it: goober_pr::PullRequest, checks: Option<&Counts>) -> PullRequest {
     PullRequest {
         number: it.number.get(),
         holds: it.holds().into_iter().map(str::to_owned).collect(),
-        holds_unknown: it.holds_unknown(),
+        holds_unknown: it.holds_unknown(checks),
         title: it.title,
         link: it.link.map(link),
         state: match it.state {

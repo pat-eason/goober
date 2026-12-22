@@ -24,7 +24,7 @@ pub enum Ended {
 pub enum Problem {
     /// There is no `gh`.
     NotFound,
-    /// Other users of this Mac can change the one that is there.
+    /// Other users of this Mac own the one that is there, or can change it.
     NotSafe,
     /// It does not say which version it is.
     NoVersion,
@@ -81,7 +81,7 @@ impl Problem {
             }
             Self::NotSafe => {
                 "Other users of this Mac can change the gh that is there, so Goober does not start \
-                 it."
+                 it. Install one of your own."
             }
             Self::NoVersion => {
                 "The gh on this Mac does not say which version it is, so Goober does not use it."
@@ -127,28 +127,17 @@ impl Problem {
     }
 }
 
-/// What to do with what was printed.
-pub(crate) enum Printed<'a> {
-    /// Read it. If that does not work, this is why there is no answer.
-    Read(&'a [u8], Problem),
-    /// There is nothing to read.
-    Nothing(Problem),
-}
-
-/// Go by how it ended. `unreadable` is for an answer that should be there.
-pub(crate) fn printed(ended: Ended, output: &[u8], unreadable: Problem) -> Printed<'_> {
-    match ended {
-        // For `gh pr checks`, 8 says that some have not ended.
-        Ended::Exit(0 | 8) => Printed::Read(output, unreadable),
-        // "Failure for any reason", which can be a check that has failed.
-        Ended::Exit(1) => Printed::Read(output, Problem::Failed(Some(1))),
-        Ended::Exit(2) => Printed::Nothing(Problem::Cancelled),
-        Ended::Exit(4) => Printed::Nothing(Problem::NotSignedIn),
-        Ended::Exit(code) => Printed::Nothing(Problem::Failed(Some(code))),
-        Ended::Signal => Printed::Nothing(Problem::Failed(None)),
-        Ended::TimedOut => Printed::Nothing(Problem::TimedOut),
-        Ended::TooMuch => Printed::Nothing(Problem::TooMuch),
-    }
+/// Go by how it ended. When it did not go well, nothing that it printed is read.
+pub(crate) fn went_well(ended: Ended) -> Result<(), Problem> {
+    Err(match ended {
+        Ended::Exit(0) => return Ok(()),
+        Ended::Exit(2) => Problem::Cancelled,
+        Ended::Exit(4) => Problem::NotSignedIn,
+        Ended::Exit(code) => Problem::Failed(Some(code)),
+        Ended::Signal => Problem::Failed(None),
+        Ended::TimedOut => Problem::TimedOut,
+        Ended::TooMuch => Problem::TooMuch,
+    })
 }
 
 /// A list of objects. An empty one only counts when `gh` says that all went well:

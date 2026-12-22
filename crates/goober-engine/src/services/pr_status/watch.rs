@@ -13,13 +13,13 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use goober_pr::{Args, Ended, Found, Problem, State, choose, read_checks, read_pull_requests};
-use goober_pr::{PullRequest, read_required};
+use goober_pr::{MergeState, PullRequest, read_required};
 use goober_protocol::pr_status::{PrChanged, PrFolder, PrRefreshed, WatchPr};
 use goober_store::Id;
 
 use super::run::{NotRun, Wanted, run};
 use super::{
-    Asked, Folder, Folders, Good, Kept, OfChecks, Pace, PrStatuses, Task, find, pace, refused,
+    Asked, Desk, Folder, Folders, Good, Kept, OfChecks, Pace, PrStatuses, Task, find, pace, refused,
 };
 use crate::connection::AppOrigin;
 use crate::services::workspace::WorkspaceError;
@@ -274,10 +274,23 @@ impl PrStatuses {
         }
     }
 
+    /// Ask everything that one look needs, in one go. Which commit is the newest is
+    /// in the first answer and the checks are in the second, so there is no wait
+    /// between them, neither for another folder nor for the next minute.
     async fn ask(&self, asked: Asked, before: Option<Good>, how: How<'_>) -> Kept {
         let clock = self.setup().clock;
+        let most = if how.checks_shown { 3 } else { 2 };
+        let mut desk = self.inner.desk.lock().await;
+        loop {
+            let now = clock.now().ran;
+            let free = desk.budget.free(now, most);
+            if free <= now {
+                break;
+            }
+            clock.sleep_until(free).await;
+        }
         let args = Args::pull_requests(&asked.repo, &asked.branch);
-        let answer = self.gh(args, how).await;
+        let answer = self.gh(&mut desk, args, how).await;
         let found = answer
             .and_then(|(ended, output)| read_pull_requests(ended, &output))
             .and_then(|all| choose(&asked.repo, all));
@@ -292,7 +305,9 @@ impl PrStatuses {
             }
         };
         let read_at = clock.now().wall;
-        let checks = self.ask_for_checks(&asked, &found, before, how).await;
+        let checks = self
+            .ask_for_checks(&mut desk, &asked, &found, before, how)
+            .await;
         Kept {
             asked,
             good: Some(Good {
@@ -308,6 +323,7 @@ impl PrStatuses {
     /// new can be expected, and what was read about another commit is not kept.
     async fn ask_for_checks(
         &self,
+        desk: &mut Desk,
         asked: &Asked,
         found: &Found,
         before: Option<Good>,
@@ -329,10 +345,10 @@ impl PrStatuses {
         });
         let clock = self.setup().clock;
         let now = clock.now().ran;
-        if how.is_clicked || checks.due() <= now {
+        if how.is_clicked || checks.due(shown.merge_state) <= now {
             checks.asked = now;
             let args = Args::checks(&asked.repo, shown.number);
-            let answer = self.gh(args, how).await;
+            let answer = self.gh(desk, args, how).await;
             match answer.and_then(|(ended, output)| read_checks(ended, &output)) {
                 Ok(read) => {
                     checks.good = Some((read, clock.now().wall));
@@ -355,16 +371,21 @@ impl PrStatuses {
         {
             checks.required_asked = true;
             let args = Args::required(&asked.repo, shown.number);
-            let answer = self.gh(args, how).await.ok();
+            let answer = self.gh(desk, args, how).await.ok();
             let required = answer.and_then(|(ended, output)| read_required(ended, &output));
             read.mark_required(required.as_ref());
         }
         Some(checks)
     }
 
-    /// Run `gh`, when it is this one's turn. It is looked for first, unless the
-    /// one that was found before is still there.
-    async fn gh(&self, args: Args, how: How<'_>) -> Result<(Ended, Vec<u8>), Problem> {
+    /// Run `gh`. It is looked for first, unless the one that was found before is
+    /// still there.
+    async fn gh(
+        &self,
+        desk: &mut Desk,
+        args: Args,
+        how: How<'_>,
+    ) -> Result<(Ended, Vec<u8>), Problem> {
         let wanted = how.wanted;
         let super::Setup {
             places,
@@ -372,15 +393,7 @@ impl PrStatuses {
             clock,
         } = self.setup();
         let work = &self.inner.work;
-        let mut desk = self.inner.desk.lock().await;
-        loop {
-            let free = desk.budget.free(clock.now().ran);
-            if free <= clock.now().ran {
-                break;
-            }
-            clock.sleep_until(free).await;
-        }
-        // It may have been a while since the look began.
+        // It may have been a while since the look began, or since the last answer.
         self.still_on(how.folder).await?;
         desk.budget.spend(clock.now().ran);
         // It can be replaced at any time. The new one is looked at like the first
@@ -438,13 +451,12 @@ struct How<'a> {
 }
 
 impl OfChecks {
-    /// When they may be read again.
-    fn due(&self) -> u64 {
+    /// When they may be read again, by what GitHub says about merging now.
+    fn due(&self, merge_state: MergeState) -> u64 {
         let wait = match &self.good {
             _ if self.failures > 0 => pace::wait(self.failures),
-            None => 0,
-            Some((checks, _)) if checks.counts.are_over() => pace::ENDED,
-            Some(_) => 0,
+            Some((checks, at)) if checks.are_settled(merge_state, *at) => pace::SETTLED,
+            _ => 0,
         };
         self.asked + wait
     }

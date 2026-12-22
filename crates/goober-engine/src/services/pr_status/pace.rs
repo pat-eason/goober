@@ -11,10 +11,12 @@ pub(super) const EVERY: u64 = MINUTE;
 pub(super) const LONGEST: u64 = 15 * MINUTE;
 /// Between two times that the user asks for one.
 pub(super) const CLICKS: u64 = 10_000;
-/// Between two looks at checks that have all ended, for the same commit. They
-/// can be started again.
-pub(super) const ENDED: u64 = 10 * MINUTE;
-/// How often `gh` is started within a minute, for all folders together.
+/// Between two looks at checks that have settled, for the same commit. They can be
+/// started again.
+pub(super) const SETTLED: u64 = 10 * MINUTE;
+/// How many questions GitHub gets within a minute, for all folders together. That
+/// is what a start of `gh` counts for. When it only says its version, and when the
+/// login shell says where it is, nobody else is asked, so these are not counted.
 pub(super) const CALLS: usize = 6;
 
 /// How long to wait after so many failures in a row.
@@ -79,20 +81,20 @@ impl Pace {
     }
 }
 
-/// The starts of the last minute.
+/// The questions of the last minute.
 #[derive(Debug, Default)]
 pub(super) struct Budget(VecDeque<u64>);
 
 impl Budget {
-    /// When the next one is allowed.
-    pub(super) fn free(&mut self, now: u64) -> u64 {
+    /// When there is room for so many more, one right after the other.
+    pub(super) fn free(&mut self, now: u64, more: usize) -> u64 {
         while self.0.front().is_some_and(|it| it + MINUTE <= now) {
             self.0.pop_front();
         }
-        match self.0.front() {
-            Some(first) if self.0.len() >= CALLS => first + MINUTE,
-            _ => now,
-        }
+        // So many of the first ones have to be over a minute ago.
+        let too_many = (self.0.len() + more).saturating_sub(CALLS);
+        let last = too_many.checked_sub(1).and_then(|it| self.0.get(it));
+        last.map_or(now, |it| it + MINUTE)
     }
 
     pub(super) fn spend(&mut self, now: u64) {
@@ -155,14 +157,31 @@ mod tests {
     fn six_in_a_minute() {
         let mut budget = Budget::default();
         for now in [0, 10, 20, 30, 40, 50] {
-            assert_eq!(budget.free(now), now);
+            assert_eq!(budget.free(now, 1), now);
             budget.spend(now);
         }
-        assert_eq!(budget.free(50), MINUTE);
-        assert_eq!(budget.free(MINUTE - 1), MINUTE);
-        assert_eq!(budget.free(MINUTE), MINUTE);
+        assert_eq!(budget.free(50, 1), MINUTE);
+        assert_eq!(budget.free(MINUTE - 1, 1), MINUTE);
+        assert_eq!(budget.free(MINUTE, 1), MINUTE);
         budget.spend(MINUTE);
-        assert_eq!(budget.free(MINUTE), MINUTE + 10);
-        assert_eq!(budget.free(10 * MINUTE), 10 * MINUTE);
+        assert_eq!(budget.free(MINUTE, 1), MINUTE + 10);
+        assert_eq!(budget.free(10 * MINUTE, 1), 10 * MINUTE);
+    }
+
+    /// Those that belong together do not begin before there is room for the last.
+    #[test]
+    fn room_for_several() {
+        let mut budget = Budget::default();
+        for now in [0, 10, 20, 30] {
+            assert_eq!(budget.free(now, 3), now);
+            budget.spend(now);
+        }
+        assert_eq!(budget.free(40, 2), 40);
+        assert_eq!(budget.free(40, 3), MINUTE);
+        assert_eq!(budget.free(40, 4), MINUTE + 10);
+        assert_eq!(budget.free(MINUTE - 1, 3), MINUTE);
+        assert_eq!(budget.free(MINUTE, 3), MINUTE);
+        assert_eq!(budget.free(MINUTE, 4), MINUTE + 10);
+        assert_eq!(budget.free(2 * MINUTE, 6), 2 * MINUTE);
     }
 }

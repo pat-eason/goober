@@ -32,10 +32,15 @@ impl Counts {
         self.fail + self.unknown + self.pending + self.cancel + self.pass + self.skipping
     }
 
-    /// Whether asking again can only show something new when a check was started
-    /// again. Checks appear one by one after a push, so none at all is no end.
+    /// Whether each of them has ended. Checks appear one by one after a push, so
+    /// none at all is no end.
     pub fn are_over(&self) -> bool {
         self.all() > 0 && self.pending == 0 && self.unknown == 0
+    }
+
+    /// Whether there is nothing but checks that have passed or were skipped.
+    pub fn are_all_good(&self) -> bool {
+        self.fail + self.unknown + self.pending + self.cancel == 0
     }
 }
 
@@ -117,6 +122,7 @@ mod tests {
                 checks.counts.are_over(),
                 counts[1] + counts[2] == 0 && counts != [0; 6]
             );
+            assert_eq!(checks.counts.are_all_good(), counts[..4] == [0; 4]);
             assert_eq!(said.contains("passed"), only_good && counts[4] > 0);
         }
     }

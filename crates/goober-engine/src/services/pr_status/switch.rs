@@ -34,7 +34,7 @@ impl PrStatuses {
         };
         let id = Id::parse(folder).map_err(|_| unknown())?;
         let database = &self.inner.database;
-        let found = database.run(move |store| {
+        let place = database.run(move |store| {
             store.read(|r| {
                 let found = r.one(
                     &format!("{FOLDERS} WHERE f.id = ?1"),
@@ -52,7 +52,20 @@ impl PrStatuses {
                 }))
             })
         });
-        found.await?.ok_or_else(unknown)
+        let place = place.await?;
+        if place.is_none() {
+            self.forget(folder);
+        }
+        place.ok_or_else(unknown)
+    }
+
+    /// Forget what was read about a folder that is closed or gone. One that is
+    /// watched ends by itself, and then those who watch are told.
+    pub(super) fn forget(&self, folder: &str) {
+        let mut folders = self.folders();
+        folders
+            .all
+            .retain(|id, it| id.as_str() != folder || it.task.is_some());
     }
 
     /// All folders that may be asked about.

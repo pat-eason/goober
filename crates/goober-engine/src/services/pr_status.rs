@@ -84,7 +84,8 @@ struct Inner {
     /// Held while somebody begins or ends to watch, and while the switch is
     /// turned. So whoever comes after it was turned off cannot begin.
     turn: Turn<()>,
-    /// Held while `gh` runs, so there is one at a time.
+    /// Held during all of a look, so there is one `gh` at a time, and nobody else
+    /// has a turn between two questions that belong together.
     desk: Turn<Desk>,
 }
 
@@ -327,7 +328,11 @@ impl PrStatuses {
     }
 
     async fn ready(&self, folder: &str) -> Result<files::Found, WorkspaceError> {
-        files::find_ready(&self.inner.database, folder).await
+        let found = files::find_ready(&self.inner.database, folder).await;
+        if matches!(found, Err(WorkspaceError::Refused(_))) {
+            self.forget(folder);
+        }
+        found
     }
 
     /// Which repository and branch at GitHub belong to a folder.

@@ -22,7 +22,8 @@ const OF_A_FORK: &str = "No pull request for this branch in acme/shop. If this i
                          request may be in the original; Goober does not look there yet.";
 const NOTICE: &str = "To show the pull request and its checks, Goober asks GitHub, through your \
                       own gh program, about acme/shop and the branch feature/tea. Nothing else is \
-                      sent, and Goober never sees your GitHub sign-in.";
+                      sent, and Goober never sees your GitHub sign-in. This also goes for branches \
+                      and folders that you add later.";
 
 #[test]
 fn what_is_shown() {
@@ -422,6 +423,62 @@ fn freshness() {
     );
     let words = stand.words()["words"].to_string();
     assert!(words.contains("Read 10 minutes ago."), "{words}");
+}
+
+/// A pull request that is over stays what it is, whatever the folder has. One
+/// whose state nobody knows can be open.
+#[test]
+fn what_is_over_does_not_wait_for_a_commit() {
+    let mut stand = Stand::looked_at();
+    let away = "f".repeat(40);
+    let note = "The pull request has a commit that this folder does not have.";
+    for (state, summary, is_over) in [
+        ("MERGED", "Merged", true),
+        ("CLOSED", "Closed", true),
+        ("LOCKED", "The state of the pull request is unknown", false),
+    ] {
+        let there = json!({"state": state, "headRefOid": away});
+        stand.say("list", &stand.list(there));
+        let status = stand.look();
+        assert_eq!(status["summary"], json!(summary));
+        let fresh = &status["freshness"];
+        assert_eq!(fresh["commit"], json!("missing"));
+        assert_eq!(fresh["is_current"], json!(is_over), "{state}");
+        let note = (!is_over).then_some(note);
+        assert_eq!(fresh["note"], json!(note), "{state}");
+
+        // At the commit of the folder all of them are about it.
+        stand.say("list", &stand.list(json!({ "state": state })));
+        let fresh = stand.look()["freshness"].clone();
+        assert_eq!(fresh["is_current"], json!(true), "{state}");
+        assert_eq!(fresh["note"], json!(null), "{state}");
+    }
+    stand.say("list", &json!([]));
+    let fresh = stand.look()["freshness"].clone();
+    assert_eq!(fresh["is_current"], json!(true), "there is none");
+}
+
+/// What was read about a folder does not outlive the project, once somebody asks.
+#[test]
+fn what_was_read_is_forgotten() {
+    let mut stand = Stand::looked_at();
+    let (project, folder) = another(&mut stand, "cellar");
+    let params = json!({"id": project, "on": true});
+    stand.app().call("project.set_pr_status", params);
+    watch(stand.app(), &folder, false);
+    until_told(stand.app(), &folder);
+    let params = json!({"folder_id": folder});
+    stand.app().call("pr.unwatch", params);
+    stand.unwatch();
+    assert_eq!(stand.status()["state"], json!("read"));
+
+    let project = json!({"id": stand.project});
+    stand.app().call("project.close", project.clone());
+    let params = json!({"folder_id": stand.folder});
+    assert_eq!(stand.app().code("pr.status", params), "workspace_not_found");
+    stand.app().call("project.reopen", project);
+    assert_eq!(stand.status()["state"], json!("not_read"));
+    assert_eq!(stand.status_of(&folder)["state"], json!("read"));
 }
 
 /// The Mac sleeps, and somebody sets its clock.

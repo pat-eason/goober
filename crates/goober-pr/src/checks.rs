@@ -4,7 +4,8 @@ use std::collections::HashSet;
 
 use crate::Limits;
 use crate::link::{Link, link};
-use crate::problem::{Ended, Printed, Problem, objects, printed};
+use crate::problem::{Ended, Problem, objects, went_well};
+use crate::pull_request::MergeState;
 use crate::summary::Counts;
 use crate::text::short;
 use crate::time::moment;
@@ -61,7 +62,12 @@ pub struct Checks {
     pub more: u32,
     /// Of all of them.
     pub counts: Counts,
+    /// When the last one of all of them ended. None when one of them does not say.
+    ended_ms: Option<i64>,
 }
+
+/// How long the last check has to be over before no other one is expected.
+const CALM_MS: i64 = 5 * 60 * 1000;
 
 /// The checks that have to pass, by what `gh pr checks --required` prints.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,21 +75,24 @@ pub struct RequiredNames(HashSet<Key>);
 
 /// Read what `gh pr checks` has printed.
 pub fn read_checks(ended: Ended, output: &[u8]) -> Result<Checks, Problem> {
-    let (output, why) = match printed(ended, output, Problem::ChecksUnreadable) {
-        Printed::Read(output, why) => (output, why),
-        Printed::Nothing(why) => return Err(why),
-    };
+    has_answer(ended)?;
     // It fails like this when there are no checks, but it also does when
     // something went wrong. Nobody can tell from outside, so it is neither.
     let is_silent = output.iter().all(u8::is_ascii_whitespace);
-    let why = if is_silent || output.starts_with(b"[]") {
-        Problem::ChecksUnreadable
+    let why = if ended == Ended::Exit(1) && !is_silent && !output.starts_with(b"[]") {
+        Problem::Failed(Some(1))
     } else {
-        why
+        Problem::ChecksUnreadable
     };
     let found = objects(ended, output).ok_or(why)?;
     let mut list: Vec<_> = found.iter().map(read).collect();
     let counts = Counts::of(&list);
+    // It says that not all is well, and nothing in the list says why.
+    if ended != Ended::Exit(0) && counts.are_all_good() {
+        return Err(Problem::ChecksUnreadable);
+    }
+    let ends: Option<Vec<_>> = list.iter().map(|it| it.completed_ms).collect();
+    let ended_ms = ends.and_then(|it| it.into_iter().max());
     // Nothing else changes places, so two with the same name stay as they were.
     list.sort_by_key(|it| it.bucket);
     let more = list.len().saturating_sub(Limits::CHECKS);
@@ -92,15 +101,23 @@ pub fn read_checks(ended: Ended, output: &[u8]) -> Result<Checks, Problem> {
         list,
         more: u32::try_from(more).unwrap_or(u32::MAX),
         counts,
+        ended_ms,
     })
+}
+
+/// `gh pr checks` also prints its answer when one of them has failed, which is 1
+/// like any other failure, and when one has not ended, which is 8.
+fn has_answer(ended: Ended) -> Result<(), Problem> {
+    match ended {
+        Ended::Exit(1 | 8) => Ok(()),
+        _ => went_well(ended),
+    }
 }
 
 /// Read which checks are required. None when that is not known: `gh` also fails
 /// when none is.
 pub fn read_required(ended: Ended, output: &[u8]) -> Option<RequiredNames> {
-    let Printed::Read(output, _) = printed(ended, output, Problem::ChecksUnreadable) else {
-        return None;
-    };
+    has_answer(ended).ok()?;
     let found = objects(ended, output)?;
     let keys = found.iter().map(|it| {
         let name = text(it, "name")?;
@@ -119,6 +136,21 @@ impl Checks {
                 Some(_) => Required::No,
             };
         }
+    }
+
+    /// Whether these, which were read at `read_ms`, will most likely stay as they
+    /// are. That each of them has ended is not enough: a slow one, or one that
+    /// waits for another, is only listed later. So the last one has to be over for
+    /// a while, and what GitHub says about merging must not speak of another one.
+    pub fn are_settled(&self, merge_state: MergeState, read_ms: i64) -> bool {
+        let is_calm = |ended: i64| ended <= read_ms.saturating_sub(CALM_MS);
+        let speaks_of_another = matches!(
+            merge_state,
+            MergeState::Unstable | MergeState::Blocked | MergeState::Unknown
+        );
+        self.counts.are_over()
+            && self.ended_ms.is_some_and(is_calm)
+            && !(self.counts.are_all_good() && speaks_of_another)
     }
 
     /// What to say below the list when it does not have all of them.
@@ -306,12 +338,31 @@ pub(crate) mod tests {
             assert_eq!(found.counts.fail, 1);
         }
         assert!(read(Ended::Exit(0), "[]\n").expect("none").list.is_empty());
+        // It says that something is wrong, so something in the list has to be.
+        for bucket in ["fail", "pending", "cancel", "odd"] {
+            let some = [
+                one("build", "pass", json!({})),
+                one("it", bucket, json!({})),
+            ];
+            let some = Value::from(some.to_vec()).to_string();
+            for code in [1, 8] {
+                assert!(read(Ended::Exit(code), &some).is_ok(), "{bucket} {code}");
+            }
+        }
+        let fine = [
+            one("build", "pass", json!({})),
+            one("it", "skipping", json!({})),
+        ];
+        let fine = Value::from(fine.to_vec()).to_string();
+        assert_eq!(read(Ended::Exit(0), &fine).expect("reads").counts.all(), 2);
         let failed = |code| Problem::Failed(Some(code));
         for (ended, output, why) in [
             (Ended::Exit(1), "", Problem::ChecksUnreadable),
             (Ended::Exit(1), " \n", Problem::ChecksUnreadable),
             (Ended::Exit(1), "[]", Problem::ChecksUnreadable),
             (Ended::Exit(8), "[]", Problem::ChecksUnreadable),
+            (Ended::Exit(1), &fine, Problem::ChecksUnreadable),
+            (Ended::Exit(8), &fine, Problem::ChecksUnreadable),
             (Ended::Exit(0), "", Problem::ChecksUnreadable),
             (Ended::Exit(0), "{}", Problem::ChecksUnreadable),
             (Ended::Exit(0), "[1]", Problem::ChecksUnreadable),
@@ -326,6 +377,73 @@ pub(crate) mod tests {
             (Ended::TooMuch, &good, Problem::TooMuch),
         ] {
             assert_eq!(read(ended, output), Err(why), "{ended:?} {output}");
+        }
+    }
+
+    /// A check that is only listed later must not be missed for long.
+    #[test]
+    fn settled_checks() {
+        let end = moment("2026-03-01T10:02:30Z").expect("a time");
+        let calm = end + 5 * 60 * 1000;
+        let pass = || one("build", "pass", json!({}));
+        let at = |time: &str| one("late", "pass", json!({ "completedAt": time }));
+        let settled = |list: &[Value], read_ms| all(list).are_settled(MergeState::Clean, read_ms);
+
+        assert!(settled(&[pass()], calm));
+        assert!(settled(&[pass()], i64::MAX));
+        for early in [calm - 1, end, end - 1, 0, i64::MIN] {
+            assert!(!settled(&[pass()], early), "{early}");
+        }
+        // The last one counts, wherever it is.
+        let last = at("2026-03-01T10:02:31Z");
+        for list in [[pass(), last.clone()], [last, pass()]] {
+            assert!(!settled(&list, calm + 999));
+            assert!(settled(&list, calm + 1000));
+        }
+        // Also when it is one of those that are only counted.
+        let mut many = vec![pass(); Limits::CHECKS];
+        many.push(at("2026-03-01T10:09:00Z"));
+        assert!(!settled(&many, calm));
+        // One without an end is not over, whatever it says.
+        for none in ["0001-01-01T00:00:00Z", "", "soon"] {
+            assert!(!settled(&[pass(), at(none)], i64::MAX), "{none}");
+        }
+        for (bucket, is) in [
+            ("fail", true),
+            ("cancel", true),
+            ("skipping", true),
+            ("odd", false),
+            ("pending", false),
+        ] {
+            let it = one("it", bucket, json!({"completedAt": "2026-03-01T10:00:00Z"}));
+            assert_eq!(settled(&[pass(), it], calm), is, "{bucket}");
+        }
+        assert!(!settled(&[], i64::MAX));
+    }
+
+    /// GitHub says that something is missing, and nothing in the list is it.
+    #[test]
+    fn merging_speaks_of_another_check() {
+        let fine = all(&[
+            one("build", "pass", json!({})),
+            one("it", "skipping", json!({})),
+        ]);
+        let failed = all(&[
+            one("build", "pass", json!({})),
+            one("it", "fail", json!({})),
+        ]);
+        for (state, is) in [
+            (MergeState::Clean, true),
+            (MergeState::Hooks, true),
+            (MergeState::Behind, true),
+            (MergeState::Conflicts, true),
+            (MergeState::Draft, true),
+            (MergeState::Unstable, false),
+            (MergeState::Blocked, false),
+            (MergeState::Unknown, false),
+        ] {
+            assert_eq!(fine.are_settled(state, i64::MAX), is, "{state:?}");
+            assert!(failed.are_settled(state, i64::MAX), "{state:?}");
         }
     }
 
