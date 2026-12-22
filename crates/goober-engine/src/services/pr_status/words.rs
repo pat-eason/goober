@@ -261,6 +261,9 @@ fn check(it: Check) -> PrCheck {
     }
 }
 
+/// Said beside "All 3 checks passed", so that nobody takes that for ready.
+const MORE_HOLDS: &str = "GitHub did not say everything that can be in the way of a merge.";
+
 /// The same without anything that somebody else wrote: no name, no title, no
 /// branch, no link and no number of a pull request.
 pub(super) fn for_assistant(status: PrStatus, now: i64) -> PrWords {
@@ -289,7 +292,10 @@ pub(super) fn for_assistant(status: PrStatus, now: i64) -> PrWords {
                 ..
             } = *read;
             let mut words = vec![summary];
-            words.extend(pull_request.into_iter().flat_map(|it| it.holds));
+            if let Some(it) = pull_request {
+                words.extend(it.holds);
+                words.extend(it.holds_unknown.then(|| MORE_HOLDS.to_owned()));
+            }
             words.extend(freshness.note);
             let oldest = checks
                 .as_ref()

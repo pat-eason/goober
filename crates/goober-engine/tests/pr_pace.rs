@@ -237,6 +237,9 @@ fn merging_speaks_of_another_check() {
         assert_eq!(status["summary"], json!("All 3 checks passed"));
         let found = &status["pull_request"];
         assert_eq!(found["holds_unknown"], json!(unknown), "{state}");
+        let words = stand.words()["words"].to_string();
+        let says_more = words.contains("GitHub did not say everything");
+        assert_eq!(says_more, unknown, "{state}: {words}");
         let late = &stand.times("pr checks ")[before..];
         assert_eq!(late, minutes([now + 1, now + 2]), "{state}");
         now += 2;

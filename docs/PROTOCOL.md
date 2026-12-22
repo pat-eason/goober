@@ -2611,7 +2611,8 @@ Beyond a `summary` in one line there are these:
 - `holds` are words for what is in the way of a merge. When `holds_unknown` is
   true there can be more. That is also so when all checks have passed and GitHub
   says that one has not: then there is one that is not in the list. No word in
-  there means that it is ready, and Goober never says that.
+  there means that it is ready, and Goober never says that. The assistant is told
+  when there can be more, too.
 - `checks` is null when they were not asked for, because the pull request is not
   open, or could not be read. Then `checks_problem` says why. The list has 200 at
   most, the ones that failed first. `more` is a sentence when there are others, and
