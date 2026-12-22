@@ -83,6 +83,10 @@ rebuildable from the log.
 - Terminal output is not stored in the database.
 - Which files of a workspace you have viewed is in no event, only in the table
   `file_viewed`, as digests. A rebuild leaves it alone.
+- How tabs are arranged is in no event either. `work_layout` has the layout of
+  each place, with ids and no text, and `work_layout_ref` the one place that a
+  terminal or coding run is in. A rebuild leaves both alone. The path of a file in
+  a tab is a text like any other, and `work_layout_file` is a projection.
 
 ## Workspaces
 

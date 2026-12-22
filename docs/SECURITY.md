@@ -867,6 +867,40 @@ draws it and does nothing else that it asks for. This is how it keeps I7.
   and the pictures that xterm.js keeps of characters are given up when they take
   more than 25 million pixels.
 
+## The work area
+
+Which tabs a session has, what they are called and what waits for the user. The
+details are in [PROTOCOL.md](PROTOCOL.md#the-work-area).
+
+- **What a tab is comes from you (I3).** The kind of a tab is what you opened. A
+  tab for a coding agent needs a run that you started, and a terminal of a run
+  cannot pass for a shell. Everything that changes a layout takes an `AppOrigin`,
+  and the code for it reads no output, no hook report and no answer of an agent.
+  So a program that draws the screen of a coding agent stays in the tab of a plain
+  terminal.
+- **Names.** Only `terminal.rename` writes the name of a terminal. A title that a
+  program asks for is in no name, no event and no database. Signs that are not
+  seen or that reorder text are written out in a name, so it shows all that is in
+  it.
+- **No text in a layout.** It has ids, kinds, sizes and switches. The types allow
+  no other field, and the database refuses any word that is not one of these
+  kinds. The path of a file in a tab is a text that purging the session or the
+  project removes, from the file, the WAL and the backup.
+- **Nothing runs unseen.** A terminal or run is in one place at most, which the
+  database ensures. One that runs in no open session is in the list that
+  `work_layout.elsewhere` gives. A layout that comes from an old window is
+  refused, and so is one that takes a program from another open session.
+- **What waits.** `services/waiting.rs` is the only code that decides it. A run
+  waits when its tool has reported a question. When a tool does not report,
+  Goober says that it cannot tell. A program that rings the bell or prints a
+  question makes nothing wait.
+- **Which file.** A file gets into a tab by the rules for
+  [reading files](#reading-files): never through a link, and never out of the
+  folder. What it says is in no layout.
+- **What stays.** The names of terminals that belong to no project stay in the
+  database, like the folders they worked in. Purging a session leaves the names of
+  terminals alone, because they are the project's.
+
 ## Signing in with ChatGPT
 
 Chat agents can use the user's ChatGPT plan. OpenAI's sign-in for open-source

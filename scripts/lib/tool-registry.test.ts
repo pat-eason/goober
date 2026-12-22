@@ -152,7 +152,33 @@ test("nobody but the assistant can ask to move a task, and never undo it", () =>
   expect(move?.values.get("does_not")).toContain("confirm it again");
 });
 
-test("only the app uses these nine", () => {
+test("what a tool may do with the tabs of a session", () => {
+  const tables = readTables(committed("U68.toml"), () => {});
+  const nobody = { assistant: false, mcp_look: false, mcp_change: false };
+  const assistant = { ...nobody, assistant: true };
+  const entries = tables
+    .filter(({ name }) => name === "entry")
+    .map(({ values }) => Object.fromEntries(values));
+  const reads = { class: 1, reads: true, exposure: assistant };
+  expect(entries).toMatchObject([
+    { method: "terminal.rename", class: 1, undo: "terminal.rename" },
+    { method: "work_layout.elsewhere", ...reads },
+    { method: "work_layout.find", ...reads },
+    { method: "work_layout.get", ...reads },
+    { method: "work_layout.last", ...reads },
+    { method: "work_layout.marks", ...reads },
+    {
+      method: "work_layout.set",
+      class: 1,
+      undo: "work_layout.set",
+      exposure: assistant,
+    },
+    { method: "work_layout.take", class: 2, exposure: nobody },
+    { method: "workspace.folders", ...reads },
+  ]);
+});
+
+test("only the app uses these twelve", () => {
   // Written out again, so that adding one takes a second look.
   expect(ONLY_THE_APP).toEqual([
     "engine.ping",
@@ -164,5 +190,8 @@ test("only the app uses these nine", () => {
     "terminal.bind_stream",
     "terminal.detach",
     "terminal.resize",
+    "work_layout.adopt",
+    "work_layout.file_ref",
+    "work_layout.touch",
   ]);
 });

@@ -77,6 +77,9 @@ pub struct Terminal {
     pub coding_run_id: Option<String>,
     /// `shell` or `coding_run`.
     pub owner: String,
+    /// What the user has called it. Null when they have not, and then the app
+    /// chooses what to show. A program cannot set it.
+    pub name: Option<StoredText>,
     /// The folder it was started in.
     pub cwd: StoredText,
     /// `running`, `exited`, or `lost` when the engine ended before it did.
@@ -127,6 +130,26 @@ pub struct ListTerminals {
     pub after: Option<u64>,
     /// At most and by default `Limits::PAGE`.
     pub limit: Option<u32>,
+}
+
+/// Parameters of `terminal.rename`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "terminal.ts"))]
+pub struct RenameTerminal {
+    pub id: String,
+    /// At most `LIMITS.name` characters, with hidden ones written out. An empty
+    /// name takes the name away.
+    pub name: String,
+}
+
+/// Leaves out what the user wrote.
+impl fmt::Debug for RenameTerminal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RenameTerminal")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Parameters of `terminal.attach`.
@@ -291,7 +314,15 @@ mod tests {
         let input: TerminalInput =
             serde_json::from_value(json!({"id": "x", "data": "canary"})).expect("parse");
         assert_eq!(input.data.as_bytes(), b"canary");
-        for printed in [format!("{spawn:?}"), format!("{input:?}")] {
+        let rename = RenameTerminal {
+            id: "x".to_owned(),
+            name: "canary".to_owned(),
+        };
+        for printed in [
+            format!("{spawn:?}"),
+            format!("{input:?}"),
+            format!("{rename:?}"),
+        ] {
             assert!(!printed.contains("canary"), "{printed}");
         }
     }

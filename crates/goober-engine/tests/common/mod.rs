@@ -64,7 +64,12 @@ pub fn is_of_the_tasks(method: &str) -> bool {
 /// So have those about repositories and worktrees.
 pub fn is_of_the_worktrees(method: &str) -> bool {
     let is_one = method.starts_with("repository.") || method.starts_with("workspace.");
-    is_one && !is_of_the_removal(method)
+    is_one && !is_of_the_removal(method) && !is_of_the_work_area(method)
+}
+
+/// Those about tabs and the folders beside them have one in `layout_private.rs`.
+pub fn is_of_the_work_area(method: &str) -> bool {
+    method.starts_with("work_layout.") || method == "workspace.folders"
 }
 
 /// And so have those that remove workspaces and get them back.

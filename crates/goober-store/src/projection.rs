@@ -20,7 +20,7 @@ pub(crate) const PURGED_IDS: &str = "content_ids";
 
 /// Tables that are not written by applying events. Any other table is a
 /// projection, so a table added by a later migration is rebuilt by default.
-const NOT_PROJECTIONS: [&str; 11] = [
+const NOT_PROJECTIONS: [&str; 13] = [
     "events",
     "content",
     "content_copy",
@@ -34,6 +34,9 @@ const NOT_PROJECTIONS: [&str; 11] = [
     "search_gone",
     "search_state",
     "search_text",
+    // Nor of how tabs are arranged. See `work_layout`.
+    "work_layout",
+    "work_layout_ref",
 ];
 
 /// The projection tables of the open database, read from its schema.

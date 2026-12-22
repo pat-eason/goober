@@ -1,0 +1,103 @@
+# What terminals are called, and how the tabs of a session are arranged. See
+# schema.md.
+
+[[entry]]
+method = "terminal.rename"
+class = 1
+group = "tidy"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+undo = "terminal.rename"
+does = "Gives a terminal another name."
+does_not = "Does nothing to the program in it."
+withheld = "The name says what you know it as. The assistant and outside tools read what programs print, and no name may come from there."
+note = "Undo sends the name that was there, and an empty one if there was none."
+
+[[entry]]
+method = "work_layout.elsewhere"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the terminals and coding agents that run without a tab in an open session."
+withheld = "What runs on your Mac is not for outside tools."
+note = "Give it kinds, ids, states and how many there are. Leave out the names: they are what the user wrote."
+
+[[entry]]
+method = "work_layout.find"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says in which session a terminal or coding agent has its tab."
+withheld = "What runs on your Mac is not for outside tools."
+
+[[entry]]
+method = "work_layout.get"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows how the tabs of a session are arranged, and what is beside them."
+withheld = "What you have open says what you are busy with, and an outside tool needs none of it."
+note = "Leave out the paths in files, as in the list of a folder. The rest is ids, kinds, sizes and switches."
+
+[[entry]]
+method = "work_layout.last"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says which session of a project you looked at last."
+withheld = "When you look at what is not for outside tools."
+
+[[entry]]
+method = "work_layout.marks"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says what runs in the sessions of a project, and what waits for you."
+withheld = "What runs on your Mac is not for outside tools."
+note = "If a tab is unsure, say that Goober cannot tell. Never say then that it waits, and never that it does not."
+
+[[entry]]
+method = "work_layout.set"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+undo = "work_layout.set"
+does = "Arranges the tabs of a session and the drawer beside them."
+does_not = "Starts and ends nothing. A terminal that loses its tab runs on and stays in the list of what runs elsewhere."
+withheld = "Where things are on your screen is up to you, and an outside tool would move them while you work."
+note = "Send the version that the assistant has seen as base_version, and never a newer one. Undo sends the layout from before, with the version that this one got."
+
+[[entry]]
+method = "work_layout.take"
+class = 2
+group = "tidy"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Moves a terminal or coding agent that runs elsewhere into this session."
+does_not = "Stops nothing, and takes nothing from a session that is open."
+withheld = "You choose the pane that it goes to, and you see it there."
+
+[[entry]]
+method = "workspace.folders"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the folders of a project and of its builds, with the state of each."
+withheld = "Where your folders are is not for outside tools."
+note = "Leave out name, path and branch: they are what the user wrote. A project can have no folder or several, so ask which one is meant."
+
+[[app]]
+method = "work_layout.adopt"
+why = "It gives a new session the tabs that were open before its first message, as a part of sending that."
+
+[[app]]
+method = "work_layout.file_ref"
+why = "It makes the id that a tab with a file needs, and opens nothing."
+
+[[app]]
+method = "work_layout.touch"
+why = "It says that a session is on the screen now, which only the window knows."

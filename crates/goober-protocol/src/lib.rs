@@ -27,6 +27,7 @@ pub mod tasks_confirm;
 pub mod terminal;
 pub mod thread_merge;
 pub mod threads;
+pub mod work_layout;
 pub mod workspace;
 
 #[cfg(test)]

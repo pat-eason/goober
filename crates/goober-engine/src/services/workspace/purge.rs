@@ -7,7 +7,8 @@
 //!
 //! Of a project it is every text that says what the project is called and where it is:
 //! its names, its purpose, and the names, paths and branches of its workspace
-//! and build worktrees, the folders its runs and terminals worked in, the
+//! and build worktrees, the folders its runs and terminals worked in, what its
+//! terminals are called, the paths of the files that were open in tabs, the
 //! comments on its files, and the titles of the threads that reviews opened,
 //! which are made from a branch name. Texts that were replaced by newer ones
 //! count as well. Its list of tasks goes too, with everything that was ever on
@@ -24,8 +25,8 @@ use goober_protocol::workspace::{
     Kept, Project, ProjectPurge, ProjectState, TextPurge, Versioned, WorkspaceState,
 };
 use goober_store::{
-    Actor, ContentId, ContentKind, Id, NewEvent, PurgeOutcome, RowChange, SearchDoc, StoreError,
-    Value, WriteTx,
+    Actor, ContentId, ContentKind, Id, LayoutPlace, NewEvent, PurgeOutcome, RowChange, SearchDoc,
+    StoreError, Value, WriteTx,
 };
 use serde_json::json;
 
@@ -156,6 +157,9 @@ fn purge(
         }
         tx.append(event)?;
     }
+    // What was arranged for the session that it does not have yet. The sessions
+    // that there are stay, and so do their tabs.
+    tx.forget_work_layout(&LayoutPlace::New(project.clone()))?;
     tx.purge(actor, &texts)?;
     let kept = kept(tx, &project)?;
     versioned(tx, kept)
@@ -176,7 +180,7 @@ struct Source {
 
 /// A terminal or run that belongs to nobody here, but worked in a folder of the
 /// project, knows its path too.
-const SOURCES: [Source; 9] = [
+const SOURCES: [Source; 10] = [
     Source {
         // What the tasks say and ever said, with the suggestions.
         table: "task_version",
@@ -236,7 +240,15 @@ const SOURCES: [Source; 9] = [
                 SELECT path FROM workspace WHERE project_id = ?1
                 UNION ALL SELECT path FROM build_worktree WHERE project_id = ?1
               ) AS t WHERE r.cwd = t.path OR substr(r.cwd, 1, length(t.path) + 1) = t.path || '/')",
-        columns: &["cwd_content_id"],
+        columns: &["cwd_content_id", "name_content_id"],
+    },
+    Source {
+        // The files that were open in tabs.
+        table: "work_layout_file",
+        of_project: "
+            SELECT f.id FROM work_layout_file AS f JOIN session AS s ON s.id = f.session_id
+            WHERE s.project_id = ?1",
+        columns: &["path_content_id"],
     },
     Source {
         table: "thread",

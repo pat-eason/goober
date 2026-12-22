@@ -131,6 +131,16 @@ export const TASK_LIMITS = {
   waiting: 30,
 } as const;
 
+/** The same for the tabs of a session. `programs` are terminals and coding runs together. `ratio` and `drawer` are from the least to the most. */
+export const LAYOUT_LIMITS = {
+  depth: 6,
+  tabs: 48,
+  programs: 16,
+  pathBytes: 1024,
+  ratio: [0.05, 0.95],
+  drawer: [280, 640],
+} as const;
+
 /** From the first character to the second, with both, as code points. */
 export type CharacterRange = readonly [first: number, last: number];
 
