@@ -9,6 +9,8 @@ export interface RowTab {
   id: string;
   /** Pixels of its whole name. */
   name: number;
+  /** Pixels of the least of it that says anything. */
+  short: number;
   /** Pixels of what stands after the name and is never cut, such as "ended". */
   after: number;
   /** It has a button to close it. */
@@ -17,15 +19,13 @@ export interface RowTab {
   waits: boolean;
 }
 
-/** In pixels. The style sheet has the same ones: see tab-row.tsx. */
+/** In pixels. The style sheet gets the same ones: see ../tab-row.tsx. */
 export interface RowSizes {
   /** A tab that is only its icon. */
   icon: number;
   /** What a name needs around it, beside the icon. */
   gap: number;
   close: number;
-  /** The least of a name that says anything. */
-  shortName: number;
   /** The most that a name gets, however much room there is. */
   longName: number;
   /** The button for the tabs that are not in the row. */
@@ -56,8 +56,7 @@ export function fitTabs(
   const named = (tab: RowTab, name: number) =>
     least(tab) + sizes.gap + name + tab.after;
   const whole = (tab: RowTab) => named(tab, Math.min(tab.name, sizes.longName));
-  const short = (tab: RowTab) =>
-    named(tab, Math.min(tab.name, sizes.shortName));
+  const short = (tab: RowTab) => named(tab, Math.min(tab.name, tab.short));
 
   const isFront = ({ id }: RowTab) => id === front;
   const rank = (tab: RowTab) => {

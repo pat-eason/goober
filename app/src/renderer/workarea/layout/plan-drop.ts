@@ -61,6 +61,12 @@ export interface Refused {
   refused: "layout_too_deep";
 }
 
+/** For whoever needs only the layout of what comes of something. */
+export const layoutOf = (
+  made: { layout: LayoutNode } | Refused | undefined,
+): LayoutNode | Refused | undefined =>
+  made === undefined || "refused" in made ? made : made.layout;
+
 /** Fine enough to compare panes with, where nobody has said how large it is. */
 export const ANY_AREA: Rect = { x: 0, y: 0, width: 10_000, height: 10_000 };
 

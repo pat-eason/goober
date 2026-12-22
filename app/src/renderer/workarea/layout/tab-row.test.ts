@@ -6,14 +6,15 @@ const SIZES: RowSizes = {
   icon: 36,
   gap: 8,
   close: 20,
-  shortName: 56,
   longName: 200,
   more: 70,
 };
+const SHORT = 56;
 
 const tab = (id: string, name = 80, more: Partial<RowTab> = {}): RowTab => ({
   id,
   name,
+  short: SHORT,
   after: 0,
   closes: false,
   waits: false,
@@ -128,9 +129,7 @@ test("tab_row_overflow: any tabs at any width, and the same again", () => {
       if (name !== "none") continue;
       // Not even a short name would have fitted.
       const { name: whole, after } = by.get(id) as RowTab;
-      expect(left).toBeLessThan(
-        SIZES.gap + after + Math.min(whole, SIZES.shortName),
-      );
+      expect(left).toBeLessThan(SIZES.gap + after + Math.min(whole, SHORT));
     }
     if (row.hidden.length === 0) continue;
     // Something waits in the row only once nothing else could leave it.

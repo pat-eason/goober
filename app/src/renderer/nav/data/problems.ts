@@ -1,6 +1,7 @@
 // What went wrong, in words for the person who just did something. The engine's
 // own messages are for whoever writes a client.
 
+import { LAYOUT_LIMITS } from "@goober/protocol";
 import { EngineError } from "../../shell/engine.ts";
 
 const KEYCHAIN =
@@ -76,6 +77,38 @@ const SENTENCES: Record<string, string> = {
     "This session is closed, so nothing can go into its plan or be handed off from it. Open the session again first.",
   confirmation_other_session:
     "You confirmed the plan of another session, so nothing was started here. Review the plan of this session first.",
+
+  // Terminals, coding agents and the tabs that they are in. The engine says the
+  // same about the tabs, with other punctuation.
+  terminal_not_found: "This terminal isn't there any more.",
+  terminal_in_use: "This terminal is in use by another window of Goober.",
+  too_many_terminals:
+    "There is no room for another terminal. Close some that you don't need.",
+  pty_unavailable:
+    "Your Mac has no room for another terminal right now. Close one that you don't need, and try again.",
+  coding_run_not_found: "This coding agent isn't there any more.",
+  layout_stale:
+    "The tabs were changed in another window in the meantime. They are shown as they are now, so do it again if you still want to.",
+  layout_too_deep:
+    "This pane can't be split any further. Put the tab into a pane that is there, or close one.",
+  layout_too_many_tabs: `There is room for ${LAYOUT_LIMITS.tabs} tabs. Close one that you don't need.`,
+  layout_too_many_programs: `There is room for ${LAYOUT_LIMITS.programs} terminals and coding agents side by side. Close one of these tabs, or use another session.`,
+  layout_invalid:
+    "Goober's engine didn't take this arrangement, so the tabs stay as they were.",
+  tab_not_allowed:
+    "This can't be opened here. A new session takes it as soon as it has its first message.",
+  tab_not_found:
+    "One of the tabs shows something that was deleted or that belongs elsewhere, so the tabs stay as they were.",
+  tab_elsewhere:
+    "This terminal or coding agent is open in another session. Go there, or close its tab there first.",
+  tab_is_coding_run:
+    "This terminal belongs to a coding agent and has no tab of its own. Open the agent's tab.",
+  program_not_found: "This terminal or coding agent isn't there any more.",
+  pane_not_found:
+    "The pane that it should go to isn't there any more. Choose another one.",
+  drawer_invalid:
+    "Goober's engine didn't take this, so what is beside the tabs stays as it was.",
+  file_path_too_long: "The path of this file is too long for a tab.",
 
   // Names and texts.
   name_empty: "It needs a name.",
