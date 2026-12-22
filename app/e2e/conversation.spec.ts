@@ -2,7 +2,14 @@
 // something out of an answer, telling who has said what, finding a thread again.
 
 import type { Locator, Page } from "@playwright/test";
-import { expect, test, violations, type Workspace } from "./workspace.ts";
+import { headingOn, itemOn } from "./waiting.ts";
+import {
+  expect,
+  test,
+  toSize,
+  violations,
+  type Workspace,
+} from "./workspace.ts";
 
 const field = (page: Page) => page.getByRole("textbox", { name: /^Message/ });
 const said = (page: Page) =>
@@ -494,4 +501,309 @@ test("joined_notice: it is there until it isn't true any more", async ({
   await open(ws, other);
   await open(ws, session);
   await expect(joined).toHaveCount(0);
+});
+
+test("add_key_button_gone_after: once there is a key, nobody is asked for one", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  const provider = "anthropic";
+  await ws.call("secrets.delete", { provider });
+  await field(page).fill("Without a key");
+  await page.keyboard.press("Enter");
+  const question = bar(page, "question");
+  await expect(question).toContainText(/Margo\S? has no key to answer with\./);
+  await question.getByRole("link", { name: "Add a key" }).click();
+  await expect(page.getByLabel("Anthropic key", { exact: true })).toBeFocused();
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /^Back to .*Payment step/ })
+    .first()
+    .click();
+  await expect(question).toContainText(/Margo\S? has a key now\./);
+  await expect(question).toContainText("The key for Anthropic is set.");
+  await expect(question.getByRole("link")).toHaveCount(0);
+  await expect(question.locator(".button-main")).toHaveText("Try again");
+  expect(await violations(page)).toEqual([]);
+
+  // It is asked for again as soon as the key is gone, also from outside.
+  await ws.call("secrets.delete", { provider });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(question.getByRole("link", { name: "Add a key" })).toBeVisible();
+  await ws.call("secrets.set", { provider, key: "x" });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(question.getByRole("link")).toHaveCount(0);
+  // The list of what waits says the same.
+  await ws.open("home");
+  await expect(headingOn(page)).toHaveText(/Margo\S? has a key now\./);
+  await expect(itemOn(page).getByRole("link", { name: /key/ })).toHaveCount(0);
+  await open(ws, session);
+  await ws.script([{ text: ["There we are."] }]);
+  await question.getByRole("button", { name: "Try again" }).click();
+  await expect(answers(page).last()).toContainText("There we are.");
+  await expect(question).toHaveCount(0);
+});
+
+// The rest, and small rooms --------------------------------------------------------
+
+test("chat_polish: one amount is said once, in one way", async ({ ws }) => {
+  const { margo, finch, project, session } = await ws.talk();
+  const page = await open(ws, session);
+  const answer = async (text: string, tokens: number, who = "") => {
+    const usage = { input: tokens, output: 1, cache_read: 0, cache_write: 0 };
+    await ws.script(
+      [{ text: [text], usage }],
+      who === "" ? "anthropic" : "fireworks",
+    );
+    await ws.call("session.send_message", {
+      session_id: session,
+      text: `${who} Well?`,
+    });
+    await ws.quiet(session);
+  };
+  const costs = page.locator(".message-cost .amount");
+  const total = page.locator(".session-cost");
+  const today = page.locator(".today .code");
+  const shown = async (place: Locator) =>
+    (await place.innerText()).replace(/ of .*$/, "").toLowerCase();
+
+  // With one reply, the session has cost what that says.
+  await answer("```sh\nnpm test\n```", 127);
+  await expect(costs).toHaveCount(1);
+  const only = await shown(costs);
+  expect(only).toMatch(/^\$0\.\d{3,4}$/);
+  await expect.poll(() => shown(today)).toBe(only);
+  await expect(total).toHaveCount(0);
+
+  // Less than anybody wants to know, and all of it for whoever does.
+  await answer("Yes.", 7, "@finch");
+  await expect(costs).toHaveCount(2);
+  expect(await shown(costs.last())).toBe("less than $0.0001");
+  await expect(costs.last()).toHaveAttribute("title", "Exactly $0.000001");
+  await expect(total).toBeVisible();
+  expect(await shown(total)).toBe(await shown(today));
+  const number = (text: string) => Number(text.replace("$", ""));
+  expect(number(await shown(total))).toBeGreaterThanOrEqual(number(only));
+
+  // An answer that begins with code is no nearer to the name than another one.
+  const gap = (at: number) =>
+    answers(page)
+      .nth(at)
+      .evaluate((message) => {
+        const box = (part: string) =>
+          message.querySelector(part)?.getBoundingClientRect();
+        const first = box(".text > :first-child")?.top ?? 0;
+        return first - (box("header")?.bottom ?? 0);
+      });
+  expect(await gap(0)).toBeGreaterThanOrEqual((await gap(1)) + 4);
+
+  // Code within a text has its size, whatever that is.
+  await ask(ws, session, "Set `a` to one.\n\n# Then `b`");
+  const sizes = () =>
+    answers(page)
+      .last()
+      .evaluate((message) =>
+        [...message.querySelectorAll(".text .code")].map((code) => {
+          const size = (of: Element | null) =>
+            of ? Number.parseFloat(getComputedStyle(of).fontSize) : 0;
+          return size(code) / size(code.parentElement);
+        }),
+      );
+  await expect.poll(async () => (await sizes()).length).toBe(2);
+  const before = await sizes();
+  await ws.call("settings.set", { key: "look.size", value: 18 });
+  const scale = () =>
+    page.evaluate(() =>
+      document.documentElement.style.getPropertyValue("--text-scale"),
+    );
+  await expect.poll(scale).not.toBe("1");
+  for (const each of [...before, ...(await sizes())])
+    expect(each).toBeCloseTo(12.5 / 15, 2);
+
+  // Who is alone isn't told that every agent is here.
+  const add = page.getByRole("button", { name: "Add agent" });
+  await add.click();
+  await expect(page.locator(".session-join")).toContainText(
+    "Every agent takes part here already.",
+  );
+  await ws.call("agent.archive", { id: finch });
+  const { id: alone } = await ws.call("session.create", {
+    project_id: project,
+    title: "Only Margo",
+    agents: [margo],
+  });
+  await open(ws, alone);
+  await add.click();
+  await expect(page.locator(".session-join")).toContainText(
+    "There is no other agent yet.",
+  );
+  await expect(page.locator(".session-join")).not.toContainText("Every agent");
+});
+
+test("back_from_settings: whoever comes from a conversation has a way back to it", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  await field(page).fill("Not sent yet");
+  await ws.goober.app.evaluate(({ Menu }) =>
+    Menu.getApplicationMenu()?.getMenuItemById("settings")?.click(),
+  );
+  const main = page.getByRole("main");
+  const back = main.getByRole("link", { name: /^Back to .*Payment step/ });
+  await expect(back).toBeVisible();
+  // It stays through each page of the settings.
+  await page.getByRole("link", { name: "Spending limits" }).first().click();
+  await expect(page.locator("main h1")).toHaveText("Spending limits");
+  await expect(back).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await back.click();
+  await expect(field(page)).toHaveValue("Not sent yet");
+  await expect(field(page)).toBeFocused();
+
+  // Nobody who was somewhere else in between is led to it.
+  await ws.open("agents");
+  await ws.open("settings", "limits");
+  await expect(page.locator("main h1")).toHaveText("Spending limits");
+  await expect(back).toHaveCount(0);
+});
+
+/** All of it is in the window, and nothing has to be scrolled for it. */
+async function expectInside(page: Page, ...parts: Locator[]): Promise<void> {
+  const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
+  for (const part of parts) {
+    await expect(part).toBeInViewport({ ratio: 1 });
+    const box = await part.boundingBox();
+    if (!box) throw new Error(`${part} is not on the screen`);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width as number);
+    expect(box.y + box.height).toBeLessThanOrEqual(height as number);
+  }
+}
+
+/** What can be scrolled to the side, except for code and tables. */
+const sideways = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("*")]
+      .filter(
+        (each) =>
+          each.scrollWidth > each.clientWidth + 1 &&
+          ["auto", "scroll"].includes(getComputedStyle(each).overflowX) &&
+          !each.matches("textarea, .code-block *, .code-block, .table"),
+      )
+      .map((each) => each.className),
+  );
+
+async function largeTextInASmallWindow(ws: Workspace): Promise<void> {
+  await toSize(ws, 860, 600);
+  await ws.call("settings.set", { key: "look.size", value: 18 });
+  await ws.call("settings.set", { key: "look.space", value: "roomy" });
+  await expect(ws.page.locator("html")).toHaveAttribute("data-space", "roomy");
+}
+
+test("thread_composer_fits: with large text in a small window, all of the field is there", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  await ask(ws, session, "Only the token.", "@finch what is stored?");
+  await largeTextInASmallWindow(ws);
+  await branchFrom(answers(page).last());
+  const thread = page.locator(".thread");
+  const here = thread.getByRole("textbox", { name: /^Message/ });
+  const buttons = await thread.locator(".composer-row button").all();
+  expect(buttons.length).toBeGreaterThan(1);
+  const parts = [thread.locator(".composer"), here, ...buttons];
+  await expectInside(page, ...parts);
+  // The way back to the conversation, and the first line of what was said.
+  await ws.script([{ text: ["For a day."] }], "fireworks");
+  await page.keyboard.type("for how long?");
+  await page.keyboard.press("Enter");
+  const first = answers(page).last().locator(".text > :first-child");
+  await expect(first).toContainText("For a day.");
+  await expectInside(page, ...parts, first);
+  expect(await sideways(page)).toEqual([]);
+  expect(
+    await page.evaluate(() => {
+      const { scrollHeight, scrollWidth } = document.documentElement;
+      return [scrollWidth, scrollHeight];
+    }),
+  ).toEqual([860, 600]);
+  expect(await violations(page)).toEqual([]);
+});
+
+test("agent_page_narrow: with large text in a small window, nothing of an agent is cut off", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { finch } = await ws.talk();
+  await largeTextInASmallWindow(ws);
+  await ws.open("agents", finch);
+  const main = page.getByRole("main");
+  await expect(main.getByLabel("Name", { exact: true })).toHaveValue("Finch");
+  expect(await sideways(page)).toEqual([]);
+  const parts = await main
+    .locator("input:visible, textarea:visible, button:visible, .card:visible")
+    .all();
+  expect(parts.length).toBeGreaterThan(5);
+  for (const part of parts) {
+    await part.scrollIntoViewIfNeeded();
+    const box = await part.boundingBox();
+    if (!box) throw new Error("it is not on the screen");
+    expect(box.x + box.width).toBeLessThanOrEqual(860);
+    // And nothing of what is in it stands out of it.
+    expect(
+      await part.evaluate((it) => it.scrollWidth - it.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+  expect(await violations(page)).toEqual([]);
+});
+
+test("zoom_200_notices_and_limits: at twice the size, the next step is in view", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  await toSize(ws, 1440, 900);
+  await ws.goober.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.setZoomFactor(2),
+  );
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(720);
+  await ws.open("home", "limits");
+  await expect(page.locator("main h1")).toHaveText("Spending limits");
+  const use = page.getByRole("button", { name: "Use these limits" });
+  await expectInside(page, use);
+  expect(await violations(page)).toEqual([]);
+
+  // Two things to say about an agent who has just joined: one after the other.
+  const { margo, project } = await ws.talk();
+  const { id: session } = await ws.call("session.create", {
+    project_id: project,
+    title: "Only Margo",
+    agents: [margo],
+  });
+  await open(ws, session);
+  await ask(ws, session, "Yes.");
+  await page.getByRole("button", { name: "Add agent" }).click();
+  await page
+    .getByRole("form", { name: "Add an agent to this session" })
+    .getByRole("button", { name: "Add" })
+    .click();
+  const notices = page.locator(".talk-end .bar");
+  const row = page.locator(".composer-row");
+  await expect(bar(page, "joined")).toBeVisible();
+  await expect(notices).toHaveCount(1);
+  await expectInside(page, bar(page, "joined"), field(page), row);
+  await field(page).fill("@finch and you?");
+  await expect(bar(page, "provider")).toBeVisible();
+  await expect(notices).toHaveCount(1);
+  await expectInside(page, bar(page, "provider"), field(page), row);
+  await field(page).fill("");
+  await expect(bar(page, "joined")).toBeVisible();
+  // Some of what was said is still above it.
+  const log = await page.locator(".log").boundingBox();
+  expect(log?.height).toBeGreaterThan(40);
 });

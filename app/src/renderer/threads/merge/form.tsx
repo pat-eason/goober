@@ -274,7 +274,7 @@ function Writing({
     ) : (
       <>
         {" "}
-        (<Amount micro={price} /> at most)
+        (<Amount micro={price} isMost /> at most)
       </>
     );
   return (

@@ -304,6 +304,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.message-cost::first-letter {
+  text-transform: uppercase;
+}
+
 /* All the digits, for whoever is in the message or the question with the
    keyboard. With a mouse they are in the tooltip. */
 :not(:is(.message, .bar):is(:focus-visible, :has(:focus-visible)) *).exact {
@@ -443,6 +447,11 @@
   border-block-start: var(--edge) solid var(--color-card-edge-strong);
 }
 
+/* What has a frame begins as far below the name as the letters of a text do. */
+.text > :is(.code-block, .table):first-child {
+  margin-block-start: var(--space-2);
+}
+
 .text :not(pre) > code {
   padding: 1px 5px;
   background: var(--color-well);
@@ -528,6 +537,14 @@
   font-family: var(--font-code);
   font-size: var(--text-code);
   unicode-bidi: isolate;
+}
+
+.text :is(.code, .hidden-character) {
+  font-size: var(--text-code-inside);
+}
+
+.text .code .hidden-character {
+  font-size: inherit;
 }
 
 .link {
@@ -801,7 +818,8 @@
 
 /* Two conversations side by side in a small window. Buttons that have a picture
    leave their word, and the agents their names, to the tooltip and to a screen
-   reader, so that each header and each field keeps to one row. */
+   reader, so that each header and each field keeps to one row. A header that
+   can't goes on in a second one, or it would cut off who takes part. */
 @container session (width < 520px) {
   .composer-row > .button > .word,
   .session-header [data-level="calm"] > .name,
@@ -814,13 +832,23 @@
   }
 
   .session-header {
+    flex-wrap: wrap;
     gap: var(--space-2);
+  }
+
+  .session-header > .session-who {
+    flex-basis: auto;
   }
 }
 
-/* Very little height: what was said keeps some of it. */
+/* Very little height: what was said keeps some of it, and less than otherwise
+   when there is a notice above the field. The button that sends stays in view. */
 @media (height < 520px) {
   .composer textarea {
     min-height: calc(var(--text-reading) * 1.5);
+  }
+
+  .talk-end {
+    max-height: calc(100% - var(--text-reading) * 3);
   }
 }

@@ -356,6 +356,8 @@ input:is([type="checkbox"], [type="radio"]) {
   flex: 1 1 200px;
   flex-direction: column;
   min-width: 0;
+  /* The id of a model is one long word. */
+  overflow-wrap: anywhere;
 }
 
 .about-name {

@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect } from "react";
 import { SettingsIcon } from "../nav/icons.tsx";
+import { PROJECTS } from "../nav/places.ts";
 import { Ready } from "../nav/ready.tsx";
 import { BackLink, useWayBack } from "../nav/way-back.tsx";
 import { addressOf, go, parseRoute, useRoute } from "../shell/routes.ts";
@@ -44,10 +45,28 @@ export function SettingsNav() {
 }
 
 /**
+ * The conversation that this window was in right before the settings, as in an
+ * address. Empty when it was anywhere else.
+ */
+let conversation: readonly string[] = [];
+
+function noteConversation(): void {
+  const { screen, rest } = parseRoute(location.hash);
+  if (screen === "settings") return;
+  const [kind, id, part] = rest;
+  const isOne = screen === PROJECTS && kind === "session" && id !== undefined;
+  // What can be set for a session is no conversation, and it is one step before.
+  const until = part === "settings" ? 2 : undefined;
+  conversation = isOne ? [screen, ...rest.slice(0, until)] : [];
+}
+
+/**
  * "Settings…" in the menu of the app, or Command and comma. Whoever is in the
  * settings already stays at their place. Called once, when the page begins.
  */
 export function listenForSettings(): void {
+  noteConversation();
+  window.addEventListener("hashchange", noteConversation);
   window.goober.onMenu((choice) => {
     if (
       choice === "settings" &&
@@ -105,7 +124,7 @@ function Frame({
   from: readonly string[];
   children: ReactNode;
 }) {
-  const way = useWayBack(from);
+  const way = useWayBack(from.length > 0 ? from : conversation);
   return (
     <>
       <Slot name="crumbs">Settings</Slot>

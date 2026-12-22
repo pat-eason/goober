@@ -54,9 +54,13 @@ function inDollars(micro: number): string {
   return `$${whole}.${rest.replace(/0{1,4}$/, "")}`;
 }
 
-/** The same with two digits that count, rounded up. Only for less than $1. */
+/**
+ * The same with two digits that count and no more than four places, rounded up.
+ * Only for less than $1.
+ */
 function atAGlance(micro: number): string {
-  const step = 10 ** Math.max(0, String(micro).length - 2);
+  if (micro > 0 && micro < 100) return "less than $0.0001";
+  const step = 10 ** Math.max(2, String(micro).length - 2);
   return inDollars(Math.ceil(micro / step) * step);
 }
 
@@ -513,9 +517,9 @@ test("cost: each reply shows what the books say, and says when nobody knows", as
   for (const { id, cost } of books) {
     const message = page.locator(`[data-message="${id}"]`);
     const amount = message.locator(".message-cost .amount");
-    await expect(amount).toHaveText(atAGlance(cost as number), {
-      useInnerText: true,
-    });
+    // It begins the line, so its first letter can be a large one.
+    const asSeen = { useInnerText: true, ignoreCase: true };
+    await expect(amount).toHaveText(atAGlance(cost as number), asSeen);
     // Every digit for whoever asks, with the mouse or with the keyboard.
     const exact = inDollars(cost as number);
     if (exact === atAGlance(cost as number)) continue;
@@ -526,10 +530,10 @@ test("cost: each reply shows what the books say, and says when nobody knows", as
       await page.keyboard.press("ArrowUp");
     await expect(amount).toHaveText(
       `${atAGlance(cost as number)}, exactly ${exact}`,
-      { useInnerText: true },
+      asSeen,
     );
   }
-  expect(rounded).toBe(2);
+  expect(rounded).toBe(3);
   const total = books.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
   await expect(page.locator(".session-cost")).toHaveAttribute(
     "title",

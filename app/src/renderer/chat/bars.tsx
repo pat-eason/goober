@@ -5,10 +5,11 @@ import type { Burst, Message, Question } from "@goober/protocol";
 import { type MouseEvent, useEffect, useState } from "react";
 import { shareOf, type Use } from "../context-meter/words.ts";
 import { plainName } from "../identifiers/names.tsx";
+import { useHasKey } from "../nav/data/keys.ts";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
-import { roundDollars, showDollars } from "../settings/money.ts";
+import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -91,8 +92,8 @@ interface Asked {
   link?: { href: string; label: string };
 }
 
-const money = (micro: number | null) =>
-  micro === null ? "an unknown amount" : roundDollars(micro);
+const money = (micro: number | null, show = spentDollars) =>
+  micro === null ? "an unknown amount" : show(micro);
 
 /** All the digits of what is rounded in the question. Undefined without any. */
 export function exactly(question: Question): string | undefined {
@@ -107,14 +108,34 @@ export function exactly(question: Question): string | undefined {
 const LITELLM_LINK = { href: placeOf.litellm, label: "Open LiteLLM" };
 
 /** The inbox asks the same, in the same words. */
-export function wordsFor(
+export function useWordsFor(
   question: Question,
   who: Participant | undefined,
+): Asked;
+export function useWordsFor(
+  question: Question | undefined,
+  who: Participant | undefined,
+): Asked | undefined;
+export function useWordsFor(
+  question: Question | undefined,
+  who: Participant | undefined,
+): Asked | undefined {
+  const hasKey = useHasKey(
+    question?.code === "no_key" ? who?.agent.provider : undefined,
+  );
+  return question && wordsFor(question, who, hasKey);
+}
+
+/** `hasKey` is whether the agent has got a key since it was held back. */
+function wordsFor(
+  question: Question,
+  who: Participant | undefined,
+  hasKey: boolean,
 ): Asked {
   const name = who ? nameOf(who) : "An agent";
   const { code, reason } = question;
   const [reserve, spent, limit] = [
-    money(question.reserve_micro_usd),
+    money(question.reserve_micro_usd, roundDollars),
     money(question.spent_micro_usd),
     // The user has chosen it, so it is as it was typed.
     question.limit_micro_usd === null
@@ -176,6 +197,12 @@ export function wordsFor(
         link: LITELLM_LINK,
       };
     case "no_key":
+      if (hasKey && who)
+        return {
+          title: `${name} has a key now.`,
+          text: `The key for ${providerName(who.agent.provider)} is set. Try again, and ${name} answers.`,
+          yes: "Try again",
+        };
       if (who?.agent.provider === LITELLM)
         return {
           title: `${name} has no key to answer with.`,
@@ -220,7 +247,7 @@ export function Asking({
   question: Question;
   who: Participant | undefined;
 }) {
-  const { title, text, yes, link } = wordsFor(question, who);
+  const { title, text, yes, link } = useWordsFor(question, who);
   const exact = exactly(question);
   const { busy, problem, run } = useAction();
   useEffect(() => announce(`${title} ${text}`), [title, text]);

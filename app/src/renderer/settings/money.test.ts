@@ -4,6 +4,7 @@ import {
   parseDollars,
   roundDollars,
   showDollars,
+  spentDollars,
 } from "./money.ts";
 
 test("dollars become whole millionths", () => {
@@ -72,10 +73,13 @@ test("an amount is shown as it is stored", () => {
 test("a cost has two digits that count, and is never less than it was", () => {
   for (const [micro, text] of [
     [0, "$0.00"],
-    [1, "$0.000001"],
-    [99, "$0.000099"],
-    [101, "$0.00011"],
+    [1, "$0.0001"],
+    [100, "$0.0001"],
+    [101, "$0.0002"],
     [600, "$0.0006"],
+    [650, "$0.0007"],
+    [3_604, "$0.0037"],
+    [9_999, "$0.01"],
     [10_882, "$0.011"],
     [96_044, "$0.097"],
     [100_000, "$0.10"],
@@ -86,6 +90,23 @@ test("a cost has two digits that count, and is never less than it was", () => {
     [1_000_000_000_000, "$1000000.00"],
   ] as const)
     expect(roundDollars(micro), String(micro)).toBe(text);
+  // What was spent is as it was, when it is less than anything to speak of.
+  expect([0, 1, 99, 100, 650].map(spentDollars)).toEqual([
+    "$0.00",
+    "less than $0.0001",
+    "less than $0.0001",
+    "$0.0001",
+    "$0.0007",
+  ]);
+});
+
+test("a sum never looks smaller than one of its parts", () => {
+  let before = 0;
+  for (let micro = 1; micro < 2_000_000; micro += micro < 20_000 ? 1 : 997) {
+    const shown = parseDollars(roundDollars(micro)) ?? 0;
+    if (shown < Math.max(before, micro)) expect(micro).toBe(shown);
+    before = shown;
+  }
 });
 
 test("an amount for reading", () => {
