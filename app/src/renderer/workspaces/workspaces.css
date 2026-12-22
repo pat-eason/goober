@@ -353,6 +353,13 @@ details.setup-box {
   min-width: 0;
 }
 
+.fix h3 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+/* In one line, however much is said above each of them. */
 .fix > .button {
   margin-block-start: auto;
 }
