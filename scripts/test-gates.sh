@@ -158,6 +158,16 @@ seed_fail "naming_litellm window title" $G app/src/main/window.ts "const w = { t
 seed_fail "naming_litellm document title" $G app/src/renderer/a.ts 'document.title = "LiteLLM";'
 seed_pass "naming_litellm docs" $G docs/a.md 'Goober can use a LiteLLM that you run.'
 seed_pass "naming_litellm a heading" $G app/src/renderer/a.tsx 'const page = { title: "LiteLLM" };'
+seed_fail "naming_codex package name" $G app/package.json '{"name": "goober-codex"}'
+seed_fail "naming_codex crate" $G crates/x/Cargo.toml 'name = "codex-desk"'
+seed_fail "naming_codex appId" $G app/builder.yml 'appId: com.example.codex'
+seed_fail "naming_codex productName" $G app/builder.yml 'productName: Goober for Codex'
+seed_fail "naming_codex window title" $G app/src/main/window.ts "const w = { title: 'Codex' };"
+seed_fail "naming_codex document title" $G app/src/renderer/index.html '<title>Codex</title>'
+seed_fail "naming_codex feature constant" $G crates/x/src/a.rs 'const FEATURE_NAME: &str = "Codex panel";'
+seed_pass "naming_codex docs" $G docs/a.md 'Goober runs Codex in a terminal.'
+seed_pass "naming_codex a table of names" $G app/src/renderer/a.ts 'const NAMES = { codex: "Codex" };'
+seed_pass "naming_codex starting it" $G crates/x/src/a.rs 'Command::new("codex")'
 
 # --- check-data-dir ---------------------------------------------------------
 G=check-data-dir

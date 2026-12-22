@@ -850,6 +850,36 @@ each point relies on in Codex's source is in [CODEX.md](CODEX.md), with links.
   report. A Codex run is never parked: Codex does not say what goes on after a
   turn, and parking could leave its commands running.
 
+## Finding a coding tool, and allowing it to report
+
+- **A path is a program (I3, I5).** A tool is looked for with the user's login
+  shell. For one that the shell does not find, the user can give a path, and
+  Goober starts what is there. Only the app's own window can set it
+  (`coding_tool.set_path` takes an `AppOrigin`): not an agent, not the assistant
+  and no tool outside of Goober, also not through the settings.
+- **What is taken.** An absolute path, or one that begins with `~/`, to a regular
+  file that the user can run, whose name begins with that of the tool's own
+  program. That is checked before it is stored and again before each use, because
+  the file can be another one by then. Links are followed. The name keeps
+  somebody from starting another program by mistake. It is no proof of what the
+  file does, and Goober has none.
+- **No shell reads it.** The program is started from a list of arguments, so
+  spaces, quotes and `;` in a path are letters of a name. A path with control
+  characters is refused, and the app writes out letters that hide something.
+- **Looking has a price.** It runs the start-up files of the user's shell and asks
+  the tool for its version. The app does that when somebody opens a screen that
+  shows it, comes back to the window after a while, or asks. A shell that hangs
+  is given up after 20 seconds.
+- **What to trust is shown and not done.** The app shows the commands of Goober's
+  that Codex will ask about, in full, as the engine passes them. It cannot give
+  that trust, does not read whether it was given, and says so. It names the number
+  of commands, how they begin, and that nothing follows the name of the event. It
+  never says to trust a folder or everything at once. A test reads every sentence
+  about trust on that page.
+- **A project's own settings.** The app says that they are there and where, before
+  anything is started. It does not open them and does not say what it thinks of
+  them.
+
 ## Terminals in the app
 
 What a program prints is untrusted, whoever started it: it can be a file, a web

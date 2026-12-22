@@ -244,6 +244,16 @@ The inbox does not list it. When the program ends it is `ended`.
 3. Trust the six whose command starts with the path of Goober's `goober-hook`
    and `--tool codex`, and only those. Others come from this project or your own
    settings.
+4. Read each command to its end. After the name of the event there is nothing
+   more. A hook of a project can begin like Goober's and go on with `;` and a
+   command of its own, and then it is not Goober's.
+
+The settings of the app show the six in full, under Coding tools, Turn on
+reporting. They are the ones that the next run gets: the engine makes the list for
+the page from the same code that writes the `-c` value (`to_trust` in
+`goober-agents`), and a test compares the page with what a stand-in for Codex was
+started with. The page starts nothing and opens no file. It copies on a click, and
+only the lines for somebody who wants to put the hooks into Codex's own settings.
 
 ## What a state is worth
 
