@@ -12,7 +12,8 @@ use std::path::Path;
 
 use delivery::Follower;
 use pr::{
-    MINUTE, NOON, SECOND, Stand, another, lines, mixed, remote, text, until_told, watch, with,
+    MINUTE, NOON, SECOND, Stand, another, lines, mixed, passed, remote, text, until_told, watch,
+    with,
 };
 use projws::{commit, git, write};
 use serde_json::{Value, json};
@@ -531,6 +532,9 @@ fn checks_that_are_unreadable() {
     for (code, answer, is) in [
         (1, json!([]), "checks_unreadable"),
         (8, json!({}), "checks_unreadable"),
+        // All have passed, and it says that something is wrong.
+        (1, passed(), "checks_unreadable"),
+        (8, passed(), "checks_unreadable"),
         (1, json!("oh"), "gh_failed"),
         (4, json!([]), "gh_not_signed_in"),
         (2, json!([]), "gh_cancelled"),

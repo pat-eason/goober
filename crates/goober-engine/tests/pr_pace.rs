@@ -286,6 +286,28 @@ fn questions_that_belong_together() {
     assert_eq!(stand.times("pr checks ")[2..], [MINUTE]);
 }
 
+/// Somebody sees the list of checks, so a look has one question more.
+#[test]
+fn room_for_the_required_ones() {
+    let mut stand = Stand::looked_at();
+    stand.pass(10 * SECOND);
+    assert_eq!(stand.refresh()["started"], json!(true));
+    stand.until_told();
+    // That makes four, so there is room for two.
+    stand.watch(true);
+    stand.pass(10 * SECOND);
+    assert_eq!(stand.refresh()["started"], json!(true));
+    for _ in 0..20 {
+        assert_eq!(stand.status()["state"], json!("read"));
+    }
+    stand.pass(40 * SECOND);
+    stand.until_told();
+    let last = &stand.starts_and_times()[5..];
+    let times: Vec<_> = last.iter().map(|it| it.0).collect();
+    assert_eq!(times, [MINUTE; 3], "{last:?}");
+    assert_eq!(stand.required(), 1);
+}
+
 /// What was read about one commit says nothing about the checks of the next.
 #[test]
 fn checks_of_another_commit() {
