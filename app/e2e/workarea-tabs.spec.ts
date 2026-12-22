@@ -822,6 +822,8 @@ test("address_threads_same: the address of the threads does what the button does
   const address = await hash(page);
   await desk.press("Meta+w");
   await desk.shows(`[${SESSION}] Terminal 1`);
+  // What comes next looks as it did before, so this has to be stored by then.
+  await desk.settled();
 
   await ws.open("projects");
   await follow(desk, "threads");
@@ -927,6 +929,7 @@ test("sidebar_switches_sessions: each has its own arrangement, and what runs the
   await desk.terminalBy("Meta+Shift+d");
   const first = `[${SESSION}] | [Terminal 1] | [Terminal 2]`;
   await desk.shows(first);
+  const here = await desk.settled();
 
   const other = await desk.another("Receipts");
   await ofSession(page, "Receipts").click();
@@ -934,7 +937,7 @@ test("sidebar_switches_sessions: each has its own arrangement, and what runs the
   await other.terminalBy("Meta+d");
   const second = "[Receipts, Session] | [Terminal 3]";
   await other.shows(second);
-  const stored = [await desk.stored(), await other.settled()];
+  const stored = [here, await other.settled()];
 
   const count = async () =>
     Math.max(
@@ -1051,9 +1054,13 @@ test("new_session_creates_late: a session is there once something is said, and t
   await desk.shows("[New session, Session] | [Terminal 1]");
   await expect(field(page)).toHaveValue("Where are the receipts?");
   expect(await count()).toBe(1);
-  const { layout } = await ws.call("work_layout.get", {
-    place: { new: project },
-  });
+  const taken = async () => {
+    const place = { new: project };
+    const { layout } = await ws.call("work_layout.get", { place });
+    return tabsIn(layout).map((tab) => [tab.id, tab.kind]);
+  };
+  await expect.poll(async () => (await taken()).length).toBe(2);
+  const before = await taken();
 
   await ws.script([{ text: ["In the drawer."] }]);
   await field(page).focus();
@@ -1064,9 +1071,7 @@ test("new_session_creates_late: a session is there once something is said, and t
   expect(await count()).toBe(2);
   const id = (await hash(page)).split("/")[3] as string;
   const now = await ws.call("work_layout.get", { place: { session: id } });
-  expect(tabsIn(now.layout).map((tab) => [tab.id, tab.kind])).toEqual(
-    tabsIn(layout).map((tab) => [tab.id, tab.kind]),
-  );
+  expect(tabsIn(now.layout).map((tab) => [tab.id, tab.kind])).toEqual(before);
   await desk.tab("Terminal 1").click();
   await desk.type("echo $x there");
   await desk.reads(/^kept there$/m);
