@@ -509,14 +509,14 @@ test("moving_keeps_screens: nothing is attached again, and no line is lost", asy
   await desk.type("clear; seq -f 'line %g' 1 12");
   await desk.reads(/^line 12$/m);
   await desk.terminalBy("Meta+d");
-  // It writes while everything around it, and it itself, is moved.
-  const LINES = 400;
+  // It writes while everything around it, and it itself, is moved, and for as
+  // long as that takes. A few screens of it are there in any case.
   await desk.script(
     "stream.pl",
-    `$| = 1; for (1..${LINES}) { print "n$_.\\n"; select(undef, undef, undef, 0.02) } print "over\\n"; sleep 60 while 1;`,
+    `$| = 1; my $n = 0; until ($n >= 100 &&-e "$ENV{HOME}/enough") { $n++; print "n$n.\\n"; select(undef, undef, undef, 0.02) } print "over: $n\\n"; sleep 60 while 1;`,
   );
   await desk.type("clear; exec perl ~/stream.pl");
-  await desk.reads(/^n1\.$/m);
+  await desk.reads(/^n\d+\.$/m);
   expect(await looks()).toBe(2);
   const still = desk.terminal("Terminal 1");
   const same = await still.elementHandle();
@@ -535,7 +535,9 @@ test("moving_keeps_screens: nothing is attached again, and no line is lost", asy
   await desk.press("Meta+Shift+Enter");
   await expect(desk.rows).toHaveCount(2);
 
-  await desk.reads(/^over$/m, stream);
+  await desk.script("enough", "");
+  await desk.reads(/^over: \d+$/m, stream);
+  const lines = Number(/^over: (\d+)$/m.exec(await screenOf(stream))?.[1]);
   // Each terminal was looked at once, and it is the same one on the page.
   expect(await looks()).toBe(2);
   expect(await still.evaluate((now, then) => now === then, same)).toBe(true);
@@ -552,7 +554,7 @@ test("moving_keeps_screens: nothing is attached again, and no line is lost", asy
     found.unshift(...page.filter((line) => !found.includes(line)));
   }
   expect(found).toEqual(
-    Array.from({ length: LINES }, (_, at) => `n${at + 1}.`),
+    Array.from({ length: lines }, (_, at) => `n${at + 1}.`),
   );
 });
 
