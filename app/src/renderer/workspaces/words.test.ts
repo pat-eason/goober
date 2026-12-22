@@ -8,8 +8,13 @@ import { CAN_TALK, DRAG_IT_BACK, FOLDER, SETUP, WAYS_OUT } from "./words.ts";
 
 const RENDERER = join(import.meta.dirname, "..");
 const HOME = "workspaces/words.ts";
-/** There "Use it as it is" is about what an agent has written. */
-const ABOUT_A_DRAFT = ["threads/merge/form.tsx"];
+/** Where the same words are about something else, and may change without these. */
+const ABOUT_OTHERS: Record<string, string[]> = {
+  // What an agent has written.
+  [SETUP.skip]: ["threads/merge/form.tsx"],
+  // Whether a program is on this Mac.
+  [FOLDER.check]: ["tools/card.tsx"],
+};
 
 const sources = readdirSync(RENDERER, { recursive: true, encoding: "utf8" })
   .filter((path) => /\.tsx?$/.test(path))
@@ -38,8 +43,8 @@ test("project_page_states_words: each is in one place of the source", () => {
   const all = [SETUP, FOLDER, WAYS_OUT].flatMap(textsIn);
   expect(all.length).toBeGreaterThan(18);
   for (const text of [...all, CAN_TALK]) {
-    const others = having(text).filter((path) => !ABOUT_A_DRAFT.includes(path));
-    expect(others, text).toEqual([HOME]);
+    const others = ABOUT_OTHERS[text] ?? [];
+    expect(having(text).sort(), text).toEqual([...others, HOME].sort());
   }
 });
 
