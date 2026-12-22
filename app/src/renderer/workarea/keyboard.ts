@@ -9,9 +9,12 @@ const isTextField = (target: EventTarget | null): boolean =>
   target.matches("input, textarea, [contenteditable]") &&
   target.closest(".terminal-pane") === null;
 
-/** They work wherever the keyboard is, and not while something else is asked. */
+/**
+ * They work wherever the keyboard is, and not while something else is asked.
+ * Several can listen, each for keys of its own.
+ */
 export function useKeys(
-  act: Readonly<Record<Action, () => void>>,
+  act: Readonly<Partial<Record<Action, () => void>>>,
   hasTab: boolean,
 ): void {
   const now = useRef({ act, hasTab });
@@ -20,6 +23,8 @@ export function useKeys(
     const onKey = (event: KeyboardEvent) => {
       const action = actionOf(event);
       if (action === undefined || event.defaultPrevented) return;
+      const run = now.current.act[action];
+      if (run === undefined) return;
       const { isForText, repeats } = KEYS[action];
       if (isForText && isTextField(event.target)) return;
       const asks = document.querySelector(
@@ -29,7 +34,7 @@ export function useKeys(
       if (action === "close_tab" && !now.current.hasTab && !asks) return;
       event.preventDefault();
       if (asks || (event.repeat && !repeats)) return;
-      now.current.act[action]();
+      run();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

@@ -31,7 +31,7 @@ import { newIds } from "./data/ids.ts";
 import { useMarks } from "./data/marks.ts";
 import { DividerLine } from "./divider.tsx";
 import { useKeptFocus, useKeys } from "./keyboard.ts";
-import type { Action } from "./keys.ts";
+import type { AreaAction } from "./keys.ts";
 import {
   type Doubt,
   factsOf,
@@ -86,6 +86,7 @@ export function WorkArea({
   project,
   label,
   empty,
+  held = false,
   children,
 }: {
   place: Place;
@@ -95,6 +96,8 @@ export function WorkArea({
   label: string;
   /** Shown while no tab is open. */
   empty?: ReactNode;
+  /** What is beside it is being sized, and its programs wait for the end. */
+  held?: boolean;
   /** Once the tabs are on the page, and after them in it. */
   children?: ReactNode;
 }) {
@@ -124,7 +127,7 @@ export function WorkArea({
       {layout !== undefined && room !== undefined && (
         <>
           <Panes
-            {...{ area, layout, project, empty, isNarrow, room, section }}
+            {...{ area, layout, project, empty, isNarrow, held, room, section }}
           />
           {children}
         </>
@@ -148,6 +151,7 @@ function Panes({
   project,
   empty,
   isNarrow,
+  held,
   room,
   section,
 }: {
@@ -156,6 +160,7 @@ function Panes({
   project: string | undefined;
   empty: ReactNode;
   isNarrow: boolean;
+  held: boolean;
   room: Rect;
   section: RefObject<HTMLElement | null>;
 }) {
@@ -421,7 +426,7 @@ function Panes({
       );
   };
 
-  const act: Record<Action, () => void> = {
+  const act: Record<AreaAction, () => void> = {
     new_terminal: () => start("pane_in_use"),
     split_right: () => start("split_right"),
     split_below: () => start("split_below"),
@@ -587,7 +592,7 @@ function Panes({
                 place={place}
                 project={project}
                 shown={rect !== undefined}
-                held={sizing !== undefined}
+                held={held || sizing !== undefined}
                 turned={turns}
                 close={canClose(each.facts) ? () => close(tab) : undefined}
               />

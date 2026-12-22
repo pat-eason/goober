@@ -22,7 +22,11 @@ export type Action =
   | "pane_below"
   | "tab_row"
   | "list"
-  | "next_waiting";
+  | "next_waiting"
+  | "drawer";
+
+/** Those that the area itself does. What is beside it hears of its own key. */
+export type AreaAction = Exclude<Action, "drawer">;
 
 export interface Key {
   /** As `KeyboardEvent.key` has it without other keys. */
@@ -70,6 +74,8 @@ export const KEYS: Readonly<Record<Action, Key>> = {
   tab_row: { key: "ArrowUp", code: "ArrowUp", isForText: true },
   list: { key: "p", code: "KeyP" },
   next_waiting: { key: "u", code: "KeyU" },
+  // Where other editors have what is at that side of the window.
+  drawer: { key: "b", code: "KeyB", option: true },
 };
 
 type Pressed = Pick<

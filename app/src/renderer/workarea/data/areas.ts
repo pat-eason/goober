@@ -1,7 +1,12 @@
 // The arrangements that this window has asked for, each kept as in area.ts, and
 // what the engine says about them.
 
-import type { LayoutNode, Place, WorkLayoutChanged } from "@goober/protocol";
+import type {
+  Drawer,
+  LayoutNode,
+  Place,
+  WorkLayoutChanged,
+} from "@goober/protocol";
 import { useEffect, useSyncExternalStore } from "react";
 import { listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
@@ -9,8 +14,13 @@ import { Area, type AreaState, placeKey } from "./area.ts";
 
 const engine = {
   get: (place: Place) => call("work_layout.get", { place }),
-  set: (place: Place, layout: LayoutNode, base: number) =>
-    call("work_layout.set", { place, layout, base_version: base }),
+  set: (place: Place, layout: LayoutNode, base: number, drawer?: Drawer) =>
+    call("work_layout.set", {
+      place,
+      layout,
+      ...(drawer && { drawer }),
+      base_version: base,
+    }),
 };
 
 const areas = new Map<string, Area>();

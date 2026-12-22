@@ -4,6 +4,7 @@
 
 import type { Project, Session } from "@goober/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { WithDrawer } from "../drawer/drawer.tsx";
 import { Name, SessionName } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
@@ -42,6 +43,7 @@ export function SessionWork({
     <Work
       place={place}
       project={project}
+      session={session}
       title={<SessionName of={session} />}
       crumbs={(tab) => (
         <Trail
@@ -88,11 +90,14 @@ const NEW_SESSION = "New session";
 function Work({
   place,
   project,
+  session,
   title,
   crumbs,
 }: {
   place: { session: string } | { new: string };
   project: Project;
+  /** What has a drawer. One that is still to begin has none. */
+  session?: Session;
   title: ReactNode;
   /** With the name of the tab in use, if that is not the session's own. */
   crumbs: (tab: ReactNode) => ReactNode;
@@ -100,13 +105,22 @@ function Work({
   // What the user came from. If the keyboard is somewhere else by the time that
   // the tabs are here, it stays there.
   const [from] = useState(() => document.activeElement);
+  const work = (held: boolean) => (
+    <WorkArea place={place} project={project.id} label="Work area" held={held}>
+      <Address area={areaOf(place)} from={from} />
+    </WorkArea>
+  );
   return (
     <div className="workspace">
       <h1 className="unseen">{title}</h1>
       <Crumbs place={place} crumbs={crumbs} />
-      <WorkArea place={place} project={project.id} label="Work area">
-        <Address area={areaOf(place)} from={from} />
-      </WorkArea>
+      {session === undefined ? (
+        work(false)
+      ) : (
+        <WithDrawer session={session} project={project}>
+          {work}
+        </WithDrawer>
+      )}
     </div>
   );
 }

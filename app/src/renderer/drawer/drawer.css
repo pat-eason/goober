@@ -1,0 +1,207 @@
+/* The drawer beside the tabs of a session. */
+
+.beside {
+  position: relative;
+  display: flex;
+  flex: 1 1 0px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* What lies on top of something in there stays below what lies over all of it. */
+.beside > .work-area {
+  isolation: isolate;
+}
+
+.drawer {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-panel);
+  border-inline-start: var(--edge) solid var(--color-card-edge-strong);
+  font-size: var(--text-interface);
+}
+
+.drawer:focus-visible {
+  outline: none;
+}
+
+.drawer[data-over] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 1;
+  border-inline-start-width: 2px;
+}
+
+/* On its edge, and wider than what is seen of it. */
+.drawer-edge {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -5px;
+  z-index: 1;
+  width: 9px;
+  cursor: col-resize;
+}
+
+.drawer-edge::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 3px;
+  width: 3px;
+  content: "";
+}
+
+.drawer-edge:is(:hover, :focus-visible, :active) {
+  outline: none;
+}
+
+.drawer-edge:is(:hover, :focus-visible, :active)::before {
+  background: var(--color-focus);
+}
+
+/* As high as the row of tabs beside it, so that the lines below them meet. */
+.drawer-head {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: calc(var(--size-control) + 6px);
+  padding-inline: var(--space-2);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+}
+
+.drawer-tabs {
+  display: flex;
+  min-width: 0;
+}
+
+.drawer-tab,
+.drawer-close,
+.drawer-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: none;
+  border: 0;
+  color: var(--color-ink-soft);
+  font: inherit;
+  cursor: pointer;
+}
+
+.drawer-tab {
+  padding: 0 var(--space-3);
+  font-weight: var(--weight-medium);
+}
+
+.drawer-tab .icon,
+.drawer-close .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+.drawer-tab:hover {
+  color: var(--color-ink);
+}
+
+.drawer-tab[aria-selected="true"] {
+  box-shadow: inset 0 -2px var(--color-track);
+  color: var(--color-ink);
+}
+
+/* Inside, because the row cuts off what is around it. */
+.drawer-tab:focus-visible {
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.drawer-close,
+.drawer-button {
+  flex: none;
+  align-self: center;
+  border-radius: var(--radius-inner);
+}
+
+.drawer-close {
+  width: calc(var(--size-control) - 6px);
+  height: calc(var(--size-control) - 6px);
+  margin-inline-start: auto;
+}
+
+.drawer-button {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+:is(.drawer-close, .drawer-button):hover,
+.drawer-button[aria-expanded="true"] {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.drawer-about {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+}
+
+.drawer-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.drawer-line .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+  color: var(--color-ink-soft);
+}
+
+.drawer-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.drawer-shared {
+  flex: none;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+/* The folder is what nobody finds anywhere else, so the name gives way. */
+.drawer-project {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-part {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* A name that is cut in its middle. */
+.cut {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.cut-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cut-end {
+  flex: none;
+}

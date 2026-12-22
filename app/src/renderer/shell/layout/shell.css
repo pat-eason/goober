@@ -114,11 +114,21 @@ a {
 }
 
 .actions,
+.drawer-buttons,
 .meters {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+.actions,
+.meters {
   margin-inline-start: auto;
+}
+
+/* Most screens have no drawer, and then it takes no gap either. */
+.drawer-buttons:empty {
+  display: none;
 }
 
 .banner {
