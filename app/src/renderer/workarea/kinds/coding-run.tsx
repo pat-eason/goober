@@ -7,6 +7,7 @@ import { TOOL_NAMES } from "../../settings/tools.tsx";
 import * as terminals from "../../terminal/data.ts";
 import { TerminalPane } from "../../terminal/pane.tsx";
 import { areRunsKnown, goesOn, readRuns, watchRuns } from "../data/runs.ts";
+import { useSeen } from "../data/seen.ts";
 import {
   fullName,
   type PanelProps,
@@ -41,6 +42,7 @@ function facts(id: string | null): TabFacts {
 
 function Panel({ id, facts, shown, held, turned, close }: PanelProps) {
   const terminal = terminalOf(id);
+  useSeen(id, shown);
   if (terminal === null)
     return (
       <p className="empty">

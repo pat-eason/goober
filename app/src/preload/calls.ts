@@ -10,6 +10,7 @@ import type {
   Agent,
   AgentDetails,
   AllowedSite,
+  AnswerInboxItem,
   Burst,
   ById,
   ChannelPurge,
@@ -46,6 +47,7 @@ import type {
   ForkThread,
   GetSettings,
   GetSetupLog,
+  Inbox,
   InPlace,
   LastSession,
   LeaveOutTask,
@@ -316,6 +318,8 @@ export interface Calls {
   "terminal.rename": Call<RenameTerminal, Versioned<Terminal>>;
   "coding_run.get": Call<ById, Versioned<CodingRun>>;
   "coding_run.list": Call<ListCodingRuns, Page<CodingRun>>;
+  // Whenever its terminal is in front of the user, and only then.
+  "coding_run.seen": Call<ById, Empty>;
   "coding_tool.check": Call<CheckCodingTool, CodingToolChecked>;
   "coding_tool.set_path": Call<SetCodingToolPath, Empty>;
   "coding_tool.hooks": Call<ShowCodingToolHooks, CodingToolHooks>;
@@ -323,6 +327,9 @@ export interface Calls {
     ProjectToolSettings,
     ProjectToolSettingsFound
   >;
+  "inbox.items": Call<Empty, Versioned<Inbox>>;
+  // Only for a button that the user pressed, or the number of a decision.
+  "inbox.answer": Call<AnswerInboxItem, Versioned<Inbox>>;
   "work_layout.get": Call<InPlace, WorkLayout>;
   "work_layout.set": Call<SetWorkLayout, WorkLayout>;
   "work_layout.touch": Call<InPlace, Empty>;

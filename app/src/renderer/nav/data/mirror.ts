@@ -174,6 +174,17 @@ export class Mirror<K extends Kinds> {
     await this.#changes.get(keyOf({ name, id }));
   }
 
+  /**
+   * The same for all things of a kind. For a question to the engine whose answer
+   * is about more of them, and is not to be from before what the page shows.
+   */
+  async settledAll(name: keyof K & string): Promise<void> {
+    const start = keyOf({ name, id: "" });
+    const of = ([key]: [string, unknown]) => key.startsWith(start);
+    const changes = [...this.#changes].filter(of);
+    await Promise.all(changes.map(([, change]) => change));
+  }
+
   #goOn(): void {
     clearTimeout(this.#pause);
     this.#pause = undefined;

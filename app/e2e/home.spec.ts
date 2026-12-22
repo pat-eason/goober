@@ -346,7 +346,7 @@ test("recent_sessions: they are named by what is in them, and one that asks says
   await ws.call("limits.set", { burst_ask: { micro_usd: 1 } });
   await say(session, "And the payment step?");
   await expect(recent(page).nth(1)).toContainText("waits for your answer");
-  await expect(page.locator("main [data-waiting]")).toHaveCount(1);
+  await expect(page.locator(".home-recent [data-waiting]")).toHaveCount(1);
   await expect(recent(page).nth(1).locator("[data-waiting]")).toHaveCount(1);
   await openHome(ws);
   await expect(recent(page).first()).toContainText("Payment step");

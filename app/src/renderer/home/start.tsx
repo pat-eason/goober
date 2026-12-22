@@ -17,6 +17,7 @@ import { stillToAnswer } from "../chat/data/mentions.ts";
 import { outbox, useDraft, useToday } from "../chat/data/talk.ts";
 import { Avatar, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
+import { isWanted } from "../inbox/view.ts";
 import { explainCode } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
 import { goTo, here, placeOf } from "../nav/places.ts";
@@ -61,12 +62,19 @@ export const addToMessageBox = (words: string): void =>
 export function Start({
   wanted,
   greeting,
+  isBelow = false,
+  isAside = false,
 }: {
   /** The project in the address. */
   wanted: string | undefined;
   greeting: ReactNode;
+  /** Something else comes first, and this is as small as it can be. */
+  isBelow?: boolean;
+  /** The user has come for that, and has the keyboard there. */
+  isAside?: boolean;
 }) {
   const heading = useId();
+  const Heading = isBelow ? "h2" : "h1";
   const [channels, projects] = [useAll("channels"), useAll("projects")];
   const agents = useAll("agents");
   const { offered, project, choose, ...who } = useNewSession(wanted);
@@ -91,10 +99,12 @@ export function Start({
 
   const card = useRef<HTMLElement>(null);
   const field = useRef<ComposerHandle>(null);
-  useEffect(() => {
+  const begins = useEffectEvent(() => {
+    if (isAside || isWanted()) return;
     // After the frame around it, which gives the keyboard to the screen.
     queueMicrotask(() => field.current?.focus());
-  }, []);
+  });
+  useEffect(() => begins(), []);
 
   const start = useAction("Not started.");
   const { state } = useEngineStatus();
@@ -129,7 +139,12 @@ export function Start({
   };
 
   return (
-    <section className="home-card" ref={card} aria-labelledby={heading}>
+    <section
+      className="home-card"
+      data-below={isBelow || undefined}
+      ref={card}
+      aria-labelledby={heading}
+    >
       <Composer
         ref={field}
         line={NEW}
@@ -148,9 +163,9 @@ export function Start({
         nobody={project && all.length > 0 ? NOBODY : ""}
         before={
           <>
-            <h1 className="home-greeting" id={heading}>
-              {greeting}
-            </h1>
+            <Heading className="home-greeting" id={heading}>
+              {isBelow ? "Start something new" : greeting}
+            </Heading>
             {need && <Missing key={need.code} need={need} />}
             {need === undefined && project && (
               <Folder key={project.id} project={project} />

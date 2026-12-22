@@ -355,6 +355,23 @@ test("what has to come after a change can wait for it", async () => {
   expect(settled).toBe(true);
 });
 
+test("what is about all of a kind waits for the changes of each of them", async () => {
+  await loaded();
+  await mirror.settledAll("words");
+  const first = change("a", "1");
+  const second = change("b", "2");
+  const said: string[] = [];
+  const waiting = mirror.settledAll("words").then(() => said.push("words"));
+  first.answer.resolve(engine.write("a", "1"));
+  await first.done;
+  await settle();
+  expect(said).toEqual([]);
+  second.answer.reject(new Error("no"));
+  await expect(second.done).rejects.toThrow("no");
+  await waiting;
+  expect(said).toEqual(["words"]);
+});
+
 test("whoever watches is told of each change, until they leave", async () => {
   let told = 0;
   const leave = mirror.watch(() => told++);

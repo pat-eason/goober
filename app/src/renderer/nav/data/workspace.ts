@@ -601,6 +601,10 @@ export const setSessionState = (
     () => call(SESSION[state], { id }),
   );
 
+/** Once the engine has every change of a session that the page shows already. */
+export const sessionsSettled = (): Promise<void> =>
+  mirror.settledAll("sessions");
+
 /** Null goes back to the default. */
 export const setSetting = <K extends Key>(
   key: K,

@@ -166,6 +166,8 @@ test("navigation: a page cannot pretend to be the user", async ({ goober }) => {
   await goober.connected();
   const opened = await catchOpened(goober);
   await addLinks(page, { bait: "https://example.com/?secret" });
+  // Until Home knows what to begin with it has another heading.
+  await expect(page.locator("h1")).toContainText("Four steps");
   // Its best chance is right after the user has really clicked something. Then
   // it does all it can think of.
   await page.evaluate(() => {

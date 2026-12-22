@@ -1,0 +1,144 @@
+// What Goober says around the items. What an item is and what waits because of
+// it are the engine's words. What agents and tools wrote comes in as a name or a
+// quote and never makes up a sentence of its own.
+
+import type {
+  CodingQuestionAbout,
+  Decision,
+  DecisionWriter,
+  InboxAnswer,
+  InboxItem,
+  SuggestionKind,
+} from "@goober/protocol";
+import { ago } from "../home/when.ts";
+import { roundDollars } from "../settings/money.ts";
+import { nameOf } from "../tools/names.ts";
+
+const NUMBERS = [
+  "One",
+  "Two",
+  "Three",
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+];
+
+/** The number is the engine's, and everything that has it says the same. */
+export function headline(open: number): string {
+  if (open === 0) return "Nothing is waiting for you";
+  if (open === 1) return "One thing is waiting for you";
+  const number = NUMBERS[open - 1] ?? open.toLocaleString("en");
+  return `${number} things are waiting for you`;
+}
+
+/** Above the items of each class. */
+export const GROUPS: Readonly<Record<number, string>> = {
+  1: "Work has stopped",
+  2: "Blocked until you fix it",
+  3: "Nothing has stopped",
+};
+
+/** After what waits: "for 12 min", "since yesterday". */
+export function waiting(since: number, now: number): string {
+  const long = ago(since, now);
+  if (long === "now") return "since just now";
+  return /^\d/.test(long) ? `for ${long}` : `since ${long}`;
+}
+
+const isSame = (a: DecisionWriter, b: DecisionWriter): boolean =>
+  a.kind === b.kind &&
+  a.agent_id === b.agent_id &&
+  a.pairing_id === b.pairing_id;
+
+/** Whether whoever asked has also written all of the answers. */
+export const isByOne = ({ asked_by, answers }: Decision): boolean =>
+  answers.every(({ written_by }) => isSame(written_by, asked_by));
+
+export const wroteAll = (count: number): string =>
+  count === 2 ? "wrote both answers" : `wrote all ${count} answers`;
+
+const or = new Intl.ListFormat("en", { type: "disjunction" });
+const and = new Intl.ListFormat("en");
+const numbers = (count: number): string[] =>
+  Array.from({ length: count }, (_, at) => String(at + 1));
+
+/** What the number keys do, before and after there was time to read. */
+export const KEYS = {
+  ready: (count: number) => `Press ${or.format(numbers(count))} to choose.`,
+  early: (count: number) =>
+    `${and.format(numbers(count))} work once all of this was in view for a moment.`,
+} as const;
+
+/** A click that came before anybody could see what it was on. */
+export const TOO_EARLY =
+  "That was too soon to count, so nothing was answered. Press it again.";
+
+/** After what the engine says that a choice does, where agents are told. */
+export const NOBODY_GOES_ON = "If you want them to go on, write to them there.";
+
+/** Under what a coding tool asks. That its terminal takes it is said above. */
+export const ANSWER_THERE = "Goober never answers this for you.";
+export const NOT_SAID =
+  "It didn't say what it asks. Its terminal has all of it.";
+
+const ABOUT: Record<CodingQuestionAbout, string> = {
+  command: "wants to run this command",
+  file: "asks about this file",
+  url: "wants to open this address",
+  question: "asks this",
+};
+
+/** The sentence before the quote. */
+export const asks = (
+  tool: string | null,
+  about: CodingQuestionAbout | null,
+): string =>
+  `${tool === null ? "The coding agent" : nameOf(tool)} ${ABOUT[about ?? "question"]}:`;
+
+/** On a line of its own with each suggested task. */
+export const CHANGES: Record<SuggestionKind, string> = {
+  add: "New",
+  replace: "Changed",
+  drop: "To drop",
+};
+
+/** The button that spends, with what it can cost. */
+export const spends = (label: string, most: number | null): string =>
+  most === null
+    ? `${label}, at an unknown price`
+    : `${label}, for ${roundDollars(most)} at most`;
+
+/** When the answer came too late, and when it changed before there was one. */
+export const CHANGED = {
+  tried:
+    "This changed before your answer arrived, so nothing was answered. This is how it is now.",
+  read: "This has changed since you opened it. This is how it is now.",
+} as const;
+
+export const OVER = {
+  tried: "Nothing was answered, because this doesn't wait any more.",
+  read: "This doesn't wait any more. It was answered somewhere else, or it ended.",
+} as const;
+
+/** What became of an answer. `who` is the agent that it is about. */
+export function done(
+  { kind }: InboxItem,
+  answer: InboxAnswer,
+  who: string,
+): string {
+  if (typeof answer === "object") return `You chose answer ${answer.choose}.`;
+  switch (answer) {
+    case "go_on":
+      return kind === "burst_day_limit"
+        ? `Goober tries again for ${who}. If your limit still holds, it is back on the list.`
+        : `${who} goes on.`;
+    case "stop":
+      return "This round is over. The replies that are there stay.";
+    case "run_setup_again":
+      return "The setup is running again.";
+  }
+}

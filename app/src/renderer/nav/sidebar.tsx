@@ -9,6 +9,7 @@ import { TodayMeter } from "../chat/cost.tsx";
 import { toMessageBox } from "../home/start.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, SessionName } from "../identifiers/names.tsx";
+import { WaitingCount } from "../inbox/count.tsx";
 import { SearchButton, SmallSearchButton } from "../search/button.tsx";
 import { RowState, stateOfMore, useSessionState } from "../session/state.tsx";
 import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
@@ -30,6 +31,7 @@ export function Sidebar() {
   return (
     <>
       <Slot name="actions">
+        <WaitingCount />
         <SmallSearchButton />
         <NewSessionButton />
       </Slot>

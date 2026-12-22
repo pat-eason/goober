@@ -9,7 +9,7 @@ import type {
 } from "@goober/protocol";
 import { useEffect, useState } from "react";
 import { plainSession } from "../identifiers/names.tsx";
-import { readAll } from "../nav/data/workspace.ts";
+import { readAll, sessionsSettled } from "../nav/data/workspace.ts";
 import { call } from "../shell/engine.ts";
 import { signsOf } from "./keys.ts";
 import { KindIcon } from "./kinds/icon.tsx";
@@ -43,7 +43,9 @@ export function NewMenu({
   useEffect(() => {
     let wanted = true;
     const params = project === undefined ? {} : { project_id: project };
-    call("work_layout.elsewhere", params)
+    // What runs in a session that was closed a moment ago is among them.
+    sessionsSettled()
+      .then(() => call("work_layout.elsewhere", params))
       .then((found) => {
         if (wanted) setElsewhere(found);
       })

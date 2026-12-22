@@ -1,0 +1,180 @@
+// A question of a plan, with its answers. Agents and tools have written all of
+// it, so each text is a quote with its writer. No answer looks better than
+// another one, also not the one that whoever asked would take: that is said
+// after all of them.
+
+import type {
+  Decision,
+  DecisionAnswer,
+  DecisionWriter,
+  InboxItem,
+} from "@goober/protocol";
+import type { KeyboardEvent, RefObject } from "react";
+import { Name, plainName, written } from "../identifiers/names.tsx";
+import { useAll } from "../nav/data/workspace.ts";
+import { AnswerButton, type Answering } from "./answers.tsx";
+import { TO_READ_MS, useTimeToLook } from "./look.ts";
+import { Quote, Words } from "./quote.tsx";
+import { isByOne, KEYS, NOBODY_GOES_ON, wroteAll } from "./words.ts";
+
+/** Who asked or wrote something. Of a tool Goober knows no name here. */
+export function Writer({ of: { kind, agent_id } }: { of: DecisionWriter }) {
+  const agent = useAll("agents").get(agent_id ?? "");
+  switch (kind) {
+    case "user":
+      return "You";
+    case "assistant":
+      return "Goober's assistant";
+    case "outside":
+      return "An outside tool";
+    case "agent":
+      return agent === undefined ? "An agent" : <Name of={agent.name} />;
+  }
+}
+
+/**
+ * Nobody checks whose idea something is, so it is what the writer says, and the
+ * picture of the other agent is not beside it.
+ */
+function Origin({
+  answer,
+  isKnown,
+}: {
+  answer: DecisionAnswer;
+  isKnown: boolean;
+}) {
+  const { written_by, named_agent_id } = answer;
+  const named = useAll("agents").get(named_agent_id ?? "");
+  if (named === undefined) {
+    if (isKnown) return null;
+    return (
+      <p className="note">
+        Written by <Writer of={written_by} />
+      </p>
+    );
+  }
+  return (
+    <p className="note">
+      {isKnown ? (
+        <>
+          <Writer of={written_by} /> says
+        </>
+      ) : (
+        <>
+          Written by <Writer of={written_by} />, who says
+        </>
+      )}{" "}
+      it is {plainName(named.name)}'s idea
+    </p>
+  );
+}
+
+export function DecisionBody({
+  item,
+  decision,
+  answering,
+}: {
+  item: InboxItem;
+  decision: Decision;
+  answering: Answering;
+}) {
+  const { answers, opinion, asked_by, session_id } = decision;
+  const byOne = isByOne(decision);
+  const why = written(opinion?.why);
+  const does = item.answers[0]?.does;
+  return (
+    <>
+      <ol className="waiting-answers">
+        {answers.map((answer) => {
+          const { position, text } = answer;
+          const offer = item.answers.find(
+            ({ answer }) =>
+              typeof answer === "object" && answer.choose === position,
+          );
+          return (
+            <li key={position}>
+              <span className="waiting-number" aria-hidden="true">
+                {position}
+              </span>
+              <div className="waiting-answer">
+                <p>
+                  <Words of={written(text)} />
+                </p>
+                <Origin answer={answer} isKnown={byOne} />
+              </div>
+              {offer && (
+                <AnswerButton
+                  item={item}
+                  answer={offer.answer}
+                  answering={answering}
+                >
+                  {offer.label}
+                </AnswerButton>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {opinion && (
+        <div className="waiting-opinion">
+          <p>
+            <Writer of={asked_by} /> would take answer {opinion.take}
+            {why === "" ? "." : ", because:"}
+          </p>
+          {why !== "" && <Quote text={why} />}
+        </div>
+      )}
+      {does !== undefined && (
+        <p className="note">
+          {does}
+          {session_id !== null && ` ${NOBODY_GOES_ON}`}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** "Margo asked this and wrote both answers", to go before where it was. */
+export const AskedBy = ({ decision }: { decision: Decision }) => (
+  <>
+    <Writer of={decision.asked_by} /> asked this
+    {isByOne(decision) && ` and ${wroteAll(decision.answers.length)}`}
+  </>
+);
+
+/**
+ * The number keys, for as long as the keyboard is in the item. `block` is all
+ * that has to be read before one of them counts.
+ */
+export function useNumbers(
+  block: RefObject<HTMLElement | null>,
+  item: InboxItem,
+  { busy, give, tooEarly }: Answering,
+) {
+  const { isReady, check } = useTimeToLook(
+    block,
+    `${item.id} ${item.version}`,
+    TO_READ_MS,
+  );
+  const count = item.answers.filter(
+    ({ answer }) => typeof answer === "object",
+  ).length;
+  const onKeyDown = (event: KeyboardEvent) => {
+    const { key, repeat, metaKey, ctrlKey, altKey, shiftKey, target } = event;
+    if (metaKey || ctrlKey || altKey || shiftKey) return;
+    if (!/^[1-9]$/.test(key) || Number(key) > count) return;
+    if (target instanceof Element && target.matches(FIELDS)) return;
+    event.preventDefault();
+    // One that is held since the item before belongs to that one.
+    if (repeat || busy) return;
+    if (check()) give({ choose: Number(key) });
+    else tooEarly();
+  };
+  return {
+    onKeyDown,
+    /** What they do right now. Undefined where nothing can be chosen. */
+    hint: count === 0 ? undefined : KEYS[isReady ? "ready" : "early"](count),
+  };
+}
+
+const FIELDS = "input, textarea, select, [contenteditable]";

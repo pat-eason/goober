@@ -95,6 +95,8 @@ test("tab_never_answers: the work area sends no text and no decision to a run", 
   const ASKED = [
     "coding_run.get",
     "coding_run.list",
+    // That the user has looked. The run hears nothing of it.
+    "coding_run.seen",
     "work_layout.elsewhere",
     "work_layout.find",
     "work_layout.get",

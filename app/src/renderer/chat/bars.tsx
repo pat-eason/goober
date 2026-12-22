@@ -95,7 +95,7 @@ const money = (micro: number | null) =>
   micro === null ? "an unknown amount" : roundDollars(micro);
 
 /** All the digits of what is rounded in the question. Undefined without any. */
-function exactly(question: Question): string | undefined {
+export function exactly(question: Question): string | undefined {
   const { reserve_micro_usd: reserve, spent_micro_usd: spent } = question;
   const all = [
     reserve !== null && `${showDollars(reserve)} at most for this reply`,
@@ -106,7 +106,11 @@ function exactly(question: Question): string | undefined {
 
 const LITELLM_LINK = { href: placeOf.litellm, label: "Open LiteLLM" };
 
-function wordsFor(question: Question, who: Participant | undefined): Asked {
+/** The inbox asks the same, in the same words. */
+export function wordsFor(
+  question: Question,
+  who: Participant | undefined,
+): Asked {
   const name = who ? nameOf(who) : "An agent";
   const { code, reason } = question;
   const [reserve, spent, limit] = [

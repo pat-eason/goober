@@ -264,8 +264,10 @@ test("home_rows_state: Home and the sidebar say the same, and nothing of what wa
     text: CANARY,
   });
   await say("waits, 2 things wait for your answer");
-  // It is one mark in each, and the other session has none.
-  await expect(page.locator("main [data-waiting]")).toHaveCount(1);
+  // It is one mark in each, and the other session has none. Home has one more
+  // beside the number of all that waits, which isn't about a session.
+  await expect(page.locator(".home-recent [data-waiting]")).toHaveCount(1);
+  await expect(page.locator(".waiting-came [data-waiting]")).toHaveCount(1);
   await expect(page.locator(".sidebar [data-waiting]")).toHaveCount(1);
   expect(await violations(page)).toEqual([]);
 
