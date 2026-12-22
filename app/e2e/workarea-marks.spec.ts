@@ -359,7 +359,10 @@ test("tab_pulse: on the button for the tabs that have no room, and in the list",
   const front = page.locator('[role="tab"][aria-selected="true"]');
   const seen = new Set<string | null>();
   for (let at = 0; at < all; at++) {
+    const before = await front.getAttribute("id");
     await desk.press("Meta+u");
+    // The one before says the same, and is there until the next one is.
+    await expect.poll(() => front.getAttribute("id")).not.toBe(before);
     await expect(front).toHaveAccessibleName(/waiting for you$/);
     seen.add(await front.getAttribute("id"));
   }
