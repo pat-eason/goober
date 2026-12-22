@@ -191,6 +191,31 @@ impl Arrange for Follower {
     }
 }
 
+/// What a window is told of this kind until somebody makes the agent `last`.
+/// Messages come on their own time, also after the answer to what caused them.
+/// But they keep their order, so all that happened before that agent is in this.
+pub fn told(window: &mut Follower, kind: &str, last: &str) -> Vec<Value> {
+    let mut told = Vec::new();
+    loop {
+        let message = window.next();
+        if message["entity_id"] == last {
+            return told;
+        }
+        if message["kind"] == kind {
+            told.push(message);
+        }
+    }
+}
+
+/// Wait until a run is in this state, and knows its conversation. It learns that
+/// a moment later, and cannot go on without it once its program has ended.
+pub fn until_it_can_resume(yard: &mut Yard, run: &str, state: &str) {
+    wait_for("a run that can go on", || {
+        let found = yard.get(run);
+        (found["state"] == state && found["can_resume"] == true).then_some(())
+    });
+}
+
 /// A project with a repository. One coding run at a time can work in a folder,
 /// so each one here gets a build worktree.
 pub struct Shop {

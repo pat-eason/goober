@@ -11,7 +11,10 @@ mod workspace;
 use std::collections::BTreeSet;
 
 use agents::Yard;
-use layout::{Arrange, Shop, another_window, drawer, new_id, session, split, stack, stacks, tab};
+use layout::{
+    Arrange, Shop, another_window, drawer, new_id, session, split, stack, stacks, tab, told,
+    until_it_can_resume,
+};
 use serde_json::{Value, json};
 use workspace::App;
 
@@ -46,15 +49,12 @@ fn layout_persists_and_shared() {
     let kept = app.call("work_layout.set", params.clone());
     assert_eq!(other.layout(&place), kept);
     // Both are told, and only which place it is.
+    let last = app.agent("first");
     for window in [&mut *app, &mut other] {
-        let told: Vec<_> = window.pushed_so_far();
-        let told: Vec<_> = told
-            .iter()
-            .filter(|it| it["kind"] == "work_layout.changed")
-            .map(|it| it["payload"].clone())
-            .collect();
+        let told = told(window, "work_layout.changed", &last);
+        assert_eq!(told.len(), 1, "{told:?}");
         let expected = json!({"place": place, "version": kept["version"]});
-        assert_eq!(told, [expected]);
+        assert_eq!(told[0]["payload"], expected);
     }
 
     // The other window still had the old one, and must not undo this.
@@ -64,7 +64,9 @@ fn layout_persists_and_shared() {
     let from_nowhere = other.ask("work_layout.set", params);
     assert_eq!(from_nowhere["error"]["code"], "layout_stale");
     assert_eq!(app.layout(&place), kept);
-    assert_eq!(app.pushed_so_far(), [Value::Null; 0], "nobody is told");
+    let last = app.agent("second");
+    let told = told(app, "work_layout.changed", &last);
+    assert_eq!(told, [Value::Null; 0], "nobody is told");
     let next = other.set(&place, with_terminals(&own, &[]));
     assert_eq!(next["drawer"], kept["drawer"]);
     assert_ne!(next["version"], kept["version"]);
@@ -241,20 +243,16 @@ fn elsewhere_listed_and_taken() {
         })
     };
     app.subscribe(0);
-    let _ = app.pushed_so_far();
     let taken = app.call("work_layout.take", take("coding_run", &run, &now));
     let into = stacks(&taken["layout"])[1].clone();
     assert_eq!(into["tabs"][0], pane["tabs"][0]);
     assert_eq!(into["tabs"][1]["ref"], *run);
     assert_eq!(into["active"], into["tabs"][1]["id"], "it is shown");
     assert_eq!(app.layout(&place), taken);
-    let told: Vec<_> = app
-        .pushed_so_far()
-        .iter()
-        .filter(|it| it["kind"] == "work_layout.changed")
-        .map(|it| it["payload"]["place"].clone())
-        .collect();
-    assert_eq!(told, [session(&closed), place.clone()]);
+    let last = app.agent("last");
+    let told = told(app, "work_layout.changed", &last);
+    let told: Vec<_> = told.iter().map(|it| &it["payload"]["place"]).collect();
+    assert_eq!(told, [&session(&closed), &place]);
     // Nothing is left there, not even the pane.
     assert_eq!(
         app.tabs_in(&session(&closed)),
@@ -329,7 +327,7 @@ fn ended_things_keep_place() {
     let (ended, mut ended_tool) = shop.start(&mut yard, "a");
     let (working, mut tool) = shop.start(&mut yard, "b");
     tool.prompted();
-    yard.until(&working, "working");
+    until_it_can_resume(&mut yard, &working, "working");
     ended_tool.order(json!({"exit": 0}));
     yard.until(&ended, "ended");
     let app = &mut yard.scene.app;

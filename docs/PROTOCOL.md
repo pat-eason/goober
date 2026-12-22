@@ -2127,8 +2127,9 @@ one pane. A terminal or run that belongs in this place and is in no pane is put
 into the first one. None of this is stored, and `version` stays what it was. What
 comes back can always be sent to `set`.
 
-A terminal or run that has ended keeps its tab, until the user closes the tab or
-the terminal is closed.
+A terminal or run that has ended keeps its tab until the user closes that, also
+when the engine or the Mac was started again. `terminal.get` and
+`coding_run.get` say that it has ended.
 
 ### Where a program is
 

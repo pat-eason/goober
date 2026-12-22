@@ -12,7 +12,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use agents::Yard;
-use layout::{Arrange, all_stored, another_window, database, session, sources, stack, tab};
+use layout::{
+    Arrange, all_stored, another_window, database, session, sources, stack, tab, told,
+    until_it_can_resume,
+};
 use projws::files_with;
 use serde_json::{Value, json};
 use workspace::{App, Canary, id};
@@ -80,11 +83,8 @@ fn terminal_rename() {
             app.value("terminal.rename", rename(&shell, &word.0));
         }
     }
-    let told: Vec<_> = other
-        .pushed_so_far()
-        .into_iter()
-        .filter(|it| it["kind"] == "terminal.renamed")
-        .collect();
+    let last = app.agent("last");
+    let told = told(&mut other, "terminal.renamed", &last);
     assert_eq!(told.len(), 2, "{told:?}");
     assert_eq!(told[0]["entity_id"], *shell);
     assert!(
@@ -137,7 +137,7 @@ fn terminal_rename() {
 fn a_run_keeps_its_name() {
     let mut yard = Yard::new();
     let (run, tool) = yard.start(json!({}));
-    yard.until(&run, "idle");
+    until_it_can_resume(&mut yard, &run, "idle");
     let rename = |id: &str, name: &str| json!({"id": id, "name": name});
     let app = &mut yard.scene.app;
     app.value("terminal.rename", rename(&tool.terminal, "the parser"));
@@ -152,7 +152,7 @@ fn a_run_keeps_its_name() {
     // Each has it for itself from then on.
     app.value("terminal.rename", rename(&next.terminal, ""));
     assert_eq!(named(app, &tool.terminal), json!({"text": "the parser"}));
-    yard.until(&run, "idle");
+    until_it_can_resume(&mut yard, &run, "idle");
     yard.park(&run);
     let last = yard.resume(&run, json!({}));
     let app = &mut yard.scene.app;
