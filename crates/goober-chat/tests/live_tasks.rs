@@ -7,6 +7,7 @@
 //! cargo test -p goober-chat -- --ignored --nocapture tasks_format_live
 //! ```
 
+use goober_chat::abilities::FileAccess;
 use goober_chat::call::{Call, Terms};
 use goober_chat::context::{Entry, Speaker, Viewer, render};
 use goober_chat::money::MicroUsd;
@@ -66,6 +67,7 @@ impl Agents {
             persona: "You help to plan software, and you are brief.".to_owned(),
             user: handle("pat"),
             about_user: String::new(),
+            files: FileAccess::Off,
             suggest_tasks: true,
             raise_decisions: false,
         };

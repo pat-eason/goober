@@ -17,6 +17,7 @@ const SENTENCES: Record<string, string> = {
     "The connection was lost before the engine answered, so this may or may not have worked. Look before you try again.",
   too_many_requests: "Goober is busy with too much at once. Try again.",
   bad_request: "Goober couldn't send this to its engine.",
+  no_click: "This takes a click of yours. Click it once more.",
   bad_params: "Goober's engine didn't understand this request.",
   unknown_method: "Goober's engine can't do this.",
   response_too_large: "The engine's answer was too large to show.",

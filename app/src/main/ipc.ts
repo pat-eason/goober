@@ -73,6 +73,14 @@ const TOLD_TO_WHO_ASKED = new Set<string>([
   "pr.unwatch",
 ] satisfies Method[]);
 
+/**
+ * After these Goober asks somebody outside of this Mac, with the user's own sign-in
+ * there. So the user has to have clicked, as for a link. To end that again takes no
+ * click, and whatever is not plainly an end does.
+ */
+const needsClick = (method: string, params: Record<string, unknown>): boolean =>
+  method === ("project.set_pr_status" satisfies Method) && params.on !== false;
+
 type Kind = "subscription" | "terminal";
 
 /** A page of ours, and what it has open. */
@@ -208,6 +216,12 @@ export class Pages {
       contents.send(CHANNEL.menu, choice);
   }
 
+  /** The Mac is about to sleep, or has woken up. */
+  sleep(isAsleep: boolean): void {
+    for (const { contents } of this.#pages.values())
+      contents.send(CHANNEL.sleep, isAsleep);
+  }
+
   /**
    * The page a message came from, or undefined if it is not one of ours: some
    * other contents, a frame within the page, or a document from elsewhere.
@@ -231,6 +245,8 @@ export class Pages {
       return { error: appError("bad_request", "there is no such method") };
     if (!isRecord(params) || !isJson(params))
       return { error: appError("bad_request", "the parameters are not JSON") };
+    if (needsClick(method, params) && !page.takeInput())
+      return { error: appError("no_click", "the user has not clicked") };
     if (!TOLD_TO_WHO_ASKED.has(method))
       return this.#link.invoke(method as Method, params);
     const [first] = page.outlets.subscription;

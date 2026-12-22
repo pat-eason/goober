@@ -102,6 +102,7 @@ import type {
   PlaceMarks,
   PreviewOf,
   PreviewTaskCheck,
+  PrFolder,
   Profile,
   ProgramElsewhere,
   ProgramPlace,
@@ -111,6 +112,9 @@ import type {
   ProjectToolSettings,
   ProjectToolSettingsFound,
   ProviderTest,
+  PrRefreshed,
+  PrStatus,
+  PrStatusSwitch,
   PurgeText,
   PutOffInboxItem,
   ReadContext,
@@ -150,6 +154,7 @@ import type {
   SetLook,
   SetPrice,
   SetProjectAgents,
+  SetPrStatus,
   SetSecret,
   SetSetting,
   SetSetup,
@@ -194,6 +199,7 @@ import type {
   Versioned,
   ViewedFiles,
   WatchFiles,
+  WatchPr,
   WorkLayout,
   WorkspaceForgotten,
   WorkspaceRecovery,
@@ -387,6 +393,15 @@ export interface Calls {
   "repository.remove": Call<ById, Versioned<TextPurge>>;
   "workspace.folders": Call<OfProject, ProjectFolder[]>;
   "workspace.changes": Call<ListChanges, ChangeList>;
+  // From what was read before. The engine asks GitHub only while somebody watches,
+  // and only for a project whose user has turned that on.
+  "pr.status": Call<PrFolder, PrStatus>;
+  "pr.watch": Call<WatchPr, Empty>;
+  "pr.unwatch": Call<PrFolder, Empty>;
+  // Only for a click.
+  "pr.refresh": Call<PrFolder, PrRefreshed>;
+  // To turn it on takes a click that the main process has seen.
+  "project.set_pr_status": Call<SetPrStatus, PrStatusSwitch>;
   // The id is that of a workspace, not of its project.
   "workspace.setup_log": Call<GetSetupLog, SetupLog>;
   "workspace.setup_cancel": Call<ById, Empty>;

@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use goober_chat::abilities::FileAccess;
 use goober_chat::context::{Body, Entry, Render, Speaker, Viewer};
 use goober_chat::mentions::Member;
 use goober_chat::provider::{ProviderId, Usage};
@@ -258,6 +259,8 @@ impl Conversation {
             // With the text about them, as both were when the session started.
             user: self.names.user(self.started),
             about_user: text(self.all.profile.as_ref().map(|(_, text)| text)),
+            // Nothing gives an agent a file, so none is told that it could get one.
+            files: FileAccess::Off,
             suggest_tasks: self.suggest_tasks,
             raise_decisions: self.raise_decisions,
         };

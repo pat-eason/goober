@@ -92,6 +92,7 @@ test("every error that the protocol lists has words of its own", () => {
       "bad_request",
       "connection_lost",
       "internal",
+      "no_click",
       "not_connected",
       "response_too_large",
       "too_many_requests",

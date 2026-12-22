@@ -33,10 +33,11 @@ export class Workspace {
     return this.goober.page;
   }
 
-  async launch(): Promise<void> {
+  /** `engine` can only be something that starts that one. */
+  async launch(engine = TEST_ENGINE): Promise<void> {
     // A shell that every Mac has. Its home is empty, so it reads nobody's files.
     const env = { SHELL: "/bin/zsh" };
-    await this.goober.launch({ engine: TEST_ENGINE, env });
+    await this.goober.launch({ engine, env });
     await this.goober.connected();
     await this.#keepsKeysInMemory();
   }

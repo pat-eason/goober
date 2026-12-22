@@ -71,6 +71,7 @@
 //! }
 //! ```
 
+pub mod abilities;
 pub mod burst;
 pub mod call;
 pub mod context;

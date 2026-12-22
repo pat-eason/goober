@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use chat::{Talk, blocks, start, start_with};
 use common::{is_of_the_chat, temp_dir};
 use delivery::Follower;
+use goober_chat::abilities::WITHOUT_FILES;
 use serde_json::{Value, json};
 use workspace::{App, Canary, id};
 
@@ -593,6 +594,12 @@ fn followups_names() {
     // Ben's instructions are the same to the byte, so his cache still holds.
     // Olive is told her new name, and nothing else changed for her.
     assert_eq!(requests[1]["system"], requests[3]["system"]);
+    for request in &requests {
+        let system = request["system"].as_array().expect("a list");
+        // No agent can look at a file, and each of them is told so.
+        let told = system.iter().filter(|text| *text == WITHOUT_FILES);
+        assert_eq!(told.count(), 1);
+    }
     let told = |request: &Value| request["system"].to_string();
     assert!(told(&requests[2]).contains("You are @olive in"));
     assert_eq!(

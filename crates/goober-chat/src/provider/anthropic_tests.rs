@@ -71,7 +71,7 @@ fn anthropic_body() {
         system[0],
         json!({"type": "text", "text": viewer("ana").persona})
     );
-    assert_eq!(system.len(), 3);
+    assert_eq!(system.len(), 4);
 }
 
 #[test]

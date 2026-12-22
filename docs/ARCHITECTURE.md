@@ -155,6 +155,13 @@ workspace is isolated from, and what not, is in
 - Which repository and branch it is, `goober-worktree` reads from the settings of
   the repository. It also says how the folder stands to the commit that the checks
   are for.
+- In the app, `drawer/pull-request` has the part of the drawer and the button in the
+  top bar. Both read the same `PullRequestStatus`, one for each folder. It tells the
+  engine for how long somebody can see something of it. `words.ts` puts what is known
+  in order, so the button and the first line can't say different things. After
+  everything that can make an answer an old one it is drawn as old, until the next one
+  is there: when the window was hidden, when the Mac slept, when the user was in
+  another app.
 - What this keeps apart, and what it cannot, is in
   [SECURITY.md](SECURITY.md#pull-request-status).
 
@@ -198,7 +205,8 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   and a LiteLLM proxy of the user's own. Origins are compiled in, except for that
   of the proxy; redirects are off.
 - **Agents have no tools.** Text goes in and text comes out; nothing parses
-  agent output into commands.
+  agent output into commands. Each agent is told so in a fixed text
+  (`goober-chat/src/abilities.rs`), so that it promises nothing it can't do.
 - **Context assembly.** The transcript is append-only and each agent has a seen
   cursor. The view for one agent is a pure function of the events up to a
   sequence number: its persona in `system`, its own turns as assistant turns,
