@@ -15,10 +15,13 @@ import type {
   ChatChannel,
   ChatPurge,
   CheckAddress,
+  CheckCodingTool,
   CheckCopyFiles,
   CheckPalette,
   CheckTasks,
   CheckWorkspaces,
+  CodingToolChecked,
+  CodingToolHooks,
   ConfirmMerge,
   ConfirmTasks,
   ContextMeter,
@@ -73,6 +76,8 @@ import type {
   Profile,
   Project,
   ProjectPurge,
+  ProjectToolSettings,
+  ProjectToolSettingsFound,
   ProviderTest,
   PurgeText,
   ReadContext,
@@ -104,6 +109,7 @@ import type {
   Session,
   SessionAgentAdded,
   SetChannelAgents,
+  SetCodingToolPath,
   SetLimits,
   SetLiteLlm,
   SetLiteLlmModels,
@@ -120,6 +126,7 @@ import type {
   SetupLog,
   SetupSaved,
   SetWorkspacesRoot,
+  ShowCodingToolHooks,
   SpawnTerminal,
   SpendLimits,
   Task,
@@ -286,6 +293,13 @@ export interface Calls {
   "terminal.resize": Call<ResizeTerminal, Empty>;
   "terminal.kill": Call<ById, Versioned<Terminal>>;
   "terminal.close": Call<ById, Empty>;
+  "coding_tool.check": Call<CheckCodingTool, CodingToolChecked>;
+  "coding_tool.set_path": Call<SetCodingToolPath, Empty>;
+  "coding_tool.hooks": Call<ShowCodingToolHooks, CodingToolHooks>;
+  "coding_tool.project_settings": Call<
+    ProjectToolSettings,
+    ProjectToolSettingsFound
+  >;
   "repository.add": Call<AddRepository, Versioned<RepositoryDetails>>;
   "repository.get": Call<ById, Versioned<RepositoryDetails>>;
   "repository.list": Call<ListAll, Page<Repository>>;
