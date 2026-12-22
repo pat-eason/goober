@@ -18,6 +18,11 @@ const TOGETHER_MS = 100;
  * take that long. After this nobody says any more that it is on its way.
  */
 const LOOKS_AT_MOST_MS = 75_000;
+/**
+ * An answer usually comes faster than this. Until then a doubt only takes the colors
+ * away, or everything would change twice each time that somebody comes back.
+ */
+const DOUBT_LASTS_MS = 400;
 
 /** Events about these can have changed what there is to ask, or whether to. */
 const ABOUT = ["workspace", "worktree", "project"];
@@ -29,13 +34,18 @@ export interface PrEngine {
   refresh(): Promise<PrRefreshed>;
 }
 
+export type Doubt = "new" | "long";
+
 export interface Known {
   /** Undefined until there is an answer. */
   status: PrStatus | undefined;
   /** Why there is no newer answer than that. Undefined when there is none. */
   problem: unknown;
-  /** Something has happened since, and nobody has answered after it. */
-  isDoubtful: boolean;
+  /**
+   * Something has happened since, and nobody has answered after it. A `new` doubt can
+   * be over in a moment. With a `long` one it is from before, and has to say so.
+   */
+  doubt: Doubt | undefined;
   /** The user has asked for a look, and it has not come back. */
   isLooking: boolean;
   /** They asked too early, and can again at this time. */
@@ -45,7 +55,7 @@ export interface Known {
 const NOTHING: Known = {
   status: undefined,
   problem: undefined,
-  isDoubtful: false,
+  doubt: undefined,
   isLooking: false,
   freeAt: undefined,
 };
@@ -62,15 +72,28 @@ class Tries {
     this.#job = job;
   }
 
+  /** It did not work, and its next time has not come. */
+  get isWaiting(): boolean {
+    return this.#timer !== undefined;
+  }
+
   failed(): void {
     const at = Math.min(this.#failures++, Tries.#PAUSES.length - 1);
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(this.#job, (Tries.#PAUSES[at] ?? 1) * 1_000);
+    this.#timer = setTimeout(
+      () => {
+        this.#timer = undefined;
+        this.#job();
+      },
+      (Tries.#PAUSES[at] ?? 1) * 1_000,
+    );
   }
 
-  worked(): void {
+  /** It worked, or there is a reason why it could now. */
+  startOver(): void {
     this.#failures = 0;
     clearTimeout(this.#timer);
+    this.#timer = undefined;
   }
 }
 
@@ -85,6 +108,7 @@ export class PullRequestStatus {
   #isShown = false;
   #leaving: ReturnType<typeof setTimeout> | undefined;
   #isVisible: boolean;
+  #isAsleep = false;
   /** The page follows the events. Before that the engine tells it nothing. */
   #isFollowing: boolean;
 
@@ -93,6 +117,7 @@ export class PullRequestStatus {
   #isOld = true;
   /** How often there was one to doubt what is known. */
   #doubts = 0;
+  #lasting: ReturnType<typeof setTimeout> | undefined;
   #soon: ReturnType<typeof setTimeout> | undefined;
   readonly #asking = new Tries(() => this.#ask());
 
@@ -141,6 +166,7 @@ export class PullRequestStatus {
         // It has names in it that were written by others. Whoever comes back gets
         // them from the engine.
         clearTimeout(this.#looking);
+        clearTimeout(this.#lasting);
         this.#isOld = true;
         this.#set(NOTHING);
         void this.#tell();
@@ -151,15 +177,42 @@ export class PullRequestStatus {
   setVisible(isVisible: boolean): void {
     if (this.#isVisible === isVisible) return;
     this.#isVisible = isVisible;
-    if (isVisible) this.askAgain();
+    if (isVisible) this.#ask();
+    // It is in doubt from the moment that nobody looks. So it is when they come back,
+    // however long it takes to hear of that.
+    else this.#doubt("long");
     void this.#tell();
   }
 
-  /** Time has passed that nobody saw pass: the user was away, or the Mac slept. */
+  /**
+   * What is known goes to sleep with the Mac, and is old when it wakes. In between
+   * nobody is asked: an answer from right before would look like a new one after it.
+   */
+  setAsleep(isAsleep: boolean): void {
+    this.#isAsleep = isAsleep;
+    this.#doubt("long");
+    if (!isAsleep) this.#ask();
+    void this.#tell();
+  }
+
+  /** The user is back from another app, or there is another reason to make sure. */
   askAgain(): void {
-    this.#doubts++;
-    if (this.#known.status !== undefined) this.#set({ isDoubtful: true });
+    // So the Mac is awake, also when it never slept and nobody said so.
+    this.#isAsleep = false;
+    this.#doubt("new");
     this.#ask();
+    void this.#tell();
+  }
+
+  #doubt(doubt: Doubt): void {
+    this.#doubts++;
+    const before = this.#known.doubt;
+    if (!this.#isShown || before === "long" || before === doubt) return;
+    clearTimeout(this.#lasting);
+    this.#set({ doubt });
+    // It is the same doubt still, so an answer that is on its way ends it.
+    const lasts = () => this.#set({ doubt: "long" });
+    if (doubt === "new") this.#lasting = setTimeout(lasts, DOUBT_LASTS_MS);
   }
 
   receive(message: Delivery): void {
@@ -215,7 +268,7 @@ export class PullRequestStatus {
   // What there is to know ------------------------------------------------------------
 
   #isSeen(): boolean {
-    return this.#isShown && this.#isVisible;
+    return this.#isShown && this.#isVisible && !this.#isAsleep;
   }
 
   #ask(): void {
@@ -235,14 +288,19 @@ export class PullRequestStatus {
         next = { status, problem: undefined };
         // That has ended every watch.
         if (status.state === "off") this.#forgetTold("not");
-        this.#asking.worked();
+        this.#asking.startOver();
       } catch (problem) {
         next = { problem };
         this.#asking.failed();
       }
       // It can have been closed meanwhile.
       if (!this.#isShown) break;
-      this.#set({ ...next, isDoubtful: doubts !== this.#doubts });
+      // An answer to a question from before the last doubt ends none.
+      if (doubts === this.#doubts) {
+        clearTimeout(this.#lasting);
+        next.doubt = undefined;
+      }
+      this.#set(next);
       void this.#tell();
     }
     this.#isAsking = false;
@@ -268,6 +326,7 @@ export class PullRequestStatus {
   #forgetTold(told: "not" | undefined): void {
     this.#era++;
     this.#told = told;
+    this.#telling.startOver();
   }
 
   /** One thing after another, because the last one counts. */
@@ -285,8 +344,10 @@ export class PullRequestStatus {
           if (era === this.#era) this.#told = "not";
           continue;
         }
+        // Every answer leads back here, and none of them makes this work.
+        if (this.#telling.isWaiting) break;
         await this.#engine.watch(wanted);
-        this.#telling.worked();
+        this.#telling.startOver();
         if (era !== this.#era) continue;
         this.#told = wanted;
         // What was read between the last answer and this was told to nobody.

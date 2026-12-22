@@ -36,10 +36,11 @@ export interface Reading {
 
 /** What was read, unless nobody can say when that was. */
 export function readingOf(known: Known, now: number): Reading | undefined {
-  const { status, problem, isDoubtful } = known;
+  const { status, problem, doubt } = known;
   if (status?.state !== "read" || !hasTime(status)) return undefined;
-  const fresh = problem === undefined && isFresh(status, now);
-  return { read: status, isFresh: fresh, isSure: fresh && !isDoubtful };
+  const fresh =
+    problem === undefined && doubt !== "long" && isFresh(status, now);
+  return { read: status, isFresh: fresh, isSure: fresh && !doubt };
 }
 
 /** Nothing where there is no pull request to look for, or nobody has said yes. */

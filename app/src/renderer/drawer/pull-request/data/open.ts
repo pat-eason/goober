@@ -39,6 +39,9 @@ const askAgain = () => {
   for (const each of all.values()) each.askAgain();
 };
 window.addEventListener("focus", askAgain);
+window.goober.onSleep((isAsleep) => {
+  for (const each of all.values()) each.setAsleep(isAsleep);
+});
 
 /** `checks` says that the list of them is on display, and not only the state. */
 export function usePullRequest(
