@@ -52,6 +52,11 @@
   min-width: 0;
 }
 
+/* A sentence is as high as the buttons beside it, and a field is higher. */
+.session-join > p {
+  align-self: center;
+}
+
 .session-end {
   display: flex;
   flex: none;

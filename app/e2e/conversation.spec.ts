@@ -361,6 +361,9 @@ test("thread_composer_mention: in a thread from an answer, whoever gave it is as
   await expect(here).toBeFocused();
   await expect(note).toHaveText(/^\S?Finch\S? answers\.$/);
   await expect(thread.locator(".bar")).toHaveCount(0);
+  await expect(thread.locator(".log-empty")).toContainText(
+    /Finch\S? is asked, because this thread began with an answer from \S?Finch\S?\. Take the mention out, and \S?Margo\S? answers\./,
+  );
 
   // Nothing that the user has written: it isn't sent, and nobody asks about it.
   await page.keyboard.press("Enter");

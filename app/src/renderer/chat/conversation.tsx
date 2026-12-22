@@ -44,9 +44,10 @@ import {
 } from "./composer.tsx";
 import { type Conversation, keyOf, type Line } from "./data/conversation.ts";
 import { useJoined } from "./data/joined.ts";
-import { outsiders, stillToAnswer } from "./data/mentions.ts";
+import { mentions, outsiders, stillToAnswer } from "./data/mentions.ts";
 import {
   outbox,
+  useBegun,
   useConversation,
   useDraft,
   useShown,
@@ -116,6 +117,24 @@ function Untouched({
       </p>
     </div>
   );
+}
+
+/** In a thread before its first message. Whoever is alone answers anyway. */
+function WhoIsAsked({
+  line,
+  all,
+  lead,
+}: {
+  line: Line;
+  all: readonly Participant[];
+  lead: Participant;
+}) {
+  const [author] = mentions(useBegun(line), all);
+  const who = plainName(lead.agent.name);
+  if (all.length === 1) return null;
+  if (!author) return ` ${whoIsAsked(who)}`;
+  const name = plainName(author.agent.name);
+  return ` ${name} is asked, because this thread began with an answer from ${name}. Take the mention out, and ${who} answers.`;
 }
 
 /** Each line has its own, so that nothing of one is left in another. */
@@ -300,10 +319,9 @@ function Open({
               ) : (
                 <p className="soft log-empty">
                   Nothing has been said here yet.
-                  {isOpen &&
-                    lead &&
-                    all.length > 1 &&
-                    ` ${whoIsAsked(plainName(lead.agent.name))}`}
+                  {isOpen && lead && (
+                    <WhoIsAsked line={line} all={all} lead={lead} />
+                  )}
                 </p>
               ))}
             {phase === "trying" && (

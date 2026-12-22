@@ -103,8 +103,7 @@ export class Outbox {
     this.#drafts.set(key, text);
     this.#keep(key, text);
     // Whoever takes away what the app began with doesn't want it.
-    if (!text.startsWith(this.#begun(line)))
-      this.#keep(BEGUN + keyOf(line), "");
+    if (!text.startsWith(this.begun(line))) this.#keep(BEGUN + keyOf(line), "");
     this.#tell();
   }
 
@@ -120,16 +119,17 @@ export class Outbox {
 
   /** The field after what was in it is sent: as the app began it, or empty. */
   beginAgain(line: Line): void {
-    this.setDraft(line, this.#begun(line));
+    this.setDraft(line, this.begun(line));
   }
 
   /** Whether something of the user's is in the field. */
   hasWritten(line: Line): boolean {
     const text = this.draft(line);
-    return text.trim() !== "" && text !== this.#begun(line);
+    return text.trim() !== "" && text !== this.begun(line);
   }
 
-  #begun(line: Line): string {
+  /** What the app has put there. Empty once the user has taken it out. */
+  begun(line: Line): string {
     return this.#shelf.getItem(BEGUN + keyOf(line)) ?? "";
   }
 
