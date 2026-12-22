@@ -45,6 +45,16 @@ const LATER = [
   "tasks_open",
   "too_many_tasks",
   "tool_unknown",
+  // Starting a coding tool, parking its run and going on with it.
+  "folder_not_in_project",
+  "prompt_empty",
+  "prompt_too_long",
+  "run_background_unknown",
+  "run_busy",
+  "run_has_background_work",
+  "run_not_running",
+  "session_id_unverified",
+  "workspace_has_run",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",
@@ -59,9 +69,15 @@ beforeAll(async () => {
   protocol = await readFile(path, "utf8");
 });
 
-/** The codes in the first column of the table after a heading. */
-function codesUnder(heading: string, rows = /./): string[] {
-  const [, part = ""] = protocol.split(`\n${heading}\n`);
+/**
+ * The codes in the first column of the table after a heading. `chapter` is for
+ * a heading that more than one of them has.
+ */
+function codesUnder(heading: string, rows = /./, chapter = ""): string[] {
+  const [, within = ""] = chapter
+    ? protocol.split(`\n${chapter}\n`)
+    : ["", protocol];
+  const [, part = ""] = within.split(`\n${heading}\n`);
   const table = part.split(/\n#/)[0]?.match(/^\|.*\|$/gm) ?? [];
   const codes = table
     .filter((row) => rows.test(row))
@@ -82,11 +98,12 @@ test("every error that the protocol lists has words of its own", () => {
     codesUnder("### Errors of the chat"),
     codesUnder("### Errors of the tasks"),
     codesUnder("### Errors of the search"),
+    codesUnder("### Errors", /./, "## Coding runs"),
     // What `provider.test` answers with. The others are ends of a reply.
     codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
   ];
   // So a change of the document cannot make this pass by finding nothing.
-  expect(found.map((codes) => codes.length > 4)).toEqual(Array(9).fill(true));
+  expect(found.filter((codes) => codes.length < 5)).toEqual([]);
   const codes = found
     .flat()
     .concat([

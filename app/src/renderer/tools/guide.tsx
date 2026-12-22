@@ -6,7 +6,7 @@
 // command is here in full, and why nothing here speaks of trusting a folder or
 // everything at once.
 
-import type { CodingToolHook } from "@goober/protocol";
+import type { CodingToolHook, CodingToolHooks } from "@goober/protocol";
 import { type ReactNode, useRef, useState } from "react";
 import { announce } from "../settings/parts/messages.ts";
 import {
@@ -34,8 +34,16 @@ function Guide({ tool }: { tool: Runnable }) {
   const hooks = useHooks(tool);
   if (hooks.state === "asking") return null;
   if (hooks.state === "failed") return <Problem>{hooks.problem}</Problem>;
-  const { to_trust, begins, by_hand, last_run_reported } = hooks.value;
-  const name = nameOf(tool);
+  return <HowToTrust name={nameOf(tool)} hooks={hooks.value} />;
+}
+
+export function HowToTrust({
+  name,
+  hooks: { to_trust, begins, by_hand, last_run_reported },
+}: {
+  name: string;
+  hooks: CodingToolHooks;
+}) {
   if (to_trust.length === 0 || begins === null)
     return <p>{name} reports by itself. There is nothing to do.</p>;
   const count = inWords(to_trust.length);
@@ -155,8 +163,8 @@ function ByHand({ name, lines }: { name: string; lines: string }) {
       <div className="stack">
         <p>
           Put these lines into <Code>.codex/config.toml</Code> in your home
-          folder. Goober doesn't open that file. {name} asks you to trust them
-          all the same, and with both, Goober hears everything twice.
+          folder. Goober doesn't open that file. You still trust each of them in{" "}
+          {name}, and with both, Goober hears everything twice.
         </p>
         <TextField
           inputRef={area}

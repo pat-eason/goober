@@ -45,7 +45,7 @@ const KEEPS = {
   stuck: 60_000,
 };
 
-const useLooks = create<Looks>()(() => ({ claude: {}, codex: {} }));
+export const useLooks = create<Looks>()(() => ({ claude: {}, codex: {} }));
 
 const put = (tool: Runnable, look: Look): void =>
   useLooks.setState({ [tool]: look });
@@ -110,7 +110,7 @@ function keeps(found: Found | undefined): number {
 }
 
 /** Unless that is going on, or was not long ago. It keeps the last answer. */
-function lookIfOld(tool: Runnable): void {
+export function lookIfOld(tool: Runnable): void {
   const { found } = useLooks.getState()[tool];
   if (asking[tool] || Date.now() - answered[tool] < keeps(found)) return;
   void ask(tool);
