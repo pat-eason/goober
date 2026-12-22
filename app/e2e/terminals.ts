@@ -67,6 +67,8 @@ export const shows = (page: Page, text: string | RegExp) =>
 
 /** As a new tab, where there is one pane. */
 export async function openShell(page: Page): Promise<void> {
+  // Its keys do nothing until it is known what is open here.
+  await expect(page.locator(".tab-bar").first()).toBeVisible();
   const before = await tabs(page).count();
   await page.keyboard.press("Meta+t");
   await expect(tabs(page)).toHaveCount(before + 1);
