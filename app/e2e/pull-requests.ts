@@ -187,6 +187,8 @@ const NAMES = [
   "migrations",
 ];
 
+const nine = () => some(9, "pass", NAMES);
+
 /** Two failed, three run, and a review is missing. */
 export const failedOnes = (): PrStatus =>
   read("2 checks failed", {
@@ -244,6 +246,42 @@ export const noneYet = (): PrStatus =>
       "No pull request for this branch in acme/shop. If this is a fork, the pull request may be in the original; Goober does not look there yet.",
     ],
   });
+
+/** Every check passed, and something else is in the way of it. */
+const held = (some: Partial<PullRequest>): PrStatus =>
+  read("All 9 checks passed", {
+    pull_request: pullRequest(some),
+    checks: checksOf(nine()),
+  });
+export const conflicts = (): PrStatus =>
+  held({ mergeable: "no", merge_state: "conflicts", holds: ["Has conflicts"] });
+export const changesRequested = (): PrStatus =>
+  held({
+    merge_state: "blocked",
+    review: "changes_requested",
+    holds: ["Changes requested"],
+  });
+export const merged = (): PrStatus =>
+  read("Merged", {
+    pull_request: pullRequest({
+      state: "merged",
+      mergeable: "unknown",
+      merge_state: "unknown",
+      review: "approved",
+    }),
+    checks: checksOf(nine()),
+  });
+export const closed = (): PrStatus =>
+  read("Closed", {
+    pull_request: pullRequest({
+      state: "closed",
+      mergeable: "unknown",
+      merge_state: "unknown",
+    }),
+    checks: checksOf([check("fail", "lint"), ...some(8, "pass", NAMES)]),
+  });
+export const noChecks = (): PrStatus =>
+  read("No checks reported", { checks: checksOf([]) });
 
 export const notSignedIn = (): PrStatus => problem("gh_not_signed_in");
 
