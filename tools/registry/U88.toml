@@ -1,0 +1,25 @@
+# From a plan to a build.
+
+[[entry]]
+method = "handoff.preview"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows all that a build would start with, before anything starts."
+screen = "projects/project"
+field = "handoff"
+reason = "approval_itself"
+withheld = "An outside tool has no part in what the user says yes to before a build."
+note = "What it answers with is what the user is being shown, and the id in it starts a build. No model gets either of them. It asks the coding tool for its version, so it can take some seconds."
+
+[[entry]]
+method = "handoff.confirm"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Starts your coding tool with exactly the text that you were shown."
+screen = "projects/project"
+field = "handoff"
+reason = "approval_itself"
+withheld = "The text tells an agent on this Mac what to do, so only the user can start it, on the screen that shows all of it."
+note = "It takes only what the preview gave and the size of the terminal. If anything is different by then it starts nothing and says what."

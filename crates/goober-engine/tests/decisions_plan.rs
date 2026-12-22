@@ -215,7 +215,8 @@ fn decisions_plan_session() {
     let mut expected = first.clone();
     expected["plan_session_id"] = json!(two);
     assert_eq!(moved, expected, "nothing else has changed");
-    assert_eq!(moved["builds"], json!([{"run_id": run, "session_id": one}]));
+    let builds = json!([{"run_id": run, "session_id": one, "start": "unknown"}]);
+    assert_eq!(moved["builds"], builds);
     is(&mut app, &in_one, "", [0, 0]);
     is(
         &mut app,

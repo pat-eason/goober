@@ -91,7 +91,7 @@ fn envelope_decisions_section() {
     assert!(!fences.is_open());
     let label = review["tasks"][0]["label"].as_str().expect("a label");
     let from_the_plan = "Goober added this from this session's plan. ";
-    assert!(outside[0].starts_with("Brief, ") && outside[1].starts_with(from_the_plan));
+    assert!(outside[0].starts_with("Background. ") && outside[1].starts_with(from_the_plan));
     assert_eq!(
         outside[2..],
         [
@@ -209,25 +209,27 @@ fn asked_not_done() {
         engine = crash_and_restart(engine);
         app = Follower::enter(&engine);
         nothing(&mut app);
+        let refused = app.begin(project, Some(&confirmation));
+        assert_eq!(refused, Err("preview_over".to_owned()));
+        let review = app.review(project);
+        assert_eq!(review["tasks"][1]["seen"], true);
+        if fails == "entered" {
+            // It had no terminal yet, so it certainly did not. The next engine has
+            // taken it back by itself.
+            let params = json!({"id": begun["run"]});
+            assert_eq!(app.code("tasks.of_run", params), "coding_run_not_found");
+            assert_eq!(app.number("SELECT count(*) FROM task_kickoff"), 0);
+            continue;
+        }
         let kickoff = app.of_run(&begun["run"]);
         assert_eq!(
             (&kickoff["start"], &kickoff["text"]),
             (&json!("unknown"), &begun["shown"])
         );
-        let refused = app.begin(project, Some(&confirmation));
-        assert_eq!(refused, Err("preview_over".to_owned()));
-        let review = app.review(project);
-        assert_eq!(review["tasks"][1]["seen"], true);
-        // Too late to say anything about it, except that it did not start.
+        // Too late to say anything about it.
         app.call("test.started", json!({"run": begun["run"]}));
         nothing(&mut app);
         assert_eq!(app.of_run(&begun["run"])["start"], "unknown");
-        if fails == "entered" {
-            app.call("test.take_back", json!({"run": begun["run"]}));
-            let params = json!({"id": begun["run"]});
-            assert_eq!(app.code("tasks.of_run", params), "coding_run_not_found");
-            nothing(&mut app);
-        }
     }
 
     // Asked for, whatever the coding tool says then.

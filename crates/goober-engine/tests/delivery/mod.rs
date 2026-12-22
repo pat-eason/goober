@@ -4,7 +4,7 @@
 //! the whole engine, with a few methods of the tests' beside its own.
 #![allow(dead_code)] // Not every test binary uses all of it.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -247,6 +247,22 @@ impl Follower {
         }
     }
 
+    /// The answers to these, whichever comes first.
+    pub fn answers<const N: usize>(&mut self, ids: [u64; N]) -> [Value; N] {
+        let mut found = BTreeMap::new();
+        while found.len() < N {
+            let message = self.client.receive().expect("an answer");
+            match message["id"].as_u64() {
+                Some(id) => {
+                    assert!(ids.contains(&id), "{message}");
+                    found.insert(id, message);
+                }
+                None => self.pushed.push_back(message),
+            }
+        }
+        ids.map(|id| found.remove(&id).expect("one for each"))
+    }
+
     /// Wait until the engine has closed the connection.
     pub fn wait_for_the_end(&mut self) {
         while self.client.receive().is_some() {}
@@ -301,6 +317,18 @@ impl Follower {
         let message = self.client.receive().expect("a message");
         assert!(message["push"].is_string(), "{message}");
         message
+    }
+
+    /// Wait for an event of this kind. The answer to a request that is under way can
+    /// come before it and is dropped.
+    pub fn until_told(&mut self, kind: &str) {
+        let mut pushed = std::mem::take(&mut self.pushed).into_iter();
+        while pushed
+            .next()
+            .unwrap_or_else(|| self.client.receive().expect("a message"))["kind"]
+            != kind
+        {}
+        self.pushed = pushed.collect();
     }
 
     /// The number of the next message, which has to be an event.

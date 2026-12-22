@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use goober_protocol::handoff::HandoffTask;
 use goober_protocol::tasks_confirm::{TaskChange, TaskChangeKind};
 use goober_protocol::workspace::StoredText;
 use goober_store::{Id, StoreError};
@@ -111,6 +112,17 @@ impl Entry {
             some(&self.done_when),
         ]
     }
+
+    /// Only what it is called.
+    pub(super) fn named(&self) -> HandoffTask {
+        let [title, ..] = self.shown();
+        HandoffTask {
+            task_id: self.id.clone(),
+            number: self.number,
+            revision: self.revision,
+            title: title.unwrap_or(StoredText::Purged),
+        }
+    }
 }
 
 impl Set {
@@ -171,6 +183,11 @@ impl Set {
         add_deps(&mut items, deps);
         let out = out.into_iter().map(|it| (it.id, it.revision)).collect();
         Ok(Self::new(Some(plan.clone()), tool.clone(), items, out))
+    }
+
+    /// The open tasks of a plan, for whoever only wants to know which there are.
+    pub(super) fn of_no_tool(db: &impl Rows, plan: &Plan) -> Result<Self, TaskError> {
+        Self::read(db, plan, &no_tool(), &BTreeSet::new())
     }
 
     /// Whose it is.

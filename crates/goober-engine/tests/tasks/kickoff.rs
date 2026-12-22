@@ -7,7 +7,7 @@ use goober_engine::tasks::{Asks, Handoff, Kickoffs, TaskError};
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
 use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, RowChange, Value as Stored};
-use goober_store::{Store, StoreError, WriteTx};
+use goober_store::{Store, WriteTx};
 use goober_tasks::envelope::{Answer, Decision, Mentions, Part};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -149,6 +149,9 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
             };
             let got = Command::new(program).args(["%s", &text]).output();
             if it.fails == "begun" {
+                let id = run.clone();
+                let job = move |store: &Store| store.write(move |tx| enter_terminal(tx, &id));
+                database.run(job).await?;
                 return Ok(json!({"shown": shown, "run": run.as_str()}));
             }
             let (id, worked) = (run.clone(), got.is_ok());
@@ -178,16 +181,6 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
             database.run(job).await?;
             Ok::<Value, ErrorBody>(json!({}))
         }
-    });
-    // What an engine does that finds a run without a terminal.
-    crate::chat::on_store(context, registry, "test.take_back", |store, it: Started| {
-        let run = Id::parse(&it.run)?;
-        let back = store.write(move |tx| {
-            Kickoffs::not_started(tx, &run)?;
-            take_back(tx, &run)
-        });
-        back.map_err(|err| StoreError::Invalid(err.to_string()))?;
-        Ok(json!({}))
     });
     crate::chat::on_store(context, registry, "test.purge_text", |store, it: Texts| {
         let ids: Result<Vec<_>, _> = it.ids.iter().map(|id| ContentId::parse(id)).collect();
@@ -248,6 +241,26 @@ fn enter(tx: &mut WriteTx<'_>, run: &Id, it: &Start) -> Result<(), TaskError> {
         ],
     );
     tx.append(NewEvent::new(Actor::User, "test.entered", "coding_run", run).row(row))?;
+    Ok(())
+}
+
+/// A program gets one before it starts. So without one a run never did, and with one
+/// nobody can say that.
+fn enter_terminal(tx: &mut WriteTx<'_>, run: &Id) -> Result<(), TaskError> {
+    let id = Id::new();
+    let cwd = tx.text(ContentKind::PATH, "/somewhere");
+    let row = RowChange::insert(
+        "terminal",
+        [("id", (&id).into())],
+        [
+            ("coding_run_id", run.into()),
+            ("owner", "coding_run".into()),
+            ("cwd_content_id", (&cwd).into()),
+            ("state", "running".into()),
+            ("created_seq", Stored::SEQ),
+        ],
+    );
+    tx.append(NewEvent::new(Actor::User, "test.terminal", "terminal", &id).row(row))?;
     Ok(())
 }
 

@@ -1,1 +1,544 @@
-//! Wire types: Handoff. Empty until that service exists.
+//! Wire types: Handoff. From the plan of a session to a coding tool at work.
+//!
+//! First the user is shown everything that a build starts with, and then they start
+//! exactly that. See "Handoff" in `docs/PROTOCOL.md`.
+
+use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use ts_rs::TS;
+
+use crate::agents::CodingRun;
+use crate::chat::ProviderProblem;
+use crate::decisions::HandoffDecisions;
+use crate::project_workspace::SetupFailure;
+use crate::tasks::OutsideScope;
+use crate::workspace::StoredText;
+
+// What the user wants to be shown ---------------------------------------------
+
+/// Parameters of `handoff.preview`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "handoff.ts", optional_fields)
+)]
+pub struct PreviewHandoff {
+    /// The session whose plan is built. The run belongs to it.
+    pub session_id: String,
+    /// The thread that the user came from. The plan is that of its session.
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    /// Which of the project's repositories the build works in. Left out, the
+    /// project has to have one folder, and that is the one.
+    #[serde(default)]
+    pub repository_id: Option<String>,
+    /// Such as `codex`. Left out, it is the project's own, or else the one in the
+    /// settings.
+    #[serde(default)]
+    pub tool: Option<String>,
+    /// What should be done, or the background of the tasks. May be left out when
+    /// there are confirmed tasks.
+    #[serde(default)]
+    pub brief_source: Option<BriefSource>,
+    pub tasks: HandoffTasks,
+    /// The ids of decisions that this build is not told of. One that it would not
+    /// be told of anyway does no harm.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+    pub leave_out_decisions: Vec<String>,
+    /// Left out, it is `project`.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<HandoffPlacement>"))]
+    pub placement: HandoffPlacement,
+}
+
+/// Where a brief comes from.
+///
+/// More kinds can be added beside this one, such as a document by its id and
+/// version. An engine that does not know a kind answers `brief_source_unknown` and
+/// starts nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub enum BriefSource {
+    /// The words themselves: typed, taken from a message, or a draft.
+    Text(BriefText),
+    /// Whatever this engine does not know.
+    #[serde(other)]
+    #[cfg_attr(test, ts(skip))]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct BriefText {
+    pub text: String,
+}
+
+/// Which tasks a build is asked for. There is no default: a build never leaves out
+/// open tasks without somebody having said so.
+///
+/// A review that is confirmed with the start itself would be one more kind here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub enum HandoffTasks {
+    /// The brief is all there is. With open tasks in the plan the answer is
+    /// `tasks_open`.
+    None,
+    /// Those that the user has confirmed with `tasks.confirm`.
+    Confirmed(ConfirmedTasks),
+    /// "Start without them". The tasks stay open, and the run says how many were
+    /// left out.
+    WithoutOpen(WithoutOpenTasks),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct ConfirmedTasks {
+    pub confirmation_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct WithoutOpenTasks {
+    /// The ids in the `open` of the answer `tasks_open` that the user was shown. It
+    /// has to be every open task of the plan and no other.
+    pub task_ids: Vec<String>,
+}
+
+/// Where a build works.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub enum HandoffPlacement {
+    /// In the project's folder, as long as no other build works there.
+    #[default]
+    Project,
+    /// In a folder and on a branch of its own.
+    Separate,
+    /// In the project's folder beside another build. The user was warned that the
+    /// two can get in each other's way.
+    ProjectConfirmed,
+}
+
+// What the user is shown ------------------------------------------------------
+
+/// The answer of `handoff.preview`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub enum HandoffPreviewed {
+    Preview(Box<HandoffPreview>),
+    /// There are open tasks that nobody has confirmed or left out. Let the user
+    /// check them, or start `without_open` with these ids.
+    TasksOpen(OpenTasks),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct OpenTasks {
+    pub open: Vec<HandoffTask>,
+}
+
+/// Everything that a build starts with. If anything of it is different when the
+/// user starts it, nothing is started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffPreview {
+    /// For `handoff.confirm`, once.
+    pub preview_id: String,
+    /// Milliseconds from now until it can no longer be started.
+    pub expires_in_ms: u64,
+    pub project_id: String,
+    pub session_id: String,
+    pub thread_id: Option<String>,
+    /// All that the coding tool is given, to the letter. Show it as plain text.
+    pub text: String,
+    /// How long that is, in bytes.
+    pub size: u32,
+    /// How long it can be.
+    pub limit: u32,
+    /// The characters that stand written out in the text, each of them once. Empty
+    /// when all is as it was written.
+    pub written_out: Vec<WrittenOut>,
+    pub tool: HandoffTool,
+    /// The project's folder. With `separate`, the one that the build's folder is
+    /// made from.
+    pub folder: HandoffFolder,
+    pub placement: HandoffPlacement,
+    /// Only with the placement `separate`.
+    pub separate: Option<SeparateFolder>,
+    /// The build that works in this folder now. While it does, `handoff.confirm`
+    /// starts none with the placement `project`.
+    pub running: Option<RunningBuild>,
+    /// The tasks in this build, in their order.
+    pub tasks: Vec<HandoffTask>,
+    /// The open tasks of the plan that the user has left out of it.
+    pub tasks_left_out: Vec<HandoffTask>,
+    /// Open tasks of the project that are in other plans or in none.
+    pub outside_scope: OutsideScope,
+    /// What the build is told of the decisions. Its `left_out` says how many more
+    /// there are than fit into a build.
+    pub decisions: HandoffDecisions,
+    /// Those that the user has left out.
+    pub decisions_left_out: HandoffDecisions,
+    /// What the user should know and what does not keep the build from starting.
+    pub notes: Vec<HandoffNote>,
+}
+
+/// A task by its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffTask {
+    pub task_id: String,
+    pub number: u32,
+    pub revision: u32,
+    pub title: StoredText,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct WrittenOut {
+    /// As it stands in the text, such as `<U+202E>` or `<U+0040>`.
+    pub shown: String,
+    pub why: WhyWrittenOut,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub enum WhyWrittenOut {
+    /// Nobody would see it.
+    Hidden,
+    /// This coding tool takes it for something to do, such as a file to read or a
+    /// command to run.
+    Command,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffTool {
+    /// Such as `codex`.
+    pub id: String,
+    /// What to call it, such as `Codex`.
+    pub title: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffFolder {
+    pub id: String,
+    pub repository_id: Option<String>,
+    /// The name on the drive, and the whole path. Mark hidden characters when you
+    /// show them.
+    pub name: StoredText,
+    pub path: String,
+    /// The branch that is checked out now. Null for a folder without git, and when
+    /// no branch is checked out.
+    pub branch: Option<String>,
+}
+
+/// The folder that a build will get for itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct SeparateFolder {
+    pub name: String,
+    pub path: String,
+    pub branch: String,
+    /// The branch of the project that it starts from. Null when none is checked
+    /// out.
+    pub base_branch: Option<String>,
+    /// The full id of the commit that it starts from. What is not committed in the
+    /// project's folder is not in the new one.
+    pub base_commit: String,
+    /// The files that are copied into it, as the repository's settings say.
+    pub copy_files: Vec<String>,
+    /// Runs in it before the build starts. Null for none.
+    pub setup_command: Option<String>,
+}
+
+/// A build that works in the same folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct RunningBuild {
+    /// It can be one of another session or, for a folder that two projects share,
+    /// of another project.
+    pub run: CodingRun,
+    /// Where another build can work meanwhile. Empty when it has to wait.
+    pub placements: Vec<HandoffPlacement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffNote {
+    /// Such as `hooks_not_trusted`.
+    pub code: String,
+    /// What to do about it, for people.
+    pub message: String,
+}
+
+// Starting --------------------------------------------------------------------
+
+/// Parameters of `handoff.confirm`. There is nothing in it that could say something
+/// else than the preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct StartHandoff {
+    pub preview_id: String,
+    /// The size of the terminal.
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// The answer of `handoff.confirm`. The preview was used, whatever it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub enum HandoffConfirmed {
+    /// The program of the coding tool was started, with exactly the text of the
+    /// preview.
+    Started(Box<StartedBuild>),
+    /// Nothing was started, because it is not what the user was shown any more.
+    /// Show them another preview.
+    Changed(ChangedHandoff),
+    /// Nothing was started, because another build works in this folder.
+    BuildInProgress(Box<RunningBuild>),
+    /// The build gets a folder of its own, and starts by itself once that is
+    /// ready. Ask `handoff.separate` how it goes.
+    Preparing(SeparateBuild),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct StartedBuild {
+    pub run: CodingRun,
+    /// Decisions that came into the plan after the preview. The build was not told
+    /// of them, so name them.
+    pub decisions_since: HandoffDecisions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct ChangedHandoff {
+    /// `tasks_changed` when it is the tasks and nothing else, and else
+    /// `preview_stale`.
+    pub code: String,
+    /// What is known to be different now. Empty when nobody can say what it is.
+    pub what: Vec<HandoffPart>,
+}
+
+/// A part of what the user was shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub enum HandoffPart {
+    /// A task was added, changed, moved or dropped, or is not open any more.
+    Tasks,
+    /// A decision that was shown was answered, changed, opened again, moved,
+    /// dropped or deleted.
+    Decisions,
+    /// The thread was parked, merged or let go.
+    Thread,
+    /// It is another coding tool, another version, or another program.
+    Tool,
+    Folder,
+    /// Another branch is checked out.
+    Branch,
+    /// With `separate`: the branch that it starts from has other commits, or the
+    /// name of the new folder or branch is taken.
+    Base,
+    /// With `separate`: the files to copy or the setup command.
+    Setup,
+}
+
+// A folder for one build ------------------------------------------------------
+
+/// How it stands with a build that gets a folder of its own. Also the answer of
+/// `handoff.separate`, which takes the id of the folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct SeparateBuild {
+    /// For `worktree.report`, `worktree.remove` and `worktree.setup_log`, and for
+    /// every method that takes a `workspace_id`.
+    pub folder_id: String,
+    pub build: SeparateBuildState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub enum SeparateBuildState {
+    /// The folder is being made, files are copied, or the setup command runs.
+    Preparing,
+    Started {
+        run_id: String,
+    },
+    /// The build was not started. Its folder is there, and `worktree.setup_log`
+    /// says what went wrong.
+    SetupFailed {
+        /// Null when nobody knows any more.
+        failure: Option<SetupFailure>,
+    },
+    NotStarted(SeparateNotStarted),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct SeparateNotStarted {
+    pub code: String,
+    /// For people.
+    pub message: String,
+    /// What is not as the user was shown it, if that is why.
+    pub what: Vec<HandoffPart>,
+    /// The folder is still there, because something in it was changed or it could
+    /// not be moved to the Trash.
+    pub folder_kept: bool,
+    /// The branch is still there, because it has other commits than it began with.
+    pub branch_kept: bool,
+}
+
+// A draft ---------------------------------------------------------------------
+
+/// Parameters of `handoff.draft_price`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct PriceHandoffDraft {
+    pub session_id: String,
+    /// Left out, the brief is about the main line of the session.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub thread_id: Option<String>,
+}
+
+/// The answer of `handoff.draft_price`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffDraftPrice {
+    /// Who would write it: the agent that spoke last. Null when nobody has.
+    pub agent_id: Option<String>,
+    /// The most it can cost. Null when the price is not known.
+    pub micro_usd: Option<u64>,
+}
+
+/// Parameters of `handoff.draft`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct DraftHandoff {
+    pub session_id: String,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub thread_id: Option<String>,
+    /// Who writes it. Left out, it is the agent that spoke last.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub agent_id: Option<String>,
+    /// The amount the user was shown, or null if the price was not known. If it
+    /// could cost more by now, nothing is sent.
+    pub shown_micro_usd: Option<u64>,
+}
+
+/// A brief that an agent has proposed. It is stored nowhere. The user can change it
+/// and pass it to `handoff.preview` as text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffDraft {
+    pub agent_id: String,
+    /// What there is of it, also when the provider broke off.
+    pub text: String,
+    /// The model came to its end by itself.
+    pub complete: bool,
+    pub problem: Option<ProviderProblem>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    /// Another kind beside it must not change these bytes.
+    #[test]
+    fn brief_source_is_an_enum() {
+        let source = |value: Value| serde_json::from_value::<BriefSource>(value);
+        let golden = include_str!("../golden/brief_source.json");
+        let text = BriefSource::Text(BriefText {
+            text: "Add a button that exports the list.".to_owned(),
+        });
+        let bytes = serde_json::to_string(&text).expect("writes");
+        assert_eq!(format!("{bytes}\n"), golden);
+        let read = source(serde_json::from_str(golden).expect("reads"));
+        assert_eq!(read.expect("is one"), text);
+        // One that is not known is no mistake in the form, so that it gets a code.
+        for later in [
+            json!({"kind": "document", "id": "x", "version": 3}),
+            json!({"kind": "", "text": "Do it."}),
+        ] {
+            assert_eq!(source(later).expect("is one"), BriefSource::Unknown);
+        }
+        for bad in [
+            json!("Do it."),
+            json!({"text": "Do it."}),
+            json!({"kind": "text"}),
+            json!({"kind": "text", "text": "Do it.", "version": 3}),
+        ] {
+            assert!(source(bad.clone()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn nobody_leaves_tasks_out_by_saying_nothing() {
+        let preview = |value| serde_json::from_value::<PreviewHandoff>(value);
+        let least = json!({"session_id": "x", "tasks": {"kind": "none"}});
+        let least = preview(least).expect("reads");
+        assert_eq!(
+            (&least.tasks, least.placement, &least.brief_source),
+            (&HandoffTasks::None, HandoffPlacement::Project, &None)
+        );
+        for bad in [
+            json!({"session_id": "x"}),
+            json!({"session_id": "x", "tasks": null}),
+            json!({"session_id": "x", "tasks": {"kind": "confirmed"}}),
+            json!({"session_id": "x", "tasks": {"kind": "without_open"}}),
+            json!({"session_id": "x", "tasks": {"kind": "all"}}),
+            json!({"session_id": "x", "tasks": {"kind": "none"}, "placement": "elsewhere"}),
+            json!({"session_id": "x", "tasks": {"kind": "none"}, "text": "Do it."}),
+        ] {
+            assert!(preview(bad.clone()).is_err(), "{bad}");
+        }
+    }
+
+    /// Whoever starts says which preview, and nothing about what it says.
+    #[test]
+    fn a_start_has_nothing_of_its_own() {
+        let start = |value| serde_json::from_value::<StartHandoff>(value);
+        let good = json!({"preview_id": "x", "cols": 80, "rows": 24});
+        assert!(start(good.clone()).is_ok());
+        for more in ["text", "brief_source", "tool", "tasks", "placement"] {
+            let mut bad = good.clone();
+            bad[more] = "x".into();
+            assert!(start(bad).is_err(), "{more}");
+        }
+    }
+
+    #[test]
+    fn what_became_of_a_build_with_its_own_folder() {
+        let failed = SeparateBuild {
+            folder_id: "x".to_owned(),
+            build: SeparateBuildState::SetupFailed { failure: None },
+        };
+        assert_eq!(
+            serde_json::to_value(failed).expect("writes"),
+            json!({"folder_id": "x", "build": {"state": "setup_failed", "failure": null}})
+        );
+    }
+}

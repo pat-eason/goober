@@ -55,6 +55,8 @@ import type {
   GetDiff,
   GetSettings,
   GetSetupLog,
+  HandoffConfirmed,
+  HandoffPreviewed,
   Inbox,
   InboxNewsList,
   InPlace,
@@ -100,6 +102,7 @@ import type {
   Page,
   PaletteCheck,
   PlaceMarks,
+  PreviewHandoff,
   PreviewOf,
   PreviewTaskCheck,
   Profile,
@@ -165,6 +168,7 @@ import type {
   ShownDecision,
   SpawnTerminal,
   SpendLimits,
+  StartHandoff,
   TakeBackInboxItem,
   TakeProgram,
   Task,
@@ -312,6 +316,9 @@ export interface Calls {
   "tasks.leave_out": Call<LeaveOutTask, Versioned<TaskReview>>;
   "tasks.confirm": Call<ConfirmTasks, Versioned<TasksConfirmed>>;
   "tasks.of_run": Call<ById, Versioned<RunTasks>>;
+  "handoff.preview": Call<PreviewHandoff, Versioned<HandoffPreviewed>>;
+  // Only for a button that the user pressed below that preview.
+  "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
   "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
   "decisions.add": Call<AddDecision, Versioned<Decision>>;

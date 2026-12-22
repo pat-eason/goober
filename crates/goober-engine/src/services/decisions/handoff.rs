@@ -10,6 +10,9 @@
 //!
 //! If the user has agreed to a preview it is the [`given`] of that preview, and in
 //! the same transaction [`since_preview`] says whether that still holds.
+//!
+//! These rows are there before the program runs, so by themselves they do not say
+//! that anybody was told. Whoever shows them says too what is known of the start.
 
 use std::collections::BTreeSet;
 
@@ -26,6 +29,7 @@ use goober_text::visible;
 use super::rows::{shown, writer};
 use super::{DecisionError, Decisions};
 use crate::bound::{Kind, same};
+use crate::services::tasks::start_of;
 use crate::services::threads::session_state;
 use crate::services::workspace::{Rows, some_text, text, versioned};
 
@@ -283,15 +287,18 @@ impl Decisions {
     /// What a build was given, and how it is now.
     pub async fn of_run(&self, run: String) -> Result<Versioned<RunDecisions>, DecisionError> {
         self.read(move |r| {
-            let there = "SELECT 1 FROM coding_run WHERE id = ?1";
-            if r.one(there, [&run], |_| Ok(()))?.is_none() {
-                return Err(DecisionError::refused(
-                    "coding_run_not_found",
-                    "there is no such coding run",
-                ));
-            }
+            let found = r.one(
+                "SELECT k.started_seq IS NOT NULL, r.state FROM coding_run AS r
+                   LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id WHERE r.id = ?1",
+                [&run],
+                |row| Ok(start_of(row.get(0)?, &row.get::<_, String>(1)?)),
+            )?;
+            let start = found.ok_or_else(|| {
+                DecisionError::refused("coding_run_not_found", "there is no such coding run")
+            })?;
             let decisions = of_run(r, &run)?;
-            versioned(r, RunDecisions { decisions })
+            let start = (!decisions.is_empty()).then_some(start);
+            versioned(r, RunDecisions { start, decisions })
         })
         .await
     }
