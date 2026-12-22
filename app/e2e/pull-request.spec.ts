@@ -2,7 +2,16 @@
 // made up by each test: see pull-requests.ts, which lets no question about it through
 // to an engine.
 
-import { drawerOf, partOf, storedIn, toggle } from "./drawer.ts";
+import {
+  buttonOf,
+  changed,
+  drawerOf,
+  edgeOf,
+  partOf,
+  seqOf,
+  storedIn,
+  toggle,
+} from "./drawer.ts";
 import {
   allPassed,
   changesRequested,
@@ -703,6 +712,34 @@ test("watch_only_while_seen: once for a project, and only while somebody can see
   await expect.poll(() => watches().at(-1)).toBe("pr.unwatch");
 });
 
+test("watch_only_while_seen: nobody asks for a project without a folder", async ({
+  pulls,
+}) => {
+  const it = await pulls();
+  const { page, desk, between } = it;
+  it.status = allPassed;
+  let hasFolder = false;
+  between.changed = (method, result) =>
+    method === "workspace.folders" && !hasFolder ? [] : result;
+  await toSize(between.ws, 1440, 900);
+  await desk.show();
+  await desk.shows("[Payment step, Session]");
+  await expect
+    .poll(() => between.asked("workspace.folders"))
+    .toBeGreaterThan(0);
+  await expect(buttonOf(page)).toHaveCount(0);
+  await expect(prButton(page)).toHaveCount(0);
+  await between.ws.open("agents");
+  expect(it.asked()).toEqual([]);
+
+  // The same with one, so that it is not for another reason.
+  await desk.show();
+  hasFolder = true;
+  between.tell(changed((await seqOf(desk)) + 1, desk.project));
+  await expect(prButton(page)).toHaveText("Passed");
+  await expect.poll(() => it.asked()).toContain("pr.watch");
+});
+
 test("check_makes_no_noise: a check that fails changes the button, and nothing else", async ({
   pulls,
 }) => {
@@ -795,6 +832,30 @@ test("a small window with large text: all of it fits, and nothing is cut without
     ];
   });
   expect(outside).toEqual([]);
+  // The names of the parts are on one line each, also where the drawer is narrowest.
+  await edgeOf(page).focus();
+  await desk.press("Shift+ArrowRight");
+  await expect(edgeOf(page)).toHaveAttribute("aria-valuenow", "280");
+  const names = await page.evaluate(() => {
+    const close = document.querySelector(".drawer-close") as HTMLElement;
+    const end = close.getBoundingClientRect().left;
+    return [...document.querySelectorAll(".drawer-tab")].map((tab) => {
+      const name = tab.querySelector(".drawer-tab-name") as HTMLElement;
+      const words = document.createRange();
+      words.selectNodeContents(name);
+      const { left, right } = tab.getBoundingClientRect();
+      const lines = [...words.getClientRects()];
+      const isInside = lines.every(
+        (it) => it.left >= left && it.right <= Math.min(right, end),
+      );
+      return `${tab.textContent}: ${lines.length} ${isInside}`;
+    });
+  });
+  expect(names).toEqual([
+    "Files: 1 true",
+    "Changes: 1 true",
+    "Pull request: 1 true",
+  ]);
   await expect(
     page.getByRole("button", { name: "Look again" }),
   ).toBeInViewport();

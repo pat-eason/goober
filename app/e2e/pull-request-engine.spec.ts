@@ -151,3 +151,43 @@ test("a click turns it on, and what the engine finds out is drawn", async ({
   await expect(prButton(page)).toHaveCount(0);
   await expect(drawerOf(page)).toContainText("Turn on for this project");
 });
+
+test("a check fails while somebody types in a terminal, who just goes on", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const standIn = await onlyStandIn(ws, made);
+  const passed = JSON.parse(
+    await readFile(fixture("checks-passed.json"), "utf8"),
+  );
+  const first = (as: object) =>
+    standIn.says(
+      "checks.json",
+      JSON.stringify([{ ...passed[0], ...as }, ...passed.slice(1)]),
+    );
+  await first({
+    bucket: "pending",
+    state: "IN_PROGRESS",
+    completedAt: "0001-01-01T00:00:00Z",
+  });
+  const { page } = desk;
+  await toSize(ws, 1440, 900);
+  await desk.show();
+  await toggle(desk);
+  await prTab(page).click();
+  await page.getByRole("button", { name: "Turn on for this project" }).click();
+  await expect(prButton(page)).toContainText("2 of 3 done");
+  // The button closes the drawer, and says how it goes on.
+  await prButton(page).click();
+  await expect(drawerOf(page)).toHaveCount(0);
+  await desk.terminalBy("Meta+t");
+  await page.keyboard.type("echo one ");
+  await first({ bucket: "fail", state: "FAILURE" });
+  // By itself it asks about once a minute. The answer comes in the same way.
+  const { workspace } = await ws.call("project.get", { id: desk.project });
+  await ws.call("pr.refresh", { folder_id: workspace.id });
+  await expect(prButton(page)).toContainText("1 failed");
+  await page.keyboard.type("two\n");
+  await desk.reads(/^one two$/m);
+  await expect(drawerOf(page)).toHaveCount(0);
+});

@@ -7,6 +7,7 @@ import { Between } from "./between.ts";
 import { Desk } from "./desk.ts";
 import {
   buttonOf,
+  changed,
   changeOf,
   changesIn,
   drawerOf,
@@ -15,6 +16,7 @@ import {
   onBranch,
   partOf,
   put,
+  seqOf,
   TOGGLE,
   toggle,
 } from "./drawer.ts";
@@ -53,24 +55,6 @@ async function hasTried({ between, desk }: Stand, times: number) {
   // next pause begins with it, and has to have begun before time passes.
   await desk.page.evaluate(() => window.goober.invoke("engine.ping"));
 }
-
-/** The number of the last event that the app can know of. */
-async function seqOf({ ws, project }: Desk): Promise<number> {
-  const outcome = await ws.goober.call("project.get", { id: project });
-  return (outcome as { result: { seq: number } }).result.seq;
-}
-
-/** Something is up with this folder, or with the project that it belongs to. */
-const changed = (seq: number, id: string): Parameters<Between["tell"]>[0] => ({
-  push: "event",
-  seq,
-  ts: 0,
-  actor: "system",
-  kind: "workspace.changed",
-  entity_type: "workspace",
-  entity_id: id,
-  data: {},
-});
 
 const STATES: readonly WorkspaceState[] = [
   "creating",
