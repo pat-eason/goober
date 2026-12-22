@@ -738,7 +738,7 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `repository_not_found`, `workspace_not_found` | There is none with this id, or it was removed |
 | `repository_exists`, `repository_in_use`, `repository_has_trashed_workspaces` | See [Repositories](#repositories) |
 | `not_a_work_tree` | The folder is not the top of a checkout |
-| `repository_unreadable`, `repository_too_large`, `repository_incomplete` | Git cannot read it, it has more refs or files than Goober reads, or a partial clone lacks files |
+| `repository_unreadable`, `repository_too_large`, `repository_incomplete` | Git cannot read it, or its record of a workspace leads to another repository. It has more refs or files than Goober reads. A partial clone lacks files |
 | `repository_has_config_hooks`, `submodules_unsupported` | Goober does not make worktrees of these |
 | `repository_missing`, `repository_changed` | The main checkout is gone, or another repository is in its place |
 | `repository_busy` | Another worktree is being made from it |
@@ -746,7 +746,7 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `branch_invalid`, `branch_exists`, `branch_blocked`, `branch_not_made` | `branch_blocked`: a branch with a similar name is in the way, such as `goober` for `goober/x` |
 | `workspace_name_invalid`, `path_exists` | No folder can be named after it, or there is one |
 | `workspace_root_invalid`, `workspace_root_outside`, `workspace_root_unsafe`, `workspace_root_changed`, `workspace_root_not_writable`, `workspace_root_in_repository`, `workspace_root_in_project`, `workspace_folder_failed` | About the folder that worktrees are made in |
-| `worktree_not_made`, `checkout_filter_failed`, `folder_changed`, `disk_full` | Git could not make the worktree |
+| `worktree_not_made`, `checkout_filter_failed`, `folder_changed`, `disk_full` | Git could not make the worktree. `checkout_filter_failed`: a filter for its files failed, or its program is missing, for example Git LFS |
 | `git_missing`, `git_too_old`, `git_not_started`, `git_timed_out` | |
 | `command_characters` | A setup command with characters that hide or reorder text |
 | `copy_path_outside`, `copy_symlink`, `copy_not_regular`, `copy_not_found`, `copy_not_ignored`, `copy_too_large`, `copy_too_many`, `copy_twice`, `copy_failed` | The message says which entry by its number |
@@ -957,6 +957,7 @@ too.
 | `repository_missing`, `repository_removed` | It is not where it was, or it was removed from Goober |
 | `repository_has_config_hooks` | The settings of git define hooks, and a hook could run |
 | `repository_unreadable`, `repository_too_large` | Git cannot read it, or has more to say than Goober reads |
+| `checkout_filter_failed` | A filter of the user's own failed, or its program is missing, for example Git LFS |
 | `git_missing`, `git_too_old`, `git_not_started` | |
 
 ## The settings
