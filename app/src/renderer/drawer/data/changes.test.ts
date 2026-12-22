@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest";
 
 // The module of the engine looks for the preload as soon as it is loaded.
 vi.stubGlobal("window", { goober: { onStatus: () => {} } });
-const { summaryOf, viewedIn } = await import("./changes.ts");
+const { isOpen, summaryOf, viewedIn } = await import("./changes.ts");
 
 const file = (
   path: string,
@@ -99,4 +99,21 @@ test("only what can be viewed is counted for that", () => {
   // Those that aren't listed are still to be viewed.
   const cut = { ...list, count: 100, complete: false };
   expect(viewedIn(summaryOf(cut), marks)).toEqual({ viewed: 1, of: 97 });
+});
+
+test("an answer is open as long as somebody was too slow for a part of it", () => {
+  const list = listOf([file("a"), file("b")]);
+  const marks = new Map([
+    ["a", "viewed" as const],
+    ["b", null],
+  ]);
+  expect(isOpen({ list, marks })).toBe(false);
+  // A list that was cut is as long as it gets.
+  const cut = { ...list, complete: false, count: 9 };
+  expect(isOpen({ list: cut, marks })).toBe(false);
+  expect(isOpen({ list, marks: undefined })).toBe(true);
+  const slow = new Map([...marks, ["b", "unknown" as const] as const]);
+  expect(isOpen({ list, marks: slow })).toBe(true);
+  const late = { ...list, complete: false, untracked_unknown: true };
+  expect(isOpen({ list: late, marks })).toBe(true);
 });

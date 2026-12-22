@@ -42,6 +42,12 @@ export async function lookAtChanges(
   return { list, marks: await marksOf(workspace_id, paths) };
 }
 
+/** Whether git or the look at the files took too long for all of it. */
+export const isOpen = ({ list, marks }: ChangesSeen): boolean =>
+  list.untracked_unknown ||
+  marks === undefined ||
+  [...marks.values()].includes("unknown");
+
 /**
  * Say that the user has viewed this file as it is now, or take that back. The
  * mark is for contents, and the engine says for which.

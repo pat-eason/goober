@@ -107,6 +107,38 @@ test("nobody looks any more, so nothing is asked", async () => {
   expect(asked).toBe(2);
 });
 
+test("what nobody could find out in time is asked for again, a few times", async () => {
+  let isBusy = true;
+  const look = new Look(ask, () => isBusy);
+  look.watch(() => {});
+  await pass(1_900);
+  expect(asked).toBe(1);
+  await pass(200);
+  expect(asked).toBe(2);
+  // Each time later than before, and then no more.
+  await pass(300_000);
+  expect(asked).toBe(6);
+  // Something changes, so it can be another matter by now.
+  look.refresh();
+  await pass(3_000);
+  expect(asked).toBe(8);
+  isBusy = false;
+  await pass(300_000);
+  expect(asked).toBe(9);
+});
+
+test("nobody waits for the rest of an answer that they don't look at", async () => {
+  const look = new Look(ask, () => true);
+  const leave = look.watch(() => {});
+  await pass(50);
+  leave();
+  await pass(300_000);
+  expect(asked).toBe(1);
+  look.watch(() => {});
+  await pass(50);
+  expect(asked).toBe(2);
+});
+
 test("only so many go at once, and all of them go", async () => {
   const turns = new Turns(2);
   let [running, most, done] = [0, 0, 0];
