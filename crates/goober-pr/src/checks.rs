@@ -120,6 +120,11 @@ impl Checks {
             };
         }
     }
+
+    /// What to say below the list when it does not have all of them.
+    pub fn and_more(&self) -> Option<String> {
+        (self.more > 0).then(|| format!("and {} more", self.more))
+    }
 }
 
 fn read(fields: &Fields) -> Check {

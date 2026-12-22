@@ -95,7 +95,7 @@ impl Problem {
                 "gh is not signed in to GitHub. Run \"gh auth login\" in a terminal. A token that \
                  only a file of your shell sets does not count."
             }
-            Self::Cancelled => "gh was cancelled before it had an answer.",
+            Self::Cancelled => "gh was canceled before it had an answer.",
             Self::TimedOut => "gh took too long and was stopped.",
             Self::TooMuch => "gh printed more than Goober reads, so none of it was used.",
             Self::Failed(code) => {

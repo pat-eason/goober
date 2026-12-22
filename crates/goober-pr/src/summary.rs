@@ -59,7 +59,7 @@ pub fn summary(counts: &Counts) -> String {
     } else if counts.pending > 0 {
         format!("Running: {} of {all} done", all - counts.pending)
     } else if counts.cancel > 0 {
-        of(counts.cancel, "was cancelled", "were cancelled")
+        of(counts.cancel, "was canceled", "were canceled")
     } else if counts.pass == 0 {
         every("was skipped", "were skipped")
     } else if counts.skipping > 0 {
@@ -104,8 +104,8 @@ mod tests {
             ([0, 0, 4, 0, 5, 0], "Running: 5 of 9 done"),
             ([0, 0, 4, 1, 3, 1], "Running: 5 of 9 done"),
             ([0, 0, 9, 0, 0, 0], "Running: 0 of 9 done"),
-            ([0, 0, 0, 1, 8, 0], "1 check was cancelled"),
-            ([0, 0, 0, 2, 7, 0], "2 checks were cancelled"),
+            ([0, 0, 0, 1, 8, 0], "1 check was canceled"),
+            ([0, 0, 0, 2, 7, 0], "2 checks were canceled"),
             ([0, 0, 0, 0, 0, 0], "No checks reported"),
             ([0, 0, 0, 0, 200, 0], "All 200 checks passed"),
             ([0, 0, 0, 0, 201, 0], "All 201 checks passed"),
@@ -138,8 +138,10 @@ mod tests {
                 Bucket::Pass,
             ]
         );
-        assert_eq!(all(&mix([0, 0, 0, 0, 201, 0])).more, 1);
-        assert_eq!(all(&mix([0, 0, 0, 0, 200, 0])).more, 0);
+        assert_eq!(checks.and_more().as_deref(), Some("and 5 more"));
+        let one_more = all(&mix([0, 0, 0, 0, 201, 0]));
+        assert_eq!(one_more.and_more().as_deref(), Some("and 1 more"));
+        assert_eq!(all(&mix([0, 0, 0, 0, 200, 0])).and_more(), None);
 
         let twins = all(&[
             one("build", "pass", json!({"workflow": "One"})),
