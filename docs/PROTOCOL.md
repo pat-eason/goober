@@ -1963,10 +1963,11 @@ own program runs.
 
 ### Closing without a question
 
-`terminal.close` with `only_if_idle` closes a terminal only when nothing is lost
-by it. Otherwise nothing happens to it, and `refused` in the answer says why. So
-a client can close first, and ask the user only when it hears that. Then it
-closes without the condition, which ends the program, whatever it is.
+`terminal.close` with `only_if_idle` closes a terminal only when nothing runs in
+it and nothing stands at its prompt. Otherwise nothing happens to it, and
+`refused` in the answer says why. So a client can close first, and ask the user
+only when it hears that. Then it closes without the condition, which ends the
+program, whatever it is.
 
 | `activity`, `refused` | |
 |---|---|
@@ -1988,6 +1989,17 @@ and what was typed last has 300 to have an effect. So the answer takes a moment.
 showing something, and not for deciding whether to close: a moment later it can be
 wrong. It is null in every other answer, once the program has ended, and for a
 coding run.
+
+Three things look the same as a shell that waits for a command, because the engine
+does not read what stands on the screen. Each is `idle`, and ends without a
+question:
+
+- a command over several lines that is not finished, such as a loop without its
+  `done` or a quote that is still open. It is not run, and what was typed of it is
+  gone;
+- a function of the shell itself that waits for a key, as with `read -k` in zsh
+  and `read -n` in bash, or that lets the user edit a line, as with `vared`;
+- a question of zsh's own, such as the one before `rm *`. It counts as a no.
 
 What has left the terminal for good is not seen, such as the server that `tmux`
 keeps for its sessions. It goes on after the terminal is closed.

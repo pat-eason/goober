@@ -155,6 +155,34 @@ fn terminal_quiet_idle_shell_closes_at_once() {
     }
 }
 
+/// The engine takes these for a prompt, since it does not read the screen. So the
+/// least there is to say is that the shell does nothing of it.
+#[test]
+fn terminal_quiet_what_is_not_finished_is_not_run() {
+    for shell in SHELLS {
+        let (engine, home) = engine(shell);
+        let made = home.join("made");
+        let mut app = App::enter(&engine);
+        for line in ["touch made \\\r", "for i in 1; do touch made\r"] {
+            let shell = open(&mut app);
+            // In two parts, so that it is not found where it is typed.
+            app.input(&shell.id, "PS2='mo''re> '\r");
+            app.input(&shell.id, line);
+            app.read_to(shell.view, "more> ");
+            closes(&mut app, &shell.id);
+            assert!(!made.exists(), "{line:?}");
+        }
+        if shell == "/bin/zsh" {
+            fs::write(&made, "").expect("writes");
+            let shell = open(&mut app);
+            app.input(&shell.id, "rm *\r");
+            app.read_to(shell.view, "sure you want to delete");
+            closes(&mut app, &shell.id);
+            assert!(made.exists(), "nobody has said yes");
+        }
+    }
+}
+
 /// A command that starts something, and what ends that again.
 struct Case {
     line: &'static str,
