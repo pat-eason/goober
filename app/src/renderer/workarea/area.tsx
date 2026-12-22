@@ -393,8 +393,10 @@ function Panes({
 
   // The keyboard ----------------------------------------------------------------
 
+  // At once too. A frame later the keyboard can be in a terminal again, when the
+  // question about another one is closed meanwhile, and would be taken from there.
   const { onFocus, onBlur } = useKeptFocus(turned, () => {
-    if (front) focusTab(idOf(front));
+    if (front) document.getElementById(idOf(front))?.focus();
   });
   const panels = usePanels(layout, shown.panes);
   const startOf = useRef(turned).current;
