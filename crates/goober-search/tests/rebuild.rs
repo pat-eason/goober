@@ -424,6 +424,7 @@ fn a_start_knows_whether_the_index_is_good() {
              DROP TABLE task_dep;
              DROP TABLE task_version;
              DROP TABLE task;
+             ALTER TABLE project DROP COLUMN pr_status;
              ALTER TABLE project DROP COLUMN tasks_suggest;
              DROP TRIGGER content_goes_after_its_document;
              DROP TRIGGER search_doc_leaves_its_text;
