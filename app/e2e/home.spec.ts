@@ -835,6 +835,7 @@ test("home_picture: a scene, another one each day or none, and the way back", as
   const { page } = ws;
   await page.clock.setFixedTime(at("08:00:00"));
   const KEYS = ["look.home_scene", "look.home_animate"] as const;
+  // A choice shows before it is stored.
   const stored = async () =>
     Object.values(await ws.call("settings.get", { keys: [...KEYS] } as never));
   const animate = page.getByLabel("Animate the home picture");
@@ -857,14 +858,18 @@ test("home_picture: a scene, another one each day or none, and the way back", as
   await ws.open("settings", "appearance");
   await expect(animate).toBeDisabled();
   await expect(page.getByText("There is no picture to animate.")).toBeVisible();
-  expect(new Set(await stored())).toEqual(new Set(["none", false]));
+  await expect
+    .poll(async () => new Set(await stored()))
+    .toEqual(new Set(["none", false]));
 
   await page.getByRole("button", { name: "Back to the standard look" }).click();
   await expect(
     page.getByRole("radio", { name: "A new one each day" }),
   ).toBeChecked();
   await expect(animate).toBeChecked();
-  expect(new Set(await stored())).toEqual(new Set(["rotate", true]));
+  await expect
+    .poll(async () => new Set(await stored()))
+    .toEqual(new Set(["rotate", true]));
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("radio", { name: "No picture" })).toBeChecked();
   await expect(animate).not.toBeChecked();

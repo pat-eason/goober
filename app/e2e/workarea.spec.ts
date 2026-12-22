@@ -799,6 +799,8 @@ test("keys_only_to_focused_terminal: one of four hears what is typed and pasted"
   await expect.poll(heard).toEqual(["a", "bbword", "one\rtwo", "dd"]);
 
   // Nobody gets what is typed while a tab has the keyboard.
+  await expect(desk.dialog).toHaveCount(0);
+  await expect(desk.inUse).toHaveCount(1);
   await desk.press("Meta+ArrowUp");
   await desk.page.keyboard.type("xyz");
   await desk.press("Enter");
