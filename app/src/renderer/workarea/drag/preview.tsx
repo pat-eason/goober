@@ -47,6 +47,7 @@ const PICTURE = {
   menu: undefined,
   openMenu: nothing,
   startRenaming: nothing,
+  keep: nothing,
   rename: nothing,
   showAll: nothing,
   grab: nothing,

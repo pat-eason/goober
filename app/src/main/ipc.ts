@@ -62,6 +62,17 @@ const CALLABLE = new Set<string>(
   METHODS.filter((name) => !RESERVED.includes(name)),
 );
 
+/**
+ * What these ask for is told to the connection that asked, and it has to be one
+ * that follows the events. So they go over the one of the page itself.
+ */
+const TOLD_TO_WHO_ASKED = new Set<string>([
+  "files.watch",
+  "files.unwatch",
+  "pr.watch",
+  "pr.unwatch",
+] satisfies Method[]);
+
 type Kind = "subscription" | "terminal";
 
 /** A page of ours, and what it has open. */
@@ -214,12 +225,16 @@ export class Pages {
     params: unknown,
   ): Promise<Outcome> {
     // Says no more than this. Whoever it is should not learn what there is.
-    if (this.#sender(event) === undefined) throw new Error("refused");
+    const page = this.#sender(event);
+    if (page === undefined) throw new Error("refused");
     if (typeof method !== "string" || !CALLABLE.has(method))
       return { error: appError("bad_request", "there is no such method") };
     if (!isRecord(params) || !isJson(params))
       return { error: appError("bad_request", "the parameters are not JSON") };
-    return this.#link.invoke(method as Method, params);
+    if (!TOLD_TO_WHO_ASKED.has(method))
+      return this.#link.invoke(method as Method, params);
+    const [first] = page.outlets.subscription;
+    return this.#link.invokeOver(first, method as Method, params);
   }
 
   /**

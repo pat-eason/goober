@@ -16,6 +16,7 @@ import {
   stackOf,
   stackWith,
   tabFor,
+  tabsOf,
   topStack,
 } from "./tree.ts";
 
@@ -38,7 +39,9 @@ export interface Opened {
 
 /**
  * The layout with this tab. One that shows the same already is brought to the
- * front, wherever it is, because everything has one tab at most.
+ * front, wherever it is, because everything has one tab at most. A file takes the
+ * place of the one that was only looked at. So does one to keep: the first half
+ * of a double click may or may not have shown it already.
  */
 export function openIn(
   layout: LayoutNode,
@@ -47,7 +50,9 @@ export function openIn(
   ids: NewIds,
 ): Opened | Refused {
   const there = tabFor(layout, tab);
-  if (there !== undefined) return done(showTab(layout, there.id), there);
+  if (there !== undefined) return put(layout, there, asAsked(there, tab));
+  const before = tab.kind === "file" ? previewIn(layout) : undefined;
+  if (before) return put(layout, before, { ...tab, id: before.id });
   // Something was closed meanwhile. It should still go somewhere.
   const top = topStack(layout).id;
   switch (where.in) {
@@ -82,6 +87,47 @@ export function openIn(
       return split(layout, stack.id, tab, where.side, ids);
     }
   }
+}
+
+/** The file that is only looked at. There is one at most. */
+export const previewIn = (layout: LayoutNode): LayoutTab | undefined =>
+  tabsOf(layout).find(({ flags }) => flags?.preview);
+
+/** The layout in which this file is kept, so that the next one gets its own tab. */
+export function keepFile(layout: LayoutNode, file: LayoutTab): LayoutNode {
+  // By what it shows. Another file can have taken its place in the meantime.
+  const tab = tabFor(layout, file);
+  if (!tab?.flags?.preview) return layout;
+  const flags = { ...tab.flags, preview: false };
+  return changeStacks(layout, (stack) =>
+    stack.tabs.includes(tab)
+      ? replace(stack, tab.id, { ...tab, flags })
+      : stack,
+  );
+}
+
+/**
+ * The tab of a file shows it in the way that was asked for last. It stays a
+ * preview only as long as nobody wants to keep it.
+ */
+function asAsked(there: LayoutTab, { flags }: LayoutTab): LayoutTab {
+  const now = there.flags;
+  if (now === null || flags === null) return there;
+  const preview = now.preview && flags.preview;
+  return now.preview === preview && now.view === flags.view
+    ? there
+    : { ...there, flags: { ...now, preview, view: flags.view } };
+}
+
+/** `now` in the place of `old`, which has the same id, and in front. */
+function put(layout: LayoutNode, old: LayoutTab, now: LayoutTab): Opened {
+  const next =
+    old === now
+      ? layout
+      : changeStacks(layout, (stack) =>
+          stack.tabs.includes(old) ? replace(stack, old.id, now) : stack,
+        );
+  return done(showTab(next, now.id), now);
 }
 
 const done = (layout: LayoutNode, tab: LayoutTab): Opened => ({

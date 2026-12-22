@@ -12,7 +12,7 @@ import type { RoomIn } from "./data/areas.ts";
 import { placePanes, type Rect } from "./layout/panes.ts";
 
 /** Pixels. With less than this nobody can work in two panes. */
-const LEAST_WIDTH = 640;
+export const LEAST_WIDTH = 640;
 /** The rest of the window has another form below this: see shell.css. */
 const NARROW_WINDOW = "(width < 860px)";
 

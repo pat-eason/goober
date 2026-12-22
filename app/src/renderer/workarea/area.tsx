@@ -36,7 +36,7 @@ import type { PreviewProps } from "./drag/preview.tsx";
 import { tellOf, useUndoKey } from "./drag/undo.ts";
 import { isolated, landedWords, movedWords } from "./drag/words.ts";
 import { useKeptFocus, useKeys } from "./keyboard.ts";
-import type { Action } from "./keys.ts";
+import type { AreaAction } from "./keys.ts";
 import {
   type Doubt,
   factsOf,
@@ -45,6 +45,7 @@ import {
   useFacts,
 } from "./kinds/kinds.ts";
 import { startTerminal } from "./kinds/terminal.tsx";
+import { keepFile } from "./layout/open.ts";
 import {
   type Divider,
   equalise,
@@ -90,6 +91,7 @@ export function WorkArea({
   project,
   label,
   empty,
+  isBesideSized = false,
   children,
 }: {
   place: Place;
@@ -99,6 +101,8 @@ export function WorkArea({
   label: string;
   /** Shown while no tab is open. */
   empty?: ReactNode;
+  /** What is beside it is being sized, and its programs wait for the end. */
+  isBesideSized?: boolean;
   /** Once the tabs are on the page, and after them in it. */
   children?: ReactNode;
 }) {
@@ -129,6 +133,7 @@ export function WorkArea({
         <>
           <Panes
             {...{ area, layout, project, empty, isNarrow, room, section }}
+            isBesideSized={isBesideSized}
           />
           {children}
         </>
@@ -152,6 +157,7 @@ function Panes({
   project,
   empty,
   isNarrow,
+  isBesideSized,
   room,
   section,
 }: {
@@ -160,6 +166,7 @@ function Panes({
   project: string | undefined;
   empty: ReactNode;
   isNarrow: boolean;
+  isBesideSized: boolean;
   room: Rect;
   section: RefObject<HTMLElement | null>;
 }) {
@@ -197,7 +204,9 @@ function Panes({
     const about = facts(tab.kind, tab.ref);
     // Nobody can tell whether a program in a plain terminal waits.
     const mark = tab.kind === "terminal" ? undefined : marks.get(thingOf(tab));
-    const spoken = spokenName(tab.kind, about, mark);
+    // Others see that in how its name is written.
+    const preview = tab.flags?.preview ? ", preview" : "";
+    const spoken = spokenName(tab.kind, about, mark) + preview;
     return { tab, facts: about, mark, spoken };
   };
   const waits = (tab: LayoutTab) => {
@@ -395,6 +404,8 @@ function Panes({
     show(tab, false);
     setRenaming({ tab: tab.id, from });
   };
+  const keepOpen = (tab: LayoutTab) =>
+    void tell(area.change((now) => keepFile(now, tab), { again: true }));
   const rename = (tab: LayoutTab, name: string | undefined) => {
     setRenaming(undefined);
     if (name !== undefined && tab.ref !== null)
@@ -471,7 +482,7 @@ function Panes({
       );
   };
 
-  const act: Record<Action, () => void> = {
+  const act: Record<AreaAction, () => void> = {
     new_terminal: () => start("pane_in_use"),
     split_right: () => start("split_right"),
     split_below: () => start("split_below"),
@@ -601,6 +612,7 @@ function Panes({
               else if (tab) open({ is: "tab", at, tab: tab.id });
             }}
             startRenaming={startRenaming}
+            keep={keepOpen}
             rename={rename}
             showAll={fill}
             grab={grab}
@@ -652,7 +664,9 @@ function Panes({
                 place={place}
                 project={project}
                 shown={rect !== undefined}
-                held={sizing !== undefined || held !== undefined}
+                held={
+                  isBesideSized || sizing !== undefined || held !== undefined
+                }
                 turned={turns}
                 close={canClose(each.facts) ? () => close(tab) : undefined}
               />
@@ -707,6 +721,7 @@ function Panes({
           close={closeOverlay}
           act={{
             rename: () => startRenaming(menuTab),
+            keep: () => keepOpen(menuTab),
             splitRight: () => start("split_right"),
             splitBelow: () => start("split_below"),
             moveTo: () => openMoveTo({ tab: menuTab.id }, overlay.at),

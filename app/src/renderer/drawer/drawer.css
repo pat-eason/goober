@@ -1,0 +1,612 @@
+/* The drawer beside the tabs of a session. */
+
+.beside {
+  position: relative;
+  display: flex;
+  flex: 1 1 0px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* What lies on top of something in there stays below what lies over all of it. */
+.beside > .work-area {
+  isolation: isolate;
+}
+
+.drawer {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-panel);
+  border-inline-start: var(--edge) solid var(--color-card-edge-strong);
+  font-size: var(--text-interface);
+}
+
+.drawer:focus-visible {
+  outline: none;
+}
+
+.drawer[data-over] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 1;
+  border-inline-start-width: 2px;
+}
+
+/* On its edge, and wider than what is seen of it. */
+.drawer-edge {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -5px;
+  z-index: 1;
+  width: 9px;
+  cursor: col-resize;
+}
+
+.drawer-edge::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 3px;
+  width: 3px;
+  content: "";
+}
+
+.drawer-edge:is(:hover, :focus-visible, :active) {
+  outline: none;
+}
+
+.drawer-edge:is(:hover, :focus-visible, :active)::before {
+  background: var(--color-focus);
+}
+
+/* As high as the row of tabs beside it, so that the lines below them meet. */
+.drawer-head {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: calc(var(--size-control) + 6px);
+  padding-inline: var(--space-2);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+}
+
+.drawer-tabs {
+  display: flex;
+  min-width: 0;
+}
+
+.drawer-tab,
+.drawer-close,
+.drawer-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: none;
+  border: 0;
+  color: var(--color-ink-soft);
+  font: inherit;
+  cursor: pointer;
+}
+
+.drawer-tab {
+  padding: 0 var(--space-3);
+  font-weight: var(--weight-medium);
+}
+
+.drawer-tab .icon,
+.drawer-close .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+.drawer-tab:hover {
+  color: var(--color-ink);
+}
+
+.drawer-tab[aria-selected="true"] {
+  box-shadow: inset 0 -2px var(--color-track);
+  color: var(--color-ink);
+}
+
+/* Inside, because the row cuts off what is around it. */
+.drawer-tab:focus-visible {
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.drawer-close,
+.drawer-button {
+  flex: none;
+  align-self: center;
+  border-radius: var(--radius-inner);
+}
+
+.drawer-close {
+  width: calc(var(--size-control) - 6px);
+  height: calc(var(--size-control) - 6px);
+  margin-inline-start: auto;
+}
+
+.drawer-button {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+/* With this button and what waits there is little room in a narrow top bar, and
+   where the user is has to be read. So what is around that goes first. */
+@media (width < 860px) {
+  .top-bar:has(.drawer-button):has([data-waiting-count])
+    .trail
+    > :not([aria-current]) {
+    display: none;
+  }
+}
+
+@media (width < 640px) {
+  .top-bar:has(.drawer-button):has([data-waiting-count]) {
+    gap: var(--space-2);
+  }
+
+  .top-bar:has(.drawer-button):has([data-waiting-count]) .logo {
+    display: none;
+  }
+
+  .top-bar:has([data-waiting-count]) .drawer-button {
+    width: calc(var(--size-control) - 6px);
+  }
+}
+
+:is(.drawer-close, .drawer-button):hover,
+.drawer-button[aria-expanded="true"] {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.drawer-about {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+}
+
+.drawer-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.drawer-line .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+  color: var(--color-ink-soft);
+}
+
+.drawer-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.drawer-shared {
+  flex: none;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+/* The folder is what nobody finds anywhere else, so the name gives way. */
+.drawer-project {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-part {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.drawer-count {
+  padding-inline: var(--space-2);
+  background: var(--color-raised);
+  border-radius: var(--radius-panel);
+  color: var(--color-ink);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Something to do, in the middle of words. */
+.drawer-link {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.drawer-nothing {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-3);
+  color: var(--color-ink-soft);
+}
+
+.drawer-nothing-title {
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+}
+
+.drawer-note {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+}
+
+.drawer-note > p {
+  flex: 1 1 16ch;
+}
+
+.drawer-note-quiet {
+  padding-block: var(--space-1);
+  border-block: var(--edge) solid var(--color-panel-edge);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.drawer-foot {
+  flex: none;
+  padding: var(--space-2) var(--space-3);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+/* What has changed --------------------------------------------------------------- */
+
+.changes-top {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+}
+
+.changes-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+
+.changes-sum > strong {
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+}
+
+.changes-with {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  color: var(--color-ink-soft);
+}
+
+.changes-picker {
+  min-width: 0;
+  padding: 2px var(--space-1);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.changes-note {
+  margin-block-start: var(--space-1);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.lines {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.lines-added {
+  color: var(--color-added);
+}
+
+.lines-removed {
+  color: var(--color-removed);
+}
+
+/* Rows of which only those on screen are in the page. The first thing in it is
+   as high as each of them. */
+.rows-list {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.rows-list:focus-visible {
+  outline: none;
+}
+
+.rows-probe {
+  position: absolute;
+  visibility: hidden;
+  width: 0;
+}
+
+.rows-list[role="listbox"] > .rows-probe {
+  height: calc(
+    (max(var(--text-interface), var(--text-code)) + var(--text-small)) *
+    var(--line-body) +
+    2 *
+    var(--space-1)
+  );
+}
+
+.rows-list[role="tree"] > .rows-probe {
+  height: calc(
+    max(var(--text-interface), var(--text-code)) *
+    var(--line-body) +
+    2 *
+    var(--space-1)
+  );
+}
+
+.rows-all {
+  position: relative;
+}
+
+.rows-place {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+}
+
+.rows-place > * {
+  height: 100%;
+}
+
+/* What is in it is laid out by the row. */
+.for-eyes {
+  display: contents;
+}
+
+/* The ring is on the row that the keys are about, because the list itself is all
+   that is seen. */
+.rows-list:focus-visible [aria-selected="true"] {
+  outline: var(--edge-focus) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+/* The file in front, as the tab of it has it. */
+.rows-list [aria-current="true"] {
+  box-shadow: inset 2px 0 var(--color-track);
+}
+
+/* A double click is for the row, and not for a word in it. */
+.change,
+.file {
+  user-select: none;
+}
+
+.change {
+  display: grid;
+  grid-template-columns: calc(var(--size-control) - 6px) minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--space-2);
+  padding-inline: var(--space-2) var(--space-3);
+}
+
+/* It is only the row that the keys are about while the list has them. */
+.change:hover,
+.rows-list:focus-within .change[aria-selected="true"] {
+  background: var(--color-raised);
+}
+
+.change-name {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.change[data-viewed] .change-name {
+  color: var(--color-ink-soft);
+}
+
+.change-about {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-small);
+}
+
+.change-word {
+  flex: none;
+  color: var(--color-ink);
+}
+
+/* What is seen of it is smaller than what can be hit. */
+.change-tick {
+  position: relative;
+  display: flex;
+  grid-row: 1 / 3;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--size-control) - 6px);
+  cursor: pointer;
+}
+
+.change-tick::before {
+  position: absolute;
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+  border: var(--edge) solid var(--color-ink-soft);
+  border-radius: 4px;
+  content: "";
+}
+
+.change-tick:hover::before {
+  border-color: var(--color-ink);
+}
+
+.change-tick[data-ticked]::before {
+  background: var(--color-raised);
+}
+
+.change-tick > .icon {
+  z-index: 1;
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+/* The tree ----------------------------------------------------------------------- */
+
+.files-top {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+
+.files-top > label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Deep down the names keep their room, and only the first steps are seen. */
+.file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: calc(var(--space-2) + min(var(--depth), 9) * 14px)
+    var(--space-3);
+  white-space: nowrap;
+}
+
+.file:hover,
+.rows-list:focus-within .file[aria-selected="true"] {
+  background: var(--color-raised);
+}
+
+.file .icon {
+  flex: none;
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+  color: var(--color-ink-soft);
+}
+
+.file-open {
+  display: flex;
+  flex: none;
+  width: var(--size-icon-small);
+}
+
+.file[aria-expanded="false"] .file-open > .icon {
+  transform: rotate(-90deg);
+}
+
+.file-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.file[data-mark="ignored"] .file-name {
+  color: var(--color-ink-soft);
+}
+
+.file-word,
+.file-secrets,
+.file-mark {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.file-secrets {
+  flex: 0 1000 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.file-dot {
+  width: var(--size-dot);
+  height: var(--size-dot);
+  background: var(--color-track);
+  border-radius: 50%;
+}
+
+.file[data-mark="added"] .file-dot,
+.file[data-mark="untracked"] .file-dot {
+  background: var(--color-added);
+}
+
+.file-note {
+  display: block;
+  align-content: center;
+  overflow: hidden;
+  padding-inline-start: calc(
+    var(--space-2) +
+    min(var(--depth), 9) *
+    14px +
+    2 *
+    (var(--size-icon-small) + var(--space-2))
+  );
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+}
+
+/* A name that is cut in its middle. */
+.cut {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.cut-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cut-end {
+  flex: none;
+}

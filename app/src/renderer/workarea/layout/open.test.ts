@@ -5,7 +5,7 @@ import {
 } from "@goober/protocol";
 import { expect, test } from "vitest";
 import { counted, countedIds } from "../testing/layouts.ts";
-import { openIn, type Where } from "./open.ts";
+import { keepFile, openIn, type Where } from "./open.ts";
 import { shownPanes } from "./shown.ts";
 import { stackOf, stacksOf, tabsOf } from "./tree.ts";
 
@@ -95,6 +95,90 @@ test("ended_tab_start_another: in the same place, and in front only if that was"
   expect(drawn(inFront.layout)).toBe("[a] b | c [new]");
   const behind = open(TWO, { in: "place_of", tab: "c" });
   expect(drawn(behind.layout)).toBe("[a] b | new [d]");
+});
+
+/** A file as it is asked for: `diff` or `whole`, and only to look or to keep. */
+const file = (
+  ref: string,
+  keep: boolean,
+  view: "diff" | "whole" = "whole",
+): LayoutTab => ({
+  id: `new-${ref}`,
+  kind: "file",
+  ref,
+  flags: { folder: "f", preview: !keep, view },
+});
+const files = (layout: LayoutNode) =>
+  stacksOf(layout)
+    .map(({ tabs, active }) =>
+      tabs
+        .map(({ id, kind, ref, flags }) => {
+          const name = kind === "file" ? ref : id;
+          const how = flags && ` ${flags.preview ? "look" : "keep"}`;
+          const all = `${name}${how ?? ""}${flags?.view === "diff" ? " diff" : ""}`;
+          return id === active ? `[${all}]` : all;
+        })
+        .join(", "),
+    )
+    .join(" | ");
+const look = (
+  layout: LayoutNode,
+  tab: LayoutTab,
+  stack = "q",
+  in_: "pane" | "split" = "pane",
+) => {
+  const where: Where =
+    in_ === "pane" ? { in: in_, stack } : { in: in_, stack, side: "right" };
+  const made = openIn(layout, tab, where, ids);
+  if ("refused" in made) throw new Error(made.refused);
+  return made;
+};
+
+test("file_opens_as_preview_tab: the next one takes its place, wherever that is", () => {
+  const one = look(TWO, file("x", false));
+  expect(files(one.layout)).toBe("[a], b | c, d, [x look]");
+  // The user is in the other pane now. There is still one, and it is the same.
+  const two = look(one.layout, file("y", false), "p");
+  expect(files(two.layout)).toBe("[a], b | c, d, [y look]");
+  expect(two).toMatchObject({ stack: "q", tab: { id: "new-x", ref: "y" } });
+  // Also when a pane of its own was asked for.
+  const three = look(two.layout, file("z", false), "p", "split");
+  expect(files(three.layout)).toBe("[a], b | c, d, [z look]");
+});
+
+test("file_opens_as_preview_tab: one that is kept stays, and none is there twice", () => {
+  const { layout: one } = look(TWO, file("x", false));
+  const { layout: kept } = look(one, file("x", true));
+  expect(files(kept)).toBe("[a], b | c, d, [x keep]");
+  const { layout: two } = look(kept, file("y", false));
+  expect(files(two)).toBe("[a], b | c, d, x keep, [y look]");
+  // To look at it again doesn't give it away.
+  const again = look(two, file("x", false), "p");
+  expect(files(again.layout)).toBe("[a], b | c, d, [x keep], y look");
+  // Another view is no other tab.
+  const { layout: turned } = look(again.layout, file("y", false, "diff"));
+  expect(files(turned)).toBe("[a], b | c, d, x keep, [y look diff]");
+  // A double click keeps one, whether or not its first half has shown it yet.
+  const { layout: kept2 } = look(turned, file("z", true), "p");
+  expect(files(kept2)).toBe("[a], b | c, d, x keep, [z keep]");
+  const { layout: shown } = look(turned, file("z", false), "p");
+  expect(files(look(shown, file("z", true)).layout)).toBe(files(kept2));
+  // Without a preview the next one is a tab of its own, where the user is.
+  const { layout: more } = look(kept2, file("y", false), "p");
+  expect(files(more)).toBe("a, b, [y look] | c, d, x keep, [z keep]");
+  // Nothing is new, so nothing has to be stored.
+  expect(look(more, file("y", false)).layout).toBe(more);
+});
+
+test("file_opens_as_preview_tab: its tab can keep it, and nothing else moves", () => {
+  const { layout, tab } = look(TWO, file("x", false));
+  const other = look(layout, file("y", false), "p");
+  const stays = keepFile(layout, tab);
+  expect(files(stays)).toBe("[a], b | c, d, [x keep]");
+  expect(keepFile(stays, tab)).toBe(stays);
+  // Another file is there by now. Nobody has asked for that one to stay.
+  expect(keepFile(other.layout, tab)).toBe(other.layout);
+  expect(keepFile(TWO, tab)).toBe(TWO);
 });
 
 test("an empty area has nothing to split, so the first one gets all of it", () => {
