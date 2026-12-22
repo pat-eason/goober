@@ -108,7 +108,7 @@ function Agents({ rest }: { rest: readonly string[] }) {
         )}
       </nav>
       {open === NEW ? (
-        <NewAgent agents={agents} from={rest.slice(1)} />
+        <NewAgent key={rest.join("/")} agents={agents} from={rest.slice(1)} />
       ) : (
         <AgentPage
           key={open}

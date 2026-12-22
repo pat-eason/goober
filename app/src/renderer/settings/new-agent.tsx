@@ -70,11 +70,16 @@ export function NewAgent({
   const model = draft.model ?? usual;
   const who = name.trim() === "" ? undefined : plainName({ text: name.trim() });
 
-  const check = (): Problems => ({
-    ...(name.trim() === "" && { name: explainCode("name_empty") }),
-    ...problemOf("handle", sayHandle(agents, handle)),
-    ...problemOf("model", wrongModel(model)),
-  });
+  const check = (): Problems => {
+    const noName = name.trim() === "";
+    return {
+      ...(noName && { name: explainCode("name_empty") }),
+      // A handle that follows the name comes with it.
+      ...(!(noName && draft.handle === undefined) &&
+        problemOf("handle", sayHandle(agents, handle))),
+      ...problemOf("model", wrongModel(model)),
+    };
+  };
   const create = () =>
     unlessTaken(agents, handle, async () => {
       if (model === undefined) return;

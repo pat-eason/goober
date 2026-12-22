@@ -179,7 +179,7 @@ export function ProjectForm({
           <p>
             Goober makes a separate copy from a git repository on this Mac, and
             your own checkout stays as it is. Choose the folder of the
-            repository.
+            repository. If yours isn't in git, choose "A folder" above.
           </p>
           <AddRepository weight="main" done={setRepository} />
         </First>
@@ -318,10 +318,15 @@ function InFolder(common: Common) {
         title={TITLE}
         action="Create project"
         create={create}
-        check={() => ({
-          ...(path === undefined && { path: "Choose a folder first." }),
-          ...checkBoth(common, name),
-        })}
+        check={() => {
+          const both = checkBoth(common, name);
+          if (path !== undefined) return both;
+          const first = { path: "Choose a folder first." };
+          // The name comes with it, unless the user has typed one.
+          return common.name === undefined
+            ? { ...first, ...(both.channel && { channel: both.channel }) }
+            : { ...first, ...both };
+        }}
         cancel={{ href: common.cancel }}
         fields={(problem) => {
           const about = problem("path") ?? dialog.problem;

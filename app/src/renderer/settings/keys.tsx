@@ -42,7 +42,8 @@ export function useKey(provider: string) {
 
 /**
  * Whoever was sent here has the way back in the address, behind the key that
- * they came for. It is the one thing to do once a key is there.
+ * they came for. The page has a link there, and once a key is saved it is the
+ * one thing left to do.
  */
 function Keys({ rest: [wanted, ...from] }: { rest: readonly string[] }) {
   const way = useWayBack(from);
@@ -64,13 +65,9 @@ function Keys({ rest: [wanted, ...from] }: { rest: readonly string[] }) {
         ))}
         <LiteLlmRow from={from} />
       </div>
-      {way && (
+      {way && saved && (
         <div className="buttons">
-          <ButtonLink
-            ref={back}
-            href={way.href}
-            weight={saved ? "main" : "quiet"}
-          >
+          <ButtonLink ref={back} href={way.href} weight="main">
             Back to {way.name}
           </ButtonLink>
         </div>

@@ -79,7 +79,13 @@ function Settings({ rest }: { rest: readonly string[] }) {
     );
   const { id, title, lead, Component } = section;
   return (
-    <Frame key={id} title={title} lead={lead} wanted={wanted}>
+    <Frame
+      key={id}
+      title={title}
+      lead={lead}
+      wanted={wanted}
+      from={rest.slice(2)}
+    >
       <Component rest={rest.slice(1)} />
     </Frame>
   );
@@ -89,14 +95,14 @@ function Frame({
   title,
   lead,
   wanted,
-  from = [],
+  from,
   children,
 }: {
   title: string;
   lead: string;
   wanted: string | undefined;
-  /** Where somebody was sent from, on a page that leads back by itself. */
-  from?: readonly string[];
+  /** Where somebody was sent from. */
+  from: readonly string[];
   children: ReactNode;
 }) {
   const way = useWayBack(from);

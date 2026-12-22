@@ -32,7 +32,8 @@
   margin-inline-start: calc(-1 * var(--space-3));
 }
 
-.model-group + .model-group:last-of-type {
+/* The one for a model that isn't listed. */
+div.model-group {
   padding-block-start: var(--space-2);
   border-block-start: var(--edge) solid var(--color-panel-edge);
 }

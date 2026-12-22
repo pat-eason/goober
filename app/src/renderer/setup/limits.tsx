@@ -233,21 +233,26 @@ function useWay(from: readonly string[]): Way {
     };
   }
   const { project, participants } = next;
+  const name = plainName(project?.name);
+  const about =
+    project !== undefined && (waits || isNew)
+      ? {
+          place: { name, href: placeOf.project(project.id) },
+          waiting: waits ? { to: name, text } : undefined,
+        }
+      : { place: { name: "Home", href: placeOf.home } };
   // Without a message nobody is asked anything yet, so a key can still be missing.
   const canStart = waits ? troubles.size === 0 : isNew;
-  if (canStart && project !== undefined && participants.length > 0) {
-    const name = plainName(project.name);
+  if (canStart && project !== undefined && participants.length > 0)
     return {
       ...starts,
-      place: { name, href: placeOf.project(project.id) },
-      waiting: waits ? { to: name, text } : undefined,
+      ...about,
       action: `Start your session in ${name}`,
       go: () => begin(project.id, participants, next.lead, text),
       no: addressFrom(from),
     };
-  }
   return {
-    place: { name: "Home", href: placeOf.home },
+    ...about,
     title: NAME,
     lead,
     action: "Use these limits",
