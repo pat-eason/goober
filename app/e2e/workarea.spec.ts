@@ -925,7 +925,11 @@ test("running_elsewhere_menu: what has no tab here can be taken, and has one the
     name: "Running elsewhere in this project",
   });
   await plus.click();
-  await expect(desk.menu.getByRole("menuitem")).toHaveCount(1);
+  await expect(desk.menu.getByRole("menuitem")).toContainText([
+    "Terminal",
+    "Plan",
+  ]);
+  await expect(desk.menu.getByRole("menuitem")).toHaveCount(2);
   await expect(group).toHaveCount(0);
   await desk.press("Escape");
 
