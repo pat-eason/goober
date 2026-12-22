@@ -843,7 +843,8 @@ What stays open:
   files. They can do anything, as in a terminal.
 - A program that `gh` starts and that leaves its process group is not stopped. It is
   not waited for either.
-- When the engine is killed, a `gh` that runs at that moment ends by itself.
+- When the engine is killed, nobody stops a `gh` that runs at that moment. It goes on
+  until it ends by itself.
 - An administrator of your repository, or anybody who can open a pull request, can
   write what they like into a title or a check. The words can still try to fool
   whoever reads them.

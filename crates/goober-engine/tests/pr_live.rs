@@ -63,10 +63,16 @@ fn compare(scene: &mut Scene, folder: &str, gh: &Path) -> Value {
     assert_eq!(shown["head"], one["headRefOid"]);
     assert_eq!(shown["base"], one["baseRefName"]);
     assert_eq!(shown["link"]["address"], one["url"]);
+    // GitHub says so itself while it works that out. Any other word that Goober
+    // does not know is a new one.
+    let said = ["mergeable", "mergeStateStatus"].map(|it| one[it] == json!("UNKNOWN"));
     assert_eq!(
         shown["holds_unknown"],
-        json!(false),
-        "a word that Goober does not know"
+        json!(said.contains(&true)),
+        "a word that Goober does not know: {} {} {}",
+        one["mergeable"],
+        one["mergeStateStatus"],
+        one["reviewDecision"]
     );
 
     let number = Number::new(shown["number"].as_u64().expect("a number")).expect("fits");
