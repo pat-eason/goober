@@ -249,7 +249,9 @@ test("two pages each get the log from their own place", async () => {
 });
 
 test("a slow page stops the reading of its own connection and of no other", async () => {
-  const total = 20_000;
+  // Some 400 are on their way when the page is full. More of them would only
+  // take a busy machine longer.
+  const total = 5_000;
   const text = "x".repeat(1_000);
   let sent = 0;
   const stub = await engine({
