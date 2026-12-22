@@ -224,8 +224,8 @@ function say(
 }
 
 /**
- * Whether all of a text has been on the page. One that is cut has not been, and
- * nothing is known of a page that has no room, because it is behind another tab.
+ * Whether all of a text has been on the page. One that is cut has not been. A box
+ * without any room cuts nothing, and that says nothing either.
  */
 function useWhole(text: RefObject<HTMLElement | null>, name: string): boolean {
   const isWhole = useOpened(name);

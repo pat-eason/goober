@@ -4,6 +4,7 @@
 import type { DecisionList, Method, Task, TaskCounts } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import { Desk, sideBySide } from "./desk.ts";
+import { holdBack } from "./held.ts";
 import {
   addTask,
   allTasks,
@@ -61,11 +62,19 @@ test("discard_says_tasks: what is said before a thread is let go is what happens
   ws,
 }) => {
   const { desk, project, session, id, page, suggestions } = await suggested(ws);
-  const [part, twice, why] = suggestions as [Task, Task, Task];
+  const [part, twice, why, log] = suggestions as [Task, Task, Task, Task];
   const dialog = page.getByRole("dialog");
   const letGo = () => button(thread(page), "Let it go").click();
 
+  // As long as nobody has counted them there is nothing to say yes to.
+  const counts = await holdBack(ws.goober, "tasks.counts");
   await letGo();
+  await counts.isHeld();
+  const yes = dialog.getByRole("button", { name: "Let it go" });
+  await expect(yes).toHaveAttribute("aria-disabled", "true");
+  await expect(facts(dialog)).toHaveCount(0);
+  await counts.letThrough();
+  await expect(yes).not.toHaveAttribute("aria-disabled", "true");
   await expect(facts(dialog)).toHaveText([
     "5 task suggestions from it still wait for your yes, and will be skipped.",
   ]);
@@ -79,11 +88,16 @@ test("discard_says_tasks: what is said before a thread is let go is what happens
     from_session: session,
     to_session: other.session,
   });
+  // One that is done is done, whatever becomes of the thread.
+  await accept(ws, log);
+  const { id: done, revision } = log;
+  await ws.call("tasks.mark_done", { task_id: done, revision });
   await expect(facts(dialog)).toHaveText([
-    "3 task suggestions from it still wait for your yes, and will be skipped. The 2 tasks that you added from it stay, set aside until you say what becomes of them. 1 of them isn't in this session's plan any more.",
+    "2 task suggestions from it still wait for your yes, and will be skipped. The 2 tasks that you added from it stay, set aside until you say what becomes of them. 1 of them isn't in this session's plan any more.",
   ]);
   expect(await countsOf(ws, id)).toMatchObject({
-    waiting: 3,
+    waiting: 2,
+    accepted: 3,
     open: 2,
     open_elsewhere: 1,
   });
@@ -91,13 +105,14 @@ test("discard_says_tasks: what is said before a thread is let go is what happens
   // To look changes nothing.
   await button(dialog, "Cancel").click();
   await expect(dialog).toHaveCount(0);
-  expect(await countsOf(ws, id)).toMatchObject({ waiting: 3, open: 2 });
+  expect(await countsOf(ws, id)).toMatchObject({ waiting: 2, open: 2 });
 
   await letGo();
   await button(dialog, "Let it go").click();
   await expect(thread(page)).toContainText("You let this go");
   await becomes(ws, part.id, { state: "open", set_aside: true });
   await becomes(ws, twice.id, { state: "open", set_aside: true });
+  await becomes(ws, log.id, { state: "done", set_aside: false });
   await becomes(ws, why.id, { state: "dropped" });
   expect((await allTasks(ws, project)).suggestions).toEqual([]);
 
@@ -107,7 +122,13 @@ test("discard_says_tasks: what is said before a thread is let go is what happens
   await chip.click();
   await expect(
     thread(page).locator(".suggestion-answered > .task-soft"),
-  ).toHaveText(["Set aside", "Set aside", ...Array(3).fill("Not on the list")]);
+  ).toHaveText([
+    "Set aside",
+    "Set aside",
+    "Not on the list",
+    /^Marked done today at /,
+    "Not on the list",
+  ]);
   await expect(button(thread(page), "Add")).toHaveCount(0);
 
   // In the plan it is apart from what is to do, until the user says so.

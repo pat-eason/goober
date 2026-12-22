@@ -3,6 +3,7 @@
 
 import type { Locator } from "@playwright/test";
 import { Desk } from "./desk.ts";
+import { clickAfter } from "./held.ts";
 import { addTask, becomes, Plan } from "./plan.ts";
 import { expect, test, violations, type Workspace } from "./workspace.ts";
 
@@ -54,20 +55,6 @@ async function askWhere(plan: Plan, title: string): Promise<void> {
   await button(row, /^More for #/).click();
   await item(plan, "Move to...").click();
 }
-
-/** Click on `where`, right after somebody else has done this. */
-const clickAfter = (
-  where: Locator,
-  method: "tasks.move" | "tasks.edit" | "session.close",
-  params: object,
-): Promise<void> =>
-  where.evaluate(
-    (where, [method, params]) => {
-      void window.goober.invoke(method, params);
-      (where as HTMLElement).click();
-    },
-    [method, params] as const,
-  );
 
 test("project_list_grouped: by session, with what is in none and in closed ones", async ({
   ws,
@@ -216,7 +203,11 @@ test("task_moves_out_of_closed: and nothing goes in", async ({ ws }) => {
 
   // Somebody closes the session that it is to go to.
   await askWhere(plan, "Look at the old form");
-  await clickAfter(item(plan, "Tax rounding"), "session.close", { id: tax });
+  await clickAfter(
+    ws.goober,
+    () => ws.call("session.close", { id: tax }),
+    item(plan, "Tax rounding"),
+  );
   await expect(plan.task("Look at the old form")).toContainText(
     "\u{2068}Tax rounding\u{2069} is closed by now, so nothing can go into its plan.",
   );
@@ -231,12 +222,17 @@ test("task_move_refused: when somebody was faster, what is true now is shown", a
   const { table, round } = tasks;
   // Somebody else has moved it to a third place.
   await askWhere(plan, "Add a table");
-  await clickAfter(item(plan, "Tax rounding"), "tasks.move", {
-    task_id: table.id,
-    revision: 1,
-    from_session: session,
-    to_session: null,
-  });
+  await clickAfter(
+    ws.goober,
+    () =>
+      ws.call("tasks.move", {
+        task_id: table.id,
+        revision: 1,
+        from_session: session,
+        to_session: null,
+      }),
+    item(plan, "Tax rounding"),
+  );
   await expect(toast(plan)).toContainText(
     "#1 is in no plan by now, so it wasn't moved.",
   );
@@ -246,13 +242,18 @@ test("task_move_refused: when somebody was faster, what is true now is shown", a
 
   // Somebody else has changed what it says.
   await askWhere(plan, "Round per line");
-  await clickAfter(item(plan, "Tax rounding"), "tasks.edit", {
-    task_id: round.id,
-    revision: 1,
-    title: "Round once, at the end",
-    details: "Not in each line.",
-    done_when: "",
-  });
+  await clickAfter(
+    ws.goober,
+    () =>
+      ws.call("tasks.edit", {
+        task_id: round.id,
+        revision: 1,
+        title: "Round once, at the end",
+        details: "Not in each line.",
+        done_when: "",
+      }),
+    item(plan, "Tax rounding"),
+  );
   const row = plan.task("Round once, at the end");
   await expect(row).toContainText(
     "#2 was changed in the meantime, so it wasn't moved. Look at it again.",
@@ -264,13 +265,18 @@ test("task_move_refused: when somebody was faster, what is true now is shown", a
   await expect(plan.tasks).toHaveCount(0);
   await becomes(ws, round.id, { plan_session_id: tax });
 
-  // And before the way back was taken.
-  await clickAfter(button(toast(plan), "Undo"), "tasks.move", {
+  // And before the way back was taken. This window knows it by then, and the way
+  // back is still the one from where the user has put it.
+  await ws.call("tasks.move", {
     task_id: round.id,
     revision: 2,
     from_session: tax,
     to_session: null,
   });
+  await expect(plan.at.locator(".plan-covers")).toContainText(
+    "3 tasks in no session",
+  );
+  await button(toast(plan), "Undo").click();
   await expect(toast(plan)).toContainText(
     "#2 is in no plan by now, so it wasn't moved.",
   );

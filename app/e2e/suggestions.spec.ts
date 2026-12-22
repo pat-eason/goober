@@ -4,6 +4,7 @@
 import type { CheckTasks, Task } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import { Desk } from "./desk.ts";
+import { clickAfter, holdBack } from "./held.ts";
 import {
   addTask,
   allTasks,
@@ -133,6 +134,25 @@ test("suggestion_add_after_full: one is added only after all of it was on the pa
   );
   await button(message, "Open the plan").click();
   await new Plan(page).shows(PICKER.title);
+});
+
+test("suggestion_add_after_full: a plan behind another tab has shown nothing", async ({
+  ws,
+}) => {
+  const { desk, page, session } = await talked(ws);
+  await page.getByRole("link", { name: /^Plan: / }).click();
+  await desk.shows("Payment step, Session [Payment step plan]");
+  await desk.tab("Payment step, Session").click();
+  await suggest(ws, { session_id: session }, "Then this.", PICKER);
+  await chip(last(page)).click();
+  // Nor does going from one to the other show the end of it.
+  for (const tab of ["Payment step plan", "Payment step, Session"]) {
+    await expect(button(page, "Show all of it")).toBeVisible();
+    await expect(button(card(page, PICKER.title), "Add")).toBeDisabled();
+    await desk.tab(tab).click();
+  }
+  await expect(button(last(page), "Show all of it")).toBeVisible();
+  await expect(button(card(page, PICKER.title), "Add")).toBeDisabled();
 });
 
 test("suggestion_not_yours: what a person writes is never a suggestion", async ({
@@ -307,13 +327,8 @@ test("replace_side_by_side: a change is shown beside what it changes", async ({
   expect(await violations(page)).toEqual([]);
 
   // Somebody changes the task, and the click comes before the page has heard.
-  await yes.evaluate(
-    (yes, params) => {
-      void window.goober.invoke("tasks.edit", params);
-      (yes as HTMLElement).click();
-    },
-    { ...said, task_id: id, revision: 1, details: "By hand." },
-  );
+  const byHand = { ...said, task_id: id, revision: 1, details: "By hand." };
+  await clickAfter(ws.goober, () => ws.call("tasks.edit", byHand), yes);
   await expect(change).toContainText(
     "This suggestion, or the task that it is about, has changed since you looked. Look at it again.",
   );
@@ -395,14 +410,19 @@ test("suggestion_inert: what an agent wrote does nothing", async ({ ws }) => {
     throw new Error("something in a suggestion ran");
   });
   const bad = {
-    title: "<img src=x onerror=alert(1)> [here](javascript:alert(1))",
+    title: "<img src=x onerror=alert(1)> [here](javascript:alert(1))\u{202e}!",
     details: "Go to https://example.com/a **now**, \u{202e}please",
     done_when: "<script>alert(1)</script>",
   };
+  const shown = bad.title.replace("\u{202e}", "<U+202E>");
   await suggest(ws, { session_id: session }, "Go.", bad);
   const message = last(page);
-  await expect(chip(message)).toContainText(bad.title);
+  await expect(chip(message)).toContainText(shown);
   await chip(message).click();
+  await expect(card(message, "onerror").locator(".task-title")).toHaveText(
+    shown,
+  );
+  expect(await message.innerText()).not.toContain("\u{202e}");
   await button(message, "The list as it was written").click();
   await expect(card(message, "onerror")).toContainText(
     "Go to https://example.com/a **now**, <U+202E>please",
@@ -468,13 +488,18 @@ test("tasks_setting_cost: a change says what it costs, and works at once", async
 }) => {
   const { page, project, session } = await talked(ws);
   const settings = () => ws.open("projects", "project", project, "settings");
-  await settings();
   const box = page.getByRole("checkbox", {
     name: "Collect task suggestions from agents",
   });
+  const row = page.locator("label", { has: box });
+  // Before the amount is there, nobody can change it.
+  const price = await holdBack(ws.goober, "project.tasks_suggest_price");
+  await settings();
+  await expect(row).toContainText("Looking what a change costs.");
+  await expect(box).toBeDisabled();
+  await price.letThrough();
   await expect(box).toBeChecked();
   await expect(box).toBeEnabled();
-  const row = page.locator("label", { has: box });
   await expect(row).toContainText(
     /Changing this makes agents read their open conversations again once: about (less than )?\$[\d.]+\./,
   );

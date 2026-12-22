@@ -6,10 +6,9 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { CHANNEL } from "../src/preload/api.ts";
-import type { KnownMethod } from "../src/preload/calls.ts";
 import { Desk } from "./desk.ts";
 import { type Goober, STAND_INS, TEST_ENGINE } from "./goober.ts";
+import { holdBack } from "./held.ts";
 import {
   atRest,
   call,
@@ -235,57 +234,6 @@ test("number_stable: the same after the app and the engine were started again", 
 });
 
 // The keyboard ------------------------------------------------------------------------
-
-type Handler = (event: unknown, method: string, params: object) => unknown;
-
-/**
- * The engine does what these calls ask for, and the app hears of it only when it
- * is let through. So a test can do what a user does in between.
- */
-async function holdBack({ app, page }: Goober, ...methods: KnownMethod[]) {
-  await app.evaluate(
-    ({ ipcMain }, [channel, methods]) => {
-      // Electron offers no way to put something in front of a handler.
-      const { _invokeHandlers: all } = ipcMain as unknown as {
-        _invokeHandlers: Map<string, Handler>;
-      };
-      const real = all.get(channel);
-      if (real === undefined) throw new Error("nobody answers the page");
-      const waiting: (() => void)[] = [];
-      all.set(channel, async (event, method, params) => {
-        const answer = await real(event, method, params);
-        if (methods.includes(method))
-          await new Promise<void>((pass) => waiting.push(pass));
-        return answer;
-      });
-      const letThrough = () => {
-        all.set(channel, real);
-        for (const pass of waiting) pass();
-      };
-      Object.assign(globalThis, { held: { waiting, letThrough } });
-    },
-    [CHANNEL.invoke, methods as string[]] as const,
-  );
-  type Held = { held: { waiting: unknown[]; letThrough: () => void } };
-  return {
-    /** Resolves once the engine has done so many of them. */
-    async isHeld(count = 1): Promise<void> {
-      const waiting = () =>
-        app.evaluate(() => (globalThis as unknown as Held).held.waiting.length);
-      await expect.poll(waiting).toBe(count);
-    },
-    letThrough: () =>
-      app.evaluate(() => (globalThis as unknown as Held).held.letThrough()),
-    /** The app has heard of all of it, and has drawn what came of it. */
-    async isOver(): Promise<void> {
-      await page.evaluate(async () => {
-        await window.goober.invoke("engine.ping");
-        await new Promise(requestAnimationFrame);
-        await new Promise(requestAnimationFrame);
-      });
-    },
-  };
-}
 
 const CHAT = "Payment step, Session";
 
