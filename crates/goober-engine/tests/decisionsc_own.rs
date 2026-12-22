@@ -373,14 +373,23 @@ fn a_dropped_one_does_not_come_back_with_its_thread() {
             &asking(question, &["Yes", "No"]),
         )
     };
-    let (dropped, open) = (ask("Dropped?"), ask("Open?"));
+    let (made, dropped) = (ask("Made?"), ask("Dropped?"));
+    app.choose(&made, 1).expect("decides");
     app.drop_it(&dropped).expect("drops");
+    let open = asking("Open?", &["Yes", "No"]);
+    let open = decisions::ask(&mut app, session, Some(&thread), &open);
     app.value("thread.discard", json!({"id": thread}));
     // It went with the thread, and somebody still has it on the screen.
     assert_eq!(app.drop_it(&open), stale());
+    // One that was decided is still there, and is dropped only now.
+    let made = app.decision(&id(&made));
+    assert_eq!(made["set_aside"], true);
+    app.drop_it(&made).expect("drops");
     app.value("thread.restore", json!({"id": thread}));
-    assert_eq!(app.open(&room.project), ["Decision 2: Open?"]);
-    assert_eq!(app.decision(&id(&dropped))["state"], "dropped");
+    assert_eq!(app.open(&room.project), ["Decision 3: Open?"]);
+    for gone in [&dropped, &made] {
+        assert_eq!(app.decision(&id(gone))["state"], "dropped");
+    }
 }
 
 /// It goes by everything that was shown, in a project that is open.

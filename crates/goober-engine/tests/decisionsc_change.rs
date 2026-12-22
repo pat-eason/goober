@@ -695,6 +695,16 @@ fn it_waits_again() {
         json!({"id": first["id"], "version": first["version"], "until": since + 3_600_000}),
     );
     assert_eq!(app.in_inbox(), [Value::Null; 0]);
+    // It is the very version that was put off, and the user asks for it now.
+    let decided = app.choose(&open, 1).expect("decides");
+    let open = app.reopen(&decided).expect("opens again");
+    assert_eq!(open["later"], Value::Null);
+    let first = app.in_inbox().remove(0);
+    let until = since + 3_600_000;
+    app.value(
+        "inbox.later",
+        json!({"id": first["id"], "version": first["version"], "until": until}),
+    );
     let decided = app.answer_own(&open, "None").expect("decides");
     let decided = app.change_to(&decided, 1).expect("changes");
     assert_eq!(app.in_inbox(), [Value::Null; 0]);
@@ -702,7 +712,7 @@ fn it_waits_again() {
     assert_eq!(again["later"], Value::Null);
     let item = app.in_inbox().remove(0);
     assert_ne!(item["version"], first["version"]);
-    let opened = "SELECT ts FROM events WHERE kind = 'decision.reopened'";
+    let opened = "SELECT ts FROM events WHERE kind = 'decision.reopened' ORDER BY seq DESC LIMIT 1";
     assert_eq!(item["since"], json!(app.number(opened)));
     let shown = &item["detail"]["decision"];
     assert_eq!(answers(shown), ["One", "Two", "Three", "Four", "None"]);
