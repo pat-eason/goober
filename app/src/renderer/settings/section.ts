@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 interface Described {
   /**
@@ -10,6 +10,11 @@ interface Described {
   label: string;
   /** Other words that somebody may look for. */
   synonyms: readonly [string, ...string[]];
+  /**
+   * The control by itself, which search shows beside its result. Only for one
+   * whose change does no more than everybody sees at once.
+   */
+  itself?: ReactNode;
 }
 
 /** Something that can be set, as the section describes it. */
