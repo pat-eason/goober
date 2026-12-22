@@ -27,6 +27,11 @@ test("a session is called by its title, or else by how it began", () => {
 });
 
 test("in a sentence, what was said stands in quotes", () => {
+  const quoted = (of: Parameters<typeof shown>[0]) =>
+    renderToStaticMarkup(<SessionName of={of} quoted />);
+  expect(quoted(titled)).toBe(shown(titled));
+  expect(quoted(silent)).toBe(shown(silent));
+  expect(quoted(begun)).toMatch(/^(&quot;|")<bdi .+<\/bdi>\1$/);
   expect(plainSession(titled)).toBe("\u2068Payment step\u2069");
   expect(plainSession(begun)).toMatch(/^"\u2068Why is it .+empty\?\u2069"$/);
   expect(plainSession(begun)).not.toContain("\u202e");

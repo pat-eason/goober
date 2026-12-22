@@ -51,15 +51,27 @@ export const beginning = (session: Called): string =>
 
 /**
  * What a session is called, everywhere: its title, or else how the user began
- * it. Only where nothing was said it is untitled.
+ * it. Only where nothing was said it is untitled. In a sentence what was said is
+ * quoted, so that it doesn't run into the rest.
  */
-export function SessionName({ of }: { of: Called }) {
+export function SessionName({
+  of,
+  quoted = false,
+}: {
+  of: Called;
+  quoted?: boolean;
+}) {
   const words = beginning(of);
   if (words === "") return <Name of={of?.title} none="Untitled session" />;
+  const quote = quoted ? '"' : "";
   return (
-    <bdi className="name" title={words}>
-      {words}
-    </bdi>
+    <>
+      {quote}
+      <bdi className="name" title={words}>
+        {words}
+      </bdi>
+      {quote}
+    </>
   );
 }
 
