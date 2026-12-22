@@ -771,9 +771,9 @@ test("narrow: a small window and large text leave nothing out", async ({
     for (const address of screens) {
       await ws.open(...address);
       await expectNoSideways(page, `${width} x${scale} ${address.join("/")}`);
-      // The top bar keeps its button inside the window.
-      const button = page.locator(".actions .button");
-      if ((await button.count()) > 0) {
+      // The top bar keeps its buttons inside the window.
+      const buttons = page.locator(".actions .button:visible");
+      for (const button of await buttons.all()) {
         const box = await button.boundingBox();
         expect(box && box.x + box.width <= width).toBe(true);
       }
