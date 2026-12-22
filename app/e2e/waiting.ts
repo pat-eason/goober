@@ -57,7 +57,7 @@ export async function failSetup(
   name = "Gift cards",
   setup_command = "echo no such thing; exit 3",
 ): Promise<InboxItem> {
-  const main_path = await checkout(ws, "gifts");
+  const main_path = await checkout(ws, name.replaceAll(" ", "-"));
   const { repository } = await ws.call("repository.add", { main_path });
   const { id } = repository;
   await ws.call("repository.set_setup", { id, setup_command });

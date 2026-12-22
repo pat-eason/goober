@@ -85,6 +85,11 @@ test("inbox_rows: what has no row of its own is on that of its project, and lead
   await expect(amberIn(tree.locator(".tree-session"))).toHaveCount(1);
   await expect(countOn(page)).toHaveText("2 waiting");
   await expect(amberIn(tree)).toHaveCount(2);
+  // A mark waits for a moment before it is there. That of the decision would be
+  // there before that of something that came later.
+  await failSetup(ws, channel_id, "Vouchers");
+  await expect(amberIn(markOf(page, "Vouchers"))).toHaveCount(1);
+  await expect(amberIn(tree)).toHaveCount(3);
   expect(await wasThere()).toBe(false);
   expect(await violations(page)).toEqual([]);
 
