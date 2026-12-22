@@ -8,7 +8,9 @@ import {
   type Watched,
 } from "../workarea/plan/parts.ts";
 import { listOf, planIn, plansIn } from "./data/lists.ts";
-import { TasksPanel } from "./section.tsx";
+import { drafts } from "./data/writing.ts";
+import { Past } from "./past.tsx";
+import { AddTask, Strays, TasksPanel } from "./section.tsx";
 import { NOUNS } from "./words.ts";
 
 /** Something that is read from the list, made once for each of its answers. */
@@ -39,6 +41,7 @@ registerPlanPart({
       for (const { tasks } of plansIn(list).values()) all += tasks.length;
       return { here, none, others: all - here - none };
     }),
+  Head: AddTask,
   Panel: TasksPanel,
   groups: (project) =>
     readFrom(project, (list) => {
@@ -50,7 +53,20 @@ registerPlanPart({
         );
       return counts;
     }),
-  Group: ({ project, session, isOpen }) => (
-    <TasksPanel project={project} session={session} isOpen={isOpen} />
+  Group: (props) => <TasksPanel {...props} isAll />,
+  Rest: ({ project }) => (
+    <div className="tasks-part">
+      <Strays project={project} session={undefined} />
+      <Past
+        project={project}
+        reach="all"
+        tab={undefined}
+        isOpen={project.state === "open"}
+      />
+    </div>
   ),
+  unsaved: {
+    has: (session) => drafts.hasUnsaved(session),
+    watch: drafts.watch,
+  },
 });

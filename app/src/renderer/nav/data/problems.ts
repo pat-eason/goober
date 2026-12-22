@@ -72,6 +72,19 @@ const SENTENCES: Record<string, string> = {
     "By now this can cost more than you were shown, so nothing was sent. Look at the price again.",
 
   // The plans of sessions.
+  task_not_found: "This task isn't there any more.",
+  task_changed:
+    "This task says something else by now. Look at it again before you go on.",
+  task_wrong_state:
+    "Something was done to this task in the meantime, so this can't be done to it now.",
+  task_limit:
+    "There is no room for another task in this project. Mark some done, or drop what you don't need.",
+  suggestion_stale:
+    "This suggestion, or the task that it is about, has changed since you looked. Look at it again.",
+  order_breaks_dependency:
+    "One of these tasks comes after the other, so they can't stand the other way round.",
+  check_stale:
+    "Something was said or changed in the meantime, so nothing was taken over. Try again.",
   task_moved:
     "This task is in another plan by now, so it wasn't moved. Look at it again.",
   session_not_open:

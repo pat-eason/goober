@@ -138,6 +138,27 @@ const scopeOf = (reach: Reach): PlanScope => {
   return reach === "all" ? "all" : { session: reach };
 };
 
+/** How many there are, also of those that nobody has opened. */
+export type Over = Pick<TaskList, "done" | "dropped">;
+
+export function useOver(project: string, reach: Reach): Over | undefined {
+  const asked = useMemo(
+    () =>
+      new Asked<Over>(
+        async () => {
+          const scope = scopeOf(reach);
+          const list = await call("tasks.list", { project_id: project, scope });
+          const { done, dropped } = list.value;
+          return { done, dropped };
+        },
+        changesTasks(project),
+        TOGETHER_MS,
+      ),
+    [project, reach],
+  );
+  return useSyncExternalStore(asked.watch, asked.now);
+}
+
 export interface Past {
   /** The latest first. */
   tasks: readonly Task[];

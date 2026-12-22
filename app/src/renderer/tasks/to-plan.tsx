@@ -7,7 +7,7 @@ import { ButtonLink } from "../settings/parts/parts.tsx";
 import { KindIcon } from "../workarea/kinds/icon.tsx";
 import { openPlan } from "../workarea/plan/open.ts";
 import { planIn, useTasks } from "./data/lists.ts";
-import { NOUNS, planTip } from "./words.ts";
+import { NOUNS, PLAN, planTip } from "./words.ts";
 import "./tasks.css";
 
 export function ToPlan({ session }: { session: Session }) {
@@ -21,7 +21,7 @@ export function ToPlan({ session }: { session: Session }) {
       <ButtonLink
         weight="quiet"
         title={tip}
-        aria-label={`Plan: ${tip}`}
+        aria-label={`${PLAN}: ${tip}`}
         href={placeOf.plan(session.id)}
         onClick={(event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -31,7 +31,7 @@ export function ToPlan({ session }: { session: Session }) {
       >
         <KindIcon kind="plan" />
         {count === 0 ? (
-          <span className="to-plan-word">Plan</span>
+          <span className="to-plan-word">{PLAN}</span>
         ) : (
           <span>
             {count.toLocaleString("en")}

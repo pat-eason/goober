@@ -1,19 +1,40 @@
-/* The tasks: in the plan, and under the message of the agent that suggests them. */
+/* The tasks: in the plan, and under the message of the agent that suggests them.
+   A list is there to be read from top to bottom, so a row is a number and a
+   title, and what can be done with it comes once somebody points at it. */
 
-.tasks {
+.tasks,
+.task-versions {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.tasks-note {
-  max-width: var(--size-text-column);
-  padding-block-end: var(--space-2);
+.tasks-part {
+  /* From the edge of a row to where its title begins. */
+  --task-number: calc(28px * var(--text-scale));
+  --task-inset: calc(
+    var(--size-icon-small) +
+    var(--task-number) +
+    2 *
+    var(--space-2)
+  );
+}
+
+.tasks-note,
+.task-soft,
+.task-notes,
+.task-state {
   color: var(--color-ink-soft);
   font-size: var(--text-interface);
 }
 
+.tasks-note {
+  max-width: var(--size-text-column);
+  padding-block-end: var(--space-2);
+}
+
 .task {
+  position: relative;
   border-block-start: var(--edge) solid var(--color-panel-edge);
 }
 
@@ -21,12 +42,46 @@
   display: flex;
   align-items: start;
   gap: var(--space-3);
-  padding-block: 7px;
+}
+
+/* The number and the title. The whole of it opens the task. */
+.task-open {
+  display: flex;
+  flex: 1;
+  align-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 7px 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-body);
+  line-height: var(--line-body);
+  text-align: start;
+  cursor: pointer;
+}
+
+:is(.task-open, .task-grip) > .icon {
+  flex: none;
+  width: var(--size-icon-small);
+  height: calc(var(--text-body) * var(--line-body));
+  color: var(--color-ink-soft);
+  transition: rotate var(--time-hover);
+}
+
+.task-open:hover > .icon {
+  color: var(--color-ink);
+}
+
+.task-open[aria-expanded="false"] > .icon {
+  rotate: -90deg;
 }
 
 .task-number {
   flex: none;
-  min-width: 3.5ch;
+  min-width: var(--task-number);
   color: var(--color-ink-soft);
   font-family: var(--font-code);
   font-size: var(--text-small);
@@ -41,10 +96,279 @@
   font-weight: var(--weight-medium);
 }
 
-.task-state,
-.task-notes {
+.task-choice .task-title {
+  font-weight: var(--weight-normal);
+}
+
+.task:is([data-state="done"], [data-state="dropped"]) .task-title {
   color: var(--color-ink-soft);
+}
+
+.task-state {
+  flex: none;
+  padding-block: 7px;
+  line-height: calc(var(--text-body) * var(--line-body));
+}
+
+/* For whoever points at the task or is in it with the keyboard. Until then it
+   can't be reached, or Tab would stop there in each row. */
+.task-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  visibility: hidden;
+}
+
+/* And not `visible`: all of the page can be hidden behind a tab. While its menu is
+   open the keyboard is there, and has to find its way back. */
+.task-actions:is(.tasks-stay, :has([aria-disabled], [aria-expanded="true"])) {
+  visibility: inherit;
+}
+
+.task:is(:hover, :focus-within) > .task-line > .task-actions {
+  visibility: inherit;
+}
+
+.task-actions .button {
+  min-height: calc(var(--text-body) * var(--line-body) + 14px);
+  padding-block: 0;
+}
+
+/* One after the other, with a dot in between. */
+.task-notes {
+  display: flex;
+  flex-wrap: wrap;
+  padding-block-end: 7px;
+  padding-inline-start: var(--task-inset);
   font-size: var(--text-small);
+}
+
+.task-notes > span:not(:last-child)::after {
+  content: "\00b7";
+  padding-inline: var(--space-2);
+}
+
+/* An opened one --------------------------------------------------------------------- */
+
+.task-body {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  max-width: calc(var(--size-text-column) + var(--task-inset));
+  padding-block: var(--space-1) var(--space-4);
+  padding-inline-start: var(--task-inset);
+}
+
+.task-text {
+  font-size: var(--text-body);
+  line-height: var(--line-body);
+  white-space: pre-wrap;
+}
+
+.task-body .plan-link {
+  font-size: inherit;
+}
+
+/* Below its button it needs no more room than that. */
+.task-soft + .task-versions {
+  width: 100%;
+}
+
+.task-versions > li {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding: var(--space-3) 0 var(--space-3) var(--space-4);
+  border-inline-start: var(--edge) solid var(--color-card-edge-strong);
+}
+
+.task-after {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.task-choices {
+  /* What scrolls also cuts, and the ring around a box needs some room. */
+  width: calc(100% + var(--space-2));
+  max-height: 260px;
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding-inline-start: var(--space-2);
+  overflow-y: auto;
+}
+
+.task-choice {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.task-choice > input {
+  margin-block-start: 1px;
+}
+
+.task-trouble {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding-block-end: var(--space-2);
+}
+
+.task > .task-trouble {
+  padding-inline-start: var(--task-inset);
+}
+
+/* Moving one with the mouse ---------------------------------------------------------- */
+
+/* It is in the edge of the page, so the text of a row stays where it is. */
+.task-grip {
+  position: absolute;
+  inset-block-start: 7px;
+  inset-inline-start: calc(-1 * var(--space-4));
+  display: flex;
+  align-items: center;
+  width: var(--space-4);
+  height: calc(var(--text-body) * var(--line-body));
+  color: var(--color-ink-soft);
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.task:hover > .task-grip,
+.task[data-held] > .task-grip {
+  opacity: 1;
+}
+
+.task[data-held] > .task-grip {
+  cursor: grabbing;
+}
+
+.task[data-held] > :not(.task-grip) {
+  opacity: 0.45;
+}
+
+.task[data-drop]::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline: 0;
+  height: 3px;
+  background: var(--color-focus);
+  border-radius: 2px;
+}
+
+.task[data-drop="after"]::before {
+  inset-block: auto -2px;
+}
+
+/* What is written ------------------------------------------------------------------------- */
+
+.task-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.task-body > div:has(> .task-form) {
+  width: 100%;
+}
+
+/* As large as what is in it, up to where the page would be about nothing else. */
+.task-form .area {
+  field-sizing: content;
+  min-height: calc(2 * var(--text-body) * var(--line-body) + 20px);
+  max-height: 45vh;
+}
+
+.task-form .problem {
+  align-self: start;
+}
+
+.task-new {
+  max-width: calc(var(--size-text-column) + var(--task-inset));
+  padding-block: var(--space-3) var(--space-4);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.tasks-note + .task-new {
+  border-block-start: 0;
+}
+
+.task-changed,
+.task-stray {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-card);
+  font-size: var(--text-interface);
+}
+
+.task-stray {
+  margin-block-end: var(--space-4);
+}
+
+.task-changed > blockquote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-height: 40vh;
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--edge-focus) solid var(--color-card-edge-strong);
+  overflow-y: auto;
+}
+
+/* Below the list --------------------------------------------------------------------------- */
+
+.tasks-more {
+  padding-block-start: var(--space-3);
+}
+
+.tasks-more > h4 {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+}
+
+.tasks-fold {
+  flex: none;
+  font-weight: var(--weight-medium);
+}
+
+@container plan (width < 480px) {
+  /* The words are in the task itself and in its menu. */
+  .task:not(:has(.tasks-stay))
+    .task-actions
+    > .button:not([aria-haspopup]):not(:only-child) {
+    display: none;
+  }
+
+  .task-body {
+    padding-inline-start: calc(var(--size-icon-small) + var(--space-2));
+  }
+
+  .task-line:has(> .tasks-stay) {
+    flex-wrap: wrap;
+  }
+
+  .tasks-stay {
+    padding-inline-start: calc(var(--size-icon-small) - var(--space-1));
+  }
 }
 
 /* In the header of a session. Where there is little room only the number is left:

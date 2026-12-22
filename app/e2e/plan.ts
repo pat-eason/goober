@@ -76,15 +76,19 @@ export class Plan {
 
   /** The tasks that are to do, from the top. */
   get tasks(): Locator {
-    return this.at.locator(".tasks > [data-task]");
+    return this.at.locator("ol.tasks > [data-task]");
   }
 
   task(title: string): Locator {
-    return this.tasks.filter({ has: this.page.getByText(title) });
+    return this.tasks.filter({
+      has: this.page.locator(".task-open", { hasText: title }),
+    });
   }
 
   /** Their titles, in the order that they stand in. */
   async shows(...titles: string[]): Promise<void> {
-    await expect(this.tasks.locator(".task-title")).toHaveText(titles);
+    await expect(this.tasks.locator(".task-open .task-title")).toHaveText(
+      titles,
+    );
   }
 }
