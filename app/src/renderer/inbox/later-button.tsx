@@ -11,6 +11,8 @@ import { type Choice, choicesFor } from "./later.ts";
 export const LATER_KEY = "l";
 
 interface Opened {
+  /** Another one for each menu, as long as the one before is not gone. */
+  turn: number;
   at: Anchor;
   /** As it was then. If it changes meanwhile, the choice was not for that. */
   item: InboxItem;
@@ -43,6 +45,7 @@ export function LaterButton({
         aria-keyshortcuts={LATER_KEY.toUpperCase()}
         onClick={({ currentTarget }) =>
           setOpened({
+            turn: (opened?.turn ?? 0) + 1,
             at: anchorOf(currentTarget),
             item,
             choices: choicesFor(wait, Date.now()),
@@ -54,8 +57,12 @@ export function LaterButton({
           {LATER_KEY.toUpperCase()}
         </span>
       </Button>
+      {/* The browser says a moment later that a menu was closed. Opened again
+          before that, it has to be a new one: only a new one takes the keyboard,
+          and without it the numbers would still answer what is behind it. */}
       {opened && (
         <Menu
+          key={opened.turn}
           at={opened.at}
           label="Later"
           groups={[
@@ -69,7 +76,7 @@ export function LaterButton({
               })),
             },
           ]}
-          close={() => setOpened(undefined)}
+          close={() => setOpened((now) => (now === opened ? undefined : now))}
         />
       )}
     </>

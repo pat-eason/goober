@@ -343,9 +343,25 @@ test("inbox_stale: what has changed since is shown, and not answered", async ({
     setup_command: "echo second >> ran; exit 3",
   });
   const { version } = await waitsFor(ws, "setup_failed");
+  // Looked at with every change of the page, so not even a moment is missed.
+  const wasReady = await itemOn(page).evaluateHandle((it) => {
+    const seen = { atOnce: false };
+    new MutationObserver(() => {
+      if (!it.textContent?.includes("echo second")) return;
+      if (it.querySelector("[data-ready]")) seen.atOnce = true;
+    }).observe(it, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    return seen;
+  });
   await again.click();
   await expect(itemOn(page)).toContainText("echo second");
   await expect(itemOn(page)).toContainText("so nothing was answered");
+  // Nobody has seen the new one yet, and time stands still.
+  expect(await wasReady.evaluate(({ atOnce }) => atOnce)).toBe(false);
   const now = await waitsFor(ws, "setup_failed");
   expect(now.version).toBe(version);
 

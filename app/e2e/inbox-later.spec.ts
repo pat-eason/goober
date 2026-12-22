@@ -119,6 +119,33 @@ test("inbox_later_keys: with the keyboard alone, and no key of the menu is an an
   await expect(itemOn(page)).toBeFocused();
 });
 
+test("inbox_later_again: a menu that is opened again right away has the keyboard too", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  const item = await askDecision(ws, session, "Which color?");
+  await come(page);
+  await expect(itemOn(page)).toContainText("Press 1 or 2 to choose.");
+  await page.keyboard.press("l");
+  await expect(choices(page).first()).toBeFocused();
+  // Both before the browser says that the first one was closed. It does that
+  // later, and on a busy computer the next key can be there first.
+  await menu(page).evaluate((it: HTMLElement) => {
+    it.hidePopover();
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "l", bubbles: true }),
+    );
+  });
+  await expect(choices(page).first()).toBeFocused();
+  await page.keyboard.press("1");
+  await page.keyboard.press("ArrowDown");
+  await expect(choices(page).nth(1)).toBeFocused();
+  expect((await inboxOf(ws)).items.map(({ id }) => id)).toEqual([item.id]);
+  await page.keyboard.press("Enter");
+  expect(await untilOf(ws, item.id)).not.toBeNull();
+});
+
 test("inbox_later_choices: only what can change by itself waits for that, and is back then", async ({
   ws,
 }) => {
