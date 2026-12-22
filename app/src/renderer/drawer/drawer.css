@@ -22,6 +22,8 @@
   background: var(--color-panel);
   border-inline-start: var(--edge) solid var(--color-card-edge-strong);
   font-size: var(--text-interface);
+  /* A name is read sign by sign. This font would draw some of them as one. */
+  font-variant-ligatures: none;
 }
 
 .drawer:focus-visible {

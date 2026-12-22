@@ -452,6 +452,11 @@ test("files_tree_marks: folder by folder, with what git says in words", async ({
   ];
   await expect.poll(() => treeIn(page)).toEqual(top);
   await expect(fileOf(page, "photo")).toHaveText(/photo<U\+202E>gnp\.exe/);
+  // No two signs of a name are drawn as one, such as the "-<" in "a-<U+202E>".
+  await expect(fileOf(page, "photo").locator(".cut")).toHaveCSS(
+    "font-variant-ligatures",
+    "none",
+  );
 
   // One folder at a time, with the mouse and with the keys.
   await fileOf(page, "src").click();
