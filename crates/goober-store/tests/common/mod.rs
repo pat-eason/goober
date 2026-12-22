@@ -215,7 +215,9 @@ pub fn seed_tasks(store: &Store, world: World) -> World {
 pub fn seed_viewed(store: &Store, world: World) -> World {
     play(store, 0, world, |scene| {
         let workspace = scene.world.id("workspace").to_string();
-        let marked = scene.tx.mark_viewed(&workspace, "src/main.rs", "contents");
+        let marked = scene
+            .tx
+            .mark_viewed(&workspace, "src/main.rs", "contents", 9);
         marked.expect("marks");
     })
 }

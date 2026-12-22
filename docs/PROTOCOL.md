@@ -932,7 +932,19 @@ same order:
 | `unknown` | It has a mark, and nobody could say in time what is in it. It may have become a pipe, or too large. Never show it as viewed |
 
 A mark stays while a workspace is in the Trash, and goes when it is given up or its
-project is purged. No event tells of marks, so ask again after setting one.
+project is purged. Asking for marks takes none away, also when a file is not in the
+list any more: another branch can bring it back. A workspace has 5,000 marks at most.
+When it has as many, a new one takes the place of the oldest, and nothing is refused.
+
+No event tells of marks. When a file was marked, or lost its mark, a live message
+goes to every connection that [follows the events](#following-the-event-log). It does
+not say which file, so ask again for what is on screen, and also after a new
+connection:
+
+```json
+{ "push": "live", "kind": "files.viewed_changed",
+  "payload": { "workspace_id": "..." } }
+```
 
 Git gets 10 seconds for an answer. The engine looks at a workspace once at a time.
 Whoever asks for the same list meanwhile gets the next look, together with

@@ -840,7 +840,8 @@ and Goober looks by itself. So all of this goes through one place,
 - **A viewed file is one that you have seen as it is.** The mark is for the
   contents that were on screen. When an agent writes to the file afterwards, it
   does not count any more. No tool can set one. The database has the id of the
-  workspace and digests for it, and neither the path nor the contents.
+  workspace and digests for it, and neither the path nor the contents. What tells
+  the other windows of a new mark has that id and nothing else.
 
 What stays open:
 
