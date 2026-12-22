@@ -5,22 +5,33 @@ import type {
   Drawer,
   LayoutNode,
   Place,
+  WorkLayout,
   WorkLayoutChanged,
 } from "@goober/protocol";
 import { useEffect, useSyncExternalStore } from "react";
+import { learn } from "../../files/data/known.ts";
 import { listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
 import { Area, type AreaState, placeKey } from "./area.ts";
 
+/** Which files it has tabs of is known before those are drawn. */
+const learned = async (answer: Promise<WorkLayout>): Promise<WorkLayout> => {
+  const now = await answer;
+  learn(now.files);
+  return now;
+};
+
 const engine = {
-  get: (place: Place) => call("work_layout.get", { place }),
+  get: (place: Place) => learned(call("work_layout.get", { place })),
   set: (place: Place, layout: LayoutNode, base: number, drawer?: Drawer) =>
-    call("work_layout.set", {
-      place,
-      layout,
-      ...(drawer && { drawer }),
-      base_version: base,
-    }),
+    learned(
+      call("work_layout.set", {
+        place,
+        layout,
+        ...(drawer && { drawer }),
+        base_version: base,
+      }),
+    ),
 };
 
 const areas = new Map<string, Area>();

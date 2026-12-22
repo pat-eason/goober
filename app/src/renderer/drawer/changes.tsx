@@ -24,6 +24,7 @@ import {
 import { useLook, useOpenFolder } from "./data/open.ts";
 import { changeTree, compareIn, hasStart } from "./data/view.ts";
 import { goodIn, Nothing, NotWatching, Trouble } from "./notes.tsx";
+import { type Opening, openingIn, selectedIn } from "./opening.ts";
 import { type MarkProps, type PartProps, registerDrawerPart } from "./parts.ts";
 import { InRow, type RowProps, Rows } from "./rows.tsx";
 import { COMPARED_WITH, wordsFor } from "./words.ts";
@@ -66,7 +67,7 @@ function ChangesMark(props: MarkProps) {
 }
 
 function Changes(props: PartProps) {
-  const { folder, choose, instead } = props;
+  const { folder, drawer, choose, instead } = props;
   const { open, compare, look, seen } = useChanges(props);
   const { problem, isSlow } = seen;
   const hasNone = hasCode(problem, "diff_unavailable");
@@ -124,6 +125,8 @@ function Changes(props: PartProps) {
         seen={answer}
         isSlow={isSlow}
         picker={picker(answer.list.compared_with)}
+        selected={selectedIn(drawer, folder.id)}
+        opening={openingIn(props, "diff")}
         setViewed={(file, viewed) =>
           setViewed(folder.id, compare, look, file, viewed)
         }
@@ -241,6 +244,8 @@ function List({
   seen,
   isSlow,
   picker,
+  selected,
+  opening,
   setViewed,
   children,
 }: {
@@ -248,6 +253,9 @@ function List({
   seen: ChangesSeen;
   isSlow: boolean;
   picker: React.ReactNode;
+  /** The path of the file that was opened last. */
+  selected: string | undefined;
+  opening: Opening;
   setViewed: (file: ChangedFile, viewed: boolean) => Promise<void>;
   children: React.ReactNode;
 }) {
@@ -256,7 +264,7 @@ function List({
   const { files, hidden, added, removed, uncounted } = summary;
   const all = useMemo(() => [...files, ...hidden], [files, hidden]);
   const views = marks && viewedIn(summary, marks);
-  const [current, setCurrent] = useState<string>();
+  const [current, setCurrent] = useState(selected);
   // What the user has just ticked, until the engine has it.
   const [ticked, setTicked] = useState<ReadonlyMap<string, boolean>>(new Map());
 
@@ -284,9 +292,14 @@ function List({
     return marks === undefined ? "unknown" : marks.get(path);
   };
 
+  const choose = ({ path }: ChangedFile, how: keyof Opening) => {
+    setCurrent(path);
+    opening[how](path);
+  };
   const onKey = (file: ChangedFile, event: KeyboardEvent) => {
-    if (event.key !== " ") return false;
-    void tick(file);
+    if (event.key === "Enter") choose(file, "enter");
+    else if (event.key === " ") void tick(file);
+    else return false;
     return true;
   };
   const isEmpty = all.length === 0 && list.complete;
@@ -338,15 +351,18 @@ function List({
           setCurrent={setCurrent}
           onKey={onKey}
           role="listbox"
-          label="Changed files. Space marks one as viewed."
+          label="Changed files. Return opens one, and Space marks it as viewed."
           draw={(file, isCurrent, props) => (
             <Change
               file={file}
               mark={markOf(file.path)}
               isCurrent={isCurrent}
               row={props}
-              choose={() => setCurrent(file.path)}
-              tick={() => void tick(file)}
+              choose={(how) => choose(file, how)}
+              tick={() => {
+                setCurrent(file.path);
+                void tick(file);
+              }}
             />
           )}
         />
@@ -395,7 +411,7 @@ function Change({
   mark: ViewedMark | null | undefined;
   isCurrent: boolean;
   row: RowProps;
-  choose: () => void;
+  choose: (how: "look" | "keep") => void;
   tick: () => void;
 }) {
   const { path, lines, binary } = file;
@@ -422,7 +438,8 @@ function Change({
       className="change"
       aria-selected={isCurrent}
       data-viewed={mark === "viewed" || undefined}
-      onClick={choose}
+      onClick={() => choose("look")}
+      onDoubleClick={() => choose("keep")}
     >
       <InRow said={said}>
         {/* Only for the mouse. Space does the same. */}
@@ -433,7 +450,12 @@ function Change({
             className="change-tick"
             data-ticked={mark === "viewed" || undefined}
             title={TICKS[mark ?? "none"]}
-            onClick={tick}
+            // It is no click on the file.
+            onClick={(event) => {
+              event.stopPropagation();
+              tick();
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
           >
             {mark === "viewed" && <TickIcon />}
           </span>

@@ -1,6 +1,7 @@
-// What is known of a folder while the drawer shows it. All of it is in memory,
-// and goes a moment after the drawer has closed or shows another folder. So when
-// it opens again, nothing in it is from before.
+// What is known of a folder while the drawer or the tab of a file shows something
+// of it. All of it is in memory, and goes a moment after the last of them has
+// closed or shows another folder. So when it opens again, nothing in it is from
+// before.
 
 import type { CompareWith, FileList } from "@goober/protocol";
 import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
@@ -20,6 +21,7 @@ export class OpenFolder {
   readonly watch: FolderWatch;
   readonly #changes = new Map<CompareWith, Look<ChangesSeen>>();
   readonly #lists = new Map<string, Look<FileList>>();
+  readonly #others = new Set<Look<unknown>>();
   readonly #turns = new Turns(LISTS);
 
   constructor(id: string) {
@@ -51,9 +53,16 @@ export class OpenFolder {
     return look;
   }
 
+  /** The same for a question of somebody else, for as long as they have it. */
+  follow(look: Look<unknown>): () => void {
+    this.#others.add(look);
+    return () => this.#others.delete(look);
+  }
+
   refresh(): void {
     for (const look of this.#changes.values()) look.refresh();
     for (const look of this.#lists.values()) look.refresh();
+    for (const look of this.#others) look.refresh();
   }
 }
 

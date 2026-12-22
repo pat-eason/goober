@@ -374,6 +374,7 @@ function Tab({
       role="presentation"
       data-front={isFront || undefined}
       data-over={facts.over || undefined}
+      data-preview={tab.flags?.preview || undefined}
       style={{ width: shown.width }}
       onContextMenu={(event) => {
         event.preventDefault();

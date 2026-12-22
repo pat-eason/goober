@@ -2,6 +2,7 @@
 // file beside these, and names that file here.
 
 import "./coding-run.tsx";
+import "./file.tsx";
 import "./session.tsx";
 import "./terminal.tsx";
 import "./thread.tsx";

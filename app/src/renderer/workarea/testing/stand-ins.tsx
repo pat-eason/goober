@@ -1,6 +1,7 @@
 // The app with kinds of tabs that it doesn't have yet, so that a test sees how
-// any kind opens, moves and closes. It is built beside the app and is never in
-// it: see bench/prod/build.ts.
+// any kind opens, moves and closes. A file is one to type into here, which shows
+// whether its panel is kept. It is built beside the app and is never in it: see
+// bench/prod/build.ts.
 
 import type { TabKind } from "@goober/protocol";
 import { useEffect, useRef } from "react";

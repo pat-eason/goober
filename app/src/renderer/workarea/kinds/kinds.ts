@@ -12,7 +12,8 @@ import { KIND_WORDS } from "./icon.tsx";
 export interface TabFacts {
   /**
    * From the user or from Goober, with hidden characters written out. Never from
-   * a program, an agent or a file, which can call themselves anything.
+   * a program or an agent, which can call themselves anything. Only a file is
+   * called what it is called on the drive, by whoever made it.
    */
   name: string;
   /** The end of the name when it says the most, so it is never cut. */

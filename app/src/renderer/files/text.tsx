@@ -1,0 +1,144 @@
+// The rows of a file or a change. There can be very many, so only those on screen
+// are in the page. All of it is text, whatever is in the file: no markup, no
+// links, and characters that hide are written out.
+
+import {
+  type CSSProperties,
+  memo,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { useSize } from "../drawer/rows.tsx";
+import { unhidden } from "../shell/hidden.ts";
+import { lineOf, type Row } from "./data/lines.ts";
+import { leftOut } from "./words.ts";
+
+/** Rows above and below what is seen, for whoever scrolls fast. */
+const MORE = 10;
+
+/** How far each was read, for as long as the window is there. */
+const read = new Map<string, number>();
+
+const SIGNS = { line: " ", added: "+", removed: "-" } as const;
+
+const Line = memo(function Line({
+  kind,
+  number,
+  text,
+  isOpen,
+  hasSign,
+}: {
+  kind: Row["kind"];
+  number: number;
+  text: string;
+  isOpen: boolean;
+  /** It is one of a change. */
+  hasSign: boolean;
+}) {
+  if (kind === "part")
+    return (
+      <div className="view-line view-part">
+        Line {number.toLocaleString("en")}
+        <span className="view-around code">
+          {unhidden(text.slice(0, 200), "\t")}
+        </span>
+      </div>
+    );
+  const [shown, left] = lineOf(text);
+  return (
+    <div className="view-line code" data-kind={kind}>
+      <span className="view-number" aria-hidden="true">
+        {number}
+      </span>
+      {hasSign && <span className="view-sign">{SIGNS[kind]}</span>}
+      <span className="view-text">{shown}</span>
+      {left > 0 && <span className="view-left">{leftOut(left)}</span>}
+      {isOpen && <span className="view-left">no line break at the end</span>}
+    </div>
+  );
+});
+
+export function Text({
+  rows,
+  width,
+  isChange,
+  label,
+  place,
+  turned,
+  children,
+}: {
+  rows: readonly Row[];
+  /** Characters in the longest one. */
+  width: number;
+  isChange: boolean;
+  /** For a screen reader. */
+  label: string;
+  /** Tells it from every other file and view, to come back to where one was. */
+  place: string;
+  /** Each time this grows, the keyboard comes here. */
+  turned: number;
+  /** In place of rows. */
+  children: ReactNode;
+}) {
+  const body = useRef<HTMLElement>(null);
+  const size = useSize(body);
+  const [top, setTop] = useState(0);
+  const row = size?.row ?? 0;
+  const isThere = row > 0 && rows.length > 0;
+
+  useLayoutEffect(() => {
+    if (isThere && body.current) body.current.scrollTop = read.get(place) ?? 0;
+  }, [isThere, place]);
+  useEffect(() => {
+    if (turned > 0) body.current?.focus({ preventScroll: true });
+  }, [turned]);
+
+  const from = isThere ? Math.max(0, Math.floor(top / row) - MORE) : 0;
+  const to = isThere ? Math.ceil((top + (size?.room ?? 0)) / row) + MORE : 0;
+  const last = rows.at(-1)?.number ?? 0;
+  return (
+    <section
+      ref={body}
+      className="view-body"
+      aria-label={label}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard has to scroll it.
+      tabIndex={0}
+      onScroll={({ currentTarget: { scrollTop } }) => {
+        setTop(scrollTop);
+        if (isThere) read.set(place, scrollTop);
+      }}
+    >
+      <div className="rows-probe" />
+      {children}
+      {isThere && (
+        <div
+          className="view-rows"
+          style={
+            {
+              height: rows.length * row,
+              "--view-digits": String(last).length,
+              "--view-width": width,
+            } as CSSProperties
+          }
+        >
+          <div style={{ transform: `translateY(${from * row}px)` }}>
+            {rows.slice(from, to).map((it, at) => (
+              <Line
+                // biome-ignore lint/suspicious/noArrayIndexKey: where it is, is what it is.
+                key={from + at}
+                kind={it.kind}
+                number={it.number}
+                text={it.text}
+                isOpen={it.kind !== "part" && it.isOpen === true}
+                hasSign={isChange}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

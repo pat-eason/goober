@@ -198,7 +198,9 @@ function Panes({
     const about = facts(tab.kind, tab.ref);
     // Nobody can tell whether a program in a plain terminal waits.
     const mark = tab.kind === "terminal" ? undefined : marks.get(thingOf(tab));
-    const spoken = spokenName(tab.kind, about, mark);
+    // Others see that in how its name is written.
+    const preview = tab.flags?.preview ? ", preview" : "";
+    const spoken = spokenName(tab.kind, about, mark) + preview;
     return { tab, facts: about, mark, spoken };
   };
   const waits = (tab: LayoutTab) => {

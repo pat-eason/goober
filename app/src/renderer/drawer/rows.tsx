@@ -22,8 +22,11 @@ interface Size {
   room: number;
 }
 
-/** How high a row is, with the size of the text, and how high the list is. */
-function useSize(list: RefObject<HTMLElement | null>): Size | undefined {
+/**
+ * How high a row is, with the size of the text, and how high the list is. There
+ * is a `rows-probe` in it that is as high as a row.
+ */
+export function useSize(list: RefObject<HTMLElement | null>): Size | undefined {
   const [size, setSize] = useState<Size>();
   useLayoutEffect(() => {
     const it = list.current;
@@ -139,7 +142,18 @@ export function Rows<T>({
     [row],
   );
 
+  // The list begins where the user has left it, once that row is there. It never
+  // goes there later, when somebody is reading something else.
+  const isPlaced = useRef(false);
+  const isThere = current !== undefined && places.has(current);
+  useLayoutEffect(() => {
+    if (isPlaced.current || row === 0 || !isThere) return;
+    isPlaced.current = true;
+    show(at);
+  }, [row, isThere, at, show]);
+
   const onKeyDown = (event: KeyboardEvent) => {
+    isPlaced.current = true;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const item = items[at];
     if (item === undefined) return;
@@ -193,7 +207,10 @@ export function Rows<T>({
       aria-activedescendant={items.length > 0 ? idOf(at) : undefined}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      onScroll={({ currentTarget }) => setTop(currentTarget.scrollTop)}
+      onScroll={({ currentTarget }) => {
+        isPlaced.current = true;
+        setTop(currentTarget.scrollTop);
+      }}
       onFocus={({ currentTarget }) => {
         // Not for a click, which would hit another row then.
         if (currentTarget.matches(":focus-visible")) show(at);

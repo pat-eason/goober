@@ -62,6 +62,14 @@ export function changeTree(id: string, change: Partial<TreeView>): void {
   for (const listener of [...listeners]) listener();
 }
 
+/** Open every folder that this file is in, and go to it. */
+export function showInTree(id: string, path: string): void {
+  const open = new Set(treeView(id).open);
+  for (let end = path.indexOf("/"); end >= 0; end = path.indexOf("/", end + 1))
+    open.add(path.slice(0, end));
+  changeTree(id, { open, current: path });
+}
+
 export function useTreeView(id: string): TreeView {
   const read = () => treeView(id);
   return useSyncExternalStore(watch, read, read);

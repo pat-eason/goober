@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
 } from "react";
@@ -24,8 +25,9 @@ import {
   rowsOf,
   type TreeRow,
 } from "./data/tree.ts";
-import { changeTree, useTreeView } from "./data/view.ts";
+import { changeTree, showInTree, useTreeView } from "./data/view.ts";
 import { goodIn, Nothing, NotWatching, Trouble } from "./notes.tsx";
+import { openingIn, selectedIn } from "./opening.ts";
 import { type PartProps, registerDrawerPart } from "./parts.ts";
 import { InRow, type RowProps, Rows } from "./rows.tsx";
 import { SECRETS } from "./words.ts";
@@ -35,10 +37,18 @@ const WORD_MS = 700;
 
 const keyOf = ({ key }: TreeRow): string => key;
 
-function Files({ folder }: PartProps) {
+function Files(props: PartProps) {
+  const { folder, drawer } = props;
   const { id } = folder;
   const uid = useId();
   const files = useOpenFolder(id);
+  // The file that was opened last from here is on display again, wherever it is.
+  // Each session has its own, and the rest of the tree is the same in all.
+  const selected = selectedIn(drawer, id);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it opens.
+  useLayoutEffect(() => {
+    if (selected !== undefined) showInTree(id, selected);
+  }, []);
   const { open, ignored, current } = useTreeView(id);
   const shown = useMemo(() => foldersShown(open), [open]);
   const looks = useMemo(
@@ -89,17 +99,19 @@ function Files({ folder }: PartProps) {
     else next.delete(path);
     changeTree(id, { open: next });
   };
-  const choose = (row: TreeRow) => {
+  const file = openingIn(props, "whole");
+  const choose = (row: TreeRow, how: keyof typeof file = "look") => {
     setCurrent(row.key);
-    if (isEntry(row) && row.isOpen !== undefined)
-      setOpen(row.path, !row.isOpen);
+    if (!isEntry(row)) return;
+    if (row.isOpen !== undefined) setOpen(row.path, !row.isOpen);
+    else file[how](row.path);
   };
 
   const onKey = (row: TreeRow, event: KeyboardEvent) => {
     const { key } = event;
     const isFolder = isEntry(row) && row.isOpen !== undefined;
     if (key === "Enter" || key === " ") {
-      choose(row);
+      choose(row, key === "Enter" ? "enter" : "look");
       return true;
     }
     if (key === "ArrowRight") {
@@ -175,6 +187,7 @@ function Files({ folder }: PartProps) {
                 isCurrent={isCurrent}
                 props={props}
                 choose={() => choose(row)}
+                keep={() => row.isOpen === undefined && choose(row, "keep")}
               />
             ) : (
               // biome-ignore lint/a11y/useFocusableInteractive: the tree has the focus.
@@ -230,11 +243,13 @@ function Entry({
   isCurrent,
   props: { id },
   choose,
+  keep,
 }: {
   row: EntryRow;
   isCurrent: boolean;
   props: RowProps;
   choose: () => void;
+  keep: () => void;
 }) {
   const { entry, isOpen, at, of } = row;
   const { name, kind, mark, secrets_hint } = entry;
@@ -256,6 +271,7 @@ function Entry({
       data-mark={mark ?? undefined}
       style={indentOf(row)}
       onClick={choose}
+      onDoubleClick={keep}
     >
       <InRow said={[marked(name), KINDS[kind], secrets_hint && SECRETS, word]}>
         <span className="file-open">
