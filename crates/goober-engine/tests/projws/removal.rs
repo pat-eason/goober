@@ -14,7 +14,8 @@ use goober_trash::{FolderTrash, NotTrashed, Trash, TrashedItem};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Scene, git};
+use super::{Scene, git, try_git};
+use crate::common;
 use crate::workspace::{self, App};
 
 /// The folder `trash` in the data directory. The file `trash-does` beside it
@@ -296,7 +297,21 @@ pub fn kinds(report: &Value) -> Vec<String> {
 
 /// The worktrees that git has a record of, by the names of their folders.
 pub fn records(main: &Path) -> Vec<String> {
-    let listed = git(main, &["worktree", "list", "--porcelain"]);
+    names(&git(main, &LIST))
+}
+
+/// Waits until git has only these records. The engine may be taking one away
+/// meanwhile, and git refuses to list a record that goes while it looks.
+pub fn until_records(main: &Path, wanted: &[&str]) {
+    common::wait_for("the record to be cleared", || {
+        let listed = try_git(main, &LIST).ok()?;
+        (names(&listed) == wanted).then_some(())
+    });
+}
+
+const LIST: [&str; 3] = ["worktree", "list", "--porcelain"];
+
+fn names(listed: &str) -> Vec<String> {
     let paths = listed.lines().filter_map(|it| it.strip_prefix("worktree "));
     let names = paths.map(|it| Path::new(it).file_name().expect("a name"));
     let mut names: Vec<_> = names

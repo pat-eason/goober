@@ -1,0 +1,11 @@
+# What a tool may do with the list of models that Goober knows by name.
+# schema.md explains the fields. The texts in `does` are shown to people.
+
+[[entry]]
+method = "models.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows the models that Goober knows by name, and since when."
+note = "An outside tool learns no amounts, so leave out rates for it: a price can be one that the user entered. The rest is names, ids and dates that come with the app. No provider is asked for them."

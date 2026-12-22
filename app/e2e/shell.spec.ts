@@ -428,7 +428,10 @@ test("fonts_local: every family comes from the app", async ({ goober }) => {
       expect((await stat(join(assets, file))).size).toBeGreaterThan(1_000);
   }
   const asked: string[] = [];
-  page.on("request", (request) => asked.push(request.url()));
+  page.on("request", (request) => {
+    // The picture of the screen can still be on its way.
+    if (request.resourceType() === "font") asked.push(request.url());
+  });
   // A font that is broken shows as another one, and nothing else tells.
   const faces: string[] = fonts.flatMap(
     ({ family, use }: { family: string; use: string }) =>
@@ -1036,7 +1039,7 @@ test("keyboard: Tab follows what is seen, and the focus can be seen", async ({
 }) => {
   const page = await goober.launch();
   // By then the stored look is there, and won't undo what is set below.
-  await expect(page.locator(".home-card textarea")).toBeFocused();
+  await expect(page.locator(".setup-steps")).toBeVisible();
   await page.evaluate(() => {
     for (const place of [".sidebar", ".screen"]) {
       const link = document.createElement("a");

@@ -125,6 +125,7 @@ fn another(key: &str) -> Value {
         | "mcp.enabled"
         | "onboarding.done"
         | "onboarding.tour_seen" => json!(true),
+        "ui.last_place" => json!("settings"),
         _ => panic!("{key} is new: say here what else it can be"),
     }
 }
@@ -182,6 +183,12 @@ fn registry_validation() {
         (
             "assistant.model",
             json!("openai/sk-x"),
+            "setting_out_of_range",
+        ),
+        ("ui.last_place", json!(1), "setting_wrong_type"),
+        (
+            "ui.last_place",
+            json!("session/payment-step"),
             "setting_out_of_range",
         ),
     ] {

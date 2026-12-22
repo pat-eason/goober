@@ -58,5 +58,7 @@ export function listenForSearch(): void {
   );
   window.goober.onMenu((choice) => {
     if (choice === "search") toggleSearch();
+    // The others lead somewhere, and nobody would see it behind the search.
+    else if (choice !== "standard_look") closeSearch();
   });
 }

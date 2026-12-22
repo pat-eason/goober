@@ -113,6 +113,7 @@ export class TerminalView implements Drawer {
   #look: Look;
   #place: HTMLElement | undefined;
   #webgl: WebglAddon | undefined;
+  #drawsAgain = false;
   #shown = false;
   #held = false;
   /** Lets the next view open, until this one has drawn its screen. */
@@ -483,9 +484,10 @@ export class TerminalView implements Drawer {
     const addon = new WebglAddon();
     addon.onChangeTextureAtlas((sheet) => graphics.atlasChanged(this, sheet));
     addon.onAddTextureAtlasCanvas((sheet) => graphics.sheetAdded(this, sheet));
-    addon.onRemoveTextureAtlasCanvas((sheet) =>
-      graphics.sheetRemoved(this, sheet),
-    );
+    addon.onRemoveTextureAtlasCanvas((sheet) => {
+      graphics.sheetRemoved(this, sheet);
+      this.#drawAgain();
+    });
     try {
       this.term.loadAddon(addon);
     } catch {
@@ -497,6 +499,21 @@ export class TerminalView implements Drawer {
     const sheet = addon.textureAtlas;
     if (sheet) graphics.atlasChanged(this, sheet);
     return true;
+  }
+
+  /**
+   * Sheets that are full become one in the middle of a frame. What was placed
+   * before that is looked for where it was, and is missing from the picture.
+   * xterm.js makes up for it in the next frame, and when the output has just
+   * stopped there would be none.
+   */
+  #drawAgain(): void {
+    if (this.#drawsAgain) return;
+    this.#drawsAgain = true;
+    setTimeout(() => {
+      this.#drawsAgain = false;
+      if (!this.#disposed) this.term.refresh(0, this.term.rows - 1);
+    });
   }
 
   stopWebgl(): void {

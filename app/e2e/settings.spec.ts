@@ -103,18 +103,22 @@ test("limits_redirect: nothing that costs money starts before both are chosen", 
   const choose = page.getByText("choose both limits");
   const ask = limitOf(page, "Ask me first");
   const day = limitOf(page, "Stop for the day");
+  const none = { burst_ask: null, daily_stop: null };
   await ws.open("settings", "keys");
   await page.getByRole("button", { name: "Test Anthropic" }).click();
-  await expect(choose).toBeVisible();
-  await expect(ask).toBeFocused();
+  // Two amounts to begin with, which are only an offer until the click.
+  await expect(ask).toHaveValue("2.00");
+  await expect(day).toHaveValue("10.00");
+  await page.getByRole("link", { name: "Not now" }).click();
+  await expect(page.locator("main h1")).toHaveText("Models and keys");
+  expect(await ws.call("limits.get", {})).toEqual(none);
+
+  // In the settings neither has an amount that the app thought of.
+  await ws.open("settings", "limits");
   await expect(page.getByText("Not chosen yet")).toHaveCount(2);
-  // Neither has an amount that the app thought of.
   await expect(ask).toHaveValue("");
   await expect(day).toHaveValue("");
-  expect(await ws.call("limits.get", {})).toEqual({
-    burst_ask: null,
-    daily_stop: null,
-  });
+  expect(await ws.call("limits.get", {})).toEqual(none);
 
   // The same for a conversation, also when only one of them is missing.
   await page.getByRole("button", { name: "No limit" }).first().click();
@@ -329,7 +333,7 @@ test("price_prompt: a model without a price asks for one", async ({ ws }) => {
   await comesOut.fill("1.1");
   await comesOut.press("Enter");
   await expect(
-    page.getByText("You entered $0.375 in and $1.10 out"),
+    page.getByText("You entered $0.375 reading and $1.10 writing"),
   ).toBeVisible();
   const { rates, entered } = await ws.call("price.get", model);
   expect(rates).toMatchObject({ input: 375_000, output: 1_100_000 });
@@ -346,7 +350,7 @@ test("price_prompt: a model without a price asks for one", async ({ ws }) => {
   await expect(goesIn).toHaveValue("0.375");
   await goesIn.fill("0.5");
   await goesIn.press("Enter");
-  await expect(page.getByText("You entered $0.50 in")).toBeVisible();
+  await expect(page.getByText("You entered $0.50 reading")).toBeVisible();
 });
 
 test("notifications_settings: each switch is a setting that stays", async ({

@@ -26,7 +26,12 @@ import {
   idleFrameRate,
   recovery,
 } from "../renderer/measure.ts";
-import { cellsOf, checkPicture, nextPaint } from "../renderer/picture.ts";
+import {
+  cellsOf,
+  checkPicture,
+  nextPaint,
+  printed,
+} from "../renderer/picture.ts";
 import { type Cell, epoch, percentile, round, sleep } from "../shared.ts";
 
 declare global {
@@ -221,6 +226,19 @@ const stage = {
   },
 
   picture: (index: number) => checkPicture(at(index).view.term, background()),
+
+  /**
+   * Print one text after the other. Returns the first after which characters
+   * stay away from the screen, and how many.
+   */
+  async printEach(index: number, texts: string[]) {
+    const { term } = at(index).view;
+    for (const [text, printing] of texts.entries()) {
+      const missing = await printed(term, printing, background());
+      if (missing > 0) return { text, missing };
+    }
+    return undefined;
+  },
 
   /** What goes through the feed of a pane. */
   feed(index: number) {

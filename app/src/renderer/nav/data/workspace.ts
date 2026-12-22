@@ -240,6 +240,9 @@ window.goober.onStatus(({ state }) => {
 
 // Reading ----------------------------------------------------------------------
 
+/** For what is no component. The second one tells of every change. */
+export const { state: known, watch: watchKnown } = mirror;
+
 /** `select` has to give back the same thing while nothing has changed. */
 function useMirror<T>(select: (state: State) => T): T {
   const read = () => select(mirror.state());

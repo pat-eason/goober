@@ -41,6 +41,19 @@
   flex: 1 1 200px;
 }
 
+/* Above the heading, for somebody who was sent here. */
+.way-back {
+  align-self: start;
+  margin-block-end: calc(-1 * var(--space-4));
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  text-underline-offset: 3px;
+}
+
+.way-back:hover {
+  color: var(--color-ink);
+}
+
 .page h2,
 .dialog h2 {
   font-size: var(--text-body);

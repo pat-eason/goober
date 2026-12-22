@@ -58,6 +58,19 @@
   min-width: 0;
 }
 
+/* Another one is beside the one that was chosen, so that all of the form and its
+   button fit in a small window. */
+.repository-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.repository-choice > .field {
+  flex: 1 1 240px;
+}
+
 /* As tall as what is in it, so that no part of a command is out of sight. */
 .code-input {
   field-sizing: content;
@@ -114,6 +127,52 @@
   padding: 16px;
   border: var(--edge) solid var(--color-card-edge);
   border-radius: var(--radius-card);
+}
+
+details.setup-box {
+  display: block;
+  padding: 0;
+}
+
+.setup-box > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 16px;
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.setup-box > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Points at what is below it once that is open. */
+.setup-box > summary::after {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-block-end: 2px solid var(--color-ink-soft);
+  border-inline-end: 2px solid var(--color-ink-soft);
+  rotate: 45deg;
+  translate: 0 -2px;
+  content: "";
+}
+
+.setup-box[open] > summary::after {
+  rotate: 225deg;
+  translate: 0 2px;
+}
+
+.setup-box .note {
+  overflow-wrap: anywhere;
+}
+
+.setup-inside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 16px 16px;
 }
 
 .setup-head {

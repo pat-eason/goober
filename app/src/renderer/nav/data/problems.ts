@@ -122,7 +122,7 @@ const SENTENCES: Record<string, string> = {
   provider_unknown: "Goober doesn't know this provider.",
   model_invalid:
     "Enter the provider's own id of the model, without spaces. An API key doesn't belong here.",
-  identifier_unknown: "Goober doesn't know this colour or icon.",
+  identifier_unknown: "Goober doesn't know this color or icon.",
   coding_tool_unknown: "Goober doesn't know this coding tool.",
 
   // Agents of a channel or session.

@@ -9,6 +9,10 @@
 # tier, and asks for the standard one where a provider lets an account default
 # to another.
 #
+#   name          what the provider calls the model on its own pages. People pick
+#                 it from a list in this order, so newer ones come first.
+#   usual         the one to start with, for one model of each provider: between
+#                 the largest and the smallest, for everyday work
 #   input         tokens that are neither read from nor written to a cache
 #   cache_read    tokens read from a cache
 #   cache_write   tokens written to a cache, for the lifetime Goober uses. Left
@@ -20,14 +24,16 @@
 #
 # To update: read the pages, change the numbers, the dates and the version.
 
-version = 1
+version = 2
 
 # Anthropic. cache_write is the price for one hour. Models that are retired or
-# have a retirement date are left out.
+# have a retirement date are left out. The names are those of
+# https://platform.claude.com/docs/en/about-claude/models/overview.
 
 [[model]]
 provider = "anthropic"
 id = "claude-fable-5-2"
+name = "Claude Fable 5.2"
 input = "8"
 cache_read = "0.20"
 cache_write = "16"
@@ -39,6 +45,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-fable-5-1"
+name = "Claude Fable 5.1"
 input = "10"
 cache_read = "0.25"
 cache_write = "20"
@@ -50,6 +57,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-fable-5"
+name = "Claude Fable 5"
 input = "10"
 cache_read = "1"
 cache_write = "20"
@@ -61,6 +69,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-opus-5-5"
+name = "Claude Opus 5.5"
 input = "4"
 cache_read = "0.20"
 cache_write = "8"
@@ -72,6 +81,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-opus-5"
+name = "Claude Opus 5"
 input = "5"
 cache_read = "0.50"
 cache_write = "10"
@@ -83,6 +93,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-opus-4-8"
+name = "Claude Opus 4.8"
 input = "5"
 cache_read = "0.50"
 cache_write = "10"
@@ -94,6 +105,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-opus-4-7"
+name = "Claude Opus 4.7"
 input = "5"
 cache_read = "0.50"
 cache_write = "10"
@@ -105,6 +117,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-opus-4-6"
+name = "Claude Opus 4.6"
 input = "5"
 cache_read = "0.50"
 cache_write = "10"
@@ -116,6 +129,8 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-sonnet-5-5"
+name = "Claude Sonnet 5.5"
+usual = true
 input = "2"
 cache_read = "0.10"
 cache_write = "4"
@@ -127,6 +142,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-sonnet-5"
+name = "Claude Sonnet 5"
 input = "2"
 cache_read = "0.20"
 cache_write = "4"
@@ -138,6 +154,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-sonnet-4-6"
+name = "Claude Sonnet 4.6"
 input = "3"
 cache_read = "0.30"
 cache_write = "6"
@@ -149,6 +166,7 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 [[model]]
 provider = "anthropic"
 id = "claude-haiku-5-5"
+name = "Claude Haiku 5.5"
 input = "0.10"
 cache_read = "0.01"
 cache_write = "0.20"
@@ -165,7 +183,8 @@ output = "2.50"
 
 [[model]]
 provider = "anthropic"
-id = "claude-haiku-4-5-20251001"
+id = "claude-haiku-4-5"
+name = "Claude Haiku 4.5"
 input = "1"
 cache_read = "0.10"
 cache_write = "2"
@@ -174,10 +193,12 @@ context = 200_000
 as_of = "2026-12-15"
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
-# The undated name of the model above.
+# The dated id of the model above. Its name has the date, so that the two can be
+# told apart in a list.
 [[model]]
 provider = "anthropic"
-id = "claude-haiku-4-5"
+id = "claude-haiku-4-5-20251001"
+name = "Claude Haiku 4.5 (October 1, 2025)"
 input = "1"
 cache_read = "0.10"
 cache_write = "2"
@@ -190,11 +211,12 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 # the API that Goober uses; it applies from GPT-5.6 on. context is the published
 # maximum of input tokens, or the context window where there is none. Deprecated
 # models are left out, and so are the "pro" models, which that API does not
-# serve.
+# serve. The names are those of https://developers.openai.com/api/docs/models/all.
 
 [[model]]
 provider = "openai"
 id = "gpt-6.3-astra"
+name = "GPT-6.3 Astra"
 input = "8"
 cache_read = "0.40"
 cache_write = "10"
@@ -212,6 +234,7 @@ output = "60"
 [[model]]
 provider = "openai"
 id = "gpt-6.2-astra"
+name = "GPT-6.2 Astra"
 input = "8"
 cache_read = "0.40"
 cache_write = "10"
@@ -229,6 +252,7 @@ output = "60"
 [[model]]
 provider = "openai"
 id = "gpt-6-astra"
+name = "GPT-6 Astra"
 input = "10"
 cache_read = "1"
 cache_write = "12.50"
@@ -246,6 +270,8 @@ output = "75"
 [[model]]
 provider = "openai"
 id = "gpt-6.2-sol"
+name = "GPT-6.2 Sol"
+usual = true
 input = "2"
 cache_read = "0.10"
 cache_write = "2.50"
@@ -263,6 +289,7 @@ output = "15"
 [[model]]
 provider = "openai"
 id = "gpt-6.1-sol"
+name = "GPT-6.1 Sol"
 input = "2"
 cache_read = "0.10"
 cache_write = "2.50"
@@ -280,6 +307,7 @@ output = "15"
 [[model]]
 provider = "openai"
 id = "gpt-6-sol"
+name = "GPT-6 Sol"
 input = "2"
 cache_read = "0.20"
 cache_write = "2.50"
@@ -297,6 +325,7 @@ output = "15"
 [[model]]
 provider = "openai"
 id = "gpt-6.1-terra"
+name = "GPT-6.1 Terra"
 input = "1"
 cache_read = "0.05"
 cache_write = "1.25"
@@ -314,6 +343,7 @@ output = "7.50"
 [[model]]
 provider = "openai"
 id = "gpt-6-luna"
+name = "GPT-6 Luna"
 input = "0.10"
 cache_read = "0.01"
 cache_write = "0.125"
@@ -331,6 +361,7 @@ output = "0.75"
 [[model]]
 provider = "openai"
 id = "gpt-5.6-sol"
+name = "GPT-5.6 Sol"
 input = "5"
 cache_read = "0.50"
 cache_write = "6.25"
@@ -348,6 +379,7 @@ output = "45"
 [[model]]
 provider = "openai"
 id = "gpt-5.6-terra"
+name = "GPT-5.6 Terra"
 input = "2"
 cache_read = "0.20"
 cache_write = "2.50"
@@ -365,6 +397,7 @@ output = "18"
 [[model]]
 provider = "openai"
 id = "gpt-5.6-luna"
+name = "GPT-5.6 Luna"
 input = "0.20"
 cache_read = "0.02"
 cache_write = "0.25"
@@ -382,6 +415,7 @@ output = "1.80"
 [[model]]
 provider = "openai"
 id = "gpt-5.5"
+name = "GPT-5.5"
 input = "5"
 cache_read = "0.50"
 output = "30"
@@ -397,6 +431,7 @@ output = "45"
 [[model]]
 provider = "openai"
 id = "gpt-5.4"
+name = "GPT-5.4"
 input = "2.50"
 cache_read = "0.25"
 output = "15"
@@ -412,6 +447,7 @@ output = "22.50"
 [[model]]
 provider = "openai"
 id = "gpt-5.4-mini"
+name = "GPT-5.4 mini"
 input = "0.75"
 cache_read = "0.075"
 output = "4.50"
@@ -422,6 +458,7 @@ source = "https://developers.openai.com/api/docs/pricing"
 [[model]]
 provider = "openai"
 id = "gpt-5.4-nano"
+name = "GPT-5.4 nano"
 input = "0.20"
 cache_read = "0.02"
 output = "1.25"
@@ -432,6 +469,7 @@ source = "https://developers.openai.com/api/docs/pricing"
 [[model]]
 provider = "openai"
 id = "gpt-5.2"
+name = "GPT-5.2"
 input = "1.75"
 cache_read = "0.175"
 output = "14"
@@ -440,11 +478,12 @@ as_of = "2026-12-15"
 source = "https://developers.openai.com/api/docs/pricing"
 
 # Fireworks, serverless. The ids and context lengths are on each model's own
-# page at https://fireworks.ai/models.
+# page at https://fireworks.ai/models, and the names on the page with the prices.
 
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/kimi-k3p1-pro"
+name = "Kimi K3.1 Pro"
 input = "2"
 cache_read = "0.20"
 output = "10"
@@ -455,6 +494,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/kimi-k3"
+name = "Kimi K3"
 input = "3"
 cache_read = "0.30"
 output = "15"
@@ -465,6 +505,8 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/glm-5p3"
+name = "GLM 5.3"
+usual = true
 input = "1.40"
 cache_read = "0.26"
 output = "4.40"
@@ -475,6 +517,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/glm-5p3-flash"
+name = "GLM 5.3 Flash"
 input = "0.15"
 cache_read = "0.03"
 output = "0.50"
@@ -485,6 +528,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/deepseek-v4p1-flash"
+name = "DeepSeek V4.1 Flash"
 input = "0.30"
 cache_read = "0.006"
 output = "1.20"
@@ -495,6 +539,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/deepseek-v4p1-flash-1017"
+name = "DeepSeek V4.1 Flash 1017"
 input = "0.30"
 cache_read = "0.006"
 output = "1.20"
@@ -505,6 +550,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/deepseek-v4p1-flash-1214"
+name = "DeepSeek V4.1 Flash 1214"
 input = "0.15"
 cache_read = "0.003"
 output = "0.60"
@@ -515,6 +561,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/ember-1"
+name = "Ember-1"
 input = "3"
 cache_read = "0.30"
 output = "15"
@@ -525,6 +572,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/muse-spark-open"
+name = "Muse Spark Open"
 input = "1.25"
 cache_read = "0.15"
 output = "4.25"
@@ -535,6 +583,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/inkling-2-small"
+name = "Inkling 2 Small"
 input = "0.30"
 cache_read = "0.03"
 output = "1"
@@ -545,6 +594,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/inkling-2-mini"
+name = "Inkling 2 Mini"
 input = "0.15"
 cache_read = "0.015"
 output = "0.50"
@@ -555,6 +605,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/hy4-flash"
+name = "HY4 Flash"
 input = "0.07"
 cache_read = "0.003"
 output = "0.281"
@@ -565,6 +616,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/qwen4-max"
+name = "Qwen 4 Max"
 input = "1.50"
 cache_read = "0.075"
 output = "4.50"
@@ -575,6 +627,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/qwen3p8-max"
+name = "Qwen 3.8 Max"
 input = "2"
 cache_read = "0.25"
 output = "6"
@@ -584,6 +637,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/minimax-m3"
+name = "MiniMax M3"
 input = "0.30"
 cache_read = "0.06"
 output = "1.20"
@@ -594,6 +648,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b"
+name = "NVIDIA Nemotron 3.5 Lightning 30B A3B"
 input = "0.05"
 cache_read = "0.01"
 output = "0.20"
@@ -604,6 +659,7 @@ source = "https://docs.fireworks.ai/serverless/pricing"
 [[model]]
 provider = "fireworks"
 id = "accounts/fireworks/models/nemotron-3-ultra-nvfp4"
+name = "NVIDIA Nemotron 3 Ultra (Preview)"
 input = "0.60"
 cache_read = "0.12"
 output = "2.40"

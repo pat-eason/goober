@@ -9,7 +9,7 @@ mod workspace;
 use std::fs;
 use std::path::Path;
 
-use projws::removal::records;
+use projws::removal::{records, until_records};
 use projws::{Scene, commit, differences, git, path, snapshot, state, write};
 use serde_json::{Value, json};
 use workspace::{App, id};
@@ -91,9 +91,7 @@ fn a_crash_after_the_trash() {
     });
     let now = scene.until(&id(&one), |state| state != "removing");
     assert_eq!(state(&now), "trashed");
-    common::wait_for("the record to be cleared", || {
-        (records(&main) == ["shop"]).then_some(())
-    });
+    until_records(&main, &["shop"]);
     // Nobody knows its place, so the user puts it back.
     let code = scene
         .app
@@ -167,9 +165,7 @@ fn a_crash_while_the_record_is_cleared() {
             is_whole(&tree);
             assert_eq!(records(&main), ["one", "shop"]);
         } else {
-            common::wait_for("the record to be cleared", || {
-                (records(&main) == ["shop"]).then_some(())
-            });
+            until_records(&main, &["shop"]);
             assert_eq!(state(&scene.now(&one)), "trashed");
             let params = workspace_of(&one);
             scene.app.call("workspace.restore_from_trash", params);

@@ -74,6 +74,40 @@ async function withFinch(ws: Workspace) {
   return { margo, finch: agent.id, session };
 }
 
+test("litellm_setup_left: a model from there counts as soon as it is chosen", async ({
+  ws,
+  litellm: proxy,
+}) => {
+  proxy.key = KEY;
+  const { page } = ws;
+  await ws.open("settings", "keys", "litellm", "home");
+  const done = (steps: number) =>
+    page.getByRole("link", { name: `Back to Home, ${steps} of 4 done` });
+  await expect(done(0)).toBeVisible();
+  await address(page).fill(proxy.address);
+  await keyField(page).fill(KEY);
+  await save(page).click();
+  // Nothing is asked before the limits, and two amounts are there to begin with.
+  const look = page.getByRole("button", { name: "Test LiteLLM" });
+  await look.click();
+  await expect(heading(page)).toHaveText("Spending limits");
+  expect(proxy.connections).toBe(0);
+  await page.getByRole("button", { name: "Use these limits" }).click();
+  await expect(heading(page)).toHaveText("LiteLLM");
+  await expect(done(1)).toBeVisible();
+  await look.click();
+  // It can be asked now, but there is nothing to ask it for.
+  await rowOf(page, MODEL)
+    .getByRole("button", { name: `Enter a price for ${MODEL}` })
+    .click();
+  await expect(done(1)).toBeVisible();
+  await page.getByLabel("Reading, $ per million tokens").fill("0.40");
+  await page.getByLabel("Writing, $ per million tokens").fill("1.60");
+  await page.getByRole("button", { name: "Save price" }).click();
+  await expect(modelBox(page, MODEL)).toBeChecked();
+  await expect(done(2)).toBeVisible();
+});
+
 test("litellm_settings_ui: from nothing to a model that agents can use", async ({
   ws,
   litellm: proxy,
@@ -361,20 +395,27 @@ test("litellm_agent: its model is one of those that are used", async ({
   const { page } = ws;
   await ws.open("agents", finch);
   const from = page.getByLabel("Where its model comes from");
-  const model = page.getByLabel("Model", { exact: true });
-  await expect(from.locator("option:checked")).toHaveText(
-    `LiteLLM, at ${proxy.short}`,
-  );
-  await expect(model).toHaveValue(MODEL);
+  const model = page.getByLabel("Model from LiteLLM");
+  const card = page.locator("[data-model]");
+  const change = page.getByRole("button", { name: "Change model" });
+  await expect(card).toContainText(MODEL);
+  await expect(card).toContainText(`from LiteLLM at ${proxy.short}`);
   const pays = page.getByRole("region", { name: /How .*Finch.* pays/ });
   await expect(pays).toContainText(`Through LiteLLM at ${proxy.short}`);
   await expect(pays).toContainText(
     "$0.40 reading and $1.60 writing per million tokens, the prices you entered. Counted toward your limits.",
   );
+  await change.click();
+  await expect(from.locator("option:checked")).toHaveText(
+    `LiteLLM, at ${proxy.short}`,
+  );
+  await expect(model).toHaveValue(MODEL);
   await model.selectOption("writer-small");
+  await page.getByRole("button", { name: "Use writer-small" }).click();
   await expect(pays).toContainText("It has no price");
   await ws.call("litellm.set_models", { models: [MODEL] });
   await expect(pays).toContainText("isn't one of those you use");
+  await change.click();
   await expect(model.locator("option:checked")).toContainText(
     "which you don't use any more",
   );
@@ -384,25 +425,31 @@ test("litellm_agent: its model is one of those that are used", async ({
 
   // Another agent moves there once a model is picked, and not before.
   await ws.open("agents", margo);
+  await change.click();
+  const another = page.getByRole("radio", { name: /^Another model/ });
+  await another.check();
   await from.selectOption("litellm");
-  await expect(page.getByText("Until then nothing changes")).toBeVisible();
   const stored = async () => {
     const { agent } = await ws.call("agent.get", { id: margo });
     return [agent.provider, agent.model];
   };
-  expect((await stored())[0]).toBe("anthropic");
   await model.selectOption(MODEL);
+  expect((await stored())[0]).toBe("anthropic");
+  await page.getByRole("button", { name: `Use ${MODEL}` }).click();
   await expect.poll(stored).toEqual(["litellm", MODEL]);
 
   // And a new one.
   await ws.open("agents", "new");
   await page.getByLabel("Name", { exact: true }).fill("Wren");
-  await page.getByLabel("Handle").fill("wren");
+  await another.check();
   await from.selectOption("litellm");
-  await page.getByRole("button", { name: "Add agent" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  const add = page.getByRole("button", { name: /^Add .*Wren/ });
+  // With one model there is nothing to pick.
+  await ws.call("litellm.set_models", { models: [MODEL, "writer-small"] });
+  await add.click();
+  await expect(model).toHaveAttribute("aria-invalid", "true");
   await model.selectOption(MODEL);
-  await page.getByRole("button", { name: "Add agent" }).click();
+  await add.click();
   await expect(heading(page)).toHaveText("Wren");
 });
 

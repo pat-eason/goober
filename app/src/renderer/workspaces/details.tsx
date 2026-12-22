@@ -81,8 +81,9 @@ function SetupFacts({
 }) {
   const setup = useSetup(repository);
   const [open, setOpen] = useState(false);
-  if (setup === undefined) return null;
-  const { command, files } = setup;
+  const { command = "", files = [] } = setup ?? {};
+  // Most repositories need none, and then there is nothing to read here.
+  if (command === "" && files.length === 0) return null;
   return (
     <div className="stack setup-facts">
       <h3>Setup of this repository</h3>

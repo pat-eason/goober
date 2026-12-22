@@ -48,6 +48,7 @@ import type {
   ListElsewhere,
   ListFiles,
   ListMessages,
+  ListModels,
   ListPastTasks,
   ListProjects,
   ListRecent,
@@ -66,6 +67,7 @@ import type {
   Message,
   MessagePage,
   Method,
+  ModelList,
   ModelName,
   ModelPrice,
   MoveProject,
@@ -280,6 +282,7 @@ export interface Calls {
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;
   "limits.set": Call<SetLimits, SpendLimits>;
+  "models.list": Call<ListModels, ModelList>;
   "price.get": Call<ModelName, ModelPrice>;
   "price.set": Call<SetPrice, ModelPrice>;
   "usage.today": Call<Empty, UsageToday>;

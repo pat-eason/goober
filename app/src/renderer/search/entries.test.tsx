@@ -74,6 +74,31 @@ describe("search_settings_synonyms", () => {
       expect(firstOf(find(word)), word).toMatchObject({ id: "page keys" });
   });
 
+  test("whoever has just begun comes to what is left to do", () => {
+    for (const [word, id] of [
+      ["get started", "home"],
+      ["getting started", "home"],
+      ["first steps", "home"],
+      ["set up", "home"],
+      ["what is left", "home"],
+      ["choose a model", "new-agent"],
+      ["claude opus", "new-agent"],
+      ["gpt", "new-agent"],
+      ["who answers", "new-agent"],
+      ["change model", "agents"],
+      ["open folder", "new-project"],
+      ["git", "new-project"],
+      ["archived", "projects"],
+      ["add a key", "page keys"],
+      ["add key", "page keys"],
+      ["budget", "limits.burst_ask"],
+      ["cost", "limits.burst_ask"],
+      ["how much", "page limits"],
+      ["stop spending", "page limits"],
+    ])
+      expect(firstOf(find(word as string)), word).toMatchObject({ id });
+  });
+
   test("each page of the settings is found by its name", () => {
     for (const { id, label, synonyms = [], pages = [] } of SECTIONS) {
       for (const word of [label, ...synonyms])

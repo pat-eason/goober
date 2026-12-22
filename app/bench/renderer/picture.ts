@@ -67,7 +67,40 @@ export async function checkPicture(
   term: Terminal,
   background = 0x000000,
 ): Promise<{ visible: number; missing: number }> {
-  const picture = await takePicture(term);
+  return look(term, await takePicture(term), background);
+}
+
+/**
+ * Print `text` and wait until all of it is on display, without having anything
+ * drawn: `checkPicture` does, and that repairs what is looked for here. Returns
+ * how many characters are not there after `patience` milliseconds.
+ */
+export async function printed(
+  term: Terminal,
+  text: string,
+  background: number,
+  patience = 10_000,
+): Promise<number> {
+  let picture: ImageData | undefined;
+  const rendered = term.onRender(() => {
+    picture = copyOf(webglCanvas(term));
+  });
+  await new Promise<void>((resolve) => term.write(text, resolve));
+  const end = performance.now() + patience;
+  let { missing } = look(term, picture, background);
+  while (missing > 0 && performance.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    ({ missing } = look(term, picture, background));
+  }
+  rendered.dispose();
+  return missing;
+}
+
+function look(
+  term: Terminal,
+  picture: ImageData | undefined,
+  background: number,
+): { visible: number; missing: number } {
   const { cols, rows } = term;
   let visible = 0;
   let missing = 0;
@@ -81,13 +114,25 @@ export async function checkPicture(
   return { visible, missing };
 }
 
-function takePicture(term: Terminal): Promise<ImageData | undefined> {
+/** The one that is not 2D is drawn with WebGL. */
+function webglCanvas(term: Terminal): HTMLCanvasElement | undefined {
   const canvases = term.element?.querySelectorAll("canvas") ?? [];
-  // The one that is not 2D is drawn with WebGL.
-  const canvas = [...canvases].find((c) => c.getContext("2d") === null);
+  return [...canvases].find((canvas) => canvas.getContext("2d") === null);
+}
+
+/** The picture is only there until the frame ends in which it was drawn. */
+function copyOf(canvas: HTMLCanvasElement | undefined): ImageData | undefined {
+  if (!canvas) return undefined;
+  const { width, height } = canvas;
+  const copy = new OffscreenCanvas(width, height).getContext("2d");
+  copy?.drawImage(canvas, 0, 0);
+  return copy?.getImageData(0, 0, width, height);
+}
+
+function takePicture(term: Terminal): Promise<ImageData | undefined> {
+  const canvas = webglCanvas(term);
   return new Promise((resolve) => {
     if (!canvas) return resolve(undefined);
-    const { width, height } = canvas;
     const timer = setTimeout(() => {
       rendered.dispose();
       resolve(undefined);
@@ -97,10 +142,7 @@ function takePicture(term: Terminal): Promise<ImageData | undefined> {
       if (start > 0 || end < last) return;
       rendered.dispose();
       clearTimeout(timer);
-      // The picture is only there until this frame ends.
-      const copy = new OffscreenCanvas(width, height).getContext("2d");
-      copy?.drawImage(canvas, 0, 0);
-      resolve(copy?.getImageData(0, 0, width, height));
+      resolve(copyOf(canvas));
     });
     term.refresh(0, last);
   });

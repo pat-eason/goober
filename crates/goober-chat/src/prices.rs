@@ -3,6 +3,7 @@
 //! The built-in table is `prices.toml`. A price the user enters goes before it.
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
@@ -173,6 +174,36 @@ impl Prices {
     }
 }
 
+/// A model of the built-in table, as people pick it from a list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub provider: ProviderId,
+    pub id: String,
+    /// What the provider calls it.
+    pub name: String,
+    /// The one to start with. Each provider has one.
+    pub usual: bool,
+    /// The day on which its price was read, such as `2026-12-15`.
+    pub as_of: String,
+}
+
+/// What this build knows of a provider, in the order of the table. None of it
+/// was asked for: it is as old as `as_of` says.
+pub fn listed(provider: ProviderId) -> impl Iterator<Item = &'static Listed> {
+    static LISTED: LazyLock<Vec<Listed>> = LazyLock::new(|| {
+        let rows = table(TABLE).unwrap_or_default();
+        let listed = rows.into_iter().map(|row| Listed {
+            provider: row.provider,
+            id: row.id,
+            name: row.name,
+            usual: row.usual,
+            as_of: row.as_of,
+        });
+        listed.collect()
+    });
+    LISTED.iter().filter(move |it| it.provider == provider)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Table {
@@ -186,13 +217,15 @@ struct Table {
 struct Row {
     provider: ProviderId,
     id: String,
+    name: String,
+    #[serde(default)]
+    usual: bool,
     input: Rate,
     cache_read: Rate,
     cache_write: Option<Rate>,
     output: Rate,
     context: Option<u64>,
     long: Option<Long>,
-    #[allow(dead_code)]
     as_of: String,
     #[allow(dead_code)]
     source: String,
@@ -301,6 +334,24 @@ mod tests {
             assert!(rows.iter().any(|row| row.provider == provider));
         }
         assert_eq!(Prices::built_in().models().count(), rows.len());
+    }
+
+    #[test]
+    fn each_model_has_a_name_of_its_own_and_each_provider_a_usual_one() {
+        let mut names = BTreeSet::new();
+        for provider in ProviderId::COMPANIES {
+            for row in listed(provider) {
+                let name = &row.name;
+                assert!(names.insert(name), "{name} is there twice");
+                assert!(!name.trim().is_empty(), "{}", row.id);
+                assert!(name.chars().count() <= 40, "{name}");
+                assert_eq!(name.trim(), name);
+            }
+            let usual = listed(provider).filter(|row| row.usual).count();
+            assert_eq!(usual, 1, "{provider:?}");
+        }
+        assert_eq!(names.len(), Prices::built_in().models().count());
+        assert_eq!(listed(ProviderId::LiteLlm).count(), 0);
     }
 
     #[test]

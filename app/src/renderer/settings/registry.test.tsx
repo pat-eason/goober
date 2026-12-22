@@ -19,7 +19,15 @@ const ANSWERS: Record<string, unknown> = {
 const EMPTY = { seq: 1, items: [], next: null };
 const loaded = Promise.withResolvers<void>();
 const called: unknown[][] = [];
+// What was written and not sent yet is looked for there.
+vi.stubGlobal("localStorage", {
+  length: 0,
+  key: () => null,
+  getItem: () => null,
+});
+vi.stubGlobal("document", { addEventListener() {} });
 vi.stubGlobal("window", {
+  addEventListener() {},
   goober: {
     onStatus(handler: (status: EngineStatus) => void) {
       handler({ state: "connected", version: "0", services: [] });

@@ -19,7 +19,8 @@ const NOTIFICATIONS = [
     id: "notify.limit",
     label: "A spending limit is reached",
     note: "Chat agents pause until you answer.",
-    synonyms: ["alert", "money", "budget", "cost"],
+    // Whoever types only the money wants the limits themselves.
+    synonyms: ["alert", "money alert", "budget alert", "cost alert"],
   },
   {
     id: "notify.sound",
