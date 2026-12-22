@@ -216,6 +216,11 @@
   border-block-end: var(--edge) solid var(--color-panel-edge);
 }
 
+/* So that the pictures of the agents stand under the text. */
+.thread-header > .session-who {
+  margin: var(--space-2) calc(-1 * var(--space-2)) 0;
+}
+
 .thread-path,
 .thread-path ol,
 .thread-title {
@@ -403,6 +408,21 @@
 
   .session-body[data-besides] > .talk {
     visibility: hidden;
+  }
+
+  /* The thread has a list of its own, and its numbers are other ones. */
+  .session:has(.thread-header > .session-who) > .session-header {
+    > .session-who {
+      display: none;
+    }
+
+    /* A plus by itself says what is added only beside those who are there. */
+    > .button > .unseen {
+      position: static;
+      width: auto;
+      height: auto;
+      clip-path: none;
+    }
   }
 
   .session-body[data-besides] > .threads {

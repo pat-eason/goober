@@ -1,0 +1,259 @@
+/* Who takes part, each with a small meter. It is quiet until an agent is nearly
+   full, and then it is the number that says so and not only the color. */
+
+/* With many agents it takes two rows and a bit of the third, which says that
+   there are more, and what was said keeps its room. */
+.session-who {
+  --row: calc(30px * var(--text-scale));
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  max-height: calc(2.6 * var(--row) + 2 * var(--space-1));
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* A thread has more above its field, and less room for it. */
+@media (height < 720px) {
+  .thread-header > .session-who {
+    max-height: calc(1.6 * var(--row) + var(--space-1));
+  }
+}
+
+.session-who li {
+  display: flex;
+  min-width: 0;
+}
+
+.context-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--row);
+  padding: 0 var(--space-2);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.context-chip {
+  /* Inside of it, because the list cuts off what is around. */
+  outline-offset: calc(-1 * var(--edge-focus));
+  cursor: pointer;
+  transition: background-color var(--time-hover);
+}
+
+button.context-chip:is(:hover, [aria-expanded="true"]) {
+  background: var(--color-raised);
+}
+
+.context-chip :is(.name, .note) {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-chip .avatar {
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  font-size: var(--text-small);
+}
+
+/* How much is used, with a mark where it is nearly full. */
+.context-bar {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 4px;
+  background: var(--color-meter-rest);
+  border-radius: 2px;
+}
+
+.context-bar::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--share);
+  /* A little is not nothing. */
+  min-width: 2px;
+  background: var(--color-meter);
+  border-radius: 2px;
+  content: "";
+}
+
+.context-bar::after {
+  position: absolute;
+  inset-block: -2px;
+  inset-inline-start: var(--mark);
+  width: 1px;
+  background: var(--color-meter);
+  content: "";
+}
+
+.context-number {
+  flex: none;
+  /* As wide as almost all of them, so that the next agent stays in place. */
+  min-width: 3ch;
+  color: var(--color-ink-soft);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* The bar, the gap and the number. */
+.context-coming {
+  flex: none;
+  width: calc(38px + 3ch);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+}
+
+[data-level]:not([data-level="calm"]) {
+  .context-number,
+  .context-word {
+    color: var(--color-error);
+    font-weight: var(--weight-strong);
+  }
+
+  .context-bar::before {
+    background: var(--color-error);
+  }
+}
+
+/* What the number is made of --------------------------------------------------- */
+
+.context-details {
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-inline;
+  inset: auto;
+  width: calc(368px * var(--text-scale));
+  max-width: calc(100vw - 2 * var(--space-4));
+  /* Down to the end of the window, and the rest of it scrolls. */
+  max-height: calc(100% - var(--space-4));
+  margin: var(--space-2) 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-panel);
+  color: var(--color-ink);
+  font-size: var(--text-interface);
+  line-height: var(--line-body);
+}
+
+.context-details:popover-open {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.context-details :is(p, dl, dd) {
+  margin: 0;
+}
+
+.context-details h2 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-tight);
+  overflow-wrap: anywhere;
+}
+
+.context-details .code {
+  overflow-wrap: anywhere;
+}
+
+.context-details > .context-bar {
+  width: 100%;
+  height: 6px;
+}
+
+.context-lead {
+  margin-block-start: var(--space-1);
+}
+
+.context-details dl {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-self: stretch;
+}
+
+.context-details dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.context-details dd {
+  flex: none;
+  color: var(--color-ink-soft);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.context-details .context-total {
+  padding-block-start: var(--space-2);
+  border-block-start: var(--edge) solid var(--color-card-edge-strong);
+  font-weight: var(--weight-strong);
+}
+
+.context-details .context-total dd {
+  color: var(--color-ink);
+}
+
+.context-details .soft {
+  font-size: var(--text-small);
+}
+
+/* In a thread, or in a narrow window, the number is enough. */
+.thread-header {
+  .context-chip .context-bar {
+    display: none;
+  }
+
+  .context-coming {
+    width: 3ch;
+  }
+}
+
+@container session (width < 760px) {
+  .context-chip .context-bar {
+    display: none;
+  }
+
+  .context-coming {
+    width: 3ch;
+  }
+}
+
+/* With even less room, the one who is nearly full keeps the number and is not
+   cut off for the sake of the others. For a screen reader all of them have it,
+   and a click shows it. */
+@container session (width < 600px) {
+  .session-header [data-level="calm"] > .context-number {
+    position: fixed;
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .session-header .context-coming {
+    display: none;
+  }
+}

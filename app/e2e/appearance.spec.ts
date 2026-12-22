@@ -541,6 +541,8 @@ test("layout_positions: the strip at each edge, the list on both sides, with and
     const name = strip.charAt(0).toUpperCase() + strip.slice(1);
     await pick(page, "look.strip", name);
     await expect.poll(async () => (await drawn(page)).strip).toBe(strip);
+    // Or it could come after what another client asks for below.
+    await expect.poll(async () => (await stored(ws))["look.strip"]).toBe(strip);
   }
 
   const GAP = 6;
@@ -705,6 +707,7 @@ test("reset_look: the keys work from every screen, also while the user writes", 
 
   // From a colour that is hidden by it, the keyboard goes to the palettes.
   await put(ws, UNREADABLE);
+  await expect.poll(() => drawn(page)).toMatchObject(LOOKS_UNREADABLE);
   await ws.open("settings", "appearance");
   await control(page, "look.own_track").focus();
   await page.keyboard.press(keys);

@@ -2,7 +2,13 @@
 // shows everywhere at once, and there is nothing to save.
 
 import { SETTINGS } from "@goober/protocol";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { pictureFor, SCENES, type SceneChoice } from "../home/day.ts";
 import { Still } from "../home/sheet.tsx";
 import {
@@ -43,27 +49,19 @@ function Appearance({ rest }: { rest: readonly string[] }) {
   return (
     <>
       <Sample />
-      <Colors look={look} wanted={rest[0]} />
+      <Part title="Colors">
+        <Colors look={look} wanted={rest[0]} />
+        <p className="note">
+          Every palette keeps one color for "waiting on you" and uses it for
+          nothing else.
+        </p>
+      </Part>
       <Part title="Text">
         <div className="pairs">
-          <FontChoice
-            id="look.font"
-            label="Interface font"
-            families={INTERFACE_FONTS}
-            look={look}
-          />
-          <FontChoice
-            id="look.mono"
-            label="Code and terminal font"
-            families={CODE_FONTS}
-            look={look}
-          />
-          <Size id="look.size" label="Interface size" look={look} />
-          <Size
-            id="look.mono_size"
-            label="Code and terminal size"
-            look={look}
-          />
+          <FontChoice {...FONT} look={look} />
+          <FontChoice {...CODE_FONT} look={look} />
+          <Size {...SIZE} look={look} />
+          <Size {...CODE_SIZE} look={look} />
         </div>
       </Part>
       <Part title="Layout">
@@ -78,21 +76,16 @@ function Appearance({ rest }: { rest: readonly string[] }) {
         </p>
       </Part>
       <Part title="Tabs">
-        <Toggle
-          name="Keep waiting tabs still"
-          note="A tab that waits for you has a ring that pulses. With this on the ring stays, and it doesn't move."
-          on={look["look.waiting_still"]}
-          save={keepStill}
-          data-setting-id="look.waiting_still"
-        />
+        <WaitingStill look={look} />
       </Part>
-      <OnHome look={look} />
+      <Part title="Home picture">
+        <Scenes look={look} />
+        <Animated look={look} />
+      </Part>
       <Standard />
     </>
   );
 }
-
-const keepStill = (on: boolean) => choose("look.waiting_still", on);
 
 // Colours ------------------------------------------------------------------------------
 
@@ -103,8 +96,8 @@ function Colors({
   wanted,
 }: {
   look: Look;
-  /** The setting that the address names. */
-  wanted: string | undefined;
+  /** The setting that the address names, or the one that was searched for. */
+  wanted?: string | undefined;
 }) {
   const { problem, run } = useSaving(UNCHANGED);
   const check = useOwnCheck(look, true);
@@ -114,7 +107,7 @@ function Colors({
     void run(() => choose("look.palette", palette));
   const own = check && ownPalette(check.colors);
   return (
-    <Part title="Colors">
+    <>
       <fieldset className="plain palettes" data-setting-id="look.palette">
         <legend className="unseen">Colors</legend>
         {PALETTE_ORDER.map((each) => {
@@ -148,11 +141,7 @@ function Colors({
         shown={chosen === "own" || wanted?.startsWith("look.own_") === true}
         problems={check && hardToRead(check)}
       />
-      <p className="note">
-        Every palette keeps one color for "waiting on you" and uses it for
-        nothing else.
-      </p>
-    </Part>
+    </>
   );
 }
 
@@ -222,17 +211,24 @@ function Own({
 
 // Text ----------------------------------------------------------------------------------
 
-function FontChoice({
-  id,
-  label,
-  families,
-  look,
-}: {
+interface FontRow {
   id: "look.font" | "look.mono";
   label: string;
   families: readonly [Family, ...Family[]];
-  look: Look;
-}) {
+}
+
+const FONT: FontRow = {
+  id: "look.font",
+  label: "Interface font",
+  families: INTERFACE_FONTS,
+};
+const CODE_FONT: FontRow = {
+  id: "look.mono",
+  label: "Code and terminal font",
+  families: CODE_FONTS,
+};
+
+function FontChoice({ id, label, families, look }: FontRow & { look: Look }) {
   const { problem, run } = useSaving(UNCHANGED);
   const used = familyOf(families, look[id]);
   return (
@@ -250,15 +246,18 @@ function FontChoice({
   );
 }
 
-function Size({
-  id,
-  label,
-  look,
-}: {
+interface SizeRow {
   id: "look.size" | "look.mono_size";
   label: string;
-  look: Look;
-}) {
+}
+
+const SIZE: SizeRow = { id: "look.size", label: "Interface size" };
+const CODE_SIZE: SizeRow = {
+  id: "look.mono_size",
+  label: "Code and terminal size",
+};
+
+function Size({ id, label, look }: SizeRow & { look: Look }) {
   const { problem, run } = useSaving(UNCHANGED);
   const { min, max } = SETTINGS[id];
   const size = look[id];
@@ -366,6 +365,22 @@ function Segments({
   );
 }
 
+// Tabs ----------------------------------------------------------------------------------
+
+function WaitingStill({ look }: { look: Look }) {
+  return (
+    <Toggle
+      name="Keep waiting tabs still"
+      note="A tab that waits for you has a ring that pulses. With this on the ring stays, and it doesn't move."
+      on={look["look.waiting_still"]}
+      save={keepStill}
+      data-setting-id="look.waiting_still"
+    />
+  );
+}
+
+const keepStill = (on: boolean) => choose("look.waiting_still", on);
+
 // The home picture ------------------------------------------------------------------------
 
 const SCENE_NAMES: readonly (readonly [SceneChoice, name: string])[] = [
@@ -376,14 +391,14 @@ const SCENE_NAMES: readonly (readonly [SceneChoice, name: string])[] = [
   ["none", "No picture"],
 ];
 
-function OnHome({ look }: { look: Look }) {
+function Scenes({ look }: { look: Look }) {
   const { problem, run } = useSaving(UNCHANGED);
   const name = useId();
   // As they are at this time of day.
   const [now] = useState(() => new Date());
   const chosen = look["look.home_scene"];
   return (
-    <Part title="Home picture">
+    <>
       <fieldset
         className="plain palettes scenes"
         data-setting-id="look.home_scene"
@@ -412,19 +427,25 @@ function OnHome({ look }: { look: Look }) {
         ))}
       </fieldset>
       {problem !== undefined && <Problem>{problem}</Problem>}
-      <Toggle
-        name="Animate the home picture"
-        note={
-          chosen === "none"
-            ? "There is no picture to animate."
-            : "It rests while you use another app."
-        }
-        on={look["look.home_animate"]}
-        save={animateHome}
-        disabled={chosen === "none"}
-        data-setting-id="look.home_animate"
-      />
-    </Part>
+    </>
+  );
+}
+
+function Animated({ look }: { look: Look }) {
+  const none = look["look.home_scene"] === "none";
+  return (
+    <Toggle
+      name="Animate the home picture"
+      note={
+        none
+          ? "There is no picture to animate."
+          : "It rests while you use another app."
+      }
+      on={look["look.home_animate"]}
+      save={animateHome}
+      disabled={none}
+      data-setting-id="look.home_animate"
+    />
   );
 }
 
@@ -459,9 +480,26 @@ function Standard() {
 
 // For the list of all settings -------------------------------------------------------------
 
+/** One control by itself, as it is on the page. */
+const here = (draw: (look: Look) => ReactNode) => <WithLook draw={draw} />;
+
+const WithLook = ({ draw }: { draw: (look: Look) => ReactNode }) =>
+  draw(useLook());
+
+const segments = (id: LayoutKey) =>
+  here((look) =>
+    LAYOUT.filter((row) => row.id === id).map((row) => (
+      <Segments key={id} {...row} look={look} />
+    )),
+  );
+
+const ownColor = (id: OwnKey) =>
+  here((look) => <Colors look={look} wanted={id} />);
+
 const CONTROLS: readonly Control[] = [
   {
     id: "look.palette",
+    itself: here((look) => <Colors look={look} />),
     label: "Colors",
     synonyms: [
       "dark mode",
@@ -475,66 +513,77 @@ const CONTROLS: readonly Control[] = [
   },
   {
     id: "look.own_base",
+    itself: ownColor("look.own_base"),
     label: "Your own background color",
     synonyms: ["custom color", "backdrop"],
     kind: "color",
   },
   {
     id: "look.own_track",
+    itself: ownColor("look.own_track"),
     label: "Your own track color",
     synonyms: ["accent color", "highlight", "lines"],
     kind: "color",
   },
   {
     id: "look.font",
+    itself: here((look) => <FontChoice {...FONT} look={look} />),
     label: "Interface font",
     synonyms: ["typeface", "lettering", "easier to read"],
     kind: "choice",
   },
   {
     id: "look.mono",
+    itself: here((look) => <FontChoice {...CODE_FONT} look={look} />),
     label: "Code and terminal font",
     synonyms: ["monospace", "typeface"],
     kind: "choice",
   },
   {
     id: "look.size",
+    itself: here((look) => <Size {...SIZE} look={look} />),
     label: "Interface size",
     synonyms: ["bigger text", "smaller text", "larger", "zoom", "text size"],
     kind: "number",
   },
   {
     id: "look.mono_size",
+    itself: here((look) => <Size {...CODE_SIZE} look={look} />),
     label: "Code and terminal size",
     synonyms: ["bigger code", "smaller code", "larger terminal"],
     kind: "number",
   },
   {
     id: "look.strip",
+    itself: segments("look.strip"),
     label: "Icon strip",
     synonyms: ["navigation", "toolbar", "left", "right", "top", "bottom"],
     kind: "choice",
   },
   {
     id: "look.names",
+    itself: segments("look.names"),
     label: "Icon strip shows",
     synonyms: ["icons and names", "labels", "words beside icons"],
     kind: "choice",
   },
   {
     id: "look.session_side",
+    itself: segments("look.session_side"),
     label: "Session list",
     synonyms: ["sidebar", "side", "swap sides"],
     kind: "choice",
   },
   {
     id: "look.space",
+    itself: segments("look.space"),
     label: "Spacing",
     synonyms: ["compact", "roomy", "density", "padding"],
     kind: "choice",
   },
   {
     id: "look.home_scene",
+    itself: here((look) => <Scenes look={look} />),
     label: "Home picture",
     synonyms: [
       "banner",
@@ -546,6 +595,7 @@ const CONTROLS: readonly Control[] = [
   },
   {
     id: "look.home_animate",
+    itself: here((look) => <Animated look={look} />),
     label: "Animate the home picture",
     synonyms: ["banner", "animation", "motion", "movement"],
     kind: "switch",
@@ -553,6 +603,7 @@ const CONTROLS: readonly Control[] = [
   },
   {
     id: "look.waiting_still",
+    itself: here((look) => <WaitingStill look={look} />),
     label: "Keep waiting tabs still",
     synonyms: ["pulse", "blinking", "flashing", "ring", "animation", "motion"],
     kind: "switch",

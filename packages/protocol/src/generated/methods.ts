@@ -35,6 +35,7 @@ export const METHODS = [
   "coding_tool.check",
   "coding_tool.project_settings",
   "coding_tool.set_path",
+  "context.meter",
   "engine.ping",
   "events.subscribe",
   "events.unsubscribe",

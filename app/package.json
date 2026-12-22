@@ -13,8 +13,9 @@
     "bench:build": "node bench/build.ts",
     "bench:home": "node bundle.ts && node bench/prod/home.ts",
     "bench:prod": "node bench/prod/run.ts",
-    "bench:work-area": "node bundle.ts && node bench/prod/work-area.ts",
-    "bench:smoke": "node ../bench/shell/run.ts smoke"
+    "bench:search": "node bundle.ts && node bench/prod/search.ts",
+    "bench:smoke": "node ../bench/shell/run.ts smoke",
+    "bench:work-area": "node bundle.ts && node bench/prod/work-area.ts"
   },
   "devDependencies": {
     "@goober/protocol": "workspace:*",

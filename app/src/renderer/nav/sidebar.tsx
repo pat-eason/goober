@@ -9,6 +9,7 @@ import { TodayMeter } from "../chat/cost.tsx";
 import { toMessageBox } from "../home/start.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, SessionName } from "../identifiers/names.tsx";
+import { SearchButton, SmallSearchButton } from "../search/button.tsx";
 import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
 import { SettingsNav } from "../settings/settings.tsx";
 import { useRoute } from "../shell/routes.ts";
@@ -27,11 +28,13 @@ export function Sidebar() {
   return (
     <>
       <Slot name="actions">
+        <SmallSearchButton />
         <NewSessionButton />
       </Slot>
       <Slot name="meters">
         <TodayMeter />
       </Slot>
+      <SearchButton />
       {screen === "settings" ? <SettingsNav /> : <Tree />}
     </>
   );

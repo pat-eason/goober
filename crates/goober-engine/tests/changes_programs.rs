@@ -324,6 +324,9 @@ fn diff_global_filter_runs() {
 }
 
 /// A repository with Git LFS on a Mac without it. The files are pointers then.
+///
+/// The filter has another name here. Many computers have one that is called
+/// `lfs`, and it would look for the server.
 #[test]
 fn lfs_pointer_reads() {
     let mut scene = Scene::new();
@@ -332,7 +335,7 @@ fn lfs_pointer_reads() {
         format!("version https://git-lfs.github.com/spec/v1\noid sha256:{id}\nsize 12345\n")
     };
     let tree = scene.tree("shop", |main| {
-        let attributes = "*.bin filter=lfs diff=lfs merge=lfs -text\n";
+        let attributes = "*.bin filter=not-here diff=not-here merge=not-here -text\n";
         write(&main.join(".gitattributes"), attributes);
         write(&main.join("large.bin"), &pointer("1"));
         commit(main, "two");

@@ -22,6 +22,13 @@ export function ago(then: number, now: number): string {
   const days = dayOf(now) - dayOf(then);
   if (days === 0 || passed < SAME_EVENING)
     return `${Math.floor(passed / HOUR)} h`;
+  return onDay(then, now);
+}
+
+/** The day alone, as the end of a sentence: "began yesterday". */
+export function onDay(then: number, now: number): string {
+  const days = dayOf(now) - dayOf(then);
+  if (days <= 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 7) return weekday.format(then);
   const sameYear = new Date(then).getFullYear() === new Date(now).getFullYear();

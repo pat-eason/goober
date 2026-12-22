@@ -280,6 +280,7 @@ export const keys: Section = {
   label: "Models and keys",
   title: "Models and keys",
   lead: "For chat agents. Coding tools use their own sign-in.",
+  synonyms: ["log in", "login", "sign in"],
   apart: true,
   controls: [
     ...companyOptions.map(

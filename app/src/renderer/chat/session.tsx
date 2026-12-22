@@ -2,14 +2,9 @@
 
 import { LIMITS, type Project, type Session } from "@goober/protocol";
 import { type ReactNode, useRef, useState } from "react";
-import { Avatar } from "../identifiers/marks.tsx";
-import {
-  Name,
-  plainName,
-  SessionName,
-  written,
-} from "../identifiers/names.tsx";
-import { setSessionState, useAll } from "../nav/data/workspace.ts";
+import { Who } from "../context-meter/who.tsx";
+import { plainName, SessionName } from "../identifiers/names.tsx";
+import { setSessionState } from "../nav/data/workspace.ts";
 import { SettingsIcon } from "../nav/icons.tsx";
 import { placeOf } from "../nav/places.ts";
 import { useLimitsFirst } from "../settings/limits-first.ts";
@@ -40,6 +35,9 @@ interface SessionProps
   besides?: boolean;
 }
 
+/** From so many agents on, their meters need the header for themselves. */
+const CROWD = 3;
+
 export function SessionScreen({
   session,
   project,
@@ -57,6 +55,7 @@ export function SessionScreen({
   const [adding, setAdding] = useState<string>();
   const [joined, setJoined] = useState<Joined>();
   const room = isOpen && session.agents.length < LIMITS.agents;
+  const isCrowded = session.agents.length >= CROWD;
   const addButton = useRef<HTMLButtonElement>(null);
   const closeForm = () => {
     setAdding(undefined);
@@ -71,11 +70,17 @@ export function SessionScreen({
         <h1 className="unseen">
           <SessionName of={session} />
         </h1>
-        <Who session={session} />
+        <Who session={session} project={isOpen ? project.id : undefined} />
         {room && adding !== id && (
-          <Button ref={addButton} weight="quiet" onClick={() => setAdding(id)}>
+          <Button
+            ref={addButton}
+            weight="quiet"
+            onClick={() => setAdding(id)}
+            title={isCrowded ? "Add agent" : undefined}
+          >
             <PlusIcon />
-            Add agent
+            {/* Several agents need the room themselves. */}
+            <span className={isCrowded ? "unseen" : undefined}>Add agent</span>
           </Button>
         )}
         <div className="session-end">
@@ -120,31 +125,6 @@ export function SessionScreen({
         {aside}
       </div>
     </div>
-  );
-}
-
-function Who({ session: { agents: members, lead } }: { session: Session }) {
-  const agents = useAll("agents");
-  const places = [...agents.keys()];
-  return (
-    <ul className="session-who" aria-label="Who takes part">
-      {members.map((id) => {
-        const agent = agents.get(id);
-        return (
-          <li key={id} data-archived={agent?.archived || undefined}>
-            <Avatar name={written(agent?.name)} place={places.indexOf(id)} />
-            <Name of={agent?.name} />
-            <span className="note" title={agent?.model}>
-              {/* Some are called after the place that they are in. */}
-              {agent?.archived ? "archived" : agent?.model.split("/").at(-1)}
-            </span>
-            {id === lead && members.length > 1 && (
-              <span className="unseen">, answers by default</span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 

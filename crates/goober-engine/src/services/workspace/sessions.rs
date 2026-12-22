@@ -1,10 +1,13 @@
 //! Conversations in a project. What is said in them is another service's
 //! business.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use goober_protocol::workspace::{
     CreateSession, Limits, ListSessions, Page, RenameSession, Session, SessionState, Versioned,
 };
 use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
+use serde_json::json;
 
 use super::agents::{check_list, choose_lead, member_rows};
 use super::error::not_found;
@@ -94,6 +97,31 @@ impl Workspace {
                 Ok((row.get(8)?, session(row)?))
             })?;
             window.page(r, found)
+        })
+        .await
+    }
+
+    /// How these sessions began, those that have no title. Nothing, for whoever
+    /// is not told that.
+    pub(in crate::services) async fn first_words(
+        &self,
+        sessions: BTreeSet<String>,
+    ) -> Result<BTreeMap<String, String>, WorkspaceError> {
+        if !self.first_words.0 || sessions.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        self.read(move |r| {
+            let sql = format!(
+                "SELECT s.id, {SAID} FROM session AS s
+                 WHERE s.kind = 'chat' AND s.id IN (SELECT value FROM json_each(?1))"
+            );
+            let said = r.rows(&sql, [json!(sessions).to_string()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })?;
+            let known = said
+                .into_iter()
+                .filter_map(|(id, said)| Some((id, words::first(&said?)?)));
+            Ok(known.collect())
         })
         .await
     }

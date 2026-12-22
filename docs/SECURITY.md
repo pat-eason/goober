@@ -279,8 +279,20 @@ its sessions, nor the instructions of coding runs. Both can repeat a task.
   user, and the assistant's conversation with everything its tools returned. The
   list is `crates/goober-search/src/catalog.rs`, and a text that is not on it
   fails the tests.
+- A session without a title is shown by how it began, which is something that was
+  said. Only the app is told, in results and previews too. It is read from the
+  first message each time, and the index has no copy of it for the session.
 - What somebody searches for is turned into words before it gets to the database,
-  and is in no log, no event and no error.
+  and is in no log, no event and no error. The app keeps neither the words nor
+  what was found once the search is closed, and asks nobody but the engine.
+- Everything found was written by somebody. The app shows it as text, with hidden
+  characters written out. Links in a preview lead nowhere: they say their address,
+  and whoever wants to follow one goes to the message first. Pictures are not
+  loaded.
+- Return on a result opens a place or turns a harmless switch. Two rows do more:
+  one goes back to the standard look, which can be undone, and one makes the index
+  again. None of them spends, sends or deletes anything. If Return is pressed
+  before the list is there, it can only open a place.
 - A name that was replaced, or a file of a workspace that went to the Trash, is
   not found any more at once. Some of its words can stay in the database file
   until the next purge of anything.
@@ -423,6 +435,11 @@ What you confirm is given to a program that can run commands.
   limit of the day is for all of them together, and the other limit is for each
   burst.
 - A parked thread takes nothing new, and opening it again sends nothing.
+- `context.meter` reads everything that an agent would be sent and answers with
+  numbers, ids and the names of the provider and the model. A test has the list of
+  all fields, and fails when there is a new one or when any of them has text in it.
+- A count of tokens that is only in the engine's books says how full an agent is,
+  and never how much money is set aside for a request.
 - A provider's own words about an error are dropped, because they can quote the
   request. Its status and the time to wait are kept.
 - The scripted providers for tests are behind a build feature, and

@@ -820,6 +820,23 @@ test("keys_only_to_focused_terminal: one of four hears what is typed and pasted"
   await desk.page.keyboard.type("!");
   await expect.poll(heard).toEqual(["a", "bbword", "one\rtwo!", "dd"]);
 
+  // The search is over the terminals, and has the keyboard until it is closed.
+  // No key arranges anything behind it.
+  const panes = await desk.rows.count();
+  await desk.press("Meta+k");
+  const field = desk.page.getByRole("combobox", { name: "Search" });
+  await expect(field).toBeFocused();
+  await desk.page.keyboard.type("still");
+  await expect(field).toHaveValue("still");
+  await desk.press("Meta+t", "Meta+d");
+  await expect(field).toBeFocused();
+  await desk.press("Meta+k");
+  await expect(field).toHaveCount(0);
+  await expect(desk.inUse).toHaveCount(1);
+  await desk.page.keyboard.type(":");
+  await expect.poll(heard).toEqual(["a", "bbword", "one\rtwo!:", "dd"]);
+  await expect(desk.rows).toHaveCount(panes);
+
   // A terminal that another window opens comes into view, and takes nothing.
   const fifth = await desk.spawn("/bin/sh", "-c", "echo up; exec cat");
   const { layout } = await desk.stored();
@@ -828,7 +845,7 @@ test("keys_only_to_focused_terminal: one of four hears what is typed and pasted"
   );
   await desk.reads(/^up/m, desk.terminal("Terminal 5"));
   await desk.page.keyboard.type("?");
-  await expect.poll(heard).toEqual(["a", "bbword", "one\rtwo!?", "dd"]);
+  await expect.poll(heard).toEqual(["a", "bbword", "one\rtwo!:?", "dd"]);
 });
 
 test("ended_tab_start_another: after the engine was killed, in its place and only by a click", async ({

@@ -44,10 +44,11 @@
   outline-offset: calc(-1 * var(--edge-focus));
 }
 
+/* All that is left of the sidebar, and more if it needs it. */
 .tree {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
-  min-height: 100%;
 }
 
 .tree ul {

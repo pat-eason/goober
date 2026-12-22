@@ -61,36 +61,6 @@
   min-width: 0;
 }
 
-.session-who {
-  display: flex;
-  flex: 1 1 200px;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.session-who li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.session-who :is(.name, .note) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.session-who .avatar {
-  width: calc(22px * var(--text-scale));
-  height: calc(22px * var(--text-scale));
-  font-size: var(--text-small);
-}
-
 .session-end {
   display: flex;
   flex: none;

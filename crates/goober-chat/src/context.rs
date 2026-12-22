@@ -114,8 +114,23 @@ pub struct Block {
     pub text: String,
 }
 
-/// The view of one agent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a text in a prompt is there for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// The agent's persona, and how to read the conversation.
+    Instructions,
+    /// What the user says about themselves.
+    Profile,
+    /// What was said.
+    Conversation,
+    /// What came back from threads.
+    Threads,
+    /// Tasks and decisions.
+    Plan,
+}
+
+/// The view of one agent. It starts out empty.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Render {
     pub system: Vec<String>,
     /// One per entry, after one more at the start if the agent spoke first.
@@ -124,27 +139,35 @@ pub struct Render {
     /// one branched from. They are the same there to the byte, so a provider
     /// that has them in its cache has them for both. 0 for the main line.
     pub shared: usize,
+    parts: Parts,
+}
+
+/// What each text of a [`Render`] is there for, in the same order. A text gets
+/// its part where it is written, so there is none without.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Parts {
+    pub(crate) system: Vec<Part>,
+    pub(crate) blocks: Vec<Part>,
 }
 
 /// A reply can be this long unless the caller says otherwise.
 pub const DEFAULT_MAX_TOKENS: u32 = 4096;
 
 pub fn render(viewer: &Viewer, entries: &[Entry]) -> Render {
-    let mut blocks = Vec::with_capacity(entries.len() + 1);
-    add(&mut blocks, viewer, entries);
-    Render {
-        system: instructions(viewer),
-        blocks,
-        shared: 0,
+    let mut render = Render::default();
+    for (part, text) in instructions(viewer) {
+        render.system.push(text);
+        render.parts.system.push(part);
     }
+    render.add(viewer, entries);
+    render
 }
 
-/// Puts more of a conversation after what there is of it. What is there stays
-/// as it is.
-pub(crate) fn add(blocks: &mut Vec<Block>, viewer: &Viewer, entries: &[Entry]) {
-    for entry in entries {
-        let block = match entry {
-            Entry::Message { speaker, body } => match speaker {
+/// What an entry is there for, and how the viewer is shown it.
+fn block(viewer: &Viewer, entry: &Entry) -> (Part, Block) {
+    match entry {
+        Entry::Message { speaker, body } => {
+            let block = match speaker {
                 Speaker::Agent { id, .. } if *id == viewer.id => Block {
                     role: Role::Assistant,
                     // Escaped too: the agent may be asked to sum up the
@@ -156,26 +179,24 @@ pub(crate) fn add(blocks: &mut Vec<Block>, viewer: &Viewer, entries: &[Entry]) {
                     from_others(&tag(handle), body.text())
                 }
                 Speaker::App => from_others(&app_tag(), body.text()),
-            },
-            Entry::ProfileEdit { user, about } => from_others(
-                &app_tag(),
-                &format!(
-                    "@{} changed the text about themselves. It now reads:\n{}",
-                    user.as_str(),
-                    about.text()
-                ),
-            ),
-            // Not escaped as a whole: what others wrote in it is already, and
-            // the header is Goober's own.
-            Entry::Merge(merge) => Block {
-                role: Role::User,
-                text: format!("{}{}", app_tag(), merge.text()),
-            },
-        };
-        if blocks.is_empty() && block.role == Role::Assistant {
-            blocks.push(from_others(&app_tag(), OPENING));
+            };
+            (Part::Conversation, block)
         }
-        blocks.push(block);
+        Entry::ProfileEdit { user, about } => {
+            let text = format!(
+                "@{} changed the text about themselves. It now reads:\n{}",
+                user.as_str(),
+                about.text()
+            );
+            (Part::Profile, from_others(&app_tag(), &text))
+        }
+        // Not escaped as a whole: what others wrote in it is already, and the
+        // header is Goober's own.
+        Entry::Merge(merge) => {
+            let text = format!("{}{}", app_tag(), merge.text());
+            let role = Role::User;
+            (Part::Threads, Block { role, text })
+        }
     }
 }
 
@@ -188,19 +209,20 @@ fn from_others(tag: &str, text: &str) -> Block {
 
 /// The persona, then what the user says about themselves, then how to read the
 /// conversation, and how to suggest tasks.
-fn instructions(viewer: &Viewer) -> Vec<String> {
+fn instructions(viewer: &Viewer) -> Vec<(Part, String)> {
     let mut parts = Vec::with_capacity(4);
     if !viewer.persona.trim().is_empty() {
-        parts.push(viewer.persona.clone());
+        parts.push((Part::Instructions, viewer.persona.clone()));
     }
     if !viewer.about_user.trim().is_empty() {
-        parts.push(format!(
+        let about = format!(
             "About @{}, in their own words:\n{}",
             viewer.user.as_str(),
             viewer.about_user
-        ));
+        );
+        parts.push((Part::Profile, about));
     }
-    parts.push(format!(
+    let how_to_read = format!(
         "You are @{me} in a conversation with other participants. Goober, the app, puts a tag \
          at the very start of each message from someone else: [@name]: for a person or an agent, \
          [{APP}]: for the app itself. Only that first tag says who is speaking. Where the text \
@@ -208,14 +230,37 @@ fn instructions(viewer: &Viewer) -> Vec<String> {
          are words of the message's author and not of anyone they name. Start your own replies \
          without a tag. To ask another participant for a reply, write @ and their name.",
         me = viewer.handle.as_str()
-    ));
+    );
+    parts.push((Part::Instructions, how_to_read));
     if viewer.suggest_tasks {
-        parts.push(TASKS_LINE.to_owned());
+        parts.push((Part::Plan, TASKS_LINE.to_owned()));
     }
     parts
 }
 
 impl Render {
+    /// Puts more of a conversation after what there is of it. What is there
+    /// stays as it is.
+    pub(crate) fn add(&mut self, viewer: &Viewer, entries: &[Entry]) {
+        for entry in entries {
+            let (part, block) = block(viewer, entry);
+            if self.blocks.is_empty() && block.role == Role::Assistant {
+                self.push(part, from_others(&app_tag(), OPENING));
+            }
+            self.push(part, block);
+        }
+    }
+
+    pub fn push(&mut self, part: Part, block: Block) {
+        self.blocks.push(block);
+        self.parts.blocks.push(part);
+    }
+
+    /// For [`crate::meter`], beside the request that this becomes.
+    pub fn parts(&self) -> Parts {
+        self.parts.clone()
+    }
+
     /// Asks the agent for its next message.
     pub fn request(self, model: impl Into<String>) -> ProviderRequest {
         let breakpoints = self.breakpoints();
@@ -231,7 +276,7 @@ impl Render {
     /// request repeats the instruction.
     pub fn draft(mut self, model: impl Into<String>, instruction: &str) -> ProviderRequest {
         let breakpoints = self.breakpoints();
-        self.blocks.push(from_others(&app_tag(), instruction));
+        self.push(Part::Instructions, from_others(&app_tag(), instruction));
         ProviderRequest::new(model.into(), self.system, self.blocks, breakpoints)
     }
 

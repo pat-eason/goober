@@ -8,6 +8,8 @@ import { Appearance, applyFirstLook } from "./appearance/look.tsx";
 import { home } from "./home/home.tsx";
 import { projects } from "./nav/projects.tsx";
 import { Sidebar } from "./nav/sidebar.tsx";
+import { listenForSearch } from "./search/open.ts";
+import { Search } from "./search/search.tsx";
 import { agents } from "./settings/agents.tsx";
 import { Toasts } from "./settings/parts/toast.tsx";
 import { listenForSettings, settings } from "./settings/settings.tsx";
@@ -19,6 +21,7 @@ addFonts();
 applyFirstLook();
 listenForStandard();
 listenForSettings();
+listenForSearch();
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
@@ -27,6 +30,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
       screens={[home, projects, terminals, agents, settings]}
       sidebar={<Sidebar />}
     />
+    <Search />
     <Toasts />
   </StrictMode>,
 );

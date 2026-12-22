@@ -51,11 +51,13 @@ pub use goober_search::{Found, Query, Scope};
 #[derive(Clone)]
 pub struct Search {
     inner: Arc<Inner>,
+    /// What it says about sessions is what this one says: how one without a
+    /// title began, only to the app. See [`Search::for_app`].
+    pub(super) workspace: Workspace,
 }
 
 struct Inner {
     database: Database,
-    workspace: Workspace,
     chat: Chat,
     threads: Threads,
     /// The index is being made again.
@@ -89,7 +91,6 @@ impl Search {
         Self {
             inner: Arc::new(Inner {
                 database,
-                workspace,
                 chat,
                 threads,
                 rebuilding: AtomicBool::new(false),
@@ -98,6 +99,16 @@ impl Search {
                 places: Semaphore::new(AT_ONCE),
                 files: Mutex::new(()),
             }),
+            workspace,
+        }
+    }
+
+    /// The same service, whose answers also say how a session without a title
+    /// began. As in [`Workspace::for_app`], it takes a request of the app.
+    fn for_app(&self, origin: &AppOrigin) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            workspace: self.workspace.for_app(origin),
         }
     }
 
@@ -114,7 +125,7 @@ impl Search {
             Ok::<_, StoreError>(goober_search::search(store, &query))
         });
         match done.await? {
-            Ok(found) => Ok(found),
+            Ok(found) => self.with_first_words(found).await,
             Err(SearchError::NoSuchChannel) => Err(no_such("channel_not_found", "channel")),
             Err(SearchError::NoSuchProject) => Err(no_such("project_not_found", "project")),
             Err(SearchError::Store(StoreError::Corrupt))
@@ -132,6 +143,20 @@ impl Search {
             }
             Err(SearchError::Store(err)) => Err(err.into()),
         }
+    }
+
+    /// The index does not know how a session began. That is read from its first
+    /// message now, so nothing of it is left once that is purged.
+    async fn with_first_words(&self, mut found: Found) -> Result<Found, WorkspaceError> {
+        let hits = found.groups.iter_mut().flat_map(|group| &mut group.hits);
+        let mut unnamed: Vec<_> = hits.filter(|hit| hit.session_title.is_none()).collect();
+        let sessions = unnamed.iter().filter_map(|hit| hit.session_id.clone());
+        let words = self.workspace.first_words(sessions.collect()).await?;
+        for hit in &mut unnamed {
+            let session = hit.session_id.as_ref();
+            hit.session_first_words = session.and_then(|id| words.get(id).cloned());
+        }
+        Ok(found)
     }
 
     async fn query(&self, params: SearchQuery) -> Result<SearchResults, WorkspaceError> {
@@ -313,12 +338,8 @@ impl Search {
 
     /// What to show beside a result.
     pub async fn preview(&self, of: PreviewOf) -> Result<Versioned<SearchPreview>, WorkspaceError> {
-        let Inner {
-            workspace,
-            chat,
-            threads,
-            ..
-        } = &*self.inner;
+        let Inner { chat, threads, .. } = &*self.inner;
+        let workspace = &self.workspace;
         let PreviewOf { kind, id } = of;
         // Each part is read by itself, the thing first. Its number is the one
         // to follow the log from, as with the pages of a list.
@@ -483,15 +504,21 @@ fn no_such(code: &'static str, what: &str) -> WorkspaceError {
 /// Everything the app can ask this service for. The app acts for the user.
 pub(super) fn register(registry: &mut Registry, context: &Context) {
     let search = context.search.clone();
-    registry.method("search.query", move |_: AppOrigin, params: SearchQuery| {
-        let search = search.clone();
-        async move { search.query(params).await.map_err(ErrorBody::from) }
-    });
+    registry.method(
+        "search.query",
+        move |app: AppOrigin, params: SearchQuery| {
+            let search = search.for_app(&app);
+            async move { search.query(params).await.map_err(ErrorBody::from) }
+        },
+    );
     let search = context.search.clone();
-    registry.method("search.preview", move |_: AppOrigin, params: PreviewOf| {
-        let search = search.clone();
-        async move { search.preview(params).await.map_err(ErrorBody::from) }
-    });
+    registry.method(
+        "search.preview",
+        move |app: AppOrigin, params: PreviewOf| {
+            let search = search.for_app(&app);
+            async move { search.preview(params).await.map_err(ErrorBody::from) }
+        },
+    );
     let search = context.search.clone();
     registry.method(
         "search.rebuild",

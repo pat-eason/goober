@@ -358,9 +358,9 @@ change with `message.queued` and `message.purged`, which say in which session.
 They can have characters in them that nobody can see, which a title can't.
 
 They are something that was said, and whoever may read titles may not read that.
-So only the methods that begin with `session.` have them, and only for the app:
-inside the engine it takes an `AppOrigin` to get them, which no tool has. In
-every other answer, such as that of `search.preview`, they are null.
+So only the app gets them, from the methods that begin with `session.` and from
+[the search](#what-comes-back): inside the engine it takes an `AppOrigin`, which
+no tool has. For everybody else, and in every other answer, they are null.
 
 ### Names and other text
 
@@ -1163,6 +1163,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
 | `usage.today` | | `UsageToday` |
 | `usage.session` | `ById` | `UsageSession` |
+| `context.meter` | `ReadContext` | `Versioned<ContextMeter>` |
 | `provider.test` | `ModelName` | `ProviderTest` |
 
 ### From a message to the last reply
@@ -1386,6 +1387,39 @@ every piece is either in the answer to 2 or arrives. If `at` is ever larger, ste
 When `message.completed` or `message.interrupted` arrives, the message is stored
 and `message.get` has all of it. It can have more than the pieces did if the
 client was told to fetch its state again.
+
+### How full an agent is
+
+A model reads all of a conversation again for each reply, and it can only read so
+much. `context.meter` says how much that is by now, for each agent that can reply
+in the main line of a session or in one of its threads. The types are in
+`context_meter.ts`. It sends nothing, costs nothing and stores nothing.
+
+The answer comes from the very request that the agent would be sent next.
+
+- `tokens` is all of it, and `parts` is what each part of it has: the persona and
+  how to read a conversation, what the user says about themselves, what was said,
+  what came back from threads, and tasks. Together the parts are always `tokens`.
+- `basis` is `counted` when `tokens` is what the provider said about the last
+  reply of this agent, and nothing but that reply was said since. Everything else
+  is an `estimate`. The parts are always Goober's estimate, because no provider
+  counts them one by one.
+- `count` is what the estimate goes on from, if there is something. An earlier
+  count is still a good beginning when only a little has changed since, such as a
+  persona in a long conversation, or after the engine was started again. It is of
+  no use, and null, when the model is another one or something was deleted.
+- `last_reply` says whether the provider counted the last reply. Some don't.
+- `window` is how much the model can read at most. It is null when nobody has told
+  Goober, and then `nearly_full` is false.
+- `nearly_full` begins at 80 percent of the window. That is also when a message
+  has it in `message.context`, which is what was known when its reply began.
+
+Agents who are archived, and coding tools, are not in the list.
+
+No event says that these numbers have changed. Ask again after a `turn.*`,
+`burst.*` or `message.*` event of the line, but not after `message.part_saved`,
+and after one about an agent, a profile, a project, a session, a thread or a
+price. Leave lines alone that nobody looks at.
 
 ### How a reply ends
 
@@ -2325,6 +2359,12 @@ What is archived or closed is found like everything else, and `state` says so.
 What is purged is not found. If a project has lost its name and not its purpose,
 it can be found by that and its `title` is null. A title that goes with a
 message, in `session_title`, can be `"purged"`.
+
+A session without a title is no result of its own, but what was said in it is. A
+result in such a session has its `session_first_words`, and so has each session
+in a preview. They are read from the message when the answer is made, and only
+for the app. The index has that message like any other, and no copy of it for
+the session.
 
 A `scope` narrows a search to one channel or project. Agents are in neither.
 

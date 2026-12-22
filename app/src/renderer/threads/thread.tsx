@@ -5,6 +5,7 @@ import type { Project, Session, Thread } from "@goober/protocol";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Talk, type TalkProps } from "../chat/conversation.tsx";
 import { useConversation, useShown } from "../chat/data/talk.ts";
+import { Who } from "../context-meter/who.tsx";
 import { SessionName, written } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
 import {
@@ -76,6 +77,7 @@ export function ThreadView({
         thread={thread}
         chain={chain}
         beginning={beginnings.at(-1)}
+        project={isOpen ? project.id : undefined}
       />
       <Talk
         {...extras}
@@ -115,12 +117,15 @@ function Header({
   thread,
   chain,
   beginning,
+  project,
 }: {
   session: Session;
   threads: Threads;
   thread: Thread;
   chain: readonly Thread[];
   beginning: Beginning | undefined;
+  /** Where a new session can begin. */
+  project: string | undefined;
 }) {
   const parent = chain.at(-2);
   return (
@@ -136,6 +141,10 @@ function Header({
           beginning={beginning}
         />
       </p>
+      {/* Nobody is sent anything in a thread that is over. */}
+      {!isOver(thread.status) && (
+        <Who session={session} thread={thread.id} project={project} />
+      )}
     </header>
   );
 }

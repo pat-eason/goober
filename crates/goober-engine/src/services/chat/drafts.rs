@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use goober_chat::call::{ContextUse, Refusal, quote};
-use goober_chat::context::{Block, Render, Role};
+use goober_chat::context::{Block, Part, Render, Role};
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{ModelList, StopReason};
 use goober_protocol::chat::{ModelName, ProviderProblem, ProviderTest};
@@ -206,7 +206,7 @@ impl Chat {
             )
         })?;
         let request = view.render.draft(view.model, &instruction);
-        let known = self.known(&place.session, &agent, &request);
+        let known = self.known(&place.session, &agent, &request, view.recorded.as_ref());
         let order = Order {
             provider: view.provider,
             request,
@@ -258,7 +258,7 @@ impl Chat {
         let amounts = instructions.map(|instruction| {
             let render = view.render.clone();
             let request = render.draft(view.model.clone(), instruction.as_ref());
-            let known = self.known(&session, &agent, &request);
+            let known = self.known(&session, &agent, &request, view.recorded.as_ref());
             let quote = quote(view.provider, &request, &prices, known.as_ref());
             quote.reserve.map(MicroUsd::get)
         });
@@ -270,14 +270,9 @@ impl Chat {
     pub async fn test_provider(&self, params: ModelName) -> Result<ProviderTest, ChatError> {
         let provider = settings::provider(&params.provider)?;
         settings::model(&params.model)?;
-        let hello = Render {
-            system: Vec::new(),
-            blocks: vec![Block {
-                role: Role::User,
-                text: "Hello".to_owned(),
-            }],
-            shared: 0,
-        };
+        let mut hello = Render::default();
+        let (role, text) = (Role::User, "Hello".to_owned());
+        hello.push(Part::Conversation, Block { role, text });
         let order = Order {
             provider,
             request: hello.request(params.model).max_tokens(1),

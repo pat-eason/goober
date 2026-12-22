@@ -65,10 +65,14 @@ export const notifications: Section = {
   label: "Notifications",
   title: "Notifications",
   lead: "Goober only interrupts when a session needs you or finishes.",
-  controls: NOTIFICATIONS.map(({ id, label, synonyms }) => ({
+  controls: NOTIFICATIONS.map(({ id, label, note, synonyms }) => ({
     id,
     label,
     synonyms,
+    // Without one of the others somebody can miss that they are waited for.
+    ...(id === "notify.sound" && {
+      itself: <Notification id={id} label={label} note={note} />,
+    }),
     kind: "switch",
     apply: (on) => setSetting(id, on),
   })),

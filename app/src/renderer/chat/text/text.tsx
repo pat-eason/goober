@@ -11,6 +11,9 @@ import type { Block, Cell } from "./markdown.ts";
 /** Handles that are a mention here, in small letters. The others are text. */
 export const Members = createContext<ReadonlySet<string>>(new Set());
 
+/** Whether a link can be followed. Where it can't, it says where it leads. */
+export const Links = createContext(true);
+
 /** A text with its hidden characters shown as what they are. */
 export const Plain = ({ children }: { children: string }): ReactNode => {
   const all = parts(children);
@@ -203,10 +206,11 @@ function Mention({ name }: { name: string }) {
  */
 function LinkView({ link }: { link: Link }) {
   const { kind, address, href, inside } = link;
+  const canFollow = useContext(Links);
   const same = inside.length === 0 || textOf(inside) === href;
   const words = same ? undefined : <Line of={inside} />;
   const picture = kind === "picture" ? "Picture, not loaded: " : "";
-  if (href === undefined)
+  if (href === undefined || !canFollow)
     return (
       <span className="no-link">
         {picture}

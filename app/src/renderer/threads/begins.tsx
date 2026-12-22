@@ -38,8 +38,12 @@ export function goToMessage(
   const line = { session, thread: thread ?? undefined };
   const show = () => showMessage(line, { id, place });
   const main = document.querySelector(".session-body > .talk");
+  // The main line on the screen can be that of another session.
+  const isHere = `${location.hash}/`.startsWith(`${placeOf.session(session)}/`);
   const isSeen =
-    thread === null && main?.checkVisibility({ visibilityProperty: true });
+    isHere &&
+    thread === null &&
+    main?.checkVisibility({ visibilityProperty: true });
   const address = placeOf.thread(session, line.thread);
   if (isSeen || location.hash === address) {
     show();

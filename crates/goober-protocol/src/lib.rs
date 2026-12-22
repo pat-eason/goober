@@ -11,6 +11,7 @@ pub mod changes;
 pub mod chat;
 pub mod chatgpt_auth;
 pub mod chatgpt_tokens;
+pub mod context_meter;
 pub mod events;
 pub mod files;
 pub mod frame;

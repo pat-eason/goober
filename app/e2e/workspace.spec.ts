@@ -7,6 +7,7 @@ import {
   expect,
   expectReachable,
   test,
+  toSize,
   violations,
   type Workspace,
 } from "./workspace.ts";
@@ -410,6 +411,8 @@ test("channel_project_settings: what is changed stays, and archiving only hides"
   await expect(page.locator(".toast")).toHaveCount(0);
   await archive.click();
   await expect(page.getByRole("button", { name: "Bring back" })).toBeVisible();
+  // The button changes before the engine has answered, and this comes after.
+  await expect(page.locator(".toast")).toContainText("is archived");
 
   await ws.restart();
   page = ws.page;
@@ -771,9 +774,9 @@ test("narrow: a small window and large text leave nothing out", async ({
     for (const address of screens) {
       await ws.open(...address);
       await expectNoSideways(page, `${width} x${scale} ${address.join("/")}`);
-      // The top bar keeps its button inside the window.
-      const button = page.locator(".actions .button");
-      if ((await button.count()) > 0) {
+      // The top bar keeps its buttons inside the window.
+      const buttons = page.locator(".actions .button:visible");
+      for (const button of await buttons.all()) {
         const box = await button.boundingBox();
         expect(box && box.x + box.width <= width).toBe(true);
       }
@@ -1124,6 +1127,67 @@ test("sessions: the tree shows the newest few, and the project has them all", as
   await expect(page.locator(".tree .tree-session[aria-current]")).toHaveText(
     "No. 1",
   );
+});
+
+test("sidebar: it scrolls only when there is more than fits, and the search stays", async ({
+  ws,
+}) => {
+  const { margo } = await ws.onboard();
+  const { project, channel } = await ws.project([margo]);
+  const { page } = ws;
+  const sidebar = page.locator(".sidebar");
+  const search = sidebar.getByRole("button", { name: "Search" });
+  /** How much of it is not in sight. */
+  const hidden = () =>
+    sidebar.evaluate((it) => it.scrollHeight - it.clientHeight);
+  const add = (project: string, title: string) =>
+    ws.call("session.create", { project_id: project, title });
+  for (const title of ["One", "Two", "Three"]) await add(project, title);
+  const sizes = [
+    [1440, 900],
+    [860, 600],
+  ] as const;
+  for (const [width, height] of sizes) {
+    await toSize(ws, width, height);
+    await ws.open("home");
+    await expect(page.locator(".tree .tree-session")).toHaveCount(3);
+    expect(await hidden(), `${width}`).toBe(0);
+    for (const name of ["New project", "New channel"])
+      await expect(sidebar.getByRole("link", { name })).toBeInViewport({
+        ratio: 1,
+      });
+    // They are at the bottom, and not just below the last session.
+    const [link, all] = await Promise.all([
+      sidebar.getByRole("link", { name: "New channel" }).boundingBox(),
+      sidebar.boundingBox(),
+    ]);
+    const end = (box: typeof all) => (box ? box.y + box.height : 0);
+    expect(end(all) - end(link)).toBeLessThan(24);
+    await ws.open("settings", "you");
+    await expect(sidebar.getByRole("link", { name: "Links" })).toBeInViewport({
+      ratio: 1,
+    });
+    expect(await hidden(), `settings, ${width}`).toBe(0);
+  }
+
+  // More than there is room for.
+  for (const name of ["second", "third"]) {
+    const { id } = await ws.call("project.create", {
+      channel_id: channel,
+      name,
+      workspace: { kind: "folder", path: await ws.folder(name) },
+    });
+    for (let i = 1; i <= 8; i++) await add(id, `${name} ${i}`);
+  }
+  await ws.open("home");
+  await expect(page.locator(".tree .tree-session")).toHaveCount(19);
+  expect(await hidden()).toBeGreaterThan(0);
+  const last = sidebar.getByRole("link", { name: "New channel" });
+  await expect(last).not.toBeInViewport();
+  await sidebar.hover();
+  await page.mouse.wheel(0, 5_000);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(search).toBeInViewport({ ratio: 1 });
 });
 
 test("new_project: each thing that is refused is said at its own field", async ({

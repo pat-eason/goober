@@ -73,6 +73,10 @@ export function toMessageBox(): boolean {
   return box !== null;
 }
 
+/** Puts words into the box, after what is there. The user sends them. */
+export const addToMessageBox = (words: string): void =>
+  outbox.addToDraft(NEW, words);
+
 export function Start({
   wanted,
   greeting,
