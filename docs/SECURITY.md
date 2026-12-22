@@ -311,7 +311,10 @@ it. [TASKS.md](TASKS.md) says how the list works.
 - **A suggestion is text until you click.** An agent can write a list of
   suggestions at the end of a message. That stores them beside the list and does
   nothing else. You accept them one at a time, and only in the version that you
-  have seen. There is no way to accept several at once.
+  have seen. There is no way to accept several at once. In the app the button stands
+  below the title, the details and "done when", and works only after the page has shown
+  all of them and nothing was cut. A page behind another tab has shown nothing. Whether
+  you scrolled past them or read them, the app does not know.
 - **Nothing changes the tasks without a click of the user's.** Adding, changing,
   ordering, moving, dropping and marking as done take a connection of the app's own.
   An agent cannot do it by writing something. The assistant and outside tools can at
@@ -333,7 +336,7 @@ it. [TASKS.md](TASKS.md) says how the list works.
   you accept it, also the part that says when it is done.
 - **What you see is what there is.** Characters that nobody sees are written out,
   as `<U+202E>`. Titles that are the same, or look alike with a letter of another
-  script, are pointed out.
+  script, are pointed out. An address in a task is text and cannot be clicked.
 - **Agents are not shown the list**, except for the one that checks it when you
   ask.
 - **Deleting.** With a message or a session go the suggestions that were made from

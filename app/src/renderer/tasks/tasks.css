@@ -63,6 +63,11 @@
   cursor: pointer;
 }
 
+/* Close to the row, or the ring runs over the line below the title. */
+.task-open:focus-visible {
+  outline-offset: 0;
+}
+
 :is(.task-open, .task-grip, .under-open) > .icon {
   flex: none;
   width: var(--size-icon-small);
@@ -129,7 +134,8 @@
   visibility: inherit;
 }
 
-:is(.task-actions, .under-actions) .button {
+/* As high as the row they are in, at every size of the text. */
+:is(.task-actions, .under-actions, .tasks-more > .task-line) .button {
   min-height: calc(var(--text-body) * var(--line-body) + 14px);
   padding-block: 0;
 }

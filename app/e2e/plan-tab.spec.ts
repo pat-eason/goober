@@ -4,7 +4,7 @@
 import type { LayoutTab } from "@goober/protocol";
 import { Desk, paneOf, tabOf } from "./desk.ts";
 import { STAND_INS, TEST_ENGINE } from "./goober.ts";
-import { addTask, Plan } from "./plan.ts";
+import { addTask, Plan, suggest } from "./plan.ts";
 import { expect, test, toSize, violations } from "./workspace.ts";
 
 const SESSION = "Payment step, Session";
@@ -199,6 +199,27 @@ test("plan_never_amber: what waits is marked where it was asked", async ({
   await expect(desk.tab(SESSION).locator(".tab-mark")).toHaveCount(1);
   await desk.press("Meta+u");
   await desk.shows(`[${SESSION}, waiting for you] ${PLAN}`);
+});
+
+test("plan_never_amber: a question to decide on is marked at the conversation, and suggestions nowhere", async ({
+  ws,
+}) => {
+  const { session, project } = await ws.answered();
+  const desk = new Desk(ws, project, session);
+  await desk.show();
+  await newTab(desk);
+  await desk.shows(`${SESSION} [${PLAN}]`);
+  await suggest(ws, { session_id: session }, "Yes.", { title: "Paint it" });
+  await expect(new Plan(desk.page).at).toContainText("Paint it");
+  await desk.shows(`${SESSION} [${PLAN}]`);
+
+  await ws.script([{ text: ["DECISION: Which color?\n- Red\n- Blue"] }]);
+  await ws.call("session.send_message", {
+    session_id: session,
+    text: "@margo What now?",
+  });
+  await desk.shows(`${SESSION}, waiting for you [${PLAN}]`);
+  await expect(desk.tab(PLAN).locator(".tab-mark")).toHaveCount(0);
 });
 
 test("plan_name_safe: a name can't look like another kind of tab, or like a question", async ({

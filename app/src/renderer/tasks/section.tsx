@@ -77,9 +77,10 @@ export function TasksPanel({
       {!isAll && isEmpty(here) && (
         <p className="tasks-note">{isOpen ? TASK.empty : TASK.emptyClosed}</p>
       )}
-      {!isAll && tasks.length > 0 && (
+      {!isAll && tasks.length + suggestions.length > 1 && tasks.length > 0 && (
         <p className="tasks-note">
-          {TASK.inOrder}{" "}
+          {/* One alone has no order. */}
+          {tasks.length > 1 && `${TASK.inOrder} `}
           {suggestions.length > 0 && (
             <button
               type="button"
