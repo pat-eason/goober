@@ -25,10 +25,10 @@ import { goTo, placeOf } from "../../nav/places.ts";
 import { announce } from "../../settings/parts/messages.ts";
 import { Button, Problem, TextField } from "../../settings/parts/parts.tsx";
 import { parts } from "../../shell/hidden.ts";
-import { goToMessage } from "../begins.tsx";
 import { put } from "../data/threads.ts";
 import type { Threads } from "../data/tree.ts";
 import { nameOfLine, nameOfThread } from "../names.tsx";
+import { openMessage } from "../open.ts";
 import type { Ending, State, Written } from "./ending.ts";
 import { useEnding } from "./endings.ts";
 
@@ -98,7 +98,7 @@ export function MergeForm({
         thread: message.thread_id ?? undefined,
       };
       putMessage(line, { seq, value: message });
-      goToMessage(session.id, message.thread_id, message);
+      openMessage(message, thread.id);
     } else {
       announce("A new session, which starts with your note.");
       goTo(placeOf.session(message.session_id));

@@ -256,7 +256,8 @@
   white-space: nowrap;
 }
 
-.work-panes:has(.tab-panel textarea:focus) [data-in-use] .tab-hint {
+/* A field for a message lets the keyboard go by itself. */
+.work-panes:has(.terminal-pane textarea:focus) [data-in-use] .tab-hint {
   visibility: visible;
 }
 
@@ -358,6 +359,18 @@
 .work-divider:is(:hover, :focus-visible, :active) {
   background: var(--color-focus);
   outline: var(--edge) solid var(--color-focus);
+}
+
+/* It is nearly always over before anybody could read it, and then it would only
+   flash up. */
+.work-looking {
+  animation: work-looking 0s 400ms backwards;
+}
+
+@keyframes work-looking {
+  from {
+    visibility: hidden;
+  }
 }
 
 /* Below the row, where there is nothing else. */

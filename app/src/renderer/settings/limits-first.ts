@@ -10,6 +10,8 @@ import { addressOf } from "../shell/routes.ts";
 
 /** In the address of the limits: somebody was sent there, and from where. */
 export const FIRST = "first";
+/** Both screens where they are chosen have it as the second part. */
+const LIMITS = "limits";
 
 export const bothChosen = (limits: SpendLimits | undefined): boolean =>
   limits !== undefined &&
@@ -24,7 +26,7 @@ export const bothChosen = (limits: SpendLimits | undefined): boolean =>
 const theLimits = (limits: SpendLimits | undefined): string =>
   limits?.burst_ask === null && limits.daily_stop === null
     ? placeOf.firstLimits(here())
-    : addressOf("settings", "limits", FIRST, ...here());
+    : addressOf("settings", LIMITS, FIRST, ...here());
 
 /** For a button. False when the user has to choose first, and is on the way. */
 export function limitsChosen(limits: SpendLimits | undefined): boolean {
@@ -39,11 +41,9 @@ export const chooseLimits = (): void => goTo(theLimits(undefined));
 /** For a screen that is of no use before. Going back does not lead here. */
 export function useLimitsFirst(needed = true): void {
   const limits = useLimits();
-  const missing =
-    needed && limits !== undefined && !bothChosen(limits)
-      ? theLimits(limits)
-      : undefined;
   useEffect(() => {
-    if (missing !== undefined) location.replace(missing);
-  }, [missing]);
+    if (!needed || limits === undefined || bothChosen(limits)) return;
+    // Several tabs can ask for it, and the way back is not to the limits.
+    if (here()[1] !== LIMITS) location.replace(theLimits(limits));
+  }, [needed, limits]);
 }

@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import type { Thread } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
+import { sideBySide } from "./desk.ts";
 import { expect, test, violations, type Workspace } from "./workspace.ts";
 
 const main = (page: Page) => page.locator(".session-body > .talk");
@@ -46,13 +47,13 @@ async function fork(
   return { id, last: await talk(ws, session_id, title, said, id) };
 }
 
-/** A session with a thread, which is open, and its form too. */
+/** A session with a thread beside it, and the form of the thread is open. */
 async function setUp(ws: Workspace, title = "Refunds") {
   const { session, margo } = await ws.talk();
   const first = await talk(ws, session, "Hello", "Hello");
   const { id, last } = await fork(ws, session, first, title);
   const page = ws.page;
-  await ws.open("projects", "session", session, "thread", id);
+  await sideBySide(ws, session, id);
   const bringBack = () => button(thread(page), "Bring it back").click();
   await bringBack();
   await expect(form(page).locator("h3")).toHaveText(
@@ -257,7 +258,7 @@ test("merge_dialog_target_children: where it goes, and what stays behind", async
     expect(await status(ws, child.id)).toBe("open");
 
   // Where the line above is over, it says where it goes before and after.
-  await ws.open("projects", "session", session, "thread", one.id);
+  await sideBySide(ws, session, one.id);
   await expect(thread(page).locator(".thread-header")).toContainText(
     /Refunds. came back since, so this will go to .Payment step./,
   );
@@ -271,7 +272,7 @@ test("merge_dialog_target_children: where it goes, and what stays behind", async
 
   // One step up and no further.
   const inner = await fork(ws, session, two.last, "Inner", two.id);
-  await ws.open("projects", "session", session, "thread", inner.id);
+  await sideBySide(ws, session, inner.id);
   await bringBack();
   await expect(form(page).locator("h3")).toHaveText(/^Bring it back to .Two.$/);
   await recap(page).fill("From inner");
@@ -321,7 +322,7 @@ test("merge_changed: whatever changes meanwhile, it takes another look and keeps
   // The line that it goes to comes back first, and this one goes past it.
   await page.keyboard.press("Escape");
   const inner = await fork(ws, session, last, "Inner", id);
-  await ws.open("projects", "session", session, "thread", inner.id);
+  await sideBySide(ws, session, inner.id);
   await bringBack();
   await recap(page).fill("From inner");
   await ws.call("thread.discard", { id });
@@ -475,10 +476,12 @@ test("merge_findings_ui: letting go asks, and says what is lost", async ({
 test("merge_purge: what was written goes with the text of the session", async ({
   ws,
 }) => {
-  const { session, page, bringBack } = await setUp(ws);
+  const { session, id, page, bringBack } = await setUp(ws);
   await recap(page).fill("canary-in-a-recap");
   await ws.call("session.purge", { id: session });
   await expect(form(page)).toHaveCount(0);
+  // Its tab went with the text, because its name was said there too.
+  await sideBySide(ws, session, id);
   await bringBack();
   await expect(recap(page)).toHaveValue("");
   await expect

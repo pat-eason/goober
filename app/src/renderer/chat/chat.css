@@ -1,17 +1,7 @@
 /* A conversation. The track beside it is the session, and each message is a stop
    on it. The stop of one that waits or is on its way is only drawn in dots. */
 
-/* It fills the screen, and only what was said scrolls. */
-.screen:has(.session) {
-  padding: 0;
-  overflow: hidden;
-}
-
-.screen:has(.session) main {
-  gap: 0;
-  height: 100%;
-}
-
+/* It fills its tab, and only what was said scrolls. */
 .session,
 .talk {
   display: flex;
@@ -21,8 +11,9 @@
   min-height: 0;
 }
 
-/* What is beside the main line asks how much room there is for both. */
-.session {
+/* It goes by the room in its pane, and not by that of the window. */
+.session,
+.new-session {
   container: session / inline-size;
 }
 
@@ -33,10 +24,10 @@
   min-height: 0;
 }
 
+/* The agents can take a second row, and the rest stays beside them. */
 .session-header {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-4);
   padding: var(--space-2) var(--space-5);
@@ -98,14 +89,21 @@
   outline-offset: calc(-1 * var(--edge-focus));
 }
 
+/* Where the track is, and where the text beside it begins. What is above a
+   thread goes by the same. */
+.log-content,
+.thread-map,
+.thread-header {
+  --log-inset: 66px;
+  --log-track: 32.5px;
+  --log-reach: calc(var(--log-inset) - var(--log-track));
+}
+
 .log-content {
   position: relative;
   display: flow-root;
   min-height: 100%;
   padding-block: var(--space-5);
-  --log-inset: 66px;
-  --log-track: 32.5px;
-  --log-reach: calc(var(--log-inset) - var(--log-track));
   padding-inline: var(--log-inset) var(--space-5);
 }
 
@@ -267,7 +265,7 @@
 
 .message:is(:hover, :focus-within) :is(.message-actions, .message-time),
 .message-waiting .message-actions {
-  /* And not `visible`: all of the conversation can be hidden behind a thread. */
+  /* And not `visible`: all of the conversation can be hidden behind a tab. */
   visibility: inherit;
 }
 
@@ -730,10 +728,15 @@
   background: var(--color-meter);
 }
 
-@media (width < 860px) {
-  .log-content {
+@container session (width < 640px) {
+  .log-content,
+  .thread-map,
+  .thread-header {
     --log-inset: 44px;
     --log-track: 19.5px;
+  }
+
+  .log-content {
     padding-inline-end: var(--space-4);
   }
 

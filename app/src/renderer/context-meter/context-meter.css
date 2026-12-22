@@ -244,7 +244,7 @@ button.context-chip:is(:hover, [aria-expanded="true"]) {
    cut off for the sake of the others. For a screen reader all of them have it,
    and a click shows it. */
 @container session (width < 600px) {
-  .session-header [data-level="calm"] > .context-number {
+  :is(.session-header, .thread-header) [data-level="calm"] > .context-number {
     position: fixed;
     width: 1px;
     min-width: 0;
@@ -253,7 +253,7 @@ button.context-chip:is(:hover, [aria-expanded="true"]) {
     clip-path: inset(50%);
   }
 
-  .session-header .context-coming {
+  :is(.session-header, .thread-header) .context-coming {
     display: none;
   }
 }

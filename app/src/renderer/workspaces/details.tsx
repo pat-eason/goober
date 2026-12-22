@@ -11,7 +11,7 @@ import { RemoveButton } from "./remove-dialog.tsx";
 import { useSetup } from "./setup-editor.tsx";
 import { LogView, useSetupLog } from "./setup-log.tsx";
 import { BranchTrack } from "./track.tsx";
-import { NOT_A_SANDBOX, NOT_ISOLATED } from "./words.ts";
+import { FOLDER, NOT_A_SANDBOX, NOT_ISOLATED } from "./words.ts";
 import "./workspaces.css";
 
 export function WorkspaceDetails({ project }: { project: Project }) {
@@ -23,7 +23,7 @@ export function WorkspaceDetails({ project }: { project: Project }) {
   // The panel at the top of the page has it then.
   const followed = useAttempts((all) => all[project.id]) !== undefined;
   return (
-    <Section title="Workspace">
+    <Section title={FOLDER.facts}>
       {branch !== null && branch !== "purged" && (
         <BranchTrack branch={branch.text} gone={gone} />
       )}

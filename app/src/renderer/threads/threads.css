@@ -1,13 +1,14 @@
-/* Threads beside the main line of a session. A thread is a branch that leaves the
-   track, and the map draws all of them as one tree. */
+/* The tab of a thread. A thread is a branch that leaves the track, and the map
+   above it draws all of them as one tree. */
 
 .threads {
   display: flex;
-  flex: 0 0 clamp(340px, 38%, 460px);
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  border-inline-start: var(--edge) solid var(--color-panel-edge);
+  container: session / inline-size;
 }
 
 .threads-empty {
@@ -18,30 +19,32 @@
   padding: var(--space-4) var(--space-5);
 }
 
-/* The same column for what was said, with the track nearer to the edge. */
-.threads .log-content {
-  --log-inset: 44px;
-  --log-track: 19.5px;
-  padding-inline-end: var(--space-4);
-}
-
-.threads .as-written,
-.threads .text {
-  font-size: var(--text-body);
-}
-
 .threads .talk-end {
-  margin: 0 10px 10px;
   max-height: 75%;
 }
 
-.to-threads {
-  display: none;
+/* In the header of the session. It is the first thing to go when there is less
+   room: each thread is also below the message that it begins with. */
+@container session (width < 620px) {
+  .to-threads-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@container session (width < 440px) {
+  .to-threads {
+    display: none;
+  }
 }
 
 /* The map --------------------------------------------------------------------- */
 
 .thread-map {
+  --map-row: calc(32px * var(--text-scale));
   display: flex;
   flex: none;
   flex-direction: column;
@@ -60,22 +63,123 @@
 
 .thread-map h2 {
   flex: none;
-  padding: var(--space-3) var(--space-4) var(--space-1);
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+.thread-map h2 > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: inherit;
+  font: inherit;
   font-size: var(--text-small);
   font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.thread-map h2 > button:hover {
+  background: var(--color-raised);
+}
+
+.thread-map h2 .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+/* Without the map, one row says where this thread is. */
+.thread-map[data-closed] {
+  flex-direction: row;
+  align-items: end;
+  gap: var(--space-2);
+  max-height: none;
+  padding-block-end: var(--space-2);
+  padding-inline-end: var(--space-4);
+
+  > h2 .soft {
+    display: none;
+  }
+
+  > h2 .icon {
+    rotate: -90deg;
+  }
 }
 
 .thread-map [role="tree"] {
   min-height: 0;
-  padding: 0 var(--space-2) var(--space-2);
+  padding-inline: var(--log-track) var(--space-2);
   overflow-y: auto;
+}
+
+/* The rows end before the end of the map, for the button beside them. */
+.map-line {
+  position: relative;
+  padding-inline: 11px 28px;
+}
+
+/* Room below the last one, which the line goes through. */
+.map-line:last-child {
+  padding-block-end: var(--space-2);
+}
+
+/* The line of the thread that is shown. From its row it goes down past the rows
+   below, and to the title of what is said in it. It stands where the track of the
+   conversation does. */
+.map-line:has([aria-current])::before {
+  position: absolute;
+  inset-block: calc(var(--map-row) / 2 - 1.5px) 0;
+  inset-inline-start: -1.5px;
+  width: 9.5px;
+  border: 0 solid var(--color-track);
+  border-inline-start-width: 3px;
+  border-block-start-width: 3px;
+  border-start-start-radius: 9px;
+  content: "";
+}
+
+.map-line:has([aria-current]) ~ .map-line::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -1.5px;
+  border-inline-start: 3px solid var(--color-track);
+  content: "";
+}
+
+.map-more {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: var(--map-row);
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  opacity: 0;
+}
+
+.map-more:hover {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.map-line:is(:hover, :focus-within) > .map-more {
+  opacity: 1;
 }
 
 .map-row {
   --lane: 17px;
   display: flex;
   align-items: center;
-  min-height: calc(32px * var(--text-scale));
+  height: var(--map-row);
   padding-inline: var(--space-2) var(--space-3);
   border-radius: var(--radius-inner);
   font-size: var(--text-interface);
@@ -182,10 +286,7 @@
   border-color: var(--color-branch);
 }
 
-.map-dot[data-look="over"]::before {
-  background: var(--color-branch);
-}
-
+/* All the others end in a stop that is empty. */
 .map-row[aria-current] .map-dot::before {
   background: var(--color-ink);
 }
@@ -212,7 +313,7 @@
 
 .thread-header {
   flex: none;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--log-inset);
   border-block-end: var(--edge) solid var(--color-panel-edge);
 }
 
@@ -230,6 +331,7 @@
 }
 
 .thread-path {
+  flex: 1;
   gap: var(--space-1);
   margin-inline-start: -8px;
   color: var(--color-ink-soft);
@@ -274,8 +376,31 @@
 }
 
 .thread-title {
+  position: relative;
   gap: var(--space-2);
   margin-block: var(--space-1);
+}
+
+/* The rest of the line from the map, down to the stop beside the title. */
+nav.thread-map + .thread .thread-title::before {
+  position: absolute;
+  inset-block: calc(-1 * var(--space-3) - var(--space-1)) 50%;
+  inset-inline-start: calc(-1 * var(--log-reach) - 1.5px);
+  border-inline-start: 3px solid var(--color-track);
+  content: "";
+}
+
+.thread-title::after {
+  position: absolute;
+  inset-block-start: calc(50% - 6.5px);
+  inset-inline-start: calc(-1 * var(--log-reach) - 6.5px);
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  background: var(--color-ink);
+  border: 3px solid var(--color-track);
+  border-radius: 50%;
+  content: "";
 }
 
 .thread-title h2 {
@@ -393,55 +518,6 @@
 
 .branch:hover {
   background: var(--color-raised);
-}
-
-/* One of the two at a time. The main line stays where it is behind the other,
-   so nothing in it moves, and nobody can get to it. */
-@container session (width < 860px) {
-  .to-threads {
-    display: contents;
-  }
-
-  .session-body > .threads {
-    display: none;
-  }
-
-  .session-body[data-besides] > .talk {
-    visibility: hidden;
-  }
-
-  /* The thread has a list of its own, and its numbers are other ones. */
-  .session:has(.thread-header > .session-who) > .session-header {
-    > .session-who {
-      display: none;
-    }
-
-    /* A plus by itself says what is added only beside those who are there. */
-    > .button > .unseen {
-      position: static;
-      width: auto;
-      height: auto;
-      clip-path: none;
-    }
-  }
-
-  .session-body[data-besides] > .threads {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    background: var(--color-panel);
-    border: 0;
-  }
-
-  .thread-map {
-    max-height: none;
-    border: 0;
-  }
-
-  /* A link in the header leads to it, and the way back is above the thread. */
-  .threads:has(> .thread) > .thread-map {
-    display: none;
-  }
 }
 
 /* How a thread ends, in the place of its field ------------------------------------- */

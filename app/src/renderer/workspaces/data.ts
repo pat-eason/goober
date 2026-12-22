@@ -22,6 +22,7 @@ import { create } from "zustand";
 import { type Kind, Mirror } from "../nav/data/mirror.ts";
 import { hasCode, Refusal } from "../nav/data/problems.ts";
 import { call, follow } from "../shell/engine.ts";
+import { FOLDER } from "./words.ts";
 
 /** A list leaves the setup out, so it is undefined until it was asked for. */
 export type RepositoryEntry = Repository & {
@@ -271,7 +272,7 @@ export async function recoverWorkspace(
 export const restoreFromTrash = (id: string): Promise<WorkspaceRecovery> =>
   intoPlace(
     call("workspace.restore_from_trash", { id }),
-    "There is something where the folder was. If you have put the folder back yourself, choose Recover. If not, move that away first.",
+    `There is something where the folder was. If you have put the folder back yourself, choose ${FOLDER.rebuild}, and Goober takes it as it is. If not, move that away first.`,
   );
 
 export const forgetWorkspace = async (id: string): Promise<string | null> =>

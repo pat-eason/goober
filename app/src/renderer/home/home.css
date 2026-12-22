@@ -290,7 +290,8 @@
 /* The words begin where the box does, and the ground of a row goes further. */
 .home-recent li > a {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-auto-flow: column;
+  grid-template-columns: 22px minmax(0, 1fr);
   gap: 11px;
   align-items: center;
   min-height: 44px;
@@ -314,13 +315,9 @@
   justify-content: center;
 }
 
-/* A track. It has the colour of one only while something runs on it. */
+/* A track on which nothing runs. Otherwise the mark of what does is there. */
 .home-track:empty {
   border-block-start: 3px solid var(--color-branch);
-}
-
-[data-doing="writing"] > .home-track {
-  border-color: var(--color-track);
 }
 
 .home-what {
@@ -331,6 +328,14 @@
 
 .home-what .name {
   font-weight: var(--weight-medium);
+}
+
+.home-state {
+  color: var(--color-ink-soft);
+}
+
+.home-track:has([data-waiting]) ~ .home-state {
+  color: var(--color-ink);
 }
 
 .home-more {

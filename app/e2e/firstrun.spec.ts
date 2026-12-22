@@ -475,29 +475,43 @@ test("new_session_from_project: it opens the conversation, and nobody is asked a
     provider: "anthropic",
     model: "claude-opus-5-5",
   });
+  await addKey(ws, "anthropic");
+  await ws.script([{ text: ["Here."] }, { text: ["There."] }]);
   const { project } = await ws.project([agent.id]);
-  const mine = button(page, "New session");
+  const mine = link(page, "New session");
+  const first = field(page, "Message for a new session");
   const count = async () => (await ws.call("session.list", {})).items.length;
 
-  // The limits come first, and their button does what the first one was for.
-  await ws.open("projects", "project", project);
+  // It opens at once, and there is no session before the first message.
+  await ws.open("projects", "project", project, "page");
   await expect(page.getByText("New session", { exact: true })).toHaveCount(1);
   await mine.click();
+  await expect(first).toBeFocused();
+  expect(await count()).toBe(0);
+
+  // The limits come first, and their button does what the first one was for.
+  await page.keyboard.type("Where do we start?");
+  await page.keyboard.press("Enter");
   await expect(heading(page)).toHaveText("One step before your session starts");
   expect(await count()).toBe(0);
+  expect(await ws.requests()).toEqual([]);
   await button(page, /^Start your session in \S?checkout/).click();
-  await expect.poll(() => hash(page)).toMatch(/^#\/projects\/session\/./);
+  await ws.quiet(await ws.begun());
   await stored(count).toBe(1);
   expect(await ws.call("limits.get", {})).toEqual(CHOSEN);
 
-  // With both chosen there is nothing in between, also without any key.
-  await ws.open("projects", "project", project);
+  // With both chosen there is nothing in between.
+  await ws.open("projects", "project", project, "page");
   await mine.click();
-  await expect.poll(() => hash(page)).toMatch(/^#\/projects\/session\/./);
+  await expect(first).toBeFocused();
+  await expect(first).toHaveValue("");
+  await page.keyboard.type("And then?");
+  await page.keyboard.press("Enter");
+  await ws.quiet(await ws.begun());
   await stored(count).toBe(2);
   const [session] = (await ws.call("session.list", {})).items;
   expect(session).toMatchObject({ project_id: project, agents: [agent.id] });
-  expect(await ws.requests()).toEqual([]);
+  expect(await ws.requests()).toHaveLength(2);
 
   // The button of the whole app still asks which project and who.
   await ws.open("agents");
@@ -766,7 +780,9 @@ test("place_kept: the app opens where the user was, or on Home when that is gone
   const { channel, repo } = await inRepository(ws);
   await goes(["projects", "project", repo], `project/${repo}`);
   await ws.restart();
-  expect(await hash(ws.page)).toBe(`#/projects/project/${repo}`);
+  // Without a session it is where the first one begins.
+  await expect.poll(() => hash(ws.page)).toBe(`#/projects/project/${repo}/new`);
+  await ws.open("projects", "project", repo, "page");
   await button(ws.page, "Move workspace to the Trash").click();
   await ws.page
     .getByRole("dialog")
@@ -800,7 +816,8 @@ async function inRepository(ws: Workspace) {
   await button(page, "Add a repository").click();
   await button(page, "Create project").click();
   await expect(heading(page)).toContainText("store");
-  const repo = (await hash(page)).split("/").at(-1) as string;
+  // The page shows how it is made: #/projects/project/<id>/page.
+  const repo = (await hash(page)).split("/")[3] as string;
   const state = async () =>
     (await ws.call("project.get", { id: repo })).workspace.state;
   await expect.poll(state).toBe("ready");

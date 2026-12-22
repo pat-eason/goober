@@ -1,20 +1,28 @@
-// A session with its threads: the main line, and beside it the map of all of
-// them and the one that is open. Where there is no room for both, one of them is
-// on the screen: the address says which.
+// The two kinds of tabs that show a session: its main line, and one thread with
+// the map of all of them above it. They stand side by side in the work area, and
+// each can be read without the other.
 
 import type { Message, Project, Session } from "@goober/protocol";
-import { useEffect, useMemo, useRef } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { SessionScreen } from "../chat/session.tsx";
 import { placeOf } from "../nav/places.ts";
-import { focusAfterOpening } from "../settings/parts/messages.ts";
+import { useLimitsFirst } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
-import { WaitingDot } from "../shell/icons.tsx";
+import { watchTokens } from "../terminal/look.ts";
 import { MAIN, useThreads } from "./data/threads.ts";
 import { countOf, type Threads } from "./data/tree.ts";
-import { ThreadMap } from "./map.tsx";
+import { Asking, ThreadMap } from "./map.tsx";
 import { Branches, BranchHere, StartThread } from "./marks.tsx";
-import { BranchIcon, stateOf } from "./names.tsx";
-import { ThreadView } from "./thread.tsx";
+import { BranchIcon } from "./names.tsx";
+import { noteShown, openThreads, toLine } from "./open.ts";
+import { Path, ThreadView } from "./thread.tsx";
 import "./threads.css";
 
 const actions = (message: Message) => <BranchHere message={message} />;
@@ -22,114 +30,142 @@ const below = (message: Message) => <Branches message={message} />;
 
 const NONE: Threads = new Map();
 
-export function SessionThreads({
-  session,
-  project,
-  at,
-  map = false,
-}: {
+interface TabProps {
   session: Session;
   project: Project;
-  /** The thread that is open. */
-  at?: string | undefined;
-  /** Nothing but the map, where there is no room for more. */
-  map?: boolean;
-}) {
-  const { id } = session;
-  const known = useThreads(id);
-  const { threads = NONE, doing } = known ?? {};
-  const isOpen = session.state === "open" && project.state === "open";
-  const thread = at === undefined ? undefined : threads.get(at);
+  /** Each time this grows, the keyboard comes here. */
+  turned: number;
+}
+
+const isOpenIn = ({ session, project }: TabProps): boolean =>
+  session.state === "open" && project.state === "open";
+
+export function MainLine(props: TabProps) {
+  const { id } = props.session;
+  const threads = useThreads(id)?.threads ?? NONE;
   const line = useMemo(() => ({ session: id }), [id]);
-  const isBeside = at !== undefined || map;
-  const aside = useRef<HTMLElement>(null);
-  const isKnown = known !== undefined;
-  useEffect(() => {
-    if (!map || !isKnown) return;
-    const here = aside.current?.querySelector<HTMLElement>("[aria-current]");
-    focusAfterOpening(here);
-  }, [map, isKnown]);
   return (
     <SessionScreen
-      session={session}
-      project={project}
-      actions={isOpen ? actions : undefined}
+      {...props}
+      actions={isOpenIn(props) ? actions : undefined}
       below={below}
       buttons={<StartThread line={line} />}
-      tools={
-        threads.size > 0 && <ToThreads session={id} threads={threads} at={at} />
-      }
-      besides={isBeside}
-      aside={
-        (threads.size > 0 || isBeside) && (
-          <aside className="threads" aria-label="Threads" ref={aside}>
-            {threads.size > 0 && doing && (
-              <ThreadMap
-                session={session}
-                threads={threads}
-                doing={doing}
-                at={thread?.id}
-              />
-            )}
-            {thread ? (
-              <ThreadView
-                session={session}
-                project={project}
-                threads={threads}
-                thread={thread}
-                isOpen={isOpen}
-                actions={isOpen ? actions : undefined}
-                below={below}
-              />
-            ) : (
-              <div className="threads-empty">
-                <p className="soft">
-                  {at === undefined
-                    ? "Pick a thread on the map, or branch from any message to begin one. Threads can branch too."
-                    : known
-                      ? "This thread isn't here. It may never have been, or not any more."
-                      : "Looking for this thread."}
-                </p>
-                {isBeside && (
-                  <ButtonLink href={placeOf.session(id)}>
-                    Back to the main conversation
-                  </ButtonLink>
-                )}
-              </div>
-            )}
-          </aside>
-        )
-      }
+      tools={threads.size > 0 && <ToThreads session={id} threads={threads} />}
     />
   );
 }
 
-/** In the header, where the map is not on the screen. */
+export function OneThread({
+  thread: id,
+  ...props
+}: TabProps & { thread: string }) {
+  const { session, project, turned } = props;
+  const known = useThreads(session.id);
+  const { threads = NONE, doing } = known ?? {};
+  const isOpen = isOpenIn(props);
+  const thread = threads.get(id);
+  // Whoever opens it wants to talk to somebody. A closed one is only to read.
+  useLimitsFirst(isOpen);
+  useEffect(() => noteShown(session.id, id), [session.id, id]);
+  const tab = useRef<HTMLDivElement>(null);
+  const isLow = useIsLow(tab);
+  return (
+    <div className="threads" ref={tab}>
+      {threads.size > 0 && doing && (
+        <ThreadMap
+          session={session}
+          threads={threads}
+          doing={doing}
+          at={id}
+          isLow={isLow}
+          path={
+            thread && <Path session={session} threads={threads} thread={id} />
+          }
+        />
+      )}
+      {thread ? (
+        <ThreadView
+          session={session}
+          project={project}
+          threads={threads}
+          thread={thread}
+          isOpen={isOpen}
+          actions={isOpen ? actions : undefined}
+          below={below}
+          turned={turned}
+        />
+      ) : (
+        <div className="threads-empty">
+          <p className="soft">
+            {known
+              ? "This thread isn't here. It may never have been, or not any more."
+              : "Looking for this thread."}
+          </p>
+          {known && (
+            <ButtonLink
+              href={placeOf.thread(session.id)}
+              onClick={toLine(session.id, undefined, id)}
+            >
+              Back to the main conversation
+            </ButtonLink>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Whether the map would take the room of what is said below it. */
+function useIsLow(tab: RefObject<HTMLElement | null>): boolean {
+  const [isLow, setLow] = useState(false);
+  useLayoutEffect(() => {
+    const it = tab.current;
+    if (it === null) return;
+    const read = () => {
+      const scale = getComputedStyle(it).getPropertyValue("--text-scale");
+      // As in threads.css: with less than this the map has two rows at most.
+      setLow(it.clientHeight < 200 + 368 * (Number(scale) || 1));
+    };
+    read();
+    const sizes = new ResizeObserver(read);
+    sizes.observe(it);
+    const stop = watchTokens(read);
+    return () => {
+      sizes.disconnect();
+      stop();
+    };
+  }, [tab]);
+  return isLow;
+}
+
+/** In the header. It leads to the map, which is above each thread. */
 function ToThreads({
   session,
   threads,
-  at,
 }: {
   session: string;
   threads: Threads;
-  at: string | undefined;
 }) {
   const doing = useThreads(session)?.doing;
   const { all } = countOf(threads);
-  const asking = [...(doing ?? [])].some(
-    ([id, each]) => each === "asking" && id !== (at ?? MAIN),
-  );
   return (
     <span className="to-threads">
-      <ButtonLink weight="quiet" href={placeOf.threads(session)}>
+      <ButtonLink
+        weight="quiet"
+        title={all === 1 ? "1 thread" : `${all} threads`}
+        href={placeOf.threads(session)}
+        onClick={(event) => {
+          if (openThreads(session, threads)) event.preventDefault();
+        }}
+      >
         <BranchIcon />
-        {all === 1 ? "1 thread" : `${all} threads`}
-        {asking && (
-          <span className="map-state" data-doing="asking">
-            <WaitingDot />
-            {stateOf(undefined, "asking")}
+        <span>
+          {all}
+          <span className="to-threads-word">
+            {all === 1 ? " thread" : " threads"}
           </span>
-        )}
+        </span>
+        <Asking doing={doing} but={MAIN} />
       </ButtonLink>
     </span>
   );

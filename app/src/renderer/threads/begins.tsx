@@ -3,14 +3,14 @@
 
 import type { Message, Session, Thread } from "@goober/protocol";
 import type { MouseEvent, ReactNode } from "react";
-import { showMessage } from "../chat/data/talk.ts";
 import { Plain } from "../chat/text/text.tsx";
 import { plainName, SessionName, written } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
-import { goTo, placeOf } from "../nav/places.ts";
+import { placeOf } from "../nav/places.ts";
 import type { Beginning } from "./data/beginnings.ts";
 import type { Threads } from "./data/tree.ts";
-import { ThreadName } from "./names.tsx";
+import { nameOfThread, ThreadName } from "./names.tsx";
+import { openMessage } from "./open.ts";
 
 /** Enough to know which message it is. The style cuts it where it has to. */
 const EXCERPT = 300;
@@ -23,37 +23,6 @@ export function useAuthor(): (message: Message) => string {
     if (author === "assistant") return "the assistant";
     return author === "system" ? "Goober" : "you";
   };
-}
-
-/**
- * Go to a message in the main line or in a thread. The main line stays beside a
- * thread where there is room for both, and then nothing else changes.
- */
-export function goToMessage(
-  session: string,
-  thread: string | null,
-  { id, place }: Message,
-): void {
-  if (place === null) return;
-  const line = { session, thread: thread ?? undefined };
-  const show = () => showMessage(line, { id, place });
-  const main = document.querySelector(".session-body > .talk");
-  // The main line on the screen can be that of another session.
-  const isHere = `${location.hash}/`.startsWith(`${placeOf.session(session)}/`);
-  const isSeen =
-    isHere &&
-    thread === null &&
-    main?.checkVisibility({ visibilityProperty: true });
-  const address = placeOf.thread(session, line.thread);
-  if (isSeen || location.hash === address) {
-    show();
-    return;
-  }
-  // Not before it is on the screen: what is hidden cannot have the keyboard.
-  window.addEventListener("hashchange", () => requestAnimationFrame(show), {
-    once: true,
-  });
-  goTo(address);
 }
 
 export function Begins({
@@ -70,6 +39,8 @@ export function Begins({
   beginnings: readonly (Beginning | undefined)[];
 }) {
   const authorOf = useAuthor();
+  const own = chain.at(-1);
+  const name = own ? nameOfThread(threads, own) : "this thread";
   const all = chain.map((thread, at): ReactNode => {
     const message = beginnings[at]?.message;
     const parent = threads.get(thread.parent_thread_id ?? "");
@@ -88,7 +59,7 @@ export function Begins({
     const go = (event: MouseEvent) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return;
       event.preventDefault();
-      goToMessage(session.id, thread.parent_thread_id, message);
+      openMessage(message, own?.id);
     };
     return (
       <li key={thread.id}>
@@ -113,7 +84,7 @@ export function Begins({
   });
   const before = all.slice(0, -1);
   return (
-    <section className="begins" aria-label="What this thread begins with">
+    <section className="begins" aria-label={`What ${name} begins with`}>
       <p className="note">It begins with everything said up to this:</p>
       {before.length > 0 && (
         <details>

@@ -96,6 +96,8 @@ export interface Shown {
 /** Where the reader is, to come back to. At the end it is undefined. */
 export interface Position {
   id: string;
+  /** Of that message in the line. */
+  place: number;
   /** How far the message begins below the upper edge, in pixels. */
   offset: number;
 }
@@ -170,9 +172,10 @@ export class Conversation {
     earlier: "idle",
   };
 
-  constructor(line: Line, source: Source) {
+  constructor(line: Line, source: Source, position?: Position) {
     this.line = line;
     this.#source = source;
+    this.position = position;
   }
 
   // Both are handed to React as they are.
@@ -249,7 +252,7 @@ export class Conversation {
     try {
       do {
         this.#loadAgain = false;
-        this.#take(await this.#source.list(this.#ask(FIRST_PAGE)));
+        this.#take(await this.#end());
         this.#failures = 0;
       } while (this.#loadAgain);
     } catch (error) {
@@ -266,6 +269,27 @@ export class Conversation {
     } finally {
       this.#loading = false;
     }
+  }
+
+  /**
+   * With what the reader was at, the first time. It is shown at once then, and
+   * not after the end was.
+   */
+  async #end(): Promise<MessagePage> {
+    let page = await this.#source.list(this.#ask(FIRST_PAGE));
+    const wanted = this.#chunks.length === 0 ? this.position?.place : undefined;
+    while (
+      wanted !== undefined &&
+      page.earlier !== null &&
+      (page.messages[0]?.place ?? 0) > wanted
+    ) {
+      const before = await this.#source.list(
+        this.#ask(CHAT_LIMITS.page, page.earlier),
+      );
+      const messages = [...before.messages, ...page.messages];
+      page = { ...page, messages, earlier: before.earlier };
+    }
+    return page;
   }
 
   /**

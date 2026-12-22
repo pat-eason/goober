@@ -6,6 +6,7 @@ import type {
   AddRepository,
   AddSessionAgent,
   AddTask,
+  AdoptWorkLayout,
   Agent,
   AgentDetails,
   AllowedSite,
@@ -310,6 +311,8 @@ export interface Calls {
   "work_layout.marks": Call<OfProject, PlaceMarks[]>;
   "work_layout.elsewhere": Call<ListElsewhere, ProgramElsewhere[]>;
   "work_layout.find": Call<FindProgram, ProgramPlace>;
+  // For a session that the user has just begun with a message.
+  "work_layout.adopt": Call<AdoptWorkLayout, WorkLayout>;
   // Only for something that the user clicked.
   "work_layout.take": Call<TakeProgram, WorkLayout>;
   "repository.add": Call<AddRepository, Versioned<RepositoryDetails>>;

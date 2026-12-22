@@ -38,6 +38,20 @@ export const ConnectingIcon = () => (
   </Icon>
 );
 
+/** What else can be done with the thing beside it. */
+export const MoreIcon = () => (
+  <Icon>
+    <path strokeWidth={2.2} d="M3.500 8h.010M8 8h.010M12.500 8h.010" />
+  </Icon>
+);
+
+/** There is more below it, or there would be. */
+export const DownIcon = () => (
+  <Icon>
+    <path d="M4.500 6.500 8 10l3.500-3.500" />
+  </Icon>
+);
+
 /**
  * Something waits on the user. It goes beside words that say what, and only
  * this has the colour for it.

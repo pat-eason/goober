@@ -30,6 +30,7 @@ import { useOpen } from "./merge/endings.ts";
 import { MergeForm } from "./merge/form.tsx";
 import { LetGo } from "./merge/let-go.tsx";
 import { nameOfLine, nameOfThread, ThreadName } from "./names.tsx";
+import { toLine } from "./open.ts";
 
 export function ThreadView({
   session,
@@ -45,7 +46,7 @@ export function ThreadView({
   thread: Thread;
   /** The session and its project are open. */
   isOpen: boolean;
-} & Pick<TalkProps, "actions" | "below">) {
+} & Pick<TalkProps, "actions" | "below" | "turned">) {
   const { id, status } = thread;
   const chain = useMemo(() => chainOf(threads, id), [threads, id]);
   const beginnings = useBeginnings(chain);
@@ -54,11 +55,14 @@ export function ThreadView({
     [beginnings],
   );
   const [isEnding, setEnding] = useOpen(id);
+  const section = useRef<HTMLElement>(null);
   const closeForm = () => {
     setEnding(false);
     // After the field, which takes the keyboard when it is back.
     requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>("[data-brings-back]")?.focus(),
+      section.current
+        ?.querySelector<HTMLElement>("[data-brings-back]")
+        ?.focus(),
     );
   };
   const where = { session, threads, thread };
@@ -69,7 +73,11 @@ export function ThreadView({
     whyClosed(thread, isOpen)
   );
   return (
-    <section className="thread" aria-label={nameOfThread(threads, thread)}>
+    <section
+      className="thread"
+      aria-label={nameOfThread(threads, thread)}
+      ref={section}
+    >
       <Header
         key={id}
         session={session}
@@ -104,13 +112,12 @@ export function ThreadView({
             />
           )
         }
-        focus
       />
     </section>
   );
 }
 
-/** Where the thread is, what it is called, and what its agents know. */
+/** What the thread is called, where it comes from, and what its agents know. */
 function Header({
   session,
   threads,
@@ -130,7 +137,6 @@ function Header({
   const parent = chain.at(-2);
   return (
     <header className="thread-header">
-      <Path session={session} threads={threads} above={chain.slice(0, -1)} />
       <Title threads={threads} thread={thread} />
       <p className="note">
         <Lead
@@ -152,22 +158,33 @@ function Header({
 /** Above this many lines, those in the middle are only on the map. */
 const MOST_ABOVE = 3;
 
-function Path({
+export function Path({
   session,
   threads,
-  above,
+  thread,
 }: {
   session: Session;
   threads: Threads;
-  above: readonly Thread[];
+  /** The one in whose tab this is. */
+  thread: string;
 }) {
+  const chain = chainOf(threads, thread);
+  const above = chain.slice(0, -1);
+  const own = chain.at(-1);
   const to = nameOfLine(session, threads, above.at(-1));
   const left = above.length >= MOST_ABOVE ? above.length - 1 : 0;
+  const link = (id: string | undefined) => ({
+    href: placeOf.thread(session.id, id),
+    onClick: toLine(session.id, id, thread),
+  });
   return (
-    <nav className="thread-path" aria-label="Where this thread is">
+    <nav
+      className="thread-path"
+      aria-label={`Where ${own ? nameOfThread(threads, own) : "this thread"} is`}
+    >
       <ButtonLink
         weight="quiet"
-        href={placeOf.thread(session.id, above.at(-1)?.id)}
+        {...link(above.at(-1)?.id)}
         aria-label={`Back to ${to}`}
         title={`Back to ${to}`}
       >
@@ -175,7 +192,7 @@ function Path({
       </ButtonLink>
       <ol>
         <li>
-          <a href={placeOf.session(session.id)}>
+          <a {...link(undefined)}>
             <SessionName of={session} />
           </a>
         </li>
@@ -188,7 +205,7 @@ function Path({
         )}
         {above.slice(left).map((each) => (
           <li key={each.id}>
-            <a href={placeOf.thread(session.id, each.id)}>
+            <a {...link(each.id)}>
               <ThreadName threads={threads} thread={each} />
             </a>
           </li>

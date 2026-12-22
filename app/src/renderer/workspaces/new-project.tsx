@@ -41,6 +41,7 @@ import {
   readRefs,
   readRoot,
   saveSetup,
+  useAttempts,
   useRepositories,
 } from "./data.ts";
 import { RunChoice } from "./run-choice.tsx";
@@ -82,7 +83,13 @@ export function NewProject({
           channel={wanted}
           cancel={way?.href ?? placeOf.home}
           done={(id, name) => {
-            if (way === undefined) return goTo(placeOf.project(id));
+            // The page shows how a copy is made and set up. In a folder that is
+            // there already the first session can begin.
+            const isBeingMade = useAttempts.getState()[id] !== undefined;
+            if (way === undefined)
+              return goTo(
+                isBeingMade ? placeOf.projectPage(id) : placeOf.project(id),
+              );
             // The screen that they go back to shows it to everybody else.
             announce(`${name} is made.`);
             goTo(way.href);

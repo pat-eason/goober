@@ -710,6 +710,7 @@ test("layout_restored_and_shared: two sessions, each as it was left", async ({
   await desk.show();
   await desk.shows(first);
   await desk.tab("server").click();
+  await desk.isReady();
   await desk.type("echo $x there");
   await desk.reads(/^kept there$/m);
   await other.show();
@@ -974,11 +975,15 @@ test("workarea_a11y_tokens: Tab goes from each row to what is below it, and then
       if (tab) return `panel ${rows.findIndex((it) => it.contains(tab)) + 1}`;
       return it?.getAttribute("role") ?? "outside";
     });
-  /** A terminal shows it with its cursor, and everything else with a ring. */
+  /**
+   * A terminal shows it with its cursor, and everything else with a ring. That
+   * of the message is around the whole box.
+   */
   const isSeen = () =>
     desk.page.evaluate(() => {
       const it = document.activeElement as HTMLElement;
-      const { outlineStyle, outlineWidth } = getComputedStyle(it);
+      const shows = it.closest(".talk-end:has(textarea:focus)") ?? it;
+      const { outlineStyle, outlineWidth } = getComputedStyle(shows);
       const hasRing = outlineStyle !== "none" && outlineWidth !== "0px";
       return hasRing || it.matches(".xterm-helper-textarea");
     });

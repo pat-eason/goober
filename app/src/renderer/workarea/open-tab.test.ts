@@ -13,7 +13,9 @@ vi.stubGlobal("window", {
   goober: { onStatus: () => {}, onEvent: () => {}, onDelivery: () => {} },
 });
 const { Area } = await import("./data/area.ts");
-const { checkRoom, openTab, planOpening } = await import("./open-tab.ts");
+const { checkRoom, openTab, planOpening, turnTab } = await import(
+  "./open-tab.ts"
+);
 
 const tab = (id: string, kind: LayoutTab["kind"] = "terminal"): LayoutTab => ({
   id,
@@ -89,6 +91,19 @@ test("open_tab_places: in a narrow window what opens beside is shown", async () 
   expect(fronts(stored())).toEqual(["a of 2", "r of 2"]);
   // Still without the keyboard, which nobody has asked for.
   expect(area.state()).toMatchObject({ inUse: "q", turned: {} });
+});
+
+test("turn_a_thread_tab: a tab goes to another one, and to its tab if it has one", async () => {
+  const { area, stored } = await start(
+    pane("p", [tab("main", "session"), tab("a", "thread"), tab("c", "thread")]),
+  );
+  await turnTab("a", { kind: "thread", ref: "b" }, area);
+  expect(fronts(stored())).toEqual(["b of 3"]);
+  expect(area.state()).toMatchObject({ turned: { "thread/b": 1 }, turns: 1 });
+  await turnTab("a", { kind: "thread", ref: "c" }, area);
+  expect(fronts(stored())).toEqual(["c of 3"]);
+  // What was shown there stays where it is.
+  expect(tabFor(stored(), { kind: "thread", ref: "b" })?.id).toBe("a");
 });
 
 test("open_tab_places: where nothing is on display there is nowhere to open it", async () => {

@@ -182,17 +182,21 @@ export function Log({
     return () => nearness.end();
   }, []);
 
-  // Where the user was the last time, or the end.
+  // Where the user was the last time, or the end. Nothing can be there yet.
+  const isThere = chunks.length > 0;
   useLayoutEffect(() => {
     const box = scroller.current as HTMLElement;
     const { position } = conversation;
     if (position) restore(box, position);
     else goDown(box);
     last.current = box.scrollTop;
+    if (!isThere) return;
     return () => {
-      conversation.position = follows.current ? undefined : positionIn(box);
+      conversation.position = follows.current
+        ? undefined
+        : positionIn(box, conversation);
     };
-  }, [conversation, goDown]);
+  }, [conversation, goDown, isThere]);
 
   // Everything that can make it higher or lower: a message, a piece of one, a
   // wider window, a larger text, a higher field below it.
@@ -375,12 +379,15 @@ function firstSeen(
   return undefined;
 }
 
-function positionIn(box: HTMLElement): Position | undefined {
+function positionIn(
+  box: HTMLElement,
+  conversation: Conversation,
+): Position | undefined {
   const { element, top } = firstSeen(box, messagesIn(box)) ?? {};
   const id = element?.dataset.message;
-  return id === undefined || top === undefined
-    ? undefined
-    : { id, offset: top };
+  if (id === undefined || top === undefined) return undefined;
+  const place = conversation.message(id)?.message.place;
+  return place == null ? undefined : { id, place, offset: top };
 }
 
 function restore(box: HTMLElement, { id, offset }: Position): void {

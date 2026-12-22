@@ -6,25 +6,37 @@ import { addressOf, parseRoute } from "../shell/routes.ts";
 export const HOME = "home";
 export const PROJECTS = "projects";
 export const AGENTS = "agents";
+/** Parts of a project, after its id. */
+export const PAGE = "page";
+export const NEW = "new";
+/** Parts of a session, after its id. A tab has its kind there: see session/. */
+export const MAIN = "main";
+export const THREADS = "threads";
 
 export const placeOf = {
   home: addressOf(HOME),
   everything: addressOf(PROJECTS),
   channel: (id: string) => addressOf(PROJECTS, "channel", id),
+  /** To go on there: the session used last, or a new one. */
   project: (id: string) => addressOf(PROJECTS, "project", id),
+  /** Its sessions, and where its files are. */
+  projectPage: (id: string) => addressOf(PROJECTS, "project", id, PAGE),
   projectSettings: (id: string) =>
     addressOf(PROJECTS, "project", id, "settings"),
+  /** A session that begins with the first message in it. */
+  newIn: (project: string) => addressOf(PROJECTS, "project", project, NEW),
+  /** As the user left it. */
   session: (id: string) => addressOf(PROJECTS, "session", id),
-  /** All the threads of a session, where they don't fit beside it. */
+  /** The thread that was shown last, with the map of all of them. */
   threads: (session: string) =>
-    addressOf(PROJECTS, "session", session, "threads"),
+    addressOf(PROJECTS, "session", session, THREADS),
   /** Without a thread it is the main line. */
   thread: (session: string, thread?: string) =>
     addressOf(
       PROJECTS,
       "session",
       session,
-      ...(thread === undefined ? [] : ["thread", thread]),
+      ...(thread === undefined ? [MAIN] : ["thread", thread]),
     ),
   sessionSettings: (id: string) =>
     addressOf(PROJECTS, "session", id, "settings"),

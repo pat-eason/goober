@@ -45,9 +45,13 @@ const NOT_CONNECTED = explainCode("not_connected");
 
 /** Puts the keyboard into the box, where there is one already. */
 export function toMessageBox(): boolean {
-  const box = document.querySelector<HTMLElement>(".home-card textarea");
-  box?.focus();
-  return box !== null;
+  const box = document.querySelector<HTMLElement>(
+    ":is(.home-card, .new-session) textarea",
+  );
+  // Another tab can be in front of it.
+  if (!box?.checkVisibility()) return false;
+  box.focus();
+  return true;
 }
 
 /** Puts words into the box, after what is there. The user sends them. */
@@ -186,7 +190,11 @@ export function Start({
 }
 
 /** What has to come first, and the way there. */
-function Missing({ need: { title, text, label, href, code } }: { need: Need }) {
+export function Missing({
+  need: { title, text, label, href, code },
+}: {
+  need: Need;
+}) {
   useEffect(() => announce(`${title} ${text}`), [title, text]);
   return (
     <div className="home-need" data-need={code}>
@@ -202,7 +210,7 @@ function Missing({ need: { title, text, label, href, code } }: { need: Need }) {
 }
 
 /** The folder of the project isn't as it should be. Talking works without it. */
-function Folder({ project }: { project: Project }) {
+export function Folder({ project }: { project: Project }) {
   const { line } = useFolder(project);
   if (line === undefined) return null;
   return (
@@ -210,7 +218,7 @@ function Folder({ project }: { project: Project }) {
       <p className="home-need-text" role="status">
         {line}
       </p>
-      <ButtonLink href={placeOf.project(project.id)}>
+      <ButtonLink href={placeOf.projectPage(project.id)}>
         See what you can do
       </ButtonLink>
     </div>

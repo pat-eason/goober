@@ -64,6 +64,11 @@ export interface AreaState {
    * the keyboard goes there.
    */
   turned: Readonly<Record<string, number>>;
+  /**
+   * How often the user has gone to a tab. Everything else that puts another one
+   * in front leaves it as it is.
+   */
+  turns: number;
 }
 
 /** What the engine would have said, by its code. It explains itself the same. */
@@ -119,7 +124,11 @@ export class Area {
     filled: undefined,
     isNarrow: false,
     turned: {},
+    turns: 0,
   };
+  /** More than 0 while several changes are one for whoever listens. */
+  #together = 0;
+  #isUntold = false;
 
   constructor(place: Place, engine: LayoutEngine) {
     this.place = place;
@@ -131,6 +140,17 @@ export class Area {
     this.#listeners.add(changed);
     return () => this.#listeners.delete(changed);
   };
+
+  /** What is changed in `run` is told as one, once all of it is done. */
+  together<T>(run: () => T): T {
+    this.#together += 1;
+    try {
+      return run();
+    } finally {
+      this.#together -= 1;
+      if (this.#together === 0 && this.#isUntold) this.#tellAll();
+    }
+  }
 
   /** Ask again how it is now. Also once there is a connection. */
   refresh(): void {
@@ -201,17 +221,20 @@ export class Area {
 
   /**
    * Bring a tab to the front, wherever it is, and take the user to its pane.
-   * Resolves once that is stored.
+   * Only for what the user does. Resolves once that is stored.
    */
   goTo(id: string, keyboard: boolean): Promise<void> {
-    const { layout } = this.#state;
+    const { layout, turns } = this.#state;
     const stack = layout && stackWith(layout, id);
     const tab = stack?.tabs.find((tab) => tab.id === id);
     if (stack === undefined || tab === undefined) return Promise.resolve();
-    const stored = this.change((now) => showTab(now, id), { again: true });
-    this.use(stack.id);
-    if (keyboard) this.turnTo(tab);
-    return stored;
+    return this.together(() => {
+      const stored = this.change((now) => showTab(now, id), { again: true });
+      this.use(stack.id);
+      if (keyboard) this.turnTo(tab);
+      this.#set({ turns: turns + 1 });
+      return stored;
+    });
   }
 
   /** There is room for one pane only. The arrangement stays as it is. */
@@ -331,6 +354,12 @@ export class Area {
   #set(change: Partial<AreaState>): void {
     const next = { ...this.#state, ...change };
     this.#state = next.layout === undefined ? next : settled(next, next.layout);
+    if (this.#together > 0) this.#isUntold = true;
+    else this.#tellAll();
+  }
+
+  #tellAll(): void {
+    this.#isUntold = false;
     for (const listener of [...this.#listeners]) listener();
   }
 }
