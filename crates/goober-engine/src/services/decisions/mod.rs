@@ -55,7 +55,7 @@ pub(super) use answer::{deliver, goes_on_in, is_whole};
 pub(super) use follow::{
     Origin, concerned, copies, forget, plan_is_gone, thread_back, thread_let_go, told_of,
 };
-pub use handoff::{for_envelope, given, record};
+pub use handoff::{for_envelope, given, not_started, record};
 pub use outside::{
     AssistantDecision, AssistantDecisions, Caller, NewDecision, OutsideDecision, OutsideDecisions,
     Raised,

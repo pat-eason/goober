@@ -532,6 +532,36 @@ fn decision_told_open_then_decided() {
     assert_eq!(app.of_run_now(&next)[0], "Decision 1, decided: the same");
 }
 
+/// A build that never started was told nothing, and what it would have been told
+/// does not keep it.
+#[test]
+fn a_build_that_never_started() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let session = room.session.as_str();
+    let ask = |app: &mut Follower, question: &str| {
+        ask(app, session, None, &asking(question, &["Yes", "No"]))
+    };
+    let made = ask(&mut app, "Is it made?");
+    app.choose(&made, 1).expect("decides");
+    let open = ask(&mut app, "Is it open?");
+    let (run, _) = app.build(session);
+    let both = [&made, &open].map(id);
+    for decision in &both {
+        assert_eq!(app.decision(decision)["builds"][0]["run_id"], json!(run));
+    }
+    drop(app);
+    // The next engine finds a run without a program.
+    let engine = crash_and_restart(engine);
+    let mut app = Follower::enter(&engine);
+    let of_run = app.code("decisions.of_run", json!({"id": run}));
+    assert_eq!(of_run, "coding_run_not_found");
+    for decision in &both {
+        assert_eq!(app.decision(decision)["builds"], json!([]));
+    }
+}
+
 /// AC16: a closed session takes no message. Its agents hear of it when it is
 /// opened again, each decision once and in the order in which they were made.
 #[test]

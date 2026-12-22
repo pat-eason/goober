@@ -1885,6 +1885,7 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | `decision.moved` | decision | It is in the plan of `data.to_session_id` now and not in that of `data.from_session_id`. Null is none. Also when a session was purged |
 | `decision.purged` | decision | Its text was deleted |
 | `decisions.collected` | message | It asked something. Read `decisions.blocks` again |
+| `decisions.not_given` | coding_run | Its program never started, so it was told nothing |
 | `message.queued`, with `data.decision_id` | message | It tells the agents of a decision |
 | `message.placed` | message | It has its place now, without a burst |
 | `project.decisions_suggest_set` | project | |

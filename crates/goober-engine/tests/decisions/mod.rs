@@ -4,12 +4,19 @@
 
 use std::collections::BTreeSet;
 use std::process::Command;
+use std::sync::Arc;
 
-use goober_engine::decisions::{Caller, Decisions, NewDecision, for_envelope, given, record};
+use goober_engine::agents::{Entered, Errand};
+use goober_engine::decisions::{
+    Caller, Decisions, NewDecision, for_envelope, given, not_started, record,
+};
 use goober_engine::tasks::{Asks, Handoff, TaskError};
+use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::{Empty, ErrorBody};
-use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as V};
+use goober_store::{
+    Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as V, WriteTx,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -114,7 +121,29 @@ struct Time {
     time: Option<i64>,
 }
 
+/// What a handoff does for the builds that it has entered and that never started.
+struct TakesBack;
+
+impl Errand for TakesBack {
+    fn enter(
+        &self,
+        _: &mut WriteTx<'_>,
+        _: &Entered<'_>,
+    ) -> Result<Option<String>, WorkspaceError> {
+        Ok(None)
+    }
+
+    fn started(&self, _: &mut WriteTx<'_>, _: &Id) -> Result<(), WorkspaceError> {
+        Ok(())
+    }
+
+    fn not_started(&self, tx: &mut WriteTx<'_>, run: &Id) -> Result<(), WorkspaceError> {
+        Ok(not_started(tx, run)?)
+    }
+}
+
 fn add_methods(context: &Context, registry: &mut Registry) {
+    context.agents.set_recovery(Arc::new(TakesBack));
     // A build from the plan of a session, with what the engine says that it is
     // told, as a handoff will start one.
     let (database, tasks) = (context.database.clone(), context.tasks.clone());

@@ -3,13 +3,17 @@
 //!
 //! [`given`] is the only way from a decision to a coding tool. It leaves out what
 //! the user did not choose, the reason and the opinion by never reading them.
+//!
+//! Whoever starts a build puts [`for_envelope`] into the text for the tool and
+//! [`record`] into the event with the run, both of the same [`given`] and in one
+//! transaction. When the program does not start they call [`not_started`].
 
 use goober_protocol::decisions::{
     DecisionSince, DecisionState, DecisionThen, HandoffDecided, HandoffDecisions, HandoffOpen,
     RunDecision, RunDecisions,
 };
 use goober_protocol::workspace::Versioned;
-use goober_store::{Id, RowChange, StoreError, Value};
+use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use goober_tasks::envelope::{self, Part};
 use goober_tasks::limits;
 use goober_text::visible;
@@ -116,6 +120,30 @@ pub fn record(run: &Id, given: &HandoffDecisions) -> Result<Vec<RowChange>, Stor
         .iter()
         .map(|it| row(&it.id, it.revision, DecisionState::Open.as_str(), None));
     decided.chain(open).collect()
+}
+
+/// The program of this run did not start, so it was given nothing. To be called
+/// before the run is taken out of the database, which cannot be done while
+/// something says what it was given.
+pub fn not_started(tx: &mut WriteTx<'_>, run: &Id) -> Result<(), StoreError> {
+    let given = tx.query(
+        "SELECT decision_id FROM decision_asked WHERE coding_run_id = ?1 ORDER BY decision_id",
+        [run.as_str()],
+        |row| row.get::<_, String>(0),
+    )?;
+    if given.is_empty() {
+        return Ok(());
+    }
+    let mut event = NewEvent::new(Actor::System, "decisions.not_given", "coding_run", run);
+    for decision in given {
+        let key = [
+            ("coding_run_id", run.into()),
+            ("decision_id", (&Id::parse(&decision)?).into()),
+        ];
+        event = event.row(RowChange::delete("decision_asked", key));
+    }
+    tx.append(event)?;
+    Ok(())
 }
 
 /// How a decision is now for a build that was given it, and in words.
