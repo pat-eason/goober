@@ -2,6 +2,7 @@ use std::sync::LazyLock;
 
 use super::*;
 use crate::context::{Body, Entry, Render, Speaker, Viewer, render};
+use crate::decision::{Decision, Writer};
 use crate::testing::{AGENTS, Numbers, agent, conversation, handle, says, user, viewer};
 use crate::thread_merge::{Content, Line, Merge};
 use crate::tokens::KnownPrefixes;
@@ -30,6 +31,7 @@ fn came_back(content: Content) -> Entry {
 fn ana() -> Viewer {
     Viewer {
         suggest_tasks: true,
+        raise_decisions: true,
         ..viewer("ana")
     }
 }
@@ -47,6 +49,12 @@ fn everything() -> Vec<Entry> {
         },
         says(Speaker::App, "ben did not reply again."),
         came_back(Content::Note(text("Start with the soil."))),
+        Entry::Decision(Decision {
+            version: 1,
+            number: 4,
+            question: (Writer::Assistant, text("Which wall?")),
+            answer: (Writer::User, text("The one in the south.")),
+        }),
         says(agent("ben"), "The wall faces north."),
     ]
 }
@@ -82,7 +90,10 @@ fn each_part_is_what_the_render_writes_for_it() {
         match part {
             Part::Instructions => viewer.persona = String::new(),
             Part::Profile => viewer.about_user = String::new(),
-            Part::Plan => viewer.suggest_tasks = false,
+            Part::Plan => {
+                viewer.suggest_tasks = false;
+                viewer.raise_decisions = false;
+            }
             Part::Conversation | Part::Threads => {}
         }
         entries.retain(|entry| {
@@ -90,6 +101,7 @@ fn each_part_is_what_the_render_writes_for_it() {
                 Entry::Message { .. } => Part::Conversation,
                 Entry::ProfileEdit { .. } => Part::Profile,
                 Entry::Merge(_) => Part::Threads,
+                Entry::Decision(_) => Part::Plan,
             }
         });
         size(&render(&viewer, &entries))
@@ -100,6 +112,7 @@ fn each_part_is_what_the_render_writes_for_it() {
             persona: String::new(),
             about_user: String::new(),
             suggest_tasks: false,
+            raise_decisions: false,
             ..ana()
         };
         size(&render(&bare, &[]))
