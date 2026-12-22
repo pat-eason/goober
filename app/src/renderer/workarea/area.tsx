@@ -32,7 +32,13 @@ import { useMarks } from "./data/marks.ts";
 import { DividerLine } from "./divider.tsx";
 import { useKeptFocus, useKeys } from "./keyboard.ts";
 import type { Action } from "./keys.ts";
-import { factsOf, fullName, kindOf, useFacts } from "./kinds/kinds.ts";
+import {
+  type Doubt,
+  factsOf,
+  fullName,
+  kindOf,
+  useFacts,
+} from "./kinds/kinds.ts";
 import { startTerminal } from "./kinds/terminal.tsx";
 import {
   type Divider,
@@ -171,7 +177,11 @@ function Panes({
     setOverlay({ ...next, number: opened.current });
   };
   const [renaming, setRenaming] = useState<{ tab: string; from: Keyboard }>();
-  const [closing, setClosing] = useState<{ tab: LayoutTab; from: Keyboard }>();
+  const [closing, setClosing] = useState<{
+    tab: LayoutTab;
+    from: Keyboard;
+    why: Doubt;
+  }>();
 
   // What is on display ----------------------------------------------------------
 
@@ -206,6 +216,24 @@ function Panes({
     const inRow = activeElement?.closest(".tab-bar");
     return inRow && section.current?.contains(inRow) ? "row" : undefined;
   };
+  /**
+   * For what takes the engine a moment. Answers with where the keyboard is by
+   * then, or with nowhere if the user has gone away from the tab meanwhile.
+   */
+  const followKeyboard = (tab: LayoutTab): (() => Keyboard) => {
+    const from = keyboardAt(tab);
+    const { activeElement: before } = document;
+    return () => {
+      const { activeElement: now } = document;
+      // It is on the page itself once what had it is gone.
+      if (now === before || now === document.body) return from;
+      const parts = [idOf(tab), idOf(tab, "panel")];
+      const isHere = parts.some((id) =>
+        document.getElementById(id)?.contains(now),
+      );
+      return isHere ? keyboardAt(tab) : undefined;
+    };
+  };
   /** Give the keyboard back to where the user had it. */
   const settle = (from: Keyboard) => {
     const now = area.state();
@@ -228,24 +256,38 @@ function Panes({
 
   const remove = (tab: LayoutTab) =>
     area.change((now) => withoutTab(now, tab.id), { again: true });
+  // The engine takes a moment to find out. Who presses the key twice in it means
+  // one tab, and is asked once.
+  const leaving = useRef(new Set<string>());
   const close = (tab: LayoutTab) => {
     // As it is now, and not when this was drawn.
     const { closes } = factsOf(tab.kind, tab.ref);
     const kind = kindOf(tab.kind);
-    const from = keyboardAt(tab);
+    const keyboard = followKeyboard(tab);
     const { ref } = tab;
     if (closes === "never" || closes === "not_now") {
       const text = kind?.stays ?? "Goober is still finding out what runs here.";
       toast({ text });
-    } else if (closes === "asks" && kind?.Closing) setClosing({ tab, from });
-    else
-      void tell(
-        (async () => {
-          if (ref !== null) await kind?.close?.(ref);
-          await remove(tab);
-          settle(from);
-        })(),
-      );
+      return;
+    }
+    if (leaving.current.has(tab.id)) return;
+    leaving.current.add(tab.id);
+    const end = async () => {
+      if (ref !== null && closes === "asks") {
+        const find = kind?.closeIfIdle;
+        const why = find ? await find(ref) : "unknown";
+        if (why !== undefined) {
+          setClosing({ tab, from: keyboard(), why });
+          return;
+        }
+      } else if (ref !== null) await kind?.close?.(ref);
+      const from = keyboard();
+      const stored = remove(tab);
+      // Not once that is stored, because the user goes on meanwhile.
+      settle(from);
+      await stored;
+    };
+    void tell(end().finally(() => leaving.current.delete(tab.id)));
   };
 
   const move = (what: Moved, to: Spot, done: string) => {
@@ -627,6 +669,7 @@ function Panes({
           key={closing.tab.id}
           id={closing.tab.ref}
           facts={facts(closing.tab.kind, closing.tab.ref)}
+          why={closing.why}
           remove={() => remove(closing.tab)}
           done={() => {
             setClosing(undefined);

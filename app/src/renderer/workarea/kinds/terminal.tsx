@@ -19,36 +19,31 @@ import {
 } from "../open-tab.ts";
 import {
   type ClosingProps,
+  type Doubt,
   fullName,
   type PanelProps,
   registerKind,
   type TabFacts,
 } from "./kinds.ts";
-import { defaultName, numbersOf, ownName } from "./names.ts";
+import { defaultName, ownName } from "./names.ts";
 
 const KIND: TabKind = "terminal";
-
-let from: terminals.Terminals | undefined;
-let numbers: ReturnType<typeof numbersOf> = new Map();
-function numberOf(id: string): number | undefined {
-  const now = terminals.all();
-  if (from !== now) numbers = numbersOf(now.values());
-  from = now;
-  return numbers.get(id);
-}
 
 function facts(id: string | null): TabFacts {
   const terminal = terminals.all().get(id ?? "");
   const own = ownName(terminal?.name);
   const name =
-    own === undefined ? defaultName(numberOf(id ?? "")) : { name: own };
-  // It was deleted, or the app doesn't know yet which ones there are.
-  if (terminal === undefined && !terminals.areKnown())
-    return { ...name, closes: "not_now" };
-  if (terminal?.state === "running") return { ...name, closes: "asks" };
+    own === undefined ? defaultName(terminal?.number) : { name: own };
+  if (terminal === undefined)
+    // It was deleted, or the app doesn't know yet which ones there are. The
+    // engine has the last word on whether it runs.
+    return terminals.areKnown()
+      ? { ...name, over: true, closes: "asks" }
+      : { ...name, closes: "not_now" };
+  if (terminal.state === "running") return { ...name, closes: "asks" };
   // An engine that is told to stop ends all shells, and each says that it failed.
   // Their screens are gone with it, so there is nothing to look into either.
-  const status = terminal?.screen ? terminal.exit_code : undefined;
+  const status = terminal.screen ? terminal.exit_code : undefined;
   return {
     ...name,
     over: true,
@@ -106,8 +101,7 @@ export function OpenTerminal({
 /** Another one where this one was, in the same folder and with its name. */
 async function startAgain(
   area: Area,
-  { id, cwd, project_id, name: own }: Terminal,
-  shown: string,
+  { id, cwd, project_id }: Terminal,
 ): Promise<void> {
   const { layout } = area.state();
   const tab = layout && tabFor(layout, { kind: KIND, ref: id });
@@ -117,11 +111,9 @@ async function startAgain(
     project: project_id ?? undefined,
     cwd: cwd === "purged" ? undefined : cwd.text,
     size: sizeFor(area, where),
+    inPlaceOf: id,
   });
   await openTab(KIND, next, where, { area });
-  // What it was called goes on, also when that was only its number.
-  const name = own && own !== "purged" ? own.text : shown;
-  await terminals.renameTerminal(next, name);
   await terminals.closeTerminal(id);
 }
 
@@ -138,15 +130,15 @@ function Panel({ id, place, facts, shown, held, turned, close }: PanelProps) {
       turned={turned}
       onAgain={async () => {
         const terminal = terminals.all().get(id);
-        if (terminal) await startAgain(areaOf(place), terminal, name);
+        if (terminal) await startAgain(areaOf(place), terminal);
       }}
       onClose={close}
     />
   );
 }
 
-/** Whatever runs in it can have something to lose, and nobody can see what. */
-const Closing = ({ id, facts, remove, done }: ClosingProps) => (
+/** Only for one that is not known to be idle. */
+const Closing = ({ id, facts, why, remove, done }: ClosingProps) => (
   <Confirm
     title={`End "\u2068${fullName(facts)}\u2069"?`}
     action="End it"
@@ -156,12 +148,16 @@ const Closing = ({ id, facts, remove, done }: ClosingProps) => (
     }}
     close={done}
   >
-    <p>
-      Whatever runs in it ends too, and what is on its screen is gone. Goober
-      can't see whether that would lose something.
-    </p>
+    <p>{DOUBTS[why]}</p>
   </Confirm>
 );
+
+// Not that all of it ends: what was started with `nohup` can go on.
+const DOUBTS: Record<Doubt, string> = {
+  busy: "Something is still running in it. That usually ends too, and what is on its screen is gone.",
+  unknown:
+    "Whatever runs in it ends too, and what is on its screen is gone. Goober can't see whether that would lose something.",
+};
 
 registerKind({
   kind: KIND,
@@ -170,6 +166,7 @@ registerKind({
   Panel,
   keep: true,
   rename: terminals.renameTerminal,
+  closeIfIdle: terminals.closeIfIdle,
   Closing,
   close: terminals.closeTerminal,
 });

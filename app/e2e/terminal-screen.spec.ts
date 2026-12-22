@@ -109,6 +109,8 @@ test("closing asks while something runs, and not afterwards", async ({
   const page = await start(goober);
   await openShell(page);
   await openShell(page);
+  await page.keyboard.type("sleep 100 &\n");
+  await shows(page, /^\[1\] \d+$/m);
   await page.locator(".tab-close").click();
   await expect(dialog(page)).toContainText('End "\u{2068}Terminal 2\u{2069}"?');
   // Return, pressed out of habit, ends nothing.

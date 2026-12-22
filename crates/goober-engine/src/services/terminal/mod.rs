@@ -26,8 +26,9 @@ use std::time::{Duration, Instant};
 use goober_protocol::handshake::Token;
 use goober_protocol::message::{Empty, ErrorBody, ErrorCode};
 use goober_protocol::terminal::{
-    self as wire, AttachTerminal, Attached, DetachTerminal, ListTerminals, RenameTerminal,
-    ResizeTerminal, SpawnTerminal, StreamBinding, TerminalInput, TerminalLimits, TerminalScreen,
+    self as wire, AttachTerminal, Attached, CloseTerminal, ClosedTerminal, DetachTerminal,
+    ListTerminals, RenameTerminal, ResizeTerminal, SpawnTerminal, StreamBinding, TerminalActivity,
+    TerminalInput, TerminalLimits, TerminalScreen,
 };
 use goober_protocol::workspace::{ById, Page, Versioned};
 use goober_pty::{End, ExitStatus, GridMode, Pty, PtyError, Screen, TermSize, Terminal};
@@ -51,11 +52,14 @@ use crate::subscriptions::Subscriptions;
 use super::Context;
 use super::workspace::WorkspaceError;
 use input::Input;
+use quiet::Runs;
 pub(crate) use streams::{Bound, Claim, Streams};
 
 mod input;
 mod names;
+mod numbers;
 mod place;
+mod quiet;
 mod rows;
 mod streams;
 
@@ -114,6 +118,7 @@ struct Running {
 struct Live {
     id: Id,
     terminal: Terminal,
+    runs: Runs,
     input: Input,
     hook_token: Token,
     /// The connection that last used it.
@@ -232,7 +237,8 @@ impl Terminals {
         let login = Login::current();
         let hook_token = new_token().map_err(|err| internal(&err))?;
         let env = self.environment(&login, &start, &hook_token)?;
-        let program = if start.argv.is_empty() {
+        let is_shell = start.argv.is_empty();
+        let program = if is_shell {
             login.shell(env)
         } else {
             login.run(env, &start.argv)
@@ -251,6 +257,7 @@ impl Terminals {
             ..
         } = start;
         let (entered, path) = (id.clone(), folder.path);
+        let is_of_run = matches!(owner, Owner::CodingRun(_));
         store.write(move |tx| {
             let project = start_place.check(tx, &path)?;
             rows::enter(tx, &entered, &owner, project.as_ref(), &path)?;
@@ -271,9 +278,15 @@ impl Terminals {
         };
         tracing::info!(terminal = %id, pid = terminal.pid(), "terminal started");
 
+        let runs = match (is_of_run, is_shell) {
+            (true, _) => Runs::CodingRun,
+            (false, true) => Runs::shell(terminal.pid()),
+            (false, false) => Runs::Program,
+        };
         let live = Arc::new(Live {
             id,
             terminal,
+            runs,
             input: Input::default(),
             hook_token,
             holder: Mutex::new(connection),
@@ -378,6 +391,11 @@ impl Terminals {
     /// End a program, with force if it does not go by itself.
     async fn stop(&self, live: &Live) {
         live.terminal.end(End::HangUp);
+        self.see_off(live).await;
+    }
+
+    /// Wait for a program that was hung up, but not for ever.
+    async fn see_off(&self, live: &Live) {
         if timeout(GRACE, live.ended()).await.is_err() {
             live.terminal.end(End::Kill);
             if timeout(KILL_WAIT, live.ended()).await.is_err() {
@@ -406,6 +424,24 @@ impl Terminals {
         self.stop(&live).await;
         self.running().terminals.remove(id);
         Ok(())
+    }
+
+    /// Like [`close`](Self::close), but only when nothing would be lost by it.
+    /// Otherwise everything goes on, and this says why.
+    pub async fn close_if_idle(
+        &self,
+        origin: &AppOrigin,
+        id: &str,
+    ) -> Result<Option<TerminalActivity>, WorkspaceError> {
+        let live = self.hold(origin, id)?;
+        if live.terminal.exit_status().is_none() {
+            if let Err(found) = live.hang_up_if_idle().await {
+                return Ok(Some(found));
+            }
+            self.see_off(&live).await;
+        }
+        self.running().terminals.remove(id);
+        Ok(None)
     }
 
     /// End every program. Nothing can be started after this.
@@ -449,8 +485,21 @@ impl Terminals {
                 cols: size.cols,
                 rows: size.rows,
                 finishing: live.look().finishing,
+                activity: None,
             });
         }
+    }
+
+    /// [`get`](Self::get), and what goes on in it at this moment.
+    async fn get_with_activity(
+        &self,
+        id: String,
+    ) -> Result<Versioned<wire::Terminal>, WorkspaceError> {
+        let mut found = self.get(id).await?;
+        if let (Some(screen), Ok(live)) = (&mut found.value.screen, self.live(&found.value.id)) {
+            screen.activity = live.activity();
+        }
+        Ok(found)
     }
 
     /// What a terminal shows at this moment. `None` as for
@@ -777,7 +826,7 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
         |it, origin, params: SpawnTerminal| async move { it.start(&origin, params.into()).await },
     );
     on.add("terminal.get", |it, _, params: ById| async move {
-        it.get(params.id).await
+        it.get_with_activity(params.id).await
     });
     on.add("terminal.list", |it, _, params: ListTerminals| async move {
         it.list(params).await
@@ -817,9 +866,18 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("terminal.kill", |it, origin, params: ById| async move {
         it.kill(&origin, &params.id).await
     });
-    on.add("terminal.close", |it, origin, params: ById| async move {
-        it.close(&origin, &params.id).await.map(|()| Empty {})
-    });
+    on.add(
+        "terminal.close",
+        |it, origin, params: CloseTerminal| async move {
+            let refused = if params.only_if_idle {
+                it.close_if_idle(&origin, &params.id).await?
+            } else {
+                it.close(&origin, &params.id).await?;
+                None
+            };
+            Ok(ClosedTerminal { refused })
+        },
+    );
 }
 
 impl From<SpawnTerminal> for Start {
@@ -833,7 +891,9 @@ impl From<SpawnTerminal> for Start {
             id: Id::new(),
             argv: params.argv,
             place,
-            owner: Owner::Shell,
+            owner: Owner::Shell {
+                in_place_of: params.in_place_of,
+            },
             inherit: params.env_allowlist,
             env: Vec::new(),
             cols: params.cols,

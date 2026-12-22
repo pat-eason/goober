@@ -884,6 +884,7 @@ test("open_tab_places: in the pane in use, or beside, and never in anybody's way
   await desk.shows(
     `${SESSION} [A plan, Plan] | [A thread, Thread] ${TOOL}, Coding agent`,
   );
+  await expect(desk.dialog).toHaveCount(0);
   await desk.press("Meta+w");
   await first.ends();
   await desk.shows(
