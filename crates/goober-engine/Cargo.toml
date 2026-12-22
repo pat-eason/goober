@@ -22,6 +22,7 @@ goober-files = { path = "../goober-files" }
 # What the hook program sends. The program itself is not part of the engine.
 goober-hook = { path = "../goober-hook" }
 goober-paths = { path = "../goober-paths" }
+goober-pr = { path = "../goober-pr" }
 goober-protocol = { path = "../goober-protocol" }
 goober-pty = { path = "../goober-pty" }
 goober-search = { path = "../goober-search" }

@@ -1,0 +1,35 @@
+[
+  {
+    "bucket": "pass",
+    "completedAt": "2026-03-01T10:02:30Z",
+    "description": "",
+    "event": "pull_request",
+    "link": "https://github.com/acme/shop/actions/runs/1/job/1",
+    "name": "build",
+    "startedAt": "2026-03-01T10:00:00Z",
+    "state": "SUCCESS",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "pass",
+    "completedAt": "2026-03-01T10:00:20Z",
+    "description": "",
+    "event": "pull_request",
+    "link": "https://github.com/acme/shop/actions/runs/1/job/2",
+    "name": "lint",
+    "startedAt": "2026-03-01T10:00:00Z",
+    "state": "SUCCESS",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "pass",
+    "completedAt": "2026-03-01T10:05:00Z",
+    "description": "The preview is ready",
+    "event": "",
+    "link": "https://ci.example.com/acme/shop/7",
+    "name": "preview",
+    "startedAt": "2026-03-01T10:05:00Z",
+    "state": "SUCCESS",
+    "workflow": ""
+  }
+]

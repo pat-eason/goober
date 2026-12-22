@@ -557,6 +557,7 @@ dependencies = [
  "goober-files",
  "goober-hook",
  "goober-paths",
+ "goober-pr",
  "goober-protocol",
  "goober-pty",
  "goober-search",
@@ -609,6 +610,14 @@ name = "goober-paths"
 version = "0.0.0"
 dependencies = [
  "tempfile",
+]
+
+[[package]]
+name = "goober-pr"
+version = "0.0.0"
+dependencies = [
+ "goober-text",
+ "serde_json",
 ]
 
 [[package]]

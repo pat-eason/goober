@@ -177,9 +177,9 @@ mod tests {
             for row in rows {
                 // New columns come last. An old row has nothing in them, or the
                 // default: every project is asked to suggest tasks, and to bring
-                // up what the user has to decide.
+                // up what the user has to decide, and none asks GitHub anything.
                 let added = match table.as_str() {
-                    "project" => "|Integer(1)|Integer(1)",
+                    "project" => "|Integer(1)|Integer(1)|Integer(0)",
                     _ => "",
                 };
                 let same = |new: &&String| {
@@ -504,6 +504,50 @@ mod tests {
         let store = crate::Store::open(dir.path()).expect("opens");
         assert!(projections(dir.path()) == migrated);
         drop(store);
+    }
+
+    /// No project asks GitHub anything because Goober was updated. What the user
+    /// decides later is in the log.
+    #[test]
+    fn pr_status_switch_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "pr_status_switch");
+        let project = seed_first(&store).id("project").clone();
+        store.close().expect("closes");
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let on = |store: &crate::Store| {
+            let found = store.read(|r| {
+                r.query("SELECT id FROM project WHERE pr_status <> 0", [], |row| {
+                    row.get::<_, String>(0)
+                })
+            });
+            found.expect("reads")
+        };
+        assert_eq!(on(&store), [""; 0]);
+        let migrated = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        let set = |value: i64| {
+            let project = project.clone();
+            store.write(move |tx| {
+                let row = RowChange::update(
+                    "project",
+                    [("id", (&project).into())],
+                    [("pr_status", value.into())],
+                );
+                let event =
+                    NewEvent::new(Actor::User, "project.pr_status_set", "project", &project);
+                tx.append(event.row(row))
+            })
+        };
+        set(1).expect("turns it on");
+        assert!(matches!(set(2), Err(StoreError::Constraint(_))));
+        assert_eq!(on(&store), [project.as_str()]);
+        let filled = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled && filled != migrated);
     }
 
     #[test]

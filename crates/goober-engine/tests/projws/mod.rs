@@ -31,6 +31,7 @@ pub mod changes;
 mod errand;
 pub mod files;
 pub mod inbox;
+mod pr;
 pub mod removal;
 
 /// Not a test. [`Scene`] runs this binary again with only this in it.
@@ -48,6 +49,7 @@ fn engine_process() {
         removal::add_methods(context, registry);
         errand::add_methods(context, registry);
         inbox::add_methods(context, registry);
+        pr::add_methods(context, registry);
     });
 }
 

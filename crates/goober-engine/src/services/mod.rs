@@ -16,6 +16,7 @@ use chatgpt_tokens::ChatGptTokens;
 use decisions::Decisions;
 use files::Files;
 use inbox::Inbox;
+use pr_status::PrStatuses;
 use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
 use providers_litellm::LiteLlmSettings;
@@ -39,6 +40,7 @@ mod events;
 pub mod files;
 pub mod inbox;
 mod models;
+pub mod pr_status;
 pub mod project_workspace;
 pub mod project_workspace_removal;
 pub mod project_workspace_runner;
@@ -80,6 +82,7 @@ pub struct Context {
     pub thread_merges: ThreadMerges,
     pub work_layouts: WorkLayouts,
     pub inbox: Inbox,
+    pub pr_statuses: PrStatuses,
 }
 
 impl Context {
@@ -127,7 +130,15 @@ impl Context {
             decisions.clone(),
             project_workspaces.clone(),
         );
+        let pr_statuses = PrStatuses::new(
+            database.clone(),
+            subscriptions.clone(),
+            project_workspaces.clone(),
+            changes.clone(),
+            data_dir,
+        );
         Self {
+            pr_statuses,
             decisions,
             agents,
             work_layouts,
@@ -180,5 +191,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     changes::register(&mut registry, &context.changes);
     work_layout::register(&mut registry, context);
     inbox::register(&mut registry, context);
+    pr_status::register(&mut registry, &context.pr_statuses);
     registry
 }

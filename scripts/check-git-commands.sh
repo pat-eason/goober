@@ -65,7 +65,7 @@ marks='crates/goober-engine/src/services/files/viewed.rs|let done = self.inner.d
 gate_fail_if_output "code that only reads files changes something" \
   "$(printf '%s\n' "$read_only" | grep -E "$changes|$deletes" | gate_except "$marks" || true)"
 # The code that says what has changed runs git, and only reads as well.
-looking='^(crates/goober-worktree/src/(changes|checkout|diff|filters|look|marks)|crates/goober-engine/src/services/changes(/.*)?)\.rs$'
+looking='^(crates/goober-worktree/src/(changes|checkout|diff|filters|head|look|marks)|crates/goober-engine/src/services/changes(/.*)?)\.rs$'
 gate_fail_if_output "code that only looks at changes changes something" \
   "$(gate_rust "$looking" | grep -E "$changes|$deletes" || true)"
 gate_fail_if_output "code that only reads files runs something" \
