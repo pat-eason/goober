@@ -276,6 +276,12 @@ pub fn seed_decisions(store: &Store, world: World) -> World {
     play(store, 13, world, decisions)
 }
 
+/// One more in each state that there is: dropped, decided and set aside with its
+/// thread, open and dropped with that thread, and one whose texts were deleted.
+pub fn seed_every_decision(store: &Store, world: World) -> World {
+    play(store, 16, world, every_decision)
+}
+
 fn play(
     store: &Store,
     canaries: usize,
@@ -1032,6 +1038,66 @@ fn decision(s: &mut Scene<'_, '_>, name: &'static str, texts: [&'static str; 4],
     let event = NewEvent::new(Actor::System, "test.added", "decision", &id).row(row);
     let event = decision_says(s, event, &id, 1, texts);
     s.tx.append(event).expect("appends");
+}
+
+fn every_decision(s: &mut Scene<'_, '_>) {
+    let dropped = [
+        "dropped question",
+        "dropped reason",
+        "dropped first answer",
+        "dropped second answer",
+    ];
+    decision(
+        s,
+        "dropped decision",
+        dropped,
+        vec![("number", 3i64.into())],
+    );
+    let end = vec![("state", "dropped".into()), UPDATED];
+    s.update("dropped decision", "decision", end);
+
+    let thread = |s: &Scene<'_, '_>, number: i64| {
+        vec![("number", number.into()), ("thread_id", s.id("thread"))]
+    };
+    let aside = ("set_aside_seq", Value::SEQ);
+    let decided = [
+        "aside question",
+        "aside reason",
+        "aside first answer",
+        "aside second answer",
+    ];
+    let row = thread(s, 4);
+    decision(s, "aside decision", decided, row);
+    let end = vec![
+        ("state", "decided".into()),
+        ("decided_position", 2i64.into()),
+        ("decided_seq", Value::SEQ),
+        aside.clone(),
+        UPDATED,
+    ];
+    s.update("aside decision", "decision", end);
+    let let_go = [
+        "let go question",
+        "let go reason",
+        "let go first answer",
+        "let go second answer",
+    ];
+    let row = thread(s, 5);
+    decision(s, "let go decision", let_go, row);
+    let end = vec![("state", "dropped".into()), aside, UPDATED];
+    s.update("let go decision", "decision", end);
+
+    let purged = [
+        "purged question",
+        "purged reason",
+        "purged first answer",
+        "purged second answer",
+    ];
+    decision(s, "purged decision", purged, vec![("number", 6i64.into())]);
+    let end = vec![("state", "dropped".into()), UPDATED];
+    s.update("purged decision", "decision", end);
+    let texts = s.world.contents(&purged);
+    s.tx.purge(Actor::User, &texts).expect("purges");
 }
 
 fn decisions(s: &mut Scene<'_, '_>) {

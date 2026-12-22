@@ -1,4 +1,6 @@
-//! Telling the agents of a conversation what the user has decided.
+//! Telling the agents of a conversation what the user has decided, and what of it
+//! no longer counts. Which of these they are told, and when, is the business of
+//! [`decisions`](crate::services::decisions).
 //!
 //! The message is Goober's and has no text of its own. It says which decision it
 //! is about, in which version and with which answer, and what the agents read is
@@ -9,18 +11,26 @@
 //! to go on, that one is written down as whom it is for, as with any message,
 //! and has its turn like for any message. Without one it needs no turn: it takes
 //! its place as soon as nobody is writing there.
+//!
+//! What has its place stays. What still waits can be taken back: nobody has read
+//! it.
 
 use std::collections::{BTreeSet, HashMap};
 
 use goober_chat::context::Body;
-use goober_chat::decision::{self, Decision, Writer};
-use goober_protocol::decisions::{DecisionNotice, DecisionWriter, DecisionWriterKind};
+use goober_chat::decision::{self, Decision, Said, Writer};
+use goober_protocol::decisions::{
+    DecisionNotice, DecisionSaid, DecisionWriter, DecisionWriterKind,
+};
 use goober_protocol::workspace::StoredText;
-use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
+use goober_store::{
+    Actor, ContentId, ContentKind, Id, NewEvent, RowChange, StoreError, Value, WriteTx,
+};
 use serde_json::json;
 
 use super::history::Place;
 use super::names::Names;
+use super::purge::message_purged;
 use crate::services::decisions::{shown, writer};
 use crate::services::workspace::{Rows, some_text};
 
@@ -31,8 +41,9 @@ pub(super) const KIND: &str = "decision";
 pub(in crate::services) struct Tells<'a> {
     pub decision: &'a Id,
     pub revision: u32,
-    /// The answer that the user chose.
-    pub position: u32,
+    pub said: DecisionSaid,
+    /// The answer that the user chose, when one counts.
+    pub position: Option<u32>,
 }
 
 /// Store the message for it. `go_on_with` is who replies to it, and None for
@@ -69,8 +80,8 @@ pub(in crate::services) fn tell(
             [
                 ("decision_id", tells.decision.into()),
                 ("revision", i64::from(tells.revision).into()),
-                ("said", "decided".into()),
-                ("position", i64::from(tells.position).into()),
+                ("said", tells.said.as_str().into()),
+                ("position", tells.position.map(i64::from).into()),
                 ("template", i64::from(decision::VERSION).into()),
                 ("created_seq", Value::SEQ),
             ],
@@ -85,6 +96,30 @@ pub(in crate::services) fn tell(
     tx.append(event)?;
     place_all(tx, place)?;
     Ok(id)
+}
+
+/// Take messages back that wait for their place, each with the conversation that
+/// it is for. What they tell is not true any more, and nobody has read it. They
+/// are gone altogether then, like every message that is deleted before its turn,
+/// and nothing says any more that they told somebody.
+pub(in crate::services) fn take_back(
+    tx: &mut WriteTx<'_>,
+    messages: &[(Id, Place)],
+) -> Result<(), StoreError> {
+    let mut texts = Vec::new();
+    for (message, place) in messages {
+        let sql = "SELECT body_content_id FROM message WHERE id = ?1 AND placed_seq IS NULL";
+        let body = tx.one(sql, [message.as_str()], |row| row.get::<_, String>(0))?;
+        // One with a place is part of the conversation, and stays.
+        let Some(body) = body else { continue };
+        texts.push(ContentId::parse(&body)?);
+        let told = RowChange::delete("decision_told", [("message_id", message.into())]);
+        tx.append(message_purged(Actor::System, message, place).row(told))?;
+    }
+    if !texts.is_empty() {
+        tx.purge(Actor::System, &texts)?;
+    }
+    Ok(())
 }
 
 /// Messages of a conversation that wait and need no turn, when nobody is writing
@@ -170,47 +205,58 @@ pub(super) fn read(db: &impl Rows, ids: &[String]) -> Result<HashMap<String, Tol
     let rows = db.rows(
         "SELECT t.message_id, m.created_seq, t.template, d.id, d.number,
            v.question_content_id, q.body, v.written_by, v.agent_id, v.pairing_id,
-           o.text_content_id, a.body, o.written_by, o.agent_id, o.pairing_id
+           o.text_content_id, a.body, o.written_by, o.agent_id, o.pairing_id, t.said
          FROM json_each(?1) AS j JOIN decision_told AS t ON t.message_id = j.value
            JOIN message AS m ON m.id = t.message_id
            JOIN content AS own ON own.id = m.body_content_id
            JOIN decision AS d ON d.id = t.decision_id
            JOIN decision_version AS v ON v.decision_id = t.decision_id AND v.revision = t.revision
-           JOIN decision_option AS o ON o.decision_id = t.decision_id
+           LEFT JOIN decision_option AS o ON o.decision_id = t.decision_id
              AND o.revision = t.revision AND o.position = t.position
            LEFT JOIN content AS q ON q.id = v.question_content_id
-           LEFT JOIN content AS a ON a.id = o.text_content_id
-         WHERE t.said = 'decided'",
+           LEFT JOIN content AS a ON a.id = o.text_content_id",
         [json!(ids).to_string()],
         |row| {
             let at = (row.get::<_, i64>(1)?, row.get::<_, u32>(2)?);
+            let said: String = row.get(15)?;
+            let has_answer = row.get::<_, Option<String>>(10)?.is_some();
             let notice = DecisionNotice {
                 decision_id: row.get(3)?,
                 number: row.get(4)?,
+                // The schema allows no other. This one makes nothing count.
+                said: DecisionSaid::from_name(&said).unwrap_or(DecisionSaid::Reopened),
                 question: some_text(row, 5, 6)?,
                 asked_by: writer(row, 7)?,
-                answer: some_text(row, 10, 11)?,
-                answer_by: writer(row, 12)?,
+                answer: has_answer.then(|| some_text(row, 10, 11)).transpose()?,
+                answer_by: has_answer.then(|| writer(row, 12)).transpose()?,
             };
             Ok((row.get::<_, String>(0)?, at, notice))
         },
     )?;
     let writers = rows
         .iter()
-        .flat_map(|(_, _, it)| [&it.asked_by, &it.answer_by]);
-    let writers: BTreeSet<_> = writers.filter_map(|it| it.agent_id.as_deref()).collect();
-    let agents = writers.into_iter().map(Id::parse);
+        .flat_map(|(_, _, it)| [Some(&it.asked_by), it.answer_by.as_ref()]);
+    let writers = writers.flatten().filter_map(|it| it.agent_id.as_deref());
+    let agents = writers.collect::<BTreeSet<_>>().into_iter().map(Id::parse);
     let names = Names::read(db, &agents.collect::<Result<Vec<_>, _>>()?)?;
     let told = rows.into_iter().map(|(id, (seq, version), notice)| {
+        let answer = notice.answer_by.as_ref().zip(notice.answer.as_ref());
+        let answer = answer.map(|(by, text)| quoted(&names, seq, by, text));
         let decision = Decision {
             version,
             number: notice.number,
             question: quoted(&names, seq, &notice.asked_by, &notice.question)?,
-            answer: quoted(&names, seq, &notice.answer_by, &notice.answer)?,
+            said: match (notice.said, answer.transpose()?) {
+                (DecisionSaid::Decided, Some((by, text))) => Said::Decided(by, text),
+                (DecisionSaid::Changed, Some((by, text))) => Said::Changed(by, text),
+                (DecisionSaid::Dropped, _) => Said::Dropped,
+                // The schema has an answer for each of the others.
+                _ => Said::Reopened,
+            },
         };
         let notice = DecisionNotice {
             question: shown(notice.question),
-            answer: shown(notice.answer),
+            answer: notice.answer.map(shown),
             ..notice
         };
         Ok((id, Told { decision, notice }))

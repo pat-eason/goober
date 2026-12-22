@@ -62,14 +62,16 @@ pub struct Decision {
     pub question: StoredText,
     /// Who asked. That is who wrote the message, and not whom it names.
     pub asked_by: DecisionWriter,
-    /// Two to four.
+    /// Two to four from whoever asked, and maybe one after them that the user has
+    /// written instead.
     pub answers: Vec<DecisionAnswer>,
     /// What the writer would take, and why. Goober cannot tell whether it is
     /// true.
     pub opinion: Option<DecisionOpinion>,
     /// Something in the texts was written out because nobody would see it.
     pub has_hidden: bool,
-    /// The position of the answer that the user chose, and when that was.
+    /// The position of the answer that the user chose, and when that was. For a
+    /// dropped one it is the answer that counted before, and counts no longer.
     pub decided: Option<Decided>,
     /// The session in whose plan it is. The user can move it. Null for none.
     pub plan_session_id: Option<String>,
@@ -84,9 +86,10 @@ pub struct Decision {
     /// The thread was let go. No build is given it until the user wants that, or
     /// has the thread back. See `decisions.restore`.
     pub set_aside: bool,
-    /// Which conversation has been told what was decided. Null while none has,
-    /// as when its session is closed, and when that message was deleted. Then it
-    /// is not told again.
+    /// Which conversation has been told how it is now: what was decided, or that
+    /// no answer counts any more. Null while none has, as when its session is
+    /// closed or nobody was ever told of an answer, and when that message was
+    /// deleted. Then it is not told again.
     pub told: Option<DecisionTold>,
     /// Until when an open one is put off in the inbox. It does not wait then.
     pub later: Option<InboxLater>,
@@ -247,8 +250,15 @@ pub struct AnswerDecision {
     pub decision_id: String,
     /// The one that the user was shown.
     pub revision: u32,
-    /// Which of its answers.
-    pub position: u32,
+    /// Which of its answers. Either this or `own_text`, and never both.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub position: Option<u32>,
+    /// What the user has written instead, in one line of at most 200 characters.
+    /// It becomes the last answer of a new revision, and is chosen with that.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub own_text: Option<String>,
     /// The agent that is to reply to it, by its id. That costs money, as every
     /// reply does. Without it nobody replies.
     #[serde(default)]
@@ -453,12 +463,47 @@ pub enum DecisionSince {
 pub struct DecisionNotice {
     pub decision_id: String,
     pub number: u32,
+    /// What the user did then. A later message can say something else, and only
+    /// the last one about a decision counts.
+    pub said: DecisionSaid,
     /// As it was when the agents were told, also if it has changed since.
     pub question: StoredText,
     pub asked_by: DecisionWriter,
-    /// The one that the user chose.
-    pub answer: StoredText,
-    pub answer_by: DecisionWriter,
+    /// The one that the user chose. Null when no answer counts any more.
+    pub answer: Option<StoredText>,
+    pub answer_by: Option<DecisionWriter>,
+}
+
+/// What a message tells the agents about a decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
+pub enum DecisionSaid {
+    /// The user has chosen this answer.
+    Decided,
+    /// This one counts now, and the one that they were told before no longer.
+    Changed,
+    /// The answer that they were told no longer counts, and there is none.
+    Reopened,
+    /// The same, and the question needs none any more.
+    Dropped,
+}
+
+impl DecisionSaid {
+    /// As it is stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Decided => "decided",
+            Self::Changed => "changed",
+            Self::Reopened => "reopened",
+            Self::Dropped => "dropped",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let all = [Self::Decided, Self::Changed, Self::Reopened, Self::Dropped];
+        all.into_iter().find(|it| it.as_str() == name)
+    }
 }
 
 /// Parameters of `project.set_decisions_suggest`.
@@ -470,8 +515,9 @@ pub struct SetDecisionsSuggest {
     pub decisions_suggest: bool,
 }
 
-/// What a purge did to decisions. Open ones go with the message that asked. What
-/// the user decided stays, and is one of the copies.
+/// What a purge did to decisions. One without an answer that counts goes with the
+/// message that asked. What the user decided stays, and is one of the copies. So
+/// does one that a deleted message only told of.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
 pub struct DecisionsPurged {
@@ -502,6 +548,11 @@ mod tests {
             assert_eq!(serde_json::to_value(kind).expect("writes"), name);
             assert_eq!(kind.as_str(), name);
         }
+        for name in ["decided", "changed", "reopened", "dropped"] {
+            let said = DecisionSaid::from_name(name).expect("what was said");
+            assert_eq!(serde_json::to_value(said).expect("writes"), name);
+            assert_eq!(said.as_str(), name);
+        }
         for outcome in DecisionOutcome::ALL {
             let name = outcome.as_str();
             assert_eq!(serde_json::to_value(outcome).expect("writes"), name);
@@ -526,14 +577,17 @@ mod tests {
     fn an_answer_names_what_was_shown() {
         let read = |value| serde_json::from_value::<AnswerDecision>(value);
         let whole = json!({"decision_id": "d", "revision": 1, "position": 2});
-        assert_eq!(read(whole.clone()).expect("reads").go_on_with, None);
-        for part in ["decision_id", "revision", "position"] {
+        let answer = read(whole.clone()).expect("reads");
+        assert_eq!((answer.go_on_with, answer.own_text), (None, None));
+        for part in ["decision_id", "revision"] {
             let mut without = whole.clone();
             without.as_object_mut().expect("an object").remove(part);
             assert!(read(without).is_err(), "{part}");
         }
-        // Nobody can send an answer of their own this way.
-        for more in ["answer", "text", "why", "actor"] {
+        let own = json!({"decision_id": "d", "revision": 1, "own_text": "Neither"});
+        assert_eq!(read(own).expect("reads").position, None);
+        // Nobody can say whose words they are, or why.
+        for more in ["answer", "text", "why", "actor", "written_by"] {
             let mut with = whole.clone();
             with[more] = json!("x");
             assert!(read(with).is_err(), "{more}");

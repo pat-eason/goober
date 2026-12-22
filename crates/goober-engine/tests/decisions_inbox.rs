@@ -129,8 +129,7 @@ fn inbox_decision_answer() {
     assert_eq!(app.click(&item, &choose(1)), stale());
     let decision = ask(&mut app, session, None, &asking("Changed?", &["Yes", "No"]));
     let item = app.in_inbox().remove(0);
-    let revised = json!({"decision": decision["id"], "question": "New?", "answers": ["No", "Yes"]});
-    app.call("test.revise", revised);
+    app.edit(&decision, "New?", &["No", "Yes"]).expect("edits");
     assert_eq!(app.click(&item, &choose(1)), stale());
     let item = app.in_inbox().remove(0);
     assert_eq!(item["detail"]["decision"]["question"]["text"], "New?");
@@ -150,14 +149,27 @@ fn a_long_one_is_decided_on_its_page() {
     let long = |letter: &str, count: usize| letter.repeat(count);
     let answers = ["a", "b", "c", "d"].map(|it| long(it, 200));
     let answers = answers.each_ref().map(String::as_str);
-    // Exactly as much as there is room for, and all that there can be.
     let whole = asking_with(&long("q", 200), &answers, 1, &long("w", 300));
-    ask(&mut app, session, None, &whole);
+    let decision = ask(&mut app, session, None, &whole);
     let item = app.in_inbox().remove(0);
     let texts = item["detail"]["decision"].to_string();
     assert!(texts.contains(&long("w", 300)), "{texts}");
     assert_eq!(item["answers"].as_array().map(Vec::len), Some(4));
-    app.click(&item, &choose(4)).expect("decides");
+    // Exactly as much as there is room for, and all that there can be: with an
+    // answer of the user's own that they have taken back.
+    let own = app
+        .answer_own(&decision, &long("e", 200))
+        .expect("own words");
+    app.reopen(&own).expect("opens again");
+    let item = app.in_inbox().remove(0);
+    let texts = item["detail"]["decision"].to_string();
+    assert!(
+        texts.contains(&long("w", 300)) && texts.contains(&long("e", 200)),
+        "{texts}"
+    );
+    assert_eq!(item["answers"].as_array().map(Vec::len), Some(5));
+    assert_eq!(item["note"], Value::Null);
+    app.click(&item, &choose(5)).expect("decides");
 
     // A character that nobody sees is written out, and is longer that way.
     let hidden = "\u{202e}".repeat(200);

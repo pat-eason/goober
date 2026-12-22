@@ -282,4 +282,29 @@ test("suggestions_beside_question: neither is taken, and the message says why", 
   await button(dialog, "Delete these too").click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".log")).not.toContainText("Asked by");
+
+  // One without an answer that counts is named, too. The message only told of it.
+  await say("DECISION: Which size?\n- Small\n- Large");
+  const next = await decisions<DecisionList>(ws, "decisions.list", {
+    project_id: project,
+    scope: "all",
+  });
+  const { id, revision } = next.open[0] ?? {};
+  const shown = { decision_id: id, revision };
+  await decisions(ws, "decisions.answer", { ...shown, position: 2 });
+  await ws.quiet(session);
+  await decisions(ws, "decisions.drop", {
+    ...shown,
+    state: "decided",
+    position: 2,
+  });
+  const told = page.locator(".log .message", { hasText: "Asked by" }).last();
+  await expect(told).toContainText("dropped");
+  await told.hover();
+  await button(told, "Delete this message").click();
+  await button(dialog, "Delete it for good").click();
+  await expect(dialog.locator(".kept li")).toHaveText([
+    "1 question that is open again or dropped",
+    "1 message that told agents of a decision",
+  ]);
 });

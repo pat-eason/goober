@@ -121,8 +121,8 @@ fn decision_message_contained() {
     assert_eq!(
         message["decision"],
         json!({
-            "decision_id": decision["id"], "number": 1, "question": {"text": question},
-            "asked_by": by, "answer": {"text": hostile.replace('\u{202e}', "<U+202E>")},
+            "decision_id": decision["id"], "number": 1, "said": "decided",
+            "question": {"text": question}, "asked_by": by, "answer": {"text": hostile.replace('\u{202e}', "<U+202E>")},
             "answer_by": by,
         })
     );

@@ -364,7 +364,12 @@ fn decision(
     };
     if more.note.is_none() {
         let positions = decision.answers.iter().map(|it| it.position);
-        more.answers = words::to_choose(positions, place.is_some());
+        let hears = match (place, &decision.session_id) {
+            (Some(_), _) => words::Hears::Agents,
+            (None, Some(_)) => words::Hears::ThreadIsGone,
+            (None, None) => words::Hears::NobodyAsked,
+        };
+        more.answers = words::to_choose(positions, &hears);
     }
     Ok(InboxDetail::Decision(Box::new(decision)))
 }

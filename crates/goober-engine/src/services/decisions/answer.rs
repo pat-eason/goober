@@ -9,17 +9,17 @@ use std::collections::HashSet;
 
 use goober_protocol::decisions::{AnswerDecision, Decision, DecisionState, MoveDecision};
 use goober_protocol::threads::ThreadStatus;
-use goober_protocol::workspace::{SessionState, StoredText, Versioned};
-use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
+use goober_protocol::workspace::{StoredText, Versioned};
+use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value};
 
+use super::own::Choice;
 use super::rows::{find, parse};
+use super::tell::tell_how_it_is;
 use super::{DecisionError, Decisions};
 use crate::bound::{Kind, same};
 use crate::connection::AppOrigin;
-use crate::services::chat::told::{Tells, tell};
 use crate::services::chat::{Place, can_go_on};
 use crate::services::tasks::{check_project_open, open_plan};
-use crate::services::threads::session_state;
 use crate::services::workspace::{Rows, versioned};
 
 const USER: Actor = Actor::User;
@@ -45,7 +45,7 @@ pub(super) fn change(
     RowChange::update("decision", [("id", decision.into())], set)
 }
 
-fn wrong_state() -> DecisionError {
+pub(super) fn wrong_state() -> DecisionError {
     DecisionError::refused(
         "decision_wrong_state",
         "that cannot be done with this decision now",
@@ -61,7 +61,8 @@ pub(in crate::services) fn is_whole(it: &Decision) -> bool {
 
 impl Decisions {
     /// Decide. The only place where that happens, for the page, the
-    /// conversation and the inbox.
+    /// conversation and the inbox. An answer that the user wrote themselves is
+    /// stored and chosen in one step, so there is never one that nobody chose.
     ///
     /// The agents of the conversation that asked are told, once, and nobody is
     /// asked to reply, unless the user has chosen who goes on.
@@ -73,6 +74,7 @@ impl Decisions {
         let go_on_with = params.go_on_with.as_deref();
         let go_on_with = go_on_with.map(Id::parse).transpose();
         let go_on_with = go_on_with.map_err(|_| nobody_there())?;
+        let choice = Choice::new(params.position, params.own_text.as_deref())?;
         let (done, place) = self
             .write(move |tx| {
                 let id = parse(&params.decision_id)?;
@@ -84,42 +86,31 @@ impl Decisions {
                     &shown,
                     &(now.revision, now.state, is_whole(&now)),
                 )?;
-                if !now.answers.iter().any(|it| it.position == params.position) {
-                    return Err(DecisionError::refused(
-                        "answer_not_found",
-                        "this decision has no such answer",
-                    ));
-                }
+                let chosen = choice.settle(tx, &id, &now)?;
                 let row = change(
                     &id,
                     [
                         ("state", DecisionState::Decided.as_str().into()),
-                        ("decided_position", i64::from(params.position).into()),
+                        ("current_revision", i64::from(chosen.revision).into()),
+                        ("decided_position", i64::from(chosen.position).into()),
                         ("decided_seq", Value::SEQ),
                     ],
                 );
                 let event = event(USER, "decision.decided", &now.project_id, &id)?
-                    .data("revision", i64::from(params.revision))
-                    .data("position", i64::from(params.position));
+                    .data("revision", i64::from(chosen.revision))
+                    .data("position", i64::from(chosen.position));
+                // The version first: the decision points at it.
+                let event = chosen.version.into_iter().fold(event, NewEvent::row);
                 tx.append(event.row(row))?;
 
-                let place = open_place(tx, &now)?;
+                let mut goes_on = None;
                 if let Some(agent) = &go_on_with {
-                    let place = place.as_ref().ok_or_else(nobody_there)?;
-                    can_go_on(tx, place, agent)?;
+                    let place = open_place(tx, &now)?.ok_or_else(nobody_there)?;
+                    can_go_on(tx, &place, agent)?;
+                    goes_on = Some(place);
                 }
-                if let Some(place) = &place
-                    && session_is_open(tx, place)?
-                {
-                    let tells = Tells {
-                        decision: &id,
-                        revision: params.revision,
-                        position: params.position,
-                    };
-                    tell(tx, place, &tells, go_on_with.as_ref())?;
-                }
-                let done = versioned(tx, find(tx, &id)?)?;
-                Ok((done, place.filter(|_| go_on_with.is_some())))
+                tell_how_it_is(tx, &find(tx, &id)?, go_on_with.as_ref())?;
+                Ok((versioned(tx, find(tx, &id)?)?, goes_on))
             })
             .await?;
         // Only then is there anything to reply to. What waits there for a reply
@@ -256,54 +247,9 @@ pub(in crate::services) fn goes_on_in(
 }
 
 /// The same for a decision. None also when it was not asked in a conversation.
-fn open_place(db: &impl Rows, it: &Decision) -> Result<Option<Place>, StoreError> {
+pub(super) fn open_place(db: &impl Rows, it: &Decision) -> Result<Option<Place>, StoreError> {
     match &it.session_id {
         Some(session) => goes_on_in(db, session, it.thread_id.as_deref()),
         None => Ok(None),
     }
-}
-
-fn session_is_open(db: &impl Rows, place: &Place) -> Result<bool, DecisionError> {
-    Ok(session_state(db, &place.session)? == SessionState::Open)
-}
-
-/// Tell the agents of a session what was decided while they could not be told,
-/// each once and in the order in which the user decided: when the session is
-/// opened again, or a thread in it that was let go.
-pub(in crate::services) fn deliver(
-    tx: &mut WriteTx<'_>,
-    session: &Id,
-) -> Result<(), DecisionError> {
-    if session_state(tx, session)? != SessionState::Open {
-        return Ok(());
-    }
-    // A thread can have gone to another session, so it is not enough to look at
-    // those that were asked here.
-    let untold = tx.query(
-        "SELECT d.id FROM decision AS d
-         WHERE d.project_id = (SELECT project_id FROM session WHERE id = ?1)
-           AND d.state = 'decided' AND d.session_id IS NOT NULL
-           AND NOT EXISTS (SELECT 1 FROM decision_told AS t
-             WHERE t.decision_id = d.id AND t.created_seq > d.decided_seq)
-         ORDER BY d.decided_seq",
-        [session.as_str()],
-        |row| row.get::<_, String>(0),
-    )?;
-    for id in untold {
-        let id = Id::parse(&id)?;
-        let it = find(tx, &id)?;
-        let (Some(place), Some(decided), true) = (open_place(tx, &it)?, it.decided, is_whole(&it))
-        else {
-            continue;
-        };
-        if place.session == *session {
-            let tells = Tells {
-                decision: &id,
-                revision: it.revision,
-                position: decided.position,
-            };
-            tell(tx, &place, &tells, None)?;
-        }
-    }
-    Ok(())
 }

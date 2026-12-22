@@ -21,9 +21,15 @@ pub const WHY: usize = 300;
 
 /// Answers to one question. There are at least two.
 pub const ANSWERS: usize = 4;
+/// The same with one that the user has written instead of choosing.
+pub const ANSWERS_WITH_OWN: usize = ANSWERS + 1;
 
-/// Decisions of a project that wait for the user.
+/// Decisions of a project that wait for the user, for whoever wants to ask one
+/// more. The user is never kept from a question by it.
 pub const OPEN: usize = 5;
+/// The same for the user, who writes and brings back more than that only by
+/// mistake.
+pub const OPEN_FOR_USER: usize = 30;
 /// The same from one agent.
 pub const OPEN_PER_AGENT: usize = 2;
 /// What one agent can bring up in a project before the user writes something

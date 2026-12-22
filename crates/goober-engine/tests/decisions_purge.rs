@@ -180,13 +180,13 @@ fn an_older_revision_goes_too() {
         let first = Asked::new();
         let decision = ask(&mut app, session, None, &first.reply);
         let own = Canary::new();
-        let revised = json!({
-            "decision": decision["id"], "question": own.0, "answers": [own.0.clone() + " 1", "No"],
-        });
-        assert_eq!(app.call("test.revise", revised), 2);
+        let answers = [&*format!("{} 1", own.0), "No"];
+        let edited = app.edit(&decision, &own.0, &answers).expect("edits");
+        assert_eq!(edited["revision"], 2);
         // What was on the screen before is not what there is now.
         assert_eq!(app.choose(&decision, 1), Err("decision_stale".to_owned()));
         let decision = app.decision(&id(&decision));
+        assert_eq!(decision, edited);
         assert_eq!(decision["question"]["text"], own.0);
         assert_eq!(decision["asked_by"]["kind"], "user");
         if is_decided {
@@ -342,10 +342,7 @@ fn project_purge_reach() {
     let decision = ask(&mut app, session, None, &all[1].reply);
     let decided = app.choose(&decision, 1).expect("decides");
     let changed = ask(&mut app, session, None, &all[2].reply);
-    let revised = json!({
-        "decision": changed["id"], "question": "Anew?", "answers": ["Yes", "No"],
-    });
-    app.call("test.revise", revised);
+    app.edit(&changed, "Anew?", &["Yes", "No"]).expect("edits");
     let own_words = all.iter().flat_map(Asked::all).collect::<Vec<_>>();
     back_up(&engine.data_dir());
 

@@ -262,6 +262,7 @@ pub(super) struct OpenDecision {
     pub(super) id: Id,
     pub(super) revision: u32,
     pub(super) project: String,
+    /// When it was asked, or when the user opened it again.
     pub(super) since: i64,
     /// Where it was asked, or where that conversation goes on by now. None for
     /// one that was asked in no conversation.
@@ -285,14 +286,17 @@ fn open_decisions(
     now: i64,
 ) -> Result<Vec<OpenDecision>, StoreError> {
     let open = db.rows(
-        "SELECT d.id, d.current_revision, d.project_id, made.ts, d.session_id, d.thread_id
+        // One that was opened again has waited since then.
+        "SELECT d.id, d.current_revision, d.project_id, asked.ts, d.session_id, d.thread_id
          FROM decision AS d
            JOIN project AS p ON p.id = d.project_id AND p.state = 'open'
            JOIN decision_version AS v ON v.decision_id = d.id AND v.revision = d.current_revision
            JOIN content AS q ON q.id = v.question_content_id
-           JOIN events AS made ON made.seq = d.created_seq
+           JOIN events AS asked ON asked.seq = coalesce((SELECT max(e.seq) FROM events AS e
+             WHERE e.entity_type = 'decision' AND e.entity_id = d.id
+               AND e.kind = 'decision.reopened'), d.created_seq)
          WHERE d.state = 'open' AND (?1 IS NULL OR d.project_id = ?1)
-         ORDER BY d.created_seq",
+         ORDER BY asked.seq",
         [project],
         |row| {
             let asked_in: (Option<String>, Option<String>) = (row.get(4)?, row.get(5)?);

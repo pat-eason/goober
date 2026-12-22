@@ -303,7 +303,7 @@ impl Inbox {
                 None if wait == InboxWait::Time => {
                     return Err(refused(
                         "later_needs_a_time",
-                        "nothing changes this but your answer; say when it should be back",
+                        "nothing changes this but you; say when it should be back",
                     ));
                 }
                 Some(until) if until <= now.at => {
@@ -498,7 +498,10 @@ impl Act {
                 Self::Choose(AnswerDecision {
                     decision_id: id.to_string(),
                     revision: *revision,
-                    position,
+                    position: Some(position),
+                    // An answer of their own is written where there is room for
+                    // it, and sent with `decisions.answer`.
+                    own_text: None,
                     // To have an agent go on costs money, and is offered where
                     // that is shown.
                     go_on_with: None,
