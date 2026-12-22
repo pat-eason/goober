@@ -370,6 +370,7 @@ test("setup_left: one thing at a time, and it is gone with the first answer", as
   await button(page, "Add key for Anthropic").click();
   await page.keyboard.type("x");
   await page.keyboard.press("Enter");
+  await expect(link(page, "Back to Home, 3 of 4 done")).toBeVisible();
   await link(page, /^Back to Home/)
     .last()
     .click();

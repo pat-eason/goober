@@ -1,10 +1,11 @@
 // Asks the engine what is there. Whether there is a key is asked without reading
 // it, and only until an agent has answered for the first time.
 
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import { offeredProjects, usualProject } from "../home/choices.ts";
 import { useAnswer } from "../nav/data/answer.ts";
 import { newestFirst } from "../nav/data/arrange.ts";
+import { useKeyChanges } from "../nav/data/keys.ts";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
 import { useModels } from "../providers/data.ts";
 import {
@@ -74,11 +75,7 @@ export function useSetup(): Setup {
     return await reachable();
   }, [wanted]);
   const { answer, again } = useAnswer(ask);
-  useEffect(() => {
-    // Nobody tells when a key comes or goes in the Keychain.
-    window.addEventListener("focus", again);
-    return () => window.removeEventListener("focus", again);
-  }, [again]);
+  useKeyChanges(again);
 
   if (answer.state === "failed") return { state: "over" };
   if (answer.state === "asking")

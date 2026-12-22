@@ -5,7 +5,7 @@
 import type { SpendLimits } from "@goober/protocol";
 import { useEffect } from "react";
 import { useLimits } from "../nav/data/workspace.ts";
-import { here, placeOf } from "../nav/places.ts";
+import { goTo, here, placeOf } from "../nav/places.ts";
 import { addressOf } from "../shell/routes.ts";
 
 /** In the address of the limits: somebody was sent there, and from where. */
@@ -16,35 +16,34 @@ export const bothChosen = (limits: SpendLimits | undefined): boolean =>
   limits.burst_ask !== null &&
   limits.daily_stop !== null;
 
-/** Where to choose. The address of this screen goes along, for the way back. */
-const theLimits = (): string =>
-  addressOf("settings", "limits", FIRST, ...here());
-
-const toLimits = (): void => {
-  location.hash = theLimits();
-};
+/**
+ * Where to choose. The address of this screen goes along, for the way back.
+ * Whoever has chosen neither of them gets two amounts to begin with: see
+ * setup/limits.tsx.
+ */
+const theLimits = (limits: SpendLimits | undefined): string =>
+  limits?.burst_ask === null && limits.daily_stop === null
+    ? placeOf.firstLimits(here())
+    : addressOf("settings", "limits", FIRST, ...here());
 
 /** For a button. False when the user has to choose first, and is on the way. */
 export function limitsChosen(limits: SpendLimits | undefined): boolean {
   if (bothChosen(limits)) return true;
-  toLimits();
+  goTo(theLimits(limits));
   return false;
 }
 
 /** The same when the engine was the one that said so. */
-export const chooseLimits = toLimits;
+export const chooseLimits = (): void => goTo(theLimits(undefined));
 
-/**
- * For a screen that is of no use before. Going back does not lead here. Whoever
- * has chosen neither of them gets two amounts to begin with: see
- * setup/limits.tsx.
- */
+/** For a screen that is of no use before. Going back does not lead here. */
 export function useLimitsFirst(needed = true): void {
   const limits = useLimits();
-  const missing = needed && limits !== undefined && !bothChosen(limits);
-  const none = limits?.burst_ask === null && limits.daily_stop === null;
+  const missing =
+    needed && limits !== undefined && !bothChosen(limits)
+      ? theLimits(limits)
+      : undefined;
   useEffect(() => {
-    if (missing)
-      location.replace(none ? placeOf.firstLimits(here()) : theLimits());
-  }, [missing, none]);
+    if (missing !== undefined) location.replace(missing);
+  }, [missing]);
 }

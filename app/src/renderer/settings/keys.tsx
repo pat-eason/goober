@@ -11,6 +11,7 @@ import type { Agent } from "@goober/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { plainName } from "../identifiers/names.tsx";
 import { useAnswer } from "../nav/data/answer.ts";
+import { keysChanged } from "../nav/data/keys.ts";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
 import { useWayBack } from "../nav/way-back.tsx";
@@ -137,6 +138,7 @@ function KeyRow({
     setTested(undefined);
     setEditing(false);
     again();
+    keysChanged();
     announce(said);
   };
 

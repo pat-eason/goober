@@ -74,6 +74,40 @@ async function withFinch(ws: Workspace) {
   return { margo, finch: agent.id, session };
 }
 
+test("litellm_setup_left: a model from there counts as soon as it is chosen", async ({
+  ws,
+  litellm: proxy,
+}) => {
+  proxy.key = KEY;
+  const { page } = ws;
+  await ws.open("settings", "keys", "litellm", "home");
+  const done = (steps: number) =>
+    page.getByRole("link", { name: `Back to Home, ${steps} of 4 done` });
+  await expect(done(0)).toBeVisible();
+  await address(page).fill(proxy.address);
+  await keyField(page).fill(KEY);
+  await save(page).click();
+  // Nothing is asked before the limits, and two amounts are there to begin with.
+  const look = page.getByRole("button", { name: "Test LiteLLM" });
+  await look.click();
+  await expect(heading(page)).toHaveText("Spending limits");
+  expect(proxy.connections).toBe(0);
+  await page.getByRole("button", { name: "Use these limits" }).click();
+  await expect(heading(page)).toHaveText("LiteLLM");
+  await expect(done(1)).toBeVisible();
+  await look.click();
+  // It can be asked now, but there is nothing to ask it for.
+  await rowOf(page, MODEL)
+    .getByRole("button", { name: `Enter a price for ${MODEL}` })
+    .click();
+  await expect(done(1)).toBeVisible();
+  await page.getByLabel("Reading, $ per million tokens").fill("0.40");
+  await page.getByLabel("Writing, $ per million tokens").fill("1.60");
+  await page.getByRole("button", { name: "Save price" }).click();
+  await expect(modelBox(page, MODEL)).toBeChecked();
+  await expect(done(2)).toBeVisible();
+});
+
 test("litellm_settings_ui: from nothing to a model that agents can use", async ({
   ws,
   litellm: proxy,
