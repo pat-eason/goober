@@ -220,6 +220,10 @@ events, so more CLIs can be added behind the same trait. One table, in
 what its terminal prints and from keys that the user presses. What a run costs is
 not known: the CLI documents no way to tell that a program beside it could use.
 
+In the app, `app/src/renderer/tools` has what every screen says about a coding
+tool: its name, whether it is here and will do, what the user has to allow in it,
+and what a run of it cannot tell. A tool that is added gets its words there.
+
 ## Search
 
 `goober-search` keeps a full-text index (SQLite FTS5) in the engine's database.
