@@ -199,7 +199,7 @@ impl Changes {
 
     /// Look at the folder of a workspace and find the repository that belongs to
     /// it.
-    async fn checkout(&self, found: &files::Found) -> Result<Arc<Checkout>, Refused> {
+    pub(super) async fn checkout(&self, found: &files::Found) -> Result<Arc<Checkout>, Refused> {
         let repository = found.repository.clone();
         if found.base.is_some() && repository.is_none() {
             return Err(NO_REPOSITORY);

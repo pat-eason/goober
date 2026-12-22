@@ -557,6 +557,7 @@ dependencies = [
  "goober-files",
  "goober-hook",
  "goober-paths",
+ "goober-pr",
  "goober-protocol",
  "goober-pty",
  "goober-search",
