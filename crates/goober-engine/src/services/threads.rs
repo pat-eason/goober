@@ -24,7 +24,9 @@ use goober_protocol::workspace::{ById, Limits, Page, SessionState, Versioned};
 use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
 
 use super::chat::Place;
-use super::workspace::{Rows, Window, WorkspaceError, same, short, text, versioned};
+use super::workspace::{
+    FirstWords, Rows, Window, WorkspaceError, first_in_thread, said, same, short, text, versioned,
+};
 use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::registry::Registry;
@@ -36,6 +38,9 @@ pub type ThreadError = WorkspaceError;
 #[derive(Clone)]
 pub struct Threads {
     database: Database,
+    /// Whether what it says about a thread without a title says how it began.
+    /// Only to the app, see [`Threads::for_app`].
+    first_words: FirstWords,
 }
 
 /// A thread to make.
@@ -58,21 +63,51 @@ pub enum BranchPoint {
 }
 
 /// The depth of a thread is the number of steps up to the main line. The event
-/// that made it comes last.
-const THREAD: &str = "
-    SELECT t.id, t.session_id, t.parent_thread_id, t.fork_message_id, fork.placed_seq,
-      (WITH RECURSIVE up (id) AS (
-         SELECT t.id
-         UNION ALL
-         SELECT p.parent_thread_id FROM up JOIN thread AS p ON p.id = up.id
-           WHERE p.parent_thread_id IS NOT NULL)
-       SELECT count(*) FROM up),
-      t.title_content_id, c.body, t.status, t.origin, e.ts, t.merge_mode, t.created_seq
-    FROM thread AS t
-      JOIN events AS e ON e.seq = t.created_seq
-      LEFT JOIN message AS fork ON fork.id = t.fork_message_id
-      LEFT JOIN content AS c ON c.id = t.title_content_id";
+/// that made it comes last but one.
+fn select(told: FirstWords) -> String {
+    let said = if told.is_told() {
+        said("t.title_content_id", "t.session_id", "t.id")
+    } else {
+        "NULL".to_owned()
+    };
+    format!(
+        "SELECT t.id, t.session_id, t.parent_thread_id, t.fork_message_id, fork.placed_seq,
+           (WITH RECURSIVE up (id) AS (
+              SELECT t.id
+              UNION ALL
+              SELECT p.parent_thread_id FROM up JOIN thread AS p ON p.id = up.id
+                WHERE p.parent_thread_id IS NOT NULL)
+            SELECT count(*) FROM up),
+           t.title_content_id, title.body, t.status, t.origin, e.ts, t.merge_mode, t.created_seq,
+           {said}
+         FROM thread AS t
+           JOIN events AS e ON e.seq = t.created_seq
+           LEFT JOIN message AS fork ON fork.id = t.fork_message_id
+           LEFT JOIN content AS title ON title.id = t.title_content_id"
+    )
+}
 
+/// What `rest` asks for, each with the number of the event that made it.
+fn threads(
+    db: &impl Rows,
+    told: FirstWords,
+    rest: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<(i64, Thread)>, ThreadError> {
+    let sql = format!("{} {rest}", select(told));
+    let mut found = db.rows(&sql, params, |row| Ok((row.get(12)?, thread(row)?)))?;
+    if found.iter().any(|(_, it)| it.first_words.is_some()) {
+        let handles = "SELECT handle FROM agent WHERE handle IS NOT NULL";
+        let handles: Vec<String> = db.rows(handles, [], |row| row.get(0))?;
+        for (_, it) in &mut found {
+            let said = it.first_words.take();
+            it.first_words = said.and_then(|said| first_in_thread(&said, &handles));
+        }
+    }
+    Ok(found)
+}
+
+/// `first_words` has all that was said, as far as it was read.
 fn thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
     let status: String = row.get(8)?;
     let mode: Option<String> = row.get(11)?;
@@ -84,6 +119,7 @@ fn thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
         fork_place: row.get::<_, Option<i64>>(4)?.map(i64::unsigned_abs),
         depth: row.get(5)?,
         title: text(row, 6, 7)?,
+        first_words: row.get(13)?,
         // The schema allows no other, and a later one is not open.
         status: ThreadStatus::from_name(&status).unwrap_or(ThreadStatus::Discarded),
         merge_mode: mode.as_deref().and_then(MergeMode::from_name),
@@ -94,7 +130,19 @@ fn thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
 
 impl Threads {
     pub(crate) fn new(database: Database) -> Self {
-        Self { database }
+        Self {
+            database,
+            first_words: FirstWords::UNTOLD,
+        }
+    }
+
+    /// The same service, whose answers also say how a thread without a title
+    /// began. As with the sessions, it takes a request of the app.
+    pub(super) fn for_app(&self, origin: &AppOrigin) -> Self {
+        Self {
+            first_words: FirstWords::for_app(origin),
+            ..self.clone()
+        }
     }
 
     pub async fn fork(
@@ -123,7 +171,8 @@ impl Threads {
 
     pub async fn thread(&self, id: String) -> Result<Versioned<Thread>, ThreadError> {
         let id = parse(&id)?;
-        let job = move |r: &goober_store::Reader<'_>| versioned(r, find(r, &id)?);
+        let told = self.first_words;
+        let job = move |r: &goober_store::Reader<'_>| versioned(r, look_up(r, &id, told)?);
         self.database.run(move |store| store.read(job)).await
     }
 
@@ -136,16 +185,14 @@ impl Threads {
     ) -> Result<Page<Thread>, ThreadError> {
         let window = Window::new(params.after, params.limit);
         let session = Id::parse(&params.session_id).map_err(|_| no_session())?;
+        let told = self.first_words;
         let job = move |r: &goober_store::Reader<'_>| {
             session_state(r, &session)?;
-            let sql = format!(
-                "{THREAD} WHERE t.session_id = ?1 AND t.created_seq > ?2
-                   AND (?4 OR t.status IN ('open', 'parked'))
-                 ORDER BY t.created_seq LIMIT ?3"
-            );
+            let rest = "WHERE t.session_id = ?1 AND t.created_seq > ?2
+                          AND (?4 OR t.status IN ('open', 'parked'))
+                        ORDER BY t.created_seq LIMIT ?3";
             let of = (session.as_str(), window.after(), window.rows(), closed);
-            let found = r.rows(&sql, of, |row| Ok((row.get(12)?, thread(row)?)))?;
-            window.page(r, found)
+            window.page(r, threads(r, told, rest, of)?)
         };
         self.database.run(move |store| store.read(job)).await
     }
@@ -171,6 +218,7 @@ impl Threads {
         id: String,
         to: ThreadStatus,
     ) -> Result<Versioned<Thread>, ThreadError> {
+        let told = self.first_words;
         self.write(move |tx| {
             let id = parse(&id)?;
             let now = find(tx, &id)?;
@@ -190,7 +238,7 @@ impl Threads {
                         .row(RowChange::update("thread", [("id", (&id).into())], row)),
                 )?;
             }
-            versioned(tx, find(tx, &id)?)
+            versioned(tx, look_up(tx, &id, told)?)
         })
         .await
     }
@@ -203,6 +251,7 @@ impl Threads {
         actor: Actor,
         params: RenameThread,
     ) -> Result<Versioned<Thread>, ThreadError> {
+        let told = self.first_words;
         self.write(move |tx| {
             let new = short("title", &params.title, Limits::TITLE)?;
             let id = parse(&params.id)?;
@@ -223,7 +272,7 @@ impl Threads {
                         .row(RowChange::update("thread", [("id", (&id).into())], set)),
                 )?;
             }
-            versioned(tx, find(tx, &id)?)
+            versioned(tx, look_up(tx, &id, told)?)
         })
         .await
     }
@@ -384,20 +433,29 @@ pub(super) fn title_id(db: &impl Rows, id: &Id) -> Result<Option<ContentId>, Thr
     Ok(title.map(|title| ContentId::parse(&title)).transpose()?)
 }
 
+/// For a command that decides something. No decision needs the first words.
 pub fn find(db: &impl Rows, id: &Id) -> Result<Thread, ThreadError> {
-    let sql = format!("{THREAD} WHERE t.id = ?1");
-    db.one(&sql, [id.as_str()], thread)?.ok_or_else(no_thread)
+    look_up(db, id, FirstWords::UNTOLD)
+}
+
+/// For an answer.
+pub(super) fn look_up(db: &impl Rows, id: &Id, told: FirstWords) -> Result<Thread, ThreadError> {
+    let found = threads(db, told, "WHERE t.id = ?1", [id.as_str()])?;
+    let (_, thread) = found.into_iter().next().ok_or_else(no_thread)?;
+    Ok(thread)
 }
 
 /// The threads that a query gives the ids of, in the order in which they
-/// branched off.
+/// branched off, for an answer.
 pub(super) fn find_all(
     db: &impl Rows,
+    told: FirstWords,
     ids: &str,
     params: impl rusqlite::Params,
 ) -> Result<Vec<Thread>, ThreadError> {
-    let sql = format!("{THREAD} WHERE t.id IN ({ids}) ORDER BY t.created_seq");
-    Ok(db.rows(&sql, params, thread)?)
+    let rest = format!("WHERE t.id IN ({ids}) ORDER BY t.created_seq");
+    let found = threads(db, told, &rest, params)?;
+    Ok(found.into_iter().map(|(_, thread)| thread).collect())
 }
 
 /// A thread of this session, and of no other.
@@ -497,9 +555,13 @@ impl Methods<'_> {
     {
         let threads = self.threads.clone();
         self.registry
-            .method(name, move |_origin: AppOrigin, params: P| {
-                let done = job(threads.clone(), params);
+            .method(name, move |origin: AppOrigin, params: P| {
+                let done = job(threads.for_app(&origin), params);
                 async move { done.await.map_err(ErrorBody::from) }
             });
     }
 }
+
+#[cfg(test)]
+#[path = "first_words_tests.rs"]
+mod tests;

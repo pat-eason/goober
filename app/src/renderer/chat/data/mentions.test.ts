@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { mentions, stillToAnswer } from "./mentions.ts";
+import { mentions, outsiders, stillToAnswer } from "./mentions.ts";
 
 const members = ["a", "b", "kim", "plan-2"].map((handle) => ({
   id: `id-${handle}`,
@@ -44,6 +44,24 @@ test("a text of nothing but marks is read in one go", () => {
   // A test that never ends is the one that fails.
   for (const each of ["` ", "@", "`` ` ", "@a ", "```\n"])
     mentions(each.repeat(200_000), members);
+});
+
+test("who is mentioned and isn't here", () => {
+  const others = ["finch", "ki", "otis"].map((handle) => ({
+    id: `id-${handle}`,
+    handle,
+  }));
+  for (const [text, expected] of [
+    ["@finch", ["finch"]],
+    ["@Otis, @a and @finch.", ["otis", "finch"]],
+    ["@fin", []],
+    ["`@finch` and me@finch", []],
+    // It can still become @kim, who is here.
+    ["Ask @ki", []],
+    ["Ask @ki ", ["ki"]],
+    ["@finch and @ki", ["finch"]],
+  ] as const)
+    expect(handles(outsiders(text, members, others)), text).toEqual(expected);
 });
 
 test("who is still to answer", () => {

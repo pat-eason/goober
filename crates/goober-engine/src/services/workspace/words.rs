@@ -88,9 +88,26 @@ fn within(field: &'static str, text: &str, most: usize) -> Result<(), WorkspaceE
 /// there is more. None when there are no words in it. What is hidden in it stays,
 /// so whoever shows it has to show that.
 pub(super) fn first(text: &str) -> Option<String> {
+    on_one_line(text.split_whitespace())
+}
+
+/// The same for what was said in a thread, without the agents that it is for. The
+/// app begins a message there with one of them, so all threads that branched from
+/// answers of one agent would look alike. When nothing else was said it is that.
+/// `handles` are those of all agents, and any other word with an `@` stays.
+pub(in crate::services) fn first_in_thread(text: &str, handles: &[String]) -> Option<String> {
+    let is_agent = |word: &&str| {
+        let name = word.strip_prefix('@').unwrap_or_default();
+        let name = name.trim_end_matches([',', ':', '.', '!', '?']);
+        handles.iter().any(|it| it.eq_ignore_ascii_case(name))
+    };
+    on_one_line(text.split_whitespace().skip_while(is_agent)).or_else(|| first(text))
+}
+
+fn on_one_line<'a>(words: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut line = String::new();
     let mut length = 0;
-    for word in text.split_whitespace() {
+    for word in words {
         let space = usize::from(!line.is_empty());
         let longer = length + space + word.chars().count();
         if longer > Limits::FIRST_WORDS {
@@ -306,6 +323,29 @@ mod tests {
         assert_eq!(first(&endless), Some(format!("{cut}\u{2026}")));
         // Whoever shows it says what is in it.
         assert_eq!(first("a\u{202E}b").as_deref(), Some("a\u{202E}b"));
+    }
+
+    #[test]
+    fn a_thread_is_not_known_by_the_agent_it_begins_with() {
+        let handles = ["finch", "margo"].map(str::to_owned);
+        for (text, expected) in [
+            ("@finch what about refunds?", "what about refunds?"),
+            ("@Finch, @margo: which one?", "which one?"),
+            ("Ask @finch about it", "Ask @finch about it"),
+            // Not one of them.
+            ("@finches fly south", "@finches fly south"),
+            ("@media print is broken", "@media print is broken"),
+            ("finch is a bird", "finch is a bird"),
+            // There is nothing else.
+            (" @finch \n", "@finch"),
+        ] {
+            assert_eq!(
+                first_in_thread(text, &handles).as_deref(),
+                Some(expected),
+                "{text:?}"
+            );
+        }
+        assert_eq!(first_in_thread(" \n", &handles), None);
     }
 
     /// Everything this accepts can also be spoken under in a chat.

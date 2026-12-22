@@ -58,13 +58,13 @@ pub(super) use projects::find as find_project;
 pub use provision::{NewProject, Pending, PlannedWorktree, Provisioner, Worktree};
 pub use rows::Rows;
 pub(super) use rows::{Window, same, some_text, text, versioned};
+pub(super) use sessions::{FirstWords, said};
 pub(super) use sessions::{create as create_session, find as find_session};
-pub(super) use words::short;
+pub(super) use words::{first_in_thread, short};
 
 pub(super) use purge::outcome as purge_outcome;
 
 use folders::Ground;
-use sessions::FirstWords;
 
 /// The commands and queries of this service. Copies are the same service.
 #[derive(Clone)]

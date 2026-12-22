@@ -106,6 +106,21 @@
   gap: var(--space-2);
 }
 
+/* The way on is in sight in a low window too, over the end of what is above it. */
+.stack:has(> .limits) > .buttons {
+  position: sticky;
+  inset-block-end: calc(-1 * var(--pad-screen));
+  z-index: 1;
+  margin-block: calc(-1 * var(--space-3));
+  padding-block: var(--space-3);
+  background: var(--color-panel);
+}
+
+/* Whatever has the keyboard isn't left behind that. */
+.stack > .limits input {
+  scroll-margin-block-end: calc(var(--size-control) + 3 * var(--space-3));
+}
+
 /* The limits, one step before a session starts. */
 .waiting-message {
   display: flex;

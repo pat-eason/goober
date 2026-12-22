@@ -9,6 +9,8 @@ export const AGENTS = "agents";
 /** Parts of a project, after its id. */
 export const PAGE = "page";
 export const NEW = "new";
+/** The list of models, after the id of an agent. */
+export const MODEL = "model";
 /** Parts of a session, after its id. A tab has its kind there: see session/. */
 export const MAIN = "main";
 export const THREADS = "threads";
@@ -59,9 +61,12 @@ export const placeOf = {
   firstLimits: (from: readonly string[] = []) =>
     addressOf(HOME, "limits", ...(from[0] === HOME ? [] : from)),
   agents: addressOf(AGENTS),
-  agent: (id: string) => addressOf(AGENTS, id),
+  /** `from` is for the way back, as with a new one. */
+  agent: (id: string, from: readonly string[] = []) =>
+    addressOf(AGENTS, id, ...from),
   /** The same, with the list of models open. */
-  agentModel: (id: string) => addressOf(AGENTS, id, "model"),
+  agentModel: (id: string, from: readonly string[] = []) =>
+    addressOf(AGENTS, id, MODEL, ...from),
   newAgent: addressOf(AGENTS, "new"),
   /**
    * An agent that joins where it is made. `from` is that place, and the way back

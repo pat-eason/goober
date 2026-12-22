@@ -2,9 +2,11 @@
 
 import type { Message } from "@goober/protocol";
 import { memo, type ReactNode, useId, useState } from "react";
+import { Avatar } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { useAll } from "../nav/data/workspace.ts";
+import { CopyButton } from "../settings/parts/copy.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
@@ -16,6 +18,7 @@ import { outbox, useIsRecent, useMessage } from "./data/talk.ts";
 import { EndNote } from "./ends.tsx";
 import { MergeText } from "./merge.tsx";
 import { PurgeMessage } from "./purge.tsx";
+import { copiedPlain, copiedText } from "./text/copied.ts";
 import { Plain, Text } from "./text/text.tsx";
 
 const time = new Intl.DateTimeFormat("en", { timeStyle: "short" });
@@ -26,7 +29,7 @@ const full = new Intl.DateTimeFormat("en", {
 
 /** What other parts of the app put beside and below a message. */
 export interface Extras {
-  /** Buttons, after the one that deletes. */
+  /** Buttons, between the one that copies and the one that deletes. */
   actions?: ((message: Message) => ReactNode) | undefined;
   /**
    * What an agent has said, when some of that is shown in another way than as a
@@ -58,7 +61,8 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const { id, author, agent_id, body, state, note } = message;
   const { actions, says, below } = props;
   const heading = useId();
-  const agent = useAll("agents").get(agent_id ?? "");
+  const agents = useAll("agents");
+  const agent = agents.get(agent_id ?? "");
   // With what it was when the dialog opened, which can change that.
   const [asking, setAsking] = useState<"there" | "gone">();
   if (note !== null) return <Note message={message} view={view} />;
@@ -76,6 +80,12 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
       tabIndex={-1}
     >
       <header>
+        {author === "agent" && (
+          <Avatar
+            name={written(agent?.name)}
+            place={[...agents.keys()].indexOf(agent_id ?? "")}
+          />
+        )}
         <h2 id={heading}>
           <Author message={message} />
           <time
@@ -90,22 +100,34 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           {time.format(message.created_at)}
         </span>
         <div className="message-actions">
-          {!isStreaming && body !== null && body !== "purged" && (
-            <Button
-              weight="quiet"
-              aria-label="Delete this message"
-              title="Delete this message"
-              onClick={() => setAsking("there")}
-            >
-              <BinIcon />
-            </Button>
+          {!isStreaming && some && (
+            <CopyButton
+              label="Copy this message"
+              what={() =>
+                message.merge
+                  ? copiedPlain(written(body))
+                  : copiedText(blocks ?? [])
+              }
+            />
           )}
+          {actions?.(message)}
           {body === "purged" && (
             <Button weight="quiet" onClick={() => setAsking("gone")}>
               What was made from it
             </Button>
           )}
-          {actions?.(message)}
+          {/* Last and apart, where no hand gets to on its way to another. */}
+          {!isStreaming && body !== null && body !== "purged" && (
+            <Button
+              weight="quiet"
+              aria-label="Delete this message"
+              title="Delete this message"
+              data-deletes=""
+              onClick={() => setAsking("there")}
+            >
+              <BinIcon />
+            </Button>
+          )}
         </div>
       </header>
       {body === "purged" ? (

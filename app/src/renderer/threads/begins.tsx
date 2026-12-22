@@ -106,6 +106,8 @@ function Excerpt({ of: { body, merge } }: { of: Message }) {
   const text = written(body).trim();
   if (text === "" && merge)
     return <i>What came back from {plainName(merge.title, "a thread")}</i>;
-  const short = text.slice(0, EXCERPT).replace(/\s+/g, " ");
+  // In one line nothing is left for the marks around code to do.
+  const words = text.replace(/^[ >]*(?:`{3,}|~{3,}).*$/gm, "").trim() || text;
+  const short = words.slice(0, EXCERPT).replace(/\s+/g, " ");
   return <Plain>{short}</Plain>;
 }

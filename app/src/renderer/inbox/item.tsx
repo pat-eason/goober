@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { wordsFor } from "../chat/bars.tsx";
+import { useWordsFor } from "../chat/bars.tsx";
 import {
   marked,
   plainName,
@@ -204,6 +204,13 @@ export function OpenItem({
 const heldOf = ({ detail }: InboxItem): string | null =>
   "spending" in detail ? detail.spending.question.agent_id : null;
 
+/** What the conversation says about that. */
+const useHeld = (item: InboxItem) =>
+  useWordsFor(
+    "spending" in item.detail ? item.detail.spending.question : undefined,
+    useWho(heldOf(item)),
+  );
+
 /** What it is in one line, where it is from, and what waits because of it. */
 function Heading({
   id,
@@ -217,14 +224,14 @@ function Heading({
   time: number;
 }) {
   const { detail, title } = item;
-  const who = useWho(heldOf(item));
+  const held = useHeld(item);
   // What there is to answer says more than what kind of thing it is.
   const question =
     "decision" in detail ? (
       <Words of={written(detail.decision.question)} />
-    ) : "spending" in detail ? (
-      wordsFor(detail.spending.question, who).title
-    ) : undefined;
+    ) : (
+      held?.title
+    );
   return (
     <header>
       <div className="waiting-kind">
@@ -298,13 +305,10 @@ function Actions({
 }) {
   const { detail, answers } = item;
   const { busy, problem, run } = useAction();
-  const who = useWho(heldOf(item));
+  const held = useHeld(item);
   const way = wayTo(item);
   // Where the reason is dealt with, if that is somewhere else.
-  const link =
-    item.kind === "burst_held" && "spending" in detail
-      ? wordsFor(detail.spending.question, who).link
-      : undefined;
+  const link = item.kind === "burst_held" ? held?.link : undefined;
   const isDecision = "decision" in detail;
   const isMain = answers.length === 0 && link === undefined;
   const go = way && (

@@ -3,7 +3,9 @@
 // that is loaded. All of it can come from somebody who wants to mislead.
 
 import { createContext, memo, type ReactNode, useContext } from "react";
+import { CopyButton } from "../../settings/parts/copy.tsx";
 import { parts } from "../../shell/hidden.ts";
+import { type Code, copiedCode } from "./copied.ts";
 import { type Inline, type Link, textOf } from "./inline.ts";
 import { Address } from "./link.tsx";
 import type { Block, Cell } from "./markdown.ts";
@@ -11,7 +13,10 @@ import type { Block, Cell } from "./markdown.ts";
 /** Handles that are a mention here, in small letters. The others are text. */
 export const Members = createContext<ReadonlySet<string>>(new Set());
 
-/** Whether a link can be followed. Where it can't, it says where it leads. */
+/**
+ * Whether something in it can be pressed: a link that is followed, code that is
+ * copied. Where it can't, a link says where it leads.
+ */
 export const Links = createContext(true);
 
 /** A text with its hidden characters shown as what they are. */
@@ -70,6 +75,7 @@ const BlockView = memo(function BlockView({ block }: { block: Block }) {
     case "code":
       return (
         <figure className="code-block">
+          <CopyCode code={block} />
           {block.language !== "" && (
             <figcaption>
               <Plain>{block.language}</Plain>
@@ -117,6 +123,19 @@ const BlockView = memo(function BlockView({ block }: { block: Block }) {
       return <Table block={block} />;
   }
 });
+
+function CopyCode({ code }: { code: Code }) {
+  if (!useContext(Links)) return null;
+  return (
+    <div className="code-actions">
+      <CopyButton
+        label="Copy this code"
+        word="Copy"
+        what={() => copiedCode(code)}
+      />
+    </div>
+  );
+}
 
 const Piece = memo(function Piece({ text }: { text: string }) {
   return <Plain>{text}</Plain>;

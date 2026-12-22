@@ -74,6 +74,27 @@ export function mentions<M extends Member>(
   return found;
 }
 
+/**
+ * Those of `others` who are mentioned, and are not asked, because they are not
+ * among `members`. A handle at the very end that can still become another one is
+ * being written, so it is nobody's yet.
+ */
+export function outsiders<M extends Member>(
+  text: string,
+  members: readonly Member[],
+  others: readonly M[],
+): M[] {
+  const part = /@([A-Za-z0-9_-]+)$/.exec(text)?.[1]?.toLowerCase();
+  const isPart = ({ handle }: Member) =>
+    part !== undefined &&
+    handle.length > part.length &&
+    handle.toLowerCase().startsWith(part);
+  const isBeingWritten = [...members, ...others].some(isPart);
+  return mentions(text, others).filter(
+    (each) => !(isBeingWritten && part && is(each, part)),
+  );
+}
+
 function* mentionedIn<M extends Member>(
   text: string,
   members: readonly M[],

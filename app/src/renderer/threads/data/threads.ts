@@ -24,6 +24,22 @@ export type Doing = "quiet" | "writing" | "asking";
 /** Lines that are asked about at once. */
 const AT_ONCE = 8;
 
+/**
+ * A thread without a title is called by how the user began it. So what it is
+ * called changes with its first message, and when a message is purged.
+ */
+function renamedBy(
+  { kind, data: { thread_id: id } }: Event,
+  known: { threads: ReadonlyMap<string, Thread> } | undefined,
+): string | undefined {
+  const isNew = kind === "message.queued";
+  if (!isNew && kind !== "message.purged") return undefined;
+  if (typeof id !== "string") return undefined;
+  // One that isn't known yet is on its way, and may have been read before.
+  const thread = known?.threads.get(id);
+  return thread?.title || (isNew && thread?.first_words) ? undefined : id;
+}
+
 const kindsOf = (session: string) => {
   const isHere = ({ data }: Event) => data.session_id === session;
 
@@ -31,10 +47,11 @@ const kindsOf = (session: string) => {
     all: () =>
       pages((page) => call("thread.list", { session_id: session, ...page })),
     one: (id) => unlessGone("thread_not_found", call("thread.get", { id })),
-    about: (event) =>
-      event.entity_type === "thread" && isHere(event)
-        ? event.entity_id
-        : undefined,
+    about(event) {
+      if (!isHere(event)) return undefined;
+      if (event.entity_type === "thread") return event.entity_id;
+      return renamedBy(event, feeds.get(session)?.mirror.state().things);
+    },
   };
 
   const doing: Kind<Doing> = {

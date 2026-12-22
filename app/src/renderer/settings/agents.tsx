@@ -15,8 +15,9 @@ import {
   useAll,
   useOne,
 } from "../nav/data/workspace.ts";
-import { AGENTS, placeOf } from "../nav/places.ts";
+import { AGENTS, MODEL, placeOf } from "../nav/places.ts";
 import { Ready } from "../nav/ready.tsx";
+import { BackLink, useWayBack } from "../nav/way-back.tsx";
 import { HowItPays } from "../providers/agent.tsx";
 import { useKnownModels } from "../providers/model-list.tsx";
 import { type KnownModels, modelName } from "../providers/model-names.ts";
@@ -122,7 +123,8 @@ function Agents({ rest }: { rest: readonly string[] }) {
           key={open}
           id={open}
           agents={agents}
-          changing={rest[1] === "model"}
+          changing={rest[1] === MODEL}
+          from={rest.slice(rest[1] === MODEL ? 2 : 1)}
         />
       )}
     </div>
@@ -159,12 +161,16 @@ function AgentPage({
   id,
   agents,
   changing,
+  from,
 }: {
   id: string;
   agents: AgentMap;
   /** The list of models is open. */
   changing: boolean;
+  /** Where the user was sent here from: see way-back.tsx. */
+  from: readonly string[];
 }) {
+  const way = useWayBack(from);
   const agent = useOne("agents", id);
   const missing = agent !== undefined && agent.persona === undefined;
   useEffect(() => {
@@ -186,6 +192,7 @@ function AgentPage({
     <Page
       title={<Name of={name} />}
       lead={archived ? "Archived. It doesn't answer." : undefined}
+      before={<BackLink way={way} />}
     >
       <div className="two">
         <SavedText
@@ -202,12 +209,12 @@ function AgentPage({
           }
         />
       </div>
-      <AgentModel agent={agent} changing={changing} />
+      <AgentModel agent={agent} changing={changing} from={from} />
       {agent.provider === LITELLM ? (
         <HowItPays name={plainName(name)} model={agent.model} />
       ) : (
         <>
-          <KeyCard agent={id} provider={agent.provider} />
+          <KeyCard place={[AGENTS, id, ...from]} provider={agent.provider} />
           <PriceCard
             key={`${agent.provider}/${agent.model}`}
             provider={agent.provider}
@@ -263,7 +270,14 @@ function AgentPage({
   );
 }
 
-function KeyCard({ agent, provider }: { agent: string; provider: string }) {
+function KeyCard({
+  place,
+  provider,
+}: {
+  /** This page, for the way back to it. */
+  place: readonly string[];
+  provider: string;
+}) {
   const { answer } = useKey(provider);
   const name = providerName(provider);
   if (answer.state === "asking") return null;
@@ -275,7 +289,7 @@ function KeyCard({ agent, provider }: { agent: string; provider: string }) {
           ? `Your ${name} key is in the Mac Keychain`
           : `Goober has no ${name} key yet, so this agent can't answer`}
       </span>
-      <ButtonLink href={placeOf.addKey(provider, [AGENTS, agent])}>
+      <ButtonLink href={placeOf.addKey(provider, place)}>
         {answer.value ? "Models and keys" : "Add key"}
       </ButtonLink>
     </div>
