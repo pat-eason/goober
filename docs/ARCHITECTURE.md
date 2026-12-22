@@ -272,8 +272,9 @@ list follows with each answer, and an answer to older words never takes the plac
 of a newer list. When the list is 200 ms behind the keys, it shows what the app
 finds by itself and says that it is still looking. From then on what is
 highlighted stays, whatever comes, because somebody can be about to press Return.
-Without an engine it is the same, with a line that says so. Return pressed before
-everything is there waits for it.
+Without an engine it is the same, with a line that says so: settings, actions and
+everything that has a name are found, and nothing that was said. Return pressed
+before everything is there waits for it.
 
 Return does what the bottom line says. It opens a place, or it turns a switch
 that the engine lists as harmless (`tool_access` is `right_away`). Other settings
