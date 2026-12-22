@@ -28,6 +28,7 @@ mod secrets;
 mod stream;
 #[cfg(test)]
 mod testing;
+mod there;
 mod watch;
 
 pub use error::Refused;
@@ -35,4 +36,5 @@ pub use list::{Entry, Kind, Listing};
 pub use open::{Opened, Root};
 pub use read::{Content, FileRead, LongLine, Text};
 pub use secrets::may_hold_secrets;
+pub use there::{Contents, There};
 pub use watch::{Changes, Watch, sift};

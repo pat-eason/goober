@@ -759,9 +759,11 @@ Worktrees that exist stay where they are. Earlier places are kept until
 
 ## Files of a workspace
 
-For looking at them. No method changes a file, and looking runs nothing. The
-rules are in [SECURITY.md](SECURITY.md#reading-files), the types in `files.ts`,
-and the limits in `FILE_LIMITS`.
+For looking at them. No method changes a file. Reading one runs nothing, and what
+git says about them comes from git, which runs nothing that the repository names.
+The rules are in [SECURITY.md](SECURITY.md#reading-files), the types in
+`files.ts`, and the limits in `FILE_LIMITS`. What has changed in them has
+[a section of its own](#changes-in-a-workspace).
 
 | Method | Parameters | Answers with |
 |---|---|---|
@@ -783,6 +785,14 @@ is sorted by the bytes of the names, so it comes in the same order each time. A
 entries the first ones are there and `truncated` is true. Ask before you show a
 file with `secrets_hint`. The engine does not ask: it gives the file to whoever
 opens it.
+
+What git ignores is left out, and `ignored` says how many entries that are. With
+`show_ignored` they are in the list. `mark` says what git thinks of an entry:
+`changed`, `added`, `untracked` or `ignored`, and a folder is `changed` when
+something in it is. `marks` says whether that can be trusted. With `none` the
+folder is in no repository. With `unknown` git did not answer within 3 seconds,
+or [something is wrong](#errors-of-changes): then no entry has a mark, nothing is
+left out, and the list must not look as if nothing had changed.
 
 **A file** that cannot be shown as text is no error. `state` says why, and `text`
 is null. Lines end with `\n` and with nothing else, so their numbers are those of
@@ -825,6 +835,123 @@ connection. When the folder is gone, or the workspace is about to be removed,
 | `watch_limit` | Two other workspaces are watched |
 | `watch_failed` | macOS did not say what changes |
 | `not_subscribed` | Changes are told only to connections that follow the events |
+
+## Changes in a workspace
+
+What is different from a commit, as git sees it. The rules are in
+[SECURITY.md](SECURITY.md#looking-at-changes), the types in `changes.ts`, and the
+limits in `CHANGE_LIMITS`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `workspace.changes` | `ListChanges` | `ChangeList` |
+| `files.diff` | `GetDiff` | `FileDiff` |
+| `files.mark_viewed` | `MarkViewed` | `Empty` |
+| `files.unmark_viewed` | `UnmarkViewed` | `Empty` |
+| `files.viewed_list` | `ListViewed` | `ViewedFiles` |
+
+Workspaces and paths are those of [files](#files-of-a-workspace). `compare` says
+with what:
+
+- `uncommitted`: with the last commit. Files that git does not know are in it.
+- `since_base`: with the commit in which this branch and the one that the
+  workspace was made from last were the same. So work that came in from there with
+  a merge does not count. If that branch is gone it is the commit that the
+  workspace was made from. A project in a folder has no such commit, and
+  `has_base` is false.
+
+Both are about the files as they are in the folder, whether they are staged or
+not. `compared_with` is the commit. It is null in a repository without any.
+
+**The list** has at most 5,000 files. `count` says how many there are, and the
+files that git knows come first when it has to be cut. **Only `complete` says that
+nothing is missing.** If it is false, never show the list as all there is, and an
+empty one never as "no changes". The reasons:
+
+- `untracked_unknown`: looking for new files took too long. The others are there.
+- `unnamed`: so many names are no text.
+- `count` is higher than the number of files.
+- Git had more to say than the engine reads.
+
+`absent` is no reason: these files are left out on purpose, as in a sparse
+checkout.
+
+A file of the kind `hidden` was hidden from git by somebody, with
+`assume-unchanged` or `skip-worktree`. Whether it has changed only `files.diff`
+says. With `staged_only` a new file was staged and is gone from the folder. With
+`staged_differs` a commit now would hold something else than the folder. `lines`
+is null when nobody counted them: git had no time left, or the file is large or
+binary.
+
+**A diff** is of one file. For a renamed one also send its `old_path`. `state`
+says why there are no `hunks`, and that is no error:
+
+| `state` | |
+|---|---|
+| `ok` | |
+| `same` | The contents are the same. `old` and `new` can still differ in their kind, such as `executable` |
+| `large` | More than 5,000 lines or 200 KiB. Ask again with `show_anyway` |
+| `too_large` | More than 2 MiB of a diff, 16 MiB of a file, or what fits into an answer |
+| `binary` | |
+| `marked_binary` | A `.gitattributes` file says so. Ask again with `as_text`, and say who says it |
+| `not_utf8` | Ask again with `as_text` |
+| `nested` | A repository of its own, or in one |
+| `not_downloaded` | The file is only online |
+
+A hunk has `parts`, each a run of lines of one kind. A line ends with `\n`. A last
+one without it is the end of a file that has no line break there. A link is a file
+with one line: where it leads. `secrets_hint` also goes by the name that the file
+had before.
+
+`filters_off` is true when the settings of the repository name filters of git.
+They do not run, so a file can seem to be changed that is not. Say so.
+
+`content_id` stands for what the folder has under this path, or for nothing being
+there. It is null when that is too large, or did not stay the same.
+
+**Files that the user has viewed.** `files.mark_viewed` takes the `content_id` of
+the diff that was on screen, and marks the file for these contents and no others.
+If the file has changed meanwhile, there is an error and no mark. `files.viewed_list`
+takes the paths from the list of changes, 5,000 at most, because the engine stores
+no path that it could name by itself. It answers with one of these for each, in the
+same order:
+
+| | |
+|---|---|
+| null | The file has no mark |
+| `viewed` | It has a mark, and the contents that were seen |
+| `changed` | It has a mark, and other contents now. When it gets the old ones back it is `viewed` again |
+| `unknown` | It has a mark, and nobody could say in time what is in it. It may have become a pipe, or too large. Never show it as viewed |
+
+A mark stays while a workspace is in the Trash, and goes when it is given up or its
+project is purged. No event tells of marks, so ask again after setting one.
+
+Git gets 10 seconds for an answer. The engine looks at a workspace once at a time.
+Whoever asks for the same list meanwhile gets the next look, together with
+everybody else who waits. Each look that found all files also tells
+[the search](#what-can-be-found) which ones there are.
+
+### Errors of changes
+
+An error means that nobody knows what has changed. Those of files are possible
+too.
+
+| Code | When |
+|---|---|
+| `diff_unavailable` | The folder is in no repository |
+| `diff_timeout` | Git did not answer in time. Something it reads may be a pipe |
+| `compare_unavailable` | `since_base` for a project in a folder |
+| `base_commit_gone` | The repository no longer has the commit that the workspace was made from |
+| `file_not_found` | Neither the folder nor the commit has it |
+| `file_changing` | The file changes faster than it can be read |
+| `file_changed` | It is to be marked as viewed, and is not as it was on screen |
+| `too_many_files` | More than 5,000 paths for `files.viewed_list` |
+| `workspace_git_changed` | The `.git` file, or git's record of the workspace, leads to another repository than its own |
+| `workspace_git_unknown` | The folder of a project belongs to a repository that does not know it, or to somebody else |
+| `repository_missing`, `repository_removed` | It is not where it was, or it was removed from Goober |
+| `repository_has_config_hooks` | The settings of git define hooks, and a hook could run |
+| `repository_unreadable`, `repository_too_large` | Git cannot read it, or has more to say than Goober reads |
+| `git_missing`, `git_too_old`, `git_not_started` | |
 
 ## The settings
 
@@ -895,6 +1022,7 @@ about one setting, whose key is the `entity_id`.
 | `litellm.address` | one line, up to 500 characters | none | no | yes | no |
 | `litellm.auth` | undecided, kept, not_needed | `"undecided"` | no | yes | no |
 | `litellm.models` | up to 200 ids of models | `[]` | no | yes | no |
+| `providers.chatgpt.enabled` | on or off | `true` | no | yes | no |
 | `limits.burst_ask` | see `limits.get` | none | no | yes | no |
 | `limits.daily_stop` | see `limits.get` | none | no | yes | no |
 | `onboarding.done` | on or off | `false` | no | no | no |
@@ -1946,8 +2074,9 @@ A change can be found as soon as the command that made it has answered. A reply
 can be found when it is complete.
 
 Files are those that git tracks or would offer to track, at most 20,000 for a
-workspace. They are known once a workspace was looked at, and go when it is
-moved to the Trash, forgotten or purged. No service lists them yet.
+workspace. They are known once somebody has asked for the
+[changes](#changes-in-a-workspace) of the workspace, and go when it is moved to
+the Trash, forgotten or purged.
 
 ### What to type
 

@@ -44,9 +44,9 @@ pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
-    Context, agents, chat, files, project_workspace, project_workspace_removal,
-    project_workspace_runner, providers_litellm, search, settings, tasks, terminal, threads,
-    workspace,
+    Context, agents, changes, chat, chatgpt_tokens, files, project_workspace,
+    project_workspace_removal, project_workspace_runner, providers_litellm, search, settings,
+    tasks, terminal, threads, workspace,
 };
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
@@ -228,11 +228,12 @@ async fn serve(
     stop.send_replace(true);
     // Side by side: a request can be waiting for a terminal or a reply to end,
     // and a reply that costs money must not go on while a program takes its time.
-    let (served, (), (), (), ()) = tokio::join!(
+    let (served, (), (), (), (), ()) = tokio::join!(
         serving,
         context.terminals.shut_down(),
         context.agents.shut_down(),
         context.chat.shut_down(),
+        context.chatgpt.shut_down(),
         context.project_workspaces.shut_down()
     );
     served.map_err(io::Error::from)?;

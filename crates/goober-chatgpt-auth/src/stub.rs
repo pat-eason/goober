@@ -5,7 +5,10 @@
 //! The stub checks what the real server would: the authorize address (PKCE
 //! S256, `state`, `nonce`, the scopes, the resource and the host id), and at the
 //! token endpoint the code, the client, the redirect address and the verifier.
-//! A code works once. Tests change what it answers through [`Script`].
+//! A code works once, and so does a refresh token: it is traded for the next
+//! one, and a second use is `refresh_token_reused`. Tests change what the stub
+//! answers through [`Script`], and can make it hold an answer back until
+//! something else has happened.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -52,6 +55,22 @@ pub struct Script {
     pub code_prefix: String,
     /// The token endpoint refuses, repeating the whole request in its error.
     pub echo_request: bool,
+    /// Seconds for which an access token is good.
+    pub expires_in: u64,
+    /// What the answer to a renewal says was granted, if anything.
+    pub renewed_scope: Option<String>,
+    /// The token endpoint does what it was asked and keeps its answer back for
+    /// as long as this is true.
+    pub hold_token: bool,
+    /// The same, only for the answers to renewals.
+    pub hold_renewal: bool,
+    /// The token endpoint does what it was asked and hangs up.
+    pub hang_up: bool,
+    /// An answer of the revocation endpoint instead of the empty 200. It then
+    /// ends nothing.
+    pub revoke_answer: Option<(u16, String)>,
+    /// The revocation endpoint keeps its answer back.
+    pub hold_revoke: bool,
 }
 
 impl Default for Script {
@@ -73,6 +92,13 @@ impl Default for Script {
             token_delay: Duration::ZERO,
             code_prefix: "stub-code-".to_owned(),
             echo_request: false,
+            expires_in: 3600,
+            renewed_scope: None,
+            hold_token: false,
+            hold_renewal: false,
+            hang_up: false,
+            revoke_answer: None,
+            hold_revoke: false,
         }
     }
 }
@@ -84,9 +110,26 @@ struct Grant {
     redirect_uri: String,
 }
 
+/// What became of a refresh token.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refresh {
+    Good,
+    Used,
+    Revoked,
+}
+
 #[derive(Default)]
 struct Shared {
     script: Script,
+    /// The stub is gone, so nothing is held back any more.
+    over: bool,
+    /// Every refresh token that was given out, with its client.
+    refresh: BTreeMap<String, (String, Refresh)>,
+    /// How many renewals worked.
+    renewed: u64,
+    /// The refresh tokens that came to be renewed, and to be revoked.
+    came_to_renew: Vec<String>,
+    came_to_revoke: Vec<String>,
     codes: HashMap<String, Grant>,
     token_requests: usize,
     key_requests: usize,
@@ -171,6 +214,26 @@ impl Stub {
     /// The id tokens that the token endpoint gave out.
     pub fn id_tokens(&self) -> Vec<String> {
         lock(&self.shared).id_tokens.clone()
+    }
+
+    /// The refresh tokens that came to be renewed, in order. None may come
+    /// twice.
+    pub fn renewals(&self) -> Vec<String> {
+        lock(&self.shared).came_to_renew.clone()
+    }
+
+    /// The tokens that came to be revoked, in order.
+    pub fn revocations(&self) -> Vec<String> {
+        lock(&self.shared).came_to_revoke.clone()
+    }
+
+    /// The refresh tokens that would still be renewed.
+    pub fn good(&self) -> Vec<String> {
+        let shared = lock(&self.shared);
+        let all = shared.refresh.iter();
+        all.filter(|(_, (_, it))| *it == Refresh::Good)
+            .map(|(token, _)| token.clone())
+            .collect()
     }
 
     /// Play the user who says yes in the browser: check the authorize address
@@ -272,6 +335,7 @@ impl Stub {
 impl Drop for Stub {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        lock(&self.shared).over = true;
         let _ = TcpStream::connect(self.address);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -352,7 +416,21 @@ fn answer(stream: TcpStream, address: SocketAddr, signer: &Signer, shared: &Mute
     }
     let base = format!("/{STUB_MARK}");
     let (status, extra, text) = match line.split(' ').take(2).collect::<Vec<_>>()[..] {
-        ["POST", path] if path == format!("{base}/token") => token(&body, address, signer, shared),
+        ["POST", path] if path == format!("{base}/token") => {
+            let answer = token(&body, address, signer, shared);
+            let mut form = url::form_urlencoded::parse(&body);
+            let renews = form.any(|(_, value)| value == "refresh_token");
+            hold(shared, |it| it.hold_token || (renews && it.hold_renewal));
+            if lock(shared).script.hang_up {
+                return;
+            }
+            answer
+        }
+        ["POST", path] if path == format!("{base}/revoke") => {
+            let answer = revoke(&body, shared);
+            hold(shared, |it| it.hold_revoke);
+            answer
+        }
         ["GET", path] if path == format!("{base}/keys") => {
             let mut shared = lock(shared);
             shared.key_requests += 1;
@@ -379,6 +457,83 @@ fn answer(stream: TcpStream, address: SocketAddr, signer: &Signer, shared: &Mute
     );
 }
 
+/// Wait for as long as the script says so.
+fn hold(shared: &Mutex<Shared>, held: impl Fn(&Script) -> bool) {
+    loop {
+        let shared = lock(shared);
+        if shared.over || !held(&shared.script) {
+            return;
+        }
+        drop(shared);
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn refused(status: u16, code: &str) -> (u16, String, String) {
+    let body = json!({"error": code, "error_description": "the request repeated"});
+    (status, String::new(), body.to_string())
+}
+
+/// RFC 7009, as OpenAI's pages describe it: an empty 200, for a token that it
+/// does not know as well.
+fn revoke(body: &[u8], shared: &Mutex<Shared>) -> (u16, String, String) {
+    let form: BTreeMap<String, String> = url::form_urlencoded::parse(body).into_owned().collect();
+    let mut shared = lock(shared);
+    let token = form.get("token").cloned().unwrap_or_default();
+    shared.came_to_revoke.push(token.clone());
+    if let Some((status, body)) = shared.script.revoke_answer.clone() {
+        return (status, String::new(), body);
+    }
+    if form.get("token_type_hint").map(String::as_str) != Some("refresh_token") {
+        return refused(400, "invalid_request");
+    }
+    let client = form.get("client_id").cloned().unwrap_or_default();
+    if let Some((owner, state)) = shared.refresh.get_mut(&token) {
+        if *owner != client {
+            return refused(401, "invalid_client");
+        }
+        *state = Refresh::Revoked;
+    }
+    (200, String::new(), String::new())
+}
+
+/// Trade a refresh token for the next set, once.
+fn renew(form: &BTreeMap<String, String>, shared: &Mutex<Shared>) -> (u16, String, String) {
+    let field = |name: &str| form.get(name).map_or("", String::as_str);
+    let mut shared = lock(shared);
+    // The scope stays what was granted, as long as nobody names another.
+    if field("resource") != RESOURCE || form.contains_key("scope") {
+        return refused(400, "invalid_request");
+    }
+    let Some((client, state)) = shared.refresh.get_mut(field("refresh_token")) else {
+        return refused(400, "invalid_refresh_token");
+    };
+    if client != field("client_id") {
+        return refused(401, "invalid_client");
+    }
+    match state {
+        Refresh::Good => *state = Refresh::Used,
+        Refresh::Used => return refused(401, "refresh_token_reused"),
+        Refresh::Revoked => return refused(401, "refresh_token_invalidated"),
+    }
+    let client = client.clone();
+    shared.renewed += 1;
+    let (script, number) = (shared.script.clone(), shared.renewed);
+    let refresh_token = format!("{}-r{number}", script.refresh_token);
+    let next = (client, Refresh::Good);
+    shared.refresh.insert(refresh_token.clone(), next);
+    let mut tokens = json!({
+        "access_token": format!("{}-r{number}", script.access_token),
+        "refresh_token": refresh_token,
+        "token_type": "Bearer",
+        "expires_in": script.expires_in,
+    });
+    if let Some(scope) = &script.renewed_scope {
+        tokens["scope"] = json!(scope);
+    }
+    (200, String::new(), tokens.to_string())
+}
+
 fn token(
     body: &[u8],
     address: SocketAddr,
@@ -386,10 +541,15 @@ fn token(
     shared: &Mutex<Shared>,
 ) -> (u16, String, String) {
     let form: BTreeMap<String, String> = url::form_urlencoded::parse(body).into_owned().collect();
+    let renews = form.get("grant_type").map(String::as_str) == Some("refresh_token");
     let (script, grant) = {
         let mut shared = lock(shared);
         shared.token_requests += 1;
         shared.forms.push(form.clone());
+        if renews {
+            let token = form.get("refresh_token").cloned().unwrap_or_default();
+            shared.came_to_renew.push(token);
+        }
         let grant = form.get("code").and_then(|code| shared.codes.remove(code));
         (shared.script.clone(), grant)
     };
@@ -409,11 +569,10 @@ fn token(
         let body = json!({"error": repeated, "error_description": repeated, "error_uri": repeated});
         return (400, String::new(), body.to_string());
     }
-    let invalid = (
-        400,
-        String::new(),
-        json!({"error": "invalid_grant", "error_description": "the request repeated"}).to_string(),
-    );
+    if renews {
+        return renew(&form, shared);
+    }
+    let invalid = refused(400, "invalid_grant");
     let Some(grant) = grant else { return invalid };
     let fits = |name: &str, value: &str| form.get(name).map(String::as_str) == Some(value);
     let verifier_fits = form
@@ -454,13 +613,18 @@ fn token(
     }
     let header = script.header.clone().unwrap_or_else(|| signer.header());
     let id_token = signer.sign(&header, &claims);
-    lock(shared).id_tokens.push(id_token.clone());
+    {
+        let mut shared = lock(shared);
+        shared.id_tokens.push(id_token.clone());
+        let good = (grant.client_id.clone(), Refresh::Good);
+        shared.refresh.insert(script.refresh_token.clone(), good);
+    }
     let tokens = json!({
         "access_token": script.access_token,
         "refresh_token": script.refresh_token,
         "id_token": id_token,
         "token_type": "Bearer",
-        "expires_in": 3600,
+        "expires_in": script.expires_in,
         "scope": script.scope,
     });
     (200, String::new(), tokens.to_string())

@@ -7,9 +7,10 @@ what Goober does with it, and where a page said nothing and Goober took the
 safer choice. [SECURITY.md](SECURITY.md#signing-in-with-chatgpt) has the rules
 that keep it safe.
 
-The sign-in is in `crates/goober-chatgpt-auth` and the engine's
-`services/chatgpt_auth.rs`. Refreshing a token, signing out, the provider that
-uses the token and the screens come later.
+The requests to OpenAI are in `crates/goober-chatgpt-auth`. The engine's
+`services/chatgpt_auth.rs` has the sign-in, and `services/chatgpt_tokens.rs` keeps
+the account, renews its tokens and signs out. The provider that uses the token
+and the screens come later.
 
 ## What the pages said, read on 2026-12-20
 
@@ -140,6 +141,117 @@ uses the token and the screens come later.
 - The page says nothing of how long the preview lasts, of rate limits, prompt
   caching, token counts or credits.
 
+## Renewing and signing out, read on 2026-12-21
+
+**Token reference**, the same page as above
+
+- The answer to a refresh is a 200 with a new access token and a new refresh
+  token, which has 30 days of its own. There is no limit to how often. An access
+  token has `expires_in: 3600`. `earliest_refresh_at` is in the list of fields and
+  is not explained.
+- The page says nothing about using a refresh token twice, nor about ending one.
+
+**Accounts and sessions**, the same page as above
+
+- "Use standard OAuth refresh near access-token expiry." Refreshes of one session
+  come one after the other, and the newest refresh token is the one to use.
+- The refresh is a form POST to the token address with the kept `client_id`,
+  `grant_type=refresh_token`, `refresh_token`, `resource`, and without `scope`.
+- Signing out: stop the requests first, then revoke. An empty 200 is a yes, also
+  for a token that was no longer good. After a network failure or a 5xx try again
+  with growing pauses.
+- Without a yes: clear the tokens, and tell the user that it was not confirmed.
+- Revoking does not delete the registered client.
+
+**Errors and recovery**, the same page as above
+
+- The six codes that end a refresh token are in the list above. A 5xx or a 429 as
+  the answer to a refresh is not on the page.
+
+**Codex**, OpenAI's own open-source app that signs in to the same server,
+<https://github.com/openai/codex/blob/rust-v0.146.0/codex-rs/login/src/auth/manager.rs>
+
+- It renews an access token that ends within five minutes.
+- It takes `refresh_token_expired` as run out, `refresh_token_reused` as already
+  used and `refresh_token_invalidated` as revoked, and every 401 to a refresh as
+  final. It treats every other failure as passing.
+
+What Goober does with this:
+
+| Moment | Goober |
+|---|---|
+| When it renews | When somebody needs a token that ends within five minutes, or that OpenAI answered 401 to. Never by itself, so a sign-in that nobody uses for 30 days runs out |
+| How often a token is sent | Once. It is taken out of the Keychain first, where the entry then says that a renewal was not finished |
+| No connection, so nothing was sent | The token goes back, and the user stays signed in |
+| Sent, and no answer that says what became of it: a time-out, a lost connection, a 5xx, a 429, a stop of Goober | The user has to sign in again. The old token is not tried once more, because a second use can end the whole connection |
+| `refresh_token_reused` | Sign in again (`reused`) |
+| `token_expired`, `refresh_token_expired` | Sign in again (`lapsed`) |
+| `invalid_grant`, `invalid_refresh_token` | Sign in again: `lapsed` when the token is 30 days old, else `disconnected` |
+| `refresh_token_invalidated`, any other 401, any other refusal with a code | Sign in again (`disconnected`) |
+| `invalid_client` | The same, and the next sign-in registers Goober again |
+| A 401 to a request | One renewal. When the new token gets a 401 too while it should be good, sign in again (`disconnected`). A token that had run out by then is renewed as usual |
+| The Keychain does not let go of the old token | It is not sent, and the user stays signed in |
+| The Keychain does not take the new tokens | They are used from memory, the next use writes them again, and the user is told |
+| Signing out | Everything stops, the Keychain's entry is deleted, and then OpenAI is asked to revoke, up to three times |
+| Tokens that arrive after signing out or Cancel | Revoked and never stored. After Cancel of a second sign-in, when the first one of the same client goes on, only dropped |
+| A token that was on its way to be renewed when the user signed out, and no answer came | "Could not confirm". The old token is not sent to be revoked: a yes would say nothing about the new one |
+
+Not confirmed, because no page and no public code of OpenAI's says it:
+
+- Whether revoking the refresh token also ends the access tokens that were made
+  with it. One could be good for up to an hour. Goober overwrites its copy.
+- Whether revoking ends one sign-in or every sign-in of the same client. So Goober
+  does not revoke what is left of a second sign-in while the first is in use.
+- Whether a second use of a refresh token ends the whole connection, or only fails.
+- Whether a refresh token is still good after a 5xx, a 429 or a lost answer.
+- What `earliest_refresh_at` means. Goober does not read it.
+- Whether the answer to a refresh can have a `scope` or an `id_token`. A `scope`
+  is checked if there is one, and an `id_token` is not read.
+- Whether Goober is listed twice in ChatGPT's settings after signing out and in
+  again, because the client is registered again.
+
+## What the user reads
+
+The screens show these sentences as they are. They are in
+`crates/goober-protocol/src/chatgpt_tokens.rs`, and a test compares the two.
+
+Somebody has to sign in again (`again` in `chatgpt.sign_in_state`):
+
+| Reason | Text |
+|---|---|
+| `lapsed` | Your sign-in with ChatGPT has run out because it wasn't used for 30 days. Your chats are still here. Sign in with ChatGPT again to go on with agents on your ChatGPT plan. |
+| `unfinished` | Goober was renewing your sign-in with ChatGPT when it broke off, and can't tell whether OpenAI finished it. Your chats are still here. Sign in with ChatGPT again to go on with agents on your ChatGPT plan. |
+| `reused` | OpenAI ended your sign-in with ChatGPT because an older copy of it was used. That can happen after a Mac is restored from a backup or moved to another one. Your chats are still here. Sign in with ChatGPT again to go on with agents on your ChatGPT plan. |
+| `disconnected` | OpenAI no longer accepts your sign-in with ChatGPT. That happens, for example, when Goober is removed in ChatGPT's settings. Your chats are still here. Sign in with ChatGPT again to go on with agents on your ChatGPT plan. |
+
+Somebody is signed in, and the new tokens are not in the Keychain (`notice`):
+
+> You may have to sign in again after a restart. The Mac Keychain didn't let Goober save your renewed sign-in with ChatGPT. Until then everything works, and Goober tries to save it again the next time an agent uses it.
+
+After signing out (`chatgpt.sign_out`, and `signed_out` in the state):
+
+| `revocation` | Text |
+|---|---|
+| `confirmed` | You are signed out, and OpenAI confirmed that it ended the connection. |
+| `unconfirmed` | Signed out here. Goober could not confirm that OpenAI revoked the connection; you can also remove it in ChatGPT's settings. |
+| `nobody` | Nobody was signed in with ChatGPT. |
+
+When `cleared` is false, this follows. After Cancel, when the Keychain keeps what
+the sign-in had written, it is the `notice`. The screen offers "Sign out" then,
+although nobody is signed in:
+
+> The Mac Keychain didn't let Goober delete the sign-in, so it could be back after a restart. Unlock the Keychain, or allow Goober when macOS asks, and sign out once more.
+
+An agent that uses the plan can't go on, beside the four reasons above:
+
+| Code | Text |
+|---|---|
+| `chatgpt_off` | Agents on a ChatGPT plan are switched off in Goober's settings. Switch them on there to use them. |
+| `chatgpt_signed_out` | You aren't signed in with ChatGPT. Sign in to use agents on your ChatGPT plan. |
+| `chatgpt_unreachable` | Goober couldn't reach OpenAI to renew your sign-in with ChatGPT. You are still signed in. Check your internet connection and try again. |
+| `chatgpt_keychain` | The Mac Keychain didn't let Goober use your sign-in with ChatGPT. Unlock it, or allow Goober when macOS asks, and try again. |
+| `chatgpt_setting_unread` | Goober couldn't read its own settings, so it didn't use your sign-in with ChatGPT. You are still signed in. Try again, and restart Goober if that doesn't help. |
+
 ## Where the pages were silent, and what Goober does
 
 | Question | The pages | Goober |
@@ -156,7 +268,8 @@ uses the token and the screens come later.
 | Error text | Not said | Only a code of 1 to 64 of `a-z 0-9 _ . -` is kept, otherwise "unknown"; descriptions never |
 | Redirects from the token endpoint | Not said | Never followed |
 | Name shown for the account | Not said which claim | `name`, else `email`, with hidden characters written out, cut to 64 characters |
-| Host id after sign-out | Kept | Kept in the Keychain, one per data directory (signing out is not built yet) |
+| Host id after sign-out | Kept | Kept in the Keychain, one per data directory |
+| Client id after sign-out | Kept | Deleted with the tokens, so that nothing about the account stays. The next sign-in registers a new client |
 
 ## Still open
 
@@ -166,5 +279,5 @@ uses the token and the screens come later.
   on it unless the user opted out; what `store: false` changes is not stated.
 - Whether credits are used once the plan's limit is reached.
 - How long the preview lasts.
-- The sign-in was tested against a stub on this Mac only. Nobody has signed in
-  with a real account yet.
+- Signing in, renewing and signing out were tested against a stub on this Mac
+  only. Nobody has done it with a real account yet.

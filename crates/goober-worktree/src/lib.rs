@@ -15,12 +15,18 @@
 //!   code and a sentence from this source, and never has any of them in it.
 
 mod ancestor;
+pub mod changes;
+mod checkout;
 mod copy;
+pub mod diff;
 mod error;
+mod filters;
 pub mod git;
 mod leave;
 mod linked;
 mod locks;
+mod look;
+mod marks;
 mod names;
 mod place;
 mod record;
@@ -32,12 +38,16 @@ mod runner;
 mod testing;
 mod worktree;
 
+pub use changes::{Changed, Changes, Compare};
+pub use checkout::Checkout;
 pub use copy::{BadFile, CopyLimits, check_path as check_copy_path, check_sources, copy_files};
+pub use diff::{Diff, Wanted};
 pub use error::Refused;
 pub use git::{Git, GitLimits};
 pub use leave::{Cleared, Rescued, has_record};
 pub use linked::{Linked, Loose, Seen, look_at};
 pub use locks::Locks;
+pub use marks::{Mark, Marks};
 pub use names::{BRANCH_BYTES, check_branch_name, check_ref_name, folder_name};
 pub use place::{Place, open_stored, real_path};
 pub use record::{Record, find_record};

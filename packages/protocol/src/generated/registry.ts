@@ -385,6 +385,14 @@ export const SETTINGS = {
     user_only: true,
     undoable: false,
   },
+  "providers.chatgpt.enabled": {
+    group: "models",
+    type: "switch",
+    default: true,
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
   "limits.burst_ask": {
     group: "limits",
     type: "limit",
@@ -485,6 +493,7 @@ export interface SettingValues {
   "litellm.address": string | null;
   "litellm.auth": "undecided" | "kept" | "not_needed";
   "litellm.models": string[];
+  "providers.chatgpt.enabled": boolean;
   "onboarding.done": boolean;
   "onboarding.tour_seen": boolean;
 }

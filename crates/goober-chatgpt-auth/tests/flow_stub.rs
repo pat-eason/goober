@@ -4,15 +4,23 @@
 use std::time::Duration;
 
 use goober_chatgpt_auth::stub::{Script, Stub};
-use goober_chatgpt_auth::{ACCOUNT, Account, AuthError, HOST_ID, Known, Window, known};
+use goober_chatgpt_auth::{ACCOUNT, Account, AuthError, Entry, HOST_ID, Known, Window};
 use goober_secrets::{MemoryStore, SecretStore};
 use serde_json::json;
+
+/// Whose sign-in the store has.
+fn known(store: &MemoryStore) -> Option<Known> {
+    match goober_chatgpt_auth::entry(store).expect("reads")? {
+        Entry::SignedIn(account) => Some(account.known()),
+        Entry::Ended(ended) => ended.known(),
+    }
+}
 
 /// One sign-in to its end, with the stub as browser and server. The account is
 /// stored the way the engine stores it: only when everything passed.
 async fn sign_in(stub: &Stub, store: &MemoryStore) -> Result<Account, AuthError> {
     let host = goober_chatgpt_auth::host_id(store).expect("a host id");
-    let before = known(store).expect("reads");
+    let before = known(store);
     let window = Window::open(stub.endpoints(), &host, before).await?;
     let callback = stub
         .approve(window.address().expose())
@@ -28,7 +36,7 @@ async fn sign_in(stub: &Stub, store: &MemoryStore) -> Result<Account, AuthError>
         .expect("closed")
         .expect("ran");
     let account = arrived.exchange().await?;
-    account.store(store).expect("stored");
+    store.set(ACCOUNT, &account.entry()).expect("stored");
     Ok(account)
 }
 
@@ -54,7 +62,7 @@ async fn flow_stub_registers_once_and_reuses_the_issued_client() {
     assert_eq!(stub.key_requests(), 1);
 
     // Stored in the store, and nowhere else this crate could put it.
-    let stored = known(&store).expect("reads").expect("an account");
+    let stored = known(&store).expect("an account");
     assert_eq!(
         stored,
         Known {
@@ -195,7 +203,7 @@ async fn another_account_is_refused_on_a_later_sign_in() {
     let err = sign_in(&stub, &store).await.expect_err("refused");
     assert_eq!(err, AuthError::AccountChanged);
     // What was there stays.
-    let stored = known(&store).expect("reads").expect("an account");
+    let stored = known(&store).expect("an account");
     assert_eq!(stored.subject, "user-stub-0001");
 }
 

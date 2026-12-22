@@ -1,6 +1,7 @@
 //! What the engine can do. Each service is one file here and one line below.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::bound::Previews;
 use crate::database::Database;
@@ -9,7 +10,9 @@ use crate::subscriptions::Subscriptions;
 use crate::{Secrets, TrashCan};
 
 use agents::Agents;
+use changes::Changes;
 use chat::Chat;
+use chatgpt_tokens::ChatGptTokens;
 use files::Files;
 use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
@@ -23,8 +26,10 @@ use threads::Threads;
 use workspace::Workspace;
 
 pub mod agents;
+pub mod changes;
 pub mod chat;
 mod chatgpt_auth;
+pub mod chatgpt_tokens;
 mod engine;
 mod events;
 pub mod files;
@@ -53,8 +58,10 @@ pub struct Context {
     pub agents: Agents,
     pub workspace: Workspace,
     pub chat: Chat,
+    pub chatgpt: ChatGptTokens,
     pub search: Search,
     pub files: Files,
+    pub changes: Changes,
     pub project_workspaces: ProjectWorkspaces,
     pub removal: Removal,
     pub settings: Settings,
@@ -78,6 +85,15 @@ impl Context {
         let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
         let previews = Previews::default();
         let terminals = Terminals::new(database.clone(), subscriptions.clone(), data_dir);
+        let search = Search::new(
+            database.clone(),
+            workspace.clone(),
+            chat.clone(),
+            threads.clone(),
+        );
+        let changes = Changes::new(database.clone(), project_workspaces.clone(), search.clone());
+        let files = Files::new(database.clone(), subscriptions.clone());
+        files.provide_ignored(Arc::new(changes.clone()));
         Self {
             agents: Agents::new(
                 database.clone(),
@@ -86,20 +102,17 @@ impl Context {
                 data_dir,
             ),
             terminals,
-            search: Search::new(
-                database.clone(),
-                workspace.clone(),
-                chat.clone(),
-                threads.clone(),
-            ),
+            search,
             workspace,
             threads,
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
             tasks: Tasks::new(database.clone(), chat.clone(), previews.clone()),
             previews,
             litellm: LiteLlmSettings::new(database.clone(), secrets.clone(), chat.clone()),
+            chatgpt: ChatGptTokens::new(database.clone(), secrets.clone()),
             chat,
-            files: Files::new(database.clone(), subscriptions.clone()),
+            files,
+            changes,
             removal: Removal::new(project_workspaces.clone(), trash),
             project_workspaces,
             settings: Settings::new(database.clone()),
@@ -118,6 +131,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     workspace::register(&mut registry, context);
     chat::register(&mut registry, &context.chat);
     chatgpt_auth::register(&mut registry, context);
+    chatgpt_tokens::register(&mut registry, context);
     search::register(&mut registry, context);
     threads::register(&mut registry, &context.threads);
     thread_merge::register(&mut registry, &context.thread_merges);
@@ -130,5 +144,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     project_workspace::register(&mut registry, &context.project_workspaces);
     project_workspace_removal::register(&mut registry, &context.removal);
     files::register(&mut registry, &context.files);
+    changes::register(&mut registry, &context.changes);
     registry
 }

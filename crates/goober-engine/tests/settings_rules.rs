@@ -41,7 +41,7 @@ const CARD: [&str; 5] = [
     "tools.warn_above",
 ];
 
-const USER_ONLY: [&str; 16] = [
+const USER_ONLY: [&str; 17] = [
     "tools.claude.path",
     "tools.codex.path",
     "assistant.tier.look",
@@ -56,6 +56,7 @@ const USER_ONLY: [&str; 16] = [
     "litellm.address",
     "litellm.auth",
     "litellm.models",
+    "providers.chatgpt.enabled",
     "limits.burst_ask",
     "limits.daily_stop",
 ];
@@ -113,7 +114,11 @@ fn another(key: &str) -> Value {
         "litellm.auth" => json!("not_needed"),
         "litellm.models" => json!(["coder-large"]),
         "limits.burst_ask" | "limits.daily_stop" => json!(5),
-        "look.home_animate" | "notify.need" | "notify.done" | "notify.limit" => json!(false),
+        "look.home_animate"
+        | "notify.need"
+        | "notify.done"
+        | "notify.limit"
+        | "providers.chatgpt.enabled" => json!(false),
         "notify.sound" | "mcp.enabled" | "onboarding.done" | "onboarding.tour_seen" => json!(true),
         _ => panic!("{key} is new: say here what else it can be"),
     }

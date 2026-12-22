@@ -1,0 +1,14 @@
+# What a tool may do with signing out of ChatGPT. schema.md explains the
+# fields. The texts in `does` are shown to people.
+
+[[entry]]
+method = "chatgpt.sign_out"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Signs you out of ChatGPT and stops the agents that use your ChatGPT plan."
+screen = "settings/keys"
+field = "chatgpt"
+reason = "secret"
+withheld = "Only you sign in to your ChatGPT account and out of it. An outside tool learns nothing about it."
+note = "Works at once, whatever a sign-in or an agent is doing. The answer says whether OpenAI confirmed it, and has no token."

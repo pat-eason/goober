@@ -30,7 +30,7 @@ pub trait Sink: Send {
 
 /// A command in progress. Everything it does is kept, or nothing is.
 pub struct WriteTx<'a> {
-    db: &'a Connection,
+    pub(crate) db: &'a Connection,
     guard: &'a Guard,
     catalog: &'a Catalog,
     /// Text that no event has referred to yet.
@@ -204,7 +204,7 @@ impl<'a> WriteTx<'a> {
         Ok(())
     }
 
-    fn newest_event(&self) -> Result<Option<i64>> {
+    pub(crate) fn newest_event(&self) -> Result<Option<i64>> {
         Ok(self
             .db
             .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))?)

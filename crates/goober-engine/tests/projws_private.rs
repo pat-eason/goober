@@ -148,6 +148,20 @@ fn worktrees_nothing_logged() {
         json!({"id": word, "setup": word}),
     );
     ask(&mut scene, "workspace.check", json!({}));
+    let workspace_id = &made["workspace"]["id"];
+    let changes = |compare: &str| json!({"workspace_id": workspace_id, "compare": compare});
+    write(&path(&made).join(format!("{word}.new")), word);
+    let listed = ask(&mut scene, "workspace.changes", changes("since_base"));
+    assert!(canary.is_in(listed.to_string().as_bytes()));
+    ask(&mut scene, "workspace.changes", changes(word));
+    // Git says which line it does not understand.
+    let config = main.join(".git/config");
+    let plain = fs::read_to_string(&config).expect("reads");
+    write(&config, &format!("{plain}[{word}\n"));
+    ask(&mut scene, "workspace.changes", changes("uncommitted"));
+    write(&config, &plain);
+    let nobody = json!({"workspace_id": word, "compare": "uncommitted"});
+    ask(&mut scene, "workspace.changes", nobody);
     let away = scene.real.join(format!("{word}-away"));
     fs::rename(path(&made), &away).expect("rename");
     ask(&mut scene, "workspace.setup_retry", retry);

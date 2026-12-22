@@ -2,12 +2,13 @@
 //!
 //! The client names a workspace and something in it, and never a path on the
 //! drive. `goober-files` sees to it that nothing outside of the workspace is
-//! read, and that nothing is run. Nothing here writes: not to the workspace, and
-//! not to the database. The text of a file, its name and its path go to the
-//! connection that asked, and to no log and no event.
+//! read, and that nothing is run. Nothing here writes to the workspace. The text
+//! of a file, its name and its path go to the connection that asked, and to no
+//! log, no event and not to the database.
 //!
 //! - `find` says which folder belongs to a workspace, and whether it can be
 //!   looked at now.
+//! - `viewed` remembers which files the user has seen, and with which contents.
 //! - `watch` tells a client that something changed, while somebody looks.
 
 use std::pin::Pin;
@@ -15,9 +16,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use goober_files::{Content, Entry, Kind, Refused, Text, may_hold_secrets};
+use goober_protocol::changes::{ListViewed, MarkViewed, UnmarkViewed};
 use goober_protocol::files::{
-    FileContent, FileEntry, FileKind, FileList, FileState, FileText, ListFiles, LongLine, ReadFile,
-    WatchFiles,
+    FileContent, FileEntry, FileKind, FileList, FileMark, FileMarks, FileState, FileText,
+    ListFiles, LongLine, ReadFile, WatchFiles,
 };
 use goober_protocol::frame::MAX_CONTROL;
 use goober_protocol::message::{Empty, ErrorBody};
@@ -33,8 +35,10 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 mod find;
+mod viewed;
 mod watch;
 
+pub(super) use find::{Found, find_ready};
 use watch::Watches;
 
 /// Why something was not read.
@@ -48,7 +52,7 @@ const WAIT: Duration = Duration::from_secs(10);
 const AT_ONCE: usize = 8;
 
 /// The most that an answer may have, with some room for what is around it.
-const ANSWER: usize = MAX_CONTROL - 4 * 1024;
+pub(super) const ANSWER: usize = MAX_CONTROL - 4 * 1024;
 
 /// JSON writes one byte as six, at worst. A text this long fits whatever is in
 /// it, also with the numbers of 50,000 lines beside it.
@@ -74,12 +78,20 @@ struct Inner {
 /// See [`IgnoreProvider::ignored`].
 pub type Ignored<'a> = Pin<Box<dyn Future<Output = Result<Vec<bool>, FilesError>> + Send + 'a>>;
 
-/// Knows which paths nobody wants to see, because git ignores them. Until
-/// somebody provides it all of them are shown.
+/// See [`IgnoreProvider::marks`].
+pub type Marks<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<Vec<Option<FileMark>>>, FilesError>> + Send + 'a>>;
+
+/// Knows what git says about files, and which ones nobody wants to see because
+/// git ignores them. Until somebody provides it all of them are shown.
 pub trait IgnoreProvider: Send + Sync {
     /// Say for each of these paths whether it is ignored. They start at the top
     /// of the workspace, and need not exist.
     fn ignored(&self, workspace: &Id, paths: Vec<String>) -> Ignored<'_>;
+
+    /// Say for each of these names in one folder of a workspace which mark it
+    /// has. None for all of them together is a folder that is in no repository.
+    fn marks(&self, workspace: &Id, folder: String, names: Vec<String>) -> Marks<'_>;
 }
 
 impl Files {
@@ -104,19 +116,23 @@ impl Files {
     pub async fn list(&self, params: ListFiles) -> Result<FileList, FilesError> {
         let found = self.find(&params.workspace_id).await?;
         let (here, folder) = (found.clone(), params.folder.clone());
-        let mut listing = self.on_drive(move || here.open()?.list(&folder)).await?;
-        let path = |entry: &Entry| match &*params.folder {
-            "" => entry.name.clone(),
-            folder => format!("{folder}/{}", entry.name),
-        };
-        let paths = listing.entries.iter().map(path).collect();
-        let mut ignored = self.ignored(&found.id, paths).await.into_iter();
-        listing.entries.retain(|_| ignored.next() != Some(true));
-        let (entries, all_fit) = fit(listing.entries.into_iter().map(entry), ANSWER);
+        let listing = self.on_drive(move || here.open()?.list(&folder)).await?;
+        let names = listing.entries.iter().map(|it| it.name.clone()).collect();
+        let (marks, marked) = self.marks(&found.id, params.folder, names).await;
+        let entries = listing.entries.into_iter().zip(marked);
+        let mut entries: Vec<_> = entries.map(|(it, mark)| entry(it, mark)).collect();
+        let all = entries.len();
+        if !params.show_ignored {
+            entries.retain(|it| it.mark != Some(FileMark::Ignored));
+        }
+        let ignored = number(all - entries.len());
+        let (entries, all_fit) = fit(entries.into_iter(), ANSWER);
         Ok(FileList {
             entries,
             truncated: listing.truncated || !all_fit,
             unnamed: number(listing.unnamed),
+            ignored,
+            marks,
         })
     }
 
@@ -177,12 +193,38 @@ impl Files {
         Ok(done.map_err(|_| interrupted())??)
     }
 
-    /// Which of these paths are ignored. None of them when nobody knows: what is
-    /// shown too much can be seen, and what is missing cannot.
+    fn provider(&self) -> Option<Arc<dyn IgnoreProvider>> {
+        lock(&self.inner.ignored).clone()
+    }
+
+    /// The marks of these names in a folder. None of them has one when nobody
+    /// knows, so none is taken for one that is ignored: what is shown too much
+    /// can be seen, and what is missing cannot.
+    async fn marks(
+        &self,
+        workspace: &Id,
+        folder: String,
+        names: Vec<String>,
+    ) -> (FileMarks, Vec<Option<FileMark>>) {
+        let none = vec![None; names.len()];
+        let Some(provider) = self.provider() else {
+            return (FileMarks::Unknown, none);
+        };
+        match provider.marks(workspace, folder, names).await {
+            Ok(Some(marks)) if marks.len() == none.len() => (FileMarks::Known, marks),
+            Ok(Some(_)) => (FileMarks::Unknown, none),
+            Ok(None) => (FileMarks::None, none),
+            Err(err) => {
+                tracing::warn!(why = err.code(), "could not tell what git says about files");
+                (FileMarks::Unknown, none)
+            }
+        }
+    }
+
+    /// Which of these paths are ignored. None of them when nobody knows.
     async fn ignored(&self, workspace: &Id, paths: Vec<String>) -> Vec<bool> {
         let none = vec![false; paths.len()];
-        let provider = lock(&self.inner.ignored).clone();
-        let Some(provider) = provider.filter(|_| !paths.is_empty()) else {
+        let Some(provider) = self.provider().filter(|_| !paths.is_empty()) else {
             return none;
         };
         match provider.ignored(workspace, paths).await {
@@ -198,7 +240,10 @@ impl Files {
 
 /// As many of these as one answer can have, and whether that is all of them. A
 /// name can have 255 bytes, and JSON can write each as six.
-fn fit(entries: impl Iterator<Item = FileEntry>, mut room: usize) -> (Vec<FileEntry>, bool) {
+pub(super) fn fit<T: Serialize>(
+    entries: impl Iterator<Item = T>,
+    mut room: usize,
+) -> (Vec<T>, bool) {
     let mut fit = Vec::new();
     for entry in entries {
         match room.checked_sub(json_size(&entry) + 1) {
@@ -210,13 +255,14 @@ fn fit(entries: impl Iterator<Item = FileEntry>, mut room: usize) -> (Vec<FileEn
     (fit, true)
 }
 
-fn json_size(of: &impl Serialize) -> usize {
+pub(super) fn json_size(of: &impl Serialize) -> usize {
     // Writing these types into memory cannot fail.
     serde_json::to_vec(of).map_or(usize::MAX - 1, |json| json.len())
 }
 
-fn entry(found: Entry) -> FileEntry {
+fn entry(found: Entry, mark: Option<FileMark>) -> FileEntry {
     FileEntry {
+        mark,
         name: found.name,
         kind: match found.kind {
             Kind::File => FileKind::File,
@@ -244,7 +290,7 @@ fn text(found: Text) -> FileText {
 }
 
 /// None of these counts can be too large for it: they are limited before.
-fn number(count: usize) -> u32 {
+pub(super) fn number(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
@@ -298,6 +344,36 @@ pub(super) fn register(registry: &mut Registry, files: &Files) {
             }
         },
     );
+    let it = files.clone();
+    registry.method(
+        "files.mark_viewed",
+        move |_: AppOrigin, params: MarkViewed| {
+            let it = it.clone();
+            async move {
+                let done = it.mark_viewed(params).await;
+                done.map(|()| Empty {}).map_err(ErrorBody::from)
+            }
+        },
+    );
+    let it = files.clone();
+    registry.method(
+        "files.unmark_viewed",
+        move |_: AppOrigin, params: UnmarkViewed| {
+            let it = it.clone();
+            async move {
+                let done = it.unmark_viewed(params).await;
+                done.map(|()| Empty {}).map_err(ErrorBody::from)
+            }
+        },
+    );
+    let it = files.clone();
+    registry.method(
+        "files.viewed_list",
+        move |_: AppOrigin, params: ListViewed| {
+            let it = it.clone();
+            async move { it.viewed_list(params).await.map_err(ErrorBody::from) }
+        },
+    );
 }
 
 #[cfg(test)]
@@ -311,6 +387,7 @@ mod tests {
             kind: FileKind::File,
             size: 1,
             secrets_hint: false,
+            mark: Some(FileMark::Untracked),
         };
         let all = |count, name: &str| (0..count).map(|_| named(name)).collect::<Vec<_>>();
         let names = all(5_000, &"x".repeat(255));
