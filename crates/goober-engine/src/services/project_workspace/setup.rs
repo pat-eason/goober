@@ -23,7 +23,7 @@ use goober_protocol::workspace::{Setup, WorkspaceState};
 use goober_store::{Actor, Id, NewEvent};
 use goober_worktree::{End, copy_files, find_record, open_stored};
 use tokio::sync::watch;
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::login::{Login, has_terminal};
 use crate::services::project_workspace_runner::{Output, Run, StopWith};
@@ -424,24 +424,7 @@ impl ProjectWorkspaces {
         params: RetrySetup,
     ) -> Result<(), WorkspaceError> {
         let RetrySetup { id, setup } = params;
-        let (found, repository) = self
-            .read(move |r| {
-                let found = state::find(r, &id)?;
-                let repository = match &found.repository {
-                    Some(id) => Some(repositories::find(r, id.as_str())?),
-                    None => None,
-                };
-                Ok((found, repository))
-            })
-            .await?;
-        let Some(repository) = repository.filter(|_| found.is_worktree) else {
-            return Err(refused(
-                "workspace_is_folder",
-                "only a workspace that Goober made has a setup",
-            ));
-        };
-        let running = || refused("setup_running", "the setup of this workspace is running");
-        let slot = self.inner.busy.take(&found.id)?.ok_or_else(running)?;
+        let (slot, found, repository) = self.slot_to_retry(id).await?;
         if !found.is_open {
             return Err(refused("project_closed", "this project is closed"));
         }
@@ -458,6 +441,45 @@ impl ProjectWorkspaces {
             return Ok(());
         }
         Err(not_failed())
+    }
+
+    /// The right to set up a workspace that Goober made, and what is known about
+    /// both. How a setup ended is stored a moment before its slot is free, so
+    /// whoever has read that waits for it.
+    async fn slot_to_retry(
+        &self,
+        id: String,
+    ) -> Result<(Slot, state::Found, Known), WorkspaceError> {
+        let limit = Instant::now() + self.limits().folder;
+        loop {
+            let id = id.clone();
+            let find = self.read(move |r| {
+                let found = state::find(r, &id)?;
+                let repository = match &found.repository {
+                    Some(id) => Some(repositories::find(r, id.as_str())?),
+                    None => None,
+                };
+                Ok((found, repository))
+            });
+            let (found, repository) = find.await?;
+            let Some(repository) = repository.filter(|_| found.is_worktree) else {
+                return Err(refused(
+                    "workspace_is_folder",
+                    "only a workspace that Goober made has a setup",
+                ));
+            };
+            if let Some(slot) = self.slot(&found.id)? {
+                return Ok((slot, found, repository));
+            }
+            let is_over = found.is(WorkspaceState::SetupFailed) || found.is(WorkspaceState::Ready);
+            if !is_over || Instant::now() > limit {
+                return Err(refused(
+                    "setup_running",
+                    "the setup of this workspace is running",
+                ));
+            }
+            sleep(Duration::from_millis(5)).await;
+        }
     }
 
     /// Whether the folder is there, and all of it.
