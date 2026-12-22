@@ -33,22 +33,38 @@ const hooks = (path: string): CodingToolHooks => {
 };
 const guide = (value: CodingToolHooks) =>
   renderToStaticMarkup(<HowToTrust name={CODEX} hooks={value} />);
+const commandsIn = (html: string): string[] =>
+  [...html.matchAll(/<code[^>]*data-event="\w+">(.*?)<\/code>/g)].map(
+    ([, command = ""]) => textOf(command),
+  );
 
 describe("the page about trust", () => {
   test.each(["/Applications/Goober.app/Contents", '/Some One\'s/new "disk"'])(
     "shows each command as it is, from %s",
     (path) => {
       const value = hooks(path);
-      const shown = [
-        ...guide(value).matchAll(/<code[^>]*data-event="\w+">(.*?)<\/code>/g),
-      ].map(([, command = ""]) => textOf(command));
-      expect(shown).toEqual(value.to_trust.map(({ command }) => command));
+      const commands = value.to_trust.map(({ command }) => command);
+      expect(commandsIn(guide(value))).toEqual(commands);
     },
   );
+
+  test("takes no part of a command from anywhere but the engine", () => {
+    // An engine that is newer than this window can pass them another way.
+    const { begins } = hooks("/x");
+    const commands = [`${begins} Begin --more`, `'/y/other' Begin`, "Begin"];
+    const to_trust = commands.map((command) => ({ event: "Begin", command }));
+    for (const each of to_trust)
+      expect(commandsIn(guide({ ...hooks("/x"), to_trust: [each] }))).toEqual([
+        each.command,
+      ]);
+  });
 
   test("a character that hides something is shown", () => {
     const value = hooks("/new\u202efolder");
     expect(guide(value)).not.toContain("\u202e");
+    const command = `${value.begins} Begin\u202e; more`;
+    const to_trust = [{ event: "Begin", command }];
+    expect(guide({ ...hooks("/x"), to_trust })).not.toContain("\u202e");
   });
 
   test("says how many, how they begin, and what follows the end", () => {
