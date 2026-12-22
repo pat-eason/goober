@@ -2574,7 +2574,9 @@ those who watch get a live message, and call `pr.status` again:
   is gone. In the last two cases there is a last `pr.changed`, and `pr.status` then
   says why. When the switch is on again, watch again.
 - Another branch in the folder is noticed when somebody calls `pr.status`, or at the
-  next look.
+  next look. A commit in the folder is only noticed by `pr.status`, and nobody is told
+  of it. So call that every few seconds while it is on the screen. It asks nobody but
+  git on this Mac.
 
 **Asking now.** `pr.refresh` is for a click. It works for a folder that is watched,
 once in 10 seconds. If it comes too early, `started` is false and `wait_ms` says

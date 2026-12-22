@@ -843,7 +843,9 @@ signed in to. It only reads. The methods are in
 - **You turn it on, for each project.** Until then Goober does not start `gh`, not
   even to ask for its version. Before you do, it says which repositories and
   branches GitHub will be asked about, and that this also goes for those that you
-  add later. No tool can turn it on.
+  add later. No tool can turn it on. The app's main process passes it on only right
+  after you clicked or pressed a key, which counts once. So a script in a page can't
+  turn it on by itself. To turn it off takes no click.
 - **What is sent.** `gh` sends GitHub the owner and the name of the repository, the
   name of the branch and the number of the pull request. Nothing else comes from
   Goober. The repository and the branch are read from the repository's own
@@ -886,16 +888,23 @@ signed in to. It only reads. The methods are in
   and happens again only when the file has changed or there was none to use. One
   folder is looked at once a minute at most, and when you click, which counts once
   in 10 seconds. After an error it takes longer, up to 15 minutes. When nobody has
-  it on the screen, nothing runs.
+  it on the screen, nothing runs. The app says that somebody has only while the
+  button or the list is there, the window is not hidden and the Mac is awake.
 - **What others wrote stays text (I3).** Titles, names of checks, descriptions and
   links are cut, and what hides in them is written out. They are in the answer for
   the app and nowhere else: in no log, event, notification, decision, task or
   message, and in no answer for the assistant, which gets Goober's own words and
   numbers. A link is given on when it is `https`, names a host, and has no name,
-  password or port. The app opens none without a click.
+  password or port. The app looks at it once more, and an address of numbers leads
+  nowhere. It says which site it is before you click, all the time when it is not
+  github.com, and asks first when a part of the name begins with `xn--`. It opens none
+  without a click.
 - **It never looks better than it is.** What Goober does not know counts as unknown,
   and never as passed or ready. No answer is not the same as no checks. What was
-  read before says so, and what is about another commit than yours says that. An
+  read before says so, and what is about another commit than yours says that. When you
+  come back to the window, or the Mac wakes, it is from before until the engine has
+  answered again. A result without a time is not shown. A check that fails changes the
+  button and the list, and nothing else: no notification, nothing in the inbox. An
   answer that does not fit how `gh` ended is not used. GitHub lists a slow check, or
   one that waits for another, only later. So checks are read again each minute until
   the last one has been over for five minutes, and longer when all have passed and
