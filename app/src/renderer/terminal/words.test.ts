@@ -16,6 +16,7 @@ const terminal = (change: Partial<Terminal> = {}): Terminal => ({
   coding_run_id: null,
   owner: "shell",
   cwd: { text: "/" },
+  name: null,
   state: "running",
   exit_code: null,
   created_at: 0,

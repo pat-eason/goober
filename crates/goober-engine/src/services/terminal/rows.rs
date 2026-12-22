@@ -6,15 +6,17 @@ use goober_protocol::workspace::{Limits, Page, StoredText, Versioned};
 use goober_pty::ExitStatus;
 use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx};
 
-use crate::services::workspace::{Rows, WorkspaceError};
+use super::names;
+use crate::services::workspace::{Rows, WorkspaceError, text};
 
 /// The number of the event that made it comes last.
 const TERMINAL: &str = "
     SELECT t.id, t.project_id, t.coding_run_id, t.owner, c.body, t.state, t.exit_code, e.ts,
-      t.created_seq
+      t.name_content_id, n.body, t.created_seq
     FROM terminal AS t
       JOIN events AS e ON e.seq = t.created_seq
-      LEFT JOIN content AS c ON c.id = t.cwd_content_id";
+      LEFT JOIN content AS c ON c.id = t.cwd_content_id
+      LEFT JOIN content AS n ON n.id = t.name_content_id";
 
 fn terminal(row: &Row<'_>) -> rusqlite::Result<Terminal> {
     Ok(Terminal {
@@ -22,6 +24,7 @@ fn terminal(row: &Row<'_>) -> rusqlite::Result<Terminal> {
         project_id: row.get(1)?,
         coding_run_id: row.get(2)?,
         owner: row.get(3)?,
+        name: text(row, 8, 9)?,
         cwd: row
             .get::<_, Option<String>>(4)?
             .map_or(StoredText::Purged, StoredText::Text),
@@ -71,7 +74,7 @@ pub(super) fn list(
     let found = db.rows(
         &sql,
         (before, limit as i64 + 1, params.project_id.as_deref()),
-        |row| Ok((row.get::<_, i64>(8)?, terminal(row)?)),
+        |row| Ok((row.get::<_, i64>(10)?, terminal(row)?)),
     )?;
     let more = found.len() > limit;
     let last = found.get(limit - 1).map(|(seq, _)| seq.unsigned_abs());
@@ -111,6 +114,7 @@ pub(super) fn enter(
         Owner::Shell => None,
         Owner::CodingRun(run) => Some(run),
     };
+    let name = run.map(|run| names::of_run(tx, run)).transpose()?.flatten();
     let cwd = tx.text(ContentKind::PATH, cwd);
     tx.append(
         NewEvent::new(Actor::User, "terminal.started", "terminal", id)
@@ -125,6 +129,7 @@ pub(super) fn enter(
                     ("coding_run_id", run.into()),
                     ("owner", owner.as_str().into()),
                     ("cwd_content_id", (&cwd).into()),
+                    ("name_content_id", name.as_ref().into()),
                     ("state", "running".into()),
                     ("created_seq", Value::SEQ),
                 ],

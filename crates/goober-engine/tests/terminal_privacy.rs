@@ -106,6 +106,11 @@ fn terminal_text_is_written_nowhere() {
             "terminal.attach",
             json!({"id": refused, "view": 99, "credit": 0}),
         ),
+        (
+            "terminal.rename",
+            json!({"id": id, "name": refused.repeat(5)}),
+        ),
+        ("terminal.rename", json!({"id": refused, "name": refused})),
         ("terminal.detach", json!({ "view": refused })),
         ("terminal.list", json!({ "after": refused })),
         ("terminal.bind_stream", json!({ "more": refused, "x": [1] })),
