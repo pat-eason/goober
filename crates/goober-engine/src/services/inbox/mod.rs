@@ -21,7 +21,7 @@
 //! [`words`] has what Goober says about each kind and in which order they come,
 //! and [`news`] what needs no answer.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use goober_protocol::chat::ContinueBurst;
@@ -45,9 +45,10 @@ use crate::subscriptions::Subscriptions;
 
 use super::Context;
 use super::agents::Agents;
-use super::chat::{Chat, now_ms};
+use super::chat::Chat;
 use super::decisions::Decisions;
 use super::project_workspace::ProjectWorkspaces;
+use super::waiting::Clock;
 use super::workspace::{Rows, WorkspaceError, versioned};
 use found::{Found, Matter, Now};
 
@@ -79,8 +80,7 @@ struct Inner {
     workspaces: ProjectWorkspaces,
     /// Something was put off or taken back.
     put_off: Notify,
-    /// What a test says that the time is.
-    time: Mutex<Option<i64>>,
+    clock: Clock,
 }
 
 fn refused(code: &'static str, message: &str) -> WorkspaceError {
@@ -118,6 +118,7 @@ impl Inbox {
         chat: Chat,
         decisions: Decisions,
         workspaces: ProjectWorkspaces,
+        clock: Clock,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -128,23 +129,20 @@ impl Inbox {
                 decisions,
                 workspaces,
                 put_off: Notify::new(),
-                time: Mutex::default(),
+                clock,
             }),
         }
     }
 
     fn time(&self) -> i64 {
-        let time = self.inner.time.lock();
-        time.unwrap_or_else(PoisonError::into_inner)
-            .unwrap_or_else(now_ms)
+        self.inner.clock.now()
     }
 
-    /// Let it be another time for this service, or the real one again. Nobody is
-    /// told of it, as when a computer wakes up.
+    /// Let it be another time for what is put off, or the real one again. Nobody
+    /// is told of it, as when a computer wakes up.
     #[cfg(feature = "test-providers")]
     pub fn set_time(&self, time: Option<i64>) {
-        let now = self.inner.time.lock();
-        *now.unwrap_or_else(PoisonError::into_inner) = time;
+        self.inner.clock.set(time);
     }
 
     async fn now(&self) -> Result<Now, StoreError> {

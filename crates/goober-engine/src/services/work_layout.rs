@@ -46,6 +46,7 @@ use super::Context;
 use super::agents::{Agents, GOES_ON};
 use super::changes::Changes;
 use super::files::Files;
+use super::waiting::Clock;
 use super::workspace::{Rows, WorkspaceError, find_session, text};
 use tree::Things;
 
@@ -67,6 +68,8 @@ struct Inner {
     agents: Agents,
     files: Files,
     changes: Changes,
+    /// The one of the inbox, for what was put off there.
+    clock: Clock,
 }
 
 fn refused(code: &'static str, message: impl Into<String>) -> WorkspaceError {
@@ -642,12 +645,13 @@ fn last(db: &impl Rows, project: &str) -> Result<LastSession, WorkspaceError> {
 }
 
 impl WorkLayouts {
-    pub(crate) fn new(
+    pub(super) fn new(
         database: Database,
         subscriptions: Subscriptions,
         agents: Agents,
         files: Files,
         changes: Changes,
+        clock: Clock,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -656,6 +660,7 @@ impl WorkLayouts {
                 agents,
                 files,
                 changes,
+                clock,
             }),
         }
     }
@@ -806,8 +811,9 @@ impl WorkLayouts {
 
     pub async fn marks(&self, project: String) -> Result<Vec<PlaceMarks>, WorkspaceError> {
         let agents = self.inner.agents.clone();
+        let now = self.inner.clock.now();
         let marks = self.read(move |r| {
-            let marks = marks::of(r, &agents, &project)?;
+            let marks = marks::of(r, &agents, &project, now)?;
             check_project(r, &project)?;
             Ok(marks)
         });

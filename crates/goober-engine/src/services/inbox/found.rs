@@ -9,8 +9,6 @@
 //! decision is open is not looked up here. [`waiting`] says it, as it does for
 //! the tabs.
 
-use std::collections::HashMap;
-
 use goober_protocol::chat::Burst;
 use goober_protocol::inbox::{InboxKind, InboxLater};
 use goober_protocol::work_layout::{TabKind, WaitingMark};
@@ -20,7 +18,7 @@ use crate::services::agents::{self, Agents, Asks, Left};
 use crate::services::chat::{self, Today};
 use crate::services::decisions::version_of;
 use crate::services::project_workspace::{self, Known};
-use crate::services::waiting::{self, hides};
+use crate::services::waiting::{self, PutOff, held_as, version_of_asks};
 use crate::services::workspace::{Rows, WorkspaceError};
 
 use super::words;
@@ -124,7 +122,11 @@ pub(super) fn all(db: &impl Rows, agents: &Agents, now: Now) -> Result<Vec<Found
     tasks(db, &mut found)?;
     runs(db, &mut found)?;
     requests(db, now.at, &mut found)?;
-    put_off(db, now.at, &mut found)?;
+    // Those that `waiting` knows have it already, and hear the same once more.
+    let put_off = PutOff::read(db)?;
+    for item in &mut found {
+        item.later = put_off.of(item.kind, item.about.as_ref(), &item.version, now.at);
+    }
     found.sort_by(|a, b| {
         let place = |it: &Found| (words::of(it.kind).class, it.since, it.kind);
         place(a).cmp(&place(b)).then_with(|| a.about.cmp(&b.about))
@@ -146,11 +148,7 @@ fn asks(
     let run = Id::parse(run)?;
     Ok(Some(Found {
         kind: InboxKind::RunAsks,
-        // The number begins again with each program, and each has a terminal of
-        // its own.
-        version: InboxVersion::default()
-            .id(&asks.terminal)
-            .number(asks.number),
+        version: version_of_asks(&asks),
         since,
         project: project_of(db, "coding_run", &run)?,
         about: Some(run),
@@ -170,17 +168,12 @@ fn held(db: &impl Rows, burst: &str, since: i64) -> Result<Found, WorkspaceError
     let id = Id::parse(burst)?;
     let burst = chat::stored_burst(db, &id)?.value;
     let question = burst.question.as_ref();
-    let kind = match question.map(|it| it.code.as_str()) {
-        Some("ask_to_continue") => InboxKind::BurstAsks,
-        Some("daily_stop") => InboxKind::BurstDayLimit,
-        _ => InboxKind::BurstHeld,
-    };
-    // Each question has a number of its own, and none is ever changed.
-    let version = InboxVersion::default().number(question.map_or(0, |it| it.id));
+    let code = question.map(|it| it.code.as_str());
+    let (kind, version) = held_as(&id, code, question.map_or(0, |it| it.id));
     let session = Id::parse(&burst.session_id)?;
     Ok(Found {
         kind,
-        version: version.id(&id),
+        version,
         about: Some(id),
         since,
         project: project_of(db, "session", &session)?,
@@ -305,7 +298,7 @@ fn day_limit(db: &impl Rows, day: Option<Today>) -> Result<Option<Found>, Worksp
 
 /// The decisions that the user has not made, each for itself.
 fn decisions(db: &impl Rows, now: i64, found: &mut Vec<Found>) -> Result<(), WorkspaceError> {
-    for open in waiting::decisions(db, None, now)? {
+    for open in waiting::decisions(db, now)? {
         found.push(Found {
             kind: InboxKind::DecisionOpen,
             version: version_of(&open.id, open.revision),
@@ -424,32 +417,6 @@ fn requests(db: &impl Rows, now: i64, found: &mut Vec<Found>) -> Result<(), Work
             matter,
             later: None,
         });
-    }
-    Ok(())
-}
-
-/// Mark what the user has put off. What was put off is one version of an item,
-/// so any other one is back at once.
-fn put_off(db: &impl Rows, now: i64, found: &mut [Found]) -> Result<(), StoreError> {
-    let rows = db.rows(
-        "SELECT kind, about, version, put_off_ts, until_ts FROM inbox_later",
-        [],
-        |row| {
-            let key = (row.get::<_, String>(0)?, row.get::<_, String>(1)?);
-            let later = InboxLater {
-                since: row.get(3)?,
-                until: row.get(4)?,
-            };
-            Ok((key, (row.get::<_, String>(2)?, later)))
-        },
-    )?;
-    let rows: HashMap<_, _> = rows.into_iter().collect();
-    for item in found {
-        let about = item.about.as_ref().map_or("", Id::as_str);
-        let row = rows.get(&(item.kind.as_str().to_owned(), about.to_owned()));
-        item.later = row
-            .filter(|(version, later)| version == item.version.as_str() && hides(*later, now))
-            .map(|(_, later)| *later);
     }
     Ok(())
 }

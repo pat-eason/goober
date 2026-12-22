@@ -160,10 +160,9 @@ export function useNumbers(
     ({ answer }) => typeof answer === "object",
   ).length;
   const onKeyDown = (event: KeyboardEvent) => {
-    const { key, repeat, metaKey, ctrlKey, altKey, shiftKey, target } = event;
-    if (metaKey || ctrlKey || altKey || shiftKey) return;
+    const { key, repeat } = event;
     if (!/^[1-9]$/.test(key) || Number(key) > count) return;
-    if (target instanceof Element && target.matches(FIELDS)) return;
+    if (!isPlain(event, key)) return;
     event.preventDefault();
     // One that is held since the item before belongs to that one.
     if (repeat || busy) return;
@@ -178,3 +177,11 @@ export function useNumbers(
 }
 
 const FIELDS = "input, textarea, select, [contenteditable]";
+
+/** This key and no other with it, and nobody is writing something. */
+export function isPlain(event: KeyboardEvent, key: string): boolean {
+  const { metaKey, ctrlKey, altKey, shiftKey, target } = event;
+  if (metaKey || ctrlKey || altKey || shiftKey || event.key !== key)
+    return false;
+  return !(target instanceof Element && target.matches(FIELDS));
+}

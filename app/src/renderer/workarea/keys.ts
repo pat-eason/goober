@@ -21,8 +21,7 @@ export type Action =
   | "pane_above"
   | "pane_below"
   | "tab_row"
-  | "list"
-  | "next_waiting";
+  | "list";
 
 export interface Key {
   /** As `KeyboardEvent.key` has it without other keys. */
@@ -69,7 +68,6 @@ export const KEYS: Readonly<Record<Action, Key>> = {
   pane_below: { key: "ArrowDown", code: "ArrowDown", option: true },
   tab_row: { key: "ArrowUp", code: "ArrowUp", isForText: true },
   list: { key: "p", code: "KeyP" },
-  next_waiting: { key: "u", code: "KeyU" },
 };
 
 type Pressed = Pick<

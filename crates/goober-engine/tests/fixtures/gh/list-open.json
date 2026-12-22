@@ -1,0 +1,17 @@
+[
+  {
+    "baseRefName": "main",
+    "headRefOid": "1234567890abcdef1234567890abcdef12345678",
+    "headRepositoryOwner": { "id": "O_example", "login": "acme" },
+    "isCrossRepository": false,
+    "isDraft": false,
+    "mergeStateStatus": "BLOCKED",
+    "mergeable": "MERGEABLE",
+    "number": 41,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "state": "OPEN",
+    "title": "Sell more tea",
+    "updatedAt": "2026-03-01T10:00:00Z",
+    "url": "https://github.com/acme/shop/pull/41"
+  }
+]

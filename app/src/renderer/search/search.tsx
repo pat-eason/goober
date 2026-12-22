@@ -69,22 +69,22 @@ export function Search({ assistant }: { assistant?: Assistant }) {
   );
 }
 
-/** Command and K while something else asks: see `toggleSearch`. */
+/** A key that leads away while something else asks: see `sayInDialog`. */
 function NotHere() {
-  const refused = useSearchState((state) => state.refused);
+  const { says, times } = useSearchState((state) => state.refused);
   const [place, setPlace] = useState<HTMLElement | null>(null);
   useEffect(() => {
-    if (refused === 0) return;
+    if (times === 0) return;
     const dialog = openDialog();
     setPlace(dialog);
     const forget = () => setPlace(null);
     dialog?.addEventListener("close", forget);
     return () => dialog?.removeEventListener("close", forget);
-  }, [refused]);
+  }, [times]);
   if (!place?.isConnected) return null;
   return createPortal(
-    <p key={refused} className="note" role="alert">
-      Search opens once this is closed.
+    <p key={times} className="note" role="alert">
+      {says}
     </p>,
     place,
   );

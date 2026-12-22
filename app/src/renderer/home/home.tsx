@@ -1,12 +1,13 @@
 // Where the app opens, and where "New session" leads. If something waits for the
 // user, Home begins with that. Otherwise it is a picture and a greeting for this
-// time of day. The message box that begins a session is always in view, and below
-// it are the sessions to go on with.
+// time of day. The message box that begins a session is always in view. Below it
+// are the sessions to go on with, and then what asks for nothing now.
 
 import { type ReactNode, useState } from "react";
 import { useLook } from "../appearance/look.tsx";
 import { useDraft } from "../chat/data/talk.ts";
 import { written } from "../identifiers/names.tsx";
+import { NotCounted } from "../inbox/below.tsx";
 import { Waiting } from "../inbox/list.tsx";
 import { useList } from "../inbox/view.ts";
 import { usePhase, useProfile } from "../nav/data/workspace.ts";
@@ -119,14 +120,17 @@ function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
         />
       )}
       {setup.state !== "over" && <SetupNote setup={setup} />}
-      <Below />
+      <Below>
+        <NotCounted />
+      </Below>
     </>
   );
 }
 
-const Below = () => (
+const Below = ({ children }: { children?: ReactNode }) => (
   <div className="home-below">
     <RecentSessions />
+    {children}
   </div>
 );
 

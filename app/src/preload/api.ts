@@ -174,6 +174,7 @@ export type MenuChoice =
   | "home"
   | "back"
   | "forward"
+  | "next_waiting"
   | "search"
   | "standard_look";
 

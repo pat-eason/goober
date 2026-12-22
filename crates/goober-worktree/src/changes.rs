@@ -521,7 +521,7 @@ fn count_new(root: &Root, file: &mut Changed) -> u64 {
 
 impl Look<'_> {
     /// The commit that a name stands for, if there is one.
-    async fn resolve(&self, name: &str) -> Result<Option<String>, Refused> {
+    pub(crate) async fn resolve(&self, name: &str) -> Result<Option<String>, Refused> {
         let commit = format!("{name}^{{commit}}");
         let question = [
             "rev-parse",

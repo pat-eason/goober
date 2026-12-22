@@ -1,0 +1,68 @@
+[
+  {
+    "bucket": "pass",
+    "completedAt": "2026-03-01T10:02:30Z",
+    "description": "",
+    "event": "pull_request",
+    "link": "https://github.com/acme/shop/actions/runs/1/job/1",
+    "name": "build",
+    "startedAt": "2026-03-01T10:00:00Z",
+    "state": "SUCCESS",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "skipping",
+    "completedAt": "2026-03-01T10:00:00Z",
+    "description": "",
+    "event": "pull_request",
+    "link": "https://github.com/acme/shop/actions/runs/1/job/2",
+    "name": "deploy",
+    "startedAt": "2026-03-01T10:00:00Z",
+    "state": "SKIPPED",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "cancel",
+    "completedAt": "2026-03-01T10:00:40Z",
+    "description": "",
+    "event": "pull_request",
+    "link": "https://github.com/acme/shop/actions/runs/1/job/3",
+    "name": "slow",
+    "startedAt": "2026-03-01T10:00:00Z",
+    "state": "CANCELLED",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "pending",
+    "completedAt": "0001-01-01T00:00:00Z",
+    "description": "",
+    "event": "pull_request",
+    "link": "https://github.com/acme/shop/actions/runs/1/job/4",
+    "name": "test",
+    "startedAt": "2026-03-01T10:00:00Z",
+    "state": "IN_PROGRESS",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "splendid",
+    "completedAt": "2026-03-01T10:00:40Z",
+    "description": "",
+    "event": "pull_request",
+    "link": "https://github.com/acme/shop/actions/runs/1/job/5",
+    "name": "new",
+    "startedAt": "2026-03-01T10:00:00Z",
+    "state": "SPLENDID",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "fail",
+    "completedAt": "2026-03-01T10:01:00Z",
+    "description": "",
+    "event": "pull_request",
+    "link": "https://github.com/acme/shop/actions/runs/1/job/6",
+    "name": "lint",
+    "startedAt": "2026-03-01T10:00:00Z",
+    "state": "FAILURE",
+    "workflow": "CI"
+  }
+]

@@ -125,6 +125,35 @@
   padding-inline-end: 34px;
 }
 
+/* Beside the place of the button above, which stays free for it: what comes in
+   is not to push it away from under the pointer. */
+.tree-waiting {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 26px;
+  padding-inline: 8px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font: inherit;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-waiting:hover {
+  background: var(--color-raised);
+}
+
+.tree-line:has(> .tree-waiting) > .tree-project {
+  padding-inline-end: 68px;
+}
+
 .tree-session {
   padding-inline-start: 33px;
 }

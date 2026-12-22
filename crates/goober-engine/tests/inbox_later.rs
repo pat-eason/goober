@@ -12,7 +12,7 @@ mod workspace;
 
 use chat::Talk;
 use inbox::{Desk, FAILS};
-use layout::another_window;
+use layout::{another_window, database};
 use projws::inbox::{DAY, Decide, MINUTE, ids, now, one_of};
 use projws::path;
 use serde_json::{Value, json};
@@ -80,6 +80,147 @@ fn inbox_later() {
     assert_eq!(spend["answers"][1]["answer"], "stop");
     let list = desk.app().click(&spend, "stop").expect("answers");
     assert_eq!(list["later"], json!([]));
+}
+
+/// Everything that `work_layout.marks` says about all projects: each tab with its
+/// mark, then how many of them wait, and how many runs work.
+fn marks(desk: &mut Desk) -> (Vec<String>, u64, u64) {
+    let projects = desk.app().query("SELECT id FROM project");
+    let (mut tabs, mut waiting, mut working) = (Vec::new(), 0, 0);
+    for project in projects.into_iter().flatten() {
+        let params = json!({"project_id": project});
+        let places = desk.app().call("work_layout.marks", params);
+        for place in places.as_array().expect("a list") {
+            waiting += place["waiting"].as_u64().expect("a number");
+            working += place["runs_working"].as_u64().expect("a number");
+            for tab in place["tabs"].as_array().expect("a list") {
+                let text = |it: &Value| it.as_str().expect("a text").to_owned();
+                let why = [&tab["waiting"]["why"], &tab["unsure"]["why"]];
+                let why = why.into_iter().find(|it| !it.is_null()).expect("a mark");
+                tabs.push(format!("{} {}", text(why), text(&tab["ref"])));
+            }
+        }
+    }
+    tabs.sort();
+    (tabs, waiting, working)
+}
+
+/// These tabs wait, each because of one thing, and no run works.
+fn wait(tabs: &[&String]) -> (Vec<String>, u64, u64) {
+    let mut tabs: Vec<_> = tabs.iter().copied().cloned().collect();
+    tabs.sort();
+    let waiting = u64::try_from(tabs.len()).expect("fits");
+    (tabs, waiting, 0)
+}
+
+/// What is put off has no mark and is in no count of tabs. The inbox has it all
+/// the while, and with its time or when it is taken back the mark is there again.
+///
+/// Broken in each of these ways it fails: `items` leaves out what is put off
+/// (then a run and held agents are gone from `later` too), only decisions are
+/// looked up, a run that is put off is `unsure`, and the marks have a clock of
+/// their own.
+#[test]
+fn put_off_has_no_mark() {
+    let mut desk = Desk::new();
+    let (run, _tool) = desk.run_asks("asks", "make one");
+    desk.asks_to_decide("Which color?");
+    let held = desk.asks_to_spend();
+    let decided_in = desk.room.session.clone();
+    let start = now();
+    desk.app().at(Some(start));
+    let all = [
+        ("run_asks", format!("run_asks {run}")),
+        ("burst_asks", format!("burst_asks {held}")),
+        ("decision_open", format!("decision_open {decided_in}")),
+    ];
+    let every: Vec<_> = all.iter().map(|(_, mark)| mark).collect();
+    assert_eq!(marks(&mut desk), wait(&every));
+    for (kind, mark) in &all {
+        let others: Vec<_> = every.iter().copied().filter(|it| *it != mark).collect();
+        let item = desk.app().one(kind);
+        let until = start + DAY;
+        let list = desk.app().later(&item, Some(until)).expect("puts it off");
+        assert_eq!(marks(&mut desk), wait(&others), "{kind}");
+        assert_eq!(list["later"][0]["id"], item["id"], "{kind}");
+        assert_eq!(desk.app().inbox(), list);
+        desk.app().unlater(&item).expect("takes it back");
+        assert_eq!(marks(&mut desk), wait(&every), "{kind}");
+
+        // Until its time, by the clock that the inbox has.
+        desk.app().later(&item, Some(until)).expect("puts it off");
+        for (time, there) in [(until - 1, &others), (until, &every), (start - 1, &every)] {
+            desk.app().at(Some(time));
+            assert_eq!(marks(&mut desk), wait(there), "{kind} at {time}");
+        }
+        desk.app().at(Some(start));
+        desk.app().unlater(&item).expect("takes it back");
+    }
+
+    // All of them at once, one without a time.
+    for (kind, _) in &all {
+        let item = desk.app().one(kind);
+        let until = (*kind != "run_asks").then_some(start + DAY);
+        desk.app().later(&item, until).expect("puts it off");
+    }
+    assert_eq!(marks(&mut desk), wait(&[]));
+    assert_eq!(desk.app().put_off().len(), 3);
+}
+
+/// A question that is another one waits, and its mark is back at once.
+///
+/// It fails when the marks go by the id of an item and not by its version.
+#[test]
+fn another_question_has_its_mark() {
+    let mut desk = Desk::new();
+    let far = Some(now() + 6 * DAY);
+    let (run, mut tool) = desk.run_asks("asks", "make one");
+    let item = desk.app().one("run_asks");
+    desk.app().later(&item, far).expect("puts it off");
+    assert_eq!(marks(&mut desk), wait(&[]));
+    tool.fire("PostToolUse", json!({"tool_name": "Bash"}));
+    desk.yard.until(&run, "working");
+    assert_eq!(marks(&mut desk), (vec![], 0, 1));
+    tool.asks("make one");
+    desk.yard.until(&run, "needs_you");
+    let of_run = format!("run_asks {run}");
+    assert_eq!(marks(&mut desk), wait(&[&of_run]));
+
+    // The next reply of the same round, with a price of its own.
+    let agents = [desk.room.agents[0].clone(), desk.room.agents[1].clone()];
+    let session = desk.session(&agents.each_ref().map(String::as_str));
+    desk.app().limits(json!(0), json!("off"));
+    desk.app().say(&session, "@ana @ben Go on.");
+    desk.app().until("burst.waiting");
+    let first = desk.app().one("burst_asks");
+    let list = desk.app().later(&first, far).expect("puts it off");
+    assert_eq!(marks(&mut desk), wait(&[&of_run]));
+    desk.app()
+        .click(&list["later"][0], "go_on")
+        .expect("answers");
+    desk.app().until("burst.waiting");
+    let second = desk.app().one("burst_asks");
+    assert_eq!(second["id"], first["id"]);
+    let of_agents = format!("burst_asks {session}");
+    assert_eq!(marks(&mut desk), wait(&[&of_run, &of_agents]));
+
+    // A decision has one version today. This is one that was put off before it
+    // got another.
+    desk.app().no_limits();
+    desk.asks_to_decide("Which color?");
+    let item = desk.app().one("decision_open");
+    desk.app().later(&item, far).expect("puts it off");
+    assert_eq!(marks(&mut desk), wait(&[&of_run, &of_agents]));
+    let version = item["version"].as_str().expect("a text");
+    let (decision, _) = version.rsplit_once('.').expect("with a revision");
+    let changed = database(&desk.yard.scene.engine.data_dir()).execute(
+        "UPDATE inbox_later SET version = ?1 WHERE kind = 'decision_open'",
+        [format!("{decision}.0")],
+    );
+    assert_eq!(changed.expect("updates"), 1);
+    let of_decision = format!("decision_open {}", desk.room.session);
+    assert_eq!(marks(&mut desk), wait(&[&of_run, &of_agents, &of_decision]));
+    desk.app().one("decision_open");
 }
 
 /// For how long, and what cannot wait at all.

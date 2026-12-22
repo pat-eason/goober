@@ -440,9 +440,11 @@ fn inbox_same_source_as_tabs() {
     let item = desk.app().one("burst_asks");
     let later = Some(projws::inbox::now() + projws::inbox::DAY);
     desk.app().later(&item, later).expect("puts it off");
-    same(&mut desk, 3);
+    same(&mut desk, 2);
     tool.fire("PostToolUse", json!({"tool_name": "Bash"}));
     desk.yard.until(&first, "working");
+    same(&mut desk, 1);
+    desk.app().unlater(&item).expect("takes it back");
     same(&mut desk, 2);
     // One that has reported nothing for a while: nobody can tell.
     desk.yard.waits(json!({"sign_ms": 200}));

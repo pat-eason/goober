@@ -11,7 +11,7 @@ import type {
   WaitingMark,
   WorkLayoutChanged,
 } from "@goober/protocol";
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
 import { Asked } from "../../nav/data/asked.ts";
 import { readAll } from "../../nav/data/workspace.ts";
@@ -164,6 +164,24 @@ export const useActivity = (
   place: Place,
   project: string | undefined,
 ): Activity => usePlace(place, project, ({ activity }) => activity);
+
+/**
+ * What waits in the tabs of these sessions, as `thingOf` writes it. It is the same
+ * object for as long as nothing of it changes.
+ */
+export function useThingsWaitingIn(
+  sessions: readonly { id: string }[],
+  project: string,
+): ReadonlySet<string> {
+  const marks = marksOf(project);
+  const read = () =>
+    sessions
+      .flatMap(({ id }) => [...marks.of({ session: id }).marks])
+      .flatMap(([thing, mark]) => ("waiting" in mark ? [thing] : []))
+      .join(" ");
+  const things = useSyncExternalStore(marks.watch, read, read);
+  return useMemo(() => new Set(things.split(" ")), [things]);
+}
 
 /** Tabs that wait in any of these sessions of a project. */
 export function useWaitingIn(

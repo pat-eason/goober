@@ -9,7 +9,8 @@ const weekday = new Intl.DateTimeFormat("en", { weekday: "long" });
 const date = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
 const withYear = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 
-const dayOf = (time: number): number => {
+/** The number of the day that this is on here. */
+export const dayOf = (time: number): number => {
   const now = new Date(time);
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5;
 };

@@ -1,0 +1,40 @@
+# What a tool may do about the pull request of a folder and its checks. schema.md
+# explains the fields. The texts in `does` are shown to people.
+
+[[entry]]
+method = "pr.status"
+class = 1
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says how the pull request of a folder and its checks are doing."
+withheld = "It says what is going on at GitHub in a repository that may be private, so an outside tool gets nothing of it."
+note = "The assistant gets the words and the counts, from status_in_words. Titles, names, branches and links are what strangers wrote, and it gets none of them. This never starts gh."
+
+[[entry]]
+method = "pr.refresh"
+class = 1
+group = "review"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Asks GitHub again about the pull request that is on the screen."
+withheld = "It uses your GitHub sign-in, so it takes a click of yours. While the pull request is on the screen, Goober looks by itself."
+
+[[entry]]
+method = "project.set_pr_status"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Lets Goober ask GitHub about the pull requests of this project, or ends that."
+screen = "projects/project"
+field = "project.pr-status"
+reason = "self_escalation"
+withheld = "It decides whether anything about a project is sent to GitHub with your sign-in, so no tool has a say."
+
+[[app]]
+method = "pr.watch"
+why = "It keeps the pull request on the screen up to date. It goes on until the app ends it."
+
+[[app]]
+method = "pr.unwatch"
+why = "It ends what pr.watch began."

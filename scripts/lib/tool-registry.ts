@@ -50,6 +50,8 @@ export const ONLY_THE_APP: readonly string[] = [
   "events.unsubscribe",
   "files.unwatch",
   "files.watch",
+  "pr.unwatch",
+  "pr.watch",
   "terminal.attach",
   "terminal.bind_stream",
   "terminal.detach",
@@ -69,6 +71,8 @@ const ONLY_THE_USER: readonly RegExp[] = [
   /^price\.set$/,
   // It spends past what the user allowed. The inbox has a card of its own.
   /^burst\.continue$/,
+  // Whether GitHub is asked about a project, with the user's sign-in.
+  /^project\.set_pr_status$/,
   /^repository\.remove$/,
   /^terminal\.input$/,
   /^assistant\.(approve|decline|set_\w+)$/,

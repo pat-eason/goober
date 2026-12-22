@@ -81,11 +81,37 @@ Some of what you read comes from an agent or a tool, such as the title of a sugg
 task. Goober shows it as plain text and writes out characters that would be invisible,
 like `<U+202E>`.
 
+## The next one
+
+Command and U takes you to the next thing that waits, from every screen and also while
+you type in a terminal. **Next** at the top and the View menu do the same. It follows
+the order of the list, and after the last one comes the first.
+
+It leads to where you answer:
+
+- a build that waits: its terminal, with the keyboard in it. Nothing is typed there.
+- agents that wait for your yes to spend: their chat.
+- everything else: Home, with that item open.
+
+**Back** at the top, or Command and [, takes you to where you were, with what you had
+typed there still in place. If a window of the app asks you something, that comes
+first, and Command and U says so.
+
+## Marks in the sidebar
+
+What waits in a tab has a mark on that tab and on the row of its session. What has no
+such row, for example a setup that failed, is marked on the row of its project. A click
+on that mark opens it on Home. Nothing is marked in both places.
+
+The mark is amber when somebody waits for you. A build that is over isn't waiting for
+anything, so its mark is an empty ring.
+
 ## Later
 
 **Later** takes an item off the list for a while, for a week at most.
 
-- It is always there under Later, and it doesn't count until it is back.
+- It is always there under Later, and it doesn't count until it is back. No tab and no
+  session says that it waits. In its chat or its terminal you can still answer it.
 - It comes back at the time you chose. If your Mac was asleep then, it is back soon
   after it wakes up. Restarting Goober changes nothing about it.
 - It comes back at once when there is something new, such as another question from the

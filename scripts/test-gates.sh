@@ -281,6 +281,92 @@ expect_tree() { # expect_tree pass|fail NAME DEPENDENCIES
   "expect_$1" "$2" "$(tree_repo "$3")" $G
 }
 
+# --- check-gh-calls ---------------------------------------------------------
+G=check-gh-calls
+LISTS=crates/goober-pr/src/args.rs
+STARTS=crates/goober-engine/src/services/pr_status/run.rs
+INSIDE=crates/goober-engine/src/services/pr_status/watch.rs
+OTHER=crates/goober-engine/src/services/changes.rs
+# The real files with one thing changed. If nothing changes, the gate passes and
+# the case fails.
+lists() { sed "$1" "$src/$LISTS"; }
+starts() { sed "$1" "$src/$STARTS"; }
+seed_pass "gh: the lists that it has" $G $LISTS "$(lists '')"
+seed_pass "gh: other comments and tests in the file" $G $LISTS \
+  "$(lists 's|^    /// The checks of a.*|    // Its checks.|; s|^        let never = .|        let more = "merge"; let never = [|')"
+seed_fail "gh_call_violation" $G $LISTS "$(lists 's/"checks",/"merge",/')"
+for word in auth api issue; do
+  seed_fail "gh $word" $G $LISTS "$(lists "s/\"pr\",/\"$word\",/")"
+done
+for word in close comment review; do
+  seed_fail "gh pr $word" $G $LISTS "$(lists "s/\"list\",/\"$word\",/")"
+done
+for flag in --watch --web --jq -w --json=title; do
+  seed_fail "gh: $flag" $G $LISTS "$(lists "s/\"--required\",/\"$flag\",/")"
+done
+seed_fail "gh: another field" $G $LISTS "$(lists 's/"name,workflow"/"name,workflow,body"/')"
+seed_fail "gh: a field in the next line" $G $LISTS "$(lists 's|^ *baseRefName,|             //,body,baseRefName,|')"
+seed_fail "gh: concat!" $G $LISTS "$(lists 's/"list",/concat!("mer", "ge"),/')"
+seed_fail "gh: format!" $G $LISTS "$(lists 's/"checks",/\&format!("mer{}", "ge"),/')"
+seed_fail "gh: include_str!" $G $LISTS "$(lists 's/"checks",/include_str!("x"),/')"
+seed_fail "gh: a value from outside" $G $LISTS "$(lists 's/(repo: &Repo, number: Number)/(repo: \&Repo, number: Number, word: \&str)/; s/"--required",/word,/')"
+seed_fail "gh: a way to add arguments" $G $LISTS "$(lists 's/pub struct Args(Vec/pub struct Args(pub Vec/')"
+seed_fail "gh: arguments that are handed on changed" $G $LISTS "$(lists 's/^        self\.0$/        more(self.0)/')"
+for more in 'pub fn merge() -> Self { Self(Vec::new()) }' 'pub(crate) fn merge() -> Args { Args(more()) }' \
+  'pub const fn merge(all: Vec<String>) -> Self { Self(all) }' 'more!();' '/* */ pub fn x() -> Self {'; do
+  seed_fail "gh: $more" $G $LISTS "$(lists "s|^    fn new<|    $more fn new<|")"
+done
+seed_fail "gh: a fifth list at the end" $G $LISTS "$(lists '')
+impl Args { pub fn merge() -> Self { Self(Vec::new()) } }"
+seed_fail "gh: a fifth list among the tests" $G $LISTS \
+  "$(lists 's/^    use super::\*;/    } impl Args { pub fn merge() -> Self { Self(Vec::new()) } } mod x { use super::*;/')"
+seed_fail "gh: a list elsewhere in the crate" $G crates/goober-pr/src/x.rs 'let args = ["pr", "list"];'
+seed_fail "gh: a list in the service" $G $INSIDE 'let args = ["pr", "list"];'
+seed_fail "gh: a command in the service" $G $INSIDE 'let args = ["api", "user"];'
+seed_fail "gh: a flag in the service" $G $INSIDE 'let more = "--web";'
+seed_pass "gh: the one start" $G $STARTS "$(starts '')"
+seed_fail "gh: an argument more" $G $STARTS "$(starts 's/^\( *\)\.args(args\.into_list())$/&.arg(more)/')"
+seed_fail "gh: an argument more, in the next line" $G $STARTS "$(starts 's/^        \.dir(/        .arg(more).dir(/')"
+seed_fail "gh: another program" $G $STARTS "$(starts 's/Program::new(program\.path(), env)/Program::new(name, env)/')"
+seed_fail "gh: another start" $G $INSIDE 'let gh = Program::new(Path::new(name), env);'
+seed_fail "gh: started in goober-pr" $G crates/goober-pr/src/x.rs 'use std::process::Command;'
+seed_fail "gh: the lists are gone" $G crates/goober-pr/Cargo.toml '[dependencies]'
+r=$(new_repo); put "$r" $LISTS "$(lists '')"; put "$r" crates/goober-pr/Cargo.toml '[dependencies]
+serde_json = "1"'
+expect_pass "gh: what goober-pr needs" "$r" $G
+put "$r" crates/goober-pr/Cargo.toml '[dependencies]
+reqwest = "0.13"'
+expect_fail "gh: a request by goober-pr" "$r" $G
+seed_fail "gh: the lists, elsewhere in the engine" $G $OTHER 'use goober_pr::Args;'
+seed_fail "gh: the lists, by their whole name" $G $OTHER 'let args = goober_pr::Args::version().into_list();'
+seed_fail "gh: the lists, under another name" $G crates/goober-chat/src/x.rs 'use goober_pr as asks;'
+seed_fail "gh: another crate that needs goober-pr" $G crates/goober-chat/Cargo.toml '[dependencies]
+goober-pr = { path = "../goober-pr" }'
+seed_fail "gh: goober-pr under another name" $G crates/goober-chat/Cargo.toml '[dependencies]
+asks = { package = "goober-pr", path = "../goober-pr" }'
+seed_fail "gh: the lists, handed on by the service" $G $INSIDE 'pub(crate) use goober_pr::Args;'
+seed_fail "gh: the lists, handed on as another type" $G $INSIDE 'pub type Asks = Args;'
+seed_pass "gh: the lists in the service" $G $INSIDE 'use goober_pr::{Args, Ended};'
+seed_pass "gh: another crate with a name like it" $G $OTHER 'use goober_protocol::pr_status::PrStatus;'
+seed_fail "gh: its token" $G $STARTS "$(starts 's/"TMPDIR", /"GH_TOKEN", /')"
+seed_fail "gh: its files" $G $OTHER 'let path = home.join(".config/gh/hosts.yml");'
+seed_fail "gh: its files, in the app" $G app/src/main/x.ts 'const path = join(home, ".config/gh");'
+seed_fail "gh: elsewhere in the engine" $G $OTHER 'let program = find("gh")?;'
+seed_fail "gh: by its path" $G $OTHER 'let program = "/opt/homebrew/bin/gh";'
+seed_fail "gh: for a shell" $G $OTHER 'let line = "gh pr merge 1";'
+for before in 'cd x &&' 'cd x&&' 'cd x;' 'true |' 'false ||' 'echo $(' 'set -e\n' 'echo ok && /opt/homebrew/bin/'; do
+  case $before in */) line="$before"gh ;; *) line="$before gh" ;; esac
+  seed_fail "gh: after $before" $G $OTHER "let line = \"$line pr merge 1\";"
+done
+seed_fail "gh: after a quote and &&" $G $OTHER "let line = \"echo 'x' && gh api user\";"
+seed_fail "gh: in the app" $G app/src/main/x.ts 'spawn("gh", ["pr", "list"]);'
+seed_fail "gh: in the app, after &&" $G app/src/main/x.ts 'run(`cd ${folder} && gh pr list`);'
+seed_fail "gh: in a script" $G scripts/x.sh 'if true; then gh pr list; fi'
+seed_pass "gh: a name like it after &&" $G $OTHER 'let is = said("x") && gh_is_there || "a; ghost story" == x;'
+seed_pass "gh: words about it" $G $OTHER 'let said = "Run gh auth login in a terminal, and look again.";'
+seed_pass "gh: in tests" $G crates/goober-engine/tests/pr_x.rs 'let args = ["pr", "merge"]; Command::new("gh");'
+seed_pass "gh: in a comment" $G $OTHER '// It never runs "gh".'
+
 # --- check-file-modes -------------------------------------------------------
 G=check-file-modes
 MAKER=crates/goober-engine/src/x.rs

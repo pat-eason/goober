@@ -49,6 +49,28 @@
   align-self: start;
 }
 
+/* Where the user is has to be read as well, and there the room is short. */
+@media (width < 860px) {
+  .top-bar .waiting-key {
+    display: none;
+  }
+}
+
+/* The number and the plus say enough there, and both have their whole name for
+   who listens. Of where the user is, the place itself stays and not what it is
+   in. Without anything that waits there is room for all of it. */
+@media (width < 800px) {
+  .top-bar .waiting-word,
+  .top-bar:has([data-waiting-count]) .new-session-word,
+  .top-bar:has([data-waiting-count]) .trail > :not([aria-current]) {
+    display: none;
+  }
+
+  .top-bar:has([data-waiting-count]) .trail > [aria-current] {
+    min-width: 0;
+  }
+}
+
 /* Amber as long as it waits, and an empty ring for what is only good to know. */
 .waiting-state {
   flex: none;
@@ -226,6 +248,16 @@
   gap: var(--space-3);
 }
 
+/* It is no answer, so it is at the other end of the row. */
+.waiting-item [data-later] {
+  margin-inline-start: auto;
+}
+
+.waiting-key {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
 /* A decision: its answers one below the other, each with its own button. */
 .waiting-answers {
   display: flex;
@@ -236,10 +268,12 @@
   border-block: var(--edge) solid var(--color-card-edge);
 }
 
+/* The number, the first line of the answer and the name of the button stand on one
+   line, however long the answer is. */
 .waiting-answers > li {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2) var(--space-3);
   padding-block: var(--space-2);
 }
@@ -253,7 +287,6 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  align-self: start;
   width: calc(22px * var(--text-scale));
   height: calc(22px * var(--text-scale));
   border: var(--edge) solid var(--color-card-edge-strong);
@@ -290,7 +323,7 @@
 
 /* The number keys work while the keyboard is in the item, so only then is it
    said. The place is kept, or the buttons would move. */
-.waiting-item:not(:focus, :focus-within) .waiting-keys {
+.waiting-item:not(:focus, :focus-within) :is(.waiting-keys, .waiting-key) {
   visibility: hidden;
 }
 
@@ -303,7 +336,12 @@
   background: var(--color-control);
 }
 
+/* It stays in view while any of the item is. Somebody who has scrolled down to
+   the buttons would only see that they are gone. */
 .waiting-notice {
+  position: sticky;
+  inset-block-start: var(--space-2);
+  z-index: 1;
   padding: var(--space-2) var(--space-3);
   background: var(--color-raised);
   border-radius: var(--radius-inner);
@@ -319,6 +357,79 @@
 .waiting-tasks li > .note {
   flex: none;
   width: calc(5 * var(--text-interface));
+}
+
+/* At the end of the home screen: what was put off, and news. */
+.home-kept {
+  padding-block-end: var(--pad-screen);
+  font-size: var(--text-interface);
+}
+
+.home-kept > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  padding-block-end: var(--space-2);
+}
+
+.kept-title {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.home-kept ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The words begin where the headings do, and the ground of a row goes further. */
+.kept-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: calc(100% + 2 * var(--space-3));
+  min-height: 40px;
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.kept-line {
+  cursor: pointer;
+  transition: background-color var(--time-hover);
+}
+
+button.kept-line:hover {
+  background: var(--color-raised);
+}
+
+.kept-text {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
+/* So wide that its words say something. The rest goes below it otherwise. */
+.kept-text > .waiting-what {
+  flex-basis: 260px;
+}
+
+.kept-line :is(time, .button) {
+  flex: none;
+}
+
+.home-kept > .button {
+  margin-inline-start: calc(-1 * var(--space-3));
 }
 
 /* Something came in while there was no list. It is over the picture, so that

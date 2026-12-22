@@ -380,20 +380,6 @@ function Panes({
     if (tab) show(tab, true);
   };
 
-  const nextWaiting = () => {
-    const since = (tab: LayoutTab) => {
-      const { mark } = draw(tab);
-      return mark && "waiting" in mark ? mark.waiting.since : 0;
-    };
-    const all = tabsOf(layout)
-      .filter(waits)
-      .sort((a, b) => since(a) - since(b));
-    const at = all.findIndex(({ id }) => id === front?.id);
-    const next = all[(at + 1) % all.length];
-    if (next) show(next, true);
-    else toast({ text: "Nothing here is waiting for you." });
-  };
-
   /** At the row of the pane in use, for what a key opens. */
   const atRow = (selector: string): Anchor =>
     anchorOf(
@@ -445,7 +431,6 @@ function Panes({
     // At once, because the next key can come before the next frame.
     tab_row: () => front && document.getElementById(idOf(front))?.focus(),
     list: () => open({ is: "list", at: atRow(".tab-more"), start: undefined }),
-    next_waiting: nextWaiting,
   };
   useKeys(act, front !== undefined);
 
