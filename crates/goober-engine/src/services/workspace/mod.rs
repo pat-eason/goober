@@ -57,7 +57,7 @@ pub(super) use projects::find as find_project;
 pub use provision::{NewProject, Pending, PlannedWorktree, Provisioner, Worktree};
 pub use rows::Rows;
 pub(super) use rows::{Window, same, some_text, text, versioned};
-pub(super) use sessions::create as create_session;
+pub(super) use sessions::{create as create_session, find as find_session};
 pub(super) use words::short;
 
 pub(super) use purge::outcome as purge_outcome;

@@ -16,6 +16,7 @@ use crate::project_workspace::WorkspaceLimits;
 use crate::search::SearchLimits;
 use crate::terminal::TerminalLimits;
 use crate::threads::ThreadLimits;
+use crate::work_layout::LayoutLimits;
 use crate::workspace::{Color, Icon, Limits};
 
 #[test]
@@ -104,6 +105,17 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let layouts = [
+        ("depth", LayoutLimits::DEPTH),
+        ("tabs", LayoutLimits::TABS),
+        ("programs", LayoutLimits::PROGRAMS),
+        ("pathBytes", LayoutLimits::PATH_BYTES),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
+    let (least, most) = LayoutLimits::RATIO;
+    let (narrow, wide) = LayoutLimits::DRAWER;
+    let layouts = format!("{layouts}, ratio: [{least}, {most}], drawer: [{narrow}, {wide}]");
     let ranges = |list: &[goober_text::Range]| {
         let ranges = list.iter().map(|(first, last)| {
             let (first, last) = (u32::from(*first), u32::from(*last));
@@ -145,6 +157,8 @@ fn export_bindings_constants() {
          export const CHANGE_LIMITS = {{ {changes} }} as const;\n\n\
          /** The same for tasks. `live` is how many there can be to do, `waiting` how many suggestions. */\n\
          export const TASK_LIMITS = {{ {tasks} }} as const;\n\n\
+         /** The same for the tabs of a session. `programs` are terminals and coding runs together. `ratio` and `drawer` are from the least to the most. */\n\
+         export const LAYOUT_LIMITS = {{ {layouts} }} as const;\n\n\
          /** From the first character to the second, with both, as code points. */\n\
          export type CharacterRange = readonly [first: number, last: number];\n\n\
          /**\n\

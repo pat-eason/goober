@@ -148,7 +148,10 @@ impl Workspace {
     }
 }
 
-pub(super) fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Session), WorkspaceError> {
+pub(in crate::services) fn find(
+    db: &impl Rows,
+    text_id: &str,
+) -> Result<(Id, Session), WorkspaceError> {
     let id = id(text_id).ok_or_else(|| not_found("session"))?;
     let sql = format!("{SESSION} AND s.id = ?1");
     let found = db.one(&sql, [id.as_str()], session)?;

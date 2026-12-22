@@ -105,6 +105,17 @@ impl Files {
         find_ready(&self.inner.database, id).await
     }
 
+    /// Whether a workspace has such a file, and it is one that may be read.
+    pub(in crate::services) async fn look_for(
+        &self,
+        id: &str,
+        path: String,
+    ) -> Result<(), FilesError> {
+        let found = self.find(id).await?;
+        self.on_drive(move || found.open()?.open_file(&path).map(drop))
+            .await
+    }
+
     /// Whether the files of a workspace are still the ones in this folder.
     pub(super) async fn is_still(&self, found: &Found) -> Result<bool, StoreError> {
         let now = look_up(&self.inner.database, found.id.clone()).await?;

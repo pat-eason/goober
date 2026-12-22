@@ -64,6 +64,7 @@ mod run;
 mod tool;
 
 pub use errand::{Entered, Errand};
+pub(super) use rows::GOES_ON;
 use rows::NewRun;
 use run::{Live, Message};
 pub use tool::Found;
@@ -198,6 +199,14 @@ impl Agents {
     /// being looked at. None when its program does not run.
     pub fn reports(&self, run: &str) -> Option<(u64, usize)> {
         Some(self.live(run)?.reports())
+    }
+
+    /// Why each run is in its state, by its id. None where the state says it
+    /// all. Only those whose program runs or is just starting are in it.
+    pub(super) fn reasons(&self) -> HashMap<String, Option<String>> {
+        let live: Vec<_> = lock(&self.inner.runs).live.values().cloned().collect();
+        let reason = |it: &Arc<Live>| (it.run.to_string(), it.shown().reason);
+        live.iter().map(reason).collect()
     }
 
     /// For tests, whose engine is not beside the program that hooks run.
