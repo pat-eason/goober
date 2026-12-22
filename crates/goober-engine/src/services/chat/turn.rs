@@ -25,6 +25,7 @@ use super::clock::now_ms;
 use super::history::Place;
 use super::till::{Errand, How, Job, whole};
 use super::{Inner, lock};
+use crate::services::decisions;
 
 /// The longest reply that is kept, in bytes. Far beyond what is ever asked for;
 /// it is there for a provider that does not stop.
@@ -203,7 +204,7 @@ impl Errand for Turn<'_> {
         let halted = match end.complete {
             true => self
                 .burst
-                .replied(&AgentId::new(self.agent.as_str()), &text),
+                .replied(&AgentId::new(self.agent.as_str()), decisions::spoken(&text)),
             false => Vec::new(),
         };
         let event = self

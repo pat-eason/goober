@@ -71,6 +71,13 @@ pub(super) fn of(kind: InboxKind) -> Words {
             (InboxPlace::Limits, "Open spending limits"),
             Some(Time),
         ),
+        DecisionOpen => (
+            3,
+            "A decision waits for you",
+            "It stays open until you choose. A build that starts before is told that it is open.",
+            (InboxPlace::Decision, "Open decision"),
+            Some(Time),
+        ),
         TasksSuggested => (
             3,
             "Suggested tasks wait for you",
@@ -130,6 +137,10 @@ pub(super) const INCOMPLETE: &str =
 pub(super) const NOT_SHOWN: &str =
     "The setup has characters that can't be shown, so it can't be run from here.";
 
+/// Why nothing can be chosen here.
+pub(super) const TOO_LONG: &str = "This is too long to decide here. Open it to see all of it.";
+pub(super) const NOT_WHOLE: &str = "Some of its text was deleted, so nothing can be chosen.";
+
 fn offer(answer: InboxAnswer, label: &str, does: &str) -> InboxOffer {
     InboxOffer {
         answer,
@@ -153,6 +164,24 @@ pub(super) fn to_try_again() -> Vec<InboxOffer> {
 fn to_stop() -> InboxOffer {
     let does = "Ends this round. The replies that are there stay.";
     offer(InboxAnswer::Stop, "Stop", does)
+}
+
+/// For a decision, one for each answer. The button has its number and not what
+/// it says: that is somebody's text, and it stands above with who wrote it.
+pub(super) fn to_choose(
+    positions: impl IntoIterator<Item = u32>,
+    tells_agents: bool,
+) -> Vec<InboxOffer> {
+    let does = match tells_agents {
+        true => "Makes this your decision and tells the agents there. None of them has to reply.",
+        false => "Makes this your decision. No session asked for it, so no agent is told.",
+    };
+    let positions = positions.into_iter();
+    let offers = positions.map(|position| {
+        let label = format!("Choose answer {position}");
+        offer(InboxAnswer::Choose(position), &label, does)
+    });
+    offers.collect()
 }
 
 pub(super) fn to_set_up(command: bool, files: bool) -> Vec<InboxOffer> {
@@ -208,7 +237,8 @@ mod tests {
             let words = of(kind);
             assert!(words.waits.ends_with('.') && !words.title.ends_with('.'));
         }
-        for offer in [to_spend(), to_try_again(), to_set_up(true, true)].concat() {
+        let to_choose = [to_choose(1..=2, true), to_choose(1..=2, false)].concat();
+        for offer in [to_spend(), to_try_again(), to_set_up(true, true), to_choose].concat() {
             assert!(offer.does.ends_with('.') && !offer.label.ends_with('.'));
         }
     }

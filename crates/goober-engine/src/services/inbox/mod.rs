@@ -8,10 +8,11 @@
 //!   front of them. If that is not the version it has now, the answer is
 //!   `item_stale` and nothing happens. The commands behind the answers look at it
 //!   once more, in the transaction in which they begin.
-//! - **Only Goober's own questions are answered here.** That is whether agents
-//!   may go on spending, and whether a setup runs once more. A coding run is
-//!   answered in its terminal, and tasks where the user sees all of them. No
-//!   method takes more than one item.
+//! - **Only what is kept in Goober is answered here.** That is whether agents may
+//!   go on spending, whether a setup runs once more, and what was decided, when
+//!   the user can read all of the question here. A coding run is answered in its
+//!   terminal, and tasks where the user sees all of them. No method takes more
+//!   than one item.
 //! - **Who reads what.** [`shown::row`] has no text of anybody. The full items
 //!   are for the app alone.
 //! - **No text is kept.** What a run asks is in the memory of [`Agents`] and goes
@@ -24,6 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use goober_protocol::chat::ContinueBurst;
+use goober_protocol::decisions::AnswerDecision;
 use goober_protocol::inbox::{
     AnswerInboxItem, Inbox as Items, InboxAnswer, InboxCount, InboxLimits, InboxList,
     InboxNewsList, InboxWait, PutOffInboxItem, TakeBackInboxItem,
@@ -44,6 +46,7 @@ use crate::subscriptions::Subscriptions;
 use super::Context;
 use super::agents::Agents;
 use super::chat::{Chat, now_ms};
+use super::decisions::Decisions;
 use super::project_workspace::ProjectWorkspaces;
 use super::workspace::{Rows, WorkspaceError, versioned};
 use found::{Found, Matter, Now};
@@ -72,6 +75,7 @@ struct Inner {
     subscriptions: Subscriptions,
     agents: Agents,
     chat: Chat,
+    decisions: Decisions,
     workspaces: ProjectWorkspaces,
     /// Something was put off or taken back.
     put_off: Notify,
@@ -85,16 +89,25 @@ fn refused(code: &'static str, message: &str) -> WorkspaceError {
 
 /// The item is not there any more, or not as it was shown.
 fn stale() -> WorkspaceError {
-    let gone = same(Kind::Item, &true, &false);
+    is_stale(Kind::Item)
+}
+
+fn is_stale(kind: Kind) -> WorkspaceError {
+    let gone = same(kind, &true, &false);
     gone.expect_err("they are not the same")
 }
 
 /// The item that the user means, if it is as they were shown it.
-fn as_shown<'a>(found: &'a [Found], id: &str, version: &str) -> Result<&'a Found, WorkspaceError> {
+fn as_shown<'a>(
+    kind: Kind,
+    found: &'a [Found],
+    id: &str,
+    version: &str,
+) -> Result<&'a Found, WorkspaceError> {
     let item = found.iter().find(|it| it.id() == id);
     let now = item.map(|it| it.version.as_str());
-    same(Kind::Item, &Some(version), &now)?;
-    item.ok_or_else(stale)
+    same(kind, &Some(version), &now)?;
+    item.ok_or_else(|| is_stale(kind))
 }
 
 impl Inbox {
@@ -103,6 +116,7 @@ impl Inbox {
         subscriptions: Subscriptions,
         agents: Agents,
         chat: Chat,
+        decisions: Decisions,
         workspaces: ProjectWorkspaces,
     ) -> Self {
         Self {
@@ -111,6 +125,7 @@ impl Inbox {
                 subscriptions,
                 agents,
                 chat,
+                decisions,
                 workspaces,
                 put_off: Notify::new(),
                 time: Mutex::default(),
@@ -194,7 +209,7 @@ impl Inbox {
     /// Returns the list as it is after that.
     pub async fn answer(
         &self,
-        _origin: &AppOrigin,
+        origin: &AppOrigin,
         params: AnswerInboxItem,
     ) -> Result<Versioned<Items>, WorkspaceError> {
         let AnswerInboxItem {
@@ -202,8 +217,13 @@ impl Inbox {
             version,
             answer,
         } = params;
+        // A decision has one error for this, wherever it is answered.
+        let kind = match answer {
+            InboxAnswer::Choose(_) => Kind::Decision,
+            _ => Kind::Item,
+        };
         let act = move |r: &goober_store::Reader<'_>, found: &[Found], now| {
-            let found = as_shown(found, &id, &version)?;
+            let found = as_shown(kind, found, &id, &version)?;
             let offered = shown::item(r, found, now)?.answers;
             if !offered.iter().any(|it| it.answer == answer) {
                 return Err(refused(
@@ -215,13 +235,26 @@ impl Inbox {
             Act::new(found, answer)
         };
         let act = self.read(act).await?.value;
-        self.act(act).await?;
+        self.act(origin, act)
+            .await
+            .map_err(|err| match err.code() {
+                // Somebody was faster: another window, or the thing itself.
+                "question_answered"
+                | "burst_not_found"
+                | "setup_running"
+                | "setup_not_failed"
+                | "setup_not_defined"
+                | "workspace_not_found"
+                | "decision_not_found"
+                | "project_closed" => is_stale(kind),
+                _ => err,
+            })?;
         self.items().await
     }
 
-    async fn act(&self, act: Act) -> Result<(), WorkspaceError> {
+    async fn act(&self, origin: &AppOrigin, act: Act) -> Result<(), WorkspaceError> {
         let chat = &self.inner.chat;
-        let done = match act {
+        match act {
             Act::GoOn(question) => chat.go_on(Actor::User, question).await.map(drop),
             Act::Stop(question) => chat.stop_asked(Actor::User, question).await.map(drop),
             Act::SetUp {
@@ -243,18 +276,12 @@ impl Inbox {
                 let retry = workspaces.retry_shown(Actor::User, retry, Box::new(is_shown));
                 retry.await
             }
-        };
-        done.map_err(|err| match err.code() {
-            // Somebody was faster: another window, or the thing itself.
-            "question_answered"
-            | "burst_not_found"
-            | "setup_running"
-            | "setup_not_failed"
-            | "setup_not_defined"
-            | "workspace_not_found"
-            | "project_closed" => stale(),
-            _ => err,
-        })
+            // It looks once more at everything that was shown.
+            Act::Choose(answer) => {
+                let decisions = &self.inner.decisions;
+                decisions.answer(origin, answer).await.map(drop)
+            }
+        }
     }
 
     // Later -------------------------------------------------------------------
@@ -267,7 +294,7 @@ impl Inbox {
     ) -> Result<Versioned<Items>, WorkspaceError> {
         let PutOffInboxItem { id, version, until } = params;
         let put_off = move |tx: &mut WriteTx<'_>, found: &[Found], now: Now| {
-            let item = as_shown(found, &id, &version)?;
+            let item = as_shown(Kind::Item, found, &id, &version)?;
             let Some(wait) = words::of(item.kind).wait else {
                 return Err(refused(
                     "cannot_wait",
@@ -306,7 +333,7 @@ impl Inbox {
     ) -> Result<Versioned<Items>, WorkspaceError> {
         let TakeBackInboxItem { id, version } = params;
         let take_back = move |tx: &mut WriteTx<'_>, found: &[Found], _: Now| {
-            let item = as_shown(found, &id, &version)?;
+            let item = as_shown(Kind::Item, found, &id, &version)?;
             tx.stop_putting_off(&item.key())?;
             Ok(())
         };
@@ -443,6 +470,7 @@ enum Act {
         version: InboxVersion,
         command: Option<String>,
     },
+    Choose(AnswerDecision),
 }
 
 impl Act {
@@ -468,7 +496,17 @@ impl Act {
                 version: found.version.clone(),
                 command: repository.setup_id.clone(),
             },
-            (InboxAnswer::RunSetupAgain, _) => return Err(stale()),
+            (InboxAnswer::Choose(position), Matter::Decision { id, revision, .. }) => {
+                Self::Choose(AnswerDecision {
+                    decision_id: id.to_string(),
+                    revision: *revision,
+                    position,
+                    // To have an agent go on costs money, and is offered where
+                    // that is shown.
+                    go_on_with: None,
+                })
+            }
+            (InboxAnswer::RunSetupAgain | InboxAnswer::Choose(_), _) => return Err(stale()),
         })
     }
 }

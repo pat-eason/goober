@@ -76,7 +76,7 @@ fn context_parts_sum() {
     for text in &system {
         let part = match text.as_str() {
             text if text.contains(about) => "profile",
-            text if text.contains("TASKS:") => "plan",
+            text if text.contains("TASKS:") || text.contains("DECISION:") => "plan",
             _ => "instructions",
         };
         put(part, text);

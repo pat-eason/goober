@@ -341,9 +341,16 @@ pub(in crate::services) fn set_fault(fault: Fault) {
 #[cfg(feature = "test-providers")]
 fn break_down() -> Result<(), TaskError> {
     let fault = *FAULT.lock().expect("nothing panics with it");
-    match fault {
-        Fault::None => Ok(()),
-        Fault::Fail => Err(goober_store::StoreError::ReadExpired.into()),
-        Fault::Panic => panic!("as a test wants it"),
+    fault.strike()
+}
+
+#[cfg(feature = "test-providers")]
+impl Fault {
+    pub(in crate::services) fn strike(self) -> Result<(), TaskError> {
+        match self {
+            Self::None => Ok(()),
+            Self::Fail => Err(goober_store::StoreError::ReadExpired.into()),
+            Self::Panic => panic!("as a test wants it"),
+        }
     }
 }

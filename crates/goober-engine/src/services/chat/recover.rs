@@ -10,6 +10,7 @@ use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, StoreError,
 use super::Chat;
 use super::history::Place;
 use super::runner::ended;
+use super::told;
 use super::turn::{ENGINE_STOPPED, PART};
 
 impl Chat {
@@ -94,6 +95,10 @@ fn mend(tx: &mut WriteTx<'_>, place: Option<&Place>) -> Result<usize, StoreError
             Actor::System,
             None,
         ))?;
+    }
+    if place.is_none() {
+        // Nobody is asked anything for these, so they need not wait.
+        told::place_everywhere(tx)?;
     }
     Ok(bursts.len())
 }
