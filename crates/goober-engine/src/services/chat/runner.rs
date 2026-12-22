@@ -241,7 +241,7 @@ impl Chat {
                 Err(err) => return fault(err),
             };
             let request = view.render.request(view.model);
-            let known = self.known(&place.session, &agent, &request);
+            let known = self.known(&place.session, &agent, &request, view.recorded.as_ref());
             let mut turn = Turn::new(&self.inner, place, burst_id, &agent, &mut *burst);
             let order = Order {
                 provider: view.provider,

@@ -4,8 +4,9 @@ use std::collections::HashSet;
 
 use goober_chat::context::{Body, Entry, Render, Speaker, Viewer};
 use goober_chat::mentions::Member;
-use goober_chat::provider::ProviderId;
+use goober_chat::provider::{ProviderId, Usage};
 use goober_chat::{AgentId, threads};
+use goober_protocol::context_meter::LastReply;
 use goober_protocol::workspace::StoredText;
 use goober_store::{ContentId, Id, StoreError};
 
@@ -171,18 +172,49 @@ pub(super) struct View {
     pub provider: ProviderId,
     pub model: String,
     pub render: Render,
+    /// None before the first one that the provider took on.
+    pub last_reply: Option<LastReply>,
+    pub recorded: Option<Recorded>,
 }
 
-/// The conversation as this agent is shown it now. None when the agent does not
-/// take part, is archived, or has a provider that this build does not know.
+/// The last time that an agent had a prompt counted by the provider and for the
+/// model that it has now. None when something was deleted since, because then
+/// the count is of a text that is no longer there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Recorded {
+    /// When the reply to that prompt began.
+    pub at: i64,
+    pub tokens: u64,
+    /// How many of the blocks were in that prompt.
+    pub blocks: usize,
+    /// What the agent is told before the conversation may have changed since.
+    pub told_anew: bool,
+}
+
+/// The conversation as this agent is shown it now. See [`Conversation::view`].
 pub(super) fn view(db: &impl Rows, place: &Place, agent: &Id) -> Result<Option<View>, StoreError> {
+    let conversation = conversation(db, place)?;
+    Ok(conversation.and_then(|it| it.view(agent)))
+}
+
+/// Everything that the views of its agents are made of, read once for all of
+/// them.
+pub(super) struct Conversation {
+    all: Participants,
+    names: Names,
+    /// The event that began the session.
+    started: i64,
+    suggest_tasks: bool,
+    said: Said,
+    replies: Vec<Reply>,
+}
+
+/// None when there is no such session.
+pub(super) fn conversation(
+    db: &impl Rows,
+    place: &Place,
+) -> Result<Option<Conversation>, StoreError> {
     let Some(all) = participants(db, &place.session)? else {
-        return Ok(None);
-    };
-    let Some(me) = all.agents.iter().find(|it| it.id == *agent && !it.archived) else {
-        return Ok(None);
-    };
-    let Some(provider) = ProviderId::from_name(&me.provider) else {
         return Ok(None);
     };
     let names = names(db, &all)?;
@@ -191,23 +223,130 @@ pub(super) fn view(db: &impl Rows, place: &Place, agent: &Id) -> Result<Option<V
         [place.session.as_str()],
         |row| row.get::<_, i64>(0),
     )?;
-    let viewer = Viewer {
-        id: AgentId::new(agent.as_str()),
-        // Its name now. After a new one its own instructions change, once, and
-        // nobody else's do.
-        handle: names.agent(agent, i64::MAX),
-        persona: text(me.persona.as_ref()),
-        // With the text about them, as both were when the session started.
-        user: names.user(started.unwrap_or(0)),
-        about_user: text(all.profile.as_ref().map(|(_, text)| text)),
+    Ok(Some(Conversation {
         suggest_tasks: tasks::is_on(db, &all.project)?,
-    };
-    let said = said(db, place, &names)?;
-    Ok(Some(View {
-        provider,
-        model: me.model.clone(),
-        render: threads::render(&viewer, &said.inherited, &said.own),
+        started: started.unwrap_or(0),
+        said: said(db, place, &names)?,
+        replies: replies(db, place)?,
+        names,
+        all,
     }))
+}
+
+impl Conversation {
+    pub(super) fn agents(&self) -> impl Iterator<Item = &Id> {
+        self.all.agents.iter().map(|agent| &agent.id)
+    }
+
+    /// As this agent is shown it now. None when it does not take part, is
+    /// archived, or has a provider that this build does not know.
+    pub(super) fn view(&self, agent: &Id) -> Option<View> {
+        let mut here = self.all.agents.iter();
+        let me = here.find(|it| it.id == *agent && !it.archived)?;
+        let provider = ProviderId::from_name(&me.provider)?;
+        let viewer = Viewer {
+            id: AgentId::new(agent.as_str()),
+            // Its name now. After a new one its own instructions change, once,
+            // and nobody else's do.
+            handle: self.names.agent(agent, i64::MAX),
+            persona: text(me.persona.as_ref()),
+            // With the text about them, as both were when the session started.
+            user: self.names.user(self.started),
+            about_user: text(self.all.profile.as_ref().map(|(_, text)| text)),
+            suggest_tasks: self.suggest_tasks,
+        };
+        let render = threads::render(&viewer, &self.said.inherited, &self.said.own);
+        // The line at the start that the agent has when it spoke first.
+        let opening = render.blocks.len() - self.said.placed.len();
+        let mut mine = self.replies.iter().filter(|it| it.agent == agent.as_str());
+        let last = mine.clone().max_by_key(|reply| reply.placed);
+        let counted = mine.find(|it| {
+            it.tokens.is_some() && (&it.provider, &it.model) == (&me.provider, &me.model)
+        });
+        Some(View {
+            provider,
+            model: me.model.clone(),
+            render,
+            last_reply: last.map(|reply| LastReply {
+                at: reply.at,
+                counted: reply.tokens.is_some(),
+            }),
+            recorded: counted.filter(|it| !it.deleted_since).and_then(|reply| {
+                let before = self.said.placed.partition_point(|at| *at < reply.placed);
+                Some(Recorded {
+                    at: reply.at,
+                    tokens: reply.tokens?,
+                    blocks: before + opening,
+                    told_anew: reply.told_anew,
+                })
+            }),
+        })
+    }
+}
+
+/// One reply for each agent, model and answer to whether the provider counted:
+/// the last one there is.
+struct Reply {
+    agent: String,
+    provider: String,
+    model: String,
+    placed: i64,
+    at: i64,
+    /// The length of its prompt, if the provider said that.
+    tokens: Option<u64>,
+    /// The agent, or the project that it is in, was changed after it.
+    told_anew: bool,
+    /// Something in the session was deleted after it, wherever that was.
+    deleted_since: bool,
+}
+
+/// What the books say about the replies in a conversation. One that the provider
+/// did not take on is not in them.
+fn replies(db: &impl Rows, place: &Place) -> Result<Vec<Reply>, StoreError> {
+    // With max() the other columns are those of the row that has it.
+    let sql = format!(
+        "{CONVERSATION},
+         gone AS (
+           SELECT coalesce(max(e.seq), 0) AS seq FROM events AS e
+           WHERE (e.entity_type = 'session' AND e.entity_id = ?1 AND e.kind = 'session.purged')
+             OR (e.entity_type = 'message' AND e.kind = 'message.purged' AND e.entity_id IN
+               (SELECT id FROM message WHERE session_id = ?1 AND purged = 1))
+         )
+         SELECT m.agent_id, u.provider, u.model, max(m.placed_seq), e.ts,
+           u.input_tokens, u.cache_read_tokens, u.cache_write_tokens,
+           max(a.updated_seq, p.updated_seq) > m.created_seq, gone.seq > m.created_seq
+         FROM m CROSS JOIN gone
+           JOIN usage_event AS u ON u.message_id = m.id AND u.purpose = 'reply'
+           JOIN events AS e ON e.seq = m.created_seq
+           JOIN agent AS a ON a.id = m.agent_id
+           JOIN session AS s ON s.id = m.session_id
+           JOIN project AS p ON p.id = s.project_id
+         WHERE m.author = 'agent' AND m.state <> 'streaming'
+         GROUP BY m.agent_id, u.provider, u.model,
+           u.input_tokens + u.cache_read_tokens + u.cache_write_tokens > 0"
+    );
+    db.rows(&sql, of(place), |row| {
+        let number = |column| {
+            let number = row.get::<_, Option<i64>>(column)?;
+            Ok::<_, rusqlite::Error>(number.map(i64::unsigned_abs))
+        };
+        let usage = Usage {
+            input_tokens: number(5)?,
+            cache_read_tokens: number(6)?,
+            cache_write_tokens: number(7)?,
+            ..Usage::default()
+        };
+        Ok(Reply {
+            agent: row.get(0)?,
+            provider: row.get(1)?,
+            model: row.get(2)?,
+            placed: row.get(3)?,
+            at: row.get(4)?,
+            tokens: usage.prompt_tokens(),
+            told_anew: row.get(8)?,
+            deleted_since: row.get(9)?,
+        })
+    })
 }
 
 /// Text that was purged is as good as none here.
@@ -256,7 +395,7 @@ fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError
     let sql = format!(
         "{CONVERSATION}
          SELECT m.author, m.agent_id, m.note, c.body, m.created_seq, m.thread_id IS ?2, m.id,
-           m.kind
+           m.kind, m.placed_seq
          FROM m LEFT JOIN content AS c ON c.id = m.body_content_id
          WHERE m.state <> 'streaming' AND m.body_content_id IS NOT NULL
          ORDER BY m.placed_seq, m.created_seq"
@@ -271,13 +410,15 @@ fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError
             row.get::<_, bool>(5)?,
             row.get::<_, String>(6)?,
             row.get::<_, String>(7)?,
+            row.get::<_, i64>(8)?,
         ))
     })?;
     let ids = rows.iter().filter(|row| merges::may_be_merge(&row.7));
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
     let mut came_back = merges::read(db, names, &ids, true)?;
     let mut said = Said::default();
-    for (author, agent, note, body, seq, own, id, _) in rows {
+    for (author, agent, note, body, seq, own, id, _, placed) in rows {
+        said.placed.push(placed);
         let body = body.map_or(Body::Purged, Body::Text);
         let entry = match (came_back.remove(&id), note.as_deref()) {
             (Some(found), _) => Entry::Merge(found.merge),
@@ -328,6 +469,8 @@ pub(super) fn speaker(
 struct Said {
     inherited: Vec<Entry>,
     own: Vec<Entry>,
+    /// The places of all of them.
+    placed: Vec<i64>,
 }
 
 /// The parameters of [`CONVERSATION`].

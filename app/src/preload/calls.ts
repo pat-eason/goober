@@ -21,6 +21,7 @@ import type {
   CheckWorkspaces,
   ConfirmMerge,
   ConfirmTasks,
+  ContextMeter,
   ContinueBurst,
   CopyFilesChecked,
   CountTasks,
@@ -72,6 +73,7 @@ import type {
   ProjectPurge,
   ProviderTest,
   PurgeText,
+  ReadContext,
   ReadFile,
   RecentSession,
   RecoverWorkspace,
@@ -223,6 +225,7 @@ export interface Calls {
   "burst.get": Call<ById, Versioned<Burst>>;
   "burst.stop": Call<ById, Versioned<Burst>>;
   "burst.continue": Call<ContinueBurst, Versioned<Burst>>;
+  "context.meter": Call<ReadContext, Versioned<ContextMeter>>;
   "thread.fork": Call<ForkThread, Versioned<Thread>>;
   "thread.get": Call<ById, Versioned<Thread>>;
   "thread.list": Call<ListThreads, Page<Thread>>;

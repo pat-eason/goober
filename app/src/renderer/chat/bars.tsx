@@ -3,6 +3,7 @@
 
 import type { Burst, Message, Question } from "@goober/protocol";
 import { type MouseEvent, useEffect, useState } from "react";
+import { shareOf, type Use } from "../context-meter/words.ts";
 import { plainName } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { placeOf } from "../nav/places.ts";
@@ -314,21 +315,17 @@ export function LeftWaiting({
   );
 }
 
-/** Time for a new session, as the engine says with each reply. */
+/** Time for a new session, as the engine says. The meter has the same number. */
 export function NearlyFull({
-  message,
+  use,
   name,
   project,
 }: {
-  message: Message;
+  use: Use;
   name: string;
   project: string;
 }) {
-  const { tokens, window } = message.context ?? { tokens: 0, window: null };
-  const share =
-    window === null
-      ? undefined
-      : Math.min(100, Math.round((tokens / window) * 100));
+  const share = shareOf(use);
   return (
     <div className="bar" data-bar="nearly-full">
       <p>
