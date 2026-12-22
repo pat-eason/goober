@@ -49,6 +49,16 @@ const chosen = async (ws: Workspace, item: InboxItem) =>
 const isChosen = (ws: Workspace, item: InboxItem, position: number) =>
   expect.poll(() => chosen(ws, item)).toBe(position);
 
+/**
+ * Home, once the window knows of all that waits. What it hears of later doesn't
+ * move into the list by itself, and that is for other tests.
+ */
+async function goHome(ws: Workspace): Promise<void> {
+  const { open } = (await inboxOf(ws)).count;
+  await expect(countOn(ws.page)).toHaveText(`${open} waiting`);
+  await ws.open("home");
+}
+
 /** Come for what waits, by the number in the top bar. */
 async function come(page: Page): Promise<void> {
   await countOn(page).click();
@@ -126,7 +136,7 @@ test("inbox_question: the link leads to the message that asked", async ({
   const { page } = ws;
   const { session } = await talkAway(ws);
   await askDecision(ws, session, "Which color?");
-  await ws.open("home");
+  await goHome(ws);
   await itemOn(page).getByRole("link", { name: "Payment step" }).click();
   await expect(page.locator(".session-body")).toContainText("Which color?");
   await page.goBack();
@@ -190,7 +200,7 @@ test("inbox_double_click: the second click is not for what comes after", async (
   const { session } = await talkAway(ws);
   const first = await askDecision(ws, session, "Which color?");
   const second = await askDecision(ws, session, "Which size?");
-  await ws.open("home");
+  await goHome(ws);
   await (await answerOn(page, "Choose answer 1")).dblclick();
   await isChosen(ws, first, 1);
   await expect(heading(page)).toHaveText("Which size?");
@@ -226,7 +236,7 @@ test("inbox_elsewhere: one that is over says so, and answers nothing", async ({
   const { session } = await talkAway(ws);
   const first = await askDecision(ws, session, "Which color?");
   await askDecision(ws, session, "Which size?");
-  await ws.open("home");
+  await goHome(ws);
   await answerOn(page, "Choose answer 1");
   // Another window is faster.
   const { id, version } = first;
@@ -389,7 +399,7 @@ test("inbox_still: nothing that comes in moves anything or takes the keyboard", 
   const { page } = ws;
   const { session, project } = await talkAway(ws);
   await askDecision(ws, session, "Which color?");
-  await ws.open("home");
+  await goHome(ws);
   const button = await answerOn(page, "Choose answer 1");
   await box(page).fill("A text that I have begun");
   const before = await button.boundingBox();
@@ -455,7 +465,7 @@ test("inbox_same_number: Home, the top bar and the engine say the same", async (
   await askToSpend(ws, other);
   const { count, items } = await inboxOf(ws);
   expect(count.open).toBe(5);
-  await ws.open("home");
+  await goHome(ws);
   await expect(countOn(page)).toHaveAttribute("data-waiting-count", "5");
   await expect(listOn(page)).toHaveAccessibleName(
     "Five things are waiting for you",
@@ -503,7 +513,7 @@ test("inbox_many: the first ones are whole, and the number of the rest is true",
     for (const what of ["color", "size"])
       await askDecision(ws, id, `Which ${what} for ${name}?`);
   }
-  await ws.open("home");
+  await goHome(ws);
   await expect(listOn(page)).toHaveAccessibleName(
     "Eight things are waiting for you",
   );
@@ -535,7 +545,7 @@ for (const palette of ["dark", "paper", "high_contrast"])
     await askDecision(ws, session, "Which color?");
     await askToSpend(ws, session);
     await failSetup(ws, channel_id);
-    await ws.open("home");
+    await goHome(ws);
     for (const at of [0, 1, 2]) {
       const items = listOn(page).locator("[data-item]");
       const line = items.nth(at);
