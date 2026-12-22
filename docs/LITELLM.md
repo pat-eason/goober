@@ -70,8 +70,9 @@ No agent can use tools yet. Goober can already ask for it, and this is how it do
   call come `tool_calls` and messages with the role `tool`, and with them what the
   model thought (`reasoning_content` or `thinking_blocks`), if LiteLLM gave it. The
   last request of a reply has `tool_choice: "none"`.
-- If LiteLLM refuses the first request of a reply with 400 or 422, Goober sends it
-  once more without tools. A refused request costs nothing.
+- If LiteLLM refuses the first request of a reply with 400, 404 or 422, Goober sends
+  it once more without tools. Some routers behind it answer 404 when nobody who runs
+  a model takes tools. A refused request costs nothing.
 - `GET /v1/model/info` says which models support tools. Many keys may not ask that.
   It is only a hint: what really happened goes first.
 

@@ -169,10 +169,17 @@ impl ProviderRequest {
     /// words of the refusal don't matter: each proxy has others. Only for the
     /// first request of a reply, because a later one refers to calls.
     ///
+    /// Also when the model is said to be missing: a router says so when nobody who
+    /// runs the model takes tools. If it is really missing, that shows the second
+    /// time, and neither try costs anything.
+    ///
     /// Also for a model that has used tools before. Some want something back
     /// with every later message that Goober does not keep, and refuse only then.
     pub(crate) fn can_do_without_tools(&self, error: ProviderError) -> bool {
-        let refused = matches!(error, ProviderError::Rejected { status: 400 | 422 });
+        let refused = matches!(
+            error,
+            ProviderError::Rejected { status: 400 | 422 } | ProviderError::ModelNotFound
+        );
         refused && self.tools.is_some() && self.rounds.is_empty()
     }
 

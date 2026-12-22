@@ -120,7 +120,7 @@ fn model_of(id: ProviderId) -> &'static str {
 #[tokio::test]
 async fn tools_refused_is_free() {
     for id in ProviderId::ALL {
-        for status in [400, 422] {
+        for status in [400, 404, 422] {
             let words = r#"{"error":{"message":"nobody knows these words","code":"x"}}"#;
             let refusal = Http::status(status, "", words);
             let stub = Stub::start(vec![refusal, beans(id)]).await;
@@ -154,15 +154,23 @@ async fn tools_refused_is_free() {
         }
     }
 
-    // Both are refused, so it was not the tools. One error, and nothing to pay.
-    let stub = Stub::start(vec![Http::status(400, "", "{}")]).await;
+    // Both are refused, so it was not the tools. One error, that of the second
+    // try, and nothing to pay.
     let day = Ledger::default();
-    let proxy = provider(ProviderId::LiteLlm, &stub);
-    let (chunks, settlement) = go(&*proxy, question("Which beans?", "a-model"), &day).await;
-    let refused = ProviderError::Rejected { status: 400 };
-    assert_eq!(chunks, [Chunk::Error(refused)]);
-    assert!(!settlement.billed);
-    assert_eq!((stub.count(), settlement.takes_tools), (2, None));
+    for (first, second, error) in [
+        (400, 400, ProviderError::Rejected { status: 400 }),
+        (404, 404, ProviderError::ModelNotFound),
+        (404, 401, ProviderError::Auth),
+        (422, 404, ProviderError::ModelNotFound),
+    ] {
+        let answers = [first, second].map(|status| Http::status(status, "", "{}"));
+        let stub = Stub::start(answers.into()).await;
+        let proxy = provider(ProviderId::LiteLlm, &stub);
+        let (chunks, settlement) = go(&*proxy, question("Which beans?", "a-model"), &day).await;
+        assert_eq!(chunks, [Chunk::Error(error)]);
+        assert!(!settlement.billed);
+        assert_eq!((stub.count(), settlement.takes_tools), (2, None));
+    }
 
     // Nothing else is a reason to try again without them, and neither is a
     // refusal of a request that has none.
@@ -170,10 +178,10 @@ async fn tools_refused_is_free() {
     let offered = question("Which beans?", "a-model");
     for (status, request) in [
         (401, offered.clone()),
-        (404, offered.clone()),
         (413, offered.clone()),
         (500, offered.clone()),
         (400, plain.clone()),
+        (404, plain.clone()),
         (422, plain),
     ] {
         let stub = Stub::start(vec![Http::status(status, "", "{}")]).await;
