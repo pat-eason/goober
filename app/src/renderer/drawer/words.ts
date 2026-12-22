@@ -31,6 +31,9 @@ export const COMPARED_WITH: Readonly<Record<CompareWith, string>> = {
   uncommitted: "the last commit",
 };
 
+/** Before what a file is called in the commit. */
+export const RENAMED_FROM = "Renamed from";
+
 /** Going by the name. Nobody has looked inside. */
 export const SECRETS = "May contain secrets";
 

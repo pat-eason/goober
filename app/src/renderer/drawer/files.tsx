@@ -27,7 +27,7 @@ import {
 } from "./data/tree.ts";
 import { changeTree, showInTree, useTreeView } from "./data/view.ts";
 import { goodIn, Nothing, NotWatching, Trouble } from "./notes.tsx";
-import { openingIn, selectedIn } from "./opening.ts";
+import { openingIn, selectedIn, useInFront } from "./opening.ts";
 import { type PartProps, registerDrawerPart } from "./parts.ts";
 import { InRow, type RowProps, Rows } from "./rows.tsx";
 import { SECRETS } from "./words.ts";
@@ -45,6 +45,7 @@ function Files(props: PartProps) {
   // The file that was opened last from here is on display again, wherever it is.
   // Each session has its own, and the rest of the tree is the same in all.
   const selected = selectedIn(drawer, id);
+  const inFront = useInFront(props);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when it opens.
   useLayoutEffect(() => {
     if (selected !== undefined) showInTree(id, selected);
@@ -185,6 +186,7 @@ function Files(props: PartProps) {
               <Entry
                 row={row}
                 isCurrent={isCurrent}
+                isInFront={row.path === inFront}
                 props={props}
                 choose={() => choose(row)}
                 keep={() => row.isOpen === undefined && choose(row, "keep")}
@@ -241,12 +243,14 @@ const KINDS: Partial<Record<FileEntry["kind"], string>> = {
 function Entry({
   row,
   isCurrent,
+  isInFront,
   props: { id },
   choose,
   keep,
 }: {
   row: EntryRow;
   isCurrent: boolean;
+  isInFront: boolean;
   props: RowProps;
   choose: () => void;
   keep: () => void;
@@ -268,6 +272,7 @@ function Entry({
       aria-setsize={of}
       aria-expanded={isOpen}
       aria-selected={isCurrent}
+      aria-current={isInFront || undefined}
       data-mark={mark ?? undefined}
       style={indentOf(row)}
       onClick={choose}

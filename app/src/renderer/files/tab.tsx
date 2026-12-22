@@ -23,7 +23,7 @@ import {
 import { compareIn } from "../drawer/data/view.ts";
 import { goodIn, Nothing, NotWatching, Trouble } from "../drawer/notes.tsx";
 import { FolderState } from "../drawer/state.tsx";
-import { COMPARED_WITH } from "../drawer/words.ts";
+import { COMPARED_WITH, RENAMED_FROM } from "../drawer/words.ts";
 import { marked } from "../identifiers/names.tsx";
 import { hasCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
@@ -167,7 +167,7 @@ function Lines({
   }, [before, look]);
   return (
     <View
-      {...{ asked, open, look }}
+      {...{ asked, open, look, before }}
       {...props}
       showAnyway={() => setAnyway(true)}
     />
@@ -181,10 +181,13 @@ function View({
   look,
   compare,
   turned,
+  before = null,
   showAnyway,
 }: ShownProps & {
   open: OpenFolder;
   look: Look<Content>;
+  /** What it is called in the commit, if that is something else. */
+  before?: string | null;
   /** Given for what has changed. */
   showAnyway?: () => void;
 }) {
@@ -226,6 +229,11 @@ function View({
           <span className="soft">Compared with {COMPARED_WITH[compare]}</span>
         )}
         {content && isSlow && <span className="soft">Looking again…</span>}
+        {before !== null && (
+          <p className="view-before soft">
+            {RENAMED_FROM} <Cut of={before} tail={PATH_TAIL} spoken />
+          </p>
+        )}
       </div>
       {problem !== undefined && !isGone && (
         <Trouble

@@ -2,8 +2,9 @@
 // keyboard stays in the list, for whoever looks at one file after the other.
 
 import type { Drawer, FileView } from "@goober/protocol";
+import { useSyncExternalStore } from "react";
 import { fileBy, pathOf } from "../files/data/known.ts";
-import { isInFront, openFile } from "../files/open.ts";
+import { isInFront, openFile, pathInFront } from "../files/open.ts";
 import { explain } from "../nav/data/problems.ts";
 import { toast } from "../settings/parts/messages.ts";
 import type { PartProps } from "./parts.ts";
@@ -38,6 +39,12 @@ export function openingIn(
       open(path, { keep: again, keyboard: again });
     },
   };
+}
+
+/** The path of the file in front, so that its row can say that it is there. */
+export function useInFront({ area, folder: { id } }: PartProps) {
+  const read = () => pathInFront(area, id);
+  return useSyncExternalStore(area.watch, read, read);
 }
 
 /** The path of the file that was opened last from the drawer of this session. */

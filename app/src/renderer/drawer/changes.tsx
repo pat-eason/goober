@@ -24,10 +24,10 @@ import {
 import { useLook, useOpenFolder } from "./data/open.ts";
 import { changeTree, compareIn, hasStart } from "./data/view.ts";
 import { goodIn, Nothing, NotWatching, Trouble } from "./notes.tsx";
-import { type Opening, openingIn, selectedIn } from "./opening.ts";
+import { type Opening, openingIn, selectedIn, useInFront } from "./opening.ts";
 import { type MarkProps, type PartProps, registerDrawerPart } from "./parts.ts";
 import { InRow, type RowProps, Rows } from "./rows.tsx";
-import { COMPARED_WITH, wordsFor } from "./words.ts";
+import { COMPARED_WITH, RENAMED_FROM, wordsFor } from "./words.ts";
 
 const ChangesIcon = () => (
   <Icon>
@@ -69,6 +69,7 @@ function ChangesMark(props: MarkProps) {
 function Changes(props: PartProps) {
   const { folder, drawer, choose, instead } = props;
   const { open, compare, look, seen } = useChanges(props);
+  const inFront = useInFront(props);
   const { problem, isSlow } = seen;
   const hasNone = hasCode(problem, "diff_unavailable");
   useEffect(() => {
@@ -126,6 +127,7 @@ function Changes(props: PartProps) {
         isSlow={isSlow}
         picker={picker(answer.list.compared_with)}
         selected={selectedIn(drawer, folder.id)}
+        inFront={inFront}
         opening={openingIn(props, "diff")}
         setViewed={(file, viewed) =>
           setViewed(folder.id, compare, look, file, viewed)
@@ -245,6 +247,7 @@ function List({
   isSlow,
   picker,
   selected,
+  inFront,
   opening,
   setViewed,
   children,
@@ -255,6 +258,7 @@ function List({
   picker: React.ReactNode;
   /** The path of the file that was opened last. */
   selected: string | undefined;
+  inFront: string | undefined;
   opening: Opening;
   setViewed: (file: ChangedFile, viewed: boolean) => Promise<void>;
   children: React.ReactNode;
@@ -357,6 +361,7 @@ function List({
               file={file}
               mark={markOf(file.path)}
               isCurrent={isCurrent}
+              isInFront={file.path === inFront}
               row={props}
               choose={(how) => choose(file, how)}
               tick={() => {
@@ -403,6 +408,7 @@ function Change({
   file,
   mark,
   isCurrent,
+  isInFront,
   row,
   choose,
   tick,
@@ -410,11 +416,14 @@ function Change({
   file: ChangedFile;
   mark: ViewedMark | null | undefined;
   isCurrent: boolean;
+  isInFront: boolean;
   row: RowProps;
   choose: (how: "look" | "keep") => void;
   tick: () => void;
 }) {
-  const { path, lines, binary } = file;
+  const { path, old_path, lines, binary } = file;
+  const before =
+    old_path === null ? undefined : `${RENAMED_FROM} ${marked(old_path)}`;
   const end = path.lastIndexOf("/") + 1;
   const [folder, name] = [path.slice(0, Math.max(0, end - 1)), path.slice(end)];
   const canView = canBeViewed(file);
@@ -424,6 +433,7 @@ function Change({
     marked(name),
     folder && `in ${marked(folder)}`,
     ...words,
+    before,
     binary && "binary",
     lines && lines.added > 0 && `${lines.added} added`,
     lines && lines.removed > 0 && `${lines.removed} removed`,
@@ -437,6 +447,7 @@ function Change({
       role="option"
       className="change"
       aria-selected={isCurrent}
+      aria-current={isInFront || undefined}
       data-viewed={mark === "viewed" || undefined}
       onClick={() => choose("look")}
       onDoubleClick={() => choose("keep")}
@@ -465,7 +476,7 @@ function Change({
         </span>
         {binary && <span className="soft">binary</span>}
         {lines && <Lines {...lines} />}
-        <span className="change-about soft">
+        <span className="change-about soft" title={before}>
           {words.map((word) => (
             <span key={word} className="change-word">
               {word}

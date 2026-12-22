@@ -25,11 +25,20 @@
   min-width: 0;
 }
 
+/* On a line of its own, because it is as long as the path above it. */
+.view-before {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 1ch;
+  min-width: 0;
+}
+
 .view-body {
   position: relative;
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
+  isolation: isolate;
 }
 
 .view-body:focus-visible {
@@ -47,8 +56,11 @@
   padding: var(--space-4);
 }
 
-/* The number, the sign and the longest line. */
+/* The number, the sign and the longest line. It lies below the ring around the
+   text, which the color of a line would cover. */
 .view-rows {
+  position: relative;
+  z-index: -1;
   min-width: calc((var(--view-digits) + var(--view-width) + 6) * 1ch);
   font-family: var(--font-code);
   font-size: var(--text-code);

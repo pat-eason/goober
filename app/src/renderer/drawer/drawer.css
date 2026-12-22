@@ -382,6 +382,17 @@
   outline-offset: calc(-1 * var(--edge-focus));
 }
 
+/* The file in front, as the tab of it has it. */
+.rows-list [aria-current="true"] {
+  box-shadow: inset 2px 0 var(--color-track);
+}
+
+/* A double click is for the row, and not for a word in it. */
+.change,
+.file {
+  user-select: none;
+}
+
 .change {
   display: grid;
   grid-template-columns: calc(var(--size-control) - 6px) minmax(0, 1fr) auto;

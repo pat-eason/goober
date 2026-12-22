@@ -11,6 +11,9 @@ test("a long name keeps its end, and a short one is in one piece", () => {
     "/private/tmp/somewhere",
     "/shop",
   ]);
+  // Nothing before the end would be a box without a line of text in it.
+  const path = "src/features/cart/cart-totals.ts";
+  expect(tailOf(path, 32)).toEqual([path, ""]);
 });
 
 test("no character is taken apart, and nothing gets lost", () => {

@@ -7,7 +7,7 @@ const letters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** A name up to its end, and its end. No character is taken apart. */
 export function tailOf(text: string, tail: number = TAIL): [string, string] {
-  if (text.length <= SHORT) return [text, ""];
+  if (text.length <= Math.max(SHORT, tail)) return [text, ""];
   let at = 0;
   for (const { index } of letters.segment(text)) {
     at = index;

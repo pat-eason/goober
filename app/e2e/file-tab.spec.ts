@@ -107,12 +107,24 @@ test("file_opens_as_preview_tab: one tab to look at files, and one for each that
   // To keep one leaves no other tab behind.
   await fileOf(page, "a.txt").dblclick();
   await desk.shows(`${SESSION} [a.txt, File]`);
+  expect(await page.evaluate(() => String(getSelection()))).toBe("");
   await fileOf(page, "b.txt").click();
   await desk.shows(`${SESSION} a.txt, File [b.txt, File, preview]`);
   // One that is there comes to the front, and stays kept.
   await fileOf(page, "a.txt").click();
   await desk.shows(`${SESSION} [a.txt, File] b.txt, File, preview`);
   await expect(textOf(page, "a.txt")).toBeVisible();
+
+  // Its row says that it is in front, whichever way it came there.
+  const inFront = drawerOf(page).locator('[aria-current="true"] .unseen');
+  await expect(inFront).toHaveText(["a.txt, Changed"]);
+  await page.getByRole("tab", { name: "b.txt" }).click();
+  await expect(inFront).toHaveText(["b.txt"]);
+  await page.getByRole("tab", { name: "Payment step" }).click();
+  await expect(inFront).toHaveCount(0);
+  await page.getByRole("tab", { name: "b.txt" }).click();
+  await page.getByRole("tab", { name: "a.txt" }).click();
+  await desk.shows(`${SESSION} [a.txt, File] b.txt, File, preview`);
 
   // The same file from the other list is the same tab, with what has changed.
   await partOf(page, "Changes").click();
@@ -302,6 +314,12 @@ test("file_tab_diff: the lines that git has, also of a file with a new name", as
   await expect
     .poll(() => rowsIn(diffOf(page, "new-name.ts")))
     .toEqual(await byGit("src/old-name.ts", "src/new-name.ts"));
+  await expect(page.locator(".view-before")).toHaveText(
+    /^Renamed from src\/old-name\.ts/,
+  );
+  await expect(changeOf(page, "new-name.ts")).toHaveAccessibleName(
+    /, Renamed from src\/old-name\.ts, /,
+  );
   await changeOf(page, "gone.txt").click();
   const gone = diffOf(page, "gone.txt");
   await expect.poll(() => rowsIn(gone)).toEqual(["@", "-one", "-two"]);

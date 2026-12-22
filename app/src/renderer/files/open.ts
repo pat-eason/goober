@@ -4,7 +4,13 @@
 import type { FileView } from "@goober/protocol";
 import { call } from "../shell/engine.ts";
 import type { Area } from "../workarea/data/area.ts";
-import { stackWith, tabFor, tabsOf } from "../workarea/layout/tree.ts";
+import {
+  frontOf,
+  stackOf,
+  stackWith,
+  tabFor,
+  tabsOf,
+} from "../workarea/layout/tree.ts";
 import { openTab } from "../workarea/open-tab.ts";
 import { fileBy, learn, pathOf } from "./data/known.ts";
 
@@ -54,6 +60,14 @@ export async function openFile(
     return Promise.all([stored, area.goTo(tab.id, false)]);
   });
   return ref;
+}
+
+/** The path of the file of this folder that the user has in front now. */
+export function pathInFront(area: Area, folder: string): string | undefined {
+  const { layout, inUse } = area.state();
+  const tab = frontOf(layout && stackOf(layout, inUse));
+  const file = tab?.kind === "file" ? fileBy(tab.ref) : undefined;
+  return file?.folder_id === folder ? pathOf(file) : undefined;
 }
 
 /** Whether it is in front in its pane, and shown in this way. */
