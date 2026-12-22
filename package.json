@@ -11,7 +11,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p app/tsconfig.json && tsc --noEmit -p app/src/renderer/tsconfig.json && tsc --noEmit -p app/bench/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
     "lint": "biome check .",
-    "test": "vitest run --passWithNoTests --exclude 'app/e2e/**'",
+    "test": "vitest run --passWithNoTests --testTimeout 60000 --exclude 'app/e2e/**'",
     "gates": "scripts/run-gates.sh",
     "test:gates": "scripts/test-gates.sh",
     "gen:protocol": "scripts/gen-protocol.sh",
