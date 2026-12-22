@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use goober_store::{
-    Actor, ContentId, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Store,
-    StoreError, Value, WriteTx,
+    Actor, ContentId, ContentKind, Id, InboxKey, InboxVersion, LayoutPlace, LayoutProgram,
+    NewEvent, RowChange, Store, StoreError, Value, WriteTx,
 };
 use rusqlite::Connection;
 pub use testing::{Canary, crash_copy, data_dir, read_raw};
@@ -179,7 +179,8 @@ pub fn seed(store: &Store) -> World {
     let world = seed_tasks(store, world);
     let world = seed_viewed(store, world);
     let world = seed_plans(store, world);
-    seed_layout(store, world)
+    let world = seed_layout(store, world);
+    seed_inbox(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -251,6 +252,20 @@ pub fn seed_layout(store: &Store, world: World) -> World {
             .tx
             .set_work_layout(&place, &layout, Some("{}"), &programs);
         kept.expect("keeps");
+    })
+}
+
+/// What was put off in the inbox. It is not in the log.
+pub fn seed_inbox(store: &Store, world: World) -> World {
+    play(store, 0, world, |scene| {
+        let run = scene.world.id("run").clone();
+        let version = InboxVersion::default().id(&run).number(7);
+        let key = InboxKey {
+            kind: "run_asks",
+            about: Some(run),
+        };
+        let put_off = scene.tx.put_off(&key, &version, 1_000, Some(2_000));
+        put_off.expect("puts off");
     })
 }
 
