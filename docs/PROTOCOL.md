@@ -461,10 +461,11 @@ What was sent to a provider before is out of reach.
 `project.purge` takes a closed project and deletes, for good, what says what it
 is called and where it is: its names and purpose, the names, paths and branches
 of its workspace and build worktrees, the folders its terminals and coding runs
-worked in, the review comments on its files, and the titles of threads that a
-review opened. Its list of tasks goes too, with every version and suggestion.
-That includes texts that have been replaced since. A setup that
-still runs in its worktree is ended first, and the log of it deleted.
+worked in, the names of its terminals, the paths of files that had a tab, the
+review comments on its files, and the titles of threads that a review opened. Its
+list of tasks goes too, with every version and suggestion. That includes texts
+that have been replaced since. A setup that still runs in its worktree is ended
+first, and the log of it deleted.
 
 What was written in its sessions stays, with their titles, and so do the
 instructions that coding runs were given. Any of it can repeat the project's
@@ -1457,10 +1458,12 @@ If nothing is left, or an agent in the session has that handle, it is `user`, or
 ### Deleting text
 
 `message.purge` deletes what one message says, for good. `session.purge` does it
-for everything that was said in a session and its threads, with their titles.
-Messages stay in their places, with a placeholder that agents see too. What the
-user says about themselves belongs to the profile and stays: for a message with
-the `note` `profile` the answer is `profile_text`.
+for everything that was said in a session and its threads, with their titles. It
+also takes away how the tabs of the session were arranged, with the paths of the
+files among them. Programs that run there go on, without a tab. Messages stay in
+their places, with a placeholder that agents see too. What the user says about
+themselves belongs to the profile and stays: for a message with the `note`
+`profile` the answer is `profile_text`.
 
 A message cannot be deleted while somebody is writing who is shown it. That is
 while there is a burst, running or waiting, or a draft in the line that it is in,
@@ -1690,6 +1693,7 @@ Shells and other programs of the user. The types are in `terminal.ts`.
 | `terminal.resize` | `ResizeTerminal` | `Empty` |
 | `terminal.kill` | `ById` | `Versioned<Terminal>`, once the program has ended |
 | `terminal.close` | `ById` | `Empty`, once the program has ended |
+| `terminal.rename` | `RenameTerminal` | `Versioned<Terminal>` |
 
 A terminal belongs to the engine. It goes on when the app quits, and the app
 finds it in `terminal.list` when it comes back. It dies with the engine: one that
@@ -1713,7 +1717,15 @@ early. One that attaches without waiting, such as the one that started it, has
 lost nothing: the snapshot has everything from the start.
 
 While the connection that last used a terminal is open, every other connection
-gets `terminal_in_use` for everything but `get` and `list`.
+gets `terminal_in_use` for everything but `get`, `list` and `rename`.
+
+`name` is what the user calls a terminal, and null until they do. A title that a
+program asks for never gets there. A name follows the rules of
+[other names](#names-and-other-text), but signs that are not seen are written out
+in it, as in `<U+202E>`, and an empty name takes the name away. So the name that
+was there before, or an empty one, can always be sent back to undo it. The
+terminal of a coding run that goes on gets the name that its last one had. The
+event is `terminal.renamed`.
 
 ### Starting a program
 
@@ -2023,6 +2035,158 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `session_id_unverified` | `can_resume` is false, or `session_changed` is true and there is a `prompt` |
 
 Starting a terminal can fail as well, with the codes of [terminals](#terminals).
+
+## The work area
+
+Chats, threads, plans, coding runs, terminals and files are tabs in panes that the
+user arranges. The engine keeps the arrangement, so it is the same in every window
+and after every start. The types are in `work_layout.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `work_layout.get` | `InPlace` | `WorkLayout` |
+| `work_layout.set` | `SetWorkLayout` | `WorkLayout`, as it is now |
+| `work_layout.file_ref` | `OpenFileRef` | `LayoutFile` |
+| `work_layout.adopt` | `AdoptWorkLayout` | `WorkLayout` of the session |
+| `work_layout.touch` | `InPlace` | `Empty` |
+| `work_layout.last` | `OfProject` | `LastSession` |
+| `work_layout.marks` | `OfProject` | A list of `PlaceMarks` |
+| `work_layout.elsewhere` | `ListElsewhere` | A list of `ProgramElsewhere` |
+| `work_layout.find` | `FindProgram` | `ProgramPlace` |
+| `work_layout.take` | `TakeProgram` | `WorkLayout` of the place that it went to |
+| `workspace.folders` | `OfProject` | A list of `ProjectFolder` |
+
+**A place** is what has a layout: a session, the session that a project does not
+have yet (`new`), or `home` for the terminals that belong to no project. When the
+first message makes a session of `new`, call `work_layout.adopt`. It gives the
+layout to the session, and `new` is as at first again. Calling it twice does no
+harm.
+
+### A layout
+
+```json
+{ "split": { "id": "...", "direction": "row", "ratio": 0.6,
+    "a": { "stack": { "id": "...", "active": "...", "tabs": [
+      { "id": "...", "kind": "session", "ref": "...", "flags": null } ] } },
+    "b": { "stack": { "id": "...", "active": "...", "tabs": [
+      { "id": "...", "kind": "terminal", "ref": "...", "flags": null } ] } } } }
+```
+
+It holds ids, kinds, sizes and switches, and nothing that anybody wrote. Any other
+field is refused. The client makes the ids of splits, stacks and tabs. They are of
+the same form as all others, and each is used once in a layout. So it can keep a
+tab when that moves. `ratio` is rounded to four places.
+
+| `kind` | `ref` | Where |
+|---|---|---|
+| `session` | The session. Null in `new` | Always there once, but not in `home` |
+| `thread`, `plan` | A thread of the session, or the session | Only in a session |
+| `file` | What `work_layout.file_ref` gave. `flags` has the rest | Only in a session |
+| `terminal` | A terminal that no coding run started | Everywhere |
+| `coding_run` | A run of the project | Not in `home` |
+
+Everything has one tab in a layout at most. Only a file can have two, of which
+one is a preview.
+
+`LAYOUT_LIMITS` in the generated constants has the limits. Splits go five deep, so
+a stack is in the sixth place at most.
+
+**A file** gets an id first, from `work_layout.file_ref`, because its path is
+text. The answer is the same every time for the same file of a folder in a
+session. It is one that [`files.read`](#files-of-a-workspace) can open, or one that
+was deleted and is in a commit that the folder can be compared with. The paths
+stand in `files`, beside the layout.
+
+**The drawer** is what is beside the tabs of a session. `set` without a `drawer`
+leaves it as it is.
+
+### Changing it
+
+Send the `version` of the layout that the user has changed as `base_version`. If
+somebody else has changed it since, the answer is `layout_stale` and nothing is
+stored. Get it again, and show that. Nothing is overwritten and nothing is merged.
+A layout that is no different is not stored, and keeps its version.
+
+There is a live message for every window:
+
+```json
+{ "push": "live", "kind": "work_layout.changed",
+  "payload": { "place": { "session": "..." }, "version": 1798000000000 } }
+```
+
+A window that shows this place and has another version gets it again. It should do
+the same after `session.purged` and `project.purged`, which take paths out, and
+after a new connection, because no live message is sent twice.
+
+### What `get` puts right
+
+A session always opens. When something in the stored layout cannot be read or is
+gone, the rest is kept: a part that makes no sense is left out, a pane that is
+empty goes, a chat without a tab gets one, and what is too deep comes together in
+one pane. A terminal or run that belongs in this place and is in no pane is put
+into the first one. None of this is stored, and `version` stays what it was. What
+comes back can always be sent to `set`.
+
+A terminal or run that has ended keeps its tab, until the user closes the tab or
+the terminal is closed.
+
+### Where a program is
+
+A terminal or coding run has a tab in one place, or in none. `set` with one that
+is in another place is refused with `tab_elsewhere`, and `work_layout.find` says
+where it is. A program goes on when it has no tab. `work_layout.elsewhere` lists
+those that run in no place, and those in a session that is not open any more, with
+the session in `was`. `work_layout.take` moves one of these into a pane. It takes
+nothing from an open session.
+
+### What waits
+
+`work_layout.marks` has the places of a project in which something goes on, and
+one without a `place` for what has no tab. A tab in it has one of two marks:
+
+- `waiting`: it waits for the user, since `since`. `why` is `run_asks` for a
+  coding run with a question or a wish for a permission, and `burst_asks` for
+  agents of a chat that have [stopped to ask](#questions).
+- `unsure`: a coding run of which nobody can say whether it waits. `why` is a
+  reason that the run has for its [state](#states), such as `not_reported`, or
+  `not_live` when the engine is not in touch with its program. It counts neither
+  in `waiting` nor in `runs_working`.
+
+There is no message for a mark that changes. Ask again after an event of a coding
+run, a burst or a terminal, and after `coding_run.question` and
+`work_layout.changed`.
+
+### Folders of a project
+
+`workspace.folders` has the folder of every repository of a project, those that
+its builds have for themselves, and a folder without a repository. There can be
+none. The `id` is good wherever a method takes a `workspace_id`. Never take the
+first one for the user: ask which, or show all.
+
+### Events of the work area
+
+A layout and the place of a program are in no event. `work_layout.file_opened`
+says that a file got its id, and `work_layout.files_forgotten` that those of a
+session are gone. Neither has a path.
+
+### Errors of the work area
+
+| Code | When |
+|---|---|
+| `layout_stale` | It was changed since `base_version` |
+| `layout_invalid` | The message says what is wrong. The app has made a mistake |
+| `layout_too_deep`, `layout_too_many_tabs`, `layout_too_many_programs` | See `LAYOUT_LIMITS` |
+| `tab_not_allowed` | This kind cannot be in this place |
+| `tab_not_found` | What a tab shows is gone, or belongs to another project or session |
+| `tab_elsewhere` | The terminal or run has its tab in another place |
+| `tab_is_coding_run` | A terminal that a run started. The tab is the one of the run |
+| `drawer_invalid` | The message says what is wrong |
+| `program_not_found`, `pane_not_found` | About `take` and `find` |
+| `folder_not_found` | It is not one of the project |
+| `file_path_too_long` | More than 1,024 bytes |
+| `project_not_found`, `session_not_found` | |
+
+`work_layout.file_ref` also has the codes of [files](#errors-of-files).
 
 ## Searching
 
