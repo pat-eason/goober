@@ -401,6 +401,51 @@ describe("when there is nothing", () => {
   });
 });
 
+describe("when a finger slipped", () => {
+  test("what was meant is there, and says that it is a guess", () => {
+    const listing = list("new sesion");
+    expect(listing.groups.map(({ label }) => label)).toEqual([
+      "Did you mean",
+      undefined,
+    ]);
+    expect(keys(listing)).toEqual([
+      ["meant", "action new-session"],
+      ["rest", "start"],
+    ]);
+    expect(listing.total).toBe(1);
+    expect(firstOf(listing)).toMatchObject({
+      id: "new-session",
+      name: {
+        marks: [
+          { start: 0, end: 3 },
+          { start: 4, end: 11 },
+        ],
+      },
+    });
+    expect(rowsOf(list("theem"))[0]).toMatchObject({
+      id: "look.palette",
+      known: { text: "theme", marks: [{ start: 0, end: 5 }] },
+    });
+  });
+
+  test("nobody is corrected who found something, or who is not done", () => {
+    const found = results({ session: [titled("s", "New sesion")] });
+    expect(keys(list("new sesion", { results: found }))).toEqual([
+      ["best", "session s"],
+    ]);
+    expect(rowsOf(list("new sesion", { results: undefined }))).toEqual([]);
+    expect(rowsOf(list("new sesion", { only: "message" }))).toEqual([]);
+  });
+
+  test("among the settings alone it works without the engine, too", () => {
+    const only = { only: "setting", results: undefined } as const;
+    expect(keys(list("theem", only))).toEqual([
+      ["meant", "setting look.palette"],
+    ]);
+    expect(rowsOf(list("new sesion", only))).toEqual([]);
+  });
+});
+
 describe("search_assistant_row", () => {
   const asked = { name: "Pip", provider: "Anthropic" };
 

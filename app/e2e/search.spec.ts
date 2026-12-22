@@ -269,6 +269,20 @@ test("search_settings_synonyms: a setting by the word that people use", async ({
       .poll(() => limit.evaluate((it) => it.contains(document.activeElement)))
       .toBe(true);
   }
+
+  // There is nothing to sign in to, and this is what somebody means by it.
+  await openSearch(page);
+  await type(page, "sign in");
+  await expect(chosen(page)).toContainText("Models and keys");
+  await expect(chosen(page)).toContainText("also known as sign in");
+
+  // One letter is missing. It is a guess, so it says so.
+  await type(page, "new sesion");
+  await expect(
+    search(page).getByRole("group", { name: "Did you mean" }),
+  ).toBeVisible();
+  await expect(chosen(page)).toContainText("New session");
+  await expect(rows(page).last()).toContainText('about "new sesion"');
 });
 
 test("search_flip_toggle: Return turns a small switch on and off, and nothing else", async ({

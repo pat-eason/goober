@@ -274,7 +274,9 @@ it. The engine finds what is in its database. The app adds what only it knows:
 its settings with their other names, its actions, and sessions without a title,
 whose first words it has from the engine and the index does not have. Then it
 says which of all these is the best match. The order depends on nothing but the
-words and what there is, so the same words give the same list.
+words and what there is, so the same words give the same list. Only where nothing
+matches, one wrong letter in a word of five or more is forgiven, and only for
+settings and actions. Those come under "Did you mean".
 
 One question is under way at a time, and then the newest words are asked. The
 list follows with each answer, and an answer to older words never takes the place

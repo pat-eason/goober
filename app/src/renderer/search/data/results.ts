@@ -80,7 +80,7 @@ export type Row = { key: string } & (
 );
 
 export interface Group {
-  id: Kind | "best" | "recent" | "action" | "rest";
+  id: Kind | "best" | "recent" | "action" | "meant" | "rest";
   /** Without one it needs no heading. */
   label?: string;
   rows: readonly Row[];
@@ -189,6 +189,26 @@ function rankEntry(
     known: known?.marked(words),
   };
   return { row, rank };
+}
+
+/** The entries that somebody meant whose finger slipped, the best first. */
+function meantEntries(
+  entries: readonly Entry[],
+  words: readonly string[],
+): Row[] {
+  const found = entries.flatMap((entry) => {
+    const names = [entry.label, ...entry.synonyms];
+    const meant = words.flatMap((word) => {
+      if (names.some((name) => name.has(word))) return [word];
+      const all = names.flatMap((name) => name.meantBy(word) ?? []);
+      return all.slice(0, 1);
+    });
+    if (meant.length < words.length) return [];
+    return rankEntry(entry, meant, true) ?? [];
+  });
+  // Not by the length of the name, which nobody is typing.
+  found.sort((a, b) => a.rank[0] - b.rank[0]);
+  return found.map(({ row }) => row);
 }
 
 function rankHit(
@@ -335,13 +355,17 @@ export function arrange({
   }
 
   const totals = [...found.values()].map(({ total }) => total);
-  const total = totals.reduce((sum, each) => sum + each, 0);
+  let total = totals.reduce((sum, each) => sum + each, 0);
   const groups: Group[] =
     only === undefined ? everyKind(found) : oneKind(found, only);
-  // Only once everything was looked through.
-  if (total === 0 && only === undefined && results) {
+  // Only once everything was looked through. The settings need no engine.
+  if (total === 0 && (results || only === "setting")) {
+    const own = only ? entries.filter(({ kind }) => kind === only) : entries;
+    const rows = meantEntries(own, words).slice(0, FEW);
+    total = rows.length;
+    if (total > 0) groups.push({ id: "meant", label: "Did you mean", rows });
     const row: Row = { key: "start", kind: "start", text: text.trim() };
-    groups.push({ id: "rest", rows: [row] });
+    if (only === undefined) groups.push({ id: "rest", rows: [row] });
   }
   if (asked)
     groups.push({

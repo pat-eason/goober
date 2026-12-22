@@ -58,6 +58,25 @@ test("what is written without spaces is found wherever it is", () => {
   expect(new Searchable("payment").hasAll(typedWords("ment"))).toBe(false);
 });
 
+test("one slip in a long word is seen, and what was meant is known", () => {
+  const text = new Searchable("New Session");
+  const meant = {
+    // Missing, too many, wrong, changed places, and on the way to it.
+    sesion: "session",
+    sesssion: "session",
+    sezsion: "session",
+    sessoin: "session",
+    zession: "session",
+    sesio: "sessio",
+    sessions: "session",
+  };
+  for (const [typed, word] of Object.entries(meant))
+    expect(text.meantBy(typed), typed).toBe(word);
+  // Two slips, two short words, and another word.
+  for (const typed of ["sezzoin", "nwe", "sesi", "mission"])
+    expect(text.meantBy(typed), typed).toBeUndefined();
+});
+
 test("no more is looked for than the engine looks for", () => {
   const nine = "a b c d e f g h i";
   expect(typedWords(nine)).toEqual([..."abcdefgh"]);

@@ -78,6 +78,16 @@ export class Searchable {
     return words.length > 0 && words.every((word) => this.has(word));
   }
 
+  /** What somebody meant whose finger slipped once, if it is one of its words. */
+  meantBy(word: string): string | undefined {
+    if (word.length < LONG) return undefined;
+    for (const { folded } of this.#words) {
+      const meant = withoutSlip(folded, word);
+      if (meant !== undefined) return meant;
+    }
+    return undefined;
+  }
+
   /** The letters that match any of the words. */
   marked(words: readonly string[]): MarkedText {
     const found: Mark[] = [];
@@ -97,6 +107,29 @@ export class Searchable {
 function placeIn(folded: string, typed: string): number {
   if (SPACELESS.test(typed)) return folded.indexOf(typed);
   return folded.startsWith(typed) ? 0 : -1;
+}
+
+/** With fewer letters, one wrong letter makes it any other word. */
+const LONG = 5;
+
+/**
+ * The beginning of `folded` that `typed` is, but for one letter that is wrong,
+ * missing, too many, or has changed places with the next one.
+ */
+function withoutSlip(folded: string, typed: string): string | undefined {
+  let same = 0;
+  while (same < typed.length && typed[same] === folded[same]) same++;
+  const begun = folded.slice(0, same);
+  const [slip = "", next = ""] = typed.slice(same);
+  const rest = typed.slice(same + 1);
+  const right = folded[same] ?? "";
+  // The longest first, which has the most of what was typed.
+  return [
+    begun + right + slip + rest,
+    begun + right + rest,
+    begun + next + slip + rest.slice(1),
+    begun + rest,
+  ].find((meant) => meant.length >= LONG - 1 && folded.startsWith(meant));
 }
 
 const characters = new Intl.Segmenter();

@@ -69,9 +69,15 @@ describe("search_settings_synonyms", () => {
       expect(idsOf(word), word).toContain("look.standard");
   });
 
+  test("whoever wants to sign in comes to the keys", () => {
+    for (const word of ["log in", "login", "sign in", "Sign-in"])
+      expect(firstOf(find(word)), word).toMatchObject({ id: "page keys" });
+  });
+
   test("each page of the settings is found by its name", () => {
-    for (const { id, label, pages = [] } of SECTIONS) {
-      expect(idsOf(label), label).toContain(`page ${id}`);
+    for (const { id, label, synonyms = [], pages = [] } of SECTIONS) {
+      for (const word of [label, ...synonyms])
+        expect(idsOf(word), word).toContain(`page ${id}`);
       for (const page of pages)
         expect(idsOf(page.title), page.title).toContain(`page ${page.id}`);
     }

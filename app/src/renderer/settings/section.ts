@@ -52,6 +52,8 @@ export interface Section {
   label: string;
   title: string;
   lead: string;
+  /** Other words for what one does there, where no control of it has them. */
+  synonyms?: readonly string[];
   /** There is a gap above it in the list. */
   apart?: boolean;
   /** Those of its pages too. */

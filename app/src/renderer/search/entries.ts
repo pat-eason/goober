@@ -79,21 +79,23 @@ const settings = SETTINGS_REGISTRY.map((setting): Own => {
   return own;
 });
 
-const pages = SECTIONS.flatMap(({ id: section, label, title, lead, pages }) => [
-  page(section, label, title === label ? [] : [title], lead, "Settings", () =>
-    go("settings", section),
-  ),
-  ...(pages ?? []).map(({ id, title, lead }) =>
-    page(id, title, [], lead, `Settings, ${label}`, () =>
-      go("settings", section, id),
+const pages = SECTIONS.flatMap((section) => {
+  const { id: at, label, title, lead, synonyms = [], pages = [] } = section;
+  const others = title === label ? synonyms : [title, ...synonyms];
+  return [
+    page(at, label, others, lead, "Settings", () => go("settings", at)),
+    ...pages.map(({ id, title, lead }) =>
+      page(id, title, [], lead, `Settings, ${label}`, () =>
+        go("settings", at, id),
+      ),
     ),
-  ),
-]);
+  ];
+});
 
 function page(
   id: string,
   label: string,
-  synonyms: string[],
+  synonyms: readonly string[],
   says: string,
   about: string,
   run: () => void,
