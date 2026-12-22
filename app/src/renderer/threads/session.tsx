@@ -15,7 +15,7 @@ import { SessionScreen } from "../chat/session.tsx";
 import { placeOf } from "../nav/places.ts";
 import { useLimitsFirst } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
-import { watchTokens } from "../terminal/look.ts";
+import { watchTokens } from "../shell/tokens/watch.ts";
 import { MAIN, useThreads } from "./data/threads.ts";
 import { countOf, type Threads } from "./data/tree.ts";
 import { Asking, ThreadMap } from "./map.tsx";

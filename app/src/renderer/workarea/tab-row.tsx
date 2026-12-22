@@ -20,7 +20,7 @@ import {
 } from "react";
 import { PlusIcon } from "../settings/parts/parts.tsx";
 import { Icon, MoreIcon } from "../shell/icons.tsx";
-import { watchTokens } from "../terminal/look.ts";
+import { watchTokens } from "../shell/tokens/watch.ts";
 import { type Action, shortcutOf, signsOf } from "./keys.ts";
 import { KindIcon } from "./kinds/icon.tsx";
 import type { TabFacts } from "./kinds/kinds.ts";
