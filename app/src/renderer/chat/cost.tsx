@@ -4,7 +4,7 @@
 import type { Cost, UsageSession } from "@goober/protocol";
 import { useCallback } from "react";
 import { useLimits } from "../nav/data/workspace.ts";
-import { roundDollars, showDollars } from "../settings/money.ts";
+import { formatDollars, roundDollars, showDollars } from "../settings/money.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
 import { useAmount, useToday } from "./data/talk.ts";
@@ -101,7 +101,8 @@ export function TodayMeter() {
       )}
       <span className="code">
         {roundDollars(spent)}
-        {most !== undefined && ` of ${showDollars(most)}`}
+        {/* With its cents, as the amount beside it has them. */}
+        {most !== undefined && ` of $${formatDollars(most)}`}
         {unpriced > 0 && " and more"}
       </span>
     </a>

@@ -57,11 +57,28 @@ export function useIsNarrow(room: Rect | undefined): boolean {
   return isNarrow || (room !== undefined && room.width < LEAST_WIDTH);
 }
 
-/** What a terminal leaves free around itself. It is the same for all of them. */
-let around = { width: 0, height: 0 };
-
 const both = (one: string, other: string): number =>
   Number.parseFloat(one) + Number.parseFloat(other);
+
+/**
+ * What a terminal leaves free around itself. It is the same for all of them, so
+ * where there is none, one that nobody sees is asked.
+ */
+function roomAround(it: HTMLElement): { width: number; height: number } {
+  const found = it.querySelector(".terminal-well");
+  const well = found ?? it.appendChild(document.createElement("div"));
+  if (found === null) {
+    well.className = "terminal-well";
+    well.toggleAttribute("hidden", true);
+  }
+  const style = getComputedStyle(well);
+  const around = {
+    width: both(style.marginInlineStart, style.marginInlineEnd),
+    height: both(style.marginBlockStart, style.marginBlockEnd),
+  };
+  if (found === null) well.remove();
+  return around;
+}
 
 export function useRoomIn(
   section: RefObject<HTMLElement | null>,
@@ -74,14 +91,7 @@ export function useRoomIn(
       const room = roomOf(it);
       const pane = isNarrow ? room : placePanes(layout, room).panes.get(stack);
       const row = it.querySelector<HTMLElement>(".tab-bar")?.offsetHeight ?? 0;
-      const well = it.querySelector(".terminal-well");
-      if (well) {
-        const style = getComputedStyle(well);
-        around = {
-          width: both(style.marginInlineStart, style.marginInlineEnd),
-          height: both(style.marginBlockStart, style.marginBlockEnd),
-        };
-      }
+      const around = roomAround(it);
       return (
         pane &&
         sizeIn(pane.width - around.width, pane.height - row - around.height)

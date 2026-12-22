@@ -3,6 +3,7 @@
 // and that it is true in the tests of the engine.
 
 import type { Locator, Page } from "@playwright/test";
+import { sideBySide } from "./desk.ts";
 import { run } from "./terminals.ts";
 import {
   expect,
@@ -109,7 +110,7 @@ test("meter_ui: a small meter for each agent, and what it is made of", async ({
     title: "Older phones",
   });
   await exchange(ws, session, 20_000, thread);
-  await ws.open("projects", "session", session, "thread", thread);
+  await sideBySide(ws, session, thread);
   await expect(meter(threadHeader(page), "")).toHaveCount(2);
   await expect(number(threadHeader(page), "Margo")).toHaveText("10%");
   await expect(number(header(page), "Margo")).toHaveText("86%");
@@ -266,7 +267,7 @@ test("meter_none_for_coding_runs: a shell, a program and a project for a coding 
   await ws.call("project.update", { id: project, coding_tool: "opencode" });
   await ws.open("projects", "session", session);
   await expect(meter(page.locator("body"), "")).toHaveCount(2);
-  await ws.open("projects", "project", project);
+  await ws.open("projects", "project", project, "page");
   await expect(page.locator(".context-chip")).toHaveCount(0);
   await page.evaluate(() => {
     location.hash = "#/terminals";
@@ -341,9 +342,11 @@ test("meter_a11y_tokens: by keyboard, for a screen reader, and in every look", a
       { "look.palette": "high_contrast" },
     ]) {
       await put(ws, look);
-      for (const place of [[], ["thread", thread]]) {
+      for (const [who, ...place] of [
+        [header(page), "main"],
+        [threadHeader(page), "thread", thread],
+      ] as const) {
         await ws.open("projects", "session", session, ...place);
-        const who = place.length === 0 ? header(page) : threadHeader(page);
         await expect(meter(who, "")).toHaveCount(16);
         await expectInPlace(page, who, height);
         // The last one can be got to, and what it opens is in the window.

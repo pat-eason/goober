@@ -38,7 +38,8 @@ const button = (page: Page, name: string | RegExp) =>
 const panel = (page: Page) => page.locator(".workspace-panel");
 const log = (page: Page) => page.getByRole("region", { name: "Setup log" });
 /** It is in the page only while it asks something. */
-const dialog = (page: Page) => page.locator("dialog");
+/** One that was closed is on the page for a moment longer. */
+const dialog = (page: Page) => page.locator("dialog[open]");
 const group = (page: Page, kind: string) =>
   dialog(page).locator(`[data-group="${kind}"]`);
 const tick = (page: Page) =>
@@ -167,7 +168,7 @@ test("project_from_repository: from a folder on the drive to a workspace that is
   );
   // It is not in the way when the user comes back.
   await ws.open("projects");
-  await ws.open("projects", "project", id);
+  await ws.open("projects", "project", id, "page");
   await expect(panel(page)).toHaveCount(0);
   await button(page, "Show the log").click();
   await expect(log(page)).toContainText("ok");
@@ -226,12 +227,14 @@ test("setup_cancel_retry_failed: stopped, failed with its log, and then with ano
   // It goes on without anybody looking.
   await ws.open("projects");
   expect(await stateOf(ws, id)).toBe("setup_running");
-  await ws.open("projects", "project", id);
+  await ws.open("projects", "project", id, "page");
   await expect(log(page)).toContainText("begun");
 
   await button(page, "Stop setup").click();
   await expect(panel(page)).toContainText("Setup stopped");
-  await expect(panel(page)).toContainText("nothing was lost");
+  await expect(panel(page)).toContainText(
+    "The workspace and its branch are fine",
+  );
   await expect(log(page)).toContainText("begun");
   // It is still in the list, with its folder and branch.
   const tree = page.locator('[data-tour-part="nav-tree"]');
@@ -241,14 +244,14 @@ test("setup_cancel_retry_failed: stopped, failed with its log, and then with ano
   expect(existsSync(pathOf(project))).toBe(true);
 
   // Another command, which ends badly.
-  await button(page, "Change the setup").click();
+  await button(page, "Change the steps").click();
   await command(page).fill("echo trouble; false");
   await button(page, "Save setup").click();
   // What will run is on the screen before the button that runs it.
   await expect(panel(page).locator(".stops")).toContainText(
     "echo trouble; false",
   );
-  await button(page, "Try again").click();
+  await button(page, "Run setup again").click();
   await expect(panel(page).getByRole("alert")).toContainText(
     "It ended with code 1.",
   );
@@ -257,10 +260,10 @@ test("setup_cancel_retry_failed: stopped, failed with its log, and then with ano
   await expect(log(page)).not.toContainText("begun");
   expect(await violations(page)).toEqual([]);
 
-  await button(page, "Change the setup").click();
+  await button(page, "Change the steps").click();
   await command(page).fill("echo fixed");
   await button(page, "Save setup").click();
-  await button(page, "Try again").click();
+  await button(page, "Run setup again").click();
   await expect(panel(page)).toHaveAttribute("data-workspace", "ready");
   await expect(log(page)).toContainText("fixed");
   expect(await stateOf(ws, id)).toBe("ready");
@@ -316,8 +319,12 @@ test("folder_label: a project in a folder says that it isn't isolated", async ({
   );
   await ws.folderDialog(folder);
   await button(page, "Choose folder").click();
+  await expect(page.getByLabel("Project name")).toHaveValue("notes");
   await nameIt(page, "Notes");
   await button(page, "Create project").click();
+  // There is nothing to make first, so the first session can begin.
+  await expect(page.locator("main h1")).toHaveText("New session");
+  await ws.open("projects", "project", await projectIn(page), "page");
   await expect(heading(page)).toHaveText("Notes");
   await expect(page.getByText("Folder, not isolated")).toBeVisible();
   await expect(page.locator(".branch-track")).toHaveCount(0);
@@ -346,7 +353,7 @@ test("remove_dialog_report: what is only there is seen first, and then it goes t
   const { page } = ws;
   const { id } = project;
 
-  await ws.open("projects", "project", id);
+  await ws.open("projects", "project", id, "page");
   await button(page, "Move workspace to the Trash").click();
   await expect(dialog(page)).toContainText(
     "Moves the folder to the Trash. Nothing is deleted. Put it back to restore it.",
@@ -379,7 +386,7 @@ test("remove_dialog_report: what is only there is seen first, and then it goes t
   await expect(move).toBeEnabled();
   await move.click();
   await expect(panel(page)).toHaveAttribute("data-workspace", "trashed");
-  await expect(panel(page)).toContainText("In the Trash");
+  await expect(panel(page)).toContainText("The workspace is in the Trash");
   expect(existsSync(path)).toBe(false);
   const [trashed = "", ...more] = await inTrash(ws);
   expect(more).toEqual([]);
@@ -413,13 +420,13 @@ test("staged_state_line: both dialogs say that what was staged is lost, and it i
   await git(path, "add", "page.txt");
   expect(await git(path, "diff", "--cached", "--name-only")).toBe("page.txt");
   const { page } = ws;
-  await ws.open("projects", "project", project.id);
+  await ws.open("projects", "project", project.id, "page");
   await button(page, "Move workspace to the Trash").click();
   await expect(dialog(page)).toContainText(line);
   await tick(page).check();
   await dialog(page).getByRole("button", { name: "Move to the Trash" }).click();
   await expect(panel(page)).toHaveAttribute("data-workspace", "trashed");
-  await button(page, "Recover").click();
+  await button(page, "Rebuild").click();
   await expect(dialog(page)).toContainText(line);
   await dialog(page).getByRole("button", { name: "Not now" }).click();
   await button(page, "Put it back").click();
@@ -457,7 +464,7 @@ test("remove_dialog_report: what changed meanwhile is said, and asked about agai
   const path = pathOf(project);
   await writeFile(join(path, "draft.txt"), "new\n");
   const { page } = ws;
-  await ws.open("projects", "project", project.id);
+  await ws.open("projects", "project", project.id, "page");
   await button(page, "Move workspace to the Trash").click();
   await tick(page).check();
   // After the user has looked, and before they say yes.
@@ -498,7 +505,7 @@ test("remove_dialog_report: what can't be looked at is never said to be nothing"
   await chmod(closed, 0o000);
   const { page } = ws;
   try {
-    await ws.open("projects", "project", project.id);
+    await ws.open("projects", "project", project.id, "page");
     await button(page, "Move workspace to the Trash").click();
     const unsure = dialog(page).locator('[data-checked="false"]');
     await expect(unsure.first()).toContainText("Could not check");
@@ -524,11 +531,11 @@ test("remove_dialog_report: while something runs there, it says what", async ({
     cols: 80,
     rows: 24,
   });
-  await ws.open("projects", "project", project.id);
+  await ws.open("projects", "project", project.id, "page");
   await button(page, "Move workspace to the Trash").click();
   // Before the user has looked at anything, and with the way there.
-  const there = dialog(page).getByRole("link", { name: "Open the terminal" });
-  await expect(there).toHaveAttribute("href", `#/terminals/${project.id}`);
+  const there = button(page, "Open the terminal");
+  await expect(there).toBeVisible();
   await expect(dialog(page)).toContainText("1 terminal is open");
   // There is nothing to look at, so there is nothing to tick.
   await expect(dialog(page)).toContainText("Nothing in this folder exists");
@@ -543,6 +550,32 @@ test("remove_dialog_report: while something runs there, it says what", async ({
   await expect(there).toHaveCount(0);
   await move.click();
   await expect(panel(page)).toHaveAttribute("data-workspace", "trashed");
+});
+
+test("remove_dialog_report: the terminal that is in the way opens in a session", async ({
+  ws,
+}) => {
+  const project = await make(ws, await ready(ws));
+  const { page } = ws;
+  // Nobody has looked at this one yet, so it isn't the one that was used last.
+  const { id: session } = await ws.call("session.create", {
+    project_id: project.id,
+  });
+  const { id: terminal } = await ws.call("terminal.spawn", {
+    project_id: project.id,
+    argv: ["/bin/cat"],
+    cols: 80,
+    rows: 24,
+  });
+  await ws.open("projects", "project", project.id, "page");
+  await button(page, "Move workspace to the Trash").click();
+  await button(page, "Open the terminal").click();
+  await expect(
+    page.getByRole("tab", { name: "Terminal 1", selected: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(
+    new RegExp(`/session/${session}/terminal/${terminal}$`),
+  );
 });
 
 test("missing_recover_forget: back where it was, anew from its branch, or given up", async ({
@@ -560,23 +593,24 @@ test("missing_recover_forget: back where it was, anew from its branch, or given 
 
   // Moved away, and noticed when the page opens.
   await rename(path, `${path}-away`);
-  await ws.open("projects", "project", id);
+  await ws.open("projects", "project", id, "page");
   await expect(panel(page)).toHaveAttribute("data-workspace", "missing");
-  await expect(panel(page)).toContainText("The folder isn't there");
+  await expect(panel(page)).toContainText("This workspace's folder is gone");
+  await expect(panel(page)).toContainText("everything you committed are safe");
   await expect(page.locator(".branch-track")).toHaveAttribute("data-gone");
   expect(await violations(page)).toEqual([]);
-  await button(page, "Look again").click();
+  await button(page, "Check again").click();
   await expect(panel(page).getByRole("alert")).toContainText("doesn't find");
   await rename(`${path}-away`, path);
-  await button(page, "Look again").click();
+  await button(page, "Check again").click();
   await expect(panel(page)).toHaveCount(0);
   expect(await readFile(join(path, "draft.txt"), "utf8")).toBe("new\n");
 
   // Gone for good. The question says what can't come back, and so does the end.
   await rm(path, { recursive: true });
   await ws.open("projects");
-  await ws.open("projects", "project", id);
-  await button(page, "Recover").click();
+  await ws.open("projects", "project", id, "page");
+  await button(page, "Rebuild").click();
   await expect(dialog(page)).toContainText(
     "Changes that weren't committed, new files that git didn't know, and ignored files can't come back",
   );
@@ -585,7 +619,7 @@ test("missing_recover_forget: back where it was, anew from its branch, or given 
   await expect(setup).toContainText("goober/gift-cards");
   await expect(setup).toContainText("echo again");
   expect(await violations(page)).toEqual([]);
-  await dialog(page).getByRole("button", { name: "Recover" }).click();
+  await dialog(page).getByRole("button", { name: "Rebuild" }).click();
   await expect(page.locator("[data-outcome]")).toContainText(
     "There is a new folder",
   );
@@ -606,7 +640,7 @@ test("missing_recover_forget: back where it was, anew from its branch, or given 
   // Given up. The branch and everything in the checkout stay.
   await rm(path, { recursive: true });
   await ws.open("projects");
-  await ws.open("projects", "project", id);
+  await ws.open("projects", "project", id, "page");
   await button(page, "Forget it").click();
   await expect(dialog(page)).toContainText("there is no way back");
   await dialog(page).getByRole("button", { name: "Forget it" }).click();
@@ -637,19 +671,19 @@ test("missing_recover_forget: from the Trash by hand, and when it isn't in there
     const [name = ""] = await readdir(trash);
     return join(trash, name);
   };
-  await ws.open("projects", "project", project.id);
+  await ws.open("projects", "project", project.id, "page");
 
   // The user drags it back. Then it isn't in the Trash, and that is no trouble.
   await rename(await remove(), path);
   await button(page, "Put it back").click();
   await expect(panel(page).getByRole("alert")).toContainText(
-    "If you have put the folder back yourself, choose Recover",
+    "If you have put the folder back yourself, choose Rebuild, and Goober takes it as it is.",
   );
-  await button(page, "Recover").click();
+  await button(page, "Rebuild").click();
   await expect(dialog(page)).toContainText(
     "The old folder then stays in the Trash",
   );
-  await dialog(page).getByRole("button", { name: "Recover" }).click();
+  await dialog(page).getByRole("button", { name: "Rebuild" }).click();
   await expect(panel(page)).toHaveCount(0);
   await expect(page.locator("[data-outcome]")).toContainText(
     "Its files are as they were",
@@ -670,13 +704,109 @@ test("missing_recover_forget: from the Trash by hand, and when it isn't in there
   await expect(panel(page).getByRole("alert")).toContainText(
     "isn't in the Trash any more",
   );
-  await button(page, "Recover").click();
-  await dialog(page).getByRole("button", { name: "Recover" }).click();
+  await button(page, "Rebuild").click();
+  await dialog(page).getByRole("button", { name: "Rebuild" }).click();
   await expect(page.locator("[data-outcome]")).toContainText(
     "There is a new folder",
   );
   expect(existsSync(join(path, "draft.txt"))).toBe(false);
   expect(existsSync(join(path, "page.txt"))).toBe(true);
+});
+
+test("project_page_replaced: a project goes on in its session, and its page is there for its folder", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const project = await make(ws, made);
+  const { id } = project;
+  const { id: session } = await ws.call("session.create", {
+    project_id: id,
+    title: "Card designs",
+  });
+  await ws.call("repository.set_setup", {
+    id: made.repository,
+    setup_command: "exit 3",
+  });
+  const failed = await make(ws, made, "Taxes", "setup_failed");
+  await ws.call("session.create", { project_id: failed.id, title: "Rates" });
+  const { page } = ws;
+  const tree = page.locator('[data-tour-part="nav-tree"]');
+  const row = (name: string) =>
+    tree.getByRole("link", { name, exact: true }).click();
+  const hash = () => page.evaluate(() => location.hash);
+  const actions = () => panel(page).getByRole("button").allTextContents();
+
+  // Its folder is fine, so a click goes on with what was talked about.
+  await ws.open("projects");
+  await row("Gift cards");
+  await expect.poll(hash).toBe(`#/projects/session/${session}`);
+  // From there its name leads to its page: sessions, folder and branch, settings.
+  const toPage = page
+    .getByRole("navigation", { name: "Where you are" })
+    .getByRole("link", { name: "Gift cards" });
+  await toPage.click();
+  await expect(heading(page)).toHaveText("Gift cards");
+  await expect(panel(page)).toHaveCount(0);
+  const main = page.getByRole("main");
+  await expect(main).toContainText(pathOf(project));
+  await expect(main).toContainText("goober/gift-cards");
+  await expect(main.getByRole("link", { name: /^Card designs/ })).toBeVisible();
+  await main.getByRole("link", { name: "Settings" }).click();
+  await expect.poll(hash).toBe(`#/projects/project/${id}/settings`);
+  // And its sessions are in the sidebar and in the search.
+  await page.keyboard.press("Meta+K");
+  await expect(page.getByRole("combobox", { name: "Search" })).toBeFocused();
+  await page.keyboard.type("Card designs");
+  await page
+    .getByRole("option", { name: /Card designs/ })
+    .first()
+    .click();
+  await expect.poll(hash).toBe(`#/projects/session/${session}`);
+
+  // A setup that failed is the first thing to look at, also with a session.
+  await row("Taxes");
+  await expect(panel(page).getByRole("heading", { level: 2 })).toHaveText(
+    "Setup didn't finish",
+  );
+  expect(await actions()).toEqual([
+    "Run setup again",
+    "Change the steps",
+    "Use it as it is",
+  ]);
+
+  // Without its folder one can still talk, and the page has the ways out.
+  await rename(pathOf(project), `${pathOf(project)}-away`);
+  await ws.call("workspace.check", { id: project.workspace.id });
+  await expect.poll(() => stateOf(ws, id)).toBe("missing");
+  await row("Gift cards");
+  await expect.poll(hash).toBe(`#/projects/session/${session}`);
+  await toPage.click();
+  await expect(panel(page).getByRole("heading", { level: 2 })).toHaveText(
+    "This workspace's folder is gone",
+  );
+  await expect(panel(page).getByRole("heading", { level: 3 })).toHaveText([
+    "Rebuild it from its branch",
+    "I've put it back",
+    "Forget this folder",
+  ]);
+  expect(await actions()).toEqual(["Rebuild", "Check again", "Forget it"]);
+  await rename(`${pathOf(project)}-away`, pathOf(project));
+  await button(page, "Check again").click();
+  await expect(panel(page)).toHaveCount(0);
+
+  await button(page, "Move workspace to the Trash").click();
+  await dialog(page).getByRole("button", { name: "Move to the Trash" }).click();
+  await expect(panel(page)).toHaveAttribute("data-workspace", "trashed");
+  await row("Gift cards");
+  await expect.poll(hash).toBe(`#/projects/session/${session}`);
+  await toPage.click();
+  await expect(panel(page).getByRole("heading", { level: 2 })).toHaveText(
+    "The workspace is in the Trash",
+  );
+  expect(await actions()).toEqual(["Put it back", "Rebuild", "Forget it"]);
+  await button(page, "Put it back").click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect.poll(() => stateOf(ws, id)).toBe("ready");
 });
 
 test("setup_text_user_entered: what is stored is what was typed, and nothing else", async ({
@@ -825,7 +955,7 @@ test("a setup can print anything, and it is only text here", async ({ ws }) => {
     setup_command: `cat '${file}'`,
   });
   const project = await make(ws, made);
-  await ws.open("projects", "project", project.id);
+  await ws.open("projects", "project", project.id, "page");
   await button(page, "Show the log").click();
   await expect(log(page).locator("pre")).toHaveText(
     "click\nred \n<img src=x onerror=alert(1)><b>bold</b>\na<U+202E>b\n100%\n",
@@ -866,7 +996,7 @@ test("isolation_notice: what separate means, and the command by the branch it ru
     setup_command: "",
   });
   const project = await make(ws, made);
-  await ws.open("projects", "project", project.id);
+  await ws.open("projects", "project", project.id, "page");
   await expect(page.getByText("goober/gift-cards").first()).toBeVisible();
   expect(await tree()).toContain(NOT_A_SANDBOX);
 });
@@ -888,9 +1018,9 @@ test("workspaces_a11y_tokens: every screen, and everything by keyboard", async (
   const failed = await make(ws, made, "Taxes", "setup_failed");
   for (const address of [
     ["projects", "new-project"],
-    ["projects", "project", project.id],
+    ["projects", "project", project.id, "page"],
     ["projects", "project", project.id, "settings"],
-    ["projects", "project", failed.id],
+    ["projects", "project", failed.id, "page"],
     ["settings", "workspaces"],
     ["settings", "workspaces", "repository", made.repository],
   ]) {
@@ -908,7 +1038,7 @@ test("workspaces_a11y_tokens: every screen, and everything by keyboard", async (
   }
 
   // The whole way to the Trash and back without a mouse.
-  await ws.open("projects", "project", project.id);
+  await ws.open("projects", "project", project.id, "page");
   await button(page, "Move workspace to the Trash").focus();
   await page.keyboard.press("Enter");
   await expect(dialog(page).getByRole("heading")).toBeFocused();
@@ -943,7 +1073,7 @@ test("workspaces_a11y_tokens: every screen, and everything by keyboard", async (
     }, scale);
     for (const address of [
       ["projects", "new-project"],
-      ["projects", "project", failed.id],
+      ["projects", "project", failed.id, "page"],
       ["settings", "workspaces", "repository", made.repository],
     ]) {
       await ws.open(...address);
@@ -963,7 +1093,7 @@ test("workspace_findings_ui: use it anyway, and a terminal opens there", async (
   const made = await ready(ws, { setup_command: "echo broken; exit 3" });
   const project = await make(ws, made, "Taxes", "setup_failed");
   const { page } = ws;
-  await ws.open("projects", "project", project.id);
+  await ws.open("projects", "project", project.id, "page");
   await expect(panel(page).getByRole("alert")).toContainText("with code 3");
   // Nothing opens there as long as the setup has failed.
   const spawn = {
@@ -975,13 +1105,15 @@ test("workspace_findings_ui: use it anyway, and a terminal opens there", async (
   expect(await ws.goober.call("terminal.spawn", spawn)).toMatchObject({
     error: { code: "workspace_not_ready" },
   });
-  await button(page, "Use it anyway").click();
+  await button(page, "Use it as it is").click();
   await expect(panel(page)).toHaveAttribute("data-workspace", "ready");
   await expect(panel(page).locator(".stops")).toContainText("You left it out");
   await page.evaluate((id) => {
     location.hash = `#/terminals/${id}`;
   }, project.id);
-  await page.getByRole("button", { name: "Open a terminal" }).click();
+  // The old address of its terminals leads to where they are tabs now.
+  await button(page, "New tab").click();
+  await page.getByRole("menuitem", { name: "Terminal", exact: true }).click();
   // Beside the tab of the session.
   await expect(page.getByRole("tab")).toHaveCount(2);
   await expect(page.locator(".terminal-pane:visible")).toBeVisible();
@@ -997,12 +1129,12 @@ test("workspace_findings_ui: use it anyway, and a terminal opens there", async (
   });
   await rm(join(made.checkout, ".env"));
   const other = await make(ws, made, "Pricing", "setup_failed");
-  await ws.open("projects", "project", other.id);
+  await ws.open("projects", "project", other.id, "page");
   await expect(panel(page).getByRole("alert")).toContainText(
     "File 1 of the list, .env: There is no such file in your checkout.",
   );
-  await expect(button(page, "Try again")).toBeVisible();
-  await expect(button(page, "Use it anyway")).toHaveCount(0);
+  await expect(button(page, "Run setup again")).toBeVisible();
+  await expect(button(page, "Use it as it is")).toHaveCount(0);
 });
 
 test("workspace_findings_ui: a project leaves a channel whose name is gone", async ({
@@ -1013,7 +1145,7 @@ test("workspace_findings_ui: a project leaves a channel whose name is gone", asy
   const { id: other } = await ws.call("channel.create", { name: "Platform" });
   const { page } = ws;
   const move = page.getByRole("region", { name: "Move this project" });
-  await ws.open("projects", "project", project);
+  await ws.open("projects", "project", project, "page");
   await expect(page.getByText("Folder, not isolated")).toBeVisible();
   await expect(move).toHaveCount(0);
   await ws.call("project.close", { id: project });

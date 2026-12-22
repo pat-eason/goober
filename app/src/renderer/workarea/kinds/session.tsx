@@ -1,43 +1,22 @@
-// The tab of the session itself. It has a place in every layout of a session and
-// is never closed. The conversation still has a page of its own, so this leads
-// there.
+// The session itself: its main line. It has a tab in every layout of a session,
+// and one that is never closed. Before the first message there is no session yet,
+// and the tab is where it begins.
 
 import { beginning } from "../../identifiers/names.tsx";
 import { readAll, useOne, watchThings } from "../../nav/data/workspace.ts";
-import { placeOf } from "../../nav/places.ts";
-import { ButtonLink } from "../../settings/parts/parts.tsx";
-import { fullName, type PanelProps, registerKind } from "./kinds.ts";
+import { NewSession } from "../../session/new.tsx";
+import { doingIn, MAIN, watchThreads } from "../../threads/data/threads.ts";
+import { MainLine } from "../../threads/session.tsx";
+import { type PanelProps, registerKind } from "./kinds.ts";
 import { ownName } from "./names.ts";
-import { OpenTerminal } from "./terminal.tsx";
 
-function Panel({ id, place, project, facts }: PanelProps) {
+function Panel({ id, project: here, turned }: PanelProps) {
   const session = useOne("sessions", id ?? "");
-  return (
-    <div className="work-empty">
-      <h2>
-        <bdi>{fullName(facts)}</bdi>
-      </h2>
-      <p className="soft">
-        {id === null
-          ? "It begins with your first message. What you open here before that is there when you come back."
-          : "The conversation has a page of its own. The terminals and coding agents of this session are here, beside this tab."}
-      </p>
-      <div className="work-ways">
-        <OpenTerminal place={place} project={project} />
-        {id === null ? (
-          <ButtonLink href={placeOf.newSession(project)}>
-            Write the first message
-          </ButtonLink>
-        ) : (
-          session && (
-            <ButtonLink href={placeOf.session(id)}>
-              Open the conversation
-            </ButtonLink>
-          )
-        )}
-      </div>
-    </div>
-  );
+  const project = useOne("projects", session?.project_id ?? here ?? "");
+  if (project === undefined) return null;
+  if (id === null) return <NewSession project={project} turned={turned} />;
+  if (session === undefined) return null;
+  return <MainLine session={session} project={project} turned={turned} />;
 }
 
 registerKind({
@@ -49,10 +28,20 @@ registerKind({
         ? "New session"
         : (ownName(session?.title) ??
           (beginning(session) || "Untitled session"));
-    return { name, closes: "never" };
+    return {
+      name,
+      works: id !== null && doingIn(id).get(MAIN) === "writing",
+      closes: "never",
+    };
   },
-  watch: watchThings,
+  watch(changed) {
+    const stops = [watchThings(changed), watchThreads(changed)];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  },
   Panel,
-  keep: true,
+  // What was written and how far it was read are kept without it.
+  keep: false,
   stays: "This is the session itself, so its tab stays.",
 });

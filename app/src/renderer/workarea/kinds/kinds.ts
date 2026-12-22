@@ -25,7 +25,7 @@ export interface TabFacts {
   works?: boolean;
   /**
    * - `at_once`: closing loses nothing.
-   * - `asks`: `Closing` asks first.
+   * - `asks`: only `closeIfIdle` can tell. If it can't, `Closing` asks first.
    * - `not_now`: it goes on, and `stays` says so.
    * - `never`: it belongs here.
    */
@@ -52,9 +52,16 @@ export interface PanelProps {
   close: (() => void) | undefined;
 }
 
+/**
+ * Why the user has to be asked: something goes on in it, or nobody can tell
+ * whether anything does.
+ */
+export type Doubt = "busy" | "unknown";
+
 export interface ClosingProps {
   id: string;
   facts: TabFacts;
+  why: Doubt;
   /** Take the tab away. */
   remove: () => Promise<void>;
   /** The question is over, whatever the user has said. */
@@ -74,6 +81,11 @@ export interface Kind {
    * Goober has for it.
    */
   rename?: (id: string, name: string) => Promise<unknown>;
+  /**
+   * End what is in one that `asks`, but only if nothing is lost by it. With a
+   * doubt nothing was done, and the user is asked.
+   */
+  closeIfIdle?: (id: string) => Promise<Doubt | undefined>;
   Closing?: ComponentType<ClosingProps>;
   /** What else goes when a tab is closed that closes at once. */
   close?: (id: string) => Promise<unknown>;

@@ -1,29 +1,10 @@
-// What terminals are called that the user has not named: "Terminal 3" is the
-// third that was opened in its project, or in the home folder. So every window
-// says the same, a name never changes by itself, and none is given out twice.
+// What terminals are called that the user has not named: "Terminal 3" has the
+// smallest number that was free in its project, or in the home folder, when it
+// was started. The engine gives it once. So every window says the same, and a
+// name never changes by itself.
 
-import type { StoredText, Terminal } from "@goober/protocol";
+import type { StoredText } from "@goober/protocol";
 import { marked } from "../../identifiers/names.tsx";
-
-type Counted = Pick<
-  Terminal,
-  "id" | "project_id" | "owner" | "created_at" | "name"
->;
-
-export function numbersOf(
-  terminals: Iterable<Counted>,
-): ReadonlyMap<string, number> {
-  const shells = [...terminals].filter(({ owner }) => owner === "shell");
-  shells.sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
-  const counts = new Map<string | null, number>();
-  return new Map(
-    shells.map(({ id, project_id }) => {
-      const number = (counts.get(project_id) ?? 0) + 1;
-      counts.set(project_id, number);
-      return [id, number];
-    }),
-  );
-}
 
 /** What the user calls it. Undefined when they don't, or it was deleted. */
 export const ownName = (
@@ -33,8 +14,8 @@ export const ownName = (
 
 /** The number says the most, so it is the end that is never cut. */
 export const defaultName = (
-  number: number | undefined,
+  number: number | null | undefined,
 ): { name: string; tail?: string } =>
-  number === undefined
-    ? { name: "Terminal" }
-    : { name: "Terminal", tail: ` ${number}` };
+  typeof number === "number"
+    ? { name: "Terminal", tail: ` ${number}` }
+    : { name: "Terminal" };

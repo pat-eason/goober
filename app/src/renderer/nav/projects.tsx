@@ -4,46 +4,47 @@
 
 import { StartScreen } from "../home/home.tsx";
 import { Name, SessionName } from "../identifiers/names.tsx";
+import { GoOn } from "../session/go-on.tsx";
+import { NewWork, SessionWork } from "../session/screen.tsx";
 import { ChannelSettings } from "../settings/channel.tsx";
 import { ButtonLink, Empty, Page } from "../settings/parts/parts.tsx";
 import { ProjectSettings } from "../settings/project.tsx";
 import { SessionSettings } from "../settings/session.tsx";
 import type { Screen } from "../shell/screens.ts";
-import { SessionThreads } from "../threads/session.tsx";
 import { NewProject } from "../workspaces/new-project.tsx";
 import { useOne } from "./data/workspace.ts";
 import { Everything } from "./everything.tsx";
 import { FolderIcon } from "./icons.tsx";
 import { NewChannel } from "./new.tsx";
-import { PROJECTS, placeOf } from "./places.ts";
+import { NEW, PAGE, PROJECTS, placeOf } from "./places.ts";
 import { ProjectPage } from "./project.tsx";
 import { Ready } from "./ready.tsx";
 import { Trail } from "./trail.tsx";
 
-/** What a session shows beside its main line, which stays as it is meanwhile. */
-const BESIDE = ["thread", "threads"];
+const SETTINGS = "settings";
 
 function Projects({ rest }: { rest: readonly string[] }) {
-  const [kind, id, part = ""] = rest;
-  const isBeside = kind === "session" && BESIDE.includes(part);
+  const [kind, id, part] = rest;
+  // What comes after a session is a tab in it, and going to one keeps the rest.
+  const isInside = kind === "session" && part !== SETTINGS;
   return (
     <Ready>
-      <Place key={(isBeside ? [kind, id] : rest).join("/")} rest={rest} />
+      <Place key={(isInside ? [kind, id] : rest).join("/")} rest={rest} />
     </Ready>
   );
 }
 
 function Place({ rest }: { rest: readonly string[] }) {
-  const [kind, id = "", part, thread] = rest;
+  const [kind, id = "", part] = rest;
   switch (kind) {
     case undefined:
       return <Everything />;
     case "channel":
       return <OfChannel id={id} />;
     case "project":
-      return <OfProject id={id} settings={part === "settings"} />;
+      return <OfProject id={id} part={part} />;
     case "session":
-      return <OfSession id={id} part={part} thread={thread} />;
+      return <OfSession id={id} settings={part === SETTINGS} />;
     case "new-channel":
       return <NewChannel />;
     case "new-project":
@@ -55,84 +56,66 @@ function Place({ rest }: { rest: readonly string[] }) {
   }
 }
 
-const SETTINGS = { name: "Settings" };
+const SETTINGS_PAGE = { name: "Settings" };
 
 function OfChannel({ id }: { id: string }) {
   const channel = useOne("channels", id);
   if (channel === undefined) return <Nothing what="channel" />;
   return (
     <>
-      <Trail parts={[{ name: <Name of={channel.name} /> }, SETTINGS]} />
+      <Trail parts={[{ name: <Name of={channel.name} /> }, SETTINGS_PAGE]} />
       <ChannelSettings channel={channel} />
     </>
   );
 }
 
-function OfProject({ id, settings }: { id: string; settings: boolean }) {
+function OfProject({ id, part }: { id: string; part: string | undefined }) {
   const project = useOne("projects", id);
   const channel = useOne("channels", project?.channel_id ?? "");
   if (project === undefined) return <Nothing what="project" />;
-  const trail = [
-    {
-      name: <Name of={channel?.name} />,
-      href: placeOf.channel(project.channel_id),
-    },
-    { name: <Name of={project.name} />, href: placeOf.project(id) },
-  ];
-  return settings ? (
+  // Nothing begins in one that is closed.
+  if (part === NEW && project.state === "open")
+    return <NewWork project={project} />;
+  if (part !== PAGE && part !== SETTINGS) return <GoOn project={project} />;
+  const its = {
+    name: <Name of={channel?.name} />,
+    href: placeOf.channel(project.channel_id),
+  };
+  const name = <Name of={project.name} />;
+  return part === SETTINGS ? (
     <>
-      <Trail parts={[...trail, SETTINGS]} />
+      <Trail
+        parts={[its, { name, href: placeOf.projectPage(id) }, SETTINGS_PAGE]}
+      />
       <ProjectSettings project={project} />
     </>
   ) : (
     <>
-      <Trail parts={[trail[0] ?? SETTINGS, { name: trail[1]?.name }]} />
+      <Trail parts={[its, { name }]} />
       <ProjectPage project={project} />
     </>
   );
 }
 
-function OfSession({
-  id,
-  part,
-  thread,
-}: {
-  id: string;
-  part: string | undefined;
-  thread: string | undefined;
-}) {
+function OfSession({ id, settings }: { id: string; settings: boolean }) {
   const session = useOne("sessions", id);
   const project = useOne("projects", session?.project_id ?? "");
   if (session === undefined || project === undefined)
     return <Nothing what="session" />;
-  const title = <SessionName of={session} />;
-  const trail = [
-    { name: <Name of={project.name} />, href: placeOf.project(project.id) },
-  ];
-  return part === "settings" ? (
+  if (!settings) return <SessionWork session={session} project={project} />;
+  return (
     <>
-      <Trail
-        parts={[...trail, { name: title, href: placeOf.session(id) }, SETTINGS]}
-      />
-      <SessionSettings session={session} project={project} />
-    </>
-  ) : (
-    <>
-      {/* Which thread is open is beside it, on the map and above the thread. */}
       <Trail
         parts={[
-          ...trail,
-          part === undefined
-            ? { name: title }
-            : { name: title, href: placeOf.session(id) },
+          {
+            name: <Name of={project.name} />,
+            href: placeOf.projectPage(project.id),
+          },
+          { name: <SessionName of={session} />, href: placeOf.session(id) },
+          SETTINGS_PAGE,
         ]}
       />
-      <SessionThreads
-        session={session}
-        project={project}
-        at={part === "thread" ? thread : undefined}
-        map={part === "threads"}
-      />
+      <SessionSettings session={session} project={project} />
     </>
   );
 }

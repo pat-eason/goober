@@ -9,6 +9,7 @@ import { findWorkspace } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
 import { announce } from "../settings/parts/messages.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
+import { CAN_TALK, FOLDER } from "./words.ts";
 
 /** Nothing for `ready`. */
 const LINES: Partial<Record<WorkspaceState, string>> = {
@@ -40,8 +41,7 @@ export function useFolder({
     known,
     line:
       known && line !== undefined
-        ? // Talking to agents needs no folder.
-          `${line} ${project === "open" ? "Sessions still work." : "Its sessions stay."}`
+        ? `${line} ${project === "open" ? CAN_TALK : "Its sessions stay."}`
         : undefined,
     /** Look again, because the user says that it is back. */
     async look(): Promise<void> {
@@ -50,8 +50,8 @@ export function useFolder({
       if (found === "gone")
         throw new Refusal(
           kind === "worktree"
-            ? "Goober doesn't find the workspace there. If you have put the folder back, git may have lost track of it: choose Recover."
-            : "It still isn't there. Put it back where it was, and look again.",
+            ? `Goober doesn't find the workspace there. If you have put the folder back, git may have lost track of it: choose ${FOLDER.rebuild}, and Goober takes it as it is.`
+            : `It still isn't there. Put it back where it was, and choose ${FOLDER.check}.`,
         );
       if (found === "unknown")
         throw new Refusal(
@@ -69,7 +69,7 @@ export function WorkspaceLine({ project }: { project: Project }) {
       <p className="workspace-line" role="status">
         {line}
       </p>
-      <ButtonLink href={placeOf.project(project.id)}>
+      <ButtonLink href={placeOf.projectPage(project.id)}>
         See what you can do
       </ButtonLink>
     </div>

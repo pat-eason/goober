@@ -24,6 +24,7 @@ import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import { useSetting } from "../nav/data/workspace.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { call } from "../shell/engine.ts";
+import { SlotGate } from "../shell/slots.tsx";
 import type { Area } from "./data/area.ts";
 import { useArea, useOnDisplay } from "./data/areas.ts";
 import { newIds } from "./data/ids.ts";
@@ -31,7 +32,13 @@ import { useMarks } from "./data/marks.ts";
 import { DividerLine } from "./divider.tsx";
 import { useKeptFocus, useKeys } from "./keyboard.ts";
 import type { Action } from "./keys.ts";
-import { factsOf, fullName, kindOf, useFacts } from "./kinds/kinds.ts";
+import {
+  type Doubt,
+  factsOf,
+  fullName,
+  kindOf,
+  useFacts,
+} from "./kinds/kinds.ts";
 import { startTerminal } from "./kinds/terminal.tsx";
 import {
   type Divider,
@@ -66,7 +73,7 @@ import { type Anchor, anchorOf } from "./menu.tsx";
 import { NewMenu, sessionOf, TabList, TabMenu } from "./menus.tsx";
 import { MoveTo } from "./move-to.tsx";
 import type { OpenWhere } from "./open-tab.ts";
-import { Panel, PanelFrame, turnOf, usePanels } from "./panels.tsx";
+import { Panel, PanelFrame, turnOf, usePanels, useTurns } from "./panels.tsx";
 import { useIsNarrow, useRoom, useRoomIn } from "./room.ts";
 import { canClose, type DrawnTab, focusTab, TabRow } from "./tab-row.tsx";
 import { Tip, useTips } from "./tooltip.tsx";
@@ -79,6 +86,7 @@ export function WorkArea({
   project,
   label,
   empty,
+  children,
 }: {
   place: Place;
   /** Whose terminals start here. Undefined for those of the home folder. */
@@ -86,7 +94,9 @@ export function WorkArea({
   /** For a screen reader. */
   label: string;
   /** Shown while no tab is open. */
-  empty: ReactNode;
+  empty?: ReactNode;
+  /** Once the tabs are on the page, and after them in it. */
+  children?: ReactNode;
 }) {
   const { area, state } = useArea(place);
   const section = useRef<HTMLElement>(null);
@@ -105,14 +115,19 @@ export function WorkArea({
       data-narrow={isNarrow || undefined}
     >
       {layout === undefined && (
-        <p className="empty">
+        <p className="empty work-looking">
           {problem === undefined || problem === "not_connected"
             ? "Looking for what is open here."
             : explainCode(problem)}
         </p>
       )}
       {layout !== undefined && room !== undefined && (
-        <Panes {...{ area, layout, project, empty, isNarrow, room, section }} />
+        <>
+          <Panes
+            {...{ area, layout, project, empty, isNarrow, room, section }}
+          />
+          {children}
+        </>
       )}
     </section>
   );
@@ -162,7 +177,11 @@ function Panes({
     setOverlay({ ...next, number: opened.current });
   };
   const [renaming, setRenaming] = useState<{ tab: string; from: Keyboard }>();
-  const [closing, setClosing] = useState<{ tab: LayoutTab; from: Keyboard }>();
+  const [closing, setClosing] = useState<{
+    tab: LayoutTab;
+    from: Keyboard;
+    why: Doubt;
+  }>();
 
   // What is on display ----------------------------------------------------------
 
@@ -197,6 +216,24 @@ function Panes({
     const inRow = activeElement?.closest(".tab-bar");
     return inRow && section.current?.contains(inRow) ? "row" : undefined;
   };
+  /**
+   * For what takes the engine a moment. Answers with where the keyboard is by
+   * then, or with nowhere if the user has gone away from the tab meanwhile.
+   */
+  const followKeyboard = (tab: LayoutTab): (() => Keyboard) => {
+    const from = keyboardAt(tab);
+    const { activeElement: before } = document;
+    return () => {
+      const { activeElement: now } = document;
+      // It is on the page itself once what had it is gone.
+      if (now === before || now === document.body) return from;
+      const parts = [idOf(tab), idOf(tab, "panel")];
+      const isHere = parts.some((id) =>
+        document.getElementById(id)?.contains(now),
+      );
+      return isHere ? keyboardAt(tab) : undefined;
+    };
+  };
   /** Give the keyboard back to where the user had it. */
   const settle = (from: Keyboard) => {
     const now = area.state();
@@ -219,24 +256,38 @@ function Panes({
 
   const remove = (tab: LayoutTab) =>
     area.change((now) => withoutTab(now, tab.id), { again: true });
+  // The engine takes a moment to find out. Who presses the key twice in it means
+  // one tab, and is asked once.
+  const leaving = useRef(new Set<string>());
   const close = (tab: LayoutTab) => {
     // As it is now, and not when this was drawn.
     const { closes } = factsOf(tab.kind, tab.ref);
     const kind = kindOf(tab.kind);
-    const from = keyboardAt(tab);
+    const keyboard = followKeyboard(tab);
     const { ref } = tab;
     if (closes === "never" || closes === "not_now") {
       const text = kind?.stays ?? "Goober is still finding out what runs here.";
       toast({ text });
-    } else if (closes === "asks" && kind?.Closing) setClosing({ tab, from });
-    else
-      void tell(
-        (async () => {
-          if (ref !== null) await kind?.close?.(ref);
-          await remove(tab);
-          settle(from);
-        })(),
-      );
+      return;
+    }
+    if (leaving.current.has(tab.id)) return;
+    leaving.current.add(tab.id);
+    const end = async () => {
+      if (ref !== null && closes === "asks") {
+        const find = kind?.closeIfIdle;
+        const why = find ? await find(ref) : "unknown";
+        if (why !== undefined) {
+          setClosing({ tab, from: keyboard(), why });
+          return;
+        }
+      } else if (ref !== null) await kind?.close?.(ref);
+      const from = keyboard();
+      const stored = remove(tab);
+      // Not once that is stored, because the user goes on meanwhile.
+      settle(from);
+      await stored;
+    };
+    void tell(end().finally(() => leaving.current.delete(tab.id)));
   };
 
   const move = (what: Moved, to: Spot, done: string) => {
@@ -405,7 +456,7 @@ function Panes({
     if (front) document.getElementById(idOf(front))?.focus();
   });
   const panels = usePanels(layout, shown.panes);
-  const startOf = useRef(turned).current;
+  const turnsOf = useTurns(turned, panels);
 
   // Parts of the page -------------------------------------------------------------
 
@@ -515,7 +566,7 @@ function Panes({
       ))}
       {panels.map(({ tab, thing, rect, at }) => {
         const each = draw(tab);
-        const turns = (turned[thing] ?? 0) - (startOf[thing] ?? 0);
+        const turns = turnsOf(thing);
         return (
           <PanelFrame
             key={thing}
@@ -529,15 +580,18 @@ function Panes({
               if (stack) area.use(stack.id);
             }}
           >
-            <Panel
-              each={each}
-              place={place}
-              project={project}
-              shown={rect !== undefined}
-              held={sizing !== undefined}
-              turned={turns}
-              close={canClose(each.facts) ? () => close(tab) : undefined}
-            />
+            {/* The frame of the window belongs to the tab that the user is in. */}
+            <SlotGate open={tab.id === front?.id}>
+              <Panel
+                each={each}
+                place={place}
+                project={project}
+                shown={rect !== undefined}
+                held={sizing !== undefined}
+                turned={turns}
+                close={canClose(each.facts) ? () => close(tab) : undefined}
+              />
+            </SlotGate>
           </PanelFrame>
         );
       })}
@@ -615,6 +669,7 @@ function Panes({
           key={closing.tab.id}
           id={closing.tab.ref}
           facts={facts(closing.tab.kind, closing.tab.ref)}
+          why={closing.why}
           remove={() => remove(closing.tab)}
           done={() => {
             setClosing(undefined);

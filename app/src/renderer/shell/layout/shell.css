@@ -297,6 +297,31 @@ main > p {
   min-height: var(--size-status-bar);
   padding-inline: var(--pad-edge);
   font-size: var(--text-small);
+  white-space: nowrap;
+  container: status-bar / inline-size;
+}
+
+/* What today costs is there in full, however narrow the window is. For that
+   the path gets shorter, from its start, because its end says which folder it
+   is. Other meters are the first to go. */
+.connection,
+.meters > * {
+  flex: none;
+}
+
+.status-path {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-ink-soft);
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+
+@container status-bar (width < 1100px) {
+  .plan-meter {
+    display: none;
+  }
 }
 
 .connection {

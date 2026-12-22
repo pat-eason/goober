@@ -6,6 +6,7 @@ import type {
   AddRepository,
   AddSessionAgent,
   AddTask,
+  AdoptWorkLayout,
   Agent,
   AgentDetails,
   AllowedSite,
@@ -20,6 +21,8 @@ import type {
   CheckPalette,
   CheckTasks,
   CheckWorkspaces,
+  ClosedTerminal,
+  CloseTerminal,
   CodingRun,
   CodingToolChecked,
   CodingToolHooks,
@@ -306,7 +309,7 @@ export interface Calls {
   "terminal.input": Call<TerminalInput, Empty>;
   "terminal.resize": Call<ResizeTerminal, Empty>;
   "terminal.kill": Call<ById, Versioned<Terminal>>;
-  "terminal.close": Call<ById, Empty>;
+  "terminal.close": Call<CloseTerminal, ClosedTerminal>;
   "terminal.rename": Call<RenameTerminal, Versioned<Terminal>>;
   "coding_run.get": Call<ById, Versioned<CodingRun>>;
   "coding_run.list": Call<ListCodingRuns, Page<CodingRun>>;
@@ -324,6 +327,8 @@ export interface Calls {
   "work_layout.marks": Call<OfProject, PlaceMarks[]>;
   "work_layout.elsewhere": Call<ListElsewhere, ProgramElsewhere[]>;
   "work_layout.find": Call<FindProgram, ProgramPlace>;
+  // For a session that the user has just begun with a message.
+  "work_layout.adopt": Call<AdoptWorkLayout, WorkLayout>;
   // Only for something that the user clicked.
   "work_layout.take": Call<TakeProgram, WorkLayout>;
   "repository.add": Call<AddRepository, Versioned<RepositoryDetails>>;

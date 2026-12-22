@@ -15,6 +15,62 @@ export const NOT_ISOLATED =
 export const ABOUT_SETUP =
   "Runs once in the new workspace through your shell. Only what you type here. Do not put secrets in it. A command such as an install runs the repository's own scripts.";
 
+// The states of a workspace and what the user can do about each. Whatever tells
+// about one takes its words from here, so that a button is called the same on
+// every page and in every sentence that names it.
+
+/** A setup that ended without being done. */
+export const SETUP = {
+  failed: "Setup didn't finish",
+  stopped: "Setup stopped",
+  fine: "The workspace and its branch are fine. Terminals and coding agents wait until setup works, or until you choose to go without it.",
+  again: "Run setup again",
+  change: "Change the steps",
+  skip: "Use it as it is",
+} as const;
+
+export const FOLDER = {
+  facts: "Folder and branch",
+  gone: "This workspace's folder is gone",
+  trashed: "The workspace is in the Trash",
+  /** What has its branch in a repository, and what is only a folder. */
+  safe: {
+    worktree:
+      "It was moved or deleted outside Goober. Your sessions and everything you committed are safe.",
+    folder: "It was moved or deleted outside Goober. Your sessions are safe.",
+  },
+  rebuild: "Rebuild",
+  check: "Check again",
+  restore: "Put it back",
+  forget: "Forget it",
+} as const;
+
+/** When Goober can't get it out of the Trash itself. */
+export const DRAG_IT_BACK = `Drag it back to where it was, and choose ${FOLDER.rebuild}. Goober then takes it as it is.`;
+
+/** The ways out when the folder is gone: what each is for, and what it does. */
+export const WAYS_OUT = {
+  rebuild: {
+    title: "Rebuild it from its branch",
+    text: "Makes the folder again with everything you committed. Uncommitted edits and ignored files, such as .env, can't come back this way.",
+  },
+  check: {
+    title: "I've put it back",
+    text: "Checks the old place and reconnects the folder just as it is, with your edits and ignored files.",
+  },
+  forget: {
+    title: "Forget this folder",
+    text: {
+      worktree:
+        "Closes the project for good. Its sessions stay to read, and the branch stays in your repository.",
+      folder: "Closes the project for good. Its sessions stay to read.",
+    },
+  },
+} as const;
+
+/** Talking to agents needs no folder. */
+export const CAN_TALK = "Sessions still work.";
+
 /** Before a folder goes to the Trash, and before it comes back. */
 export const NOT_STAGED =
   "When the folder goes to the Trash and comes back, git has forgotten which changes were staged. The changes themselves stay.";

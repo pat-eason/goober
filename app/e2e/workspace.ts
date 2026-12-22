@@ -38,6 +38,20 @@ export class Workspace {
     const env = { SHELL: "/bin/zsh" };
     await this.goober.launch({ engine: TEST_ENGINE, env });
     await this.goober.connected();
+    await this.#keepsKeysInMemory();
+  }
+
+  /**
+   * Any other build has the Keychain of whoever runs this. Only the one with
+   * scripted providers has none, so nothing goes on without them.
+   */
+  async #keepsKeysInMemory(): Promise<void> {
+    const services = await this.page.evaluate(() => {
+      const status = window.statuses.at(-1);
+      return status?.state === "connected" ? status.services : [];
+    });
+    if (!services.includes("fake"))
+      throw new Error("this engine would use the real Keychain");
   }
 
   /** Quit the app, end the engine, and start both again. */
@@ -348,6 +362,11 @@ async function unreachable(page: Page): Promise<string[]> {
         outlineStyle !== "none" ||
         (around !== null && getComputedStyle(around).outlineStyle !== "none");
       at.dataset.reached = String(seen);
+      const crumb = at.closest(".top-bar") && at.getAttribute("href");
+      if (seen && crumb) {
+        const top = document.querySelector<HTMLElement>("#top");
+        if (top) top.dataset.crumbs = `${top.dataset.crumbs ?? ""} ${crumb}`;
+      }
       return true;
     });
   for (let presses = 0; presses < 300; presses++) {
@@ -355,7 +374,9 @@ async function unreachable(page: Page): Promise<string[]> {
     if ((await name()) === undefined) break;
   }
   const left = await page.evaluate(() => {
-    document.querySelector("#top")?.remove();
+    const top = document.querySelector<HTMLElement>("#top");
+    const crumbs = top?.dataset.crumbs?.split(" ") ?? [];
+    top?.remove();
     const all = document.querySelectorAll<HTMLElement>(
       "a[href], button, input, select, textarea",
     );
@@ -366,8 +387,18 @@ async function unreachable(page: Page): Promise<string[]> {
       const seen = each.checkVisibility({ visibilityProperty: true });
       if (each.matches(":disabled") || !seen) continue;
       if (reached === "true") continue;
-      // A tree is one stop, and the arrows lead from row to row.
-      if (each.matches('[role="treeitem"][tabindex="-1"]')) continue;
+      // A tree is one stop, and so is a row of tabs. The arrows lead from one to
+      // the next.
+      if (each.matches(':is([role="treeitem"], [role="tab"])[tabindex="-1"]'))
+        continue;
+      // Only for the mouse. Each has a key, which is in the manual.
+      if (each.matches('[aria-hidden="true"][tabindex="-1"]')) continue;
+      // The top bar is drawn again for each pane that Tab gets to.
+      if (
+        each.closest(".top-bar") &&
+        crumbs.includes(each.getAttribute("href") ?? "")
+      )
+        continue;
       if (each instanceof HTMLInputElement && each.type === "radio") {
         // One of its set is enough. It is the one that is chosen.
         if (!each.checked) continue;

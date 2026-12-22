@@ -463,9 +463,14 @@ fn a_program_that_finished_behind_ctrl_s_is_reported() {
     fs::write(dir.path().join("stopped"), "").expect("a cue");
     wait_for("the program to finish", || {
         let found = app.call("terminal.get", json!({ "id": id }));
-        let finishing = &found["value"]["screen"]["finishing"];
-        (*finishing == true).then_some(())
+        let screen = &found["value"]["screen"];
+        // Nothing runs any more, but there is something to lose.
+        let activity = &screen["activity"];
+        (screen["finishing"] == true).then(|| assert_eq!(activity, "unknown"))
     });
+    let close = json!({"id": id, "only_if_idle": true});
+    let answer = app.call("terminal.close", close);
+    assert_eq!(answer, json!({"refused": "unknown"}));
     assert!(!app.views[&view].shows("last words"));
 
     app.input(&id, "\x11");

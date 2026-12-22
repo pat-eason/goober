@@ -54,6 +54,18 @@ export function setMenu(
       accelerator: "Shift+Command+H",
       click: () => choose("home"),
     },
+    {
+      id: "back",
+      label: "Back",
+      accelerator: "Command+[",
+      click: () => choose("back"),
+    },
+    {
+      id: "forward",
+      label: "Forward",
+      accelerator: "Command+]",
+      click: () => choose("forward"),
+    },
     { type: "separator" },
     { role: "resetZoom" },
     { role: "zoomIn" },

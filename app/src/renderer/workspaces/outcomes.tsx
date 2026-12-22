@@ -14,6 +14,7 @@ import { create } from "zustand";
 import { marked } from "../identifiers/names.tsx";
 import { announce, keepFocus } from "../settings/parts/messages.ts";
 import { Button } from "../settings/parts/parts.tsx";
+import { DRAG_IT_BACK } from "./words.ts";
 
 type Outcome =
   | { did: "recovered"; how: WorkspaceRecovery; branch: string }
@@ -52,10 +53,7 @@ function words(outcome: Outcome): [title: string, rest: ReactNode] {
       "Moved to the Trash",
       <>
         {outcome.place === null && (
-          <p>
-            macOS didn't say where in the Trash it is. To get it back, drag it
-            to where it was, and choose Recover.
-          </p>
+          <p>macOS didn't say where in the Trash it is. {DRAG_IT_BACK}</p>
         )}
         <Rescued branch={outcome.rescued} />
       </>,

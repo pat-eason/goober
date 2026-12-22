@@ -19,8 +19,8 @@ import {
   useState,
 } from "react";
 import { PlusIcon } from "../settings/parts/parts.tsx";
-import { Icon } from "../shell/icons.tsx";
-import { watchTokens } from "../terminal/look.ts";
+import { Icon, MoreIcon } from "../shell/icons.tsx";
+import { watchTokens } from "../shell/tokens/watch.ts";
 import { type Action, shortcutOf, signsOf } from "./keys.ts";
 import { KindIcon } from "./kinds/icon.tsx";
 import type { TabFacts } from "./kinds/kinds.ts";
@@ -263,12 +263,7 @@ export function TabRow(props: RowProps) {
             isOpen={props.menu === "tab"}
             onClick={(at) => props.openMenu("tab", at, front.tab)}
           >
-            <Icon>
-              <path
-                strokeWidth={2.2}
-                d="M3.500 8h.010M8 8h.010M12.500 8h.010"
-              />
-            </Icon>
+            <MoreIcon />
           </RowButton>
         )}
       </div>

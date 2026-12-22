@@ -682,6 +682,13 @@ mod tests {
             let unused = word();
 
             let _app = leave(app);
+            // A program that another test starts at this moment has the socket
+            // too, until it runs.
+            let late = Instant::now() + Duration::from_secs(60);
+            while seated.seat.lock().is_open() {
+                assert!(Instant::now() < late, "{how}");
+                std::thread::sleep(Duration::from_millis(1));
+            }
             let now = Instant::now();
             assert!(refused(&streams, Some(&unused), APP, now), "{how}");
             // Nor is the place given to one that was let through just before.

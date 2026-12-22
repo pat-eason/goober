@@ -13,7 +13,7 @@ declare global {
   }
 }
 
-const LATER: readonly TabKind[] = ["thread", "plan", "file"];
+const LATER: readonly TabKind[] = ["plan", "file"];
 
 const names = new Map<string, string>();
 const listeners = new Set<() => void>();

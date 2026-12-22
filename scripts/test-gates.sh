@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Proves every gate can fail. Each case builds a throwaway git repo in a temp
 # directory, seeds one bad input, and asserts the gate exits non-zero; a clean
-# repo must pass. Also proves the plans_excluded rule (AC4) with a control.
+# repo must pass. Also proves the plans_excluded rule with a control.
 # Nothing here touches the real repo. Usage: test-gates.sh
 set -uo pipefail
 
@@ -80,7 +80,7 @@ for gate in "$src"/scripts/check-*.sh; do
   expect_pass "clean tree" "$clean" "$g"
 done
 
-# --- plans_excluded (AC4) ---------------------------------------------------
+# --- plans_excluded ---------------------------------------------------------
 # Control: without the init script, a careless `git add .` stages __plans__/.
 ctl=$(mktemp -d "$work/ctl.XXXXXX")
 git -C "$ctl" init -q -b main

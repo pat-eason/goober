@@ -16,9 +16,14 @@ import {
   useAll,
 } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
+import { useActivity } from "../workarea/data/marks.ts";
 import { PutAwayRow } from "./parts/archive-row.tsx";
 import { ButtonLink, Page, Section } from "./parts/parts.tsx";
 import { SavedText } from "./parts/saved.tsx";
+
+/** Closing a session ends nothing that runs, and nobody sees it there any more. */
+const GOES_ON =
+  " What runs in it goes on, and is under + in the other sessions of the project.";
 
 export function SessionSettings({
   session,
@@ -31,6 +36,11 @@ export function SessionSettings({
   const agents = useAll("agents");
   const places = [...agents.keys()];
   const name = plainSession(session);
+  const { waiting, unsure, runs, terminals } = useActivity(
+    { session: id },
+    project.id,
+  );
+  const isAtWork = waiting + unsure + runs + terminals > 0;
   return (
     <Page
       title={<SessionName of={session} />}
@@ -82,7 +92,7 @@ export function SessionSettings({
             { name: "Open this session again", button: "Open again" },
           ]}
           notes={[
-            "Takes it out of the sidebar. Everything said in it stays.",
+            `Takes it out of the sidebar. Everything said in it stays.${isAtWork ? GOES_ON : ""}`,
             project.state === "open"
               ? "It goes on with the same agents."
               : "The project is closed. Open the project again first.",

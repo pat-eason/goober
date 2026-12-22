@@ -16,7 +16,7 @@ use common::wait_for;
 use serde_json::{Value, json};
 use workspace::App;
 
-/// AC4: with trusted hooks, the states come from the same table as for Claude
+/// With trusted hooks, the states come from the same table as for Claude
 /// Code, for the events that Codex has.
 #[test]
 fn codex_states_from_hooks() {
@@ -97,7 +97,7 @@ fn codex_states_from_hooks() {
     assert!(!format!("{all:?}").contains(canary), "no content is kept");
 }
 
-/// AC5: before the user trusts the hooks, Goober says only that the program
+/// Before the user trusts the hooks, Goober says only that the program
 /// runs: `starting`, with the reason `untracked`, and then `ended`. Never a
 /// state that it cannot know, and never something that waits for the user.
 #[test]
@@ -161,7 +161,7 @@ fn codex_untrusted_is_honest() {
     );
 }
 
-/// AC6: the first session that a start reports with the terminal's token is the
+/// The first session that a start reports with the terminal's token is the
 /// run's. Another one later marks it as changed: no text goes to it then, but
 /// it can go on without one, also after the engine has ended.
 #[test]
