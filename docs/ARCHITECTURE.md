@@ -140,6 +140,20 @@ workspace is isolated from, and what not, is in
   them. The engine refuses them in names, the chat looks through them for forged
   speakers, and the app gets a generated copy to write them out.
 
+### The pull request of a folder
+
+- GitHub is asked through the user's own `gh`. `goober-pr` makes its three lists of
+  arguments and reads what it answers. It starts nothing, opens no file and knows
+  no network, so all of it is tested with texts.
+- `services/pr_status` finds the program, starts it, and says how often. There is
+  one look for each folder, however many windows show it, and none when nobody
+  does. What was read is kept in memory.
+- Which repository and branch it is, `goober-worktree` reads from the settings of
+  the repository. It also says how the folder stands to the commit that the checks
+  are for.
+- What this keeps apart, and what it cannot, is in
+  [SECURITY.md](SECURITY.md#pull-request-status).
+
 ## Terminals
 
 `goober-pty` opens pseudo-terminals, reads them and keeps their screens. The
@@ -318,6 +332,7 @@ How long it takes from a key to the list on the screen is in
 | `crates/goober-worktree` | Git repositories, worktrees and copied files |
 | `crates/goober-trash` | Moving a folder to the Trash |
 | `crates/goober-files` | Reading and watching the files of a folder |
+| `crates/goober-pr` | What `gh` is asked about a pull request, and what its answers say |
 | `crates/goober-text` | Characters that nobody sees, and letters that look alike |
 | `crates/goober-tasks` | Reading suggestions of tasks out of text, and the text for a coding tool |
 | `crates/goober-engine` | The engine binary |
