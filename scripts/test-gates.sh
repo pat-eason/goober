@@ -281,6 +281,44 @@ expect_tree() { # expect_tree pass|fail NAME DEPENDENCIES
   "expect_$1" "$2" "$(tree_repo "$3")" $G
 }
 
+# --- check-gh-calls ---------------------------------------------------------
+G=check-gh-calls
+LISTS=crates/goober-pr/src/args.rs
+STARTS=crates/goober-engine/src/services/pr_status/run.rs
+OTHER=crates/goober-engine/src/services/changes.rs
+seed_fail "gh_call_violation" $G $LISTS 'Self::new(["pr", "merge", &number])'
+for word in auth api repo extension alias issue run release; do
+  seed_fail "gh $word" $G $LISTS "Self::new([\"$word\", \"list\"])"
+done
+for word in close comment create edit ready reopen review checkout view; do
+  seed_fail "gh pr $word" $G $LISTS "Self::new([\"pr\", \"$word\", &number])"
+done
+for flag in watch web jq template fail-fast interval app search author; do
+  seed_fail "gh: --$flag" $G $LISTS "Self::new([\"pr\", \"checks\", \"--$flag\"])"
+done
+seed_fail "gh: a short flag" $G $LISTS 'Self::new(["pr", "checks", "-w"])'
+seed_fail "gh: a flag with a value in it" $G $LISTS 'Self::new(["pr", "list", "--json=title"])'
+seed_fail "gh: a list elsewhere in the crate" $G crates/goober-pr/src/x.rs 'let args = ["pr", "list"];'
+seed_fail "gh: a list in the service" $G $STARTS 'let args = ["pr", "list"];'
+seed_fail "gh: an argument more" $G $STARTS '.args(args.into_list()).arg(more)'
+seed_fail "gh: another program" $G $STARTS 'let gh = Program::new(Path::new(name), env);'
+seed_fail "gh: started in goober-pr" $G crates/goober-pr/src/x.rs 'use std::process::Command;'
+seed_fail "gh: a request by goober-pr" $G crates/goober-pr/Cargo.toml '[dependencies]
+reqwest = "0.13"'
+seed_fail "gh: its token" $G $STARTS '.inherit(["TMPDIR", "GH_TOKEN"])?'
+seed_fail "gh: its files" $G $OTHER 'let path = home.join(".config/gh/hosts.yml");'
+seed_fail "gh: its files, in the app" $G app/src/main/x.ts 'const path = join(home, ".config/gh");'
+seed_fail "gh: elsewhere in the engine" $G $OTHER 'let program = find("gh")?;'
+seed_fail "gh: by its path" $G $OTHER 'let program = "/opt/homebrew/bin/gh";'
+seed_fail "gh: for a shell" $G $OTHER 'let line = "gh pr merge 1";'
+seed_fail "gh: in the app" $G app/src/main/x.ts 'spawn("gh", ["pr", "list"]);'
+seed_fail "gh: in a script" $G scripts/x.sh 'if true; then gh pr list; fi'
+seed_pass "gh: the lists that it has" $G crates/goober-pr/src/args.rs \
+  'Self::new(["pr", "list", "--repo", &repo, "--head", head, "--state", "all", "--limit", "20", "--json", "title"])'
+seed_pass "gh: words about it" $G $OTHER 'let said = "Run gh auth login in a terminal, and look again.";'
+seed_pass "gh: in tests" $G crates/goober-engine/tests/pr_x.rs 'let args = ["pr", "merge"]; Command::new("gh");'
+seed_pass "gh: in a comment" $G $OTHER '// It never runs "gh".'
+
 # --- check-file-modes -------------------------------------------------------
 G=check-file-modes
 MAKER=crates/goober-engine/src/x.rs
