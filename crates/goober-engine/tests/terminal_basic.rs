@@ -27,9 +27,9 @@ fn terminal_basic() {
     );
     app.input(&id, "stty size\r");
     app.read_to(view, "\n30 100\r\n");
-    let found = app.call("terminal.get", json!({ "id": id }));
-    let screen = json!({"cols": 100, "rows": 30, "finishing": false});
-    assert_eq!(found["value"]["screen"], screen);
+    let list = app.call("terminal.list", json!({}));
+    let screen = json!({"cols": 100, "rows": 30, "finishing": false, "activity": null});
+    assert_eq!(list["items"][0]["screen"], screen);
 
     // Whoever sees the end finds it written down.
     app.input(&id, "exit 7\r");

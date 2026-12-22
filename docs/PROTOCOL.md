@@ -1806,7 +1806,7 @@ Shells and other programs of the user. The types are in `terminal.ts`.
 | `terminal.input` | `TerminalInput` | `Empty`, once the program's terminal has taken it |
 | `terminal.resize` | `ResizeTerminal` | `Empty` |
 | `terminal.kill` | `ById` | `Versioned<Terminal>`, once the program has ended |
-| `terminal.close` | `ById` | `Empty`, once the program has ended |
+| `terminal.close` | `CloseTerminal` | `ClosedTerminal`, once the program has ended, or `refused` |
 | `terminal.rename` | `RenameTerminal` | `Versioned<Terminal>` |
 
 A terminal belongs to the engine. It goes on when the app quits, and the app
@@ -1816,7 +1816,8 @@ was running when the engine was killed is `lost` after the next start.
 The events are `terminal.started`, `terminal.exited` (with `exit_code`, or the
 name of the `signal`) and `terminal.lost`. `terminal.not_started` takes back a
 `terminal.started` whose program could not be started. None of them says what was
-started or where.
+started or where. `terminal.numbered` gave a number to a terminal that is older
+than [numbers](#the-number-of-a-terminal).
 
 Once the program runs and the terminal can be attached to, a live message says
 so, after `terminal.started` and once for each terminal:
@@ -1840,6 +1841,26 @@ in it, as in `<U+202E>`, and an empty name takes the name away. So the name that
 was there before, or an empty one, can always be sent back to undo it. The
 terminal of a coding run that goes on gets the name that its last one had. The
 event is `terminal.renamed`.
+
+### The number of a terminal
+
+Until a terminal has a name, the app calls it by its `number`, as in
+"Terminal 2". It is the smallest one that is free when the terminal starts, and
+each project counts for itself. So do the terminals of no project. A number is
+held by a terminal that runs, and by one that has ended and still has a tab
+somewhere. After that it is free for the next one.
+
+The engine chooses it in the write that enters the terminal, so two that start at
+once get two numbers. It is in `terminal.started` and never changes, whatever
+happens to the others.
+
+`in_place_of` is for a terminal that takes the place of one that has ended, for
+example after the engine was started again. It gets the number and the name of
+that one, if both are of the same project. If another one has the number by then,
+it gets the smallest that is free.
+
+`number` is null for the terminal of a coding run. It is null too for those that
+ended before terminals had numbers and had no tab any more.
 
 ### Starting a program
 
@@ -1939,6 +1960,49 @@ If the shell has to be killed, the engine does that for it. A job that ignores t
 hangup lives on, as `nohup` is meant to. So can one that was started at the very
 moment the terminal was closed: zsh can lose a hangup that comes before the job's
 own program runs.
+
+### Closing without a question
+
+`terminal.close` with `only_if_idle` closes a terminal only when nothing runs in
+it and nothing stands at its prompt. Otherwise nothing happens to it, and
+`refused` in the answer says why. So a client can close first, and ask the user
+only when it hears that. Then it closes without the condition, which ends the
+program, whatever it is.
+
+| `activity`, `refused` | |
+|---|---|
+| `idle` | The user's shell waits for a command, and nothing else is on the terminal. Never in `refused` |
+| `busy` | Something runs: in front, in the background, stopped with Ctrl-Z, let go of with `nohup` or `disown`, or as a shell in the shell. Also a terminal that was started for one program, for as long as that runs |
+| `unknown` | Everything else, and whatever cannot be read |
+
+`unknown` is the answer whenever there is a doubt: while the start-up files run,
+during a loop or another command of the shell itself, when something was typed and
+not sent, when the shell was replaced with `exec`, and for a shell without a line
+editor, such as `dash`. `/bin/sh` is one too, because it starts another program in
+its place. A coding run is `unknown` as well, since it says itself what it does.
+
+The engine looks right before the end. Then it takes no more input, so nothing
+can be typed in between and get lost. The shell has to rest for 40 milliseconds,
+and what was typed last has 300 to have an effect. So the answer takes a moment.
+
+`terminal.get` has the same in `screen.activity`, from one look. It is for
+showing something, and not for deciding whether to close: a moment later it can be
+wrong. It is null in every other answer, once the program has ended, and for a
+coding run.
+
+Three things look the same as a shell that waits for a command, because the engine
+does not read what stands on the screen. Each is `idle`, and ends without a
+question:
+
+- a command over several lines that is not finished, such as a loop without its
+  `done` or a quote that is still open. It is not run, and what was typed of it is
+  gone;
+- a function of the shell itself that waits for a key, as with `read -k` in zsh
+  and `read -n` in bash, or that lets the user edit a line, as with `vared`;
+- a question of zsh's own, such as the one before `rm *`. It counts as a no.
+
+What has left the terminal for good is not seen, such as the server that `tmux`
+keeps for its sessions. It goes on after the terminal is closed.
 
 ### Escape sequences
 

@@ -314,6 +314,37 @@ fn a_background_child_does_not_keep_the_terminal_open() {
     kill_process(child, Signal::KILL).expect("still runs");
 }
 
+#[test]
+fn a_terminal_says_how_it_stands_with_its_program() {
+    let terminal = spawn(&["sh", "-c", "read go; stty -icanon; exec sleep 600"]);
+    let now = || terminal.line().expect("it runs");
+    let first = now();
+    assert!(first.by_line);
+    assert_eq!(first.foreground.unsigned_abs(), terminal.pid());
+    terminal.write_input(b"go\r").expect("input");
+    eventually("each key to count", || !now().by_line);
+    // Nobody reads these.
+    terminal.write_input(b"abc").expect("input");
+    eventually("the keys", || now().unread == 3);
+    eventually("the echo to be taken", || !now().untaken);
+    assert_eq!(now().device, first.device);
+    {
+        // Nothing is taken for as long as this is held.
+        let _held = terminal.starve_reader();
+        eventually("an echo that nobody takes", || {
+            // That of the first one can still be taken by a read that had begun.
+            terminal.write_input(b"d").expect("input");
+            now().untaken
+        });
+    }
+
+    let other = spawn(&["sleep", "600"]);
+    assert_ne!(other.line().expect("it runs").device, first.device);
+    terminal.end(End::Kill);
+    assert!(terminal.wait(LONG).is_some());
+    assert!(terminal.line().is_err(), "nobody can tell any more");
+}
+
 /// Closing must not type anything: a newline can accept a prompt.
 #[test]
 fn closing_a_terminal_types_nothing() {

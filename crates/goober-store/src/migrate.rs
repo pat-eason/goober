@@ -126,7 +126,7 @@ mod tests {
         seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
-    use crate::{Actor, ContentKind, Id, NewEvent, RowChange, Value};
+    use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
 
     const FIRST: Migration = Migration {
         version: 1,
@@ -380,6 +380,124 @@ mod tests {
         // It is done once.
         let store = crate::Store::open(dir.path()).expect("opens");
         assert!(projections(dir.path()) == before);
+        drop(store);
+    }
+
+    /// A shell as builds stored it that knew of no numbers.
+    fn old_shell(tx: &mut crate::WriteTx<'_>, project: Option<&Id>) -> Id {
+        let id = Id::new();
+        let cwd = tx.text(ContentKind::PATH, "/somewhere");
+        let row = RowChange::insert(
+            "terminal",
+            [("id", (&id).into())],
+            [
+                ("project_id", project.into()),
+                ("owner", "shell".into()),
+                ("cwd_content_id", (&cwd).into()),
+                ("state", "running".into()),
+                ("created_seq", Value::SEQ),
+            ],
+        );
+        let event = NewEvent::new(Actor::User, "terminal.started", "terminal", &id);
+        tx.append(event.row(row)).expect("appends");
+        id
+    }
+
+    fn numbers(store: &crate::Store) -> std::collections::BTreeMap<String, Option<i64>> {
+        let found = store.read(|r| {
+            r.query("SELECT id, number FROM terminal", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+        });
+        found.expect("reads").into_iter().collect()
+    }
+
+    /// A terminal that still has a tab keeps the number that the app has shown
+    /// there. One that nobody sees any more, and that of a coding run, has none.
+    #[test]
+    fn number_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "terminal_number");
+        let world = seed_first(&store);
+        let (project, session) = (world.id("project").clone(), world.id("session").clone());
+        let made = store.write(move |tx| {
+            let [_, second, _, fourth] = [(); 4].map(|()| old_shell(tx, Some(&project)));
+            let [_, of_nobody] = [(); 2].map(|()| old_shell(tx, None));
+            for (place, shells) in [
+                (LayoutPlace::Session(session), vec![&second, &fourth]),
+                (LayoutPlace::Home, vec![&of_nobody]),
+            ] {
+                let programs = shells.into_iter().cloned().map(LayoutProgram::Terminal);
+                tx.set_work_layout(&place, "{}", None, &programs.collect())?;
+            }
+            Ok::<_, StoreError>([(second, 2), (fourth, 4), (of_nobody, 2)])
+        });
+        let kept = made.expect("writes").value;
+        store.close().expect("closes");
+        let old = projections(dir.path());
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let migrated = projections(dir.path());
+        let found = numbers(&store);
+        assert_eq!(found.len(), 7, "with that of the coding run");
+        for (id, number) in &kept {
+            assert_eq!(found[id.as_str()], Some(*number));
+        }
+        assert_eq!(found.values().flatten().count(), kept.len());
+        // It is in the log, and nothing but the new column is different.
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+        assert_eq!(numbers(&store), found);
+        for (table, rows) in &old {
+            let now = &migrated[table];
+            assert_eq!(rows.len(), now.len(), "{table}");
+            for row in rows {
+                let same = now.iter().any(|new| new.starts_with(row.as_str()));
+                assert!(same, "{table}: {row}");
+            }
+        }
+        let events = store.read(|r| {
+            let sql = "SELECT id, actor, json_extract(payload, '$.data') FROM events
+                       WHERE kind = 'terminal.numbered' ORDER BY seq";
+            r.query(sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        });
+        let events: Vec<(String, String, String)> = events.expect("reads");
+        let data: Vec<_> = events.iter().map(|(_, _, data)| data.as_str()).collect();
+        assert_eq!(
+            data,
+            [r#"{"number":2}"#, r#"{"number":4}"#, r#"{"number":2}"#]
+        );
+        for (id, actor, _) in &events {
+            assert!(Id::parse(id).is_ok() && id.starts_with('0'), "{id}");
+            assert_eq!(actor, "system");
+        }
+
+        // Whatever the code does, a number stays and is there once.
+        let set = |id: &Id, number: i64| {
+            let id = id.clone();
+            store.write(move |tx| {
+                let set = [("number", number.into())];
+                let row = RowChange::update("terminal", [("id", (&id).into())], set);
+                let event = NewEvent::new(Actor::System, "terminal.numbered", "terminal", &id);
+                tx.append(event.row(row))
+            })
+        };
+        let refused = |id: &Id, number: i64| {
+            assert!(matches!(set(id, number), Err(StoreError::Constraint(_))));
+        };
+        let of_run = world.id("terminal");
+        let without = found
+            .iter()
+            .find(|(id, number)| number.is_none() && id.as_str() != of_run.as_str());
+        let without = Id::parse(without.expect("one without").0).expect("an id");
+        refused(&kept[0].0, 3);
+        refused(of_run, 9);
+        refused(&without, 0);
+        store.close().expect("closes");
+
+        // It is done once.
+        let store = crate::Store::open(dir.path()).expect("opens");
+        assert!(projections(dir.path()) == migrated);
         drop(store);
     }
 

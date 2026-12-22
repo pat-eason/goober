@@ -36,6 +36,31 @@ export type Attached = {
 };
 
 /**
+ * Parameters of `terminal.close`.
+ */
+export type CloseTerminal = {
+  id: string;
+  /**
+   * Close it only if nothing would be lost. Otherwise nothing is done, and
+   * the answer says so in `refused`. Without this the program is ended,
+   * whatever it is.
+   */
+  only_if_idle?: boolean;
+};
+
+/**
+ * The answer to `terminal.close`.
+ */
+export type ClosedTerminal = {
+  /**
+   * Why it was not closed: `busy` or `unknown`, and only for a request with
+   * `only_if_idle`. Null once it is closed. Not an error, because those are
+   * written into the log, and what goes on in a terminal is not.
+   */
+  refused: TerminalActivity | null;
+};
+
+/**
  * Parameters of `terminal.detach`.
  */
 export type DetachTerminal = { view: number };
@@ -96,6 +121,11 @@ export type SpawnTerminal = {
    * those that every terminal gets.
    */
   env_allowlist?: Array<string>;
+  /**
+   * A shell whose program has ended and that this one comes in the place of.
+   * It takes over its name and its number, if they are of the same project.
+   */
+  in_place_of?: string;
   cols: number;
   rows: number;
 };
@@ -127,10 +157,16 @@ export type Terminal = {
    */
   owner: string;
   /**
-   * What the user has called it. Null when they have not, and then the app
-   * chooses what to show. A program cannot set it.
+   * What the user has called it. Null when they have not, and then it goes by
+   * its number. A program cannot set it.
    */
   name: StoredText | null;
+  /**
+   * The smallest that was free in its project when it started, or among the
+   * terminals of no project. It never changes. One that still runs or has a
+   * tab keeps its number from others. Null for that of a coding run.
+   */
+  number: number | null;
   /**
    * The folder it was started in.
    */
@@ -155,6 +191,12 @@ export type Terminal = {
 };
 
 /**
+ * Whether anything would be lost with a terminal that ends now, as far as the
+ * system can tell without a look at what runs or at what is on the screen.
+ */
+export type TerminalActivity = "idle" | "busy" | "unknown";
+
+/**
  * Parameters of `terminal.input`.
  */
 export type TerminalInput = {
@@ -177,6 +219,11 @@ export type TerminalScreen = {
    * taken: a view has no credit left, or Ctrl-S has stopped the output.
    */
   finishing: boolean;
+  /**
+   * Only `terminal.get` finds it out. Null in every other answer, after the
+   * program has ended, and for a coding run, which says itself what it does.
+   */
+  activity: TerminalActivity | null;
 };
 
 /**

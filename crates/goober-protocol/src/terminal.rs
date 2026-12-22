@@ -51,6 +51,10 @@ pub struct SpawnTerminal {
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<Vec<String>>"))]
     pub env_allowlist: Vec<String>,
+    /// A shell whose program has ended and that this one comes in the place of.
+    /// It takes over its name and its number, if they are of the same project.
+    #[serde(default)]
+    pub in_place_of: Option<String>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -77,9 +81,13 @@ pub struct Terminal {
     pub coding_run_id: Option<String>,
     /// `shell` or `coding_run`.
     pub owner: String,
-    /// What the user has called it. Null when they have not, and then the app
-    /// chooses what to show. A program cannot set it.
+    /// What the user has called it. Null when they have not, and then it goes by
+    /// its number. A program cannot set it.
     pub name: Option<StoredText>,
+    /// The smallest that was free in its project when it started, or among the
+    /// terminals of no project. It never changes. One that still runs or has a
+    /// tab keeps its number from others. Null for that of a coding run.
+    pub number: Option<u32>,
     /// The folder it was started in.
     pub cwd: StoredText,
     /// `running`, `exited`, or `lost` when the engine ended before it did.
@@ -103,6 +111,53 @@ pub struct TerminalScreen {
     /// The program has finished, and waits for the rest of its output to be
     /// taken: a view has no credit left, or Ctrl-S has stopped the output.
     pub finishing: bool,
+    /// Only `terminal.get` finds it out. Null in every other answer, after the
+    /// program has ended, and for a coding run, which says itself what it does.
+    pub activity: Option<TerminalActivity>,
+}
+
+/// Whether anything would be lost with a terminal that ends now, as far as the
+/// system can tell without a look at what runs or at what is on the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "terminal.ts"))]
+pub enum TerminalActivity {
+    /// The user's shell waits for a command, and nothing else runs in it.
+    Idle,
+    /// Something runs besides the shell, in the foreground, in the background or
+    /// stopped. Or the terminal was started for one program, which runs.
+    Busy,
+    /// Neither can be said. The shell may be reading its startup files, or
+    /// something was typed at its prompt and not sent.
+    Unknown,
+}
+
+/// Parameters of `terminal.close`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "terminal.ts", optional_fields)
+)]
+pub struct CloseTerminal {
+    pub id: String,
+    /// Close it only if nothing would be lost. Otherwise nothing is done, and
+    /// the answer says so in `refused`. Without this the program is ended,
+    /// whatever it is.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>"))]
+    pub only_if_idle: bool,
+}
+
+/// The answer to `terminal.close`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "terminal.ts"))]
+pub struct ClosedTerminal {
+    /// Why it was not closed: `busy` or `unknown`, and only for a request with
+    /// `only_if_idle`. Null once it is closed. Not an error, because those are
+    /// written into the log, and what goes on in a terminal is not.
+    pub refused: Option<TerminalActivity>,
 }
 
 /// The payload of the live message `terminal.screen_ready`: the terminal can be
@@ -293,6 +348,22 @@ mod tests {
     }
 
     #[test]
+    fn whoever_closes_without_a_condition_ends_what_runs() {
+        let close = |params| serde_json::from_value::<CloseTerminal>(params);
+        assert!(!close(json!({"id": "x"})).expect("parse").only_if_idle);
+        let careful = json!({"id": "x", "only_if_idle": true});
+        assert!(close(careful).expect("parse").only_if_idle);
+        // A condition that is not understood must not count as none.
+        for wrong in [
+            json!({"id": "x", "only_if_idel": true}),
+            json!({"id": "x", "only_if_idle": "true"}),
+            json!({"id": "x", "only_if_idle": null}),
+        ] {
+            close(wrong.clone()).expect_err(&wrong.to_string());
+        }
+    }
+
+    #[test]
     fn credit_to_begin_with_is_a_number_of_bytes() {
         for credit in [json!(-1), json!(1.5), json!(4_294_967_296_u64), json!("1")] {
             let attach = json!({"id": "x", "view": 1, "credit": credit});
@@ -308,6 +379,7 @@ mod tests {
             cwd: Some("/canary".to_owned()),
             project_id: None,
             env_allowlist: vec!["canary".to_owned()],
+            in_place_of: None,
             cols: 80,
             rows: 24,
         };

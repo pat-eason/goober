@@ -6,13 +6,13 @@ use goober_protocol::workspace::{Limits, Page, StoredText, Versioned};
 use goober_pty::ExitStatus;
 use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx};
 
-use super::names;
+use super::{names, numbers};
 use crate::services::workspace::{Rows, WorkspaceError, text};
 
 /// The number of the event that made it comes last.
 const TERMINAL: &str = "
     SELECT t.id, t.project_id, t.coding_run_id, t.owner, c.body, t.state, t.exit_code, e.ts,
-      t.name_content_id, n.body, t.created_seq
+      t.name_content_id, n.body, t.number, t.created_seq
     FROM terminal AS t
       JOIN events AS e ON e.seq = t.created_seq
       LEFT JOIN content AS c ON c.id = t.cwd_content_id
@@ -25,6 +25,7 @@ fn terminal(row: &Row<'_>) -> rusqlite::Result<Terminal> {
         coding_run_id: row.get(2)?,
         owner: row.get(3)?,
         name: text(row, 8, 9)?,
+        number: row.get(10)?,
         cwd: row
             .get::<_, Option<String>>(4)?
             .map_or(StoredText::Purged, StoredText::Text),
@@ -74,7 +75,7 @@ pub(super) fn list(
     let found = db.rows(
         &sql,
         (before, limit as i64 + 1, params.project_id.as_deref()),
-        |row| Ok((row.get::<_, i64>(10)?, terminal(row)?)),
+        |row| Ok((row.get::<_, i64>(11)?, terminal(row)?)),
     )?;
     let more = found.len() > limit;
     let last = found.get(limit - 1).map(|(seq, _)| seq.unsigned_abs());
@@ -88,7 +89,10 @@ pub(super) fn list(
 /// Who a terminal is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Owner {
-    Shell,
+    Shell {
+        /// One that has ended and that this one comes in the place of.
+        in_place_of: Option<String>,
+    },
     /// The coding run with this id, which has to be in the database already.
     CodingRun(Id),
 }
@@ -96,7 +100,7 @@ pub enum Owner {
 impl Owner {
     pub(super) fn as_str(&self) -> &'static str {
         match self {
-            Self::Shell => "shell",
+            Self::Shell { .. } => "shell",
             Self::CodingRun(_) => "coding_run",
         }
     }
@@ -110,17 +114,21 @@ pub(super) fn enter(
     project: Option<&Id>,
     cwd: &str,
 ) -> Result<(), StoreError> {
-    let run = match owner {
-        Owner::Shell => None,
-        Owner::CodingRun(run) => Some(run),
+    let (run, name, number) = match owner {
+        Owner::Shell { in_place_of } => {
+            let called = numbers::next(tx, project, in_place_of.as_deref())?;
+            (None, called.name, Some(i64::from(called.number)))
+        }
+        // It goes by the name of its tool.
+        Owner::CodingRun(run) => (Some(run), names::of_run(tx, run)?, None),
     };
-    let name = run.map(|run| names::of_run(tx, run)).transpose()?.flatten();
     let cwd = tx.text(ContentKind::PATH, cwd);
     tx.append(
         NewEvent::new(Actor::User, "terminal.started", "terminal", id)
             .data("owner", owner.as_str())
             .data("project_id", project)
             .data("coding_run_id", run)
+            .data("number", number)
             .row(RowChange::insert(
                 "terminal",
                 [("id", id.into())],
@@ -130,6 +138,7 @@ pub(super) fn enter(
                     ("owner", owner.as_str().into()),
                     ("cwd_content_id", (&cwd).into()),
                     ("name_content_id", name.as_ref().into()),
+                    ("number", number.into()),
                     ("state", "running".into()),
                     ("created_seq", Value::SEQ),
                 ],

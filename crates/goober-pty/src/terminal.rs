@@ -1,6 +1,7 @@
 //! One running terminal.
 
 use std::future::poll_fn;
+use std::io;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::thread;
@@ -10,7 +11,7 @@ use alacritty_terminal::grid::Dimensions;
 use rustix::process::Pid;
 
 use crate::error::PtyError;
-use crate::pty::{self, End, Master, Process, Pty, Slave};
+use crate::pty::{self, End, Line, Master, Process, Pty, Slave};
 use crate::ring::OutputRing;
 use crate::screen::{Grid, Screen, TermSize};
 use crate::snapshot::{Capture, LiveScreen, Snapshot};
@@ -89,6 +90,9 @@ pub struct Terminal {
 struct Shared {
     process: Box<dyn Process>,
     master: Master,
+    /// Until everything that the program printed has been read. None as well for
+    /// a program that the terminal does not control.
+    slave: Mutex<Option<Slave>>,
     session: Mutex<Session>,
     exit: Mutex<Exit>,
     exited: Condvar,
@@ -116,13 +120,13 @@ impl Terminal {
         let pid = process.id();
         // What the terminal's thread works on reaches it only once there is
         // one. Without, it is still here to be cleaned up.
-        let (hand_over, take) = std::sync::mpsc::sync_channel::<(Arc<Shared>, _)>(1);
+        let (hand_over, take) = std::sync::mpsc::sync_channel::<Arc<Shared>>(1);
         let started = thread::Builder::new()
             .name(format!("pty-{pid}"))
             .stack_size(READER_STACK)
             .spawn(move || {
-                if let Ok((shared, slave)) = take.recv() {
-                    shared.run(slave);
+                if let Ok(shared) = take.recv() {
+                    shared.run();
                 }
             });
         if let Err(err) = started {
@@ -132,16 +136,24 @@ impl Terminal {
         // Holding on to a terminal that nothing will revoke would keep it open
         // for ever.
         let controlled = Pid::from_raw(pid).is_some_and(|pid| master.controls(pid));
-        let slave = controlled.then_some(slave);
         let shared = Arc::new(Shared {
             process,
             master,
+            slave: Mutex::new(controlled.then_some(slave)),
             session: Mutex::new(Session::new(size, grid)),
             exit: Mutex::default(),
             exited: Condvar::new(),
         });
-        let _ = hand_over.send((Arc::clone(&shared), slave));
+        let _ = hand_over.send(Arc::clone(&shared));
         Ok(Self { shared })
+    }
+
+    /// How the terminal stands with its program right now. Fails when nobody can
+    /// tell any more, because the program has ended.
+    pub fn line(&self) -> io::Result<Line> {
+        let slave = self.shared.slave();
+        let slave = slave.as_ref().ok_or(io::ErrorKind::NotConnected)?;
+        Line::read(&self.shared.master, slave)
     }
 
     /// Process id of the program, which leads the terminal's session.
@@ -284,10 +296,14 @@ impl Shared {
         self.exit.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn slave(&self) -> MutexGuard<'_, Option<Slave>> {
+        self.slave.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The terminal's thread: read until the terminal closes, then collect the
     /// exit status. However long that takes, `slave` keeps what the program
     /// printed from being thrown away.
-    fn run(&self, slave: Option<Slave>) {
+    fn run(&self) {
         let mut buf = vec![0; READ_BUFFER];
         while let Ok(n @ 1..) = self.master.read(&mut buf) {
             let (answer, views) = self.session().output(&buf[..n]);
@@ -298,7 +314,7 @@ impl Shared {
                 view.wait_for_room();
             }
         }
-        drop(slave);
+        self.slave().take();
         self.session().end();
         let status = self.process.wait();
         let waiting = {
