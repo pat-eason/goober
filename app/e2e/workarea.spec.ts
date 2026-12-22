@@ -336,8 +336,9 @@ test("arrange_by_menu_keys: in its row, into another pane and to every edge", as
     `Terminal 3 [Terminal 4] | ${SESSION} Terminal 1 [Terminal 2]`,
   );
   // And what is on display is what the engine has.
-  const { layout } = await desk.stored();
-  expect(layout).toMatchObject({ split: { direction: "row", ratio: 0.5 } });
+  await expect
+    .poll(async () => (await desk.stored()).layout)
+    .toMatchObject({ split: { direction: "row", ratio: 0.5 } });
   expect(await violations(desk.page)).toEqual([]);
 });
 
