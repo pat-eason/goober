@@ -13,6 +13,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { readingOf, useReadings } from "../context-meter/data.ts";
 import { plainName, written } from "../identifiers/names.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
@@ -340,13 +341,16 @@ function Notices({
   useShown(conversation);
   const text = useDraft(line);
   const answered = new Set(before);
-  let full: Message | undefined;
+  let last: Message | undefined;
   for (const message of conversation.messages()) {
     if (message.agent_id === null || message.body === null) continue;
     answered.add(message.agent_id);
-    full = message.context?.nearly_full ? message : undefined;
+    last = message;
   }
-  const fullFor = participants.find(({ id }) => id === full?.agent_id);
+  const lastOne = participants.find(({ id }) => id === last?.agent_id);
+  // What the reply says about itself is from when it began. The meter of the
+  // agent is on the same screen, so this goes by the same reading.
+  const use = readingOf(useReadings(line), lastOne?.id) ?? last?.context;
   const strangers =
     text.trim() === ""
       ? []
@@ -356,10 +360,10 @@ function Notices({
         );
   return (
     <>
-      {full && fullFor && (
+      {use?.nearly_full && lastOne && (
         <NearlyFull
-          message={full}
-          name={plainName(fullFor.agent.name)}
+          use={use}
+          name={plainName(lastOne.agent.name)}
           project={project}
         />
       )}
