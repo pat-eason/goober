@@ -385,8 +385,11 @@ mod tests {
         drop(store);
     }
 
-    /// A shell as builds stored it that knew of no numbers.
+    /// A shell as builds stored it that knew of no numbers. It starts later than
+    /// the one before it: the app counted those of one millisecond by their ids,
+    /// which are random then.
     fn old_shell(tx: &mut crate::WriteTx<'_>, project: Option<&Id>) -> Id {
+        std::thread::sleep(std::time::Duration::from_millis(2));
         let id = Id::new();
         let cwd = tx.text(ContentKind::PATH, "/somewhere");
         let row = RowChange::insert(
