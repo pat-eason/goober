@@ -7,7 +7,7 @@ import type { CompareWith, FileList } from "@goober/protocol";
 import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
-import { type ChangesSeen, lookAtChanges } from "./changes.ts";
+import { type ChangesSeen, isOpen, lookAtChanges } from "./changes.ts";
 import { Look, type Seen, Turns } from "./look.ts";
 import { FolderWatch } from "./watching.ts";
 
@@ -16,12 +16,14 @@ const LINGERS_MS = 1_000;
 /** Lists of files at once. A tree can have many folders open. */
 const LISTS = 4;
 
+type CanBeOld = Pick<Look<unknown>, "refresh">;
+
 export class OpenFolder {
   readonly id: string;
   readonly watch: FolderWatch;
   readonly #changes = new Map<CompareWith, Look<ChangesSeen>>();
   readonly #lists = new Map<string, Look<FileList>>();
-  readonly #others = new Set<Look<unknown>>();
+  readonly #others = new Set<CanBeOld>();
   readonly #turns = new Turns(LISTS);
 
   constructor(id: string) {
@@ -37,7 +39,7 @@ export class OpenFolder {
   changes(compare: CompareWith): Look<ChangesSeen> {
     const look =
       this.#changes.get(compare) ??
-      new Look(() => lookAtChanges(this.id, compare));
+      new Look(() => lookAtChanges(this.id, compare), isOpen);
     this.#changes.set(compare, look);
     return look;
   }
@@ -48,13 +50,16 @@ export class OpenFolder {
     const params = { workspace_id: this.id, folder, show_ignored };
     const look =
       this.#lists.get(key) ??
-      new Look(() => this.#turns.take(() => call("files.list", params)));
+      new Look(
+        () => this.#turns.take(() => call("files.list", params)),
+        ({ marks }) => marks === "unknown",
+      );
     this.#lists.set(key, look);
     return look;
   }
 
   /** The same for a question of somebody else, for as long as they have it. */
-  follow(look: Look<unknown>): () => void {
+  follow(look: CanBeOld): () => void {
     this.#others.add(look);
     return () => this.#others.delete(look);
   }

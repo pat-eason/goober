@@ -3,10 +3,14 @@
 // says it before the agent can answer: nobody is asked anything here, and the
 // engine adds nobody while agents are answering.
 
-import type { ProviderChanged, Session } from "@goober/protocol";
+import type { Session } from "@goober/protocol";
 import { useEffect, useRef, useState } from "react";
 import { plainName, written } from "../identifiers/names.tsx";
-import { addSessionAgent, useAll } from "../nav/data/workspace.ts";
+import {
+  type AgentEntry,
+  addSessionAgent,
+  useAll,
+} from "../nav/data/workspace.ts";
 import { PROJECTS, placeOf } from "../nav/places.ts";
 import { toast } from "../settings/parts/messages.ts";
 import {
@@ -16,37 +20,30 @@ import {
   useAction,
 } from "../settings/parts/parts.tsx";
 import { providerName } from "../settings/providers.ts";
+import type { Line } from "./data/conversation.ts";
+import { type Joined, leaveNotice, wasRead } from "./data/joined.ts";
+
+// One who was made for a session joins it on another screen.
+export { leaveNotice };
 
 const names = new Intl.ListFormat("en");
 
-/** An agent who joined through a provider that is new to the session. */
-export interface Joined {
-  session: string;
-  agent: string;
-  change: ProviderChanged;
+/** Adds the agent, and tells the user about it in this line. */
+export async function join(
+  { session, thread }: Line,
+  { id, name }: AgentEntry,
+): Promise<void> {
+  const { provider_changed: change } = await addSessionAgent(session, id);
+  if (change) leaveNotice({ session, thread, agent: id, change });
+  else toast({ text: `${plainName(name)} takes part now.` });
 }
-
-/**
- * One who was made for a session joined it on another screen. What there is to
- * say about that waits here for the session, until the user has read it.
- */
-let waiting: Joined | undefined;
-
-export const leaveNotice = (joined: Joined): void => {
-  waiting = joined;
-};
-
-export const noticeFor = (session: string): Joined | undefined =>
-  waiting?.session === session ? waiting : undefined;
 
 export function JoinForm({
   session,
   close,
-  joined,
 }: {
   session: Session;
   close: () => void;
-  joined: (joined: Joined) => void;
 }) {
   const agents = useAll("agents");
   const others = [...agents.values()].filter(
@@ -78,13 +75,6 @@ export function JoinForm({
         </div>
       </div>
     );
-  const add = async () => {
-    const name = plainName(agent.name);
-    const answer = await addSessionAgent(session.id, agent.id);
-    const change = answer.provider_changed;
-    if (change) joined({ session: session.id, agent: agent.id, change });
-    else toast({ text: `${name} takes part now.` });
-  };
   return (
     <form
       ref={form}
@@ -92,7 +82,7 @@ export function JoinForm({
       aria-label="Add an agent to this session"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (await run(add)) close();
+        if (await run(() => join({ session: session.id }, agent))) close();
       }}
     >
       <Choice
@@ -124,15 +114,10 @@ const focusOnce = (link: HTMLAnchorElement | null) => link?.focus();
 
 /**
  * What the engine said when the agent joined. It stays until the user has read
- * it, and the composer says it once more when the agent is asked.
+ * it or the agent was asked, and the composer says it once more right before.
  */
-export function JoinedNotice({
-  joined: { agent, change },
-  dismiss,
-}: {
-  joined: Joined;
-  dismiss: () => void;
-}) {
+export function JoinedNotice({ joined }: { joined: Joined }) {
+  const { agent, change } = joined;
   const agents = useAll("agents");
   const name = plainName(agents.get(agent)?.name, "The new agent");
   const before = names.format(change.before.map(providerName));
@@ -144,13 +129,7 @@ export function JoinedNotice({
         when {name} is asked. Until now it went to {before}.
       </p>
       <div className="buttons">
-        <Button
-          weight="quiet"
-          onClick={() => {
-            waiting = undefined;
-            dismiss();
-          }}
-        >
+        <Button weight="quiet" onClick={() => wasRead(joined)}>
           Got it
         </Button>
       </div>

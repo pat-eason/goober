@@ -16,41 +16,65 @@ use super::{Rows, Workspace, WorkspaceError, profile, projects, words};
 use crate::connection::AppOrigin;
 use crate::services::decisions;
 
-/// Whether an answer says how the user began a session that has no title. That
-/// is something they said, so whoever is given titles is not given this. Only
-/// the app is, which proves itself with an [`AppOrigin`].
+/// Whether an answer says how the user began a session or a thread that has no
+/// title. That is something they said, so whoever is given titles is not given
+/// this. Only the app is, which proves itself with an [`AppOrigin`].
 #[derive(Clone, Copy)]
-pub(super) struct FirstWords(bool);
+pub(in crate::services) struct FirstWords(bool);
 
 impl FirstWords {
-    pub(super) const UNTOLD: Self = Self(false);
+    pub(in crate::services) const UNTOLD: Self = Self(false);
+    /// So that a test of what is not told can show that it would see it.
+    #[cfg(test)]
+    pub(in crate::services) const TOLD: Self = Self(true);
 
-    pub(super) fn for_app(_: &AppOrigin) -> Self {
+    pub(in crate::services) fn for_app(_: &AppOrigin) -> Self {
         Self(true)
+    }
+
+    pub(in crate::services) fn is_told(self) -> bool {
+        self.0
     }
 }
 
-/// The first text of the user in the main line that is still there: one that was
-/// purged has no content row. A message that waits for its turn has no place
-/// yet, so it only counts when no other does. The index on the places finds the
-/// first one without a look at the rest, however long the conversation is. 400
-/// characters are enough for the first words, whatever is in front of them.
-const SAID: &str = "
-    CASE WHEN s.title_content_id IS NULL THEN coalesce(
-      (SELECT substr(c.body, 1, 400) FROM message AS m JOIN content AS c ON c.id = m.body_content_id
-       WHERE m.session_id = s.id AND m.thread_id IS NULL AND m.placed_seq IS NOT NULL
-         AND m.kind = 'chat' AND m.author = 'user'
-       ORDER BY m.placed_seq LIMIT 1),
-      (SELECT substr(c.body, 1, 400) FROM message AS m JOIN content AS c ON c.id = m.body_content_id
-       WHERE m.session_id = s.id AND m.thread_id IS NULL AND m.placed_seq IS NULL
-         AND m.kind = 'chat' AND m.author = 'user'
-       ORDER BY m.created_seq LIMIT 1))
-    END";
+/// A column with the first text of the user in a line that is still there: one
+/// that was purged has no content row. Null when the line has a title. The three
+/// are columns: that title, the session, and the thread, or `NULL` for the main
+/// line.
+///
+/// A message that waits for its turn has no place yet, so it only counts when no
+/// other does. The index on the places finds the first one without a look at the
+/// rest, however long the conversation is. 400 characters are enough for the
+/// first words, whatever is in front of them.
+pub(in crate::services) fn said(title: &str, session: &str, thread: &str) -> String {
+    let first = |place: &str, order: &str| {
+        format!(
+            "(SELECT substr(c.body, 1, 400) FROM message AS m
+                JOIN content AS c ON c.id = m.body_content_id
+              WHERE m.session_id = {session} AND m.thread_id IS {thread}
+                AND m.placed_seq {place} AND m.kind = 'chat' AND m.author = 'user'
+              ORDER BY m.{order} LIMIT 1)"
+        )
+    };
+    format!(
+        "CASE WHEN {title} IS NULL THEN coalesce({}, {}) END",
+        first("IS NOT NULL", "placed_seq"),
+        first("IS NULL", "created_seq")
+    )
+}
+
+fn said_in_main_line() -> String {
+    said("s.title_content_id", "s.id", "NULL")
+}
 
 /// The event that made it comes last but one. The assistant's own conversation
 /// is not one of these.
 fn select(first_words: FirstWords) -> String {
-    let said = if first_words.0 { SAID } else { "NULL" };
+    let said = if first_words.is_told() {
+        said_in_main_line()
+    } else {
+        "NULL".to_owned()
+    };
     format!(
         "SELECT s.id, s.project_id, s.title_content_id, t.body, s.state,
            (SELECT json_group_array(m.agent_id ORDER BY m.position) FROM session_agent AS m
@@ -108,13 +132,14 @@ impl Workspace {
         &self,
         sessions: BTreeSet<String>,
     ) -> Result<BTreeMap<String, String>, WorkspaceError> {
-        if !self.first_words.0 || sessions.is_empty() {
+        if !self.first_words.is_told() || sessions.is_empty() {
             return Ok(BTreeMap::new());
         }
         self.read(move |r| {
             let sql = format!(
-                "SELECT s.id, {SAID} FROM session AS s
-                 WHERE s.kind = 'chat' AND s.id IN (SELECT value FROM json_each(?1))"
+                "SELECT s.id, {} FROM session AS s
+                 WHERE s.kind = 'chat' AND s.id IN (SELECT value FROM json_each(?1))",
+                said_in_main_line()
             );
             let said = r.rows(&sql, [json!(sessions).to_string()], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))

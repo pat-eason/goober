@@ -1293,6 +1293,15 @@ from a parked one are not parked, and new ones can branch from it.
 one removes it. `thread.renamed` has the ids of both titles and no text. Where a
 thread came back before, agents go on seeing the title it had then.
 
+**A thread without a title** is known by its `first_words`, like a session (see
+[State and events](#state-and-events)): how the user began in the thread itself,
+on one line and at most 60 characters long. Agents that the message is for are left out when they
+come first, because the app begins a message in a thread with one of them. When
+nothing else was said, they are what there is. Only the app gets the first words,
+from the methods that begin with `thread.` and from the search, and what is said
+there about how they are read and what is left of them holds here as well.
+Agents are told such a thread by its number in the session, as before.
+
 ### The end of a thread
 
 A thread ends in one of four ways. Its result comes back to the line it branched
@@ -2941,7 +2950,8 @@ A session without a title is no result of its own, but what was said in it is. A
 result in such a session has its `session_first_words`, and so has each session
 in a preview. They are read from the message when the answer is made, and only
 for the app. The index has that message like any other, and no copy of it for
-the session.
+the session. The same goes for a thread without a title and its `first_words` in
+a preview.
 
 A `scope` narrows a search to one channel or project. Agents are in neither.
 

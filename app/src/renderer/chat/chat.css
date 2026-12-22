@@ -52,6 +52,11 @@
   min-width: 0;
 }
 
+/* A sentence is as high as the buttons beside it, and a field is higher. */
+.session-join > p {
+  align-self: center;
+}
+
 .session-end {
   display: flex;
   flex: none;
@@ -221,6 +226,23 @@
   content: "";
 }
 
+/* An agent stops there with its own mark, the one that it has in the header. The
+   name beside it says the same, and a ring is left for everybody else. */
+.message > header > .avatar {
+  --size: min(calc(22px * var(--text-scale)), 30px);
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--log-reach) - var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  margin-block: auto;
+  font-size: calc(var(--size) * 0.55);
+}
+
+.message:has(> :where(header) > .avatar)::before {
+  display: none;
+}
+
 /* Pointed at from elsewhere, also for somebody who uses the mouse. */
 .message[data-pointed] {
   outline: var(--edge-focus) solid var(--color-focus);
@@ -232,6 +254,7 @@
 }
 
 .message > header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -251,6 +274,7 @@
 }
 
 .message-actions {
+  position: relative;
   display: flex;
   gap: var(--space-1);
   margin-block: calc(-1 * var(--space-2));
@@ -259,24 +283,34 @@
 
 /* There for whoever points at the message or is in it with the keyboard. Until
    then it cannot be reached, or Tab would stop at each of them. */
-.message :is(.message-actions, .message-time) {
+.message :is(.message-actions, .message-time, .code-actions) {
   visibility: hidden;
 }
 
-.message:is(:hover, :focus-within) :is(.message-actions, .message-time),
+.message:is(:hover, :focus-within)
+  :is(.message-actions, .message-time, .code-actions),
 .message-waiting .message-actions {
   /* And not `visible`: all of the conversation can be hidden behind a tab. */
   visibility: inherit;
 }
 
-.message-actions .button {
-  min-height: 28px;
+:is(.message-actions, .code-actions) .button {
+  min-width: 32px;
+  min-height: 32px;
   padding-inline: 7px;
+}
+
+.message-actions .button[data-deletes] {
+  margin-inline-start: var(--space-4);
 }
 
 .message-cost {
   margin-block-start: var(--space-2);
   font-variant-numeric: tabular-nums;
+}
+
+.message-cost::first-letter {
+  text-transform: uppercase;
 }
 
 /* All the digits, for whoever is in the message or the question with the
@@ -418,6 +452,11 @@
   border-block-start: var(--edge) solid var(--color-card-edge-strong);
 }
 
+/* What has a frame begins as far below the name as the letters of a text do. */
+.text > :is(.code-block, .table):first-child {
+  margin-block-start: var(--space-2);
+}
+
 .text :not(pre) > code {
   padding: 1px 5px;
   background: var(--color-well);
@@ -426,10 +465,16 @@
 }
 
 .code-block {
-  overflow: clip;
   background: var(--color-well);
   border: var(--edge) solid var(--color-panel-edge);
   border-radius: var(--radius-card);
+}
+
+/* Its room is always there, so the code never lies below it and never moves. */
+.code-actions {
+  position: relative;
+  float: inline-end;
+  margin: var(--space-1);
 }
 
 .code-block figcaption {
@@ -497,6 +542,14 @@
   font-family: var(--font-code);
   font-size: var(--text-code);
   unicode-bidi: isolate;
+}
+
+.text :is(.code, .hidden-character) {
+  font-size: var(--text-code-inside);
+}
+
+.text .code .hidden-character {
+  font-size: inherit;
 }
 
 .link {
@@ -663,14 +716,24 @@
 .mentions {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   max-height: 30vh;
   margin: -5px 0 var(--space-1) -7px;
   padding: var(--space-1);
-  overflow-y: auto;
   background: var(--color-well);
   border: var(--edge) solid var(--color-well-edge);
   border-radius: var(--radius-card);
+}
+
+.mentions > [role="listbox"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mentions-help {
+  padding: var(--space-1) 8px;
 }
 
 .mention-option {
@@ -760,7 +823,8 @@
 
 /* Two conversations side by side in a small window. Buttons that have a picture
    leave their word, and the agents their names, to the tooltip and to a screen
-   reader, so that each header and each field keeps to one row. */
+   reader, so that each header and each field keeps to one row. A header that
+   can't goes on in a second one, or it would cut off who takes part. */
 @container session (width < 520px) {
   .composer-row > .button > .word,
   .session-header [data-level="calm"] > .name,
@@ -773,13 +837,23 @@
   }
 
   .session-header {
+    flex-wrap: wrap;
     gap: var(--space-2);
+  }
+
+  .session-header > .session-who {
+    flex-basis: auto;
   }
 }
 
-/* Very little height: what was said keeps some of it. */
+/* Very little height: what was said keeps some of it, and less than otherwise
+   when there is a notice above the field. The button that sends stays in view. */
 @media (height < 520px) {
   .composer textarea {
     min-height: calc(var(--text-reading) * 1.5);
+  }
+
+  .talk-end {
+    max-height: calc(100% - var(--text-reading) * 3);
   }
 }

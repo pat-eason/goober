@@ -42,27 +42,30 @@ export function Name({
   );
 }
 
-/** What a session is known by. Undefined for one that is gone. */
-type Called = Pick<Session, "title" | "first_words"> | undefined;
+/** What a session or a thread is known by. Undefined for one that is gone. */
+type Known = Pick<Session, "title" | "first_words"> | undefined;
 
 /** How it began, if it has no title. A message can have anything in it. */
-export const beginning = (session: Called): string =>
-  session?.title ? "" : marked(session?.first_words ?? "");
+export const beginning = (of: Known): string =>
+  of?.title ? "" : marked(of?.first_words ?? "");
 
 /**
  * What a session is called, everywhere: its title, or else how the user began
  * it. Only where nothing was said it is untitled. In a sentence what was said is
- * quoted, so that it doesn't run into the rest.
+ * quoted, so that it doesn't run into the rest. For a thread the same, with
+ * `none` for one in which nothing was said.
  */
 export function SessionName({
   of,
+  none = "Untitled session",
   quoted = false,
 }: {
-  of: Called;
+  of: Known;
+  none?: string;
   quoted?: boolean;
 }) {
   const words = beginning(of);
-  if (words === "") return <Name of={of?.title} none="Untitled session" />;
+  if (words === "") return <Name of={of?.title} none={none} />;
   const quote = quoted ? '"' : "";
   return (
     <>
@@ -77,7 +80,7 @@ export function SessionName({
 
 /** As part of a sentence, where what was said has to look like it. */
 export function plainSession(
-  session: Called,
+  session: Known,
   none = "Untitled session",
 ): string {
   const words = beginning(session);

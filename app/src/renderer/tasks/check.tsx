@@ -85,7 +85,7 @@ export function Compare({ session: { id } }: { session: Session }) {
             ) : (
               <>
                 {" "}
-                (<Amount micro={micro} /> {CHECK.atMost})
+                (<Amount micro={micro} isMost /> {CHECK.atMost})
               </>
             )}
           </span>

@@ -152,6 +152,7 @@ test("blocks", () => {
       "p(<script>alert(1)</script>/<b>x</b>)",
     ],
     ["a\r\nb\r\n\r\nc", "p(a/b) p(c)"],
+    ["```\r\na\r\nb\r\n```\r\n", "code:(a\nb\n)"],
     ["", ""],
     ["\n\n", ""],
   ] as const)

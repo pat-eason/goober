@@ -113,6 +113,45 @@ test("a draft is there for every window, and goes with its session", () => {
   expect(one.draft(LINE)).toBe("");
 });
 
+test("what the app has begun is nothing that the user has written", () => {
+  const outbox = new Outbox("one", shelf, post);
+  outbox.begin(THREAD, "@finch ");
+  expect(outbox.draft(THREAD)).toBe("@finch ");
+  expect(outbox.hasWritten(THREAD)).toBe(false);
+  // Also in another window.
+  expect(new Outbox("two", shelf, post).hasWritten(THREAD)).toBe(false);
+  // What was taken back goes in its place, and not after it.
+  outbox.addToDraft(THREAD, "@margo why?");
+  expect(outbox.draft(THREAD)).toBe("@margo why?");
+  expect(outbox.hasWritten(THREAD)).toBe(true);
+  // It never takes the place of something that somebody has written.
+  outbox.begin(THREAD, "@finch ");
+  expect(outbox.draft(THREAD)).toBe("@margo why?");
+  // Written by the user, the same is theirs.
+  outbox.setDraft(THREAD, "@finch ");
+  expect(outbox.hasWritten(THREAD)).toBe(true);
+  outbox.setDraft(THREAD, "");
+  outbox.begin(THREAD, "@finch ");
+  outbox.forget("s");
+  expect(shelf.all.size).toBe(0);
+});
+
+test("it begins the same way again for as long as the user leaves it there", () => {
+  const outbox = new Outbox("one", shelf, post);
+  outbox.begin(THREAD, "@finch ");
+  outbox.setDraft(THREAD, "@finch why?");
+  expect(outbox.hasWritten(THREAD)).toBe(true);
+  outbox.beginAgain(THREAD);
+  expect(outbox.draft(THREAD)).toBe("@finch ");
+  expect(outbox.hasWritten(THREAD)).toBe(false);
+  outbox.setDraft(THREAD, "why?");
+  outbox.beginAgain(THREAD);
+  expect(outbox.draft(THREAD)).toBe("");
+  outbox.setDraft(THREAD, "@finch why?");
+  outbox.beginAgain(THREAD);
+  expect(outbox.draft(THREAD)).toBe("");
+});
+
 test("a draft that does not fit is still there in this window", () => {
   const outbox = new Outbox("one", shelf, post);
   outbox.setDraft(LINE, "short");

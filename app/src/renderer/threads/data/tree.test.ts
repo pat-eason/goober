@@ -24,6 +24,7 @@ function threads(...all: string[]): Map<string, Thread> {
       fork_place: 1,
       depth: (found.get(parent ?? "")?.depth ?? 0) + 1,
       title: null,
+      first_words: null,
       status: status as ThreadStatus,
       merge_mode: null,
       origin: null,
