@@ -114,8 +114,9 @@ test("copy_answer_and_code: what is shown is what goes along", async ({
 
   // What nobody can see is named, here and where it goes.
   await ask(ws, session, "Plain words.");
-  await answers(page).last().hover();
   const plain = answers(page).last().locator(".text");
+  await expect(plain).toHaveText("Plain words.");
+  await answers(page).last().hover();
   await answers(page)
     .last()
     .getByRole("button", { name: "Copy this message" })
@@ -123,6 +124,7 @@ test("copy_answer_and_code: what is shown is what goes along", async ({
   expect((await copies()).at(-1)).toBe(await plain.innerText());
   await ask(ws, session, "Pay to \u{202e}moc.live\n\n```\na\u{202e}b\n```");
   const hidden = answers(page).last();
+  await expect(hidden).toContainText("Pay to");
   await hidden.hover();
   await hidden.getByRole("button", { name: "Copy this message" }).click();
   const words = "Copied with hidden characters shown";
