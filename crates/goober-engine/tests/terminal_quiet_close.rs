@@ -6,7 +6,7 @@ mod terminal;
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{Engine, temp_dir, wait_for};
 use nix::sys::signal::{Signal, kill};
@@ -71,7 +71,11 @@ fn is_refused(app: &mut App, id: &str, why: &str) {
 
 #[track_caller]
 fn closes(app: &mut App, id: &str) {
-    let answer = close_if_idle(app, id);
+    // On a slow machine a shell can still be on its way to its rest.
+    let answer = wait_for("an answer that is certain", || {
+        let answer = close_if_idle(app, id);
+        (answer["result"]["refused"] != "unknown").then_some(answer)
+    });
     assert_eq!(answer["result"], json!({ "refused": null }), "{answer}");
     let now = app.call("terminal.get", json!({ "id": id }));
     assert_ne!(now["value"]["state"], "running", "{now}");
@@ -383,6 +387,26 @@ fn terminal_quiet_what_was_just_sent_is_not_lost() {
     }
 }
 
+/// For a moment after a key nobody knows what comes of it, also when the shell
+/// waits again already.
+#[test]
+fn terminal_quiet_a_key_gets_its_time() {
+    let (engine, _) = engine("/bin/zsh");
+    let mut app = App::enter(&engine);
+    let Shell { id, .. } = open(&mut app);
+    let before = Instant::now();
+    app.input(&id, "\r");
+    loop {
+        let found = activity(&mut app, &id);
+        // Measured after the answer, so it was not later than this.
+        if before.elapsed() >= Duration::from_millis(300) {
+            break;
+        }
+        assert_eq!(found, "unknown");
+    }
+    becomes(&mut app, &id, "idle");
+}
+
 /// What is sent while a terminal is being closed is either refused, or the
 /// terminal stays.
 #[test]
@@ -390,8 +414,15 @@ fn terminal_quiet_typing_stops_the_close() {
     let (engine, home) = engine("/bin/zsh");
     let mut app = App::enter(&engine);
     for round in 0..16_u64 {
-        let Shell { id, .. } = open(&mut app);
+        let Shell { id, view } = open(&mut app);
+        // Or the engine takes nobody to be at the other end.
+        app.read_to(view, "ready> ");
         let file = format!("made{round}");
+        // After a key the engine takes longer. What is typed at the beginning of
+        // that has long been done at its end, and was typed all the same.
+        if round % 2 == 0 {
+            app.input(&id, "\r");
+        }
         let asked = app.send("terminal.close", json!({"id": id, "only_if_idle": true}));
         std::thread::sleep(Duration::from_millis(round * 4));
         let line = format!("touch {file}\r");
@@ -415,6 +446,35 @@ fn terminal_quiet_typing_stops_the_close() {
             assert_eq!(written["result"], json!({}), "{written}");
             wait_for("the file", || home.join(&file).exists().then_some(()));
             app.call("terminal.close", json!({ "id": id }));
+        }
+    }
+}
+
+/// Once a shell was told to end it takes no more commands, however long it needs
+/// for that. Whoever types one hears that it was not taken.
+#[test]
+fn terminal_quiet_a_shell_that_leaves_takes_nothing() {
+    let (engine, home) = engine("/bin/zsh");
+    let slow = "PS1='ready> '\ntrap 'touch leaves; sleep 1; exit' HUP\n";
+    fs::write(home.join(".zshrc"), slow).expect("writes");
+    let mut app = App::enter(&engine);
+    let Shell { id, .. } = open(&mut app);
+    let asked = app.send("terminal.close", json!({"id": id, "only_if_idle": true}));
+    wait_for("the shell to leave", || {
+        home.join("leaves").exists().then_some(())
+    });
+    let typed = app.send("terminal.input", json!({"id": id, "data": "make\r"}));
+    for _ in 0..2 {
+        let answer = app.control.receive().expect("an answer");
+        if answer["id"] == asked {
+            assert_eq!(answer["result"], json!({ "refused": null }), "{answer}");
+        } else {
+            assert_eq!(answer["id"], typed);
+            let code = answer["error"]["code"].as_str().unwrap_or("written");
+            assert!(
+                ["terminal_ended", "terminal_not_found"].contains(&code),
+                "{answer}"
+            );
         }
     }
 }

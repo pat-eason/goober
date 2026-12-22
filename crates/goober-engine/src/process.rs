@@ -317,37 +317,33 @@ mod tests {
 
     #[test]
     fn a_program_that_waits_does_nothing() {
+        use std::io::{Read, Write};
         let mut child = Command::new("/bin/cat")
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .spawn()
             .expect("start cat");
         let pid = child.id() as i32;
-        let progress = || Kernel.progress(pid).expect("progress");
-        let mut before = progress();
-        // It starts, and waits for something to read after that.
-        for _ in 0..10_000 {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            let now = progress();
-            if now == before && now.running == 0 {
-                break;
-            }
-            before = now;
-        }
-        assert_eq!((before.running, progress()), (0, before));
-
-        use std::io::Write;
         let mut input = child.stdin.take().expect("piped");
-        input.write_all(b"more").expect("write");
-        for _ in 0..10_000 {
-            if progress() != before {
-                break;
-            }
+        let mut output = child.stdout.take().expect("piped");
+        let mut pass_on = || {
+            input.write_all(b"text").expect("write");
+            output.read_exact(&mut [0; 4]).expect("read");
+        };
+        let progress = || Kernel.progress(pid).expect("progress");
+        // It waits for more once it has passed that on. How long that takes is
+        // up to the machine.
+        pass_on();
+        let rested = (0..60_000).find_map(|_| {
+            let before = progress();
             std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        assert_ne!(progress(), before);
+            (before.running == 0 && progress() == before).then_some(before)
+        });
+        let rested = rested.expect("it does nothing while it waits");
+        pass_on();
+        assert_ne!(progress(), rested);
 
-        drop(input);
+        drop((input, output));
         child.wait().expect("wait for cat");
         Kernel.progress(pid).expect_err("it is gone");
         Kernel.build(pid).err().expect("it is gone");
