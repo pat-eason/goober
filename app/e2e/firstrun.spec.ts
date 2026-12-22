@@ -892,6 +892,10 @@ test("polish: one way to a session, and nothing about what there is not", async 
   await expect(page.getByText("Start a session")).toHaveCount(0);
   await expect(page.locator(".stops > li")).toHaveCount(1);
   await expect(main(page)).not.toContainText("There is none");
+  await button(page, "Hide this").click();
+  await expect(page.locator(".stops")).toHaveCount(0);
+  await expect(main(page)).toContainText("Separate files and branch");
+  await expect(main(page)).not.toContainText("Setup of this repository");
 
   // With one agent there is nobody else who could take part.
   await ws.call("project.set_agents", { id: repo, agents: [margo] });
