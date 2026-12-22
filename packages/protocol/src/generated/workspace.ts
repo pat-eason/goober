@@ -346,6 +346,11 @@ export type Project = {
    * `project.set_tasks_suggest`.
    */
   tasks_suggest: boolean;
+  /**
+   * Whether its agents are asked to bring questions to the user as
+   * decisions. See `project.set_decisions_suggest`.
+   */
+  decisions_suggest: boolean;
   workspace: Workspace;
 };
 

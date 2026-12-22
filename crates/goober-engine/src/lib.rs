@@ -44,7 +44,7 @@ pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
-    Context, agents, changes, chat, chatgpt_tokens, files, inbox, project_workspace,
+    Context, agents, changes, chat, chatgpt_tokens, decisions, files, inbox, project_workspace,
     project_workspace_removal, project_workspace_runner, providers_litellm, search, settings,
     tasks, terminal, threads, workspace,
 };

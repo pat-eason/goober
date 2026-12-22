@@ -31,6 +31,9 @@ const ASSISTANT: &str = "what the assistant was asked and what it found";
 /// Suggestions that nobody has accepted are among them, and every old version.
 const TASK: &str = "a project's list shows its tasks, and they are not found elsewhere yet";
 
+/// Answers that nobody chose are among them, and so is every old version.
+const DECISION: &str = "a project's list shows its decisions, and they are not found elsewhere yet";
+
 /// Each text column: its table, its name, and what it is used for.
 #[rustfmt::skip]
 pub const TEXTS: &[(&str, &str, Use)] = &[
@@ -51,6 +54,9 @@ pub const TEXTS: &[(&str, &str, Use)] = &[
     ("channel", "purpose_content_id", Body(Channel)),
     ("coding_run", "brief_content_id", Never("a run cannot be found, and its brief repeats a session")),
     ("coding_run", "cwd_content_id", Never(PLACE)),
+    ("decision_option", "text_content_id", Never(DECISION)),
+    ("decision_version", "question_content_id", Never(DECISION)),
+    ("decision_version", "why_content_id", Never(DECISION)),
     ("mcp_attempt", "name_content_id", Never("another program chose it")),
     ("mcp_pairing", "name_content_id", Never("another program chose it")),
     ("message", "body_content_id", Body(Message)),
@@ -92,10 +98,12 @@ pub const TEXTS: &[(&str, &str, Use)] = &[
 
 /// The kinds of message, and whether messages of that kind can be found. The
 /// app's own notices cannot: one of them has the text of the profile for a body.
+/// A message that tells of a decision has no text of its own.
 pub const MESSAGE_KINDS: &[(&str, bool)] = &[
     ("assistant_card", false),
     ("assistant_tool", false),
     ("chat", true),
+    ("decision", false),
     ("handoff", true),
     ("merge", true),
     ("recap", true),

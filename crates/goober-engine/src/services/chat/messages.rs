@@ -10,7 +10,7 @@ use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 
 use super::till::Today;
-use super::{Chat, ChatError, Place, history, lock, merges, send};
+use super::{Chat, ChatError, Place, history, lock, merges, send, told};
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
 
@@ -90,12 +90,23 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         place: number(20)?.map(i64::unsigned_abs),
         // See `with_notices`.
         merge: None,
+        decision: None,
     })
 }
 
-/// Say of the messages that came out of a thread what they are. They are all in
-/// this session.
+/// Say of the messages that came out of a thread, and of those that tell what
+/// the user decided, what they are. They are all in this session.
 fn with_notices(db: &impl Rows, session: &Id, messages: &mut [Message]) -> Result<(), StoreError> {
+    let ids = messages.iter().filter(|it| it.kind == told::KIND);
+    let ids: Vec<_> = ids.map(|it| it.id.clone()).collect();
+    let mut tell = told::read(db, &ids)?;
+    for message in messages.iter_mut() {
+        if let Some(it) = tell.remove(&message.id) {
+            // Word for word what the agents read.
+            message.body = Some(StoredText::Text(it.decision.text()));
+            message.decision = Some(it.notice);
+        }
+    }
     let ids = messages.iter().filter(|it| merges::may_be_merge(&it.kind));
     let ids: Vec<_> = ids.map(|it| it.id.clone()).collect();
     if ids.is_empty() {
@@ -363,10 +374,11 @@ fn page(
         "{MESSAGE} WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND {WAITING}
          ORDER BY m.created_seq LIMIT ?3"
     );
-    let waiting = match last {
+    let mut waiting = match last {
         true => db.rows(&waiting, (session, thread, limit), message)?,
         false => Vec::new(),
     };
+    with_notices(db, &line.session, &mut waiting)?;
     let going_on = format!(
         "{BURST} WHERE b.session_id = ?1 AND b.thread_id IS ?2
            AND b.state IN ('running', 'waiting') ORDER BY b.created_seq DESC LIMIT 1"

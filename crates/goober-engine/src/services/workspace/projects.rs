@@ -21,7 +21,7 @@ const PROJECT: &str = "
       p.icon, p.state, w.id, w.kind, w.state, w.path_content_id, l.body, w.branch_content_id,
       b.body, w.repository_id, p.created_seq, p.coding_tool,
       (SELECT json_group_array(m.agent_id ORDER BY m.rowid) FROM project_agent AS m
-       WHERE m.project_id = p.id), p.tasks_suggest
+       WHERE m.project_id = p.id), p.tasks_suggest, p.decisions_suggest
     FROM project AS p
       JOIN workspace AS w ON w.project_id = p.id
       LEFT JOIN content AS n ON n.id = p.name_content_id
@@ -41,6 +41,7 @@ fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
         coding_tool: row.get(18)?,
         agents: ids(row, 19)?,
         tasks_suggest: row.get(20)?,
+        decisions_suggest: row.get(21)?,
         workspace: wire::Workspace {
             id: row.get(9)?,
             kind: row.get(10)?,
@@ -502,6 +503,7 @@ mod tests {
                 state: "closed".to_owned(),
                 agents: Vec::new(),
                 tasks_suggest: true,
+                decisions_suggest: true,
                 workspace: wire::Workspace {
                     id: String::new(),
                     kind: "worktree".to_owned(),

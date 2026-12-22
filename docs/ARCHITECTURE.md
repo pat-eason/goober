@@ -90,6 +90,9 @@ rebuildable from the log.
 - The [decision inbox](INBOX.md) is no table. It is made from all of this each time
   that somebody asks, so it can never say something else than the screens. Only what
   the user has put off is stored, in `inbox_later`. A rebuild leaves that alone.
+- A message that tells the agents what the user [decided](DECISIONS.md) has no text.
+  It says which version of the decision and which answer it is about, and what the
+  agents read is made from those each time.
 
 ## Workspaces
 
@@ -319,7 +322,7 @@ How long it takes from a key to the list on the screen is in
 | `crates/goober-trash` | Moving a folder to the Trash |
 | `crates/goober-files` | Reading and watching the files of a folder |
 | `crates/goober-text` | Characters that nobody sees, and letters that look alike |
-| `crates/goober-tasks` | Reading suggestions of tasks out of text, and the text for a coding tool |
+| `crates/goober-tasks` | Reading suggestions of tasks and questions to the user out of text, and the text for a coding tool |
 | `crates/goober-engine` | The engine binary |
 | `crates/goober-hook` | The hook binary |
 | `app/` | Electron app |

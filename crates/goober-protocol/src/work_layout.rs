@@ -389,6 +389,9 @@ pub enum WaitingWhy {
     RunAsks,
     /// Agents in a chat have stopped, and go on when the user says so.
     BurstAsks,
+    /// A question was asked there that the user has not decided. Nothing has
+    /// stopped for it.
+    DecisionOpen,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

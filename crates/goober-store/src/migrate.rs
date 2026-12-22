@@ -122,8 +122,8 @@ mod tests {
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
     use crate::history::{
-        projections, seed_chat, seed_first, seed_inbox, seed_layout, seed_plans, seed_tasks,
-        seed_viewed,
+        projections, seed_chat, seed_decisions, seed_first, seed_inbox, seed_layout, seed_plans,
+        seed_tasks, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -176,9 +176,10 @@ mod tests {
             assert_eq!(rows.len(), now.len(), "{table}");
             for row in rows {
                 // New columns come last. An old row has nothing in them, or the
-                // default: every project is asked to suggest tasks.
+                // default: every project is asked to suggest tasks, and to bring
+                // up what the user has to decide.
                 let added = match table.as_str() {
-                    "project" => "|Integer(1)",
+                    "project" => "|Integer(1)|Integer(1)",
                     _ => "",
                 };
                 let same = |new: &&String| {
@@ -196,7 +197,8 @@ mod tests {
         let world = seed_viewed(&store, world);
         let world = seed_plans(&store, world);
         let world = seed_layout(&store, world);
-        seed_inbox(&store, world);
+        let world = seed_inbox(&store, world);
+        seed_decisions(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
@@ -383,8 +385,11 @@ mod tests {
         drop(store);
     }
 
-    /// A shell as builds stored it that knew of no numbers.
+    /// A shell as builds stored it that knew of no numbers. It starts later than
+    /// the one before it: the app counted those of one millisecond by their ids,
+    /// which are random then.
     fn old_shell(tx: &mut crate::WriteTx<'_>, project: Option<&Id>) -> Id {
+        std::thread::sleep(std::time::Duration::from_millis(2));
         let id = Id::new();
         let cwd = tx.text(ContentKind::PATH, "/somewhere");
         let row = RowChange::insert(

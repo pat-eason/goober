@@ -162,6 +162,14 @@ impl Desk {
         (project, repository)
     }
 
+    /// An agent asks this in the room's session.
+    pub fn asks_to_decide(&mut self, question: &str) {
+        later_than_before();
+        let session = self.room.session.clone();
+        let reply = format!("DECISION: {question}\n- The first\n- The second");
+        self.app().says(&session, None, &reply);
+    }
+
     /// A project whose folder was taken away, and where that is now.
     pub fn folder_missing(&mut self, name: &str) -> (Value, PathBuf) {
         later_than_before();

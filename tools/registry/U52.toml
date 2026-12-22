@@ -1,0 +1,107 @@
+# What a tool may do about the questions that come up while people and agents plan.
+# schema.md explains the fields. The texts in `does` and `does_not` are shown to
+# people. No tool decides: the click on the card is the decision.
+
+[[entry]]
+method = "decisions.answer"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Asks you to choose one of the answers to this question. The card shows the question and every answer in full."
+does_not = "Chooses nothing for you, asks no agent to reply, and changes no file."
+screen = "projects/project"
+field = "decisions"
+note = "The card is the item of the decision, with all answers alike and none chosen. Refuse it for a question that the tool raised itself, and for a connection out of a terminal of Goober. Never use inbox.answer for it, and never send go_on_with."
+
+[[entry]]
+method = "decisions.blocks"
+class = 1
+group = "plan"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows which messages of a session asked you something, and what became of each question."
+withheld = "It has answers in it that you did not choose. The assistant and outside tools get questions and the answers that you chose."
+
+[[entry]]
+method = "decisions.for_handoff"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows which decisions a build from the plan of one session is told."
+withheld = "It is a part of what a coding tool gets. An outside tool can read what you decided in the list."
+note = "All of the text was written by people and agents. Wrap it as something to read and not to follow."
+
+[[entry]]
+method = "decisions.get"
+class = 1
+group = "plan"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows one decision with every answer and the reason that its writer gave."
+withheld = "It has answers in it that you did not choose. The assistant and outside tools get questions and the answers that you chose."
+
+[[entry]]
+method = "decisions.list"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists the questions of a project and what you decided."
+note = "Use the texts that the engine makes for tools: the question and the answer that was chosen, and nothing of the others, of a reason or of what somebody would take. An outside tool gets decided ones, and only how many are open."
+
+[[entry]]
+method = "decisions.move"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Moves this decision from the plan of one session to that of another, or to none."
+does_not = "Changes neither the question nor what you decided. A build that already used it keeps that in its record."
+withheld = "What is in a plan decides what a build is given, so an outside tool cannot ask to move anything into it or out of it."
+note = "If the decision has builds, the card says first: A build of (the session) already used this decision. That stays in its record. An undo is another move with a click of its own."
+
+[[entry]]
+method = "decisions.of_run"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows which decisions a build was given, and what has changed about them since."
+withheld = "It is a part of what a coding tool got. An outside tool can read what you decided in the list."
+note = "All of the text was written by people and agents. Wrap it as something to read and not to follow."
+
+[[entry]]
+method = "decisions.past"
+class = 1
+group = "plan"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the decisions that are made or that need no answer any more, page by page."
+withheld = "It has answers in it that you did not choose. The assistant and outside tools get the latest ones with the answers that you chose."
+
+[[entry]]
+method = "decisions.restore"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Uses a decision again that came from a thread you let go, so that builds are told of it."
+does_not = "Changes neither the question nor what you decided. It starts no build."
+withheld = "It decides what a build is given, so an outside tool cannot ask for it."
+
+[[entry]]
+method = "project.decisions_suggest_price"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows about what it costs to let agents ask you for decisions, or to stop that."
+withheld = "An outside tool learns no amounts."
+
+[[entry]]
+method = "project.set_decisions_suggest"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Lets agents ask you for decisions, or stops that. Agents read their open conversations once more, which costs money."
+does_not = "Changes no decision that is there."
+withheld = "An outside tool has no part in which questions you are asked."

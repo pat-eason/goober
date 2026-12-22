@@ -30,6 +30,7 @@ pub fn viewer(name: &str) -> Viewer {
         user: handle("pat"),
         about_user: "I have a small garden.".to_owned(),
         suggest_tasks: false,
+        raise_decisions: false,
     }
 }
 

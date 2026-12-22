@@ -146,6 +146,7 @@ fn purge_render() {
             json!({
                 "finished": true, "blocked_by": null, "copies": [],
                 "tasks": {"suggestions": 0, "kept": 0, "left_without_plan": 0},
+                "decisions": {"dropped": 0, "kept": 0, "left_without_plan": 0},
             })
         );
     }

@@ -57,7 +57,8 @@ pub(super) use follow::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone, thread_back,
     thread_let_go,
 };
-pub(super) use setting::is_on;
+pub(super) use rows::{check_project_open, check_scope, open_plan, project_is_open};
+pub(super) use setting::{is_on, reading_anew};
 pub(super) use suggest::collect;
 #[cfg(feature = "test-providers")]
 pub(super) use suggest::{Fault, set_fault};

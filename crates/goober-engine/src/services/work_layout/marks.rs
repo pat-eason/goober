@@ -12,6 +12,7 @@ use goober_store::{Id, LayoutPlace, Row, StoreError};
 
 use super::wire;
 use crate::services::agents::{Agents, GOES_ON};
+use crate::services::chat::now_ms;
 use crate::services::waiting::{Item, items};
 use crate::services::workspace::Rows;
 
@@ -23,7 +24,7 @@ pub(super) fn of(
     agents: &Agents,
     project: &str,
 ) -> Result<Vec<PlaceMarks>, StoreError> {
-    let items = items(db, agents, Some(project))?;
+    let items = items(db, agents, Some(project), now_ms())?;
 
     let runs = db.rows(
         &format!(
@@ -58,7 +59,8 @@ pub(super) fn of(
     }
     // One that nobody can tell of is not said to work either.
     let unsure = items.iter().filter(|it| !it.waits());
-    let unsure: HashSet<_> = unsure.map(|it| it.id.clone()).collect();
+    let unsure = unsure.filter_map(|it| it.tab.as_ref());
+    let unsure: HashSet<_> = unsure.map(|(_, id)| id.clone()).collect();
     let mut run_is_in = BTreeMap::new();
     for (at, run, works) in runs {
         let at = at?;
@@ -68,10 +70,11 @@ pub(super) fn of(
         run_is_in.insert(run, at);
     }
     for item in items {
-        let at = match &item.session {
-            Some(session) => Some(LayoutPlace::Session(Id::parse(session)?)),
+        let at = match (&item.session, &item.tab) {
+            (Some(session), _) => Some(LayoutPlace::Session(Id::parse(session)?)),
             // It was there when the items were read, and this is the same read.
-            None => run_is_in.get(&item.id).cloned().flatten(),
+            (None, Some((_, run))) => run_is_in.get(run).cloned().flatten(),
+            (None, None) => None,
         };
         all.at(at).add(item);
     }
@@ -109,17 +112,23 @@ trait Add {
 impl Add for PlaceMarks {
     fn add(&mut self, item: Item) {
         self.waiting += u32::from(item.waits());
-        let same = |tab: &&mut TabMark| tab.kind == item.kind && tab.r#ref == item.id;
+        let Some((kind, id)) = item.tab else {
+            return;
+        };
+        let same = |tab: &&mut TabMark| tab.kind == kind && tab.r#ref == id;
         let Some(tab) = self.tabs.iter_mut().find(same) else {
             self.tabs.push(TabMark {
-                kind: item.kind,
-                r#ref: item.id,
+                kind,
+                r#ref: id,
                 mark: item.mark,
             });
             return;
         };
-        // Several agents of one chat can wait.
-        if let (WaitingMark::Waiting(now), WaitingMark::Waiting(new)) = (&mut tab.mark, item.mark) {
+        // Several can wait in one chat. The mark is for the first of them, and
+        // agents that are held come before an open decision.
+        if let (WaitingMark::Waiting(now), WaitingMark::Waiting(new)) = (&mut tab.mark, item.mark)
+            && now.why == new.why
+        {
             now.since = now.since.min(new.since);
         }
     }

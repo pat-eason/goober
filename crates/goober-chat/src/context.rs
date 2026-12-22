@@ -14,10 +14,11 @@
 //! A thread is the conversation it branched from, up to the branch, followed by
 //! its own entries. See [`crate::threads::render`].
 
+use crate::decision::Decision;
 use crate::names::{APP, AgentId, Handle};
 use crate::provider::ProviderRequest;
 use crate::speaker::{app_tag, end_line, escape, tag, tagged};
-use crate::tasks_prompt::TASKS_LINE;
+use crate::tasks_prompt::{DECISIONS_LINE, NOT_BOTH_LINE, TASKS_LINE};
 use crate::thread_merge::Merge;
 
 /// Stands for a message whose text was purged.
@@ -75,6 +76,9 @@ pub enum Entry {
     /// What came out of a thread. From the app, which says what it is and quotes
     /// the rest, also for an agent that wrote some of it.
     Merge(Merge),
+    /// What the user decided. From the app in the same way, and never from the
+    /// user: an agent can have written the question and the answer.
+    Decision(Decision),
 }
 
 impl Entry {
@@ -98,6 +102,8 @@ pub struct Viewer {
     pub about_user: String,
     /// Ask it to suggest tasks. See [`crate::tasks_prompt`].
     pub suggest_tasks: bool,
+    /// Ask it to bring questions to the user in a form that Goober reads.
+    pub raise_decisions: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -197,6 +203,11 @@ fn block(viewer: &Viewer, entry: &Entry) -> (Part, Block) {
             let role = Role::User;
             (Part::Threads, Block { role, text })
         }
+        Entry::Decision(decision) => {
+            let text = end_line(format!("{}{}", app_tag(), decision.text()));
+            let role = Role::User;
+            (Part::Plan, Block { role, text })
+        }
     }
 }
 
@@ -208,9 +219,9 @@ fn from_others(tag: &str, text: &str) -> Block {
 }
 
 /// The persona, then what the user says about themselves, then how to read the
-/// conversation, and how to suggest tasks.
+/// conversation, how to suggest tasks and how to ask for a decision.
 fn instructions(viewer: &Viewer) -> Vec<(Part, String)> {
-    let mut parts = Vec::with_capacity(4);
+    let mut parts = Vec::with_capacity(6);
     if !viewer.persona.trim().is_empty() {
         parts.push((Part::Instructions, viewer.persona.clone()));
     }
@@ -234,6 +245,12 @@ fn instructions(viewer: &Viewer) -> Vec<(Part, String)> {
     parts.push((Part::Instructions, how_to_read));
     if viewer.suggest_tasks {
         parts.push((Part::Plan, TASKS_LINE.to_owned()));
+    }
+    if viewer.raise_decisions {
+        parts.push((Part::Plan, DECISIONS_LINE.to_owned()));
+    }
+    if viewer.suggest_tasks && viewer.raise_decisions {
+        parts.push((Part::Plan, NOT_BOTH_LINE.to_owned()));
     }
     parts
 }

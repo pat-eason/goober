@@ -13,6 +13,7 @@ use agents::Agents;
 use changes::Changes;
 use chat::Chat;
 use chatgpt_tokens::ChatGptTokens;
+use decisions::Decisions;
 use files::Files;
 use inbox::Inbox;
 use project_workspace::ProjectWorkspaces;
@@ -32,6 +33,7 @@ pub mod changes;
 pub mod chat;
 mod chatgpt_auth;
 pub mod chatgpt_tokens;
+pub mod decisions;
 mod engine;
 mod events;
 pub mod files;
@@ -64,6 +66,7 @@ pub struct Context {
     pub agents: Agents,
     pub workspace: Workspace,
     pub chat: Chat,
+    pub decisions: Decisions,
     pub chatgpt: ChatGptTokens,
     pub search: Search,
     pub files: Files,
@@ -115,14 +118,17 @@ impl Context {
             files.clone(),
             changes.clone(),
         );
+        let decisions = Decisions::new(database.clone(), chat.clone());
         let inbox = Inbox::new(
             database.clone(),
             subscriptions.clone(),
             agents.clone(),
             chat.clone(),
+            decisions.clone(),
             project_workspaces.clone(),
         );
         Self {
+            decisions,
             agents,
             work_layouts,
             inbox,
@@ -162,6 +168,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     thread_merge::register(&mut registry, &context.thread_merges);
     thread_restore::register(&mut registry, &context.database);
     tasks::register(&mut registry, &context.tasks);
+    decisions::register(&mut registry, &context.decisions);
     terminal::register(&mut registry, context);
     agents::register(&mut registry, &context.agents);
     settings::register(&mut registry, &context.settings);

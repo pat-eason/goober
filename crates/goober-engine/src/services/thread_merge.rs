@@ -44,6 +44,7 @@ use goober_store::{
 };
 
 use super::chat::{Chat, Draft, DraftPurpose, Place, Shown, changed_since, merges, stored_message};
+use super::decisions;
 use super::tasks;
 use super::threads::{find, find_all, is_closed, parse, session_state, title_id};
 use super::workspace::{Rows, WorkspaceError, create_session, participants, versioned};
@@ -272,6 +273,7 @@ pub(super) fn discard(tx: &mut WriteTx<'_>, actor: Actor, id: &Id) -> Result<(),
                 .row(is_over(id, over, None)),
         )?;
         tasks::thread_let_go(tx, actor, id)?;
+        decisions::thread_let_go(tx, actor, id)?;
     }
     Ok(())
 }

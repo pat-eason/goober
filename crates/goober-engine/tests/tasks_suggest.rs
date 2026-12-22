@@ -274,7 +274,7 @@ fn tasks_prompt_line() {
     app.says(session, None, &with_list(&[&line("One")]));
     let first_seen = last(&mut app);
     let system = first_seen["system"].as_array().expect("a list");
-    assert_eq!(system.last(), Some(&json!(TASKS_LINE)));
+    assert!(system.contains(&json!(TASKS_LINE)));
 
     // Everything that can happen to the list.
     let found = first(&mut app, project);
