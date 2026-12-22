@@ -70,7 +70,7 @@ export function OneThread({
   const tab = useRef<HTMLDivElement>(null);
   const isLow = useIsLow(tab);
   return (
-    <div className="threads" ref={tab}>
+    <div className="threads" ref={tab} data-low={isLow || undefined}>
       {threads.size > 0 && doing && (
         <ThreadMap
           session={session}
@@ -124,7 +124,7 @@ function useIsLow(tab: RefObject<HTMLElement | null>): boolean {
     const read = () => {
       const scale = getComputedStyle(it).getPropertyValue("--text-scale");
       // As in threads.css: with less than this the map has two rows at most.
-      setLow(it.clientHeight < 200 + 368 * (Number(scale) || 1));
+      setLow(it.clientHeight < 200 + 402 * (Number(scale) || 1));
     };
     read();
     const sizes = new ResizeObserver(read);

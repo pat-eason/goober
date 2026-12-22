@@ -294,15 +294,21 @@ function Lead({
   const from = message
     ? `Branched from ${authorOf(message)} in ${line}.`
     : `Branched from ${line}.`;
-  return [
-    `${from} It knows everything said up to there.`,
+  const more = [
     over &&
       `${nameOfThread(threads, over)} ${ENDED[over.status]} since, so this will go to ${nameOfLine(session, threads, into)}.`,
     !canBranch(depth) &&
       `It is ${depth} levels deep, which is as deep as threads go, so none can branch from here.`,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  ].filter(Boolean);
+  return (
+    <>
+      {/* What was said begins with this as well. See threads.css. */}
+      <span className="thread-from">
+        {from} It knows everything said up to there.
+      </span>
+      {more.length > 0 && ` ${more.join(" ")}`}
+    </>
+  );
 }
 
 const ENDED: Record<string, string> = {

@@ -76,7 +76,7 @@ export function StartThread({ line }: { line: Line }) {
       onClick={() => branch(last)}
     >
       <BranchIcon />
-      Start a thread
+      <span className="word">Start a thread</span>
     </Button>
   );
 }

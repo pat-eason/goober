@@ -40,7 +40,12 @@ export function Who({
           </>
         );
         return (
-          <li key={id} data-archived={agent?.archived || undefined}>
+          <li
+            key={id}
+            data-archived={agent?.archived || undefined}
+            // With little room only the picture is there.
+            title={plainName(agent?.name)}
+          >
             {reading ? (
               <Meter
                 name={plainName(agent?.name)}

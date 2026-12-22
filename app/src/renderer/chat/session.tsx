@@ -69,11 +69,11 @@ export function SessionScreen({
             ref={addButton}
             weight="quiet"
             onClick={() => setAdding(id)}
-            title={isCrowded ? "Add agent" : undefined}
+            title="Add agent"
           >
             <PlusIcon />
             {/* Several agents need the room themselves. */}
-            <span className={isCrowded ? "unseen" : undefined}>Add agent</span>
+            <span className={isCrowded ? "unseen" : "word"}>Add agent</span>
           </Button>
         )}
         <div className="session-end">

@@ -7,7 +7,15 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { LayoutTab } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
-import { anId, Desk, paneOf, splitOf, tabOf, tabsIn } from "./desk.ts";
+import {
+  anId,
+  Desk,
+  paneOf,
+  sideBySide,
+  splitOf,
+  tabOf,
+  tabsIn,
+} from "./desk.ts";
 import { quietShell, screenOf } from "./terminals.ts";
 import { installTool, startRun, TOOL } from "./tools.ts";
 import {
@@ -710,7 +718,55 @@ test("threads_entry_in_header: how many there are, and the way to the last one",
   }
 });
 
-test("address_threads_same: the address of the threads does what the button does", async ({
+test("threads_entry_in_header: two side by side in a small window keep to one row each", async ({
+  ws,
+}) => {
+  const { session } = await ws.answered();
+  const { page } = ws;
+  const refunds = await fork(ws, session, "Refunds");
+  await sideBySide(ws, session, refunds);
+  await toSize(ws, 1024, 700);
+  await ws.open("projects", "session", session);
+  const boxes = (within: string, parts: string) =>
+    page.locator(within).evaluate(
+      (it, parts) =>
+        [...it.querySelectorAll(parts)].map((each) => {
+          const { top, bottom } = each.getBoundingClientRect();
+          return { top, bottom, middle: (top + bottom) / 2 };
+        }),
+      parts,
+    );
+  const inOneRow = async (within: string, parts: string, least: number) => {
+    await expect(async () => {
+      const all = (await boxes(within, parts)).map(({ middle }) => middle);
+      expect(all.length).toBeGreaterThanOrEqual(least);
+      expect(Math.max(...all) - Math.min(...all)).toBeLessThan(6);
+    }).toPass();
+  };
+  const [main, thread] = [".session .composer-row", ".thread .composer-row"];
+  // Two agents, one more, the threads, and the settings.
+  await inOneRow(".session-header", "button, a", 5);
+  await inOneRow(main, ":scope > button, .composer-end > *", 4);
+  await inOneRow(thread, ":scope > button, .composer-end > *", 3);
+  await inOneRow(".thread-header", "h2, .context-chip", 3);
+  await expect(toThreads(page)).toBeVisible();
+  // The words are gone from the page, and not for a screen reader.
+  for (const name of ["Add agent", "Start a thread", /^Margo/])
+    await expect(
+      page.locator(".session").getByRole("button", { name }),
+    ).toHaveCount(1);
+
+  // The map is one row here, and two whole ones once somebody opens it.
+  await expect(row(page, "Refunds")).toHaveCount(0);
+  await page.getByRole("button", { name: /^1 thread/ }).click();
+  const [map] = await boxes(".threads", ".thread-map");
+  const [current] = await boxes(".threads", ".map-row[aria-current]");
+  if (!map || !current) throw new Error("there is no map");
+  expect(current.top).toBeGreaterThan(map.top);
+  expect(current.bottom).toBeLessThanOrEqual(map.bottom);
+});
+
+test("address_threads_same:the address of the threads does what the button does", async ({
   ws,
 }) => {
   const { desk, session } = await talkIn(ws);

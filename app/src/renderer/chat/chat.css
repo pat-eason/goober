@@ -644,7 +644,7 @@
 }
 
 .composer-note {
-  flex: 1 1 140px;
+  flex: 1 1 100px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -746,6 +746,25 @@
 
   .talk-end {
     margin: 0 8px 8px;
+  }
+}
+
+/* Two conversations side by side in a small window. Buttons that have a picture
+   leave their word, and the agents their names, to the tooltip and to a screen
+   reader, so that each header and each field keeps to one row. */
+@container session (width < 520px) {
+  :is(.session-header, .composer-row) > .button > .word,
+  .session-header [data-level="calm"] > .name,
+  .session-header .context-chip:not([data-level]) > .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .session-header {
+    gap: var(--space-2);
   }
 }
 

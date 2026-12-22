@@ -23,6 +23,10 @@ const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 export function ProjectPage({ project }: { project: Project }) {
   const { id, name, purpose, color, icon } = project;
   const closed = project.state === "closed";
+  // The first thing to do is then in the panel, and only that stands out.
+  const isStuck = ["setup_failed", "missing", "trashed"].includes(
+    project.workspace.state,
+  );
   const all = newestFirst(useAll("sessions").values()).filter(
     ({ project_id }) => project_id === id,
   );
@@ -43,7 +47,13 @@ export function ProjectPage({ project }: { project: Project }) {
             <SettingsIcon />
           </ButtonLink>
           {!closed && (
-            <ButtonLink weight="main" href={placeOf.newIn(id)}>
+            // Another element, because the background of one would fade under
+            // a word that has its new color at once.
+            <ButtonLink
+              key={isStuck ? "second" : "main"}
+              weight={isStuck ? "second" : "main"}
+              href={placeOf.newIn(id)}
+            >
               New session
             </ButtonLink>
           )}

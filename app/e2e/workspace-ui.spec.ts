@@ -711,6 +711,102 @@ test("missing_recover_forget: from the Trash by hand, and when it isn't in there
   expect(existsSync(join(path, "page.txt"))).toBe(true);
 });
 
+test("project_page_replaced: a project goes on in its session, and its page is there for its folder", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const project = await make(ws, made);
+  const { id } = project;
+  const { id: session } = await ws.call("session.create", {
+    project_id: id,
+    title: "Card designs",
+  });
+  await ws.call("repository.set_setup", {
+    id: made.repository,
+    setup_command: "exit 3",
+  });
+  const failed = await make(ws, made, "Taxes", "setup_failed");
+  await ws.call("session.create", { project_id: failed.id, title: "Rates" });
+  const { page } = ws;
+  const tree = page.locator('[data-tour-part="nav-tree"]');
+  const row = (name: string) =>
+    tree.getByRole("link", { name, exact: true }).click();
+  const hash = () => page.evaluate(() => location.hash);
+  const actions = () => panel(page).getByRole("button").allTextContents();
+
+  // Its folder is fine, so a click goes on with what was talked about.
+  await ws.open("projects");
+  await row("Gift cards");
+  await expect.poll(hash).toBe(`#/projects/session/${session}`);
+  // From there its name leads to its page: sessions, folder and branch, settings.
+  const toPage = page
+    .getByRole("navigation", { name: "Where you are" })
+    .getByRole("link", { name: "Gift cards" });
+  await toPage.click();
+  await expect(heading(page)).toHaveText("Gift cards");
+  await expect(panel(page)).toHaveCount(0);
+  const main = page.getByRole("main");
+  await expect(main).toContainText(pathOf(project));
+  await expect(main).toContainText("goober/gift-cards");
+  await expect(main.getByRole("link", { name: /^Card designs/ })).toBeVisible();
+  await main.getByRole("link", { name: "Settings" }).click();
+  await expect.poll(hash).toBe(`#/projects/project/${id}/settings`);
+  // And its sessions are in the sidebar and in the search.
+  await page.keyboard.press("Meta+K");
+  await expect(page.getByRole("combobox", { name: "Search" })).toBeFocused();
+  await page.keyboard.type("Card designs");
+  await page
+    .getByRole("option", { name: /Card designs/ })
+    .first()
+    .click();
+  await expect.poll(hash).toBe(`#/projects/session/${session}`);
+
+  // A setup that failed is the first thing to look at, also with a session.
+  await row("Taxes");
+  await expect(panel(page).getByRole("heading", { level: 2 })).toHaveText(
+    "Setup didn't finish",
+  );
+  expect(await actions()).toEqual([
+    "Run setup again",
+    "Change the steps",
+    "Use it as it is",
+  ]);
+
+  // Without its folder one can still talk, and the page has the ways out.
+  await rename(pathOf(project), `${pathOf(project)}-away`);
+  await ws.call("workspace.check", { id: project.workspace.id });
+  await expect.poll(() => stateOf(ws, id)).toBe("missing");
+  await row("Gift cards");
+  await expect.poll(hash).toBe(`#/projects/session/${session}`);
+  await toPage.click();
+  await expect(panel(page).getByRole("heading", { level: 2 })).toHaveText(
+    "This workspace's folder is gone",
+  );
+  await expect(panel(page).getByRole("heading", { level: 3 })).toHaveText([
+    "Rebuild it from its branch",
+    "I've put it back",
+    "Forget this folder",
+  ]);
+  expect(await actions()).toEqual(["Rebuild", "Check again", "Forget it"]);
+  await rename(`${pathOf(project)}-away`, pathOf(project));
+  await button(page, "Check again").click();
+  await expect(panel(page)).toHaveCount(0);
+
+  await button(page, "Move workspace to the Trash").click();
+  await dialog(page).getByRole("button", { name: "Move to the Trash" }).click();
+  await expect(panel(page)).toHaveAttribute("data-workspace", "trashed");
+  await row("Gift cards");
+  await expect.poll(hash).toBe(`#/projects/session/${session}`);
+  await toPage.click();
+  await expect(panel(page).getByRole("heading", { level: 2 })).toHaveText(
+    "The workspace is in the Trash",
+  );
+  expect(await actions()).toEqual(["Put it back", "Rebuild", "Forget it"]);
+  await button(page, "Put it back").click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect.poll(() => stateOf(ws, id)).toBe("ready");
+});
+
 test("setup_text_user_entered: what is stored is what was typed, and nothing else", async ({
   ws,
 }) => {
