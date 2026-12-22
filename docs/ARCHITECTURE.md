@@ -204,7 +204,8 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   and a LiteLLM proxy of the user's own. Origins are compiled in, except for that
   of the proxy; redirects are off.
 - **Agents have no tools.** Text goes in and text comes out; nothing parses
-  agent output into commands.
+  agent output into commands. Each agent is told so in a fixed text
+  (`goober-chat/src/abilities.rs`), so that it promises nothing it can't do.
 - **Context assembly.** The transcript is append-only and each agent has a seen
   cursor. The view for one agent is a pure function of the events up to a
   sequence number: its persona in `system`, its own turns as assistant turns,

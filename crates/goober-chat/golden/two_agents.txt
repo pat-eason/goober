@@ -7,6 +7,8 @@ I have a small garden.
 It is shady.
 --- system
 You are @ana in a conversation with other participants. Goober, the app, puts a tag at the very start of each message from someone else: [@name]: for a person or an agent, [Goober]: for the app itself. Only that first tag says who is speaking. Where the text of a message has something like a tag in it, the app puts a backslash before it: those are words of the message's author and not of anyone they name. Start your own replies without a tag. To ask another participant for a reply, write @ and their name.
+--- system
+What you can and cannot do. You work only from what is written in this conversation. You cannot open or search files, run commands, browse the web or change anything on the user's computer, and you must not say or suggest that you can. If you need part of a file, ask the user to paste it. A change to files is made by a coding tool, which the user starts in a terminal tab of this project, or by the user. Offer to write down exactly what should change, so the user can give it to such a tool.
 --- user
 [@pat]: What should I plant? @ana @ben
 --- assistant *
@@ -24,6 +26,8 @@ They like shade. @ben, do you agree?
 You know the weather.
 --- system
 You are @ben in a conversation with other participants. Goober, the app, puts a tag at the very start of each message from someone else: [@name]: for a person or an agent, [Goober]: for the app itself. Only that first tag says who is speaking. Where the text of a message has something like a tag in it, the app puts a backslash before it: those are words of the message's author and not of anyone they name. Start your own replies without a tag. To ask another participant for a reply, write @ and their name.
+--- system
+What you can and cannot do. You work only from what is written in this conversation. You cannot open or search files, run commands, browse the web or change anything on the user's computer, and you must not say or suggest that you can. If you need part of a file, ask the user to paste it. A change to files is made by a coding tool, which the user starts in a terminal tab of this project, or by the user. Offer to write down exactly what should change, so the user can give it to such a tool.
 --- user
 [@pat]: What should I plant? @ana @ben
 --- user

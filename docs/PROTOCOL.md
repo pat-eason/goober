@@ -1419,9 +1419,10 @@ in the main line of a session or in one of its threads. The types are in
 
 The answer comes from the very request that the agent would be sent next.
 
-- `tokens` is all of it, and `parts` is what each part of it has: the persona and
-  how to read a conversation, what the user says about themselves, what was said,
-  what came back from threads, and tasks. Together the parts are always `tokens`.
+- `tokens` is all of it, and `parts` is what each part of it has: the persona, how
+  to read a conversation and what an agent can do, what the user says about
+  themselves, what was said, what came back from threads, and tasks. Together the
+  parts are always `tokens`.
 - `basis` is `counted` when `tokens` is what the provider said about the last
   reply of this agent, and nothing but that reply was said since. Everything else
   is an `estimate`. The parts are always Goober's estimate, because no provider
