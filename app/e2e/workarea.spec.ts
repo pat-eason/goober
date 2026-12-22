@@ -3,14 +3,26 @@
 // in workarea-marks.spec.ts.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { LayoutNode } from "@goober/protocol";
+import type { LayoutNode, LayoutTab } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import {
   type Action,
   KEYS,
   shortcutOf,
 } from "../src/renderer/workarea/keys.ts";
+import {
+  type Move,
+  planDrop,
+} from "../src/renderer/workarea/layout/plan-drop.ts";
+import {
+  anyLayout,
+  counted,
+  countedIds,
+  everyMove,
+  seeded,
+} from "../src/renderer/workarea/testing/layouts.ts";
 import { Desk, paneOf, splitOf, tabOf } from "./desk.ts";
 import { got, paste, screenOf } from "./terminals.ts";
 import { startRun, TOOL } from "./tools.ts";
@@ -952,4 +964,149 @@ test("workarea_a11y_tokens: Tab goes from each row to what is below it, and then
     );
     expect(await violations(desk.page), `${key} ${value}`).toEqual([]);
   }
+});
+
+/** What each tab of the only row shows, from the left. */
+const rowOf = (desk: Desk) =>
+  desk.page.evaluate(() => {
+    const bar = document.querySelector(".tab-bar") as HTMLElement;
+    const tabs = [...bar.querySelectorAll<HTMLElement>(".tab")];
+    const boxes = tabs.map((tab) => tab.getBoundingClientRect());
+    return {
+      tabs: tabs.map((tab, at) => {
+        const name = tab.querySelector<HTMLElement>(".tab-name");
+        const { width = 0 } = boxes[at] ?? {};
+        const text = name?.textContent ?? "";
+        const isCut = name !== null && name.scrollWidth > name.clientWidth;
+        return `${Math.round(width)} ${text}${isCut ? "..." : ""}`;
+      }),
+      icons: tabs.filter((tab) => tab.querySelector(".kind-icon")).length,
+      more: bar.querySelector(".tab-more")?.textContent ?? "",
+      overlap: boxes.some(
+        (box, at) => at > 0 && box.x < (boxes[at - 1]?.right ?? 0) - 1,
+      ),
+      isOver: bar.scrollWidth > bar.clientWidth,
+    };
+  });
+
+test("tab_row_overflow: names go one by one, icons stay, and a width always looks the same", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const tabs = [tabOf("session", desk.session)];
+  for (let at = 1; at <= 13; at++) {
+    const ref = await desk.spawn("/bin/cat");
+    await ws.call("terminal.rename", { id: ref, name: `watch part ${at}` });
+    tabs.push(tabOf("terminal", ref));
+  }
+  await toSize(ws, 1440, 900);
+  await desk.arrange(paneOf(...tabs));
+  await expect(desk.tabs).toHaveCount(14);
+  // The one in front and those used last keep their names.
+  await desk.tab("watch part 9").click();
+  await desk.tab("watch part 2,").click();
+  await desk.tab(SESSION).click();
+  const seen = new Map<number, unknown>();
+  for (const width of [1440, 1100, 860, 520, 1100, 520, 1440, 860]) {
+    await toSize(ws, width, 800);
+    // Two frames later the row knows how wide it is.
+    await desk.page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+    const row = await rowOf(desk);
+    expect(row).toMatchObject({ overlap: false, isOver: false });
+    expect(row.icons).toBe(row.tabs.length);
+    if (seen.has(width)) expect(row, `${width}`).toEqual(seen.get(width));
+    else seen.set(width, row);
+    const named = row.tabs.filter((tab) => /\p{L}/u.test(tab));
+    expect(named[0]).toMatch(/Payment/);
+    if (width > 1000) {
+      expect(row.tabs).toHaveLength(14);
+      expect(row.more).toBe("");
+      expect(named.length).toBeLessThan(14);
+      expect(named.join()).toMatch(/watch part 2(?!\d)/);
+    } else {
+      // Not even the icons have room. Those used last are still there.
+      expect(row.more).toMatch(/^\d+ more$/);
+      await expect(desk.tab("watch part 9")).toHaveCount(1);
+    }
+  }
+
+  // What is not in the row is in the list, which has all of them.
+  await toSize(ws, 520, 800);
+  const { more } = await rowOf(desk);
+  await desk.page.getByRole("button", { name: /more tabs/ }).click();
+  await expect(desk.menu.getByRole("menuitem")).toHaveCount(14);
+  const [first] = more.split(" ");
+  expect(Number(first)).toBeGreaterThan(0);
+  await desk.menu.getByRole("menuitem", { name: "watch part 13" }).click();
+  await expect(desk.tab("watch part 13")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(await violations(desk.page)).toEqual([]);
+});
+
+test("plan_drop_pure: whatever comes of a move, the real engine takes it", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const { session: session_id, project } = desk;
+  const { workspace } = await ws.call("project.get", { id: project });
+  const folder = await ws.folder("shop");
+  const tabs = [tabOf("session", session_id), tabOf("plan", session_id)];
+  for (let at = 0; at < 10; at++)
+    tabs.push(tabOf("terminal", await desk.spawn("/bin/cat")));
+  await ws.scripted(async (engine) => {
+    for (let at = 0; at < 12; at++) {
+      const path = `page ${at}.txt`;
+      await writeFile(join(folder, path), "one\n");
+      const file = await engine.call("work_layout.file_ref", {
+        session_id,
+        folder_id: workspace?.id,
+        path,
+      });
+      const flags = { folder: `${workspace?.id}`, preview: at === 0 };
+      const all = { ...flags, view: "whole" } as LayoutTab["flags"];
+      tabs.push(tabOf("file", `${file.ref}`, all));
+    }
+
+    const kinds = new Map<string, number>();
+    const [random, id] = [seeded(17), counted("02")];
+    let version = (await desk.stored()).version;
+    const set = async (layout: LayoutNode) => {
+      const params = { place: desk.place, layout, base_version: version };
+      const now = await engine.call("work_layout.set", params);
+      version = now.version as number;
+    };
+    for (let count = 0; count < 200; count++) {
+      const [session, ...others] = tabs;
+      const some = others.filter(() => random() < 0.6);
+      let layout = anyLayout([session as LayoutTab, ...some], random, id);
+      await set(layout);
+      // A chain of moves, each from what came of the one before it.
+      for (let step = 0; step < 6; step++) {
+        const moves = [...everyMove(layout, countedIds(id))];
+        for (let tries = 0; tries < 20; tries++) {
+          const move = moves[Math.floor(random() * moves.length)] as Move;
+          const plan = planDrop(layout, move);
+          if (plan === undefined || "refused" in plan) continue;
+          layout = plan.layout;
+          await set(layout);
+          const kind = `${"tab" in move.what ? "tab" : "pane"} ${move.to.at}`;
+          kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+          break;
+        }
+      }
+    }
+    // None of the ways to move is left out.
+    expect([...kinds.keys()].sort()).toEqual(
+      ["pane", "tab"].flatMap((what) =>
+        ["edge", "middle", "outside", "tab"].map((at) => `${what} ${at}`),
+      ),
+    );
+  });
 });

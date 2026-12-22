@@ -42,6 +42,8 @@ declare global {
 
 /** The app with a page full of terminals in it. See bench/prod/stage.ts. */
 export const STAGE = join(APP, "dist/stage/main.cjs");
+/** The app with kinds of tabs that it doesn't have yet. */
+export const STAND_INS = join(APP, "dist/stand-ins/main.cjs");
 
 export interface Launch {
   /** The app itself if left out. */
