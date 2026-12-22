@@ -67,17 +67,24 @@ describe("the page about trust", () => {
     expect(guide({ ...hooks("/x"), to_trust })).not.toContain("\u202e");
   });
 
-  test("says how many, how they begin, and what follows the end", () => {
+  test("says how many, where they come from, and what follows the end", () => {
     const text = textOf(guide(hooks("/x")));
+    // A project can bring a goober-hook of its own, but not this source.
     expect(text).toContain(
-      "Trust only the three whose command starts with ...goober-hook' --tool codex. Others come from this project or your own settings.",
+      "Trust only the three whose source is Session flags.",
     );
     expect(text).toContain(
-      "After the name of the event there is nothing more.",
+      "One that says Project config comes with the project, even if its command looks like one of these.",
+    );
+    expect(text).not.toContain("...goober-hook");
+    // One key on Codex's first page accepts everything it has found.
+    expect(text).toContain("Don't press t on this first page");
+    expect(text).toContain(
+      "after the name of the event there is nothing more.",
     );
     expect(text).toContain("reports nothing before your first message");
     // What to compare comes before the list to compare with.
-    expect(text.indexOf("Read each one")).toBeLessThan(
+    expect(text.indexOf("Compare the folder")).toBeLessThan(
       text.indexOf("--tool codex Begin"),
     );
   });

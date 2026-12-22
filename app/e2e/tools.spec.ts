@@ -532,7 +532,7 @@ test("codex_trust_guide: the page shows what the tool is really given, and does 
   );
   const main = page.locator("main");
   await expect(main).toContainText(
-    "Trust only the six whose command starts with ...goober-hook' --tool codex. Others come from this project or your own settings.",
+    "Trust only the six whose source is Session flags. Those are what Goober gave Codex when it started.",
   );
   await expect(main).toContainText(
     "Codex reports nothing before your first message.",

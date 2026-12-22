@@ -905,8 +905,10 @@ each point relies on in Codex's source is in [CODEX.md](CODEX.md), with links.
 - **What to trust is shown and not done.** The app shows the commands of Goober's
   that Codex will ask about, in full, as the engine passes them. It cannot give
   that trust, does not read whether it was given, and says so. It names the number
-  of commands, how they begin, and that nothing follows the name of the event. It
-  never says to trust a folder or everything at once. A test reads every sentence
+  of commands and their source, which a project can't have, and that nothing
+  follows the name of the event. How a command begins is not enough: a project can
+  bring a program of its own that is called `goober-hook`. It never says to trust
+  a folder or everything at once, and warns of the key in Codex that does. A test reads every sentence
   about trust on that page.
 - **A project's own settings.** The app says that they are there and where, before
   anything is started. It does not open them and does not say what it thinks of

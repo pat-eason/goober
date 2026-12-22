@@ -4,7 +4,9 @@
 //
 // Whoever trusts the wrong one lets a project run its commands. That is why every
 // command is here in full, and why nothing here speaks of trusting a folder or
-// everything at once.
+// everything at once. A project can bring a program called goober-hook, so what
+// a command looks like is not what tells them apart. Where it comes from is: see
+// "Trusting the hook" in docs/CODEX.md.
 
 import type { CodingToolHook, CodingToolHooks } from "@goober/protocol";
 import { type ReactNode, useRef, useState } from "react";
@@ -57,21 +59,27 @@ export function HowToTrust({
             else, it doesn't have what Goober adds.
           </li>
           <li>
-            In its terminal, type <Code>/hooks</Code>. {name} lists the commands
-            it would run when something happens, and where each comes from.
+            In its terminal, type <Code>/hooks</Code>. {name} lists what can
+            happen, and how many commands it would run then. Don't press{" "}
+            <Code>t</Code> on this first page, because there it also accepts
+            what the project brings.
           </li>
-          <li>Trust the {count} below, one by one.</li>
+          <li>
+            Open the {count} below, one after the other. Where the source is{" "}
+            <Code>Session flags</Code> and the command is the one below, press{" "}
+            <Code>t</Code> to trust it.
+          </li>
         </ol>
       </Section>
       <Section title={`The ${count} that Goober adds`}>
         <p className="tool-only">
-          Trust only the {count} whose command starts with{" "}
-          <Code>...{ending(begins)}</Code>. Others come from this project or
-          your own settings.
+          Trust only the {count} whose source is <Code>Session flags</Code>.
+          Those are what Goober gave {name} when it started.
         </p>
         <p>
-          Read each one to its end. After the name of the event there is nothing
-          more. If there is, it isn't Goober's, whatever it begins with.
+          One that says <Code>Project config</Code> comes with the project, even
+          if its command looks like one of these. Compare the folder too, and
+          read to the end: after the name of the event there is nothing more.
         </p>
         <ul className="tool-hooks">
           {to_trust.map((hook) => (
@@ -119,14 +127,7 @@ function Seen({ name, reported }: { name: string; reported: boolean | null }) {
   );
 }
 
-/** `'/the/path/goober-hook' --tool x` without the folders before it. */
-const ending = (begins: string): string =>
-  begins.slice(begins.lastIndexOf("/") + 1);
-
-/**
- * The whole command. What all of them share is quieter, so that the end is easy
- * to see: that is where a wrong one differs.
- */
+/** The whole command. Its end is stronger, because the rest is the same in all. */
 function Hook({
   hook: { event, command },
   begins,
@@ -138,7 +139,7 @@ function Hook({
   return (
     <li>
       <code className="code" dir="ltr" data-event={event}>
-        <span className="soft">{unhidden(command.slice(0, shared), "")}</span>
+        {unhidden(command.slice(0, shared), "")}
         <b>{unhidden(command.slice(shared), "")}</b>
       </code>
     </li>
