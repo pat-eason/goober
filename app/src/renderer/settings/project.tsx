@@ -1,6 +1,6 @@
 // Everything about one project.
 
-import type { CodingTool, Project } from "@goober/protocol";
+import type { CodingTool, Project, Session } from "@goober/protocol";
 import { ProjectMark } from "../identifiers/marks.tsx";
 import {
   Name,
@@ -9,6 +9,8 @@ import {
   written,
 } from "../identifiers/names.tsx";
 import { IdentityPicker } from "../identifiers/picker.tsx";
+import { useAnswer } from "../nav/data/answer.ts";
+import { newestFirst } from "../nav/data/arrange.ts";
 import {
   moveProject,
   purgeProject,
@@ -19,6 +21,7 @@ import {
   useSetting,
 } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
+import { call } from "../shell/engine.ts";
 import { WorkspaceLine } from "../workspaces/folder-line.tsx";
 import { RemoveRow, WorkspaceSetup } from "../workspaces/project-setup.tsx";
 import { PutAwayRow } from "./parts/archive-row.tsx";
@@ -39,9 +42,7 @@ export function ProjectSettings({ project }: { project: Project }) {
   const closed = project.state === "closed";
   const purged = name === "purged";
   const look = useSaving(UNCHANGED);
-  const session = [...useAll("sessions").values()].find(
-    ({ project_id }) => project_id === id,
-  );
+  const session = useLastUsed(id);
   // It can be in an archived one, and can only be moved to the others.
   const channels = [...useAll("channels").values()].filter(
     ({ id, archived }) => !archived || id === channel_id,
@@ -116,7 +117,9 @@ export function ProjectSettings({ project }: { project: Project }) {
             <ProjectMark color={color} icon={icon} />
             <Name of={name} />
           </div>
-          {session && (
+          {session === undefined ? (
+            <p className="note">No session is open in this project.</p>
+          ) : (
             <div className="preview-session">
               <p className="preview-title">
                 <SessionName of={session} />
@@ -163,6 +166,22 @@ export function ProjectSettings({ project }: { project: Project }) {
       </div>
     </Page>
   );
+}
+
+const readRecent = async () => (await call("session.recent", {})).value;
+
+/** Of the open sessions the one that was used last, or else the newest one. */
+function useLastUsed(project: string): Session | undefined {
+  const { answer } = useAnswer(readRecent);
+  const open = newestFirst(useAll("sessions").values()).filter(
+    ({ project_id, state }) => project_id === project && state === "open",
+  );
+  const recent = answer.state === "answered" ? answer.value : [];
+  for (const { id } of recent) {
+    const session = open.find((each) => each.id === id);
+    if (session) return session;
+  }
+  return open[0];
 }
 
 function Tool({ project, disabled }: { project: Project; disabled: boolean }) {

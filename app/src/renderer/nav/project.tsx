@@ -1,13 +1,16 @@
 // The page of a project: its sessions, and where its files are.
 
 import type { Project, Session } from "@goober/protocol";
+import { useOwnSession } from "../home/new-session.ts";
 import { ProjectMark } from "../identifiers/marks.tsx";
 import { Name, SessionName, written } from "../identifiers/names.tsx";
 import {
   About,
+  Button,
   ButtonLink,
   GoIcon,
   Page,
+  Problem,
   Section,
 } from "../settings/parts/parts.tsx";
 import { terminalsAddress } from "../terminal/screen.tsx";
@@ -29,6 +32,7 @@ export function ProjectPage({ project }: { project: Project }) {
   );
   const open = all.filter(({ state }) => state === "open");
   const ended = all.filter(({ state }) => state !== "open");
+  const start = useOwnSession(project);
   return (
     <Page
       mark={<ProjectMark color={color} icon={icon} size="page" />}
@@ -46,14 +50,15 @@ export function ProjectPage({ project }: { project: Project }) {
           {!closed && (
             <>
               <ButtonLink href={terminalsAddress(id)}>Terminals</ButtonLink>
-              <ButtonLink weight="main" href={placeOf.newSession(id)}>
+              <Button weight="main" busy={start.busy} onClick={start.open}>
                 New session
-              </ButtonLink>
+              </Button>
             </>
           )}
         </div>
       }
     >
+      {start.problem !== undefined && <Problem>{start.problem}</Problem>}
       <MoveProject project={project} />
       <WorkspacePanel project={project} />
       {written(purpose) !== "" && (

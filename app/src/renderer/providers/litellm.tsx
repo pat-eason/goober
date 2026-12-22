@@ -41,8 +41,8 @@ const count = (models: number) =>
 const ANYBODY =
   "Any program on this Mac that answers at this address gets your key and messages.";
 
-/** In the list of where models come from. */
-export function LiteLlmRow() {
+/** In the list of where models come from. `from` is the way back from there. */
+export function LiteLlmRow({ from }: { from: readonly string[] }) {
   const place = usePlace();
   const models = useModels();
   return (
@@ -52,7 +52,7 @@ export function LiteLlmRow() {
           <span className="soft">
             {place ? count(models.length) : "Not set up"}
           </span>
-          <ButtonLink href={placeOf.litellm} aria-label="Open LiteLLM">
+          <ButtonLink href={placeOf.litellmFor(from)} aria-label="Open LiteLLM">
             Open
           </ButtonLink>
         </>

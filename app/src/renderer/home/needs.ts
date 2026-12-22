@@ -20,8 +20,8 @@ export interface Need {
   text: string;
   /** What to do about it. */
   label: string;
-  /** Where that is. The limits have a way back of their own. */
-  href: string | "limits";
+  /** Where that is. */
+  href: string;
 }
 
 export interface Known {
@@ -34,37 +34,34 @@ export interface Known {
   /** Whoever would answer what is written now, in this order. */
   asked: readonly AgentEntry[];
   troubles: ReadonlyMap<string, Trouble>;
+  /** The address of this screen, for the way back. */
+  from: readonly string[];
 }
 
 function ofTheWorkspace({
   channels,
   projects,
   agents,
+  from,
 }: Known): Need | undefined {
-  if (projects.open === 0 && channels.open.length === 0)
-    return channels.all === 0
-      ? {
-          code: "no_channel",
-          title: "Start with a channel.",
-          text: "It holds projects that belong together. A project and an agent to talk to come next.",
-          label: "New channel",
-          href: placeOf.newChannel,
-        }
-      : {
-          code: "channels_archived",
-          title: "Every channel is archived.",
-          text: "Bring one back, or make a new one for your next project.",
-          label: "All projects",
-          href: placeOf.everything,
-        };
+  if (projects.open === 0 && channels.all > 0 && channels.open.length === 0)
+    return {
+      code: "channels_archived",
+      title: "Every channel is archived.",
+      text: "Bring one back, or make a new one for your next project.",
+      label: "All projects",
+      href: placeOf.everything,
+    };
+  // The form for a project makes the first channel as well.
   if (projects.all === 0)
     return {
       code: "no_project",
       title: "There is no project yet.",
       text: "A session is about a project: a folder on this Mac, or a repository.",
       label: "New project",
-      href: placeOf.newProject(
+      href: placeOf.newProjectFor(
         channels.open.length === 1 ? channels.open[0] : undefined,
+        from,
       ),
     };
   if (projects.open === 0)
@@ -81,7 +78,7 @@ function ofTheWorkspace({
       title: "There is no agent yet.",
       text: "An agent is who answers you. It has a name and a model.",
       label: "New agent",
-      href: placeOf.newAgent,
+      href: placeOf.newAgentFor(from),
     };
   if (agents.open === 0)
     return {
@@ -94,15 +91,15 @@ function ofTheWorkspace({
   return undefined;
 }
 
-function ofTheLimits({ limits, today }: Known): Need | undefined {
+function ofTheLimits({ limits, today, from }: Known): Need | undefined {
   if (limits === undefined) return undefined;
   if (!bothChosen(limits))
     return {
       code: "limits_not_set",
-      title: "Choose your spending limits first.",
-      text: "They say when Goober asks you and when it stops. Either can be off.",
+      title: "You haven't chosen your spending limits yet.",
+      text: "They say when Goober asks you and when it stops. It is one step, and what you write here is kept.",
       label: "Choose limits",
-      href: "limits",
+      href: placeOf.firstLimits(from),
     };
   const { daily_stop: stop } = limits;
   if (stop === null || stop === "off" || today === undefined) return undefined;
@@ -118,9 +115,14 @@ function ofTheLimits({ limits, today }: Known): Need | undefined {
   };
 }
 
-function ofAnAgent(agent: AgentEntry, trouble: Trouble): Need {
+function ofAnAgent(
+  agent: AgentEntry,
+  trouble: Trouble,
+  from: readonly string[],
+): Need {
   const name = plainName(agent.name);
   const isLiteLlm = agent.provider === LITELLM;
+  const litellm = placeOf.litellmFor(from);
   switch (trouble) {
     case "no_address":
       return {
@@ -128,7 +130,7 @@ function ofAnAgent(agent: AgentEntry, trouble: Trouble): Need {
         title: `${name} has nowhere to ask.`,
         text: "Its model comes from LiteLLM, and there is no address for that.",
         label: "Open LiteLLM",
-        href: placeOf.litellm,
+        href: litellm,
       };
     case "no_key":
       return {
@@ -138,9 +140,7 @@ function ofAnAgent(agent: AgentEntry, trouble: Trouble): Need {
           ? "Enter the one for your LiteLLM, or say that it needs none."
           : `Add one for ${providerName(agent.provider)}. What you write here is kept.`,
         label: isLiteLlm ? "Open LiteLLM" : "Add a key",
-        href: isLiteLlm
-          ? placeOf.litellm
-          : addressOf("settings", "keys", `keys.${agent.provider}`),
+        href: isLiteLlm ? litellm : placeOf.addKey(agent.provider, from),
       };
     case "model_not_chosen":
       return {
@@ -148,7 +148,7 @@ function ofAnAgent(agent: AgentEntry, trouble: Trouble): Need {
         title: `${name} can't use its model.`,
         text: "It isn't one of the models you use from LiteLLM. Choose it there, or give this agent another one.",
         label: "Open LiteLLM",
-        href: placeOf.litellm,
+        href: litellm,
       };
     case "price_unknown":
       return {
@@ -156,7 +156,7 @@ function ofAnAgent(agent: AgentEntry, trouble: Trouble): Need {
         title: `Goober doesn't know what ${name} costs.`,
         text: `So it can't keep to your limits. Enter ${isLiteLlm ? "what you pay for the model" : "the price from the provider's website"}, or turn both limits off.`,
         label: "Enter the price",
-        href: isLiteLlm ? placeOf.litellm : placeOf.agent(agent.id),
+        href: isLiteLlm ? litellm : placeOf.agent(agent.id),
       };
   }
 }
@@ -167,7 +167,7 @@ export function needOf(known: Known): Need | undefined {
   if (first) return first;
   for (const agent of known.asked) {
     const trouble = known.troubles.get(agent.id);
-    if (trouble) return ofAnAgent(agent, trouble);
+    if (trouble) return ofAnAgent(agent, trouble, known.from);
   }
   return undefined;
 }

@@ -83,7 +83,9 @@ test("streaming: a reply grows in place, and what is stored in the end changes n
 }) => {
   const { session, margo } = await ws.talk();
   const page = await open(ws, session);
-  await expect(page.getByText("Nothing has been said here yet")).toBeVisible();
+  await expect(
+    page.getByText("Nothing is sent, and nothing costs anything"),
+  ).toBeVisible();
   await ws.script([{ text: ["# One\n\nFirst *part*, "], open: true }]);
   await send(page, "Tell me");
   await expect(messages(page)).toHaveCount(2);
@@ -650,7 +652,11 @@ test("questions: what has to change first has a way there", async ({ ws }) => {
   await question.getByRole("link", { name: "Add a key" }).click();
   await expect(page.locator("main h1")).toHaveText("Models and keys");
   await ws.call("secrets.set", { provider: "anthropic", key: "x" });
-  await page.goBack();
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /^Back to .*Payment step/ })
+    .first()
+    .click();
   await ws.call("limits.set", { daily_stop: { micro_usd: 1 } });
   await question.getByRole("button", { name: "Try again" }).click();
   await expect(question).toContainText("Your limit for today");
@@ -1025,7 +1031,7 @@ test("add_agent: one who joins later reads it all, and another provider is named
   await expect(messages(page).last()).toContainText("I read it all");
   const asked = JSON.stringify(await ws.requests());
   expect(asked).toContain("Hello");
-  await joined.getByRole("button", { name: "Got it" }).click();
+  // It has had all of it now, so the notice isn't true any more.
   await expect(joined).toHaveCount(0);
 
   // With nobody left to add, the button says so.

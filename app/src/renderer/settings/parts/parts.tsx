@@ -337,12 +337,15 @@ export function Section({
  * page opens, so a screen reader says where the user is now.
  */
 export function Page({
+  before,
   mark,
   title,
   lead,
   end,
   children,
 }: {
+  /** Above the heading, such as the way back. */
+  before?: ReactNode;
   mark?: ReactNode;
   title: ReactNode;
   lead?: ReactNode;
@@ -351,6 +354,8 @@ export function Page({
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    // The page before this one may have been scrolled.
+    heading.current?.closest(".screen")?.scrollTo(0, 0);
     // Not when the app opens, and not when something in the page has it.
     if (location.hash !== "")
       focusAfterOpening(
@@ -360,6 +365,7 @@ export function Page({
   }, []);
   return (
     <div className="page">
+      {before}
       <header className="page-header">
         {mark}
         <div className="page-title">

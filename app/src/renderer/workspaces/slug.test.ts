@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { folderName } from "./slug.ts";
+import { folderName, freeName } from "./slug.ts";
 
 test.each([
   ["Gift cards", "gift-cards"],
@@ -16,6 +16,14 @@ test.each([
   ["漢字", ""],
 ])("%j becomes %j", (name, folder) => {
   expect(folderName(name)).toBe(folder);
+});
+
+test("a name to suggest is free, or there is none", () => {
+  const taken = ["shop", "shop 2"];
+  const isFree = (name: string) => !taken.includes(name);
+  expect(freeName("docs", isFree)).toBe("docs");
+  expect(freeName("shop", isFree)).toBe("shop 3");
+  expect(freeName("--upload-pack", isFree)).toBe("");
 });
 
 test.each(["", "   ", "-x", "a--b", "!!!"])(

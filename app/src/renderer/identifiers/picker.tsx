@@ -21,7 +21,7 @@ export function IdentityPicker({
   return (
     <div className="identity">
       <div className="identity-choices" style={tint(color)}>
-        <Choices label="Colour" chosen={COLOR_NAMES[color]} className="colors">
+        <Choices label="Color" chosen={COLOR_NAMES[color]} className="colors">
           {(name) =>
             COLORS.map((each) => (
               <label key={each} className="swatch" title={COLOR_NAMES[each]}>

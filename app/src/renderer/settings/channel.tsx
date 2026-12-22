@@ -15,11 +15,12 @@ import {
   useAll,
 } from "../nav/data/workspace.ts";
 import { ProjectRow } from "../nav/everything.tsx";
-import { placeOf } from "../nav/places.ts";
+import { PROJECTS, placeOf } from "../nav/places.ts";
+import { useKnownModels } from "../providers/model-list.tsx";
+import { modelName } from "../providers/model-names.ts";
 import { ArchiveRow } from "./parts/archive-row.tsx";
 import {
   ButtonLink,
-  Empty,
   Page,
   PlusIcon,
   Problem,
@@ -66,27 +67,6 @@ export function ChannelSettings({ channel }: { channel: ChatChannel }) {
               save={(purpose) => updateChannel({ id, purpose })}
             />
           </div>
-          <div className="stack">
-            <IdentityPicker
-              color={color}
-              icon={icon}
-              choose={(change) =>
-                void look.run(() => setLook("channels", { id, ...change }))
-              }
-            >
-              <div className="marked marked-channel">
-                <ChannelMark color={color} icon={icon} />
-                <Name of={name} />
-              </div>
-              {first && (
-                <div className="marked">
-                  <ProjectMark color={first.color} icon={first.icon} />
-                  <Name of={first.name} />
-                </div>
-              )}
-            </IdentityPicker>
-            {look.problem !== undefined && <Problem>{look.problem}</Problem>}
-          </div>
           <Members channel={channel} />
         </>
       )}
@@ -120,6 +100,29 @@ export function ChannelSettings({ channel }: { channel: ChatChannel }) {
           </div>
         )}
       </Section>
+      {!purged && (
+        <Section title="Color and icon">
+          <IdentityPicker
+            color={color}
+            icon={icon}
+            choose={(change) =>
+              void look.run(() => setLook("channels", { id, ...change }))
+            }
+          >
+            <div className="marked marked-channel">
+              <ChannelMark color={color} icon={icon} />
+              <Name of={name} />
+            </div>
+            {first && (
+              <div className="marked">
+                <ProjectMark color={first.color} icon={first.icon} />
+                <Name of={first.name} />
+              </div>
+            )}
+          </IdentityPicker>
+          {look.problem !== undefined && <Problem>{look.problem}</Problem>}
+        </Section>
+      )}
       <div>
         {!purged && (
           <ArchiveRow
@@ -195,11 +198,12 @@ function Purge({
 
 /** Who takes part, and who answers when nobody is mentioned. */
 function Members({
-  channel: { id, agents: members, lead },
+  channel: { id, agents: members, lead, archived },
 }: {
   channel: ChatChannel;
 }) {
   const agents = [...useAll("agents").values()];
+  const known = useKnownModels();
   const leading = useSaving(UNCHANGED);
   // An archived agent stays where it was, and cannot be added again.
   const shown = agents.filter(
@@ -214,16 +218,14 @@ function Members({
       note="They join every new session here. One of them answers when you don't mention anyone."
     >
       {shown.length === 0 ? (
-        <Empty>
-          <p>There are no agents yet.</p>
-          <ButtonLink href={placeOf.newAgent}>New agent</ButtonLink>
-        </Empty>
+        <p className="soft">There are no agents yet.</p>
       ) : (
         <div className="rows">
           {shown.map((agent) => (
             <Member
               key={agent.id}
               agent={agent}
+              model={modelName(known, agent.provider, agent.model)}
               place={agents.indexOf(agent)}
               member={members.includes(agent.id)}
               lead={lead === agent.id}
@@ -246,12 +248,21 @@ function Members({
           Pick at least one agent, or sessions here will have nobody to answer.
         </p>
       )}
+      {!archived && (
+        <div className="buttons">
+          <ButtonLink href={placeOf.newAgentFor([PROJECTS, "channel", id])}>
+            <PlusIcon />
+            New agent
+          </ButtonLink>
+        </div>
+      )}
     </Section>
   );
 }
 
 function Member({
-  agent: { name, model, archived },
+  agent: { name, archived },
+  model,
   place,
   member,
   lead,
@@ -259,6 +270,8 @@ function Member({
   makeLead,
 }: {
   agent: AgentEntry;
+  /** What it is called. */
+  model: string;
   place: number;
   member: boolean;
   lead: boolean;

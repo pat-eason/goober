@@ -181,6 +181,14 @@
   padding-block-end: var(--space-5);
 }
 
+.log-untouched {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: var(--size-text-column);
+  padding-block: var(--space-3) var(--space-5);
+}
+
 .to-end {
   position: absolute;
   inset-block-end: var(--space-3);

@@ -8,6 +8,7 @@ import type {
   ModelPrice,
 } from "@goober/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { keysChanged } from "../nav/data/keys.ts";
 import { explain, explainCode } from "../nav/data/problems.ts";
 import { listen, useLimits, useSetting } from "../nav/data/workspace.ts";
 import {
@@ -111,6 +112,7 @@ export function useSetup() {
     round.current += 1;
     setSetup(changed);
     setProblem(undefined);
+    keysChanged();
   }, []);
   return { setup, problem, put };
 }
