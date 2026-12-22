@@ -503,6 +503,8 @@ fn what_others_read() {
     app.choose(&color, 1).expect("decides");
     let reply = asking_with(&open.0, &["Large", &open_answer.0], 2, &reason.0);
     ask(&mut app, session, None, &reply);
+    // What a build was given to do is in none of this either.
+    app.build(session);
 
     let (seen, all) = read(&mut app, &assistant);
     let decided = "\nDecision 1, decided. The question:\n`````\nWhich color?\n`````\n\
