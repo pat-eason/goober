@@ -259,7 +259,7 @@ fn repository_removed_and_files_gone() {
         .app
         .value("repository.remove", json!({"id": repository}));
     scene.app.value("project.reopen", json!({"id": made["id"]}));
-    let retry = json!({"id": made["workspace"]["id"], "setup": "run"});
+    let retry = scene.retry(&made);
     // The files are there, and there is nothing to run any more.
     let code = scene.app.code("workspace.setup_retry", retry.clone());
     assert_eq!(code, "setup_not_defined");

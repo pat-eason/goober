@@ -415,6 +415,19 @@ impl Scene {
         self.app.value("repository.set_setup", params);
     }
 
+    /// What `workspace.setup_retry` takes from a user who sees the command that
+    /// the repository has now.
+    pub fn retry(&mut self, project: &Value) -> Value {
+        let workspace = &project["workspace"];
+        let repository = json!({"id": workspace["repository_id"]});
+        let now = self.app.value("repository.get", repository);
+        json!({
+            "id": workspace["id"],
+            "setup": "run",
+            "setup_command_id": now["setup_command_id"],
+        })
+    }
+
     pub fn log(&mut self, project: &Value) -> Value {
         let id = &project["workspace"]["id"];
         self.app.call("workspace.setup_log", json!({"id": id}))

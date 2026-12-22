@@ -59,6 +59,10 @@ use setup::Busy;
 pub(super) use repositories::Known;
 pub(super) use setup::Slot;
 
+// For the decision inbox.
+pub(super) use repositories::find as repository;
+pub(super) use state::last_failure;
+
 /// How long things may take.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {

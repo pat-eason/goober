@@ -5,11 +5,14 @@ import { beforeEach, expect, test, vi } from "vitest";
 const stored = { setup_command: "echo first", copy_files: [".env"] };
 let recovered: object | { error: object };
 const asked: string[] = [];
+/** What came with the last request. */
+let last: object;
 vi.stubGlobal("window", {
   goober: {
     onStatus() {},
-    async invoke(method: string) {
+    async invoke(method: string, params: object) {
       asked.push(method);
+      last = params;
       if (method === "repository.get") {
         const value = { repository: { id: "r" }, ...stored };
         return {
@@ -42,10 +45,19 @@ test("nothing runs when it is not what the user has in front of them", async () 
   expect(new Set(asked)).toEqual(new Set(["repository.get"]));
 });
 
+const project = { id: "p", workspace: { id: "w" } } as Parameters<
+  typeof retrySetup
+>[0];
+
+test("another attempt names the command that the user has seen", async () => {
+  recovered = { result: {} };
+  await retrySetup(project, "run", "c");
+  expect(last).toEqual({ id: "w", setup: "run", setup_command_id: "c" });
+  await retrySetup(project, "run");
+  expect(last).toEqual({ id: "w", setup: "run", setup_command_id: null });
+});
+
 test("an attempt that did not begin is none", async () => {
-  const project = { id: "p", workspace: { id: "w" } } as Parameters<
-    typeof retrySetup
-  >[0];
   const attempt = () => useAttempts.getState()["p"];
   recovered = { error: { code: "workspace_busy", message: "" } };
   await expect(retrySetup(project, "skip")).rejects.toThrow();
