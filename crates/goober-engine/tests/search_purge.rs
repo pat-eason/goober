@@ -220,6 +220,9 @@ fn search_first_words() {
     };
     assert_eq!(rename("Pond"), [Value::Null]);
     assert_eq!(rename(""), [json!(began)]);
+    // Now the session was looked at while its first message was there.
+    assert_eq!(app.number(&of_session), 0);
+    assert_eq!(app.query(&indexed), [[format!("message {asked}")]]);
 
     // They go with their message, from everywhere.
     back_up(&dir);
