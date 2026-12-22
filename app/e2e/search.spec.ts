@@ -659,7 +659,13 @@ test("search_local_only: nothing leaves the Mac, and without the engine there is
   await expect(search(page)).toContainText(
     "Goober's engine isn't running right now",
   );
-  // The app has its settings, its actions and nothing to say about the rest.
+  // The app has its settings, its actions and every name, and nothing to say
+  // about the rest.
+  await type(page, "payment");
+  await expect(chosen(page)).toContainText("Payment step");
+  await expect(does(page)).toHaveText("Open session");
+  await type(page, "margo");
+  await expect(chosen(page)).toContainText("Agent @margo");
   await type(page, "dark mode");
   await expect(chosen(page)).toContainText("Colors");
   await type(page, "new project");

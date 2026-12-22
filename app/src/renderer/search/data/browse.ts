@@ -1,15 +1,13 @@
 // What the list shows before anything is typed: where the user was last, and what
 // can be begun. Narrowed to a kind, everything of it that the app knows anyway.
 
-import type {
-  ChatChannel,
-  Project,
-  SearchHit,
-  SearchKind,
-  Session,
-  StoredText,
-} from "@goober/protocol";
-import type { AgentEntry } from "../../nav/data/workspace.ts";
+import {
+  agentRow,
+  channelRow,
+  type Known,
+  projectRow,
+  sessionRow,
+} from "./known.ts";
 import {
   EMPTY,
   type Entry,
@@ -19,54 +17,18 @@ import {
   type Listing,
   MOST,
   type Row,
-  sessionRow,
 } from "./results.ts";
 
 /** So many sessions to go back to. */
 const RECENT = 5;
-
-/** What the mirror has. */
-export interface Known {
-  sessions: ReadonlyMap<string, Session>;
-  projects: ReadonlyMap<string, Project>;
-  channels: ReadonlyMap<string, ChatChannel>;
-  agents: ReadonlyMap<string, AgentEntry>;
-}
 
 export const entryRow = ({ id, kind, label, about }: Entry): Row => ({
   key: `${kind} ${id}`,
   kind,
   id,
   name: { text: label.text, marks: [] },
-  about: about.text,
+  about: { text: about.text, marks: [] },
 });
-
-function thingRow(
-  kind: SearchKind,
-  id: string,
-  name: StoredText | null,
-  about: Partial<SearchHit>,
-): Row {
-  const title =
-    name && name !== "purged" ? { text: name.text, marks: [] } : null;
-  const hit: SearchHit = {
-    id,
-    title,
-    excerpt: null,
-    state: "open",
-    channel_id: null,
-    project_id: null,
-    session_id: null,
-    session_title: null,
-    session_first_words: null,
-    thread_id: null,
-    author: null,
-    agent_id: null,
-    created_at: null,
-    ...about,
-  };
-  return { key: `${kind} ${id}`, kind, hit, name: title };
-}
 
 export function browse({
   only,
@@ -111,22 +73,15 @@ export function browse({
       case "project":
         return [...projects.values()]
           .filter(isOpen)
-          .map(({ id, name, channel_id }) =>
-            thingRow("project", id, name, { channel_id }),
-          );
+          .map((project) => projectRow(project));
       case "channel":
         return [...channels.values()]
           .filter(({ archived }) => !archived)
-          .map(({ id, name }) => thingRow("channel", id, name, {}));
+          .map((channel) => channelRow(channel));
       case "agent":
         return [...agents.values()]
           .filter(({ archived }) => !archived)
-          .map(({ id, name, handle }) => {
-            const text = handle === "purged" ? "" : handle.text;
-            return thingRow("agent", id, name, {
-              excerpt: { text, marks: [] },
-            });
-          });
+          .map((agent) => agentRow(agent));
       case "setting":
         return entries.filter(({ kind }) => kind === "setting").map(entryRow);
       default:

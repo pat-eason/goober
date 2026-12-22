@@ -12,13 +12,19 @@ import type {
 import { type PointerEvent, type ReactNode, useEffect, useRef } from "react";
 import { ago, onDay } from "../home/when.ts";
 import { Avatar, ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
-import { plainName, plainSession, written } from "../identifiers/names.tsx";
+import {
+  plainName,
+  plainSession,
+  SessionName,
+  written,
+} from "../identifiers/names.tsx";
 import { SettingsIcon } from "../nav/icons.tsx";
 import { GoIcon, PlusIcon } from "../settings/parts/parts.tsx";
 import { providerName } from "../settings/providers.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { BranchIcon, stateOf } from "../threads/names.tsx";
-import type { Known } from "./data/browse.ts";
+import { withoutSigns } from "./data/excerpt.ts";
+import type { Known } from "./data/known.ts";
 import { type Group, KINDS, type Listing, type Row } from "./data/results.ts";
 import { ownOf } from "./entries.ts";
 import { FileIcon, SearchIcon, SessionIcon } from "./icons.tsx";
@@ -174,10 +180,10 @@ function RowView({ row, around }: { row: Row; around: Around }) {
           name={<Marked of={row.name} />}
           about={
             <>
-              {row.about}
+              <Marked of={row.about} />
               {row.known && (
                 <>
-                  {row.about.endsWith(".") ? " Also" : ", also"} known as{" "}
+                  {row.about.text.endsWith(".") ? " Also" : ", also"} known as{" "}
                   <Marked of={row.known} />
                 </>
               )}
@@ -236,7 +242,13 @@ function Thing({
       return (
         <Line
           mark={last?.doing === "asking" ? <WaitingDot /> : <SessionIcon />}
-          name={name ? <Marked of={name} /> : "Untitled session"}
+          name={
+            name ? (
+              <Marked of={name} />
+            ) : (
+              <SessionName of={known.sessions.get(hit.id)} />
+            )
+          }
           about={
             <>
               Session{project && ` in ${plainName(project.name)}`}
@@ -252,15 +264,22 @@ function Thing({
         />
       );
     }
-    case "message":
+    case "message": {
+      const { excerpt } = hit;
+      const isWritten = hit.author === "agent";
       return (
         <Line
           mark={<By of={hit} known={known} />}
-          name={hit.excerpt && <Marked of={hit.excerpt} />}
+          name={
+            excerpt && (
+              <Marked of={isWritten ? withoutSigns(excerpt) : excerpt} />
+            )
+          }
           about={`${authorOf(hit, known)} in ${sessionOf(hit)}`}
           end={hit.created_at !== null && ago(hit.created_at, now)}
         />
       );
+    }
     case "thread":
       return (
         <Line
@@ -329,9 +348,14 @@ function Thing({
           name={name && <Marked of={name} />}
           about={
             <>
-              <span className="code">
-                {hit.excerpt && <Marked of={hit.excerpt} />}
-              </span>
+              {/* Its folder, where it is in one. */}
+              {hit.excerpt && hit.excerpt.text !== name?.text ? (
+                <span className="code">
+                  <Marked of={hit.excerpt} />
+                </span>
+              ) : (
+                "File"
+              )}
               {project && ` in ${plainName(project.name)}`}
             </>
           }

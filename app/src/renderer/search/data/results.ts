@@ -11,8 +11,15 @@ import type {
   SearchHit,
   SearchKind,
   SearchResults,
-  Session,
 } from "@goober/protocol";
+import {
+  agentRow,
+  channelRow,
+  type Known,
+  namesOf,
+  projectRow,
+  sessionRow,
+} from "./known.ts";
 import { Searchable, typedWords } from "./words.ts";
 
 /** What there is a tab for. */
@@ -59,7 +66,7 @@ export type Row = { key: string } & (
       kind: "setting" | "action";
       id: string;
       name: MarkedText;
-      about: string;
+      about: MarkedText;
       /** The other word for it that was typed, if its name has none of it. */
       known?: MarkedText | undefined;
     }
@@ -125,10 +132,30 @@ const byRank = (a: Rank, b: Rank): number => a[0] - b[0] || a[1] - b[1];
 
 type Ranked = { row: Row; rank: Rank };
 
-/** An entry of the app, if it has all the words somewhere. */
+/** The entries of the app that have all the words somewhere, the best first. */
+function rankEntries(
+  entries: readonly Entry[],
+  words: readonly string[],
+): ReadonlyMap<"setting" | "action", Ranked[]> {
+  // "Limit" is another word for one setting and in the name of others. Then the
+  // name says more, or somebody who means money gets the number of builds.
+  const isInName = entries.some(({ label }) => label.hasAll(words));
+  const found = entries.flatMap((entry) => {
+    const ranked = rankEntry(entry, words, isInName);
+    if (ranked === undefined) return [];
+    const { label } = entry;
+    // Of two names that have the words, the shorter one is more about them.
+    const by = label.hasAll(words) ? label.text.length : Number.MAX_VALUE;
+    return [{ ...ranked, by }];
+  });
+  found.sort((a, b) => byRank(a.rank, b.rank) || a.by - b.by);
+  return Map.groupBy(found, ({ row }) => row.kind as "setting" | "action");
+}
+
 function rankEntry(
   { id, kind, label, synonyms, about }: Entry,
   words: readonly string[],
+  isInName: boolean,
 ): Ranked | undefined {
   const all = [label, ...synonyms, about];
   if (!words.every((word) => all.some((text) => text.has(word))))
@@ -137,7 +164,7 @@ function rankEntry(
   // can be on the way to something of their own that begins like one.
   const complete = synonyms.filter((name) => name.is(words));
   const rank =
-    rankOf(words, [label, ...complete]) ??
+    rankOf(words, [label, ...(isInName ? [] : complete)]) ??
     (synonyms.some((name) => name.hasAll(words)) ? [1, 0] : REST);
   const known = label.hasAll(words)
     ? undefined
@@ -147,7 +174,8 @@ function rankEntry(
     kind,
     id,
     name: label.marked(words),
-    about: about.text,
+    // Only where nothing else says why it is in the list.
+    about: about.marked(known || label.hasAll(words) ? [] : words),
     known: known?.marked(words),
   };
   return { row, rank };
@@ -169,72 +197,49 @@ function rankHit(
   };
 }
 
-// Sessions without a title ---------------------------------------------------------
-
-const beginnings = new WeakMap<Session, Searchable>();
-
-/** Kept, because there can be thousands and each key press looks through all. */
-function beginningOf(session: Session): Searchable {
-  const known = beginnings.get(session);
-  if (known) return known;
-  const text = new Searchable(session.first_words ?? "");
-  beginnings.set(session, text);
-  return text;
-}
-
-/** A session that the app knows, as the engine would have found it. */
-export function sessionRow(
-  session: Session,
-  words: readonly string[] = [],
-): Row {
-  const { id, title, first_words, state, project_id, created_at } = session;
-  const text = title && title !== "purged" ? title.text : first_words;
-  const beginning = title ? undefined : beginningOf(session);
-  return {
-    key: `session ${id}`,
-    kind: "session",
-    name: text ? (beginning?.marked(words) ?? { text, marks: [] }) : null,
-    hit: {
-      id,
-      title: null,
-      excerpt: null,
-      state,
-      channel_id: null,
-      project_id,
-      session_id: null,
-      session_title: null,
-      session_first_words: first_words,
-      thread_id: null,
-      author: null,
-      agent_id: null,
-      created_at,
-    },
-  };
-}
+// What the app finds by itself --------------------------------------------------------
 
 /**
  * The index has the title of a session and what is said in it, and no entry for
- * one that is only known by how it began. So those are found here.
+ * one that is only known by how it began. So those are always found here, and
+ * everything else that has a name only while the engine says nothing.
  */
-function untitled(
-  sessions: Iterable<Session>,
+function byName(
+  known: Known,
   words: readonly string[],
-): Ranked[] {
-  const found: (Ranked & { created: number })[] = [];
-  for (const session of sessions) {
-    if (session.title || !session.first_words) continue;
-    const rank = rankOf(words, [beginningOf(session)]);
-    if (rank === undefined) continue;
-    const row = sessionRow(session, words);
-    found.push({ row, rank, created: session.created_at });
+  isAlone: boolean,
+): ReadonlyMap<Found, Ranked[]> {
+  type Thing = Parameters<typeof namesOf>[0];
+  const find = <T extends Thing>(
+    all: Iterable<T>,
+    toRow: (it: T, words: readonly string[]) => Row,
+  ): Ranked[] => {
+    const found: (Ranked & { created: number })[] = [];
+    for (const it of all) {
+      const rank = rankOf(words, namesOf(it));
+      if (rank === undefined) continue;
+      const created = "created_at" in it ? it.created_at : 0;
+      found.push({ row: toRow(it, words), rank, created });
+    }
+    // The newest first. Ids begin with the time as well.
+    return found.sort(
+      (a, b) =>
+        a.rank[0] - b.rank[0] ||
+        b.created - a.created ||
+        (a.row.key < b.row.key ? 1 : -1),
+    );
+  };
+  const { sessions, projects, channels, agents } = known;
+  if (!isAlone) {
+    const untitled = [...sessions.values()].filter(({ title }) => !title);
+    return new Map([["session", find(untitled, sessionRow)]]);
   }
-  // The newest first. Two of the same moment are in the order of their ids.
-  return found.sort(
-    (a, b) =>
-      a.rank[0] - b.rank[0] ||
-      b.created - a.created ||
-      (a.row.key < b.row.key ? 1 : -1),
-  );
+  return new Map([
+    ["session", find(sessions.values(), sessionRow)],
+    ["project", find(projects.values(), projectRow)],
+    ["channel", find(channels.values(), channelRow)],
+    ["agent", find(agents.values(), agentRow)],
+  ]);
 }
 
 /** What the first message of such a session says is its name already. */
@@ -281,7 +286,7 @@ export function arrange({
   only,
   results,
   entries,
-  sessions,
+  known,
   asked,
 }: {
   text: string;
@@ -290,7 +295,7 @@ export function arrange({
   /** What the engine found. Without it, what the app finds by itself. */
   results: SearchResults | undefined;
   entries: readonly Entry[];
-  sessions: Iterable<Session>;
+  known: Known;
   asked?: Asked | undefined;
 }): Listing {
   const words = typedWords(text);
@@ -301,25 +306,17 @@ export function arrange({
     found.set(kind, { all, total });
   };
 
-  const known = Map.groupBy(
-    entries.flatMap((entry) => rankEntry(entry, words) ?? []),
-    ({ row }) => row.kind as "setting" | "action",
-  );
-  for (const [kind, all] of known)
-    add(
-      kind,
-      all.toSorted((a, b) => byRank(a.rank, b.rank)),
-    );
+  for (const [kind, all] of rankEntries(entries, words)) add(kind, all);
 
-  const begun = untitled(sessions, words);
+  const byApp = byName(known, words, results === undefined);
   // Among messages alone, nothing else says what the first one says.
-  const named = only === undefined ? begun : [];
+  const named = only === undefined ? (byApp.get("session") ?? []) : [];
   const names = new Set(named.map(({ row }) => idOf(row)));
   for (const kind of ORDER) {
     if (kind === "action" || kind === "setting") continue;
     const group = results?.groups.find((group) => group.kind === kind);
     const hits = (group?.hits ?? []).map((hit) => rankHit(kind, hit, words));
-    const own = kind === "session" ? begun : [];
+    const own = byApp.get(kind) ?? [];
     const all = hits.filter((hit) => !saysTheName(hit, names));
     const total = (group?.total ?? 0) - (hits.length - all.length);
     // Those of the engine come first where both match as well, in its order.

@@ -1,6 +1,7 @@
 import { SETTINGS, type SettingInfo } from "@goober/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
+import type { Known } from "./data/known.ts";
 import type { Around } from "./list.tsx";
 
 const location = { hash: "" };
@@ -26,6 +27,13 @@ const { BEGINNINGS, OWN, ownOf } = await import("./entries.ts");
 const { doesOf, isPlace } = await import("./go.ts");
 const { List } = await import("./list.tsx");
 
+const KNOWN: Known = {
+  sessions: new Map(),
+  projects: new Map(),
+  channels: new Map(),
+  agents: new Map(),
+};
+
 /** What the app finds by itself, as when the engine is gone. */
 const find = (text: string, assistant?: { name: string; provider: string }) =>
   arrange({
@@ -33,7 +41,7 @@ const find = (text: string, assistant?: { name: string; provider: string }) =>
     only: undefined,
     results: assistant && { seq: 1, groups: [], rebuilding: false },
     entries: OWN,
-    sessions: [],
+    known: KNOWN,
     asked: assistant,
   });
 const idsOf = (text: string) =>
@@ -135,12 +143,7 @@ describe("what Return does", () => {
 
 describe("search_assistant_row", () => {
   const around: Around = {
-    known: {
-      sessions: new Map(),
-      projects: new Map(),
-      channels: new Map(),
-      agents: new Map(),
-    },
+    known: KNOWN,
     doing: new Map(),
     now: 0,
     isOn: () => false,

@@ -1,10 +1,13 @@
 import type {
+  ChatChannel,
+  Project,
   SearchHit,
   SearchKind,
   SearchResults,
   Session,
 } from "@goober/protocol";
 import { describe, expect, test } from "vitest";
+import type { AgentEntry } from "../../nav/data/workspace.ts";
 import {
   arrange,
   type Entry,
@@ -78,16 +81,37 @@ const session = (id: string, words: string | null, created_at: number) =>
     created_at,
   }) as Session;
 
+const byId = <T extends { id: string }>(all: readonly T[]) =>
+  new Map(all.map((it) => [it.id, it]));
+
+type Asks = Partial<Parameters<typeof arrange>[0]>;
+
 const list = (
   text: string,
-  change: Partial<Parameters<typeof arrange>[0]> = {},
+  {
+    sessions = [],
+    projects = [],
+    channels = [],
+    agents = [],
+    ...change
+  }: Asks & {
+    sessions?: Session[];
+    projects?: Project[];
+    channels?: ChatChannel[];
+    agents?: AgentEntry[];
+  } = {},
 ): Listing =>
   arrange({
     text,
     only: undefined,
     results: results({}),
     entries,
-    sessions: [],
+    known: {
+      sessions: byId(sessions),
+      projects: byId(projects),
+      channels: byId(channels),
+      agents: byId(agents),
+    },
     ...change,
   });
 
@@ -198,6 +222,87 @@ describe("settings and actions", () => {
     expect(firstOf(list("theme", { results: found }))?.key).toBe(
       "setting look.palette",
     );
+  });
+});
+
+describe("two that are called the same", () => {
+  const limits = [
+    entry("setting", "coding.most", "Warn me above this many", ["limit"]),
+    entry("setting", "notify.limit", "A spending limit is reached", []),
+    entry("setting", "page limits", "Spending limits", []),
+    entry("setting", "limits.day", "Stop for the day", [], "Spending limits"),
+  ];
+
+  test("the name counts more than another word for it", () => {
+    const listing = list("limit", { entries: limits });
+    expect(rowsOf(listing).map(({ key }) => key)).toEqual([
+      "setting page limits",
+      "setting notify.limit",
+      "setting coding.most",
+      "setting limits.day",
+    ]);
+  });
+
+  test("each says why it is there", () => {
+    const rows = rowsOf(list("limit", { entries: limits }));
+    const marks = rows.map((row) =>
+      row.kind === "setting"
+        ? [row.name, row.known, row.about].map((it) => it?.marks.length ?? 0)
+        : [],
+    );
+    expect(marks).toEqual([
+      [1, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ]);
+  });
+});
+
+describe("search_local_only", () => {
+  const name = (text: string) => ({ name: { text } });
+  const things = {
+    sessions: [
+      { ...session("s1", null, 1), title: { text: "Web shop" } },
+      { ...session("s2", null, 2), title: { text: "Our web shop" } },
+      session("s3", "Is the web shop down?", 3),
+      { ...session("s4", null, 4), title: "purged" },
+    ] as Session[],
+    projects: [{ id: "p", state: "open", ...name("shop") }] as Project[],
+    channels: [{ id: "c", archived: true, ...name("Shops") }] as ChatChannel[],
+    agents: [
+      {
+        id: "a",
+        archived: false,
+        ...name("Margo"),
+        handle: { text: "shopper" },
+      },
+    ] as AgentEntry[],
+  };
+
+  test("everything with a name is found without the engine", () => {
+    const alone = { ...things, results: undefined };
+    expect(keys(list("web shop", alone))).toEqual([
+      ["best", "session s1"],
+      ["session", "session s3", "session s2"],
+    ]);
+    const listing = list("shop", alone);
+    expect(keys(listing)).toEqual([
+      ["best", "project p"],
+      ["channel", "channel c"],
+      ["agent", "agent a"],
+      ["session", "session s3", "session s2", "session s1"],
+    ]);
+    expect(listing.total).toBe(6);
+    expect(rowsOf(listing)[1]).toMatchObject({ hit: { state: "archived" } });
+  });
+
+  test("with the engine they don't come twice", () => {
+    const found = results({ session: [titled("s1", "Web shop")] });
+    expect(keys(list("web shop", { ...things, results: found }))).toEqual([
+      ["best", "session s1"],
+      ["session", "session s3"],
+    ]);
   });
 });
 

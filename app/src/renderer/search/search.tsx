@@ -26,8 +26,9 @@ import { goTo } from "../nav/places.ts";
 import { useHere } from "../nav/sidebar.tsx";
 import { Problem } from "../settings/parts/parts.tsx";
 import { call, useEngineStatus } from "../shell/engine.ts";
-import { browse, type Known } from "./data/browse.ts";
+import { browse } from "./data/browse.ts";
 import { Finder, type Found } from "./data/finder.ts";
+import type { Known } from "./data/known.ts";
 import {
   type Asked,
   arrange,
@@ -144,10 +145,10 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             only: found.only,
             results: found.results,
             entries: OWN,
-            sessions: sessions.values(),
+            known,
             asked: assistant,
           }),
-    [found, used.order, here.session, known, sessions, assistant],
+    [found, used.order, here.session, known, assistant],
   );
   /** Whether the list is about what the field says. */
   const isCurrent = found.text === text && found.only === only;
@@ -532,7 +533,7 @@ function Notes({
   const notes: ReactNode[] = [];
   if (missing === "offline")
     notes.push(
-      "Goober's engine isn't running right now, so only settings, actions and names that the app knows are here. The rest comes by itself once the engine is back.",
+      "Goober's engine isn't running right now. You can find settings and names, but not what was said, threads or files. They come back by themselves once the engine runs again.",
     );
   if (missing === "failed") notes.push(explain(error));
   if (missing === "late") notes.push("Still looking.");

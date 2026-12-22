@@ -40,7 +40,7 @@ import { Button } from "../settings/parts/parts.tsx";
 import { providerName } from "../settings/providers.ts";
 import { call, useEngineStatus } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
-import type { Known } from "./data/browse.ts";
+import type { Known } from "./data/known.ts";
 import { Latest } from "./data/latest.ts";
 import { KINDS, type Row } from "./data/results.ts";
 import { Searchable } from "./data/words.ts";
@@ -209,7 +209,7 @@ function Own({ row }: { row: Exclude<Row, { hit: unknown }> }) {
       return (
         <>
           <h2>{own.label.text}</h2>
-          {row.kind === "setting" && <p className="note">{row.about}</p>}
+          {row.kind === "setting" && <p className="note">{row.about.text}</p>}
           {own.itself ?? <p>{own.says}</p>}
         </>
       );
