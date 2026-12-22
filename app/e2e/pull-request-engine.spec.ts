@@ -89,12 +89,14 @@ test("while it is off no program is started for it, whatever the user looks at",
   await toggle(desk);
   await prTab(page).click();
   const notice = drawerOf(page).locator(".drawer-nothing");
-  await expect.soft(notice).toContainText(
-    NOTICE.replace(
-      "goober/gift-cards",
-      await git(made, "branch", "--show-current"),
-    ),
-  );
+  await expect
+    .soft(notice)
+    .toContainText(
+      NOTICE.replace(
+        "goober/gift-cards",
+        await git(made, "branch", "--show-current"),
+      ),
+    );
   // Everything that makes it ask again where it is on.
   await ws.goober.app.evaluate(({ powerMonitor }) => {
     powerMonitor.emit("suspend");
