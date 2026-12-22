@@ -15,6 +15,10 @@
 //! was, and the next prompt starts with the same blocks, so only what is new has
 //! to be estimated. See [`KnownPrefix`].
 //!
+//! For the size of the conversation, and for nothing else, a count that is only
+//! in the books does as well: see [`KnownPrefix::recorded`]. Without it every
+//! conversation would look up to a third longer after a restart.
+//!
 //! The first number can still be too low in theory: a tokenizer that rewrites
 //! text before it splits it can turn a rare character into several. Then the
 //! reply costs more than was reserved, and the spending limits treat that as a
@@ -45,13 +49,13 @@ pub struct Estimate {
 ///
 /// Keep them in [`KnownPrefixes`] and pass the one that fits with the next
 /// request. It is only used if that request begins with the very same blocks, so
-/// an outdated one does no harm. After a restart there is none, and the first
-/// request of each agent is estimated without.
+/// an outdated one does no harm. After a restart there is none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownPrefix {
-    blocks: usize,
-    fingerprint: u64,
-    tokens: u64,
+    pub(crate) blocks: usize,
+    /// None for one from the books, which nobody can compare with the request.
+    fingerprint: Option<u64>,
+    pub(crate) tokens: u64,
 }
 
 impl KnownPrefix {
@@ -59,13 +63,50 @@ impl KnownPrefix {
         let blocks = request.blocks.len();
         Self {
             blocks,
-            fingerprint: fingerprint(request, blocks),
+            fingerprint: Some(fingerprint(request, blocks)),
             tokens,
         }
     }
 
-    fn begins(&self, request: &ProviderRequest) -> bool {
-        self.blocks <= request.blocks.len() && fingerprint(request, self.blocks) == self.fingerprint
+    /// What the books say about the first `blocks` blocks of this request. Good
+    /// enough for the size of the conversation. Money is reserved without it.
+    ///
+    /// The caller knows that it was the same model and that nothing was deleted
+    /// since. `told_anew` says that what the agent is told before the
+    /// conversation may have changed. That is a small part of a long prompt. Of
+    /// a short one it can be most, and then the count is of no use.
+    pub fn recorded(
+        request: &ProviderRequest,
+        blocks: usize,
+        tokens: u64,
+        told_anew: bool,
+    ) -> Option<Self> {
+        let system = bytes(&request.system);
+        let shown = request.blocks.get(..blocks)?;
+        let shown = shown.iter().map(|block| length(&block.text)).sum::<u64>();
+        (!told_anew || system.saturating_mul(10) <= shown).then_some(Self {
+            blocks,
+            fingerprint: None,
+            tokens,
+        })
+    }
+
+    /// How many blocks the prompt had, and how many tokens.
+    pub fn count(&self) -> (usize, u64) {
+        (self.blocks, self.tokens)
+    }
+
+    /// Whether the provider counted exactly this text, and not just one that was
+    /// in its place.
+    pub(crate) fn is_certain(&self) -> bool {
+        self.fingerprint.is_some()
+    }
+
+    pub(crate) fn begins(&self, request: &ProviderRequest) -> bool {
+        self.blocks <= request.blocks.len()
+            && self
+                .fingerprint
+                .is_none_or(|it| it == fingerprint(request, self.blocks))
     }
 }
 
@@ -101,7 +142,7 @@ impl KnownPrefixes {
         let mut found = None;
         for (blocks, fingerprint) in fingerprints(request).enumerate() {
             while let Some(known) = by_length.next_if(|known| known.blocks == blocks) {
-                if known.fingerprint == fingerprint {
+                if known.fingerprint == Some(fingerprint) {
                     found = Some(known);
                 }
             }
@@ -128,28 +169,35 @@ fn fingerprints(request: &ProviderRequest) -> impl Iterator<Item = u64> {
     std::iter::once(none).chain(blocks)
 }
 
+pub(crate) fn length(text: &str) -> u64 {
+    u64::try_from(text.len()).unwrap_or(u64::MAX)
+}
+
+fn bytes(texts: &[String]) -> u64 {
+    texts.iter().map(|text| length(text)).sum()
+}
+
 pub(crate) fn estimate(request: &ProviderRequest, known: Option<&KnownPrefix>) -> Estimate {
-    let length = |text: &String| u64::try_from(text.len()).unwrap_or(u64::MAX);
-    let (tokens, new, bytes) = match known.filter(|known| known.begins(request)) {
-        Some(known) => (known.tokens, &request.blocks[known.blocks..], 0),
-        None => (
-            0,
-            &request.blocks[..],
-            request.system.iter().map(length).sum(),
-        ),
+    let known = known.filter(|known| known.begins(request));
+    // What is known of the request, and how many bytes and blocks there are
+    // beside that.
+    let read = |known: Option<&KnownPrefix>| {
+        let (tokens, new, before) = match known {
+            Some(known) => (known.tokens, &request.blocks[known.blocks..], 0),
+            None => (0, &request.blocks[..], bytes(&request.system)),
+        };
+        let texts = new.iter().map(|block| length(&block.text));
+        let bytes = texts.fold(before, u64::saturating_add);
+        (tokens, bytes, u64::try_from(new.len()).unwrap_or(u64::MAX))
     };
-    let bytes = new
-        .iter()
-        .map(|block| length(&block.text))
-        .fold(bytes, u64::saturating_add);
-    let around = u64::try_from(new.len())
-        .unwrap_or(u64::MAX)
-        .saturating_mul(PER_BLOCK);
+    let (tokens, bytes, blocks) = read(known.filter(|known| known.is_certain()));
+    let at_most = tokens
+        .saturating_add(bytes)
+        .saturating_add(blocks.saturating_mul(PER_BLOCK))
+        .saturating_add(PER_REQUEST);
+    let (tokens, bytes, _) = read(known);
     Estimate {
-        at_most: tokens
-            .saturating_add(bytes)
-            .saturating_add(around)
-            .saturating_add(PER_REQUEST),
+        at_most,
         likely: tokens.saturating_add(bytes.div_ceil(LIKELY_BYTES_PER_TOKEN)),
     }
 }

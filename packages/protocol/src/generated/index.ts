@@ -4,6 +4,7 @@ export * from "./chat.js";
 export * from "./chatgpt_auth.js";
 export * from "./chatgpt_tokens.js";
 export * from "./constants.js";
+export * from "./context_meter.js";
 export * from "./events.js";
 export * from "./files.js";
 export * from "./handshake.js";

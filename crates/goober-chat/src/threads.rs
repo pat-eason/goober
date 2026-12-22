@@ -11,14 +11,14 @@
 //! The caller's side of that is to leave out what was said after the branch,
 //! there as well as here.
 
-use crate::context::{Entry, Render, Viewer, add, render as render_line};
+use crate::context::{Entry, Render, Viewer, render as render_line};
 
 /// The view of one agent. `inherited` is the conversation that the thread
 /// branched from, up to and with the message it branched from.
 pub fn render(viewer: &Viewer, inherited: &[Entry], own: &[Entry]) -> Render {
     let mut render = render_line(viewer, inherited);
     render.shared = render.blocks.len();
-    add(&mut render.blocks, viewer, own);
+    render.add(viewer, own);
     render
 }
 
