@@ -361,20 +361,27 @@ test("litellm_agent: its model is one of those that are used", async ({
   const { page } = ws;
   await ws.open("agents", finch);
   const from = page.getByLabel("Where its model comes from");
-  const model = page.getByLabel("Model", { exact: true });
-  await expect(from.locator("option:checked")).toHaveText(
-    `LiteLLM, at ${proxy.short}`,
-  );
-  await expect(model).toHaveValue(MODEL);
+  const model = page.getByLabel("Model from LiteLLM");
+  const card = page.locator("[data-model]");
+  const change = page.getByRole("button", { name: "Change model" });
+  await expect(card).toContainText(MODEL);
+  await expect(card).toContainText(`from LiteLLM at ${proxy.short}`);
   const pays = page.getByRole("region", { name: /How .*Finch.* pays/ });
   await expect(pays).toContainText(`Through LiteLLM at ${proxy.short}`);
   await expect(pays).toContainText(
     "$0.40 reading and $1.60 writing per million tokens, the prices you entered. Counted toward your limits.",
   );
+  await change.click();
+  await expect(from.locator("option:checked")).toHaveText(
+    `LiteLLM, at ${proxy.short}`,
+  );
+  await expect(model).toHaveValue(MODEL);
   await model.selectOption("writer-small");
+  await page.getByRole("button", { name: "Use writer-small" }).click();
   await expect(pays).toContainText("It has no price");
   await ws.call("litellm.set_models", { models: [MODEL] });
   await expect(pays).toContainText("isn't one of those you use");
+  await change.click();
   await expect(model.locator("option:checked")).toContainText(
     "which you don't use any more",
   );
@@ -384,25 +391,31 @@ test("litellm_agent: its model is one of those that are used", async ({
 
   // Another agent moves there once a model is picked, and not before.
   await ws.open("agents", margo);
+  await change.click();
+  const another = page.getByRole("radio", { name: /^Another model/ });
+  await another.check();
   await from.selectOption("litellm");
-  await expect(page.getByText("Until then nothing changes")).toBeVisible();
   const stored = async () => {
     const { agent } = await ws.call("agent.get", { id: margo });
     return [agent.provider, agent.model];
   };
-  expect((await stored())[0]).toBe("anthropic");
   await model.selectOption(MODEL);
+  expect((await stored())[0]).toBe("anthropic");
+  await page.getByRole("button", { name: `Use ${MODEL}` }).click();
   await expect.poll(stored).toEqual(["litellm", MODEL]);
 
   // And a new one.
   await ws.open("agents", "new");
   await page.getByLabel("Name", { exact: true }).fill("Wren");
-  await page.getByLabel("Handle").fill("wren");
+  await another.check();
   await from.selectOption("litellm");
-  await page.getByRole("button", { name: "Add agent" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  const add = page.getByRole("button", { name: /^Add .*Wren/ });
+  // With one model there is nothing to pick.
+  await ws.call("litellm.set_models", { models: [MODEL, "writer-small"] });
+  await add.click();
+  await expect(model).toHaveAttribute("aria-invalid", "true");
   await model.selectOption(MODEL);
-  await page.getByRole("button", { name: "Add agent" }).click();
+  await add.click();
   await expect(heading(page)).toHaveText("Wren");
 });
 

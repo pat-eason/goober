@@ -329,7 +329,7 @@ test("price_prompt: a model without a price asks for one", async ({ ws }) => {
   await comesOut.fill("1.1");
   await comesOut.press("Enter");
   await expect(
-    page.getByText("You entered $0.375 in and $1.10 out"),
+    page.getByText("You entered $0.375 reading and $1.10 writing"),
   ).toBeVisible();
   const { rates, entered } = await ws.call("price.get", model);
   expect(rates).toMatchObject({ input: 375_000, output: 1_100_000 });
@@ -346,7 +346,7 @@ test("price_prompt: a model without a price asks for one", async ({ ws }) => {
   await expect(goesIn).toHaveValue("0.375");
   await goesIn.fill("0.5");
   await goesIn.press("Enter");
-  await expect(page.getByText("You entered $0.50 in")).toBeVisible();
+  await expect(page.getByText("You entered $0.50 reading")).toBeVisible();
 });
 
 test("notifications_settings: each switch is a setting that stays", async ({

@@ -313,9 +313,8 @@ test("worktree: a project in one can be used, whatever became of its folder", as
   await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await page
     .getByRole("main")
-    .getByRole("link", { name: "New session" })
+    .getByRole("button", { name: "New session" })
     .click();
-  await ws.begin();
   await expect(page.locator(".session-who")).toContainText("Margo");
   // It is back, and nobody has to load anything again.
   await ws.open("projects", "project", fine.id);

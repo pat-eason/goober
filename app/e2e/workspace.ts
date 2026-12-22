@@ -116,6 +116,16 @@ export class Workspace {
     return { margo, finch, project, session };
   }
 
+  /** The same after an agent has answered, so nothing is left to set up. */
+  async answered(title?: string): ReturnType<Workspace["talk"]> {
+    const talk = await this.talk(title);
+    const { session: session_id } = talk;
+    await this.script([{ text: ["Yes."] }]);
+    await this.call("session.send_message", { session_id, text: "Hm?" });
+    await this.quiet(session_id);
+    return talk;
+  }
+
   /** Until nothing is going on in this line of a session, and nothing waits. */
   async quiet(session_id: string, thread_id?: string): Promise<MessagePage> {
     let page: MessagePage | undefined;
