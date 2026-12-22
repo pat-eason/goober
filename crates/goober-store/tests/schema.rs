@@ -661,6 +661,282 @@ fn tasks_schema() {
     );
 }
 
+/// A decision with everything it says, in one go as the store writes it. Each
+/// test replaces a part of it.
+struct NewDecision {
+    decision: String,
+    version: String,
+    options: Vec<String>,
+}
+
+impl NewDecision {
+    fn sql(&self) -> String {
+        format!(
+            "BEGIN; {}; {}; {}; COMMIT",
+            self.decision,
+            self.version,
+            self.options.join("; ")
+        )
+    }
+}
+
+#[test]
+fn decisions_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let (project, other) = (id("project"), id("folder project"));
+    let (session, thread) = (id("session"), id("thread"));
+    let (sage, moss, reply) = (id("sage"), id("moss"), id("reply"));
+    let option = |position: u32| {
+        format!(
+            "INSERT INTO decision_option (id, decision_id, revision, position, text_content_id,
+               written_by, agent_id, named_agent_id, source_message_id, created_seq)
+             VALUES ('n-{position}', 'n', 1, {position}, 'text', 'agent', {sage}, NULL, {reply}, 1)"
+        )
+    };
+    let new = |answers: &[u32]| {
+        NewDecision {
+        decision: format!(
+            "INSERT INTO decision (id, project_id, number, session_id, thread_id, plan_session_id,
+               state, raised_by, agent_id, source_message_id, current_revision,
+               decided_position, decided_seq, set_aside_seq, created_seq, updated_seq)
+             VALUES ('n', {project}, 9, {session}, NULL, {session}, 'open', 'agent', {sage}, {reply},
+               1, NULL, NULL, NULL, 1, 1)"
+        ),
+        version: format!(
+            "INSERT INTO decision_version (id, decision_id, revision, question_content_id,
+               recommended_position, why_content_id, written_by, agent_id, source_message_id,
+               created_seq)
+             VALUES ('v', 'n', 1, 'question', 2, 'why', 'agent', {sage}, {reply}, 1)"
+        ),
+        options: answers.iter().map(|at| option(*at)).collect(),
+    }
+    };
+    let refused = |why: &str, sql: &str| {
+        refused(&db, why, sql);
+        if !db.is_autocommit() {
+            db.execute_batch("ROLLBACK").expect("goes back");
+        }
+    };
+
+    // Two to four answers, counted from one.
+    refused("FOREIGN KEY", &new(&[]).sql());
+    refused("FOREIGN KEY", &new(&[1]).sql());
+    refused("CHECK", &new(&[1, 2, 3, 4, 5]).sql());
+    refused("CHECK", &new(&[0, 1, 2]).sql());
+    refused("answers are counted without a gap", &new(&[1, 3]).sql());
+    refused("answers are counted without a gap", &new(&[2, 1]).sql());
+    refused("UNIQUE", &new(&[1, 2, 2]).sql());
+
+    // What the decision itself can be.
+    let decision = |part: &str, wrong: &str| {
+        let mut new = new(&[1, 2]);
+        new.decision = with(&new.decision, part, wrong);
+        new.sql()
+    };
+    let raised = format!("'agent', {sage}, {reply}");
+    for (part, wrong) in [
+        ("'open'", "'waiting'"),
+        ("'open'", "'suggested'"),
+        (", 9, ", ", 0, "),
+        (raised.as_str(), "'mcp', NULL, NULL"),
+        (raised.as_str(), "'agent', NULL, NULL"),
+        (raised.as_str(), &format!("'user', {sage}, NULL")),
+        (raised.as_str(), &format!("'user', NULL, {reply}")),
+        (raised.as_str(), &format!("'agent', {sage}, NULL")),
+        // It is decided when there is an answer, and only then.
+        ("NULL, NULL, NULL, 1, 1)", "1, 5, NULL, 1, 1)"),
+        ("NULL, NULL, NULL, 1, 1)", "NULL, NULL, 5, 1, 1)"),
+        ("'open'", "'decided'"),
+    ] {
+        refused("CHECK", &decision(part, wrong));
+    }
+    let decided = |position: u32| {
+        let sql = decision(
+            "NULL, NULL, NULL, 1, 1)",
+            &format!("{position}, 5, NULL, 1, 1)"),
+        );
+        with(&sql, "'open'", "'decided'")
+    };
+    refused("FOREIGN KEY", &decided(3));
+    refused("FOREIGN KEY", &decided(0));
+    refused(
+        "FOREIGN KEY",
+        &decision("\n               1, NULL", "\n 2, NULL"),
+    );
+    refused("UNIQUE", &decision(", 9, ", ", 1, "));
+    refused(
+        "a decision comes from a session of its project",
+        &decision(&project, &other),
+    );
+    refused(
+        "a decision is in a plan of its project",
+        &with(&decision(&project, &other), &session, "NULL"),
+    );
+    let in_no_thread_of_it = "INSERT INTO session (id, project_id, kind, created_seq, updated_seq)
+         VALUES ('s2', ";
+    accepted(
+        &db,
+        &format!("{in_no_thread_of_it}{project}, 'chat', 1, 1)"),
+    );
+    refused(
+        "a decision comes from a thread of its session",
+        &decision(&format!("{session}, NULL"), &format!("'s2', {thread}")),
+    );
+
+    // What it says.
+    let version = |part: &str, wrong: &str| {
+        let mut new = new(&[1, 2]);
+        new.version = with(&new.version, part, wrong);
+        new.sql()
+    };
+    refused("FOREIGN KEY", &version("2, 'why'", "3, 'why'"));
+    refused("FOREIGN KEY", &version("2, 'why'", "0, 'why'"));
+    refused("CHECK", &version("2, 'why'", "NULL, 'why'"));
+    refused("CHECK", &version("'agent'", "'somebody'"));
+    refused("CHECK", &version("'agent'", "'user'"));
+    refused("NOT NULL", &version("'question'", "NULL"));
+    let mut one_is_enough = new(&[1]);
+    let sql = with(
+        &one_is_enough.version,
+        "created_seq)",
+        "created_seq, second_position)",
+    );
+    one_is_enough.version = with(&sql, &format!("{reply}, 1)"), &format!("{reply}, 1, 1)"));
+    refused("CHECK", &one_is_enough.sql());
+    let answer = |part: &str, wrong: &str| {
+        let mut new = new(&[1, 2]);
+        new.options[1] = with(&new.options[1], part, wrong);
+        new.sql()
+    };
+    refused("CHECK", &answer("'agent'", "'somebody'"));
+    refused("CHECK", &answer("'agent'", "'user'"));
+    refused("NOT NULL", &answer("'text'", "NULL"));
+    // Only an agent says whose idea it was, and never that it was its own.
+    let own = format!("{sage}, {sage}");
+    let named = format!("{sage}, NULL");
+    refused("CHECK", &answer(&named, &own));
+    let by_user = format!("'user', NULL, {moss}");
+    refused("CHECK", &answer(&format!("'agent', {named}"), &by_user));
+
+    let mut good = new(&[1, 2, 3, 4]);
+    good.options[1] = with(&good.options[1], &named, &format!("{sage}, {moss}"));
+    accepted(&db, &good.sql());
+
+    let set = |what: &str| format!("UPDATE decision SET {what} WHERE id = 'n'");
+    for fixed in [
+        "number = 12",
+        "raised_by = 'user'",
+        "thread_id = 'x'",
+        "source_message_id = NULL",
+        "project_id = 'x'",
+    ] {
+        refused("where a decision came from never changes", &set(fixed));
+    }
+    refused(
+        "FOREIGN KEY",
+        &set("state = 'decided', decided_position = 5, decided_seq = 5"),
+    );
+    refused("FOREIGN KEY", &set("current_revision = 2"));
+    refused("CHECK", &set("set_aside_seq = 5"));
+    accepted(
+        &db,
+        &set("state = 'decided', decided_position = 4, decided_seq = 5"),
+    );
+    refused("CHECK", &set("state = 'open'"));
+    accepted(&db, &set("set_aside_seq = 6"));
+    accepted(&db, &set("plan_session_id = NULL"));
+    accepted(&db, &set("plan_session_id = 's2'"));
+    let elsewhere = format!(
+        "INSERT INTO session (id, project_id, kind, created_seq, updated_seq)
+         VALUES ('s3', {other}, 'chat', 1, 1)"
+    );
+    accepted(&db, &elsewhere);
+    refused(
+        "a decision is in a plan of its project",
+        &set("plan_session_id = 's3'"),
+    );
+    refused(
+        "a version of a decision is never changed",
+        "UPDATE decision_version SET question_content_id = 'x'",
+    );
+    refused(
+        "an answer is never changed",
+        "UPDATE decision_option SET text_content_id = 'x'",
+    );
+
+    // What an agent's message had at its end.
+    let block = format!("INSERT INTO decision_block VALUES ({reply}, 'raised', 'n', 1)");
+    refused("UNIQUE", &block);
+    let block = with(&block, &reply, &id("broken reply"));
+    refused("CHECK", &with(&block, "'raised'", "'cut'"));
+    refused("CHECK", &with(&block, "'raised'", "'unreadable'"));
+    refused("CHECK", &with(&block, "'n'", "NULL"));
+    accepted(&db, &block);
+    refused(
+        "a message is read once",
+        "UPDATE decision_block SET outcome = 'repeated'",
+    );
+
+    // What the agents were told, and only in a message of Goober's.
+    let message = |author: &str, agent: &str| {
+        format!(
+            "INSERT INTO message (id, session_id, kind, author, agent_id, body_content_id, state,
+               created_seq, placed_seq)
+             VALUES ('m', {session}, 'decision', '{author}', {agent}, 'text', 'complete', 1, 1)"
+        )
+    };
+    for (author, agent) in [("user", "NULL"), ("agent", &sage), ("assistant", "NULL")] {
+        refused("CHECK", &message(author, agent));
+    }
+    accepted(&db, &message("system", "NULL"));
+    let told = "INSERT INTO decision_told VALUES ('m', 'n', 1, 'decided', 4, 1, 1)";
+    refused("CHECK", &with(told, "'decided'", "'reopened'"));
+    refused("CHECK", &with(told, "'decided'", "'said'"));
+    refused("CHECK", &with(told, "4, 1, 1", "NULL, 1, 1"));
+    refused("CHECK", &with(told, "4, 1, 1", "4, 0, 1"));
+    refused("FOREIGN KEY", &with(told, "4, 1, 1", "5, 1, 1"));
+    refused(
+        "only a message of the kind decision tells of one",
+        &with(told, "'m'", &reply),
+    );
+    accepted(&db, told);
+    refused(
+        "what the agents were told never changes",
+        "UPDATE decision_told SET revision = 2",
+    );
+
+    let asked = format!(
+        "INSERT INTO decision_asked VALUES ({}, 'n', 1, 'open', NULL, 1)",
+        id("run")
+    );
+    refused("CHECK", &with(&asked, "'open'", "'decided'"));
+    refused("CHECK", &with(&asked, "'open'", "'dropped'"));
+    refused("CHECK", &with(&asked, "NULL", "1"));
+    refused("FOREIGN KEY", &with(&asked, "'n', 1", "'n', 2"));
+    accepted(&db, &asked);
+    refused("UNIQUE", &asked);
+    refused(
+        "what a run was given never changes",
+        "UPDATE decision_asked SET state_then = 'decided', position = 1",
+    );
+    let mut elsewhere = new(&[1, 2]);
+    elsewhere.decision = with(&elsewhere.decision, &project, &other)
+        .replace(&session, "NULL")
+        .replace(&raised, "'user', NULL, NULL");
+    let elsewhere = elsewhere.sql();
+    let elsewhere = elsewhere.replace("'n", "'o").replace("'v'", "'w'");
+    accepted(&db, &elsewhere);
+    refused(
+        "a run is given decisions of its project",
+        &with(&asked, "'n'", "'o'"),
+    );
+    refused(
+        "CHECK",
+        &format!("UPDATE project SET decisions_suggest = 2 WHERE id = {project}"),
+    );
+}
+
 #[test]
 fn identifiers_schema() {
     let (_dir, _store, world, db) = seeded();

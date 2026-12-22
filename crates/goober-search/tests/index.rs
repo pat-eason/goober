@@ -118,7 +118,8 @@ fn every_text_is_where_the_list_says() {
         // Not a use of a column, but of two kinds of message and of a name that
         // was replaced.
         let uses = used.get(id.as_str()).map_or(&[][..], Vec::as_slice);
-        let finds = uses.iter().any(|what| !matches!(what, Use::Never(_))) && name != "notice";
+        let finds = uses.iter().any(|what| !matches!(what, Use::Never(_)))
+            && !["notice", "told"].contains(&name);
         let pieces = canary.pieces_in(&index);
         if finds {
             let typed = canary.text.split(' ').next().expect("a word");
