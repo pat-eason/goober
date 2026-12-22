@@ -279,8 +279,20 @@ its sessions, nor the instructions of coding runs. Both can repeat a task.
   user, and the assistant's conversation with everything its tools returned. The
   list is `crates/goober-search/src/catalog.rs`, and a text that is not on it
   fails the tests.
+- A session without a title is shown by how it began, which is something that was
+  said. Only the app is told, in results and previews too. It is read from the
+  first message each time, and the index has no copy of it for the session.
 - What somebody searches for is turned into words before it gets to the database,
-  and is in no log, no event and no error.
+  and is in no log, no event and no error. The app keeps neither the words nor
+  what was found once the search is closed, and asks nobody but the engine.
+- Everything found was written by somebody. The app shows it as text, with hidden
+  characters written out. Links in a preview lead nowhere: they say their address,
+  and whoever wants to follow one goes to the message first. Pictures are not
+  loaded.
+- Return on a result opens a place or turns a harmless switch. Two rows do more:
+  one goes back to the standard look, which can be undone, and one makes the index
+  again. None of them spends, sends or deletes anything. If Return is pressed
+  before the list is there, it can only open a place.
 - A name that was replaced, or a file of a workspace that went to the Trash, is
   not found any more at once. Some of its words can stay in the database file
   until the next purge of anything.

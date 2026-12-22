@@ -358,9 +358,9 @@ change with `message.queued` and `message.purged`, which say in which session.
 They can have characters in them that nobody can see, which a title can't.
 
 They are something that was said, and whoever may read titles may not read that.
-So only the methods that begin with `session.` have them, and only for the app:
-inside the engine it takes an `AppOrigin` to get them, which no tool has. In
-every other answer, such as that of `search.preview`, they are null.
+So only the app gets them, from the methods that begin with `session.` and from
+[the search](#what-comes-back): inside the engine it takes an `AppOrigin`, which
+no tool has. For everybody else, and in every other answer, they are null.
 
 ### Names and other text
 
@@ -2358,6 +2358,12 @@ What is archived or closed is found like everything else, and `state` says so.
 What is purged is not found. If a project has lost its name and not its purpose,
 it can be found by that and its `title` is null. A title that goes with a
 message, in `session_title`, can be `"purged"`.
+
+A session without a title is no result of its own, but what was said in it is. A
+result in such a session has its `session_first_words`, and so has each session
+in a preview. They are read from the message when the answer is made, and only
+for the app. The index has that message like any other, and no copy of it for
+the session.
 
 A `scope` narrows a search to one channel or project. Agents are in neither.
 

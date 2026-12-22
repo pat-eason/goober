@@ -108,6 +108,8 @@ fn raw(row: &Row<'_>) -> rusqlite::Result<Raw> {
             session_id: row.get(6)?,
             session_title: session_title
                 .map(|_| session_text.map_or(StoredText::Purged, StoredText::Text)),
+            // Something that was said, so it is not for everybody who searches.
+            session_first_words: None,
             thread_id: row.get(9)?,
             author: row.get(10)?,
             agent_id: row.get(11)?,
@@ -146,6 +148,7 @@ fn files(db: &impl Rows, ids: &[String]) -> Result<Vec<Raw>, StoreError> {
                 project_id: Some(project.clone()),
                 session_id: None,
                 session_title: None,
+                session_first_words: None,
                 thread_id: None,
                 author: None,
                 agent_id: None,

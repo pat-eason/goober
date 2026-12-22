@@ -137,6 +137,9 @@ pub struct SearchHit {
     pub project_id: Option<String>,
     pub session_id: Option<String>,
     pub session_title: Option<StoredText>,
+    /// How the session began that a message or thread is in, when it has no
+    /// title. Like [`Session::first_words`], and only for the app as well.
+    pub session_first_words: Option<String>,
     /// The thread that a message is in.
     pub thread_id: Option<String>,
     /// Of a message, like [`Message::author`].

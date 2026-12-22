@@ -220,6 +220,33 @@ and goes to `bench/results/home-picture.json`. The limits are 3 percent while it
 moves and 0.5 percent at rest. What is left at rest is the caret, which blinks in
 the message box.
 
+## The search of the app
+
+How long it takes from a key to the frame with the list about it, while somebody
+types into the search of the built app with 200,000 made-up documents behind it,
+and how long the frames take meanwhile.
+
+```sh
+pnpm -C app bench:search                       # in a hidden window
+pnpm -C app bench:search --shown               # on the display
+pnpm -C app bench:search --documents 20000     # with fewer of them
+```
+
+It fills a new data directory first, with the words of `search_latency` in
+`crates/goober-search/tests/latency.rs`, which takes a while. The engine is a
+release build that never asks for the Keychain. `key_to_list` begins with the
+event of the key and ends after the frame with everything there is for it. A key
+whose list never came, because the next key was faster, counts until the list for
+that one. `key_to_first_list` ends earlier where the engine is late: after 200 ms
+the app shows what it finds by itself and says that it is still looking.
+
+All of it is typed twice. The first time the engine reads the index from the
+drive, and other programs that use the drive make that slower. The second time,
+in the numbers with `again`, most of it is in memory. `engine_alone` has the same
+searches after that, without the app. The report goes to
+`bench/results/search-app.json`. The limits are 150 ms for 19 of 20 keys, both
+times, and 18 ms for 19 of 20 frames.
+
 ## Probes
 
 `scripts/probe-notification.sh` and `scripts/probe-keychain.sh` need a person to

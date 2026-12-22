@@ -1,0 +1,233 @@
+// What the app itself has to offer: every setting, every page of the settings,
+// and the places and beginnings that somebody looks for by name.
+//
+// Return does what the row says and nothing with more to it. No entry spends
+// money, sends something or deletes. One that leads to such a thing opens the
+// place that has its own question.
+
+import { SETTINGS, type SettingInfo } from "@goober/protocol";
+import type { ReactNode } from "react";
+import { toMessageBox } from "../home/start.tsx";
+import { explainUndone } from "../nav/data/problems.ts";
+import { goTo, placeOf } from "../nav/places.ts";
+import { toast } from "../settings/parts/messages.ts";
+import { SECTIONS, SETTINGS_REGISTRY } from "../settings/registry.ts";
+import { call } from "../shell/engine.ts";
+import { go } from "../shell/routes.ts";
+import type { Entry } from "./data/results.ts";
+import { Searchable } from "./data/words.ts";
+
+/** Where the user is, for what is made there. */
+export interface Here {
+  channel?: string | undefined;
+  project?: string | undefined;
+}
+
+export interface Own extends Entry {
+  /** What Return does, on its button and at the bottom. */
+  does: string;
+  /** The same in a sentence, beside the list. */
+  says: string;
+  /** Leaves the search. */
+  run: (here: Here) => void;
+  /** It leads nowhere: something is different after it. */
+  changes?: boolean;
+  /** Turns it on or off, and the search stays. */
+  flip?: (on: boolean) => Promise<void>;
+  /** The control itself, for beside the list. */
+  itself?: ReactNode;
+}
+
+const words = (all: readonly string[]) => all.map((it) => new Searchable(it));
+
+/**
+ * Whether the engine says that a change is no more than it looks like. It keeps
+ * the same list for the tools of an assistant. Everything else has more to it,
+ * such as what somebody is told about their money, and is changed on its page,
+ * where that is said.
+ */
+function isSmall(key: string): boolean {
+  const info = (SETTINGS as Record<string, SettingInfo>)[key];
+  return info?.tool_access === "right_away";
+}
+
+const sectionOf = (id: string) => SECTIONS.find((section) => section.id === id);
+
+const settings = SETTINGS_REGISTRY.map((setting): Own => {
+  const { id, label, synonyms, section } = setting;
+  const own = {
+    id,
+    kind: "setting" as const,
+    label: new Searchable(label),
+    synonyms: words(synonyms),
+    about: new Searchable(`Settings, ${sectionOf(section)?.label ?? ""}`),
+    does: "Open in Settings",
+    says: "It is changed in the settings.",
+    run: () => go("settings", section, id),
+    itself: setting.itself,
+  };
+  if (setting.kind === "switch" && isSmall(id))
+    return { ...own, flip: setting.apply };
+  if (setting.kind === "action")
+    return {
+      ...own,
+      does: label,
+      says: "Everything looks as it did when Goober was new. You can undo it.",
+      changes: true,
+      run: () => void setting.apply(),
+    };
+  return own;
+});
+
+const pages = SECTIONS.flatMap((section) => {
+  const { id: at, label, title, lead, synonyms = [], pages = [] } = section;
+  const others = title === label ? synonyms : [title, ...synonyms];
+  return [
+    page(at, label, others, lead, "Settings", () => go("settings", at)),
+    ...pages.map(({ id, title, lead }) =>
+      page(id, title, [], lead, `Settings, ${label}`, () =>
+        go("settings", at, id),
+      ),
+    ),
+  ];
+});
+
+function page(
+  id: string,
+  label: string,
+  synonyms: readonly string[],
+  says: string,
+  about: string,
+  run: () => void,
+): Own {
+  return {
+    id: `page ${id}`,
+    kind: "setting",
+    isPage: true,
+    label: new Searchable(label),
+    synonyms: words(synonyms),
+    about: new Searchable(about),
+    does: "Open",
+    says,
+    run,
+  };
+}
+
+const action = (
+  id: string,
+  label: string,
+  synonyms: string[],
+  says: string,
+  run: Own["run"],
+  does = "Open",
+): Own => ({
+  id,
+  kind: "action",
+  label: new Searchable(label),
+  synonyms: words(synonyms),
+  about: new Searchable(says),
+  does,
+  says,
+  run,
+});
+
+/** Shown before anything is typed. */
+export const BEGINNINGS: readonly Own[] = [
+  action(
+    "new-session",
+    "New session",
+    ["start a session", "new chat", "new conversation", "ask agents"],
+    "Ask your agents something new.",
+    ({ project }) => {
+      if (!toMessageBox()) goTo(placeOf.newSession(project));
+    },
+  ),
+  action(
+    "new-project",
+    "New project",
+    ["create a project", "add a folder", "add a repository"],
+    "A folder or a repository to work in.",
+    ({ channel }) => goTo(placeOf.newProject(channel)),
+  ),
+  action(
+    "new-channel",
+    "New channel",
+    ["create a channel", "add a channel"],
+    "A place for projects that belong together.",
+    () => goTo(placeOf.newChannel),
+  ),
+  action(
+    "new-agent",
+    "New agent",
+    ["create an agent", "add an agent"],
+    "Somebody else to ask, with a model of your choice.",
+    () => goTo(placeOf.newAgent),
+  ),
+];
+
+const places: readonly Own[] = [
+  action("home", "Home", ["start"], "Where Goober opens.", () => go("home")),
+  action(
+    "projects",
+    "All projects",
+    ["overview", "all channels", "all sessions"],
+    "Every channel with its projects.",
+    () => goTo(placeOf.everything),
+  ),
+  action(
+    "terminals",
+    "Terminals",
+    ["shell", "command line", "console"],
+    "The terminals that you have open.",
+    () => go("terminals"),
+  ),
+  action(
+    "agents",
+    "Agents",
+    ["all agents", "team"],
+    "Everybody you can ask.",
+    () => go("agents"),
+  ),
+  action(
+    "settings",
+    "Settings",
+    ["preferences", "options"],
+    "Everything that can be set.",
+    () => go("settings"),
+  ),
+  {
+    ...action(
+      "search-again",
+      "Make the search index again",
+      ["rebuild search", "reindex", "repair search", "search finds nothing"],
+      "For when something is there and isn't found. It changes nothing else.",
+      () => void makeAgain(),
+      "Make it again",
+    ),
+    changes: true,
+  },
+];
+
+async function makeAgain(): Promise<void> {
+  const text =
+    "Goober is making its search index again. Until that's done, something can be missing from what is found.";
+  try {
+    await call("search.rebuild", {});
+    toast({ text });
+  } catch (error) {
+    toast({ text: explainUndone("The search index stays as it is.", error) });
+  }
+}
+
+export const OWN: readonly Own[] = [
+  ...settings,
+  ...pages,
+  ...BEGINNINGS,
+  ...places,
+];
+
+const byKey = new Map(OWN.map((own) => [`${own.kind} ${own.id}`, own]));
+
+/** What belongs to a row of the list. */
+export const ownOf = (row: { key: string }): Own | undefined =>
+  byKey.get(row.key);

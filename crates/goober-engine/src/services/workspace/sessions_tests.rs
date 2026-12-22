@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use goober_protocol::search::{PreviewOf, SearchKind, SearchPreview};
 use goober_protocol::workspace::{CreateSession, ListSessions, RenameSession};
 use goober_secrets::MemoryStore;
 use goober_store::{Actor, Id};
@@ -15,6 +16,7 @@ use super::FirstWords;
 use crate::database::Database;
 use crate::services::Context;
 use crate::services::chat::{ChatError, NewMessage, Place, store_message};
+use crate::services::search::{Query, Scope, Search};
 use crate::services::workspace::Workspace;
 
 const SAID: &str = "gkwtzqxh jbvcpmdf";
@@ -25,6 +27,40 @@ fn params<T: DeserializeOwned>(params: Value) -> T {
 
 fn told<T: Serialize>(answer: T) -> String {
     serde_json::to_string(&answer).expect("json")
+}
+
+/// What a search says about the session that its results are in: of the message,
+/// as it is found, and beside every kind of result that has sessions with it.
+/// What the message itself says is left out.
+async fn all_found(search: &Search, session: &str, project: &str) -> Vec<(&'static str, String)> {
+    let query = Query {
+        text: SAID.to_owned(),
+        kinds: SearchKind::ALL.to_vec(),
+        scope: Scope::Everything,
+        limit: 10,
+    };
+    let found = search.find(query).await.expect("searches");
+    let [group] = found.groups.try_into().expect("one kind");
+    let [hit] = group.hits.try_into().expect("one message");
+    let mut answers = vec![("find", told(&hit.session_first_words))];
+    for (what, kind, id) in [
+        ("preview of a session", SearchKind::Session, session),
+        ("preview of a message", SearchKind::Message, hit.id.as_str()),
+        ("preview of a project", SearchKind::Project, project),
+    ] {
+        let id = id.to_owned();
+        let shown = search.preview(PreviewOf { kind, id }).await.expect("shown");
+        let sessions = match shown.value {
+            SearchPreview::Session { session, .. } | SearchPreview::Message { session, .. } => {
+                vec![session]
+            }
+            SearchPreview::Project { sessions, .. } => sessions,
+            other => panic!("{what}: {other:?}"),
+        };
+        let [session] = sessions.try_into().expect("one session");
+        answers.push((what, told(&session.first_words)));
+    }
+    answers
 }
 
 /// Everything this service says about a session, as somebody who is not the
@@ -111,13 +147,23 @@ async fn only_the_app_is_told_how_a_session_began() {
         assert!(!answer.contains(SAID), "{method}: {answer}");
         assert!(answer.contains(r#""first_words":null"#), "{method}");
     }
-    // The same questions with what only an `AppOrigin` gives. So the check above
-    // would have seen it.
+    // Whoever acts for the user searches with this one.
+    let project = project.value.id;
+    for (what, answer) in all_found(&context.search, &session, &project).await {
+        assert_eq!(answer, "null", "{what}");
+    }
+    // The same questions with what only an `AppOrigin` gives. So the checks
+    // above would have seen it.
     let app = Workspace {
         first_words: FirstWords(true),
         ..workspace.clone()
     };
     for (method, answer) in all_answers(&app, &session).await {
         assert!(answer.contains(SAID), "{method}: {answer}");
+    }
+    let mut search = context.search.clone();
+    search.workspace = app;
+    for (what, answer) in all_found(&search, &session, &project).await {
+        assert_eq!(answer, told(SAID), "{what}");
     }
 }
