@@ -11,6 +11,7 @@ mod workspace;
 
 use std::fs;
 
+use common::wait_for;
 use delivery::Follower;
 use handoff::{Desk, TOOLS, confirmed, ids, session, start, text, with, without};
 use projws::git;
@@ -356,6 +357,59 @@ fn handoff_session_scope() {
         let tasks = json!({"tasks": confirmed(&confirmation)});
         let again = with(desk.params("Do it."), tasks);
         assert_eq!(desk.preview_refused(again), "preview_over");
+    }
+}
+
+/// The engine has looked at everything and waits for the tool to say its version.
+/// What changes in that moment counts as well.
+#[test]
+fn a_change_at_the_last_moment() {
+    type Change = fn(&mut Desk, [&Value; 2], &str);
+    let changes: [(&str, &str, Change); 4] = [
+        ("tasks", TASKS, |desk, [task, _], _| {
+            desk.edit_task(task, "Another");
+        }),
+        ("decisions", STALE, |desk, [_, decision], _| {
+            desk.choose(decision, 1);
+        }),
+        ("branch", STALE, |desk, _, _| {
+            git(&desk.folder, &["switch", "-q", "main"]);
+        }),
+        ("thread", STALE, |desk, _, thread| {
+            desk.app().value("thread.park", json!({ "id": thread }));
+        }),
+    ];
+    for tool in TOOLS {
+        let mut desk = Desk::in_checkout(tool);
+        let task = desk.add_task("One");
+        let decision = desk.ask("Which color?", &["Red", "Blue"]);
+        let thread = desk.thread();
+        let version = desk.yard.home().join("version");
+        for (what, code, change) in changes {
+            let confirmation = desk.confirm_tasks();
+            let more = json!({"tasks": confirmed(&confirmation), "thread_id": thread});
+            let shown = desk.preview_with(with(desk.params("Do it."), more));
+            let asked = desk.yard.asked();
+            nix::unistd::mkfifo(&version, nix::sys::stat::Mode::S_IRWXU).expect("a pipe");
+            let click = desk.app().send("handoff.confirm", start(&shown));
+            wait_for("it is asked for its version", || {
+                (desk.yard.asked() > asked).then_some(())
+            });
+            change(&mut desk, [&task, &decision], &thread);
+            let same = match tool {
+                "claude" => "2.1.348 (Claude Code)\n",
+                _ => "codex-cli 0.179.0\n",
+            };
+            fs::write(&version, same).expect("writes");
+            fs::remove_file(&version).expect("removes");
+            let answer = desk.app().answer(click);
+            let expected = json!({"outcome": "changed", "code": code, "what": [what]});
+            assert_eq!(answer["result"]["value"], expected, "{answer}");
+        }
+        desk.nothing_was_started();
+        let confirmation = desk.confirm_tasks();
+        let shown = desk.preview_tasks("Do it.", &confirmation);
+        desk.begin(&shown);
     }
 }
 
