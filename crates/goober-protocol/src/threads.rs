@@ -35,6 +35,14 @@ pub struct Thread {
     /// 1 for a thread of the main line.
     pub depth: u32,
     pub title: Option<StoredText>,
+    /// How the user began in it, on one line, for a thread without a title, and
+    /// without the agents that the message is for when something comes after
+    /// them. As with a session it is something they said, so only the app gets
+    /// it, from the methods that begin with `thread.` and `search.`. For
+    /// everybody else it is null. Null as well with a title, and where nothing
+    /// that the user said is left. It can have characters in it that nobody can
+    /// see: show those.
+    pub first_words: Option<String>,
     pub status: ThreadStatus,
     /// How it came back or went on. Null while it is not over, and when it was
     /// let go.

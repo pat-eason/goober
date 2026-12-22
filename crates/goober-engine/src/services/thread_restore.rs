@@ -17,8 +17,8 @@ use goober_store::{Actor, Id, NewEvent, RowChange, Value, WriteTx};
 use super::decisions;
 use super::tasks;
 use super::thread_merge::route;
-use super::threads::{ThreadError, find, parse};
-use super::workspace::versioned;
+use super::threads::{ThreadError, find, look_up, parse};
+use super::workspace::{FirstWords, versioned};
 use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::registry::Registry;
@@ -30,6 +30,7 @@ pub(super) fn restore(
     tx: &mut WriteTx<'_>,
     actor: Actor,
     id: &Id,
+    told: FirstWords,
 ) -> Result<RestoredThread, ThreadError> {
     let now = find(tx, id)?;
     if now.status != ThreadStatus::Discarded {
@@ -56,9 +57,9 @@ pub(super) fn restore(
     let route = route(tx, id)?;
     let into = route.into.thread.as_ref();
     Ok(RestoredThread {
-        into: into.map(|into| find(tx, into)).transpose()?,
+        into: into.map(|into| look_up(tx, into, told)).transpose()?,
         rerouted: route.rerouted,
-        thread: find(tx, id)?,
+        thread: look_up(tx, id, told)?,
         tasks,
         tasks_elsewhere,
     })
@@ -67,11 +68,12 @@ pub(super) fn restore(
 /// The one method. The app acts for the user.
 pub(super) fn register(registry: &mut Registry, database: &Database) {
     let database = database.clone();
-    registry.method("thread.restore", move |_origin: AppOrigin, params: ById| {
+    registry.method("thread.restore", move |origin: AppOrigin, params: ById| {
         let database = database.clone();
+        let told = FirstWords::for_app(&origin);
         async move {
             let job = move |tx: &mut WriteTx<'_>| {
-                let restored = restore(tx, Actor::User, &parse(&params.id)?)?;
+                let restored = restore(tx, Actor::User, &parse(&params.id)?, told)?;
                 versioned(tx, restored)
             };
             let done = database.run(move |store| store.write(job)).await;

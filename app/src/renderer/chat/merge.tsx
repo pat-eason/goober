@@ -11,6 +11,8 @@ import { Name, written } from "../identifiers/names.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
+import { useThreads } from "../threads/data/threads.ts";
+import { ThreadName } from "../threads/names.tsx";
 import { openLine } from "../threads/open.ts";
 import { Plain } from "./text/text.tsx";
 
@@ -28,7 +30,16 @@ export function MergeText({
 }) {
   const { busy, problem, run } = useAction();
   const text = written(body);
-  const name = <Name of={title} none="A thread" />;
+  // The title is the one that it had then. Without one it is called as everywhere
+  // else, as long as it is a thread of this session.
+  const threads = useThreads(session)?.threads;
+  const its = title === null ? threads?.get(thread_id) : undefined;
+  const name =
+    threads && its ? (
+      <ThreadName threads={threads} thread={its} />
+    ) : (
+      <Name of={title} none="A thread" />
+    );
   // A note can be in another session than its thread, which the engine knows.
   const go = async () => {
     const { value } = await call("thread.get", { id: thread_id });

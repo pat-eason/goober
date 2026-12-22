@@ -245,3 +245,82 @@ test("thread_bar_emphasis: sending is the main thing, and ending is quiet", asyn
   const back = thread.getByRole("button", { name: "Bring it back" });
   await expect(back).toHaveClass(/button-quiet/);
 });
+
+// What a thread is called ----------------------------------------------------------
+
+test("thread_first_words_title: a thread is called by how it began, until the user names it", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  await ask(ws, session, "Only the token.");
+  await branchFrom(answers(page).last());
+  const thread = page.locator(".thread");
+  const [heading, tab, inMap, atMessage] = [
+    thread.locator("h2").first(),
+    page.getByRole("tab").last(),
+    page.getByRole("tree").getByRole("treeitem").last(),
+    page.getByRole("list", { name: "Threads that begin here" }),
+  ];
+  const everywhere = async (name: string) => {
+    for (const place of [heading, inMap.locator(".name")])
+      await expect(place).toHaveText(name);
+    for (const place of [tab, atMessage])
+      await expect(place).toContainText(name);
+  };
+  const words = "what about refunds that come <U+202E>late?";
+  await expect(heading).toHaveText("Thread 1");
+
+  // At once, and without the agent that it is for. What nobody can see is named.
+  const here = thread.getByRole("textbox", { name: /^Message/ });
+  await ws.script([{ text: ["They come back."] }, { text: ["Fine."] }]);
+  await here.fill("@margo what about refunds\nthat come \u{202e}late?");
+  await here.press("Enter");
+  await everywhere(words);
+  const { items } = await ws.call("thread.list", { session_id: session });
+  const { id, first_words } = items[0] ?? { id: "", first_words: "" };
+  expect(first_words).toBe("what about refunds that come \u{202e}late?");
+  await ws.quiet(session, id);
+  await ws.call("session.send_message", {
+    session_id: session,
+    thread_id: id,
+    text: "One more",
+  });
+  const { messages } = await ws.quiet(session, id);
+
+  // The search says the same of a message in it.
+  await page.keyboard.press("Meta+K");
+  const search = page.locator("dialog.search");
+  await expect(search.getByRole("combobox")).toBeFocused();
+  await page.keyboard.type("one more");
+  await expect(search.getByLabel("Preview")).toContainText(
+    /"\W?what about refunds that come <U\+202E>late\?\W?", in this session/,
+  );
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveCount(0);
+
+  // The title of the user counts for more, and what was said is there again
+  // without one.
+  const rename = thread.getByRole("button", { name: "Rename" });
+  const name = thread.getByLabel("What this thread is called");
+  await rename.click();
+  await expect(name).toHaveAttribute("placeholder", words);
+  await name.fill("Late refunds");
+  await name.press("Enter");
+  await everywhere("Late refunds");
+  await rename.click();
+  await name.fill("");
+  await name.press("Enter");
+  await everywhere(words);
+
+  // Once that message is deleted, how it began is what is left.
+  await ws.call("message.purge", { id: messages[0]?.id ?? "" });
+  await everywhere("One more");
+  // What other apps can see of a window is its title.
+  const titles = await ws.goober.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map((each) => each.getTitle()),
+  );
+  expect(titles).toEqual(["Goober"]);
+  expect(await page.title()).toBe("Goober");
+  expect(await violations(page)).toEqual([]);
+});

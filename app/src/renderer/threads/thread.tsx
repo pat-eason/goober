@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Talk, type TalkProps } from "../chat/conversation.tsx";
 import { useConversation, useShown } from "../chat/data/talk.ts";
 import { Who } from "../context-meter/who.tsx";
-import { SessionName, written } from "../identifiers/names.tsx";
+import { beginning, SessionName, written } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
 import {
   Button,
@@ -242,7 +242,10 @@ function Title({ threads, thread }: { threads: Threads; thread: Thread }) {
         <SavedText
           label="What this thread is called"
           value={written(thread.title)}
-          placeholder={nameOfThread(threads, { ...thread, title: null })}
+          placeholder={
+            beginning(thread) ||
+            nameOfThread(threads, { ...thread, title: null })
+          }
           save={(title) => rename(thread, title)}
         />
       </div>

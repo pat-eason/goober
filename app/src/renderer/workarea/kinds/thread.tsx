@@ -4,6 +4,7 @@
 
 import type { TabKind } from "@goober/protocol";
 import { outbox } from "../../chat/data/talk.ts";
+import { beginning } from "../../identifiers/names.tsx";
 import { useOne } from "../../nav/data/workspace.ts";
 import { Confirm } from "../../settings/parts/confirm.tsx";
 import { findThread, watchThreads } from "../../threads/data/threads.ts";
@@ -38,8 +39,9 @@ function facts(id: string | null): TabFacts {
   const found = findThread(id ?? "");
   if (found === undefined) return { name: "Thread", closes: "at_once" };
   const { thread, threads, doing } = found;
-  const own = ownName(thread.title);
-  // The number is what tells them apart, so it is never cut.
+  const own = ownName(thread.title) ?? (beginning(thread) || undefined);
+  // Before anything was said in it, the number is what tells it from others, so
+  // that is never cut.
   const tail = ` ${[...threads.keys()].indexOf(thread.id) + 1}`;
   const { session_id: session } = thread;
   const has = hasDraft(session, thread.id);

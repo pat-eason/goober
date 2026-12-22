@@ -119,7 +119,7 @@ test("threads_fork_ui: from the main line and from a thread, and each knows all 
   await begins.locator("summary").click();
   await expect(begins.locator(".begins-with:visible")).toHaveText([
     /Payment step, up to .*Margo.*The token only/,
-    /Thread 1, up to .*Margo.*Back to the card/,
+    /And refunds\?, up to .*Margo.*Back to the card/,
   ]);
 });
 
@@ -564,7 +564,7 @@ test("threads_keyboard_a11y: all of it without a mouse, at every size", async ({
   await thread(page).locator(".log").focus();
   await page.keyboard.press("Enter");
   await expect(messages(thread(page)).last()).toBeFocused();
-  // Past the one that deletes.
+  // Past the one that copies.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(

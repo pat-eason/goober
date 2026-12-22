@@ -18,7 +18,7 @@ import {
 } from "react";
 import { Amount } from "../../chat/cost.tsx";
 import { put as putMessage } from "../../chat/data/talk.ts";
-import { plainName } from "../../identifiers/names.tsx";
+import { beginning, plainName } from "../../identifiers/names.tsx";
 import { explain, explainCode } from "../../nav/data/problems.ts";
 import { useAll } from "../../nav/data/workspace.ts";
 import { goTo, placeOf } from "../../nav/places.ts";
@@ -405,9 +405,12 @@ export function Facts({
 }) {
   const { rerouted, open_children, waiting, busy } = preview;
   const parent = threads.get(thread.parent_thread_id ?? "");
-  const left = open_children.map(
-    (each) => `“${nameOfThread(threads, known(threads, each) ?? each)}”`,
-  );
+  const left = open_children.map((each) => {
+    const it = known(threads, each) ?? each;
+    const name = nameOfThread(threads, it);
+    // What was said in it is quoted already.
+    return beginning(it) === "" ? `“${name}”` : name;
+  });
   const lines = [
     rerouted &&
       parent &&

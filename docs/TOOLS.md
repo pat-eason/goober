@@ -49,9 +49,9 @@ The assistant can read what you can see, except for keys and the amounts of your
 limits. Files and the logs of setups are still open, because both can have keys in
 them. Until that is decided it reads neither.
 
-In a list, a session without a title has no name for a tool. You see how you began
-it instead, and that is something you said, not a title. The engine gives it to the
-app alone.
+In a list, a session or a thread without a title has no name for a tool. You see how
+you began it instead, and that is something you said, not a title. The engine gives
+it to the app alone.
 
 ## Outside tools
 
