@@ -57,6 +57,7 @@ class FakeEngine implements Source {
       created_at: this.seq,
       place: this.seq,
       merge: null,
+      decision: null,
       ...change,
     };
     this.all.push(message);
