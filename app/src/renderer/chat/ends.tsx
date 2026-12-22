@@ -144,7 +144,7 @@ export function EndNote({
       case "agent":
         return (
           message.agent_id !== null && (
-            <ButtonLink key={way} href={placeOf.agent(message.agent_id)}>
+            <ButtonLink key={way} href={placeOf.agentModel(message.agent_id)}>
               Change the model
             </ButtonLink>
           )

@@ -18,7 +18,7 @@ import {
 import { Talk, type TalkProps } from "./conversation.tsx";
 import { SessionCost } from "./cost.tsx";
 import { useConversation, useShown } from "./data/talk.ts";
-import { type Joined, JoinedNotice, JoinForm } from "./join.tsx";
+import { type Joined, JoinedNotice, JoinForm, noticeFor } from "./join.tsx";
 
 interface SessionProps
   extends Pick<TalkProps, "actions" | "below" | "bar" | "buttons"> {
@@ -53,7 +53,7 @@ export function SessionScreen({
   useLimitsFirst(isOpen);
   const { burst } = useShown(useConversation({ session: id }));
   const [adding, setAdding] = useState<string>();
-  const [joined, setJoined] = useState<Joined>();
+  const [joined, setJoined] = useState<Joined | undefined>(() => noticeFor(id));
   const room = isOpen && session.agents.length < LIMITS.agents;
   const isCrowded = session.agents.length >= CROWD;
   const addButton = useRef<HTMLButtonElement>(null);

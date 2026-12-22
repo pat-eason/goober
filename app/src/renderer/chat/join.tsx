@@ -7,7 +7,7 @@ import type { ProviderChanged, Session } from "@goober/protocol";
 import { useEffect, useRef, useState } from "react";
 import { plainName, written } from "../identifiers/names.tsx";
 import { addSessionAgent, useAll } from "../nav/data/workspace.ts";
-import { placeOf } from "../nav/places.ts";
+import { PROJECTS, placeOf } from "../nav/places.ts";
 import { toast } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -25,6 +25,19 @@ export interface Joined {
   agent: string;
   change: ProviderChanged;
 }
+
+/**
+ * One who was made for a session joined it on another screen. What there is to
+ * say about that waits here for the session, until the user has read it.
+ */
+let waiting: Joined | undefined;
+
+export const leaveNotice = (joined: Joined): void => {
+  waiting = joined;
+};
+
+export const noticeFor = (session: string): Joined | undefined =>
+  waiting?.session === session ? waiting : undefined;
 
 export function JoinForm({
   session,
@@ -45,12 +58,20 @@ export function JoinForm({
   // The form comes after a click on "Add agent", so this is next.
   useEffect(() => form.current?.querySelector("select")?.focus(), []);
   const agent = others.find(({ id }) => id === chosen) ?? others[0];
+  // It joins this session, and the way back leads here.
+  const newAgent = placeOf.newAgentFor([PROJECTS, "session", session.id]);
   if (agent === undefined)
     return (
       <div className="session-join">
-        <p className="soft">Every agent takes part here already.</p>
+        <p className="soft">
+          {session.agents.length > 1
+            ? "Every agent takes part here already."
+            : "There is no other agent yet. A new one joins this session."}
+        </p>
         <div className="buttons">
-          <ButtonLink href={placeOf.newAgent}>New agent</ButtonLink>
+          <ButtonLink href={newAgent} ref={focusOnce}>
+            New agent
+          </ButtonLink>
           <Button weight="quiet" onClick={close}>
             Cancel
           </Button>
@@ -89,6 +110,7 @@ export function JoinForm({
         <Button type="submit" weight="main" busy={busy}>
           Add
         </Button>
+        <ButtonLink href={newAgent}>New agent</ButtonLink>
         <Button weight="quiet" onClick={close}>
           Cancel
         </Button>
@@ -96,6 +118,9 @@ export function JoinForm({
     </form>
   );
 }
+
+/** There is nothing to choose, so this is next. It stays the same function. */
+const focusOnce = (link: HTMLAnchorElement | null) => link?.focus();
 
 /**
  * What the engine said when the agent joined. It stays until the user has read
@@ -119,7 +144,13 @@ export function JoinedNotice({
         when {name} is asked. Until now it went to {before}.
       </p>
       <div className="buttons">
-        <Button weight="quiet" onClick={dismiss}>
+        <Button
+          weight="quiet"
+          onClick={() => {
+            waiting = undefined;
+            dismiss();
+          }}
+        >
           Got it
         </Button>
       </div>

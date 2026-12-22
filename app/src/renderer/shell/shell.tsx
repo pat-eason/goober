@@ -120,7 +120,8 @@ function useFocusOnChange(id: string) {
   useEffect(() => {
     if (before.current === id) return;
     before.current = id;
-    ref.current?.focus();
+    // Its top edge is below the padding, and a page opens with that in view.
+    ref.current?.focus({ preventScroll: true });
   }, [id]);
   return ref;
 }
