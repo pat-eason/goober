@@ -419,11 +419,6 @@ fn a_preview_ends() {
     let mut desk = Desk::new("claude");
     let shown = desk.preview("Do it.");
     desk.app().call("fake.let_pass", json!({"minutes": 29}));
-    // A mistake of the screen's is none of the user's.
-    let mut no_size = start(&shown);
-    no_size["rows"] = json!(0);
-    let code = desk.app().code("handoff.confirm", no_size);
-    assert_eq!(code, "size_out_of_range");
     desk.app().call("fake.let_pass", json!({"minutes": 1}));
     assert_eq!(desk.confirm_refused(&shown), "preview_over");
 
@@ -446,6 +441,20 @@ fn a_preview_ends() {
     let mut desk = desk.next_engine(false);
     assert_eq!(desk.confirm_refused(&shown), "preview_over");
     desk.nothing_was_started();
+}
+
+/// A mistake of the screen's is none of the user's, who can still start it.
+#[test]
+fn a_wrong_size_costs_nothing() {
+    let mut desk = Desk::new("claude");
+    let shown = desk.preview("Do it.");
+    for (side, wrong) in [("rows", 0), ("cols", 0), ("cols", u16::MAX)] {
+        let params = with(start(&shown), json!({ side: wrong }));
+        let code = desk.app().code("handoff.confirm", params);
+        assert_eq!(code, "size_out_of_range", "{side}: {wrong}");
+    }
+    desk.nothing_was_started();
+    desk.begin(&shown);
 }
 
 /// Two clicks at the same moment, in one window and in two.

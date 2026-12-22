@@ -1,6 +1,7 @@
 //! A start of a coding tool, with the steps of the real one in the same order and
 //! a program that prints what it was given.
 
+use std::collections::BTreeMap;
 use std::process::Command;
 
 use goober_engine::tasks::{Asks, Handoff, Kickoffs, TaskError};
@@ -35,6 +36,8 @@ struct Start {
     decisions: Vec<Chosen>,
     /// Null for a start without tasks.
     confirmation: Option<String>,
+    /// The open ones that the user leaves out, each with its revision.
+    without: Option<BTreeMap<String, u32>>,
     brief: Option<String>,
     /// What goes wrong: `setup` or `spawn`, or the engine stops hearing of it after
     /// the run is `entered` or the program has `begun`.
@@ -66,9 +69,10 @@ impl Start {
     }
 
     fn asks(&self) -> Result<Asks, TaskError> {
-        Ok(match &self.confirmation {
-            Some(id) => Asks::Confirmed(Id::parse(id)?),
-            None => Asks::Nothing,
+        Ok(match (&self.confirmation, &self.without) {
+            (Some(id), _) => Asks::Confirmed(Id::parse(id)?),
+            (None, Some(tasks)) => Asks::Without(tasks.clone()),
+            (None, None) => Asks::Nothing,
         })
     }
 
