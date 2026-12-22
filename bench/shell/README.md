@@ -173,6 +173,15 @@ here. In two runs of 8 panes with `font_size` 13, 60 and 268 of about 38,000
 characters were missing; giving every page a version of its own made it 0 in
 both. `{"font_size": 13}` shows it as `characters_not_drawn` in `parked300`.
 
+A third one is not patched, because the app can make up for it. Pages are merged
+in the middle of a frame, and what was placed before that is looked for on the
+old ones. xterm.js puts that right in the next frame, but there is none when the
+output has just stopped: in a program with 512 colours, letters were missing
+after every fourth or fifth full screen, until something was drawn again. So
+`app/src/renderer/terminal/emulator/view.ts` asks for one more frame after each
+merge. `characters_not_drawn` cannot show this, because it has everything drawn
+again before it looks; `printed` in `app/bench/renderer/picture.ts` can.
+
 ## The pane of the app
 
 What is above decided how to build the terminal pane. This measures what was
