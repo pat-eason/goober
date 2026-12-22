@@ -201,7 +201,7 @@ test("plan_never_amber: what waits is marked where it was asked", async ({
   await desk.shows(`[${SESSION}, waiting for you] ${PLAN}`);
 });
 
-test("plan_never_amber: a question to decide on is marked at the conversation, and suggestions nowhere", async ({
+test("plan_never_amber: a question to decide on is marked at the conversation, and suggestions at no tab", async ({
   ws,
 }) => {
   const { session, project } = await ws.answered();
