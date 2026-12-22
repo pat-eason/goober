@@ -19,7 +19,7 @@ import { Button, Problem } from "../settings/parts/parts.tsx";
 import { Icon } from "../shell/icons.tsx";
 import type { Line } from "./data/conversation.ts";
 import { type Member, mentions, stillToAnswer } from "./data/mentions.ts";
-import { outbox, useDraft } from "./data/talk.ts";
+import { outbox, useDraft, useHasWritten } from "./data/talk.ts";
 
 /** Somebody who can be asked here. */
 export interface Participant extends Member {
@@ -33,6 +33,10 @@ export interface ComposerHandle {
 }
 
 const names = new Intl.ListFormat("en");
+
+/** What a mention does, where more than one takes part. */
+export const whoIsAsked = (lead: string): string =>
+  `Mention somebody with @, and only they are asked. Without a mention, ${lead} answers.`;
 
 export function Composer({
   line,
@@ -73,17 +77,24 @@ export function Composer({
   ref?: Ref<ComposerHandle>;
 }) {
   const text = useDraft(line);
+  const isEmpty = !useHasWritten(line);
   const named = typeof label === "string";
   const field = useRef<HTMLTextAreaElement>(null);
   const [problem, setProblem] = useState<string>();
-  const menu = useMentions(field, text, participants, (text) => write(text));
+  const menu = useMentions(field, text, participants, lead, (text) =>
+    write(text),
+  );
   const note = useId();
   const length = [...text].length;
   const tooLong = length > CHAT_LIMITS.message;
-  const isEmpty = text.trim() === "";
   const isLeadAlone =
     participants.length > 1 && mentions(text, participants).length === 0;
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
+  // Writing goes on after what is there. A new field begins before it.
+  useLayoutEffect(() => {
+    const end = field.current?.value.length ?? 0;
+    field.current?.setSelectionRange(end, end);
+  }, []);
 
   const write = (text: string) => {
     setProblem(undefined);
@@ -102,7 +113,9 @@ export function Composer({
       );
       return;
     }
-    if (send(text)) write("");
+    if (!send(text)) return;
+    setProblem(undefined);
+    outbox.beginAgain(line);
   };
   const keyDown = (event: KeyboardEvent) => {
     // Enter also ends the choice of a character in some input methods.
@@ -226,6 +239,7 @@ function useMentions(
   field: React.RefObject<HTMLTextAreaElement | null>,
   text: string,
   participants: readonly Participant[],
+  lead: Participant | undefined,
   write: (text: string) => void,
 ) {
   const [caret, setCaret] = useState<number>();
@@ -251,6 +265,8 @@ function useMentions(
   const isDone =
     options.length === 1 && options[0]?.handle.toLowerCase() === part;
   const isOpen = options.length > 0 && !isDone;
+  // With one agent it is all the same.
+  const hasHelp = lead !== undefined && participants.length > 1;
   const chosen = Math.min(at, options.length - 1);
   const close = () => setCaret(undefined);
 
@@ -305,26 +321,39 @@ function useMentions(
       "aria-activedescendant": isOpen ? `${id}-${chosen}` : undefined,
     } as const,
     list: isOpen && (
-      <div className="mentions" role="listbox" id={id} aria-label="Agents">
-        {options.map((each, index) => (
-          // The keyboard is in the field, which names the one that is chosen.
-          // biome-ignore lint/a11y/useKeyWithClickEvents: the field has the keys.
-          // biome-ignore lint/a11y/useFocusableInteractive: the same.
-          <div
-            key={each.id}
-            id={`${id}-${index}`}
-            className="mention-option"
-            role="option"
-            aria-selected={index === chosen}
-            // Or the field would lose the keyboard, and the list would close.
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => choose(each)}
-          >
-            <Avatar name={written(each.agent.name)} place={each.place} />
-            <Name of={each.agent.name} />
-            <span className="note">@{each.handle}</span>
-          </div>
-        ))}
+      <div className="mentions">
+        <div
+          role="listbox"
+          id={id}
+          aria-label="Agents"
+          aria-describedby={hasHelp ? `${id}-help` : undefined}
+        >
+          {options.map((each, index) => (
+            // The keyboard is in the field, which names the one that is chosen.
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the field has the keys.
+            // biome-ignore lint/a11y/useFocusableInteractive: the same.
+            <div
+              key={each.id}
+              id={`${id}-${index}`}
+              className="mention-option"
+              role="option"
+              aria-selected={index === chosen}
+              // Or the field would lose the keyboard, and the list would close.
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => choose(each)}
+            >
+              <Avatar name={written(each.agent.name)} place={each.place} />
+              <Name of={each.agent.name} />
+              <span className="note">@{each.handle}</span>
+            </div>
+          ))}
+        </div>
+        {hasHelp && (
+          <p className="note mentions-help" id={`${id}-help`}>
+            Only whoever you mention is asked. Without a mention,{" "}
+            {plainName(lead.agent.name)} answers.
+          </p>
+        )}
       </div>
     ),
   };

@@ -324,3 +324,174 @@ test("thread_first_words_title: a thread is called by how it began, until the us
   expect(await page.title()).toBe("Goober");
   expect(await violations(page)).toEqual([]);
 });
+
+// Who answers ---------------------------------------------------------------------
+
+const bar = (page: Page | Locator, name: string) =>
+  page.locator(`[data-bar="${name}"]`);
+
+/** How often each provider was asked so far: Margo's, and Finch's. */
+const asked = (ws: Workspace) =>
+  ws.scripted(async (engine) => {
+    const count = async (provider: string) => {
+      const sent = await engine.call("fake.requests", { provider });
+      return (sent as unknown as unknown[]).length;
+    };
+    return { margo: await count("anthropic"), finch: await count("fireworks") };
+  });
+
+test("thread_composer_mention: in a thread from an answer, whoever gave it is asked", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  await ask(ws, session, "Only the token.", "@finch what is stored?");
+  await branchFrom(answers(page).last());
+  const thread = page.locator(".thread");
+  const here = thread.getByRole("textbox", { name: /^Message/ });
+  const note = thread.locator(".composer-note");
+  await expect(here).toHaveValue("@finch ");
+  await expect(here).toBeFocused();
+  await expect(note).toHaveText(/^\S?Finch\S? answers\.$/);
+  await expect(thread.locator(".bar")).toHaveCount(0);
+
+  // Nothing that the user has written: it isn't sent, and nobody asks about it.
+  await page.keyboard.press("Enter");
+  await expect(here).toHaveValue("@finch ");
+  expect(await asked(ws)).toEqual({ margo: 0, finch: 1 });
+  await page.locator(".tab-close").click();
+  await expect(thread).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page
+    .getByRole("list", { name: "Threads that begin here" })
+    .getByRole("link")
+    .click();
+  await expect(here).toHaveValue("@finch ");
+  await expect(here).toBeFocused();
+
+  // Writing goes on behind it, and so does the next message.
+  await ws.script([{ text: ["For a day."] }], "fireworks");
+  await page.keyboard.type("for how long?");
+  await page.keyboard.press("Enter");
+  await expect(answers(page).last()).toContainText("For a day.");
+  expect(await asked(ws)).toEqual({ margo: 0, finch: 2 });
+  await expect(here).toHaveValue("@finch ");
+
+  // Without it, it is the lead agent as everywhere, and that stays so.
+  await here.fill("And who can read it?");
+  await expect(note).toHaveText(/^\S?Margo\S? answers\.$/);
+  await ws.script([{ text: ["Only we can."] }]);
+  await page.keyboard.press("Enter");
+  await expect(answers(page).last()).toContainText("Only we can.");
+  expect(await asked(ws)).toEqual({ margo: 1, finch: 2 });
+  await expect(here).toHaveValue("");
+
+  // The lead agent needs no mention.
+  await branchFrom(answers(page).last());
+  await expect(thread.locator("h2").first()).toHaveText("Thread 2");
+  await expect(here).toHaveValue("");
+});
+
+test("mention_outside_the_session_said: who isn't here, who answers, and the way in", async ({
+  ws,
+}) => {
+  const { margo, finch, project } = await ws.talk();
+  const { id: session } = await ws.call("session.create", {
+    project_id: project,
+    title: "Only Margo",
+    agents: [margo],
+  });
+  const page = await open(ws, session);
+  await ask(ws, session, "Yes.");
+  const outside = bar(page, "outside");
+  await page.keyboard.type("@finc");
+  await expect(outside).toHaveCount(0);
+  await page.keyboard.type("h");
+  await expect(outside).toContainText(
+    /^\S?Finch\S? is not in this session, so this goes to \S?Margo\S?\./,
+  );
+  await expect(page.locator(".composer-note")).toHaveText(
+    /^\S?Margo\S? answers\.$/,
+  );
+  await expect(page.locator(".bar")).toHaveCount(1);
+  expect(await violations(page)).toEqual([]);
+
+  // Adding asks nobody, and says first where all of this will go.
+  await page.keyboard.type(" is that so?");
+  await outside.getByRole("button", { name: /^Add \S?Finch\S?$/ }).click();
+  await expect(outside).toHaveCount(0);
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue("@finch is that so?");
+  await expect(bar(page, "provider")).toContainText(
+    /Finch\S? answers through Fireworks/,
+  );
+  await expect(page.locator(".bar")).toHaveCount(1);
+  await expect
+    .poll(async () => (await ws.call("session.get", { id: session })).agents)
+    .toEqual([margo, finch]);
+  expect(await asked(ws)).toEqual({ margo: 1, finch: 0 });
+  await ws.script([{ text: ["It is."] }], "fireworks");
+  await page.keyboard.press("Enter");
+  await expect(answers(page).last()).toContainText("It is.");
+  expect(await asked(ws)).toEqual({ margo: 1, finch: 1 });
+  await expect(page.locator(".bar")).toHaveCount(0);
+
+  // What a mention does is said where somebody is about to make one.
+  await page.keyboard.type("@");
+  await expect(page.locator(".mentions")).toContainText(
+    /Only whoever you mention is asked\. Without a mention, \S?Margo\S? answers\./,
+  );
+  await expect(page.getByRole("listbox")).toHaveAccessibleDescription(
+    /Only whoever you mention is asked/,
+  );
+  expect(await violations(page)).toEqual([]);
+});
+
+test("joined_notice: it is there until it isn't true any more", async ({
+  ws,
+}) => {
+  const { margo, project, session: other } = await ws.talk();
+  const { id: session } = await ws.call("session.create", {
+    project_id: project,
+    title: "Only Margo",
+    agents: [margo],
+  });
+  const page = await open(ws, session);
+  await ask(ws, session, "Yes.");
+  await page.getByRole("button", { name: "Add agent" }).click();
+  await page
+    .getByRole("form", { name: "Add an agent to this session" })
+    .getByRole("button", { name: "Add" })
+    .click();
+  const joined = bar(page, "joined");
+  const words =
+    /Finch\S? answers through Fireworks, which has had nothing of this session yet\. .* Until now it went to Anthropic\./;
+  await expect(joined).toContainText(words);
+  expect(await asked(ws)).toEqual({ margo: 1, finch: 0 });
+
+  // It is as true after another answer of Margo's, and on the way back.
+  await ask(ws, session, "Still yes.");
+  await open(ws, other);
+  await expect(joined).toHaveCount(0);
+  await open(ws, session);
+  await expect(joined).toContainText(words);
+
+  // Finch is asked somewhere else in the session, and that is over for good.
+  const { messages } = await ws.quiet(session);
+  const { id: thread } = await ws.call("thread.fork", {
+    session_id: session,
+    at_message_id: messages.at(-1)?.id ?? "",
+  });
+  await ws.script([{ text: ["In a thread."] }], "fireworks");
+  await ws.call("session.send_message", {
+    session_id: session,
+    thread_id: thread,
+    text: "@finch and you?",
+  });
+  await expect(joined).toHaveCount(0);
+  await ws.quiet(session, thread);
+  expect(await asked(ws)).toEqual({ margo: 2, finch: 1 });
+  await open(ws, other);
+  await open(ws, session);
+  await expect(joined).toHaveCount(0);
+});

@@ -238,6 +238,10 @@ export const useIsRecent = (conversation: Conversation, id: string): boolean =>
 export const useDraft = (line: Line): string =>
   useSyncExternalStore(outbox.watch, () => outbox.draft(line));
 
+/** Whether the user has written something there, and not only the app. */
+export const useHasWritten = (line: Line): boolean =>
+  useSyncExternalStore(outbox.watch, () => outbox.hasWritten(line));
+
 export const useUnsent = (line: Line): readonly Unsent[] =>
   useSyncExternalStore(outbox.watch, () => outbox.unsent(line));
 

@@ -361,6 +361,49 @@ export function newProviders(
   );
 }
 
+/** Somebody is mentioned who isn't asked, because they are not in the session. */
+export function OutsideNotice({
+  who,
+  due,
+  add,
+  hasRoom,
+}: {
+  who: readonly Participant[];
+  /** Who answers instead. */
+  due: readonly Participant[];
+  add: (one: Participant) => Promise<void>;
+  /** For one more agent in the session. */
+  hasRoom: boolean;
+}) {
+  const { busy, problem, run } = useAction("Nobody was added.");
+  return (
+    <div className="bar" data-bar="outside">
+      <p role="status">
+        {names.format(who.map(nameOf))} {who.length === 1 ? "is" : "are"} not in
+        this session
+        {due.length === 0
+          ? "."
+          : `, so this goes to ${names.format(due.map(nameOf))}.`}
+        {!hasRoom && " No more agents fit in here."}
+      </p>
+      {hasRoom && (
+        <div className="buttons">
+          {who.map((each) => (
+            <Button
+              key={each.id}
+              busy={busy}
+              onClick={() => void run(() => add(each))}
+            >
+              Add {nameOf(each)}
+            </Button>
+          ))}
+        </div>
+      )}
+      {problem !== undefined && <Problem>{problem}</Problem>}
+    </div>
+  );
+}
+
 export function ProviderNotice({ who }: { who: readonly Participant[] }) {
   const providers = [...new Set(who.map(({ agent }) => agent.provider))];
   const place = usePlace();

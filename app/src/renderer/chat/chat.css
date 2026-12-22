@@ -694,14 +694,24 @@
 .mentions {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   max-height: 30vh;
   margin: -5px 0 var(--space-1) -7px;
   padding: var(--space-1);
-  overflow-y: auto;
   background: var(--color-well);
   border: var(--edge) solid var(--color-well-edge);
   border-radius: var(--radius-card);
+}
+
+.mentions > [role="listbox"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mentions-help {
+  padding: var(--space-1) 8px;
 }
 
 .mention-option {

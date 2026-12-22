@@ -18,7 +18,7 @@ import {
 import { Talk, type TalkProps } from "./conversation.tsx";
 import { SessionCost } from "./cost.tsx";
 import { useConversation, useShown } from "./data/talk.ts";
-import { type Joined, JoinedNotice, JoinForm, noticeFor } from "./join.tsx";
+import { JoinForm } from "./join.tsx";
 
 interface SessionProps
   extends Pick<
@@ -38,7 +38,6 @@ export function SessionScreen({
   session,
   project,
   tools,
-  bar,
   ...extras
 }: SessionProps) {
   const { id, state } = session;
@@ -48,11 +47,6 @@ export function SessionScreen({
   const conversation = useConversation({ session: id });
   const { burst } = useShown(conversation);
   const [adding, setAdding] = useState<string>();
-  const [joined, setJoined] = useState<Joined | undefined>(() => noticeFor(id));
-  // Once it was asked, its provider has had what was said.
-  const wasAsked = [...conversation.messages()].some(
-    ({ agent_id }) => agent_id === joined?.agent,
-  );
   const room = isOpen && session.agents.length < LIMITS.agents;
   const isCrowded = session.agents.length >= CROWD;
   const addButton = useRef<HTMLButtonElement>(null);
@@ -93,22 +87,11 @@ export function SessionScreen({
         </div>
       </header>
       {room && adding === id && (
-        <JoinForm session={session} close={closeForm} joined={setJoined} />
+        <JoinForm session={session} close={closeForm} />
       )}
       <div className="session-body">
         <Talk
           {...extras}
-          bar={
-            <>
-              {joined?.session === id && !wasAsked && (
-                <JoinedNotice
-                  joined={joined}
-                  dismiss={() => setJoined(undefined)}
-                />
-              )}
-              {bar}
-            </>
-          }
           session={session}
           project={project}
           // Not how it began: that would be said again where the user writes.

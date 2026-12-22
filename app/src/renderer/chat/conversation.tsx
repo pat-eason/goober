@@ -4,7 +4,12 @@
 // The places for other parts of the app are the fields of `Extras`, `bar`,
 // `buttons` and `begins`. This knows nothing about who uses them.
 
-import type { Message, Project, Session } from "@goober/protocol";
+import {
+  LIMITS,
+  type Message,
+  type Project,
+  type Session,
+} from "@goober/protocol";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -16,7 +21,7 @@ import {
 import { readingOf, useReadings } from "../context-meter/data.ts";
 import { plainName, written } from "../identifiers/names.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
-import { useAll, useLimits } from "../nav/data/workspace.ts";
+import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
 import { limitsChosen } from "../settings/limits-first.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Empty } from "../settings/parts/parts.tsx";
@@ -25,6 +30,7 @@ import {
   LeftWaiting,
   NearlyFull,
   newProviders,
+  OutsideNotice,
   ProviderNotice,
   stop,
   Writing,
@@ -34,9 +40,11 @@ import {
   Composer,
   type ComposerHandle,
   type Participant,
+  whoIsAsked,
 } from "./composer.tsx";
 import { type Conversation, keyOf, type Line } from "./data/conversation.ts";
-import { stillToAnswer } from "./data/mentions.ts";
+import { useJoined } from "./data/joined.ts";
+import { outsiders, stillToAnswer } from "./data/mentions.ts";
 import {
   outbox,
   useConversation,
@@ -45,6 +53,7 @@ import {
   useUnsent,
   useWanted,
 } from "./data/talk.ts";
+import { JoinedNotice, join } from "./join.tsx";
 import { Log, type LogHandle } from "./log.tsx";
 import { type Extras, MessageItem, UnsentItem, Waiting } from "./message.tsx";
 import { LinkQuestion } from "./text/link.tsx";
@@ -98,7 +107,7 @@ function Untouched({
       <p>
         {all.length === 1
           ? `${who} answers.`
-          : `${new Intl.ListFormat("en").format(names)} take part. ${who} answers when you don't mention anyone.`}
+          : `${new Intl.ListFormat("en").format(names)} take part. ${whoIsAsked(who)}`}
       </p>
       <p className="soft">
         Nothing is sent, and nothing costs anything, until you write.
@@ -115,22 +124,33 @@ export function Talk(props: TalkProps) {
   return <Open key={keyOf(line)} {...props} />;
 }
 
-/** Those who can be asked, in the order of the session. */
-function useParticipants(session: Session) {
-  const agents = useAll("agents");
-  return useMemo(() => {
-    const places = [...agents.keys()];
-    const all = session.agents.flatMap((id): Participant[] => {
+/** Those who can be asked, in the order of the session, and everybody else. */
+export function participantsOf(
+  session: Session,
+  agents: ReadonlyMap<string, AgentEntry>,
+) {
+  const places = [...agents.keys()];
+  const known = (ids: readonly string[]) =>
+    ids.flatMap((id): Participant[] => {
       const agent = agents.get(id);
       if (!agent || agent.archived) return [];
       const handle = written(agent.handle);
       // A handle that was deleted cannot be written.
       return [{ id, handle, agent, place: places.indexOf(id) }];
     });
-    // The first one stands in for a lead who was archived, as in the engine.
-    const lead = all.find(({ id }) => id === session.lead) ?? all[0];
-    const handles = all.map(({ handle }) => handle.toLowerCase());
-    return { all, lead, handles: new Set(handles) };
+  const all = known(session.agents);
+  // The first one stands in for a lead who was archived, as in the engine.
+  const lead = all.find(({ id }) => id === session.lead) ?? all[0];
+  const others = known(places.filter((id) => !session.agents.includes(id)));
+  return { all, lead, others };
+}
+
+function useParticipants(session: Session) {
+  const agents = useAll("agents");
+  return useMemo(() => {
+    const found = participantsOf(session, agents);
+    const handles = found.all.map(({ handle }) => handle.toLowerCase());
+    return { ...found, handles: new Set(handles) };
   }, [agents, session]);
 }
 
@@ -158,7 +178,7 @@ function Open({
   const shown = useShown(conversation);
   const unsent = useUnsent(line);
   const limits = useLimits();
-  const { all, lead, handles } = useParticipants(session);
+  const { all, lead, others, handles } = useParticipants(session);
   const log = useRef<LogHandle>(null);
   const field = useRef<ComposerHandle>(null);
   const { phase, burst, waiting } = shown;
@@ -282,7 +302,8 @@ function Open({
                   Nothing has been said here yet.
                   {isOpen &&
                     lead &&
-                    ` ${plainName(lead.agent.name)} answers when you don't mention anyone.`}
+                    all.length > 1 &&
+                    ` ${whoIsAsked(plainName(lead.agent.name))}`}
                 </p>
               ))}
             {phase === "trying" && (
@@ -313,9 +334,11 @@ function Open({
                 line={line}
                 conversation={conversation}
                 participants={all}
+                others={others}
                 lead={lead}
                 before={answered}
                 project={project.id}
+                toField={() => field.current?.focus()}
               />
             )}
             {isOpen ? (
@@ -395,24 +418,33 @@ function Going({
 
 const NOBODY: ReadonlySet<string> = new Set();
 
-/** What is good to know before the next message goes out. */
+/**
+ * What is good to know before the next message goes out. There is room for one at
+ * a time, and what is about the message that is being written comes first.
+ */
 function Notices({
   line,
   conversation,
   participants,
+  others,
   lead,
   before = NOBODY,
   project,
+  toField,
 }: {
   line: Line;
   conversation: Conversation;
   participants: readonly Participant[];
+  /** Agents who are not in the session. */
+  others: readonly Participant[];
   lead: Participant | undefined;
   before: ReadonlySet<string> | undefined;
   project: string;
+  toField: () => void;
 }) {
   useShown(conversation);
   const text = useDraft(line);
+  const joined = useJoined(line);
   const answered = new Set(before);
   let last: Message | undefined;
   for (const message of conversation.messages()) {
@@ -424,25 +456,38 @@ function Notices({
   // What the reply says about itself is from when it began. The meter of the
   // agent is on the same screen, so this goes by the same reading.
   const use = readingOf(useReadings(line), lastOne?.id) ?? last?.context;
+  const due = stillToAnswer(text, participants, lead);
   const strangers =
     text.trim() === ""
       ? []
       : newProviders(
-          stillToAnswer(text, participants, lead),
+          due,
           participants.filter(({ id }) => answered.has(id)),
         );
-  return (
-    <>
-      {use?.nearly_full && lastOne && (
-        <NearlyFull
-          use={use}
-          name={plainName(lastOne.agent.name)}
-          project={project}
-        />
-      )}
-      {strangers.length > 0 && <ProviderNotice who={strangers} />}
-    </>
-  );
+  const absent = outsiders(text, participants, others);
+  if (strangers.length > 0) return <ProviderNotice who={strangers} />;
+  if (absent.length > 0)
+    return (
+      <OutsideNotice
+        who={absent}
+        due={due}
+        add={async ({ agent }) => {
+          await join(line, agent);
+          toField();
+        }}
+        hasRoom={participants.length < LIMITS.agents}
+      />
+    );
+  if (joined) return <JoinedNotice joined={joined} />;
+  if (use?.nearly_full && lastOne)
+    return (
+      <NearlyFull
+        use={use}
+        name={plainName(lastOne.agent.name)}
+        project={project}
+      />
+    );
+  return null;
 }
 
 /** How much of a reply is read out by itself. The rest is in the page. */

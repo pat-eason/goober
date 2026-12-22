@@ -22,7 +22,7 @@ const KIND: TabKind = "thread";
 
 /** Written here and not sent. */
 const hasDraft = (session: string, thread: string): boolean =>
-  outbox.draft({ session, thread }).trim() !== "";
+  outbox.hasWritten({ session, thread });
 
 /** What was said last about each, with its session. */
 const drafts = new Map<string, { session: string; has: boolean }>();

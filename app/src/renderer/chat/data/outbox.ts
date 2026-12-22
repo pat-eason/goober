@@ -61,6 +61,7 @@ export type Shelf = Pick<
 >;
 
 const DRAFT = "goober.draft/";
+const BEGUN = "goober.begun/";
 const OUTBOX = "goober.outbox/";
 /** The clock can be set while a message is on its way, but hardly by more. */
 const SLACK = 5_000;
@@ -101,13 +102,43 @@ export class Outbox {
     const key = DRAFT + keyOf(line);
     this.#drafts.set(key, text);
     this.#keep(key, text);
+    // Whoever takes away what the app began with doesn't want it.
+    if (!text.startsWith(this.#begun(line)))
+      this.#keep(BEGUN + keyOf(line), "");
     this.#tell();
+  }
+
+  /**
+   * What the app puts into an empty field, for the user to go on from. Until
+   * they do, it is nothing that they have written: see `hasWritten`.
+   */
+  begin(line: Line, text: string): void {
+    if (this.hasWritten(line)) return;
+    this.#keep(BEGUN + keyOf(line), text);
+    this.setDraft(line, text);
+  }
+
+  /** The field after what was in it is sent: as the app began it, or empty. */
+  beginAgain(line: Line): void {
+    this.setDraft(line, this.#begun(line));
+  }
+
+  /** Whether something of the user's is in the field. */
+  hasWritten(line: Line): boolean {
+    const text = this.draft(line);
+    return text.trim() !== "" && text !== this.#begun(line);
+  }
+
+  #begun(line: Line): string {
+    return this.#shelf.getItem(BEGUN + keyOf(line)) ?? "";
   }
 
   /** Put a text back into the field, after what is there. */
   addToDraft(line: Line, text: string): void {
-    const now = this.draft(line);
-    this.setDraft(line, now.trim() === "" ? text : `${now}\n\n${text}`);
+    this.setDraft(
+      line,
+      this.hasWritten(line) ? `${this.draft(line)}\n\n${text}` : text,
+    );
   }
 
   // Sending ---------------------------------------------------------------------
@@ -239,7 +270,7 @@ export class Outbox {
   /** Everything for a session and its threads, when its text is deleted. */
   forget(session: string): void {
     const isOf = (key: string) =>
-      [DRAFT, OUTBOX].some(
+      [DRAFT, BEGUN, OUTBOX].some(
         (kind) =>
           key === kind + session || key.startsWith(`${kind}${session}/`),
       );
