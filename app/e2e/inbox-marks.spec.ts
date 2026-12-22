@@ -6,6 +6,7 @@ import type { Locator, Page } from "@playwright/test";
 import { type Run, startRun } from "./tools.ts";
 import {
   askDecision,
+  askToSpend,
   chooseInMenu,
   countOn,
   deskAway,
@@ -164,6 +165,39 @@ test("inbox_run_seen_on_open: whoever opens a build has seen it, on every way th
   // Somebody looks at the last one in another window.
   await ws.call("coding_run.seen", { id: byOther ?? "" });
   await expect(countOn(page)).toHaveCount(0);
+});
+
+test("inbox_run_not_seen: a build that is passed on the way to the chat is still on the list", async ({
+  ws,
+}) => {
+  const desk = await deskAway(ws);
+  const { page, project, session } = desk;
+  const run = await startRun(ws, project);
+  await run.works();
+  // It is in front there when the user goes somewhere else.
+  await ws.open("projects", "session", session, "run", run.id);
+  await expect(desk.tab("Claude Code")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await desk.settled();
+  await ws.open("agents");
+  await run.fire("Stop");
+  await run.ends();
+  await askToSpend(ws, session);
+  await expect(countOn(page)).toHaveText("2 waiting");
+
+  await desk.press("Meta+u");
+  await expect(desk.tab("Payment step")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  // Longer than somebody has to look at one until it was seen.
+  await page.waitForTimeout(1_000);
+  expect(await openRuns(ws)).toEqual([run.id]);
+  await ws.open("projects", "session", session, "run", run.id);
+  await expect(countOn(page)).toHaveText("1 waiting");
+  expect(await openRuns(ws)).toEqual([]);
 });
 
 test("inbox_untrusted_text: what somebody else wrote is text and nothing more", async ({
