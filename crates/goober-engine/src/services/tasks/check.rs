@@ -122,7 +122,9 @@ fn place(session: &str, thread: Option<&str>) -> Result<Place, TaskError> {
     })
 }
 
-/// The list as it is now. Without tasks that nobody can read any more.
+/// The plan of the session as it is now, also when it is asked in a thread. Without
+/// tasks that nobody can read any more. What other sessions plan is not shown to
+/// the agent, so it cannot suggest a change of it.
 fn question(db: &impl Rows, place: &Place) -> Result<Question, TaskError> {
     threads::session_state(db, &place.session)?;
     threads::check_exists(db, place)?;
@@ -140,8 +142,8 @@ fn question(db: &impl Rows, place: &Place) -> Result<Question, TaskError> {
            JOIN content AS title ON title.id = v.title_content_id
            LEFT JOIN content AS details ON details.id = v.details_content_id
            LEFT JOIN content AS acceptance ON acceptance.id = v.acceptance_content_id
-         WHERE t.project_id = ?1 AND t.state IN ('open', 'asked') ORDER BY t.position",
-        [&project],
+         WHERE t.plan_session_id = ?1 AND t.state IN ('open', 'asked') ORDER BY t.position",
+        [place.session.as_str()],
         |row| {
             let task = Listed {
                 number: row.get(0)?,

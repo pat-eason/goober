@@ -58,7 +58,10 @@ fn suggest_a_block() {
     // The message itself is what the agent wrote.
     assert_eq!(app.lines(&room.session)[1], format!("agent: {reply}"));
     let counted = app.value("tasks.counts", json!({"of": "message", "id": message}));
-    assert_eq!(counted, json!({"waiting": 2, "accepted": 0, "open": 0}));
+    assert_eq!(
+        counted,
+        json!({"waiting": 2, "accepted": 0, "open": 0, "open_elsewhere": 0, "in_plan": 0})
+    );
 }
 
 /// None of these gives a suggestion, and neither does anything that is not a

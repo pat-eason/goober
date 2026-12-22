@@ -1,7 +1,11 @@
-//! The list of tasks that a project keeps while people and agents plan.
+//! The tasks that a project keeps while people and agents plan. Every session has a
+//! plan of its own, and a task is in one of them or in none.
 //!
 //! `docs/TASKS.md` says what a task is. What matters here:
 //!
+//! - **In whose plan a task is** and where it came up are two things. The first is
+//!   `plan_session_id`: the user can change it, and what is built goes by it. The
+//!   second is `session_id` and never changes. Nothing takes one for the other.
 //! - **A suggestion is text.** Agents write it at the end of a message, or when
 //!   the user lets one compare the list with a conversation. It is stored beside
 //!   the list and does nothing. Only [`Tasks::accept`] makes a task of it, one at
@@ -25,7 +29,8 @@
 use goober_protocol::message::ErrorBody;
 use goober_protocol::tasks::{
     AcceptSuggestion, AddTask, CheckTasks, CountTasks, EditTask, ListPastTasks, ListTaskBlocks,
-    ListTaskVersions, PreviewTaskCheck, ReorderTask, SetTaskDeps, SetTasksSuggest, TaskAt,
+    ListTaskVersions, ListTasks, MoveTask, PreviewTaskCheck, ReorderTask, SetTaskDeps,
+    SetTasksSuggest, TaskAt,
 };
 use goober_protocol::tasks_confirm::{ConfirmTasks, LeaveOutTask, ReviewTasks};
 use goober_protocol::workspace::ById;
@@ -49,7 +54,8 @@ mod suggest;
 
 pub use confirm::{Asks, Handoff, Kickoffs, Tools};
 pub(super) use follow::{
-    Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, thread_back, thread_let_go,
+    Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone, thread_back,
+    thread_let_go,
 };
 pub(super) use setting::is_on;
 pub(super) use suggest::collect;
@@ -79,11 +85,33 @@ const TASK: ContentKind = ContentKind("task");
 /// ```
 /// use goober_engine::AppOrigin;
 /// use goober_engine::tasks::Tasks;
-/// use goober_protocol::tasks::AcceptSuggestion;
+/// use goober_protocol::tasks::{AcceptSuggestion, ListTasks};
 ///
-/// async fn accept(tasks: &Tasks, origin: &AppOrigin, params: AcceptSuggestion) {
+/// async fn accept(tasks: &Tasks, origin: &AppOrigin, params: AcceptSuggestion, which: ListTasks) {
 ///     let _ = tasks.accept(origin, params).await;
-///     let _ = tasks.list(String::new()).await;
+///     let _ = tasks.list(which).await;
+/// }
+/// ```
+///
+/// Nor can it put a task into the plan of another session:
+///
+/// ```compile_fail
+/// use goober_engine::tasks::Tasks;
+/// use goober_protocol::tasks::MoveTask;
+/// use goober_store::Actor;
+///
+/// async fn move_it(tasks: &Tasks, params: MoveTask) {
+///     let _ = tasks.move_to(&Actor::Assistant, params).await;
+/// }
+/// ```
+///
+/// ```
+/// use goober_engine::AppOrigin;
+/// use goober_engine::tasks::Tasks;
+/// use goober_protocol::tasks::MoveTask;
+///
+/// async fn move_it(tasks: &Tasks, origin: &AppOrigin, params: MoveTask) {
+///     let _ = tasks.move_to(origin, params).await;
 /// }
 /// ```
 ///
@@ -159,7 +187,7 @@ pub(super) fn register(registry: &mut Registry, tasks: &Tasks) {
     let_time_pass(registry, tasks);
     let mut on = Methods { registry, tasks: tasks.clone() };
 
-    on.add("tasks.list", |it, _, p: ById| async move { it.list(p.id).await });
+    on.add("tasks.list", |it, _, p: ListTasks| async move { it.list(p).await });
     on.add("tasks.past", |it, _, p: ListPastTasks| async move { it.past(p).await });
     on.add("tasks.get", |it, _, p: ById| async move { it.task(p.id).await });
     on.add("tasks.versions", |it, _, p: ListTaskVersions| async move { it.versions(p).await });
@@ -172,6 +200,7 @@ pub(super) fn register(registry: &mut Registry, tasks: &Tasks) {
     on.add("tasks.drop", |it, app, p: TaskAt| async move { it.drop_task(&app, p).await });
     on.add("tasks.restore", |it, app, p: ById| async move { it.restore(&app, p.id).await });
     on.add("tasks.reorder", |it, app, p: ReorderTask| async move { it.reorder(&app, p).await });
+    on.add("tasks.move", |it, app, p: MoveTask| async move { it.move_to(&app, p).await });
     on.add("tasks.set_deps", |it, app, p: SetTaskDeps| async move { it.set_deps(&app, p).await });
     on.add("tasks.mark_done", |it, app, p: TaskAt| async move { it.mark_done(&app, p).await });
 

@@ -329,7 +329,9 @@ fn tasks_confirm_migration() {
     let id = |name: &str| format!("'{}'", world.id(name));
     let (project, other, run) = (id("project"), id("folder project"), id("run"));
     let confirm = |id: &str, project: &str| {
-        format!("INSERT INTO task_confirmation VALUES ('{id}', {project}, 'confirmed', NULL, 1, 1)")
+        format!(
+            "INSERT INTO task_confirmation VALUES ('{id}', {project}, 'confirmed', NULL, 1, 1, NULL)"
+        )
     };
     accepted(&db, &confirm("c", &project));
     accepted(&db, &confirm("o", &other));
@@ -408,6 +410,98 @@ fn tasks_confirm_migration() {
         let again = format!("state = {again}, void_code = NULL");
         refused(&db, "a confirmation is used once", &set("c", &again));
     }
+}
+
+/// Whose plan a task is in can change, and only within its project. Whose plan
+/// was confirmed never changes, and what is in it is of that plan.
+#[test]
+fn plan_session_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let (project, other, session) = (id("project"), id("folder project"), id("session"));
+    let session_of = |id: &str, project: &str| {
+        format!(
+            "INSERT INTO session (id, project_id, kind, created_seq, updated_seq)
+             VALUES ('{id}', {project}, 'chat', 1, 1)"
+        )
+    };
+    accepted(&db, &session_of("second", &project));
+    accepted(&db, &session_of("foreign", &other));
+
+    let set = |set: &str| format!("UPDATE task SET {set} WHERE id = {}", id("task"));
+    let why = "a task is in a plan of its project";
+    refused(&db, why, &set("plan_session_id = 'foreign'"));
+    refused(&db, why, &set("plan_session_id = 'nothing'"));
+    accepted(&db, &set("plan_session_id = 'second'"));
+    accepted(&db, &set("plan_session_id = NULL"));
+    // Not where it came from, however often it is moved.
+    let suggestion = format!(
+        "UPDATE task SET session_id = 'second' WHERE id = {}",
+        id("suggestion")
+    );
+    refused(&db, "where a task came from never changes", &suggestion);
+    let task = |id: &str, plan: &str| {
+        format!(
+            "BEGIN; INSERT INTO task (id, project_id, number, state, added_by, position,
+               current_revision, accepted_seq, created_seq, updated_seq, plan_session_id)
+             VALUES ('{id}', {project}, 90, 'open', 'user', 90, 1, 1, 1, 1, {plan});
+             INSERT INTO task_version (id, task_id, revision, title_content_id, source_kind,
+               created_seq) VALUES ('v-{id}', '{id}', 1, 'text', 'user', 1); COMMIT"
+        )
+    };
+    refused(&db, why, &task("n", "'foreign'"));
+    db.execute_batch("ROLLBACK").expect("goes back");
+    accepted(&db, &task("n", &session));
+
+    let confirm = |id: &str, session: &str| {
+        format!(
+            "INSERT INTO task_confirmation VALUES ('{id}', {project}, 'confirmed', NULL, 1, 1, {session})"
+        )
+    };
+    let why = "a confirmation is of a session of its project";
+    refused(&db, why, &confirm("c", "'foreign'"));
+    accepted(&db, &confirm("c", &session));
+    let change = |set: &str| format!("UPDATE task_confirmation SET {set} WHERE id = 'c'");
+    for other in ["'second'", "NULL"] {
+        let set = format!("session_id = {other}, state = 'used'");
+        refused(&db, "a confirmation is of one session", &change(&set));
+    }
+    let of = |table: &str, task: &str, more: &str| {
+        format!("INSERT INTO task_confirmation_{table} VALUES ('c', {task}, 1{more})")
+    };
+    let why = "a confirmation has tasks of one plan";
+    let later = id("later task");
+    refused(&db, why, &of("item", &later, ", 1"));
+    refused(&db, why, &of("left_out", &later, ""));
+    accepted(&db, &of("item", "'n'", ", 1"));
+
+    // It starts a run of its session, and no other.
+    let run = |id: &str, session: &str| {
+        format!(
+            "INSERT INTO coding_run (id, project_id, session_id, tool, cwd_content_id, state,
+               created_seq, updated_seq) VALUES ('{id}', {project}, {session}, 'x', 'text',
+               'starting', 1, 1)"
+        )
+    };
+    accepted(&db, &run("of-second", "'second'"));
+    accepted(&db, &run("of-none", "NULL"));
+    accepted(&db, &run("of-it", &session));
+    accepted(&db, &change("state = 'used'"));
+    let kickoff =
+        |run: &str| format!("INSERT INTO task_kickoff VALUES ('{run}', 'c', 0, 1, 0, 0, NULL, 1)");
+    let why = "a run starts with a confirmation of its session";
+    refused(&db, why, &kickoff("of-second"));
+    refused(&db, why, &kickoff("of-none"));
+    accepted(&db, &kickoff("of-it"));
+
+    // One from before there were plans can still be made void, and be made again
+    // by a rebuild with whatever it had.
+    accepted(&db, &confirm("old", "NULL"));
+    accepted(&db, &of("item", &later, ", 1").replace("'c'", "'old'"));
+    accepted(
+        &db,
+        "UPDATE task_confirmation SET state = 'void', void_code = 'engine_restarted' WHERE id = 'old'",
+    );
 }
 
 #[test]

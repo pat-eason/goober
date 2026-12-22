@@ -1,0 +1,12 @@
+# What a tool may do about whose plan a task is in. schema.md explains the fields.
+# The texts in `does` and `does_not` are shown to people.
+
+[[entry]]
+method = "tasks.move"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Moves this task from the plan of one session to that of another, or to none."
+does_not = "Changes nothing else about it. If you confirmed a build of either plan, you have to confirm it again."
+withheld = "What is in a plan decides what a build is given, so an outside tool cannot ask to move anything into it or out of it."
+note = "The card has the number and the title of the task, the plan it leaves and the plan it goes to. An undo is another move with a click of its own."

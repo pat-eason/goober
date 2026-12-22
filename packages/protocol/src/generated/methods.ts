@@ -124,6 +124,7 @@ export const METHODS = [
   "tasks.leave_out",
   "tasks.list",
   "tasks.mark_done",
+  "tasks.move",
   "tasks.of_run",
   "tasks.past",
   "tasks.reorder",

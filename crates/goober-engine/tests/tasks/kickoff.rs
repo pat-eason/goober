@@ -22,6 +22,14 @@ pub const OTHER_TOOL: &str = "other-tool";
 #[derive(Clone, Deserialize)]
 struct Start {
     project: String,
+    /// The session whose plan it is.
+    session: String,
+    /// The session that the run is stored with. Without this it is the same one.
+    #[serde(default)]
+    stored_with: StoredWith,
+    /// The user was shown the text before, with `test.text`.
+    #[serde(default)]
+    was_shown: bool,
     tool: Option<String>,
     #[serde(default)]
     decisions: Vec<Chosen>,
@@ -32,6 +40,16 @@ struct Start {
     /// the run is `entered` or the program has `begun`.
     #[serde(default)]
     fails: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StoredWith {
+    #[default]
+    TheSame,
+    Session(String),
+    Project(String),
+    None,
 }
 
 /// A decision, with one answer when it is made.
@@ -47,7 +65,19 @@ impl Start {
         self.tool.as_deref().unwrap_or(TOOL)
     }
 
-    fn with<T>(&self, project: &Id, asks: &Asks, job: impl FnOnce(&Handoff<'_>) -> T) -> T {
+    fn asks(&self) -> Result<Asks, TaskError> {
+        Ok(match &self.confirmation {
+            Some(id) => Asks::Confirmed(Id::parse(id)?),
+            None => Asks::Nothing,
+        })
+    }
+
+    fn with<T>(
+        &self,
+        job: impl FnOnce(&Handoff<'_>) -> Result<T, TaskError>,
+    ) -> Result<T, TaskError> {
+        let (project, session) = (&Id::parse(&self.project)?, &Id::parse(&self.session)?);
+        let asks = &self.asks()?;
         let decisions = self.decisions.iter().map(|it| Decision {
             id: &it.id,
             question: Part::Text(&it.question),
@@ -58,6 +88,7 @@ impl Start {
         });
         job(&Handoff {
             project,
+            session,
             tool: self.tool(),
             asks,
             brief: self.brief.as_deref(),
@@ -73,25 +104,32 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
         OTHER_TOOL => Some(Mentions::WrittenOut),
         _ => None,
     });
+    // Only what the user is shown before a start.
+    let (database, tasks) = (context.database.clone(), context.tasks.clone());
+    registry.method("test.text", move |origin: AppOrigin, it: Start| {
+        let (database, kickoffs) = (database.clone(), tasks.kickoffs(&origin));
+        async move {
+            let job = move |store: &Store| store.read(|r| it.with(|it| kickoffs.text(r, it)));
+            Ok::<Value, ErrorBody>(json!(database.run(job).await?))
+        }
+    });
     let (database, tasks) = (context.database.clone(), context.tasks.clone());
     registry.method("test.start", move |origin: AppOrigin, it: Start| {
         let database = database.clone();
         let kickoffs = tasks.kickoffs(&origin);
         async move {
-            let project = Id::parse(&it.project).map_err(TaskError::from)?;
-            let asks = match &it.confirmation {
-                Some(id) => Asks::Confirmed(Id::parse(id).map_err(TaskError::from)?),
-                None => Asks::Nothing,
+            let shown = if it.was_shown {
+                None
+            } else {
+                let (on, what_for) = (kickoffs.clone(), it.clone());
+                let job = move |store: &Store| store.read(|r| what_for.with(|it| on.text(r, it)));
+                Some(database.run(job).await?)
             };
-            // What the user would be shown before.
-            let (of, what, what_for) = (project.clone(), asks.clone(), it.clone());
-            let on = kickoffs.clone();
-            let shown = database
-                .run(move |store| store.read(|r| what_for.with(&of, &what, |it| on.text(r, it))))
-                .await?;
             if it.fails == "setup" {
-                let on = kickoffs.clone();
-                let job = move |store: &Store| store.write(move |tx| on.give_up(tx, &asks));
+                let (on, what_for) = (kickoffs.clone(), it.clone());
+                let job = move |store: &Store| {
+                    store.write(move |tx| what_for.with(|it| on.give_up(tx, it)))
+                };
                 database.run(job).await?;
                 return Ok(json!({"shown": shown, "run": null}));
             }
@@ -99,8 +137,8 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
             let (new, on) = (run.clone(), kickoffs.clone());
             let job = move |store: &Store| {
                 store.write(move |tx| {
-                    enter(tx, &new, &project, &what_for)?;
-                    what_for.with(&project, &asks, |it| on.enter(tx, &new, it))
+                    enter(tx, &new, &what_for)?;
+                    what_for.with(|it| on.enter(tx, &new, it))
                 })
             };
             let text = database.run(job).await?.value;
@@ -182,7 +220,15 @@ struct RunIs {
     state: String,
 }
 
-fn enter(tx: &mut WriteTx<'_>, run: &Id, project: &Id, it: &Start) -> Result<(), TaskError> {
+fn enter(tx: &mut WriteTx<'_>, run: &Id, it: &Start) -> Result<(), TaskError> {
+    let (project, session) = match &it.stored_with {
+        StoredWith::TheSame => (&it.project, Some(&it.session)),
+        StoredWith::Session(other) => (&it.project, Some(other)),
+        StoredWith::Project(other) => (other, None),
+        StoredWith::None => (&it.project, None),
+    };
+    let project = Id::parse(project)?;
+    let session = session.map(|it| Id::parse(it)).transpose()?;
     let cwd = tx.text(ContentKind::PATH, "/somewhere");
     let brief = it.brief.as_deref();
     let brief = brief.map(|brief| tx.text(ContentKind::BRIEF, brief));
@@ -190,7 +236,8 @@ fn enter(tx: &mut WriteTx<'_>, run: &Id, project: &Id, it: &Start) -> Result<(),
         "coding_run",
         [("id", run.into())],
         [
-            ("project_id", project.into()),
+            ("project_id", (&project).into()),
+            ("session_id", session.as_ref().into()),
             // An adapter has its name in the source, as the store wants it.
             ("tool", (&*it.tool().to_owned().leak()).into()),
             ("cwd_content_id", (&cwd).into()),

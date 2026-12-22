@@ -300,10 +300,15 @@ it. [TASKS.md](TASKS.md) says how the list works.
   suggestions at the end of a message. That stores them beside the list and does
   nothing else. You accept them one at a time, and only in the version that you
   have seen. There is no way to accept several at once.
-- **Nothing else changes the list.** Adding, changing, ordering, dropping and
-  marking as done take a connection of the app's own. An agent cannot do it by
-  writing something, the assistant and outside tools have no way to, and the check
-  of the list that you can ask an agent for gives suggestions and changes no task.
+- **Nothing changes the tasks without a click of the user's.** Adding, changing,
+  ordering, moving, dropping and marking as done take a connection of the app's own.
+  An agent cannot do it by writing something. The assistant and outside tools can at
+  most ask you with a card or a suggestion, and `tasks.move` cannot be asked for by an
+  outside tool. The check that you can ask an agent for gives suggestions and changes
+  no task.
+- **One plan at a time.** Every session has its own plan. The agent that checks one is
+  shown no other, and cannot suggest a change of a task that is in another. A move
+  says from where to where, so nothing is moved that is not where you have seen it.
 - **"Done" is what you say.** Goober does not know what a coding tool has done, and
   no part of it sets that.
 - **One strict form.** A list counts only at the end of a reply that came to its
@@ -322,7 +327,9 @@ it. [TASKS.md](TASKS.md) says how the list works.
 - **Deleting.** With a message or a session go the suggestions that were made from
   it and that you never accepted. A task that you accepted stays and is named in
   the answer, as are the instructions of every coding run that was asked for it.
-  You can have the tasks deleted too. Deletion reaches every version of a task.
+  You can have the tasks deleted too. Deletion reaches every version of a task. With
+  a session goes its plan: the tasks that were in it stay, in no plan, and the answer
+  counts them. No build gets them before you have moved them.
 
 ## Starting a build with tasks
 
@@ -333,9 +340,18 @@ What you confirm is given to a program that can run commands.
   database when you confirm and once more when the build starts, and compared to the
   byte with what you were shown. If an agent, another window or you have changed
   anything in between, nothing starts.
+- **What it is bound to.** Your yes is for the plan of one session: for this session
+  and this project, for exactly the open tasks that were in the plan, each in the
+  version that you saw, in that order, with what each comes after and with those that
+  you left out, for one coding tool, and for the text. A task that is moved into the
+  plan or out of it ends the yes like an edit does. It starts nothing in another
+  session, and what happens in the plan of another session does not end it. The run
+  has to be stored as one of the same session, or nothing starts. A start without
+  tasks is possible only when the plan of its own session has none that are open.
+  A yes from before every session had a plan starts nothing any more.
 - **Once.** A confirmation starts one build. Two windows at the same moment get one
-  run. A start that fails, 30 minutes, a newer confirmation and the end of the
-  engine all end it. That it was used is written down in the same transaction as the
+  run. A start that fails, 30 minutes, a newer confirmation of the same plan and the
+  end of the engine all end it. That it was used is written down in the same transaction as the
   run, so a crash does not bring it back.
 - **Only you.** Reviewing, confirming and starting take a connection of the app's
   own. No method takes "all", and each task that was shown has to be named.

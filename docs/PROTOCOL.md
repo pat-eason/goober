@@ -1335,12 +1335,14 @@ A handoff makes a session in the same project, with the agents that are not
 archived. Its title is what the user gave, or none.
 
 **Letting it go** with `thread.discard` leaves its messages where they are.
-Suggestions of tasks that came from it are skipped, and open tasks are set aside.
+Suggestions of tasks that came from it are skipped, and open tasks are set aside, in
+whatever plan they are. Ask `tasks.counts` before how many are in another one.
 
 **Taking that back** is `thread.restore`, with a `ById`. It answers with a
 `Versioned<RestoredThread>`. The thread is open as it was before, and agents are
 shown the same. Tasks that were set aside are back, and what was skipped stays
-skipped. If the line that it branched from is over by now, `into` and `rerouted`
+skipped. `tasks` counts them, and `tasks_elsewhere` those of them that are in another
+plan than that of this session. If the line that it branched from is over by now, `into` and `rerouted`
 say where its result goes instead. `thread_not_discarded` is the answer for every
 other thread: one that came back or was handed off has left something elsewhere.
 
@@ -1504,6 +1506,10 @@ task that the user accepted stays and is listed with the kind `task`. With
 `copies` it loses its text too, and is dropped if it was open. `tasks` has both
 numbers. Ask `tasks.counts` for them before, to tell the user.
 
+With a session goes its plan. Every task that was in it is in none then, also one that
+came from elsewhere or that the user added. `tasks` has them in `left_without_plan`,
+and `tasks.counts` in `in_plan` before.
+
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.
 
@@ -1583,13 +1589,13 @@ can be anything.
 
 ## Tasks
 
-The list of tasks that a project keeps while people and agents plan. The types are
-in `tasks.ts`, and [TASKS.md](TASKS.md) says what a task is and how agents suggest
-one.
+What is to be done in a project. Every session has a plan of its own, and a task is
+in one of them or in none. The types are in `tasks.ts`, and [TASKS.md](TASKS.md) says
+what a task is and how agents suggest one.
 
 | Method | Parameters | Answers with |
 |---|---|---|
-| `tasks.list` | `ById`, the project | `Versioned<TaskList>` |
+| `tasks.list` | `ListTasks` | `Versioned<TaskList>` |
 | `tasks.past` | `ListPastTasks` | `Page<Task>` |
 | `tasks.get` | `ById` | `Versioned<Task>` |
 | `tasks.versions` | `ListTaskVersions` | `Page<TaskVersion>` |
@@ -1601,6 +1607,7 @@ one.
 | `tasks.drop`, `tasks.mark_done` | `TaskAt` | `Versioned<Task>` |
 | `tasks.restore` | `ById` | `Versioned<Task>` |
 | `tasks.reorder` | `ReorderTask` | `Versioned<Task>` |
+| `tasks.move` | `MoveTask` | `Versioned<Task>` |
 | `tasks.set_deps` | `SetTaskDeps` | `Versioned<Task>` |
 | `tasks.check.preview` | `PreviewTaskCheck` | `Versioned<TaskCheckPreview>` |
 | `tasks.check` | `CheckTasks` | `Versioned<TaskCheck>` |
@@ -1610,6 +1617,29 @@ one.
 | `tasks.of_run` | `ById`, the run | `Versioned<RunTasks>` |
 | `project.set_tasks_suggest` | `SetTasksSuggest` | `Versioned<Project>` |
 | `project.tasks_suggest_price` | `ById` | `Versioned<TasksSuggestPrice>` |
+
+**The scope.** `tasks.list` and `tasks.past` take a `scope`: `{"session": id}` for the
+plan of a session, `"none"` for the tasks that are in no plan, and `"all"`. Each task
+has its `plan_session_id`, which is null when it is in none. `session_id` is where it
+came up, and says nothing about whose plan it is in. `outside_scope` counts the open
+tasks beside the ones that were asked for, without those that are set aside. Say of
+`no_session`: "They can't be handed off until you move them."
+
+**Moving a task.** Send with `tasks.move` in which plan the user sees it,
+`from_session`, and where it goes, `to_session`. Null is no plan, and neither can be
+left out. When it is in another one by now nothing is done, and the answer is
+`task_moved`. For an Undo send the same with the two exchanged, when the user clicks
+on it. Say in the question or beside the button that a build that was confirmed has to
+be confirmed again.
+
+When a task comes after one that is in another plan, that one is in `after_elsewhere`.
+Say "in another plan". A suggestion with `named_elsewhere` was meant for a task of
+another plan: say "named task #N, which is in another plan" instead of "which can't be
+changed". When the `target` of one is `elsewhere` it can only be skipped.
+
+`tasks.counts` of a thread says how many tasks are set aside when it is let go, and
+with `open_elsewhere` how many of them are in another plan than that of its session.
+Of a session it says with `in_plan` how many tasks are in no plan when it is purged.
 
 **Pass the `revision` that the user has seen.** A text can have changed since it
 was drawn. Then nothing is done, and the answer is `task_changed`, or
@@ -1639,9 +1669,12 @@ it, whether it is turned on or off. `micro_usd` is null when a model has no pric
 
 **Before a build.** The types are in `tasks_confirm.ts`.
 
-1. `tasks.review` says what is in the build, in which order, and what is not, for
-   the `tool` that is to be started. Show which one that is. `text` is what the coding tool gets of it, to the letter. With a `problem` there
-   is none, and it cannot be confirmed.
+1. `tasks.review` says what is in the build, in which order, and what is not, for the
+   plan of the session `session_id` and the `tool` that is to be started. Show which
+   ones these are. `text` is what the coding tool gets of it, to the letter. With a
+   `problem` there is none, and it cannot be confirmed. The tool is not told of what is
+   in `after_not_in_build`, so show it: the number and `why`. One that is `asked` is
+   "asked for, not known to be done".
 2. `tasks.leave_out` leaves one out, or puts it back. Go on with the review in the
    answer. The one before is over.
 3. `tasks.confirm` takes the ids of the tasks that were shown to the last line, as
@@ -1665,7 +1698,8 @@ of the start. `text` is null when it cannot be told to the letter.
 | `task.dropped` | task | Dropped, or skipped with `data.skipped` |
 | `task.set_aside`, `task.restored` | task | Its thread was let go, and it or the thread is back |
 | `task.marked_done`, `task.deps_set`, `task.purged` | task | |
-| `task.reordered` | task | It was moved. Others can have moved with it |
+| `task.reordered` | task | It has another place. Others can have moved with it |
+| `task.moved` | task | It is in the plan of `data.to_session` now and not in that of `data.from_session`. Null is none. Also when a session was purged |
 | `tasks.collected` | message | Its list was read. Read `tasks.blocks` again |
 | `project.tasks_suggest_set` | project | |
 
@@ -1678,7 +1712,9 @@ of the start. `text` is null when it cannot be told to the letter.
 |---|---|
 | `task_not_found` | There is none with this id, or not in this project's list |
 | `task_changed` | It has another text than the user has seen |
+| `task_moved` | It is in another plan than the user has seen it in |
 | `task_wrong_state` | Nothing like that can be done to it in its state |
+| `session_not_open` | The session is closed or archived. Nothing goes into its plan, and nothing in it is reviewed, confirmed or started. Its plan can be read, and tasks can be moved out of it |
 | `task_limit` | There are as many to do as there can be, `TASK_LIMITS.live` |
 | `suggestion_stale` | The suggestion or its target is not what the user has seen, or is over |
 | `order_breaks_dependency` | A task would stand before one that it comes after. The message has the number of the other one |
@@ -1689,8 +1725,9 @@ of the start. `text` is null when it cannot be told to the letter.
 | `preview_over` | The review or the confirmation was used, took too long, or is from before the engine started. Show it again |
 | `tasks_changed` | At the start: the tasks or the coding tool are not what was confirmed |
 | `tool_unknown` | There is no coding tool with this id |
-| `tasks_open` | A start without tasks, and there are some |
+| `tasks_open` | A start without tasks, and there are open ones in the plan of its session |
 | `confirmation_not_found` | There is none with this id in this project |
+| `confirmation_other_session` | At the start: what was confirmed is the plan of another session. It can still be used there |
 | `coding_run_not_found` | |
 
 ## Terminals

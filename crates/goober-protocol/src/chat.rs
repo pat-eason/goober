@@ -443,6 +443,9 @@ pub struct TasksPurged {
     pub suggestions: u32,
     /// Tasks that are still there with what they say.
     pub kept: u32,
+    /// Only for a session: tasks that were in its plan and are in no plan now,
+    /// also those that came from elsewhere or that the user added.
+    pub left_without_plan: u32,
 }
 
 /// A text that was made from a conversation.

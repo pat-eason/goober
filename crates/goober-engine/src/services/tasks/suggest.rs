@@ -139,7 +139,7 @@ pub(super) fn store(
     let room = limits::WAITING.saturating_sub(waiting);
     let room = room.min(limits::WAITING_PER_AGENT.saturating_sub(own));
     for change in changes {
-        let new = aim(tx, &from.project, change, shown)?;
+        let new = aim(tx, from, change, shown)?;
         let Some(new) = new else {
             counts.skipped += 1;
             continue;
@@ -181,12 +181,12 @@ fn gone(task: &str, revision: u32) -> String {
     format!("\n{task} {revision}")
 }
 
-/// Find the task that a change is about. One that is not open cannot be changed,
-/// so a new text for it is a new task, which says so. None when nothing is left
-/// to suggest.
+/// Find the task that a change is about. One that is not open, or not in the plan
+/// of this session any more, cannot be changed from here. So a new text for it is
+/// a new task, which says so. None when nothing is left to suggest.
 fn aim(
     db: &impl Rows,
-    project: &str,
+    from: &Suggests,
     change: Change,
     shown: &HashMap<u32, u32>,
 ) -> Result<Option<New>, TaskError> {
@@ -210,8 +210,9 @@ fn aim(
         }
     };
     let open = db.one(
-        "SELECT id FROM task WHERE project_id = ?1 AND number = ?2 AND state = 'open'",
-        (project, number),
+        "SELECT id FROM task WHERE project_id = ?1 AND number = ?2 AND state = 'open'
+           AND plan_session_id = ?3",
+        (&from.project, number, from.session.as_str()),
         |row| row.get::<_, String>(0),
     )?;
     let target = open.zip(shown.get(&number).copied());
@@ -290,6 +291,8 @@ fn suggest(tx: &mut WriteTx<'_>, from: &Suggests, new: New) -> Result<(), TaskEr
             ("number", number.into()),
             ("session_id", (&from.session).into()),
             ("thread_id", from.thread.as_ref().into()),
+            // Also what comes from a thread is for the plan of the session.
+            ("plan_session_id", (&from.session).into()),
             ("state", TaskState::Suggested.as_str().into()),
             (
                 "added_by",

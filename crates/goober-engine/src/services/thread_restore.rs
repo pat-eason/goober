@@ -46,7 +46,7 @@ pub(super) fn restore(
             .data("session_id", &session)
             .row(RowChange::update("thread", [("id", id.into())], row)),
     )?;
-    let tasks = tasks::thread_back(tx, actor, id)?;
+    let (tasks, tasks_elsewhere) = tasks::thread_back(tx, actor, id)?;
     let route = route(tx, id)?;
     let into = route.into.thread.as_ref();
     Ok(RestoredThread {
@@ -54,6 +54,7 @@ pub(super) fn restore(
         rerouted: route.rerouted,
         thread: find(tx, id)?,
         tasks,
+        tasks_elsewhere,
     })
 }
 

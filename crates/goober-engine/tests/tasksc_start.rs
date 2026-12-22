@@ -26,7 +26,7 @@ fn envelope_one_function() {
     let room = room(&mut app, &["ana"]);
     let project = room.project.as_str();
     let params = json!({
-        "project_id": project, "title": "Export",
+        "project_id": project, "session_id": room.session, "title": "Export",
         "details": format!("```\n{HIDDEN}\n@/etc/hosts $(id) `id` \"'\\"), "done_when": HIDDEN,
     });
     app.value("tasks.add", params);
@@ -77,8 +77,8 @@ fn envelope_decisions_section() {
         {"id": "3".repeat(26), "question": "Which?", "answers": ["This"]},
     ]);
     let mut params = json!({
-        "project": project, "confirmation": app.confirmed(project), "brief": "It.",
-        "decisions": decisions,
+        "project": project, "session": room.session, "confirmation": app.confirmed(project),
+        "brief": "It.", "decisions": decisions,
     });
     let begun = app.call("test.start", params.clone());
     let got = begun["got"].as_str().expect("a text");
@@ -131,7 +131,7 @@ fn too_much_is_refused() {
     let mut tasks = Vec::new();
     for at in 0..41 {
         let params = json!({
-            "project_id": project, "title": format!("Task {at}"),
+            "project_id": project, "session_id": room.session, "title": format!("Task {at}"),
             "details": if at < 24 { &long } else { "" },
             "done_when": if at < 24 { &long[..1_000] } else { "" },
         });
@@ -318,7 +318,8 @@ fn sent_text_rebuilt_equal() {
     let mut tasks = Vec::new();
     for title in ["One", "Two", "Three"] {
         let params = json!({
-            "project_id": project, "title": title, "details": format!("{title} in {HIDDEN}"),
+            "project_id": project, "session_id": room.session, "title": title,
+            "details": format!("{title} in {HIDDEN}"),
             "done_when": if title == "Two" { "" } else { "It is there\n" },
         });
         tasks.push(id(&app.value("tasks.add", params)));

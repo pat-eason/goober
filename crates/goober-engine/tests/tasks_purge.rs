@@ -78,14 +78,23 @@ fn tasks_purge_reach() {
                 _ => session,
             }}),
         );
-        assert_eq!(counted, json!({"waiting": 2, "accepted": 2, "open": 0}));
+        let in_plan = if of == "session" { 2 } else { 0 };
+        assert_eq!(
+            counted,
+            json!({
+                "waiting": 2, "accepted": 2, "open": 0, "open_elsewhere": 0, "in_plan": in_plan,
+            })
+        );
         let purge = |app: &mut Follower, copies: bool| match of {
             "message" => app.value("message.purge", json!({"id": message, "copies": copies})),
             _ => app.value("session.purge", json!({"id": session, "copies": copies})),
         };
         let purged = purge(&mut app, copies_too);
         let kept = if copies_too { 0 } else { 2 };
-        assert_eq!(purged["tasks"], json!({"suggestions": 2, "kept": kept}));
+        assert_eq!(
+            purged["tasks"],
+            json!({"suggestions": 2, "kept": kept, "left_without_plan": in_plan})
+        );
         let words: Vec<&Canary> = words.iter().chain([&own]).collect();
         let brief = format!("brief {run}");
         if copies_too {

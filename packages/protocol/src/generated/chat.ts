@@ -474,6 +474,11 @@ export type TasksPurged = {
    * Tasks that are still there with what they say.
    */
   kept: number;
+  /**
+   * Only for a session: tasks that were in its plan and are in no plan now,
+   * also those that came from elsewhere or that the user added.
+   */
+  left_without_plan: number;
 };
 
 /**
