@@ -160,6 +160,65 @@ test("drawer_folder_states: a folder that is moved away in Finder, and back", as
   await expect(page.locator(".view-text")).toHaveText("one");
 });
 
+test("old_is_never_fresh: what is from before says so, or isn't there", async ({
+  ws,
+  stand,
+}) => {
+  const made = await onBranch(ws);
+  await put(made.made, "note.txt", "one\n");
+  const { between, desk } = await stand(made);
+  const { page } = desk;
+  let problem: string | undefined;
+  const asks = ["workspace.changes", "files.list", "files.diff"];
+  between.instead = (method) =>
+    problem !== undefined && asks.includes(method)
+      ? { error: problem }
+      : undefined;
+  await toSize(between.ws, 1440, 900);
+  await desk.show();
+  await desk.press(TOGGLE);
+  await changeOf(page, "note.txt").click();
+  const text = page.locator(".view-text");
+  await expect(text).toHaveText("one");
+  const inDrawer = drawerOf(page).getByRole("status");
+  const inTab = page.locator(".view").getByRole("status");
+  const before = "Below is how it was before.";
+
+  // It took too long. What is there can still be right, and nobody knows.
+  problem = "diff_timeout";
+  await put(made.made, "note.txt", "two\n");
+  await expect(inDrawer).toContainText(before);
+  await expect(inTab).toContainText(before);
+  await expect(changeOf(page, "note.txt")).toBeVisible();
+  await expect(text).toHaveText("one");
+  expect(await violations(page)).toEqual([]);
+  problem = "files_timeout";
+  await partOf(page, "Files").click();
+  // Of the tree there is nothing from before.
+  await expect(inDrawer).toContainText("Reading this folder took too long.");
+  await expect(inDrawer).not.toContainText(before);
+
+  // Asked again, all of it is new, and says nothing more.
+  problem = undefined;
+  await drawerOf(page).getByRole("button", { name: "Try again" }).click();
+  await expect(fileOf(page, "note.txt")).toBeVisible();
+  await partOf(page, "Changes").click();
+  await page
+    .locator(".view")
+    .getByRole("button", { name: "Try again" })
+    .click();
+  await expect(text).toHaveText("two");
+  await expect(inDrawer).toHaveCount(0);
+  await expect(inTab).toHaveCount(0);
+
+  // This says that it was the wrong folder to ask. So nothing of it is shown.
+  problem = "workspace_git_changed";
+  await put(made.made, "note.txt", "three\n");
+  await expect(inDrawer).toContainText("lead to another repository now");
+  await expect(changesIn(page)).toHaveCount(0);
+  await expect(text).toHaveCount(0);
+});
+
 const QUIET = "Not watching this folder yet. Trying again.";
 /** None of these has anything to do with it. */
 const WRONG = /drive|disk|broken|fail|error/i;
