@@ -3,7 +3,15 @@ import type { LayoutNode, LayoutTab } from "@goober/protocol";
 import { describe, expect, test } from "vitest";
 import { placePanes, type Rect } from "../layout/panes.ts";
 import { type Moved, planDrop, type Spot } from "../layout/plan-drop.ts";
-import { frontOf, shapeOf, stackOf, stacksOf, tabsOf } from "../layout/tree.ts";
+import { shownPanes } from "../layout/shown.ts";
+import {
+  frontOf,
+  shapeOf,
+  stackOf,
+  stacksOf,
+  stackWith,
+  tabsOf,
+} from "../layout/tree.ts";
 import {
   anyLayout,
   counted,
@@ -16,6 +24,7 @@ import {
   isSameSpot,
   nextSpot,
   type Point,
+  panesAfter,
   planFor,
   sidesFor,
   spotAt,
@@ -95,6 +104,9 @@ describe("the place at a point", () => {
     expect(at(1130, 400)).toEqual({ at: "outside", side: "right" });
     expect(at(280, 830)).toEqual({ at: "outside", side: "bottom" });
     expect(at(280, 4)).toEqual({ at: "outside", side: "top" });
+    // The row of the lower pane begins at the middle of this side.
+    expect(at(1130, 430)).toEqual({ at: "outside", side: "right" });
+    expect(at(1130, 30)).toEqual({ at: "outside", side: "right" });
     // A quick hand goes a little further than the side.
     expect(at(-10, 400)).toEqual({ at: "outside", side: "left" });
     expect(at(280, -10)).toEqual({ at: "outside", side: "top" });
@@ -179,8 +191,9 @@ describe("a border", () => {
         const here = spotAt(ground, { tab: "f" }, { x, y });
         const next = spotAt(ground, { tab: "f" }, { x: x + 1, y });
         if (isSameSpot(here, next)) continue;
+        const by = y < ROW ? 2 : 4;
         const shaking = Array.from({ length: 30 }, () => ({
-          x: x + Math.round(random() * 8 - 4),
+          x: x + Math.round((random() * 2 - 1) * by),
           y: y + Math.round(random() * 2 - 1),
         }));
         expect(along(shaking), `${x} ${y}`).toHaveLength(1);
@@ -197,6 +210,18 @@ describe("a border", () => {
       { at: "edge", stack: "q", side: "left" },
       { at: "edge", stack: "p", side: "right" },
     ]);
+  });
+
+  test("the middle of a row is a place in it, from wherever a hand comes", () => {
+    const middle = { x: 300, y: ROW / 2 };
+    const row = { at: "tab", stack: "p", before: null };
+    for (const y of [4, 60, 400])
+      expect(along([{ x: 300, y }, middle]).at(-1), `${y}`).toEqual(row);
+    // So is what is above it, for a hand that comes from the row.
+    expect(along([middle, { x: 300, y: 6 }]).at(-1)).toEqual({
+      at: "outside",
+      side: "top",
+    });
   });
 
   test("whoever leaves the window has no place at once", () => {
@@ -334,6 +359,38 @@ test("drag_places: 200 layouts, and every place that is found leads where planDr
     "tab outside",
     "tab tab",
   ]);
+});
+
+test("preview_equals_stored: 200 layouts, and what is drawn is what is shown then", () => {
+  let moves = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const random = seeded(seed);
+    const id = counted();
+    const count = 1 + Math.floor(random() * 7);
+    const layout = anyLayout(
+      Array.from({ length: count }, () => tab(id())),
+      random,
+      id,
+    );
+    const isFilled = random() < 0.2;
+    for (const move of everyMove(layout, countedIds(id))) {
+      const plan = planFor(layout, move, ROOM);
+      if (typeof plan === "string") continue;
+      const drawn = panesAfter({ layout, room: ROOM, isFilled }, move, plan);
+      // As the area shows it once it has been stored and read again.
+      const stored: LayoutNode = JSON.parse(JSON.stringify(plan.layout));
+      const front =
+        "tab" in move.what
+          ? move.what.tab
+          : (stackOf(layout, move.what.stack)?.active as string);
+      const inUse = stackWith(stored, front)?.id as string;
+      const filled = isFilled && staysInRow(layout, move) ? inUse : undefined;
+      const how = { inUse, filled, isNarrow: false };
+      expect(drawn).toEqual(shownPanes(stored, how, ROOM).panes);
+      moves += 1;
+    }
+  }
+  expect(moves).toBeGreaterThan(10_000);
 });
 
 test("it cannot ask the window, the engine or a clock", () => {

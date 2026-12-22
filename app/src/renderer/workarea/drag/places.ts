@@ -14,6 +14,7 @@ import {
   planDrop,
   type Spot,
 } from "../layout/plan-drop.ts";
+import type { ShownPane } from "../layout/shown.ts";
 import { stacksOf, stackWith } from "../layout/tree.ts";
 
 /** In pixels, from the start and the top of the area. */
@@ -49,8 +50,12 @@ export interface Ground {
 
 /** So far a pointer moves before it is a drag. Less is a click. */
 export const STARTS_AFTER = 5;
-/** So far it goes past a border before the place on the other side is meant. */
-const STAYS_FOR = 12;
+/**
+ * So far it goes past a border before the place on the other side is meant. A row
+ * of tabs is thin, and so is the side above it, and more than this would make them
+ * hard to reach.
+ */
+const STAYS_FOR = { usual: 8, thin: 4 };
 /** Beyond the area this much still means its side, for a hand that is quick. */
 const OVER = 16;
 /** The top side is thin, because the tabs are there. */
@@ -83,12 +88,14 @@ export function spotAt(
   };
   // There is a line between two panes. It belongs to the one before it.
   const pane = panes.find(({ rect }) => isIn(rect, inside, LINE));
+  const side = hasSides ? sideOf(room, at) : undefined;
   // The first tab is at the very side of the area, so its row goes before that.
-  if (pane && inside.y < pane.rect.y + row && (!hasSides || isIn(room, at)))
+  // No tab is at the other end, and the row of a lower pane can be at the middle
+  // of the side, which is where most hands go.
+  const isRow = !hasSides || (isIn(room, at) && side !== "right");
+  if (pane && isRow && inside.y < pane.rect.y + row)
     return { at: "tab", stack: pane.id, before: tabAfter(pane, what, at) };
   if (isFilled) return undefined;
-
-  const side = hasSides ? sideOf(room, at) : undefined;
   if (side) return { at: "outside", side };
   if (pane === undefined) return undefined;
   const edge = edgeOf(pane.rect, row, inside);
@@ -134,6 +141,9 @@ export const isSameSpot = (
   other: Spot | undefined,
 ): boolean => JSON.stringify(one) === JSON.stringify(other);
 
+const isThin = (spot: Spot | undefined): boolean =>
+  spot?.at === "tab" || (spot?.at === "outside" && spot.side === "top");
+
 /**
  * The same, but the place before this one stays until the pointer is well past
  * its border. Otherwise a hand that rests on a border would make both flicker.
@@ -147,15 +157,16 @@ export function nextSpot(
   const now = spotAt(ground, what, at);
   if (before === undefined || isSameSpot(now, before)) return now;
   if (!isIn(ground.window, at)) return undefined;
-  const around: Point[] = [
-    { x: at.x - STAYS_FOR, y: at.y },
-    { x: at.x + STAYS_FOR, y: at.y },
-    { x: at.x, y: at.y - STAYS_FOR },
-    { x: at.x, y: at.y + STAYS_FOR },
-  ];
-  return around.some((it) => isSameSpot(spotAt(ground, what, it), before))
-    ? before
-    : now;
+  const by = isThin(before) || isThin(now) ? STAYS_FOR.thin : STAYS_FOR.usual;
+  // Three of them can meet in a corner, so what lies between counts too.
+  const away = [-by, -by / 2, 0, by / 2, by];
+  const isNear = away.some((x) =>
+    away.some((y) => {
+      const near = { x: at.x + x, y: at.y + y };
+      return isSameSpot(spotAt(ground, what, near), before);
+    }),
+  );
+  return isNear ? before : now;
 }
 
 // What comes of it -----------------------------------------------------------------
@@ -197,6 +208,26 @@ export const staysInRow = (
   "tab" in what &&
   to.at === "tab" &&
   stackWith(layout, what.tab)?.id === to.stack;
+
+/** What is on display after a move, from the left and from the top. */
+export function panesAfter(
+  {
+    layout,
+    room,
+    isFilled,
+  }: { layout: LayoutNode } & Pick<Ground, "room" | "isFilled">,
+  move: Pick<Move, "what" | "to">,
+  plan: Plan,
+): ShownPane[] {
+  // A pane that fills the area goes on doing so only for a move in its own row.
+  const isAlone = isFilled && staysInRow(layout, move);
+  return stacksOf(plan.layout).flatMap((stack) => {
+    if (!isAlone) return { stack, rect: plan.panes.get(stack.id) ?? room };
+    return "stack" in move.to && move.to.stack === stack.id
+      ? { stack, rect: room }
+      : [];
+  });
+}
 
 /** The sides of the area that something can go to. */
 export function sidesFor(

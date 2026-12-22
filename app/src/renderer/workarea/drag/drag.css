@@ -1,0 +1,203 @@
+/* What is seen while a tab or a pane is on its way. All of it lies on top of the
+   area, and nothing below it is moved or gets another size. */
+.drag-sheet {
+  position: relative;
+  z-index: 3;
+  grid-area: 1 / 1;
+  cursor: grabbing;
+}
+
+/* The panes as they would be. They have their places as those of the area do: see
+   workarea.css. Their sizes are nobody's business outside of this. */
+.drag-frames {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  grid-area: 1 / 1;
+  contain: strict;
+}
+
+/* It is ready, so that the first ones come from where the panes are now. */
+.drag-frames:not([data-on]) {
+  visibility: hidden;
+}
+
+.drag-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-area: 1 / 1;
+  place-self: start;
+  overflow: clip;
+  overflow-clip-margin: var(--edge);
+  /* On the lines between the panes. */
+  box-shadow: 0 0 0 var(--edge) var(--color-card-edge-strong);
+  transition-duration: var(--time-hover);
+  transition-property: margin, width, height;
+  transition-timing-function: var(--ease-arrive);
+}
+
+.drag-body {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: var(--space-3);
+  overflow: hidden;
+  background: var(--color-well);
+  color: var(--color-ink-soft);
+  font-size: var(--text-body);
+}
+
+.drag-body bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What is in it stays, so it can be seen. */
+.drag-frame[data-as-before] .drag-body {
+  background: none;
+}
+
+.drag-frame[data-lands] .drag-body {
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+}
+
+/* Where it would land: a wide border, and a tint of the same color. */
+.drag-frame[data-lands]::before,
+.drag-frame[data-lands]::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  content: "";
+}
+
+.drag-frame[data-lands]::before {
+  background: var(--color-focus);
+  opacity: 0.1;
+}
+
+.drag-frame[data-lands]::after {
+  border: var(--edge-focus) solid var(--color-focus);
+}
+
+.drag-frame[data-lands] .tab[data-front] {
+  box-shadow: none;
+  outline: var(--edge-focus) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+/* The sides of the area, for a pane along all of one. */
+.drag-side {
+  position: absolute;
+  background: var(--color-focus);
+  border-radius: var(--edge-focus);
+  opacity: 0.4;
+}
+
+.drag-side[data-on] {
+  opacity: 1;
+}
+
+.drag-side:is([data-side="left"], [data-side="right"]) {
+  inset-block: var(--space-1);
+  width: 3px;
+}
+
+.drag-side:is([data-side="top"], [data-side="bottom"]) {
+  inset-inline: var(--space-1);
+  height: 3px;
+}
+
+.drag-side[data-side="left"] {
+  inset-inline-start: 0;
+}
+
+.drag-side[data-side="right"] {
+  inset-inline-end: 0;
+}
+
+.drag-side[data-side="top"] {
+  inset-block-start: 0;
+}
+
+.drag-side[data-side="bottom"] {
+  inset-block-end: 0;
+}
+
+/* What the pointer has, and what comes of letting go. */
+.drag-chip {
+  position: fixed;
+  inset: auto;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  max-width: min(320px, calc(100vw - 16px));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  border: 0;
+  color: var(--color-ink);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-medium);
+  line-height: var(--line-tight);
+  pointer-events: none;
+}
+
+.drag-chip:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: start;
+}
+
+.drag-thing,
+.drag-place {
+  max-width: 100%;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-control);
+}
+
+.drag-thing {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+}
+
+.drag-thing bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drag-place {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.drag-place[data-lands] {
+  background: var(--color-link);
+  border-color: var(--color-link);
+  color: var(--color-ground);
+}
+
+/* Where it was, for as long as it is on its way. */
+.tab[data-held],
+.tab-bar[data-held] > :is(.tab-row, .tab-more) {
+  opacity: 0.45;
+}
+
+/* A pane goes by the empty part of its row. */
+.tab-rest[data-moves] {
+  cursor: grab;
+}
