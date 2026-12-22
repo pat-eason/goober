@@ -402,6 +402,9 @@ pub struct Project {
     /// Whether its agents are asked to suggest tasks. See
     /// `project.set_tasks_suggest`.
     pub tasks_suggest: bool,
+    /// Whether its agents are asked to bring questions to the user as
+    /// decisions. See `project.set_decisions_suggest`.
+    pub decisions_suggest: bool,
     pub workspace: Workspace,
 }
 
@@ -922,6 +925,7 @@ mod tests {
             state: "closed".to_owned(),
             agents: ids(),
             tasks_suggest: false,
+            decisions_suggest: false,
             workspace: Workspace {
                 id: id(),
                 kind: "worktree".to_owned(),
