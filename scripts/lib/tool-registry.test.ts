@@ -228,7 +228,7 @@ test("inbox_assistant_coverage: tools read the list without what others wrote", 
   ]);
 });
 
-test("only the app uses these twelve", () => {
+test("only the app uses these fourteen", () => {
   // Written out again, so that adding one takes a second look.
   expect(ONLY_THE_APP).toEqual([
     "engine.ping",
@@ -236,6 +236,8 @@ test("only the app uses these twelve", () => {
     "events.unsubscribe",
     "files.unwatch",
     "files.watch",
+    "pr.unwatch",
+    "pr.watch",
     "terminal.attach",
     "terminal.bind_stream",
     "terminal.detach",

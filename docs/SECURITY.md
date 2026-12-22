@@ -823,6 +823,121 @@ What stays open:
   it and swaps it back in between can have a file of yours shown to you that is
   not in the workspace.
 
+## Pull request status
+
+Goober can show the pull request of the branch in a folder, and its checks. It asks
+GitHub through `gh`, the command line program of GitHub that you have installed and
+signed in to. It only reads. The methods are in
+[PROTOCOL.md](PROTOCOL.md#the-pull-request-of-a-folder).
+
+- **You turn it on, for each project.** Until then Goober does not start `gh`, not
+  even to ask for its version. Before you do, it says which repositories and
+  branches GitHub will be asked about, and that this also goes for those that you
+  add later. No tool can turn it on.
+- **What is sent.** `gh` sends GitHub the owner and the name of the repository, the
+  name of the branch and the number of the pull request. Nothing else comes from
+  Goober. The repository and the branch are read from the repository's own
+  settings, by the rules for [looking at changes](#looking-at-changes). Rules of
+  git that rewrite an address do not count, and neither do files that the settings
+  include. Only github.com is asked.
+- **No token (I2, I6).** Goober holds no token for GitHub, and does not read where
+  `gh` keeps its own. It makes no request of its own. If there is a token in the
+  environment of the engine or in a file of your shell, `gh` does not get it. Then
+  sign in with `gh auth login`.
+- **Three lists of arguments (I5).** They are in one file of `goober-pr`: the pull
+  requests of a branch, the checks of one, and which of these have to pass.
+  Besides those, `gh` is only asked for its version. There is no shell. Names and
+  numbers go in only when they have none but a few plain characters, and nothing
+  can begin with a dash. Anything else is refused and nothing is started.
+- **What holds this.** Tests compare the lists, and the environment below, with what
+  they have to be. `scripts/check-gh-calls.sh` is a second net: it knows the file
+  with the lists word for word, and looks for the usual ways to start `gh` from
+  other code. It cannot find every way.
+- **The program is yours.** It is looked for as your login shell finds it, and then
+  in `/opt/homebrew/bin` and `/usr/local/bin`. It is not started when somebody else
+  could have put it there or changed it. So the file, its folder, the folder of a
+  link to it and every folder above them have to belong to you or to the system.
+  A Homebrew that another account has installed is not used. Nobody else may write
+  to the file and its folder. In the other folders administrators of the Mac may,
+  because Homebrew does it like that, and so may others where the system keeps
+  them from replacing what is not theirs, as in `/tmp`. Right before each start it
+  has to be the same file still.
+- **What it is given.** For each start the environment of `gh` is a fixed list: your
+  home folder, your name, the language, the folder for temporary files, a plain
+  `PATH`, switches that turn off its questions, colors, pager, browser, update
+  notes and telemetry, and a line that keeps `git` from looking for a repository
+  further up. It runs in a new and empty folder, gets no input, and is the first of
+  a process group of its own.
+- **Limits.** One start takes at most 15 seconds, and at most 1 MiB of what it
+  prints is read. After that it is stopped, together with what it has started, and
+  nothing of it is used. What it says about errors is not read. One runs at a time,
+  and GitHub gets six questions in a minute at most. That `gh` is asked for its
+  version, and your login shell for where it is, comes on top: it asks nobody else,
+  and happens again only when the file has changed or there was none to use. One
+  folder is looked at once a minute at most, and when you click, which counts once
+  in 10 seconds. After an error it takes longer, up to 15 minutes. When nobody has
+  it on the screen, nothing runs.
+- **What others wrote stays text (I3).** Titles, names of checks, descriptions and
+  links are cut, and what hides in them is written out. They are in the answer for
+  the app and nowhere else: in no log, event, notification, decision, task or
+  message, and in no answer for the assistant, which gets Goober's own words and
+  numbers. A link is given on when it is `https`, names a host, and has no name,
+  password or port. The app opens none without a click.
+- **It never looks better than it is.** What Goober does not know counts as unknown,
+  and never as passed or ready. No answer is not the same as no checks. What was
+  read before says so, and what is about another commit than yours says that. An
+  answer that does not fit how `gh` ended is not used. GitHub lists a slow check, or
+  one that waits for another, only later. So checks are read again each minute until
+  the last one has been over for five minutes, and longer when all have passed and
+  GitHub says that something is missing.
+- **What is kept.** What was read is kept in memory only, and is gone when you turn
+  it off or when the engine ends. When a project is closed or a folder is gone, it
+  is forgotten as soon as somebody asks for it or watches another folder. The
+  database has the switch, and an event that says it was turned, without any name.
+
+What stays open:
+
+- `gh` is not in a sandbox. It is your program, runs as you, and can do what it does
+  in your terminal. Who else it talks to is up to it. The switches against its
+  telemetry are those that its manual names.
+- Between the last look at the file and its start there is a moment in which a
+  program that runs as you can put another one there. It could start that itself.
+  Lists of who may do what beyond the mode of a file are not looked at.
+- To ask where `gh` is, your login shell is started, and with it your start-up
+  files. They can do anything, as in a terminal.
+- A program that `gh` starts and that leaves its process group is not stopped. It is
+  not waited for either.
+- When the engine is killed, nobody stops a `gh` that runs at that moment. It goes on
+  until it ends by itself.
+- When you close a project, a `gh` that runs for it goes on for 15 seconds at most,
+  and no other one starts. Its answer is dropped.
+- Which commit is the newest is in the first answer, and the checks are in the
+  second, which comes seconds later. When somebody pushes in between, the checks of
+  the new commit are shown for the one before it, until the next look a minute
+  later.
+- When a check ended is what GitHub says, and what time it is now is what this Mac
+  says. When its clock is wrong by minutes, a check that is listed later can go
+  unseen for 10 minutes.
+- An administrator of your repository, or anybody who can open a pull request, can
+  write what they like into a title or a check. The words can still try to fool
+  whoever reads them.
+
+Nobody has checked these with the real program yet. They come from its manual and
+its public source:
+
+- How `gh` ends when a pull request has no checks, or when some have failed. When
+  there are none, it seems to end with an error. Then Goober says that the checks
+  are unreadable, and not that there are none.
+- How it ends when GitHub asks it to come back later. Goober takes that for any
+  other error and waits longer.
+- Which words GitHub uses for whether a pull request can be merged. A new word counts
+  as unknown.
+- Whether `gh` lets `git` read settings. The folder that it runs in is empty, and
+  `git` is told not to look for a repository further up. The settings in your home
+  folder and those of the system it can still read.
+- Whether each check says when it ended. One that does not is read again each
+  minute.
+
 ## Terminals
 
 How the invariants hold for programs in terminals. The details are in

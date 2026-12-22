@@ -83,6 +83,11 @@ pub fn is_of_the_work_area(method: &str) -> bool {
     method.starts_with("work_layout.") || method == "workspace.folders"
 }
 
+/// Those about pull requests have one in `pr_private.rs`.
+pub fn is_of_the_pull_requests(method: &str) -> bool {
+    method.starts_with("pr.") || method == "project.set_pr_status"
+}
+
 /// And so have those that remove workspaces and get them back.
 pub fn is_of_the_removal(method: &str) -> bool {
     let (service, verb) = method.split_once('.').expect("service.verb");

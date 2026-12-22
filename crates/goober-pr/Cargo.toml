@@ -1,0 +1,16 @@
+[package]
+name = "goober-pr"
+description = "What Goober asks gh about a pull request, and what it makes of the answer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Nothing here starts a program, opens a file or uses the network.
+[dependencies]
+goober-text = { path = "../goober-text" }
+serde_json = "1.0.157"
+
+[lints]
+workspace = true

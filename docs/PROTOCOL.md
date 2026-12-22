@@ -2524,6 +2524,149 @@ session are gone. Neither has a path.
 
 `work_layout.file_ref` also has the codes of [files](#errors-of-files).
 
+## The pull request of a folder
+
+The pull request of the branch in a folder, and its checks, as the user's own `gh`
+tells them. The types are in `pr_status.ts`, and the rules in
+[SECURITY.md](SECURITY.md#pull-request-status).
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `pr.status` | `PrFolder` | `PrStatus` |
+| `pr.watch` | `WatchPr` | `Empty` |
+| `pr.unwatch` | `PrFolder` | `Empty` |
+| `pr.refresh` | `PrFolder` | `PrRefreshed` |
+| `project.set_pr_status` | `SetPrStatus` | `PrStatusSwitch` |
+
+**By folder.** All but the switch take the id of a folder, as `workspace.folders`
+gives it. A project with three folders has three pull requests, and what goes wrong
+with one says nothing about the others. A method that gets a project instead
+refuses it.
+
+**The switch** is one for a project, and off at first. Then `pr.status` answers with
+`off`, a `notice` to show before the user turns it on, and what GitHub would be
+asked about in `asks`. Both name the repository and the branch of the project's own
+folders, and of the folder that was asked for. They leave out the other folders of
+builds, those that cannot be read now, and those that are not at GitHub. The switch
+goes for all of them, also for the ones that are added later, and the notice says
+that. The event `project.pr_status_set` tells the other windows.
+Turning it off ends what goes on and forgets what was read. It can be turned off
+for a closed project, and not on.
+
+**Watching.** `pr.status` never asks GitHub. It says what was read before, and looks
+at git on this Mac for how that fits the folder. GitHub is asked while somebody
+watches: at once, and then once a minute at most. When there is something new,
+those who watch get a live message, and call `pr.status` again:
+
+```json
+{ "push": "live", "kind": "pr.changed", "payload": { "folder_id": "..." } }
+```
+
+- The connection has to follow the events first. One connection has one watch for a
+  folder, whatever it shows it in, and `pr.unwatch` ends it. So a window that shows
+  it twice counts for itself. The watch also ends with the connection.
+- `checks_shown` says that the list of checks is on the screen. Only then is it
+  asked which ones have to pass. Call `pr.watch` again when that changes. It does
+  not bring a look forward, so `required` can stay `unknown` for a minute.
+- Unwatch when the window is hidden. What was read stays, and with it when the next
+  look may be.
+- The watch ends when the switch is turned off, the project is closed or the folder
+  is gone. In the last two cases there is a last `pr.changed`, and `pr.status` then
+  says why. When the switch is on again, watch again.
+- Another branch in the folder is noticed when somebody calls `pr.status`, or at the
+  next look.
+
+**Asking now.** `pr.refresh` is for a click. It works for a folder that is watched,
+once in 10 seconds. If it comes too early, `started` is false and `wait_ms` says
+when to try again. All folders together get six questions to GitHub in a minute, one
+at a time. A look asks up to three, and begins when there is room for all of them.
+So it can wait for up to a minute after `started`. `pr.changed` comes when it has
+ended, whether it worked or not.
+
+**What `pr.status` says:**
+
+| `state` | |
+|---|---|
+| `off` | The switch is off |
+| `problem` | There is nothing to show. `problem` says why, and `asked` is null when this folder cannot be asked about |
+| `not_read` | It is on, and nobody has looked yet |
+| `read` | What was read last |
+
+**Never show `read` without its `freshness`.** Only with `is_current` may it look
+like the state of things. It is false when what was read is older than 10 minutes
+(`is_old`), when it stayed from before because the last look did not work
+(`is_from_before`), when there is a `checks_problem`, and when the pull request is at
+another commit than the folder, unless it is closed or merged. `note` is a sentence
+about that last one, and `commit` says how they stand to each other:
+
+| `commit` | The commit that GitHub has |
+|---|---|
+| `same` | Is the one in the folder |
+| `ahead` | Is older. The folder has more, which nobody has pushed |
+| `other` | Is in the repository, but not under what the folder has |
+| `missing` | Is not in the repository |
+| `unknown` | Nobody can say |
+
+Beyond a `summary` in one line there are these:
+
+- `pull_request` is the open one, or else the newest. It is null when there is
+  none, and `notes` then says so. `notes` also names other open ones and says how
+  many come from a fork and were left out. `other_open` has their numbers.
+- `holds` are words for what is in the way of a merge. When `holds_unknown` is
+  true there can be more. That is also so when all checks have passed and GitHub
+  says that one has not: then there is one that is not in the list. No word in
+  there means that it is ready, and Goober never says that. The assistant is told
+  when there can be more, too.
+- `checks` is null when they were not asked for, because the pull request is not
+  open, or could not be read. Then `checks_problem` says why. The list has 200 at
+  most, the ones that failed first. `more` is a sentence when there are others, and
+  `counts` has all of them. `checks.read_at` can be earlier than
+  `freshness.read_at`: checks that have settled are read again after 10 minutes, on
+  a click, or for a new commit. They have when all of them ended five minutes before
+  they were read or earlier. When all have passed, and `merge_state` is `unstable`,
+  `blocked` or `unknown`, another one may be missing, and they are read at each look.
+- A check is in one of six buckets. `unknown` is one that Goober does not know, and
+  never counts as passed.
+
+Titles, names and descriptions are what other people wrote. Show them as text, and
+use them for nothing else: not for the name of a tab, a notification or a message.
+Show `host` before opening a `link`. If it has `xn--` in it, say so.
+
+### Errors of pull requests
+
+These are answers with an error:
+
+| Code | When |
+|---|---|
+| `workspace_not_found` | There is no such folder in an open project |
+| `pr_status_off` | `pr.watch` while the switch is off |
+| `not_subscribed` | `pr.watch` before `events.subscribe` |
+| `pr_not_watched` | `pr.refresh` for a folder that nobody watches |
+| `project_not_found`, `project_closed` | For the switch |
+
+A folder that is not there now has the codes of
+[files](#errors-of-files). These are in `problem` or `checks_problem`, each with a
+`message` for people:
+
+| Code | When |
+|---|---|
+| `gh_not_found` | Neither the login shell nor the usual folders have it |
+| `gh_not_safe` | It belongs to somebody else on this Mac, or they can change it |
+| `gh_no_version`, `gh_too_old` | It does not say which version it is, or is older than 2.50.0 |
+| `gh_not_signed_in` | |
+| `gh_timeout`, `gh_output_too_large` | It took too long, or printed too much. It was stopped |
+| `gh_cancelled` | It was ended before it had an answer |
+| `gh_failed` | It ended with an error. It does not say more to a program |
+| `pr_unreadable` | Its answer about pull requests is not what its manual says |
+| `checks_unreadable` | The same about checks, or it ended with an error that they do not explain. It seems to end like this when there are none, too |
+| `pr_too_many` | More than Goober reads have a branch of this name, and none of those is this one's |
+| `pr_input_refused` | The repository or the branch has a name that is not passed on |
+| `remote_not_github` | The remote is not at github.com |
+| `no_remote`, `no_branch` | The repository has no remote, or the folder is on no branch |
+
+`problem` can also have the codes of [changes](#errors-of-changes) that are about
+git and the repository.
+
 ## The decision inbox
 
 One list of everything that waits for the user, in all projects that are open. The
