@@ -77,6 +77,12 @@ const summaryOf = ({ status }: Known) =>
 const subscribed = { push: "subscribed" } as Delivery;
 const changed = (folder_id = FOLDER) =>
   ({ push: "live", kind: "pr.changed", payload: { folder_id } }) as Delivery;
+const files = (some: object) =>
+  ({
+    push: "live",
+    kind: "files.changed",
+    payload: { workspace_id: FOLDER, git_changed: false, ...some },
+  }) as Delivery;
 const event = (entity_type: string) =>
   ({ push: "event", entity_type }) as Delivery;
 
@@ -227,6 +233,41 @@ test("what is told of another folder is not its business", async () => {
   await settle();
   expect(news()).toEqual(["status"]);
   expect(summaryOf(status.known())).toBe("two");
+});
+
+test("a commit in the folder is noticed, which nobody tells of", async () => {
+  const { status, show } = start();
+  const end = show(false);
+  await settle();
+  news();
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(news()).toEqual([]);
+  answer = () => read("two");
+  await vi.advanceTimersByTimeAsync(1);
+  // Nothing says that the last answer is wrong, so nothing changes until then.
+  expect(status.known()).toMatchObject({ doubt: undefined });
+  expect(summaryOf(status.known())).toBe("two");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(news()).toEqual(Array(7).fill("status"));
+  // While the files are on display too, the engine does tell.
+  status.receive(files({ git_changed: true }));
+  await settle();
+  expect(news()).toEqual(["status"]);
+  status.receive(files({}));
+  status.receive(files({ git_changed: true, workspace_id: "other" }));
+  await settle();
+  expect(news()).toEqual([]);
+  end();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(news()).toEqual(["unwatch"]);
+});
+
+test("where it is off nobody asks again without a reason", async () => {
+  answer = () => OFF;
+  const { show } = start();
+  show(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(news()).toEqual(["status"]);
 });
 
 test("many events are one question", async () => {

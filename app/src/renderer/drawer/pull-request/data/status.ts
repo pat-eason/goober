@@ -6,9 +6,20 @@
 // An answer is as good as the moment it was given. After everything that can make it
 // an old one it is in doubt, until the next one is there.
 
-import type { PrChanged, PrRefreshed, PrStatus } from "@goober/protocol";
+import type {
+  FilesChanged,
+  PrChanged,
+  PrRefreshed,
+  PrStatus,
+} from "@goober/protocol";
 import type { Delivery } from "../../../../preload/api.ts";
 
+/**
+ * The engine says when GitHub has something new, and not when the folder has. After a
+ * commit there, or on another branch, what was read is about something else. It
+ * answers that from what is on this Mac, so it can be asked often.
+ */
+const FOLDER_EVERY_MS = 10_000;
 /** From one session to the next the same folder can stay on display. */
 const LINGERS_MS = 1_000;
 /** After a change there can be more, and one answer is good for all of them. */
@@ -119,6 +130,7 @@ export class PullRequestStatus {
   #doubts = 0;
   #lasting: ReturnType<typeof setTimeout> | undefined;
   #soon: ReturnType<typeof setTimeout> | undefined;
+  #next: ReturnType<typeof setTimeout> | undefined;
   readonly #asking = new Tries(() => this.#ask());
 
   /**
@@ -225,6 +237,12 @@ export class PullRequestStatus {
       this.#forgetTold("not");
       this.askAgain();
     } else if (message.push === "live") {
+      if (message.kind === "files.changed") {
+        // Only while its files are on display as well, and then it is faster.
+        const it = message.payload as Partial<FilesChanged>;
+        const isGit = it.git_changed === true || it.missed === true;
+        if (it.workspace_id === this.#id && isGit) this.#ask();
+      }
       if (message.kind !== "pr.changed") return;
       const { folder_id } = message.payload as Partial<PrChanged>;
       if (folder_id !== this.#id) return;
@@ -304,6 +322,9 @@ export class PullRequestStatus {
       void this.#tell();
     }
     this.#isAsking = false;
+    clearTimeout(this.#next);
+    if (this.#isSeen() && this.#known.status?.state !== "off")
+      this.#next = setTimeout(() => this.#ask(), FOLDER_EVERY_MS);
   }
 
   // What the engine is told ----------------------------------------------------------
