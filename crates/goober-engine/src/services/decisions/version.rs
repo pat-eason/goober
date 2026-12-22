@@ -7,6 +7,7 @@
 
 use goober_protocol::decisions::DecisionWriterKind;
 use goober_store::{ContentId, Id, Row, RowChange, StoreError, Value, WriteTx};
+use goober_text::visible;
 
 use super::{DECISION, DecisionError, no_decision};
 use crate::services::workspace::Rows;
@@ -31,6 +32,10 @@ impl By {
         pairing: None,
         message: None,
     };
+
+    pub(super) fn is_user(&self) -> bool {
+        self.kind == DecisionWriterKind::User
+    }
 
     fn stored(row: &Row<'_>, at: usize) -> rusqlite::Result<Stored> {
         Ok((
@@ -83,6 +88,13 @@ impl Line {
             by,
             named: None,
         }
+    }
+
+    /// Whether this is what was on the screen: with every character that nobody
+    /// sees written out.
+    pub(super) fn is_shown_as(&self, text: &str) -> bool {
+        let body = self.body.as_ref();
+        body.is_some_and(|body| body == text || visible(body, "") == text)
     }
 }
 
@@ -157,6 +169,23 @@ impl Version {
             answers: answers.collect::<Result<_, StoreError>>()?,
             opinion: take.map(|take| Opinion { take, why }),
         })
+    }
+
+    /// The answers that are still there, as they are stored.
+    pub(super) fn bodies(&self) -> Vec<&str> {
+        let answers = self.answers.iter();
+        answers.filter_map(|it| it.body.as_deref()).collect()
+    }
+
+    /// Whether it has the very texts of another one, in the same order.
+    pub(super) fn says_the_same(&self, other: &Self) -> bool {
+        self.question.text == other.question.text
+            && self.answers.len() == other.answers.len()
+            && self
+                .answers
+                .iter()
+                .zip(&other.answers)
+                .all(|(a, b)| a.text == b.text)
     }
 
     /// The rows of a new version. The number of the last one plus one, or the

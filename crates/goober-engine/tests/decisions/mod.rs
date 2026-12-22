@@ -234,7 +234,6 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         async move { reads(&decisions, it).await.map_err(ErrorBody::from) }
     });
     chat::on_store(context, registry, "test.pair", pair);
-    chat::on_store(context, registry, "test.revise", revise);
     chat::on_store(context, registry, "test.lose", lose);
     let inbox = context.inbox.clone();
     registry.method("test.inbox_time", move |_: AppOrigin, it: Time| {
@@ -254,48 +253,6 @@ async fn reads(decisions: &Decisions, it: Reads) -> Result<Value, TaskError> {
             json!({"text": read.text(), "all": format!("{read:?}")})
         }
     })
-}
-
-#[derive(Deserialize)]
-struct Revise {
-    decision: String,
-    question: String,
-    answers: [String; 2],
-}
-
-/// The user writes a decision anew, as they will be able to one day.
-fn revise(store: &Store, it: Revise) -> Result<Value, StoreError> {
-    let made = store.write(move |tx| {
-        let id = Id::parse(&it.decision)?;
-        let sql = "SELECT current_revision + 1 FROM decision WHERE id = ?1";
-        let revision = tx.query(sql, [id.as_str()], |row| row.get::<_, i64>(0))?[0];
-        let of = || [("decision_id", V::from(&id)), ("revision", revision.into())];
-        let by = || [("written_by", "user".into()), ("created_seq", V::SEQ)];
-        let question = tx.text(ContentKind("decision"), it.question.as_str());
-        let row = of().into_iter().chain(by());
-        let row = row.chain([("question_content_id", (&question).into())]);
-        let key = [("id", V::from(&Id::new()))];
-        let mut event = NewEvent::new(Actor::User, "test.revised", "decision", &id)
-            .row(RowChange::insert("decision_version", key, row));
-        for (position, answer) in (1i64..).zip(&it.answers) {
-            let text = tx.text(ContentKind("decision"), answer.as_str());
-            let row = of().into_iter().chain(by());
-            let row = row.chain([
-                ("position", position.into()),
-                ("text_content_id", (&text).into()),
-            ]);
-            let key = [("id", V::from(&Id::new()))];
-            event = event.row(RowChange::insert("decision_option", key, row));
-        }
-        let set = [
-            ("current_revision", revision.into()),
-            ("updated_seq", V::SEQ),
-        ];
-        let key = [("id", V::from(&id))];
-        tx.append(event.row(RowChange::update("decision", key, set)))?;
-        Ok::<_, StoreError>(revision)
-    })?;
-    Ok(json!(made.value))
 }
 
 #[derive(Deserialize)]
@@ -465,6 +422,37 @@ pub trait Decide: Plan {
         });
         let decided = self.try_run("decisions.answer", params)?;
         Ok(decided["value"].clone())
+    }
+
+    /// Give it these texts, as somebody does who has just seen it.
+    fn edit(
+        &mut self,
+        decision: &Value,
+        question: &str,
+        answers: &[&str],
+    ) -> Result<Value, String> {
+        let params = json!({
+            "decision_id": decision["id"], "revision": decision["revision"],
+            "question": question, "answers": answers,
+        });
+        let edited = self.try_run("decisions.edit", params)?;
+        Ok(edited["value"].clone())
+    }
+
+    /// The user asks something themselves.
+    fn asks_own(
+        &mut self,
+        project: &str,
+        session: Option<&str>,
+        question: &str,
+        answers: &[&str],
+    ) -> Result<Value, String> {
+        let params = json!({
+            "project_id": project, "session_id": session, "question": question,
+            "answers": answers,
+        });
+        let added = self.try_run("decisions.add", params)?;
+        Ok(added["value"].clone())
     }
 
     /// Drop it as it is on the screen.

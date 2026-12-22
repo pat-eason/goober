@@ -46,6 +46,9 @@ impl Origin<'_> {
                     WHERE decision_id = d.id AND written_by <> 'user')
                  OR d.id IN (SELECT o.decision_id FROM message AS m
                     JOIN decision_option AS o ON o.source_message_id = m.id
+                    WHERE m.session_id = ?1)
+                 OR d.id IN (SELECT v.decision_id FROM message AS m
+                    JOIN decision_version AS v ON v.source_message_id = m.id
                     WHERE m.session_id = ?1)"
             }
             Self::Project(_) => "d.project_id = ?1",

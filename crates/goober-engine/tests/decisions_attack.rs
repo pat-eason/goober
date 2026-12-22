@@ -1067,10 +1067,10 @@ impl World {
             opinion: None,
             by: "user".to_owned(),
         };
-        let revise = json!({
-            "decision": decision, "question": version.question, "answers": version.answers,
-        });
-        self.app.call("test.revise", revise);
+        let shown = self.app.decision(&decision);
+        let answers: Vec<_> = version.answers.iter().map(String::as_str).collect();
+        let edited = self.app.edit(&shown, &version.question, &answers);
+        edited.expect("edits");
         let it = &mut self.decisions[at];
         it.versions.push(version);
         // What was put off was another question.

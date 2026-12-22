@@ -35,7 +35,7 @@ use goober_protocol::decisions::{
     AnswerDecision, ListDecisionBlocks, ListDecisions, ListPastDecisions, MoveDecision,
     SetDecisionsSuggest,
 };
-use goober_protocol::decisions_change::ShownDecision;
+use goober_protocol::decisions_change::{AddDecision, EditDecision, ShownDecision};
 use goober_protocol::message::ErrorBody;
 use goober_protocol::workspace::ById;
 use goober_store::{ContentKind, Reader, WriteTx};
@@ -152,7 +152,8 @@ const DECISION: ContentKind = ContentKind("decision");
 /// }
 /// ```
 ///
-/// Nor can it make a question go away:
+/// Nor can it make a question go away, give one other words, or ask one in the name
+/// of the user:
 ///
 /// ```compile_fail
 /// use goober_engine::decisions::Decisions;
@@ -164,13 +165,37 @@ const DECISION: ContentKind = ContentKind("decision");
 /// }
 /// ```
 ///
+/// ```compile_fail
+/// use goober_engine::decisions::{Caller, Decisions};
+/// use goober_protocol::decisions_change::EditDecision;
+///
+/// async fn edit(decisions: &Decisions, who: &Caller, params: EditDecision) {
+///     let _ = decisions.edit(who, params).await;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use goober_engine::decisions::{Caller, Decisions};
+/// use goober_protocol::decisions_change::AddDecision;
+///
+/// async fn add(decisions: &Decisions, who: &Caller, params: AddDecision) {
+///     let _ = decisions.add(who, params).await;
+/// }
+/// ```
+///
 /// ```
 /// use goober_engine::AppOrigin;
 /// use goober_engine::decisions::Decisions;
-/// use goober_protocol::decisions_change::ShownDecision;
+/// use goober_protocol::decisions_change::{AddDecision, EditDecision, ShownDecision};
 ///
 /// async fn drop_it(decisions: &Decisions, origin: &AppOrigin, shown: ShownDecision) {
 ///     let _ = decisions.drop(origin, shown).await;
+/// }
+/// async fn edit(decisions: &Decisions, origin: &AppOrigin, params: EditDecision) {
+///     let _ = decisions.edit(origin, params).await;
+/// }
+/// async fn add(decisions: &Decisions, origin: &AppOrigin, params: AddDecision) {
+///     let _ = decisions.add(origin, params).await;
 /// }
 /// ```
 #[derive(Clone)]
@@ -215,6 +240,8 @@ pub(super) fn register(registry: &mut Registry, decisions: &Decisions) {
     on.add("decisions.answer", |it, app, p: AnswerDecision| async move { it.answer(&app, p).await });
     on.add("decisions.move", |it, app, p: MoveDecision| async move { it.move_to(&app, p).await });
     on.add("decisions.restore", |it, app, p: ById| async move { it.restore(&app, p.id).await });
+    on.add("decisions.add", |it, app, p: AddDecision| async move { it.add(&app, p).await });
+    on.add("decisions.edit", |it, app, p: EditDecision| async move { it.edit(&app, p).await });
     on.add("decisions.drop", |it, app, p: ShownDecision| async move { it.drop(&app, p).await });
 
     on.add("project.set_decisions_suggest", |it, app, p: SetDecisionsSuggest| async move { it.set_suggest(&app, p).await });

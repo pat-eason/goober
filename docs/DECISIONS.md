@@ -13,7 +13,7 @@ People call one "Decision 3". `#3` is a [task](TASKS.md).
 
 | State | Meaning | How it gets there |
 |---|---|---|
-| `open` | It waits for you | An agent, the assistant or a connected tool asked |
+| `open` | It waits for you | An agent, the assistant or a connected tool asked, or you wrote it down |
 | `decided` | You chose an answer | You clicked it, or wrote one. Nothing else does |
 | `dropped` | It needs no answer any more | You dropped it, its thread was let go, or its text was deleted |
 
@@ -93,7 +93,7 @@ stored.
 | Answer | 200 characters |
 | Reason | 300 characters |
 | Answers | 4, and at least 2. The one that you write instead has a place after them |
-| Open decisions of a project | 5 |
+| Open decisions of a project | 5, and 30 when you add one |
 | The same from one agent | 2 |
 | Questions from one agent until you write something again | 5 |
 | Decided ones that one build is told | 40, the latest first |
@@ -101,11 +101,12 @@ stored.
 The assistant and each connected tool have the limits of one agent.
 
 **Nothing is asked twice.** If the project ever had a question, whatever became of it,
-an agent can't ask it again. Capitals, spaces and letters that look alike make no
-difference. The message says "Same question as Decision 3", and shows the answers that
-the decision doesn't have. They aren't added to it. That also goes for a question that
-you dropped. One that you deleted can be asked again, because there is nothing left to
-compare.
+nobody can ask it again. Capitals, spaces and letters that look alike make no difference.
+Below an agent's message it says "Same question as Decision 3", with the answers that the
+decision doesn't have. They aren't added to it, but you can take them over when you
+[edit it](#editing-a-question). That also goes for a question that you dropped, and for
+what one said before you edited it. One that you deleted can be asked again, because
+there is nothing left to compare.
 
 What is over a limit is said below that message and nowhere else.
 
@@ -161,6 +162,36 @@ reply.
 
 The engine can do this, and what follows here, already. The buttons for it come with the
 screen for decisions.
+
+### Editing a question
+
+While a question is open you can give it other words, and take answers out, add some, or
+put them in another order. There have to be two to four. That makes a new version, and
+nobody hears of it, because nothing is decided yet. If the question was put off in the
+inbox, it is back at once: what you had put off was another question.
+
+You see all of the texts and send all of them. Goober knows who wrote which. A text that
+you left as it was stays its writer's, also one that you took out and put back, or one of
+the answers of somebody who asked the same again. If you change one letter, the text is
+yours.
+
+What the agent would take, and why, stays with that answer wherever you put it. It is
+gone when you take the answer out or change the question, because then the agent has
+never said it.
+
+### Asking one yourself
+
+You can write a question with two to four answers of your own, and answer it when you
+know more. Say in which session it belongs. Its agents hear nothing of it until you
+choose, and then they get the same message as for a question of their own. Every build
+from the plan of that session is told too.
+
+Without a session it is in no plan. Then no agent is told, and a build is only once you
+have moved the decision into the plan of a session.
+
+The limits above are there to keep agents from asking too much, so they don't stop you.
+Yours count for the agents all the same: while five questions wait, they can't add one.
+With 30 open ones in a project you have to answer or drop one first.
 
 ### Dropping a question
 
@@ -227,3 +258,9 @@ from the start at its next reply. The app says about what that costs.
 
 With "delete the copies too" the decisions that are listed lose their text, and so do
 the messages about them. The instructions of a coding run are only listed.
+
+What you wrote in a decision goes with it: your own answer, and everything from an edit.
+If you took over an answer from a second message, the decision came from both of them.
+Then deleting either one deletes it, as long as you haven't decided. A question that you
+asked in a session, and that has no words of anybody else, stays when the session is
+deleted.

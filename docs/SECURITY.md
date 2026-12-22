@@ -389,24 +389,25 @@ What you confirm is given to a program that can run commands.
 ## Decisions
 
 A question with two to four answers, which an agent, the assistant or a connected tool
-brings to you. What you choose is told to agents, and later to a program that can run
+brings to you, or which you write yourself. What you choose is told to agents, and later to a program that can run
 commands. [DECISIONS.md](DECISIONS.md) says how it works.
 
 - **Only your click decides.** Every method that changes a decision, and the same in the
   inbox, takes a connection of the app's own. No agent, tool or assistant can decide,
-  drop, move, or bring back a decision, and no method takes more than one. Until you
-  choose, an open decision does nothing.
+  edit, drop, move, or bring back a decision, or ask one in your name, and no method
+  takes more than one. Until you choose, an open decision does nothing.
 - **What you saw is what counts.** Your answer is for one version, and all of its texts
   have to be there still: the question, each answer and the reason. If anything has
   changed or was deleted, or another window has answered, nothing happens. An answer
   can't be given twice, also not after a restart.
-- **A version is never changed.** An answer that you write makes a new one, and the ones
-  before it stay word for word as they were. The database itself refuses to change one.
-  What you were shown, what the agents were told and what a build was given can always be
-  read again.
-- **Your own answer is your text.** It is one line without characters that nobody sees,
-  and it can't look like another answer. It is told as yours, in a block that it can't
-  end. What an agent wrote stays the agent's, in every version.
+- **A version is never changed.** An answer that you write makes a new one, and so does an
+  edit. The ones before stay word for word as they were, and the database itself refuses
+  to change one. So Goober always knows what you were shown and what a build was given.
+- **What you write is your text, and nothing else is.** It is one line without characters
+  that nobody sees, and no two answers can look the same. It is told as yours, in a block
+  that it can't end. The app sends only the texts of an edit and can't say whose they
+  are. The engine looks that up, so what an agent wrote stays the agent's in every
+  version.
 - **Nobody else speaks for you.** What tells the agents is a message from Goober, made
   from a fixed text. It says that you chose, and who wrote the question and the answer.
   Each quote stands in a block that it can't end, a tag like `[@pat]:` in it is written

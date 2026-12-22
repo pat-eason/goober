@@ -22,6 +22,42 @@ pub struct ShownDecision {
     pub position: Option<u32>,
 }
 
+/// Parameters of `decisions.edit`: all of the new question. Only an open one can
+/// be edited.
+///
+/// Send a text that the user has kept as it was shown. The engine finds out who
+/// wrote it, and everything that it doesn't know is the user's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions_change.ts"))]
+pub struct EditDecision {
+    pub decision_id: String,
+    /// The one that the user was shown.
+    pub revision: u32,
+    /// One line of at most 200 characters, as each of the answers.
+    pub question: String,
+    /// Two to four in their new order. If there are five, the last one can stay
+    /// as long as the user has written it.
+    pub answers: Vec<String>,
+}
+
+/// Parameters of `decisions.add`: a question that the user writes themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions_change.ts"))]
+pub struct AddDecision {
+    pub project_id: String,
+    /// The open session whose plan it goes into, and whose agents are told the
+    /// answer. Null for none: then no agent is told.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub session_id: Option<String>,
+    /// One line of at most 200 characters, as each of the answers.
+    pub question: String,
+    /// Two to four.
+    pub answers: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -43,6 +79,23 @@ mod tests {
             let mut with = whole.clone();
             with[more] = json!("x");
             assert!(read(with).is_err(), "{more}");
+        }
+    }
+
+    /// Nobody can say whose words something is, or what somebody would take.
+    #[test]
+    fn what_is_written_is_only_text() {
+        let edit = json!({"decision_id": "d", "revision": 1, "question": "q", "answers": ["a"]});
+        assert!(serde_json::from_value::<EditDecision>(edit.clone()).is_ok());
+        let add = json!({"project_id": "p", "question": "q", "answers": ["a"]});
+        let added = serde_json::from_value::<AddDecision>(add.clone()).expect("reads");
+        assert_eq!(added.session_id, None);
+        for more in ["written_by", "agent_id", "opinion", "why", "actor"] {
+            let (mut edit, mut add) = (edit.clone(), add.clone());
+            edit[more] = json!("x");
+            add[more] = json!("x");
+            assert!(serde_json::from_value::<EditDecision>(edit).is_err());
+            assert!(serde_json::from_value::<AddDecision>(add).is_err());
         }
     }
 }

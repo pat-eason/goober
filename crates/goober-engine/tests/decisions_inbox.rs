@@ -129,8 +129,7 @@ fn inbox_decision_answer() {
     assert_eq!(app.click(&item, &choose(1)), stale());
     let decision = ask(&mut app, session, None, &asking("Changed?", &["Yes", "No"]));
     let item = app.in_inbox().remove(0);
-    let revised = json!({"decision": decision["id"], "question": "New?", "answers": ["No", "Yes"]});
-    app.call("test.revise", revised);
+    app.edit(&decision, "New?", &["No", "Yes"]).expect("edits");
     assert_eq!(app.click(&item, &choose(1)), stale());
     let item = app.in_inbox().remove(0);
     assert_eq!(item["detail"]["decision"]["question"]["text"], "New?");

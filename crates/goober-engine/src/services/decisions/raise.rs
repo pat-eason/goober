@@ -23,6 +23,8 @@ use crate::services::workspace::Rows;
 /// Whose words they are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Writer {
+    /// Who has the app in front of them. See [`Decisions::add`](super::Decisions::add).
+    User,
     /// With the message that has them.
     Agent {
         id: Id,
@@ -41,21 +43,21 @@ impl Writer {
     fn agent(&self) -> Option<&Id> {
         match self {
             Self::Agent { id, .. } => Some(id),
-            Self::Assistant | Self::Outside(_) => None,
+            Self::User | Self::Assistant | Self::Outside(_) => None,
         }
     }
 
     fn message(&self) -> Option<&Id> {
         match self {
             Self::Agent { message, .. } => Some(message),
-            Self::Assistant | Self::Outside(_) => None,
+            Self::User | Self::Assistant | Self::Outside(_) => None,
         }
     }
 
     fn pairing(&self) -> Option<&Id> {
         match self {
             Self::Outside(pairing) => Some(pairing),
-            Self::Agent { .. } | Self::Assistant => None,
+            Self::User | Self::Agent { .. } | Self::Assistant => None,
         }
     }
 
@@ -63,6 +65,7 @@ impl Writer {
     fn by(&self) -> By {
         By {
             kind: match self {
+                Self::User => DecisionWriterKind::User,
                 Self::Agent { .. } => DecisionWriterKind::Agent,
                 Self::Assistant => DecisionWriterKind::Assistant,
                 Self::Outside(_) => DecisionWriterKind::Outside,
@@ -75,6 +78,7 @@ impl Writer {
 
     fn actor(&self) -> Actor {
         match self {
+            Self::User => Actor::User,
             Self::Agent { .. } => Actor::Agent,
             Self::Assistant => Actor::Assistant,
             Self::Outside(_) => Actor::Mcp,
@@ -190,7 +194,7 @@ fn read(tx: &mut WriteTx<'_>, message: &Id) -> Result<(), DecisionError> {
 /// The agents that a question names, for each of its answers. None when it names
 /// somebody who is not an agent of the session: the user, or nobody at all. Then
 /// the line is not in the form.
-fn named(
+pub(super) fn named(
     db: &impl Rows,
     session: &str,
     block: &Block,
@@ -227,7 +231,7 @@ pub(super) fn raise(
     block: Block,
     named: &[Option<Id>],
 ) -> Result<(DecisionOutcome, Option<Id>), DecisionError> {
-    if let Some(known) = known(tx, &asks.project, &block.question)? {
+    if let Some(known) = known(tx, &asks.project, &block.question, None)? {
         return Ok((DecisionOutcome::Repeated, Some(known)));
     }
     if let Some(full) = full(tx, asks)? {
@@ -241,14 +245,19 @@ pub(super) fn raise(
 
 /// The decision that asks or ever asked the same, whatever became of it. So
 /// nothing comes back that the user has decided or dropped. What was deleted
-/// cannot be compared any more.
-fn known(db: &impl Rows, project: &str, question: &str) -> Result<Option<Id>, StoreError> {
+/// cannot be compared any more. `but` is one that is left out.
+pub(super) fn known(
+    db: &impl Rows,
+    project: &str,
+    question: &str,
+    but: Option<&Id>,
+) -> Result<Option<Id>, StoreError> {
     let asked = db.rows(
         "SELECT d.id, c.body FROM decision AS d
            JOIN decision_version AS v ON v.decision_id = d.id
            JOIN content AS c ON c.id = v.question_content_id
-         WHERE d.project_id = ?1 ORDER BY d.number, v.revision",
-        [project],
+         WHERE d.project_id = ?1 AND d.id IS NOT ?2 ORDER BY d.number, v.revision",
+        (project, but.map(Id::as_str)),
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
     let new = key(question);
@@ -292,7 +301,8 @@ fn full(db: &impl Rows, asks: &Asks) -> Result<Option<DecisionOutcome>, StoreErr
     })
 }
 
-fn insert(
+/// Store a question. The caller has made sure that there is room for it.
+pub(super) fn insert(
     tx: &mut WriteTx<'_>,
     asks: &Asks,
     block: Block,

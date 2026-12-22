@@ -3,6 +3,28 @@
 # only say where it is done.
 
 [[entry]]
+method = "decisions.add"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Adds a question that the user has written themselves, with its answers."
+screen = "projects/project"
+field = "decisions"
+reason = "self_escalation"
+withheld = "An outside tool asks with a method of its own, which says that the tool asked. This one says that the user did."
+
+[[entry]]
+method = "decisions.edit"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Gives an open question other words or other answers."
+screen = "projects/project"
+field = "decisions"
+reason = "self_escalation"
+withheld = "An outside tool could give a question another meaning just before the user answers it."
+
+[[entry]]
 method = "decisions.drop"
 class = 3
 group = "go"

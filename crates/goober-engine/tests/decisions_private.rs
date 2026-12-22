@@ -74,6 +74,14 @@ fn decisions_events_ids_only() {
             "decisions.drop",
             json!({"decision_id": word, "revision": 1, "state": "open", "position": null}),
         ),
+        (
+            "decisions.edit",
+            json!({"decision_id": word, "revision": 1, "question": word, "answers": [word]}),
+        ),
+        (
+            "decisions.add",
+            json!({"project_id": word, "question": word, "answers": [word, "No"]}),
+        ),
         ("fake.decisions", json!({"fault": word})),
         (
             "project.set_decisions_suggest",
@@ -115,6 +123,35 @@ fn decisions_events_ids_only() {
     let decided = ask_for(&mut app, "decisions.answer", answer.clone());
     assert_eq!(decided["value"]["state"], "decided");
     ask_for(&mut app, "decisions.answer", answer);
+    // What the user writes themselves, in every way that it is refused and works.
+    let own = |question: &str, answers: Value| {
+        let question = format!("{word}{question}");
+        json!({"project_id": project, "question": question, "answers": answers})
+    };
+    let two = json!([word, "No"]);
+    let added = ask_for(&mut app, "decisions.add", own(" o", two.clone()));
+    let written = |question: &str, answers: Value| {
+        let mut written = own(question, answers);
+        written["project_id"].take();
+        let fields = written.as_object_mut().expect("fields");
+        fields.remove("project_id");
+        fields.insert("decision_id".to_owned(), added["value"]["id"].clone());
+        fields.insert("revision".to_owned(), json!(1));
+        written
+    };
+    for (question, answers) in [
+        ("\u{202e}", two.clone()),
+        (" q", two.clone()),
+        (" ?", json!([word, word])),
+        (" ?", json!([word])),
+        (&*word.repeat(20), two.clone()),
+    ] {
+        ask_for(&mut app, "decisions.add", own(question, answers.clone()));
+        ask_for(&mut app, "decisions.edit", written(question, answers));
+    }
+    let edited = ask_for(&mut app, "decisions.edit", written(" e", two));
+    assert_eq!(edited["value"]["revision"], 2);
+    app.drop_it(&edited["value"]).expect("drops");
     let (run, _) = app.build(&other);
     let of_run = ask_for(&mut app, "decisions.of_run", json!({"id": run}));
     assert!(canary.is_in(of_run.to_string().as_bytes()));

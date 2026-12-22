@@ -3,6 +3,7 @@
 
 import type {
   AcceptSuggestion,
+  AddDecision,
   AddRepository,
   AddSessionAgent,
   AddTask,
@@ -41,6 +42,7 @@ import type {
   Decision,
   DecisionBlock,
   DraftMerge,
+  EditDecision,
   EditTask,
   Empty,
   FileContent,
@@ -300,6 +302,8 @@ export interface Calls {
   "tasks.of_run": Call<ById, Versioned<RunTasks>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
   "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
+  "decisions.add": Call<AddDecision, Versioned<Decision>>;
+  "decisions.edit": Call<EditDecision, Versioned<Decision>>;
   "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;

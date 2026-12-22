@@ -303,7 +303,7 @@ impl Inbox {
                 None if wait == InboxWait::Time => {
                     return Err(refused(
                         "later_needs_a_time",
-                        "nothing changes this but your answer; say when it should be back",
+                        "nothing changes this but you; say when it should be back",
                     ));
                 }
                 Some(until) if until <= now.at => {

@@ -1814,6 +1814,8 @@ task.
 | `decisions.get` | `ById` | `Versioned<Decision>` |
 | `decisions.blocks` | `ListDecisionBlocks` | `Page<DecisionBlock>` |
 | `decisions.answer` | `AnswerDecision` | `Versioned<Decision>` |
+| `decisions.add` | `AddDecision` | `Versioned<Decision>` |
+| `decisions.edit` | `EditDecision` | `Versioned<Decision>` |
 | `decisions.drop` | `ShownDecision` | `Versioned<Decision>` |
 | `decisions.move` | `MoveDecision` | `Versioned<Decision>` |
 | `decisions.restore` | `ById` | `Versioned<Decision>` |
@@ -1822,8 +1824,8 @@ task.
 | `project.set_decisions_suggest` | `SetDecisionsSuggest` | `Versioned<Project>` |
 | `project.decisions_suggest_price` | `ById` | `Versioned<TasksSuggestPrice>` |
 
-No method raises a decision. Agents ask at the end of a message, and the assistant and
-connected tools do it inside the engine.
+`decisions.add` is for a question that the user writes. Agents ask at the end of a
+message, and the assistant and connected tools do it inside the engine.
 
 **The scope** is that of the [tasks](#tasks): `{"session": id}`, `"none"` or `"all"`. It
 goes by `plan_session_id`, which is the plan that a decision is in. `session_id` and
@@ -1839,6 +1841,18 @@ one line without characters that nobody sees, at most 200 characters long, and n
 that is there may look like it. The decision has a new `revision` then with this answer
 as the last one, and it is chosen. The others keep their positions. So `answers` can have
 five. `inbox.answer` takes no text, so an item of the inbox needs this method for it.
+
+**Editing.** Only an open one can be edited. Send the `revision` that the user was shown
+and all of the texts, with those that they have kept exactly as they came. You don't say
+who wrote which: the engine knows every text that somebody has written for this decision,
+in any of its versions and in `other_answers`, and everything else is the user's. So
+fill in `other_answers` when the user wants to add them. `opinion` moves with its answer
+and is null when it is about something that isn't there any more. With the very same
+texts there is no new version.
+
+**Adding.** With a `session_id` the decision is in the plan of that session and its
+agents are told the answer. Without one say what follows from that: "No agent is told.
+Builds are told once it is in the plan of a session."
 
 **Dropping.** Send the decision as the user sees it: its `revision`, its `state`, and the
 `position` in its `decided`, or null. If any of that is different, the answer is
@@ -1890,6 +1904,7 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | Event | About | When |
 |---|---|---|
 | `decision.raised` | decision | There is a new one |
+| `decision.edited` | decision | The user has given it other texts. `data` has the new `revision` |
 | `decision.decided` | decision | The user chose. `data` has the `revision` and the `position`. The revision is a new one if they wrote the answer |
 | `decision.dropped` | decision | The user dropped it, or its thread was let go, `data.thread_id`, and it was open |
 | `decision.set_aside` | decision | The same, and it was decided |
@@ -1915,6 +1930,9 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | `answer_not_found` | It has no answer at this position |
 | `answer_unclear` | There is neither a `position` nor an `own_text`, or both |
 | `answer_repeated` | There is an answer already that looks like this one |
+| `answer_count` | A question has two to four answers |
+| `question_repeated` | Another decision of the project asks this, or did once. The message has its number |
+| `decision_limit` | 30 decisions of the project are open. For what the user adds |
 | `name_empty`, `name_characters`, `text_too_long` | A text is empty, has a line break or a character that nobody sees, or is too long |
 | `nobody_to_answer` | The agent of `go_on_with` cannot reply where the question was asked, or that is nowhere |
 | `decision_moved` | It is in another plan than the user has seen it in |

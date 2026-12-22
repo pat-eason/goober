@@ -2,6 +2,50 @@
 import type { DecisionState } from "./decisions.js";
 
 /**
+ * Parameters of `decisions.add`: a question that the user writes themselves.
+ */
+export type AddDecision = {
+  project_id: string;
+  /**
+   * The open session whose plan it goes into, and whose agents are told the
+   * answer. Null for none: then no agent is told.
+   */
+  session_id?: string;
+  /**
+   * One line of at most 200 characters, as each of the answers.
+   */
+  question: string;
+  /**
+   * Two to four.
+   */
+  answers: Array<string>;
+};
+
+/**
+ * Parameters of `decisions.edit`: all of the new question. Only an open one can
+ * be edited.
+ *
+ * Send a text that the user has kept as it was shown. The engine finds out who
+ * wrote it, and everything that it doesn't know is the user's.
+ */
+export type EditDecision = {
+  decision_id: string;
+  /**
+   * The one that the user was shown.
+   */
+  revision: number;
+  /**
+   * One line of at most 200 characters, as each of the answers.
+   */
+  question: string;
+  /**
+   * Two to four in their new order. If there are five, the last one can stay
+   * as long as the user has written it.
+   */
+  answers: Array<string>;
+};
+
+/**
  * Parameters of `decisions.drop`: a decision as it is on the screen.
  */
 export type ShownDecision = {

@@ -118,7 +118,7 @@ that is over or at suggested tasks, so their mark is an empty ring.
 - It comes back at the time you chose. If your Mac was asleep then, it is back soon
   after it wakes up. Restarting Goober changes nothing about it.
 - It comes back at once when there is something new, such as another question from the
-  same build.
+  same build, or a decision that you have edited.
 - If the reason ends while it is put off, it is gone and doesn't come back.
 - A build that waits for an answer and suggested tasks can also wait until something
   about them changes. For everything else only you can change something, so you choose a
