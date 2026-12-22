@@ -97,6 +97,11 @@ export class Goober {
     await expect
       .poll(() => this.page.evaluate(() => window.statuses.at(-1)?.state))
       .toMatch(/^(connected|reconnecting)$/);
+    // The app waits a moment for the place that it opens at, and a test that
+    // looks at the page without waiting for something in it would find nothing.
+    await this.page.waitForFunction(
+      () => document.getElementById("root")?.childElementCount !== 0,
+    );
     return this.page;
   }
 
