@@ -42,6 +42,8 @@ pub struct RepositoryDetails {
     pub repository: Repository,
     /// Exactly what the user typed.
     pub setup_command: Option<String>,
+    /// Names this very command, for `workspace.setup_retry`. Null without one.
+    pub setup_command_id: Option<String>,
     /// Paths inside the main checkout, in the order they were given.
     pub copy_files: Vec<String>,
 }
@@ -198,6 +200,11 @@ pub struct RetrySetup {
     pub id: String,
     /// Whether to run the setup command. Files are copied either way.
     pub setup: Setup,
+    /// The `setup_command_id` of the command that the user was shown, or null
+    /// if they were shown that there is none. If the repository has another one
+    /// now, nothing runs. With `setup: "skip"` no command runs, and this may be
+    /// null.
+    pub setup_command_id: Option<String>,
 }
 
 /// Parameters of `workspace.check`.

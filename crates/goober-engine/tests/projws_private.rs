@@ -131,7 +131,7 @@ fn worktrees_nothing_logged() {
     let workspace = json!({"id": made["workspace"]["id"]});
     let log = ask(&mut scene, "workspace.setup_log", workspace.clone());
     assert!(canary.is_in(log["text"].to_string().as_bytes()));
-    let retry = json!({"id": made["workspace"]["id"], "setup": "run"});
+    let retry = scene.retry(&made);
     ask(&mut scene, "workspace.setup_retry", retry.clone());
     scene.settled(&id(&made));
     ask(&mut scene, "workspace.setup_cancel", workspace.clone());
@@ -147,6 +147,9 @@ fn worktrees_nothing_logged() {
         "workspace.setup_retry",
         json!({"id": word, "setup": word}),
     );
+    let mut another = retry.clone();
+    another["setup_command_id"] = json!(word);
+    ask(&mut scene, "workspace.setup_retry", another);
     ask(&mut scene, "workspace.check", json!({}));
     let workspace_id = &made["workspace"]["id"];
     let changes = |compare: &str| json!({"workspace_id": workspace_id, "compare": compare});

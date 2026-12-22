@@ -1,0 +1,69 @@
+# The decision inbox: the list of what waits for the user, and the few answers
+# that Goober takes there. See schema.md.
+
+[[entry]]
+method = "inbox.answer"
+class = 2
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Answers one question of the inbox: agents may go on, or have to stop, or a setup runs again. The card shows the question."
+does_not = "Answers nothing that a coding tool asks, and never more than this one question."
+withheld = "The card has an amount of money or a command on it, and an outside tool gets neither."
+note = "The card shows what the app has for this item, with the amount or the exact command, and sends its version. What a tool knows of an item is not enough to show it. For a run that asks, open its terminal."
+
+[[entry]]
+method = "inbox.count"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Counts what waits for you in the inbox, and what you have put off."
+withheld = "It counts the projects that you have not shared as well. An outside tool can count what is on the list that it gets."
+
+[[entry]]
+method = "inbox.items"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows what waits for you, with everything that you need to decide."
+withheld = "It has questions, commands and names in it that agents and tools wrote. The assistant and outside tools get the list without them."
+
+[[entry]]
+method = "inbox.later"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+undo = "inbox.unlater"
+does = "Puts something in the inbox off until a time that you choose."
+does_not = "Decides nothing. It stays under Later, and is back as soon as there is something new."
+withheld = "An outside tool takes nothing off the list of what waits for you."
+
+[[entry]]
+method = "inbox.list"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists what waits for you, in the order of the inbox."
+note = "It has no text of anybody. For an outside tool leave out the rows of projects that you have not shared with it and those without a project, and count again."
+
+[[entry]]
+method = "inbox.news"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists what has happened and needs no answer, such as a build that is finished."
+withheld = "It has names in it that outside tools chose for themselves, and nothing in it waits for you."
+
+[[entry]]
+method = "inbox.unlater"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+undo = "inbox.later"
+does = "Takes something back into the inbox that you had put off."
+does_not = "Decides nothing."
+withheld = "An outside tool changes nothing about the list of what waits for you."
+note = "Undo sends the time from before, or none if it was to wait for a change."

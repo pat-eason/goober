@@ -25,16 +25,26 @@ import { call, follow } from "../shell/engine.ts";
 
 /** A list leaves the setup out, so it is undefined until it was asked for. */
 export type RepositoryEntry = Repository & {
-  setup?: { command: string; files: readonly string[] };
+  setup?: {
+    /** Names the command. Another one has another id, also with the same words. */
+    id: string | null;
+    command: string;
+    files: readonly string[];
+  };
 };
 
 const entryOf = ({
   repository,
   setup_command,
+  setup_command_id,
   copy_files,
 }: RepositoryDetails): RepositoryEntry => ({
   ...repository,
-  setup: { command: setup_command ?? "", files: copy_files },
+  setup: {
+    id: setup_command_id,
+    command: setup_command ?? "",
+    files: copy_files,
+  },
 });
 
 /** Nothing newer will be said about it. */
@@ -211,15 +221,23 @@ export const readSetupLog = (id: string, from: number): Promise<SetupLog> =>
 export const cancelSetup = (id: string): Promise<unknown> =>
   call("workspace.setup_cancel", { id });
 
-/** With `skip` the command is left out, and the files are copied. */
+/**
+ * With `skip` the command is left out, and the files are copied. `shown` is the
+ * id of the command that the user has in front of them: that one runs or none.
+ */
 export async function retrySetup(
   { id, workspace }: Project,
   setup: Setup,
+  shown: string | null = null,
 ): Promise<void> {
   const before = useAttempts.getState()[id];
   noteAttempt(id, setup);
   try {
-    await call("workspace.setup_retry", { id: workspace.id, setup });
+    await call("workspace.setup_retry", {
+      id: workspace.id,
+      setup,
+      setup_command_id: shown,
+    });
   } catch (error) {
     noteAttempt(id, before);
     throw error;

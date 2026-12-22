@@ -279,7 +279,7 @@ test("setup_fails_twice: two failures without anything seen in between are told 
   await expect(reason).toContainText("It ended with code 3.");
   const project = await ws.call("project.get", { id: await projectIn(page) });
   const { id, repository_id } = project.workspace;
-  await ws.call("repository.set_setup", {
+  const { details } = await ws.call("repository.set_setup", {
     id: repository_id ?? "",
     setup_command: "echo second; (exit 4)",
     copy_files: [],
@@ -293,6 +293,7 @@ test("setup_fails_twice: two failures without anything seen in between are told 
   const begun = await ws.goober.call("workspace.setup_retry", {
     id,
     setup: "run",
+    setup_command_id: details.setup_command_id,
   });
   expect(begun).toHaveProperty("result");
   await busy;

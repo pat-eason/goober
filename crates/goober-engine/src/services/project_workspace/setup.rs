@@ -7,7 +7,9 @@
 //! [`Login::run`], which takes a program and lets the shell read nothing that
 //! anybody typed: here the shell is meant to read it. It is the one text that
 //! the engine runs through a shell. It can come from `repository.set_setup`
-//! only, which needs an `AppOrigin`.
+//! only, which needs an `AppOrigin`. Whoever tries a setup again has a command in
+//! front of them, and says which one: if the repository has another one by now,
+//! nothing runs.
 //!
 //! Whatever goes wrong, the worktree and its branch stay. The workspace is then
 //! `setup_failed`, the event says why with a code, and the user can try again.
@@ -20,11 +22,12 @@ use std::time::Duration;
 
 use goober_protocol::project_workspace::{GetSetupLog, RetrySetup, SetupLog};
 use goober_protocol::workspace::{Setup, WorkspaceState};
-use goober_store::{Actor, Id, NewEvent};
+use goober_store::{Actor, Id, NewEvent, WriteTx};
 use goober_worktree::{End, copy_files, find_record, open_stored};
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep, timeout};
 
+use crate::bound::{Kind, same};
 use crate::login::{Login, has_terminal};
 use crate::services::project_workspace_runner::{Output, Run, StopWith};
 use crate::services::settings;
@@ -226,10 +229,14 @@ struct Task {
     command: Option<String>,
 }
 
+/// Looks again at what the user was shown, in the transaction that lets a setup
+/// begin. If it fails, nothing begins.
+pub(in crate::services) type Check =
+    Box<dyn FnOnce(&WriteTx<'_>) -> Result<(), WorkspaceError> + Send>;
+
 impl ProjectWorkspaces {
-    /// Begin the setup of a workspace whose folder is there. Returns once that
-    /// is stored; the rest goes on by itself. False when the workspace is in
-    /// none of the states `from` any more.
+    /// Begin the first setup of a workspace whose folder is there. The user has
+    /// asked for it together with the workspace, and saw no command then.
     pub(in crate::services) async fn begin_setup(
         &self,
         slot: Slot,
@@ -238,6 +245,21 @@ impl ProjectWorkspaces {
         repository: Known,
         setup: Setup,
         from: &'static [WorkspaceState],
+    ) -> Result<bool, WorkspaceError> {
+        let check: Check = Box::new(|_| Ok(()));
+        let task = (slot, path, repository, setup);
+        self.begin_checked(actor, task, from, check).await
+    }
+
+    /// Returns once it is stored that the setup begins; the rest goes on by
+    /// itself. False when the workspace is in none of the states `from` any
+    /// more.
+    async fn begin_checked(
+        &self,
+        actor: Actor,
+        (slot, path, repository, setup): (Slot, PathBuf, Known, Setup),
+        from: &'static [WorkspaceState],
+        check: Check,
     ) -> Result<bool, WorkspaceError> {
         let workspace = slot.workspace.clone();
         let command = repository.setup.clone().filter(|_| setup == Setup::Run);
@@ -254,6 +276,7 @@ impl ProjectWorkspaces {
         let too_late = *stop.borrow();
         let id = workspace.clone();
         let begun = self.write(move |tx| {
+            check(tx)?;
             let event = |kind| state::event(actor, kind, &id);
             let (to, event) = match too_late {
                 _ if nothing => (WorkspaceState::Ready, event("workspace.ready")),
@@ -416,14 +439,29 @@ impl ProjectWorkspaces {
         Err(still_creating())
     }
 
-    /// Try again after a setup that failed, with the command and the files that
-    /// the repository has now.
+    /// Try again after a setup that failed, with the files that the repository
+    /// has now. The command is the one that the user was shown, or none.
     pub async fn retry_setup(
         &self,
         actor: Actor,
         params: RetrySetup,
     ) -> Result<(), WorkspaceError> {
-        let RetrySetup { id, setup } = params;
+        self.retry_shown(actor, params, Box::new(|_| Ok(()))).await
+    }
+
+    /// The same for somebody who has shown more than the command. `also` looks
+    /// at that.
+    pub(in crate::services) async fn retry_shown(
+        &self,
+        actor: Actor,
+        params: RetrySetup,
+        also: Check,
+    ) -> Result<(), WorkspaceError> {
+        let RetrySetup {
+            id,
+            setup,
+            setup_command_id: shown,
+        } = params;
         let (slot, found, repository) = self.slot_to_retry(id).await?;
         if !found.is_open {
             return Err(refused("project_closed", "this project is closed"));
@@ -435,9 +473,20 @@ impl ProjectWorkspaces {
                 "the repository was removed from Goober, and its setup with it",
             ));
         }
+        let is_shown = move |now: &Known| match setup {
+            Setup::Run => same(Kind::Item, &shown, &now.setup_id),
+            // Nothing that was shown runs.
+            Setup::Skip => Ok(()),
+        };
+        is_shown(&repository)?;
+        let id = repository.id.clone();
+        let check: Check = Box::new(move |tx| {
+            is_shown(&repositories::find(tx, id.as_str())?)?;
+            also(tx)
+        });
         let from = &[WorkspaceState::SetupFailed];
-        let begun = self.begin_setup(slot, actor, path, repository, setup, from);
-        if begun.await? {
+        let task = (slot, path, repository, setup);
+        if self.begin_checked(actor, task, from, check).await? {
             return Ok(());
         }
         Err(not_failed())

@@ -47,6 +47,11 @@ impl Scene {
         params["id"] = project["workspace"]["id"].clone();
         self.app.ask(method, params)
     }
+
+    fn again(&mut self, project: &Value) -> Value {
+        let retry = self.retry(project);
+        self.app.ask("workspace.setup_retry", retry)
+    }
 }
 
 #[test]
@@ -84,7 +89,7 @@ fn setup_runner() {
     );
     assert!(git(&main, &["branch", "--list"]).contains("goober/three"));
     scene.set_setup(&repository, Some("cat work; echo fixed"), &[]);
-    let again = scene.ask("workspace.setup_retry", &failed, json!({"setup": "run"}));
+    let again = scene.again(&failed);
     assert_eq!(again["result"], json!({}), "{again}");
     let fixed = scene.settled(&id(&failed));
     assert_eq!(state(&fixed), "ready");
@@ -93,7 +98,7 @@ fn setup_runner() {
         (&log["text"], &log["failure"]),
         (&json!("trying\nfixed\n"), &Value::Null)
     );
-    let again = scene.ask("workspace.setup_retry", &fixed, json!({"setup": "run"}));
+    let again = scene.again(&fixed);
     assert_eq!(again["error"]["code"], "setup_not_failed");
     assert_eq!(scene.app.call("test.rebuild", json!({})), true);
 }
@@ -107,13 +112,15 @@ fn setup_retry_at_once() {
     scene.set_setup(&repository, Some("exit 7"), &[]);
     let project = scene.project(&repository, "one", json!({}));
     let get = json!({"id": project["id"]});
+    // Asked for before, so that nothing comes between the state and the retry.
+    let retry = scene.retry(&project);
     for round in 0..100 {
         // Without a rest between two looks, or the moment is always over.
         let started = Instant::now();
         while state(&scene.app.value("project.get", get.clone())) != "setup_failed" {
             assert!(started.elapsed() < PATIENCE, "{round}: it never ends");
         }
-        let again = scene.ask("workspace.setup_retry", &project, json!({"setup": "run"}));
+        let again = scene.app.ask("workspace.setup_retry", retry.clone());
         assert_eq!(again["result"], json!({}), "{round}: {again}");
     }
 }
@@ -131,7 +138,7 @@ fn setup_cancelled() {
     assert_eq!(state(&running), "setup_running");
     let (shell, child) = (line(&running, "pid"), line(&running, "child"));
     assert!(group(&shell).len() >= 3, "{:?}", group(&shell));
-    let again = scene.ask("workspace.setup_retry", &running, json!({"setup": "run"}));
+    let again = scene.again(&running);
     assert_eq!(again["error"]["code"], "setup_running");
 
     let cancelled = scene.ask("workspace.setup_cancel", &running, json!({}));
@@ -444,7 +451,7 @@ fn setup_log_deleted() {
     assert!(!log.exists());
     let now = scene.app.value("project.get", project);
     assert_eq!(now["workspace"]["state"], "forgotten");
-    let again = scene.ask("workspace.setup_retry", &running, json!({"setup": "run"}));
+    let again = scene.again(&running);
     assert_eq!(again["error"]["code"], "project_closed");
     assert!(
         path(&running).join("pid").exists(),

@@ -30,6 +30,7 @@ use crate::workspace::{self, App, id};
 pub mod changes;
 mod errand;
 pub mod files;
+pub mod inbox;
 pub mod removal;
 
 /// Not a test. [`Scene`] runs this binary again with only this in it.
@@ -46,6 +47,7 @@ fn engine_process() {
         add_methods(context, registry);
         removal::add_methods(context, registry);
         errand::add_methods(context, registry);
+        inbox::add_methods(context, registry);
     });
 }
 
@@ -413,6 +415,19 @@ impl Scene {
             "copy_files": files,
         });
         self.app.value("repository.set_setup", params);
+    }
+
+    /// What `workspace.setup_retry` takes from a user who sees the command that
+    /// the repository has now.
+    pub fn retry(&mut self, project: &Value) -> Value {
+        let workspace = &project["workspace"];
+        let repository = json!({"id": workspace["repository_id"]});
+        let now = self.app.value("repository.get", repository);
+        json!({
+            "id": workspace["id"],
+            "setup": "run",
+            "setup_command_id": now["setup_command_id"],
+        })
     }
 
     pub fn log(&mut self, project: &Value) -> Value {

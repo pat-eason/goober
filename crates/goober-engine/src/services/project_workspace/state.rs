@@ -145,7 +145,7 @@ fn last<T>(
     db.one(&sql, [workspace.as_str(), kind, or], map)
 }
 
-pub(super) fn last_failure(
+pub(in crate::services) fn last_failure(
     db: &impl Rows,
     workspace: &Id,
 ) -> Result<Option<SetupFailure>, StoreError> {

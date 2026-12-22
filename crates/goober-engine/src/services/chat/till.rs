@@ -259,6 +259,34 @@ struct Day {
     ledger: Ledger,
 }
 
+/// What the day has cost so far.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::services) struct Today {
+    /// Names the day. It is the number of the event with which it began.
+    pub(in crate::services) start: i64,
+    /// Millionths of a dollar.
+    pub(in crate::services) spent: u64,
+}
+
+/// When the costs of a day came to `amount`. None as long as they have not.
+pub(in crate::services) fn reached(
+    db: &impl Rows,
+    day: Today,
+    amount: u64,
+) -> Result<Option<i64>, StoreError> {
+    let mut sum = 0_u64;
+    let costs = db.rows(
+        "SELECT cost_micro_usd, ts FROM usage_event
+         WHERE seq > ?1 AND source = 'chat' AND cost_micro_usd IS NOT NULL ORDER BY seq",
+        [day.start],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+    )?;
+    Ok(costs.into_iter().find_map(|(cost, at)| {
+        sum = sum.saturating_add(cost.unsigned_abs());
+        (sum >= amount).then_some(at)
+    }))
+}
+
 impl Till {
     pub(super) fn new(database: Database, secrets: Secrets, clock: Arc<dyn Clock>) -> Self {
         Self {
@@ -536,6 +564,15 @@ impl Till {
         }
         let day = now.as_ref().filter(|day| self.date() <= day.day);
         Ok(day.map(|day| (day.start, day.ledger.clone())))
+    }
+
+    /// The same without what is set aside for replies that are on their way.
+    pub(super) async fn spent_today(&self) -> Result<Option<Today>, StoreError> {
+        let day = self.shown_day().await?;
+        Ok(day.map(|(start, ledger)| Today {
+            start,
+            spent: ledger.spent().get(),
+        }))
     }
 
     /// What one agent did today.

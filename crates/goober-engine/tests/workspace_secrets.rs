@@ -445,8 +445,8 @@ fn workspace_nothing_logged() {
 
     // None was forgotten. `terminal_privacy.rs` does the same for terminals, and
     // `search_flow.rs` for the search, `files_private.rs` for files,
-    // `agents_hooks.rs` for coding runs and `chatgpt_auth_flow.rs` for the
-    // sign-in with ChatGPT.
+    // `agents_hooks.rs` for coding runs, `inbox_private.rs` for the inbox and
+    // `chatgpt_auth_flow.rs` for the sign-in with ChatGPT.
     let others = [
         "chatgpt.",
         "fake_chatgpt.",
@@ -455,6 +455,7 @@ fn workspace_nothing_logged() {
         "engine.",
         "events.",
         "files.",
+        "inbox.",
         "search.",
         "terminal.",
     ];

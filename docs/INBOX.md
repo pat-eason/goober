@@ -1,0 +1,104 @@
+# The decision inbox
+
+The inbox is one list of everything that waits for you, in all of your projects. For
+each item it shows what there is to decide, what waits because of it, and where to go.
+A few questions can be answered right there.
+
+How a client works with it is in [PROTOCOL.md](PROTOCOL.md#the-decision-inbox), and
+what keeps it safe in [SECURITY.md](SECURITY.md#decision-inbox).
+
+## What comes first
+
+The order follows fixed rules. No AI model sorts the list or reads it, and nothing is
+sent anywhere for it.
+
+1. Group 1 comes first: work that was going on has stopped.
+2. Group 2 is next: you can't plan or build somewhere until this is dealt with.
+3. Group 3 is the rest. Nothing has stopped for these.
+
+Within a group, what has waited the longest is on top.
+
+<!-- order -->
+| Group | What it says | What waits |
+|---|---|---|
+| 1 | A build waits for an answer | The build has stopped until you answer in its terminal. |
+| 1 | Agents wait for your yes to spend | The agents have stopped until you answer. |
+| 1 | Your limit for today stops the agents | The agents have stopped until you raise the limit or a new day begins. |
+| 1 | Agents can't go on without something from you | The agents have stopped until it is there. |
+| 2 | The setup of a workspace failed | Terminals and builds in it wait until the setup works. |
+| 2 | The folder of a workspace is gone | Nothing can be built in it until the folder is back. |
+| 2 | Your limit for today is reached | Agents reply again when you raise the limit or a new day begins. |
+| 3 | Suggested tasks wait for you | They aren't in the plan until you accept them. |
+| 3 | A build stopped with an error | Nothing else waits for it. |
+| 3 | A build ended in the middle of its work | Nothing else waits for it. |
+| 3 | A build is finished | Nothing else waits for it. |
+| 3 | A tool asks for something | It ends by itself when you don't answer. |
+<!-- end of order -->
+
+Suggested tasks are one item for each session, however many there are. A build that
+stopped, ended or finished leaves the list when you open it. A thread that you parked
+isn't in the inbox. It stays in the parking lot.
+
+## What you can answer there
+
+| Item | Answers |
+|---|---|
+| Agents wait for your yes to spend | **Go on** sends the one reply that waits, for up to the amount shown. **Stop** ends the round |
+| Your limit for today stops the agents | **Try again** asks once more, which helps after you raise the limit. **Stop** ends the round |
+| The setup of a workspace failed | **Run setup again** runs exactly the command that you see |
+
+Everything else opens the place where you can see all of it:
+
+- Goober never answers a build for you. A build waits in its terminal, and so does its
+  question.
+- Tasks, a handoff, a merge and moving something to the Trash each have a screen of
+  their own.
+- There is no button that answers several items at once.
+
+An answer counts only for what you had in front of you. If the question, the amount or
+the command has changed since then, nothing happens, and you see the new one. That also
+holds when you have two windows open and answer in one of them.
+
+## What stands beside a question
+
+When agents wait for your yes, the item also shows what the other agents said last. It
+follows a rule too: the last message of each of at most two other agents in the same
+conversation, the newest first, and at most 280 characters of each. A mark shows that
+one was cut. These are quotes. They aren't part of the question.
+
+Some of what you read comes from an agent or a tool, such as the title of a suggested
+task. Goober shows it as plain text and writes out characters that would be invisible,
+like `<U+202E>`.
+
+## Later
+
+**Later** takes an item off the list for a while, for a week at most.
+
+- It is always there under Later, and it doesn't count until it is back.
+- It comes back at the time you chose. If your Mac was asleep then, it is back soon
+  after it wakes up. Restarting Goober changes nothing about it.
+- It comes back at once when there is something new, such as another question from the
+  same build.
+- If the reason ends while it is put off, it is gone and doesn't come back.
+- A build that waits for an answer and suggested tasks can also wait until something
+  about them changes. For everything else only you can change something, so you choose a
+  time.
+- A request from a tool can't be put off, because it ends by itself after a few minutes.
+
+## After a restart
+
+Goober makes the list again from what it has stored. It never stores what a build
+asked. So if a build was waiting for an answer when Goober ended, the item says: "The
+question was not kept. Open the terminal."
+
+## News
+
+News is what you may want to know and don't have to answer: a build that finished and
+that you have looked at, a thread that was merged, and a request that ended unanswered.
+It is kept apart from the list and never counted.
+
+## Who can read the inbox
+
+Goober's assistant, and outside tools that you have connected, can see which items there
+are, in the words of the table above, with their times and how many there are. They
+can't see a question, a command, the output of a setup, or the name of anything.

@@ -12,6 +12,7 @@ use crate::chat::ChatLimits;
 use crate::files::FileLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
+use crate::inbox::InboxLimits;
 use crate::project_workspace::WorkspaceLimits;
 use crate::search::SearchLimits;
 use crate::terminal::TerminalLimits;
@@ -116,6 +117,16 @@ fn export_bindings_constants() {
     let (least, most) = LayoutLimits::RATIO;
     let (narrow, wide) = LayoutLimits::DRAWER;
     let layouts = format!("{layouts}, ratio: [{least}, {most}], drawer: [{narrow}, {wide}]");
+    let inbox = [
+        ("items", InboxLimits::ITEMS as u64),
+        ("laterDays", InboxLimits::LATER_DAYS.unsigned_abs()),
+        ("quotes", InboxLimits::QUOTES.into()),
+        ("quote", InboxLimits::QUOTE as u64),
+        ("tasks", InboxLimits::TASKS.into()),
+        ("news", InboxLimits::NEWS.into()),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let ranges = |list: &[goober_text::Range]| {
         let ranges = list.iter().map(|(first, last)| {
             let (first, last) = (u32::from(*first), u32::from(*last));
@@ -159,6 +170,8 @@ fn export_bindings_constants() {
          export const TASK_LIMITS = {{ {tasks} }} as const;\n\n\
          /** The same for the tabs of a session. `programs` are terminals and coding runs together. `ratio` and `drawer` are from the least to the most. */\n\
          export const LAYOUT_LIMITS = {{ {layouts} }} as const;\n\n\
+         /** What the decision inbox gives at once. `laterDays` is how far ahead something can be put off. */\n\
+         export const INBOX_LIMITS = {{ {inbox} }} as const;\n\n\
          /** From the first character to the second, with both, as code points. */\n\
          export type CharacterRange = readonly [first: number, last: number];\n\n\
          /**\n\
