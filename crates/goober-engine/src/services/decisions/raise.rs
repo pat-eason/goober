@@ -12,6 +12,7 @@ use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use goober_tasks::decisions::{self, Block, Found, key};
 use goober_tasks::limits;
 
+use super::version::{By, Line, Opinion, Version};
 use super::{DECISION, DecisionError};
 use crate::database::Database;
 #[cfg(feature = "test-providers")]
@@ -34,12 +35,7 @@ pub(super) enum Writer {
 
 impl Writer {
     fn kind(&self) -> &'static str {
-        match self {
-            Self::Agent { .. } => DecisionWriterKind::Agent,
-            Self::Assistant => DecisionWriterKind::Assistant,
-            Self::Outside(_) => DecisionWriterKind::Outside,
-        }
-        .as_str()
+        self.by().kind.as_str()
     }
 
     fn agent(&self) -> Option<&Id> {
@@ -60,6 +56,20 @@ impl Writer {
         match self {
             Self::Outside(pairing) => Some(pairing),
             Self::Agent { .. } | Self::Assistant => None,
+        }
+    }
+
+    /// As it is stored with each text.
+    fn by(&self) -> By {
+        By {
+            kind: match self {
+                Self::Agent { .. } => DecisionWriterKind::Agent,
+                Self::Assistant => DecisionWriterKind::Assistant,
+                Self::Outside(_) => DecisionWriterKind::Outside,
+            },
+            agent: self.agent().cloned(),
+            pairing: self.pairing().cloned(),
+            message: self.message().cloned(),
         }
     }
 
@@ -296,16 +306,7 @@ fn insert(
     let number = last.unwrap_or(0) + 1;
     let (id, project) = (Id::new(), Id::parse(&asks.project)?);
     let writer = &asks.writer;
-    let revision = 1i64;
-    let written = || {
-        [
-            ("written_by", Value::from(writer.kind())),
-            ("agent_id", writer.agent().into()),
-            ("pairing_id", writer.pairing().into()),
-            ("source_message_id", writer.message().into()),
-            ("created_seq", Value::SEQ),
-        ]
-    };
+    let revision = 1u32;
     let decision = RowChange::insert(
         "decision",
         [("id", (&id).into())],
@@ -321,53 +322,40 @@ fn insert(
             ("agent_id", writer.agent().into()),
             ("pairing_id", writer.pairing().into()),
             ("source_message_id", writer.message().into()),
-            ("current_revision", revision.into()),
+            ("current_revision", i64::from(revision).into()),
             ("created_seq", Value::SEQ),
             ("updated_seq", Value::SEQ),
         ],
     );
-    let question = tx.text(DECISION, block.question);
-    let take = block.opinion.as_ref().map(|it| it.take);
-    let take = take.and_then(|take| i64::try_from(take).ok());
-    let why = block.opinion.map(|it| tx.text(DECISION, it.why));
-    let version = [
-        ("decision_id", Value::from(&id)),
-        ("revision", revision.into()),
-        ("question_content_id", (&question).into()),
-        ("recommended_position", take.into()),
-        ("why_content_id", why.as_ref().into()),
-    ];
-    let mut event = NewEvent::new(writer.actor(), "decision.raised", "decision", &id)
-        .data("project_id", &project)
-        .data("session_id", asks.session.as_ref())
-        .data("thread_id", asks.thread.as_ref())
-        .data("message_id", writer.message())
-        .row(decision)
-        .row(RowChange::insert(
-            "decision_version",
-            [("id", (&Id::new()).into())],
-            version.into_iter().chain(written()),
-        ));
-    for ((answer, named), position) in block.answers.into_iter().zip(named).zip(1i64..) {
+    let question = Line::new(tx, block.question, writer.by());
+    let mut answers = Vec::new();
+    for (answer, named) in block.answers.into_iter().zip(named) {
         // Who names themselves says nothing by it.
         let named = named
             .as_ref()
             .filter(|named| Some(*named) != writer.agent());
-        let text = tx.text(DECISION, answer.text);
-        let option = [
-            ("decision_id", Value::from(&id)),
-            ("revision", revision.into()),
-            ("position", position.into()),
-            ("text_content_id", (&text).into()),
-            ("named_agent_id", named.into()),
-        ];
-        event = event.row(RowChange::insert(
-            "decision_option",
-            [("id", (&Id::new()).into())],
-            option.into_iter().chain(written()),
-        ));
+        answers.push(Line {
+            named: named.cloned(),
+            ..Line::new(tx, answer.text, writer.by())
+        });
     }
-    tx.append(event)?;
+    let opinion = block.opinion.map(|it| Opinion {
+        take: u32::try_from(it.take).unwrap_or(u32::MAX),
+        why: Some(tx.text(DECISION, it.why)),
+    });
+    let version = Version {
+        question,
+        answers,
+        opinion,
+    };
+    let event = NewEvent::new(writer.actor(), "decision.raised", "decision", &id)
+        .data("project_id", &project)
+        .data("session_id", asks.session.as_ref())
+        .data("thread_id", asks.thread.as_ref())
+        .data("message_id", writer.message())
+        .row(decision);
+    let rows = version.rows(&id, revision).into_iter();
+    tx.append(rows.fold(event, NewEvent::row))?;
     Ok(id)
 }
 

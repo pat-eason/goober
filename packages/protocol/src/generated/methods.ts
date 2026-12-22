@@ -39,6 +39,7 @@ export const METHODS = [
   "context.meter",
   "decisions.answer",
   "decisions.blocks",
+  "decisions.drop",
   "decisions.for_handoff",
   "decisions.get",
   "decisions.list",

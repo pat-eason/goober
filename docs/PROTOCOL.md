@@ -1803,8 +1803,9 @@ of the start. `text` is null when it cannot be told to the letter.
 ## Decisions
 
 Questions that agents bring to the user, and what the user chose. The types are in
-`decisions.ts`, and [DECISIONS.md](DECISIONS.md) says what a decision is and how an
-agent asks for one. Write "Decision 3" and never `#3`, which is a task.
+`decisions.ts` and `decisions_change.ts`, and [DECISIONS.md](DECISIONS.md) says what a
+decision is and how an agent asks for one. Write "Decision 3" and never `#3`, which is a
+task.
 
 | Method | Parameters | Answers with |
 |---|---|---|
@@ -1813,6 +1814,7 @@ agent asks for one. Write "Decision 3" and never `#3`, which is a task.
 | `decisions.get` | `ById` | `Versioned<Decision>` |
 | `decisions.blocks` | `ListDecisionBlocks` | `Page<DecisionBlock>` |
 | `decisions.answer` | `AnswerDecision` | `Versioned<Decision>` |
+| `decisions.drop` | `ShownDecision` | `Versioned<Decision>` |
 | `decisions.move` | `MoveDecision` | `Versioned<Decision>` |
 | `decisions.restore` | `ById` | `Versioned<Decision>` |
 | `decisions.for_handoff` | `ById`, the session | `Versioned<HandoffDecisions>` |
@@ -1831,6 +1833,16 @@ goes by `plan_session_id`, which is the plan that a decision is in. `session_id`
 answer. If the decision has another revision by then, is not open any more, or has lost
 one of its texts, the answer is `decision_stale` and nothing is done. Read it again and
 let the user look at it. Never send an answer again by yourself with a newer revision.
+
+**An answer of the user's own** goes with `own_text` in place of `position`. It has to be
+one line without characters that nobody sees, at most 200 characters long, and no answer
+that is there may look like it. The decision has a new `revision` then with this answer
+as the last one, and it is chosen. The others keep their positions. So `answers` can have
+five. `inbox.answer` takes no text, so an item of the inbox needs this method for it.
+
+**Dropping.** Send the decision as the user sees it: its `revision`, its `state`, and the
+`position` in its `decided`, or null. If any of that is different, the answer is
+`decision_stale`. Only an open one can be dropped.
 
 `told` in the answer is the message that tells the agents. It is null when there is
 nobody to tell: the session is closed, the thread was let go, or the question was asked
@@ -1878,8 +1890,8 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | Event | About | When |
 |---|---|---|
 | `decision.raised` | decision | There is a new one |
-| `decision.decided` | decision | The user chose. `data` has the `revision` and the `position` |
-| `decision.dropped` | decision | Its thread was let go, `data.thread_id`, and it was open |
+| `decision.decided` | decision | The user chose. `data` has the `revision` and the `position`. The revision is a new one if they wrote the answer |
+| `decision.dropped` | decision | The user dropped it, or its thread was let go, `data.thread_id`, and it was open |
 | `decision.set_aside` | decision | The same, and it was decided |
 | `decision.restored` | decision | The thread is back, or the user wants it without the thread |
 | `decision.moved` | decision | It is in the plan of `data.to_session_id` now and not in that of `data.from_session_id`. Null is none. Also when a session was purged |
@@ -1901,6 +1913,9 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | `decision_not_found` | There is none with this id |
 | `decision_stale` | It is not what the user has seen, or is not open any more. Nothing was done |
 | `answer_not_found` | It has no answer at this position |
+| `answer_unclear` | There is neither a `position` nor an `own_text`, or both |
+| `answer_repeated` | There is an answer already that looks like this one |
+| `name_empty`, `name_characters`, `text_too_long` | A text is empty, has a line break or a character that nobody sees, or is too long |
 | `nobody_to_answer` | The agent of `go_on_with` cannot reply where the question was asked, or that is nowhere |
 | `decision_moved` | It is in another plan than the user has seen it in |
 | `decision_wrong_state` | Nothing like that can be done to it in its state |

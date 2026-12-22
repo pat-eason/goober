@@ -20,17 +20,22 @@
 //! - What a decision says is content. Events, logs and errors have ids and
 //!   numbers.
 //!
-//! The parts: `raise` takes questions in, `rows` reads them back, `answer` has the
-//! commands of the user, `handoff` says what a build is told, `setting` turns the
-//! asking on and off, `follow` says what happens to decisions when the
-//! conversation they came from is let go or deleted, `outside` is for those who
-//! act for the user or are connected to Goober, and `words` is what Goober says
-//! about a message that asked something.
+//! - **A version is never changed.** Whatever the user writes makes a new one, in
+//!   which every text that was there before still has whoever wrote it.
+//!
+//! The parts: `raise` takes questions in, `rows` reads them back, `version` has
+//! what one says, `answer` has the commands with which the user decides, `change`
+//! those for later, and `own` what they write themselves. `handoff` says what a
+//! build is told, `setting` turns the asking on and off, `follow` says what
+//! happens to decisions when the conversation they came from is let go or
+//! deleted, `outside` is for those who act for the user or are connected to
+//! Goober, and `words` is what Goober says about a message that asked something.
 
 use goober_protocol::decisions::{
     AnswerDecision, ListDecisionBlocks, ListDecisions, ListPastDecisions, MoveDecision,
     SetDecisionsSuggest,
 };
+use goober_protocol::decisions_change::ShownDecision;
 use goober_protocol::message::ErrorBody;
 use goober_protocol::workspace::ById;
 use goober_store::{ContentKind, Reader, WriteTx};
@@ -43,12 +48,15 @@ use super::chat::Chat;
 use super::workspace::WorkspaceError;
 
 mod answer;
+mod change;
 mod follow;
 mod handoff;
 mod outside;
+mod own;
 mod raise;
 mod rows;
 mod setting;
+mod version;
 mod words;
 
 pub(super) use answer::{deliver, goes_on_in, is_whole};
@@ -143,6 +151,28 @@ const DECISION: ContentKind = ContentKind("decision");
 ///     let _ = decisions.restore(origin, id).await;
 /// }
 /// ```
+///
+/// Nor can it make a question go away:
+///
+/// ```compile_fail
+/// use goober_engine::decisions::Decisions;
+/// use goober_protocol::decisions_change::ShownDecision;
+/// use goober_store::Actor;
+///
+/// async fn drop_it(decisions: &Decisions, shown: ShownDecision) {
+///     let _ = decisions.drop(&Actor::Assistant, shown).await;
+/// }
+/// ```
+///
+/// ```
+/// use goober_engine::AppOrigin;
+/// use goober_engine::decisions::Decisions;
+/// use goober_protocol::decisions_change::ShownDecision;
+///
+/// async fn drop_it(decisions: &Decisions, origin: &AppOrigin, shown: ShownDecision) {
+///     let _ = decisions.drop(origin, shown).await;
+/// }
+/// ```
 #[derive(Clone)]
 pub struct Decisions {
     database: Database,
@@ -185,6 +215,7 @@ pub(super) fn register(registry: &mut Registry, decisions: &Decisions) {
     on.add("decisions.answer", |it, app, p: AnswerDecision| async move { it.answer(&app, p).await });
     on.add("decisions.move", |it, app, p: MoveDecision| async move { it.move_to(&app, p).await });
     on.add("decisions.restore", |it, app, p: ById| async move { it.restore(&app, p.id).await });
+    on.add("decisions.drop", |it, app, p: ShownDecision| async move { it.drop(&app, p).await });
 
     on.add("project.set_decisions_suggest", |it, app, p: SetDecisionsSuggest| async move { it.set_suggest(&app, p).await });
     on.add("project.decisions_suggest_price", |it, _, p: ById| async move { it.suggest_price(p.id).await });

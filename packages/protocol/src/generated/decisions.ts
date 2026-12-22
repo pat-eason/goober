@@ -14,9 +14,14 @@ export type AnswerDecision = {
    */
   revision: number;
   /**
-   * Which of its answers.
+   * Which of its answers. Either this or `own_text`, and never both.
    */
-  position: number;
+  position?: number;
+  /**
+   * What the user has written instead, in one line of at most 200 characters.
+   * It becomes the last answer of a new revision, and is chosen with that.
+   */
+  own_text?: string;
   /**
    * The agent that is to reply to it, by its id. That costs money, as every
    * reply does. Without it nobody replies.
@@ -61,7 +66,8 @@ export type Decision = {
    */
   asked_by: DecisionWriter;
   /**
-   * Two to four.
+   * Two to four from whoever asked, and maybe one after them that the user has
+   * written instead.
    */
   answers: Array<DecisionAnswer>;
   /**

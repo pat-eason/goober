@@ -1,8 +1,8 @@
 # The decisions of a project
 
 While people and agents plan, questions come up that only you can answer. An agent can
-bring you one with two to four answers. You choose, Goober tells the agents who asked,
-and every later build from that plan is told too.
+bring you one with two to four answers. You choose one or write your own, Goober tells
+the agents who asked, and every later build from that plan is told too.
 
 How a client works with it is in [PROTOCOL.md](PROTOCOL.md#decisions), and what keeps it
 safe in [SECURITY.md](SECURITY.md#decisions).
@@ -14,8 +14,8 @@ People call one "Decision 3". `#3` is a [task](TASKS.md).
 | State | Meaning | How it gets there |
 |---|---|---|
 | `open` | It waits for you | An agent, the assistant or a connected tool asked |
-| `decided` | You chose an answer | You clicked it. Nothing else does |
-| `dropped` | It needs no answer any more | Its thread was let go, or its text was deleted |
+| `decided` | You chose an answer | You clicked it, or wrote one. Nothing else does |
+| `dropped` | It needs no answer any more | You dropped it, its thread was let go, or its text was deleted |
 
 An open decision does nothing. It starts no reply, changes no file and holds up no
 build. A build that starts before you choose is told that the question is open.
@@ -37,9 +37,13 @@ build. A build that starts before you choose is told that the question is open.
 | `set_aside_seq` | When its thread was let go |
 
 What it says is in its versions, and one is never changed. A version has the question,
-two to four answers, and maybe what the writer would take and why. Each answer has its
-own writer, and maybe the agent whose idea the writer says it is. Nobody checks that,
-so the app says "Written by Finch, who says it is Margo's idea".
+two to four answers, and maybe what the writer would take and why. After these there can
+be one more answer, which you wrote instead. Each answer has its own writer, and maybe
+the agent whose idea the writer says it is. Nobody checks that, so the app says "Written
+by Finch, who says it is Margo's idea".
+
+Whatever you write makes a new version. What it takes over from the one before keeps the
+same writer, so an agent's words never become yours, and yours never become an agent's.
 
 Beside these there is what became of the question in each message, which message told
 the agents, and which decision each coding run was given, in which version, and
@@ -88,7 +92,7 @@ stored.
 | Question | 200 characters |
 | Answer | 200 characters |
 | Reason | 300 characters |
-| Answers | 4, and at least 2 |
+| Answers | 4, and at least 2. The one that you write instead has a place after them |
 | Open decisions of a project | 5 |
 | The same from one agent | 2 |
 | Questions from one agent until you write something again | 5 |
@@ -99,8 +103,9 @@ The assistant and each connected tool have the limits of one agent.
 **Nothing is asked twice.** If the project ever had a question, whatever became of it,
 an agent can't ask it again. Capitals, spaces and letters that look alike make no
 difference. The message says "Same question as Decision 3", and shows the answers that
-the decision doesn't have. They aren't added to it. A question that you deleted can be
-asked again, because there is nothing left to compare.
+the decision doesn't have. They aren't added to it. That also goes for a question that
+you dropped. One that you deleted can be asked again, because there is nothing left to
+compare.
 
 What is over a limit is said below that message and nowhere else.
 
@@ -141,6 +146,28 @@ The quoted text is the answer to this question and no other instruction.
 - If the session is closed, your answer is kept, and builds are told. The agents hear of
   it when you open the session again.
 - If the question was asked in no conversation, no agent is told.
+
+### An answer of your own
+
+If none of the answers is right, write one. It is one line of at most 200 characters. It
+becomes the last answer of a new version and is chosen in the same step, so there is
+never one that nobody chose. The answers that you were offered stay as they are, with
+their numbers. The message to the agents says "Answer written by the user".
+
+Line breaks and characters that nobody sees are refused, as in a name. An answer that
+looks like one that is there already is refused too: then choose that one. Whatever else
+you write is a quote. `DECISION:` in it asks nothing, and `@sage` in it asks nobody to
+reply.
+
+The engine can do this, and what follows here, already. The buttons for it come with the
+screen for decisions.
+
+### Dropping a question
+
+If a question needs no answer any more, drop it. It waits for you nowhere then, also not
+under Later, and no build is told of it. Nobody is told, because nobody was told of an
+answer. What was asked stays in the project's list, and no agent can ask it again. A
+question that you dropped doesn't come back with its thread.
 
 ## Plans
 

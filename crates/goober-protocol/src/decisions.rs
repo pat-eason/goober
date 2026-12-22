@@ -62,7 +62,8 @@ pub struct Decision {
     pub question: StoredText,
     /// Who asked. That is who wrote the message, and not whom it names.
     pub asked_by: DecisionWriter,
-    /// Two to four.
+    /// Two to four from whoever asked, and maybe one after them that the user has
+    /// written instead.
     pub answers: Vec<DecisionAnswer>,
     /// What the writer would take, and why. Goober cannot tell whether it is
     /// true.
@@ -247,8 +248,15 @@ pub struct AnswerDecision {
     pub decision_id: String,
     /// The one that the user was shown.
     pub revision: u32,
-    /// Which of its answers.
-    pub position: u32,
+    /// Which of its answers. Either this or `own_text`, and never both.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub position: Option<u32>,
+    /// What the user has written instead, in one line of at most 200 characters.
+    /// It becomes the last answer of a new revision, and is chosen with that.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub own_text: Option<String>,
     /// The agent that is to reply to it, by its id. That costs money, as every
     /// reply does. Without it nobody replies.
     #[serde(default)]
@@ -526,14 +534,17 @@ mod tests {
     fn an_answer_names_what_was_shown() {
         let read = |value| serde_json::from_value::<AnswerDecision>(value);
         let whole = json!({"decision_id": "d", "revision": 1, "position": 2});
-        assert_eq!(read(whole.clone()).expect("reads").go_on_with, None);
-        for part in ["decision_id", "revision", "position"] {
+        let answer = read(whole.clone()).expect("reads");
+        assert_eq!((answer.go_on_with, answer.own_text), (None, None));
+        for part in ["decision_id", "revision"] {
             let mut without = whole.clone();
             without.as_object_mut().expect("an object").remove(part);
             assert!(read(without).is_err(), "{part}");
         }
-        // Nobody can send an answer of their own this way.
-        for more in ["answer", "text", "why", "actor"] {
+        let own = json!({"decision_id": "d", "revision": 1, "own_text": "Neither"});
+        assert_eq!(read(own).expect("reads").position, None);
+        // Nobody can say whose words they are, or why.
+        for more in ["answer", "text", "why", "actor", "written_by"] {
             let mut with = whole.clone();
             with[more] = json!("x");
             assert!(read(with).is_err(), "{more}");

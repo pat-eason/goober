@@ -458,6 +458,44 @@ pub trait Decide: Plan {
         Ok(decided["value"].clone())
     }
 
+    /// Answer it in the user's own words, as somebody does who has just seen it.
+    fn answer_own(&mut self, decision: &Value, text: &str) -> Result<Value, String> {
+        let params = json!({
+            "decision_id": decision["id"], "revision": decision["revision"], "own_text": text,
+        });
+        let decided = self.try_run("decisions.answer", params)?;
+        Ok(decided["value"].clone())
+    }
+
+    /// Drop it as it is on the screen.
+    fn drop_it(&mut self, decision: &Value) -> Result<Value, String> {
+        let dropped = self.try_run("decisions.drop", as_shown(decision))?;
+        Ok(dropped["value"].clone())
+    }
+
+    /// Everything that is stored of one version of it, to see that it stays.
+    fn version(&mut self, decision: &Value, revision: u32) -> Vec<Vec<String>> {
+        let of = format!(
+            "decision_id = '{}' AND revision = {revision}",
+            text(&decision["id"])
+        );
+        let mut rows = self.query(&format!(
+            "SELECT v.id, v.question_content_id, c.body, v.written_by, v.agent_id, v.pairing_id,
+               v.source_message_id, v.recommended_position, v.why_content_id, w.body, v.created_seq
+             FROM decision_version AS v LEFT JOIN content AS c ON c.id = v.question_content_id
+               LEFT JOIN content AS w ON w.id = v.why_content_id
+             WHERE {of}"
+        ));
+        assert_eq!(rows.len(), 1, "there is a version {revision}");
+        rows.extend(self.query(&format!(
+            "SELECT o.id, o.position, o.text_content_id, c.body, o.written_by, o.agent_id,
+               o.pairing_id, o.named_agent_id, o.source_message_id, o.created_seq
+             FROM decision_option AS o LEFT JOIN content AS c ON c.id = o.text_content_id
+             WHERE {of} ORDER BY o.position"
+        )));
+        rows
+    }
+
     fn put_into(&mut self, decision: &Value, to: Option<&str>) -> Result<Value, String> {
         let params = json!({
             "decision_id": decision["id"], "revision": decision["revision"],
@@ -566,6 +604,20 @@ impl Decide for Follower {}
 
 pub fn text(value: &Value) -> String {
     value.as_str().expect("a text").to_owned()
+}
+
+/// What a client says about a decision that is on its screen.
+pub fn as_shown(decision: &Value) -> Value {
+    json!({
+        "decision_id": decision["id"], "revision": decision["revision"],
+        "state": decision["state"], "position": decision["decided"]["position"],
+    })
+}
+
+/// Who wrote each of its answers, by kind.
+pub fn writers(decision: &Value) -> Vec<String> {
+    let answers = decision["answers"].as_array().expect("a list").iter();
+    answers.map(|it| text(&it["written_by"]["kind"])).collect()
 }
 
 pub fn shown(decisions: &Value) -> Vec<String> {

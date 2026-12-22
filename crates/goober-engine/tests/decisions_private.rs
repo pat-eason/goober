@@ -70,6 +70,10 @@ fn decisions_events_ids_only() {
         ("decisions.answer", answer.clone()),
         ("decisions.move", to.clone()),
         ("decisions.restore", json!({"id": word})),
+        (
+            "decisions.drop",
+            json!({"decision_id": word, "revision": 1, "state": "open", "position": null}),
+        ),
         ("fake.decisions", json!({"fault": word})),
         (
             "project.set_decisions_suggest",
@@ -94,6 +98,7 @@ fn decisions_events_ids_only() {
         ("revision", json!(2)),
         ("position", json!(9)),
         ("go_on_with", json!(word)),
+        ("own_text", json!(word)),
     ] {
         let mut wrong = answer.clone();
         wrong[field] = value;

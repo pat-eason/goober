@@ -12,6 +12,7 @@ use goober_protocol::threads::ThreadStatus;
 use goober_protocol::workspace::{SessionState, StoredText, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 
+use super::own::Choice;
 use super::rows::{find, parse};
 use super::{DecisionError, Decisions};
 use crate::bound::{Kind, same};
@@ -45,7 +46,7 @@ pub(super) fn change(
     RowChange::update("decision", [("id", decision.into())], set)
 }
 
-fn wrong_state() -> DecisionError {
+pub(super) fn wrong_state() -> DecisionError {
     DecisionError::refused(
         "decision_wrong_state",
         "that cannot be done with this decision now",
@@ -61,7 +62,8 @@ pub(in crate::services) fn is_whole(it: &Decision) -> bool {
 
 impl Decisions {
     /// Decide. The only place where that happens, for the page, the
-    /// conversation and the inbox.
+    /// conversation and the inbox. An answer that the user wrote themselves is
+    /// stored and chosen in one step, so there is never one that nobody chose.
     ///
     /// The agents of the conversation that asked are told, once, and nobody is
     /// asked to reply, unless the user has chosen who goes on.
@@ -73,6 +75,7 @@ impl Decisions {
         let go_on_with = params.go_on_with.as_deref();
         let go_on_with = go_on_with.map(Id::parse).transpose();
         let go_on_with = go_on_with.map_err(|_| nobody_there())?;
+        let choice = Choice::new(params.position, params.own_text.as_deref())?;
         let (done, place) = self
             .write(move |tx| {
                 let id = parse(&params.decision_id)?;
@@ -84,23 +87,21 @@ impl Decisions {
                     &shown,
                     &(now.revision, now.state, is_whole(&now)),
                 )?;
-                if !now.answers.iter().any(|it| it.position == params.position) {
-                    return Err(DecisionError::refused(
-                        "answer_not_found",
-                        "this decision has no such answer",
-                    ));
-                }
+                let chosen = choice.settle(tx, &id, &now)?;
                 let row = change(
                     &id,
                     [
                         ("state", DecisionState::Decided.as_str().into()),
-                        ("decided_position", i64::from(params.position).into()),
+                        ("current_revision", i64::from(chosen.revision).into()),
+                        ("decided_position", i64::from(chosen.position).into()),
                         ("decided_seq", Value::SEQ),
                     ],
                 );
                 let event = event(USER, "decision.decided", &now.project_id, &id)?
-                    .data("revision", i64::from(params.revision))
-                    .data("position", i64::from(params.position));
+                    .data("revision", i64::from(chosen.revision))
+                    .data("position", i64::from(chosen.position));
+                // The version first: the decision points at it.
+                let event = chosen.version.into_iter().fold(event, NewEvent::row);
                 tx.append(event.row(row))?;
 
                 let place = open_place(tx, &now)?;
@@ -113,8 +114,8 @@ impl Decisions {
                 {
                     let tells = Tells {
                         decision: &id,
-                        revision: params.revision,
-                        position: params.position,
+                        revision: chosen.revision,
+                        position: chosen.position,
                     };
                     tell(tx, place, &tells, go_on_with.as_ref())?;
                 }

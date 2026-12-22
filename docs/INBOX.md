@@ -54,7 +54,9 @@ isn't in the inbox. It stays in the parking lot.
 | A decision waits for you | **Choose answer 1**, **Choose answer 2** and so on. Goober tells the agents who talk there what you decided, and none of them has to reply |
 
 You can only choose an answer here when the question, every answer and the reason fit
-into the item. If they don't, the item leads you to the decision.
+into the item. If they don't, the item leads you to the decision. The item has no place
+yet for an [answer of your own](DECISIONS.md#an-answer-of-your-own), and none to drop the
+question.
 
 Everything else opens the place where you can see all of it:
 
