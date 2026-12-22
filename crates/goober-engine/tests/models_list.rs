@@ -11,7 +11,6 @@ use delivery::Follower;
 use goober_chat::prices::Prices;
 use goober_chat::provider::ProviderId;
 use serde_json::{Value, json};
-use workspace::App;
 
 fn models(app: &mut Follower, provider: &str) -> Vec<Value> {
     let list = app.call("models.list", json!({ "provider": provider }));
