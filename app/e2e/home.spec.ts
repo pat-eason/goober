@@ -547,6 +547,10 @@ async function counted(ws: Workspace): Promise<void> {
   });
   // The screen has to come again, with what is counted.
   await openHome(ws);
+  // The strip shows where the user is now, and that takes a moment to fade in.
+  await expect
+    .poll(() => ws.page.evaluate(() => document.getAnimations().length))
+    .toBe(0);
 }
 
 /** What was drawn while so much time passed, and how many timers there are. */
