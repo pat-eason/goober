@@ -76,7 +76,7 @@ fn auth_right_token() {
                 "message", "price",
                 "profile", "project", "provider",
                 "repository", "search", "secrets", "session", "settings", "tasks", "terminal",
-                "thread", "usage", "workspace", "worktree",
+                "thread", "usage", "work_layout", "workspace", "worktree",
             ],
             "scopes": ["all"],
         }

@@ -238,6 +238,20 @@ fn a_terminal_of_a_run_cannot_be_entered() {
     assert!(why.contains("belongs to a coding run"), "{why}");
 }
 
+/// Whether code changes a row of `terminal` and its name with it. No table of the
+/// log is changed in another way.
+fn names_a_terminal(code: &str) -> bool {
+    code.split("RowChange::").skip(1).any(|after| {
+        let mut open = 0;
+        let end = after.find(|it| {
+            open += i32::from(it == '(') - i32::from(it == ')');
+            it == ')' && open == 0
+        });
+        let change = &after[..end.unwrap_or(after.len())];
+        change.contains("\"terminal\"") && change.contains("name_content_id")
+    })
+}
+
 /// Which code writes a layout or the name of a terminal, over all crates. Who
 /// adds a place to this list has to be sure that what is written there comes
 /// from the user, and from nothing that a program, a file or an agent said.
@@ -247,7 +261,7 @@ fn few_places_write_a_layout() {
         .parent()
         .expect("a parent");
     let mut writes = BTreeSet::new();
-    let mut touches = BTreeSet::new();
+    let mut names = BTreeSet::new();
     for entry in std::fs::read_dir(crates).expect("lists") {
         let dir = entry.expect("an entry").path();
         if !dir.join("src").is_dir() {
@@ -273,8 +287,8 @@ fn few_places_write_a_layout() {
             if calls.iter().any(|it| code.contains(it)) {
                 writes.insert(place.clone());
             }
-            if code.contains("name_content_id") && code.contains("\"terminal\"") {
-                touches.insert(place);
+            if names_a_terminal(code) {
+                names.insert(place);
             }
         }
     }
@@ -296,13 +310,8 @@ fn few_places_write_a_layout() {
         engine("terminal/names.rs"),
         // Gives the next terminal of a run the name of the one before it.
         engine("terminal/rows.rs"),
-        engine("workspace/purge.rs"),
     ];
-    let touches: BTreeSet<_> = short(touches)
-        .into_iter()
-        .filter(|it| it.contains("services/terminal") || it.contains("purge"))
-        .collect();
-    assert_eq!(touches, expected.into());
+    assert_eq!(short(names), expected.into());
 
     // The service has no way to what a program shows or a tool reports.
     let top = Path::new(env!("CARGO_MANIFEST_DIR"));

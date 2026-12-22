@@ -99,7 +99,7 @@ fn no_number_comes_twice() {
 }
 
 #[test]
-fn a_rebuild_leaves_layouts_alone() {
+fn layout_not_a_projection() {
     let (dir, store, world) = start();
     let place = LayoutPlace::New(world.id("project").clone());
     set(&store, &place, &[LayoutProgram::Terminal(Id::new())]).expect("keeps");
