@@ -145,7 +145,13 @@ export const BEGINNINGS: readonly Own[] = [
   action(
     "new-project",
     "New project",
-    ["create a project", "add a folder", "add a repository"],
+    [
+      "create a project",
+      "add a folder",
+      "open a folder",
+      "add a repository",
+      "git",
+    ],
     "A folder or a repository to work in.",
     ({ channel }) => goTo(placeOf.newProject(channel)),
   ),
@@ -159,18 +165,42 @@ export const BEGINNINGS: readonly Own[] = [
   action(
     "new-agent",
     "New agent",
-    ["create an agent", "add an agent"],
+    [
+      "create an agent",
+      "add an agent",
+      "choose a model",
+      "pick a model",
+      "who answers",
+      "Claude Opus",
+      "Claude Sonnet",
+      "GPT",
+      "GLM",
+    ],
     "Somebody else to ask, with a model of your choice.",
     () => goTo(placeOf.newAgent),
   ),
 ];
 
 const places: readonly Own[] = [
-  action("home", "Home", ["start"], "Where Goober opens.", () => go("home")),
+  action(
+    "home",
+    "Home",
+    [
+      "start",
+      "get started",
+      "getting started",
+      "first steps",
+      "set up Goober",
+      "setup",
+      "what is left to do",
+    ],
+    "Begin something new, or go on where you left off.",
+    () => go("home"),
+  ),
   action(
     "projects",
     "All projects",
-    ["overview", "all channels", "all sessions"],
+    ["overview", "all channels", "all sessions", "show archived"],
     "Every channel with its projects.",
     () => goTo(placeOf.everything),
   ),
@@ -184,7 +214,13 @@ const places: readonly Own[] = [
   action(
     "agents",
     "Agents",
-    ["all agents", "team"],
+    [
+      "all agents",
+      "team",
+      "change the model of an agent",
+      "another model",
+      "personality",
+    ],
     "Everybody you can ask.",
     () => go("agents"),
   ),

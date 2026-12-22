@@ -322,7 +322,7 @@ export const keys: Section = {
   label: "Models and keys",
   title: "Models and keys",
   lead: "For chat agents. Coding tools use their own sign-in.",
-  synonyms: ["log in", "login", "sign in"],
+  synonyms: ["log in", "login", "sign in", "add a key", "add an API key"],
   apart: true,
   controls: [
     ...companyOptions.map(
@@ -349,7 +349,7 @@ export const keys: Section = {
       id: "litellm.models",
       label: "Models from LiteLLM",
       kind: "choice",
-      synonyms: ["price", "cost", "proxy", "gateway"],
+      synonyms: ["price", "cost of a model", "proxy", "gateway"],
     },
   ],
   pages: [litellmPage],

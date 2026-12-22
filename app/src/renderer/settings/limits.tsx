@@ -215,6 +215,7 @@ export const limits: Section = {
   label: "Spending limits",
   title: "Spending limits",
   lead: "For chat agents that use your API keys or your LiteLLM.",
+  synonyms: ["budget", "stop spending", "how much it costs"],
   controls: [
     {
       id: ASK.id,

@@ -167,6 +167,10 @@ test("model_list_age: it says from which day it is, and when that is long ago", 
     .at(-1) as string;
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
+  // The page can reach nobody. That it doesn't try either is said here.
+  page.on("console", (said) => {
+    if (/Content Security Policy/i.test(said.text())) asked.push(said.text());
+  });
   const named = new Intl.DateTimeFormat("en-US", {
     month: "long",
     day: "numeric",
@@ -839,6 +843,14 @@ test("home_shortcut: the menu leads Home from every screen", async ({ ws }) => {
     await expect.poll(() => hash(page)).toBe("#/home");
     await expect(page.locator(".home-card")).toBeVisible();
   }
+  // Also out of the search, which would hide where it went.
+  await ws.open("agents");
+  await page.keyboard.press("Meta+K");
+  const search = page.getByRole("dialog", { name: "Search" });
+  await expect(search).toBeVisible();
+  await choose();
+  await expect.poll(() => hash(page)).toBe("#/home");
+  await expect(search).toHaveCount(0);
 });
 
 test("channel_settings: who and what comes before how it looks", async ({
