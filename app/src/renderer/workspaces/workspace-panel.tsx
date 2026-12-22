@@ -6,15 +6,9 @@ import type { Project, WorkspaceState } from "@goober/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { marked, plainName, written } from "../identifiers/names.tsx";
 import { explainCode } from "../nav/data/problems.ts";
-import { placeOf } from "../nav/places.ts";
 import { Confirm } from "../settings/parts/confirm.tsx";
 import { keepFocus } from "../settings/parts/messages.ts";
-import {
-  Button,
-  ButtonLink,
-  Problem,
-  useAction,
-} from "../settings/parts/parts.tsx";
+import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import {
   cancelSetup,
   checkSetup,
@@ -136,9 +130,7 @@ function SettingUp({
       >
         {progress}
         <div className="buttons">
-          <ButtonLink href={placeOf.newSession(id)}>Start a session</ButtonLink>
           <Button
-            weight="quiet"
             onClick={() => {
               noteAttempt(id, undefined);
               keepFocus();

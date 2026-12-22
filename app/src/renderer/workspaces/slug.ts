@@ -47,5 +47,19 @@ export function folderName(name: string): string | undefined {
     .replace(/[-_]+$/, "");
 }
 
+/**
+ * A name to suggest: this one, or the first with a number that is free. Empty
+ * when nothing can be called this, so that the user finds a name.
+ */
+export function freeName(
+  name: string,
+  isFree: (name: string) => boolean,
+): string {
+  if (folderName(name) === undefined) return "";
+  let free = name;
+  for (let next = 2; !isFree(free); next += 1) free = `${name} ${next}`;
+  return free;
+}
+
 /** Goober's own branches begin with this. */
 export const branchName = (folder: string): string => `goober/${folder}`;

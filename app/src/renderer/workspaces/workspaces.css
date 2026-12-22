@@ -116,6 +116,52 @@
   border-radius: var(--radius-card);
 }
 
+details.setup-box {
+  display: block;
+  padding: 0;
+}
+
+.setup-box > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 16px;
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.setup-box > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Points at what is below it once that is open. */
+.setup-box > summary::after {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-block-end: 2px solid var(--color-ink-soft);
+  border-inline-end: 2px solid var(--color-ink-soft);
+  rotate: 45deg;
+  translate: 0 -2px;
+  content: "";
+}
+
+.setup-box[open] > summary::after {
+  rotate: 225deg;
+  translate: 0 2px;
+}
+
+.setup-box .note {
+  overflow-wrap: anywhere;
+}
+
+.setup-inside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 16px 16px;
+}
+
 .setup-head {
   display: flex;
   flex-wrap: wrap;
