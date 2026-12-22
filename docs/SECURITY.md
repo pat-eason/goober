@@ -732,8 +732,12 @@ that is nowhere else, such as an unfinished rebase or the repository of a
 submodule. What goes with it is which changes were staged, and the list of
 commits that this worktree was once at (`git reflog`). The record says which
 repository it belongs to, and git looks there for lost commits. If a program has
-changed that to another repository, nothing is moved, nothing is cleared, and no
-branch is made anywhere.
+changed that to another repository, there is no report, nothing is moved, nothing
+is cleared, and no branch is made anywhere. A record that doesn't say it, and has
+git's own mark for one that it is still making, is what git leaves when it is
+stopped early. A program can fake that, so git is not asked about such a record.
+The report then says that nobody could look, unless the folder is empty, and a
+commit that the record names gets its branch all the same.
 
 **Getting it back.** A folder that is put back, by you or by Goober, gets a new
 record, and no file in it but its one-line `.git` file is changed. Nothing is ever

@@ -35,6 +35,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::Refused;
 use crate::git::{About, Git, Question, Takes};
+use crate::leave::{check_shared, early_head, has_barely_begun};
 use crate::linked::{Linked, is_missing};
 use crate::look::HONEST;
 use crate::place::{NO_LINKS, path_of};
@@ -190,6 +191,31 @@ struct Listed {
     submodules: Vec<Vec<u8>>,
 }
 
+/// What git says about a worktree. None is what it could not say.
+struct Said {
+    filters_off: bool,
+    status: Option<Status>,
+    listed: Option<Listed>,
+    head: Option<Head>,
+    commits: (Kind, Texts),
+}
+
+impl Said {
+    /// For a record that git [cannot be asked about](has_barely_begun). Nobody
+    /// knows anything then, except that nothing is in an empty folder.
+    fn without_git(folder: &OwnedFd, git_dir: &Path) -> Self {
+        let empty = is_empty(folder);
+        let no_commit = empty && early_head(git_dir).is_none();
+        Self {
+            filters_off: false,
+            status: empty.then(Status::default),
+            listed: empty.then(Listed::default),
+            head: None,
+            commits: (Kind::DetachedCommit, (Vec::new(), 0, no_commit)),
+        }
+    }
+}
+
 impl Git {
     /// Say what is in the worktree `tree` of `repository`. `copied` are the
     /// files that the user wants copied from the main checkout.
@@ -199,25 +225,8 @@ impl Git {
         tree: &Linked,
         copied: &[String],
     ) -> Result<Report, Refused> {
-        let about = About::Pinned {
-            git_dir: &tree.git_dir,
-            work_tree: tree.path(),
-        };
-        let quiet = quiet(&self.settings(about).await?);
-        let filters_off = quiet.as_deref().is_some_and(has_filters);
-        let head = self.head(about).await;
-
-        let status = match &quiet {
-            Some(quiet) => self.status(quiet, about).await,
-            None => None,
-        };
-        let status_known = status.is_some();
-        let status = status.unwrap_or_default();
-        let listed = self.listed(about).await;
-        let listed_known = listed.is_some();
-        let listed = listed.unwrap_or_default();
-        let commits = self.only_here(about, head.as_ref().ok()).await;
-
+        // Otherwise git would speak of another repository.
+        check_shared(&repository.common_dir, &tree.git_dir)?;
         // The folder that was opened, whatever the path leads to by now.
         let folder = tree.folder.try_clone().map_err(|_| UNREADABLE)?;
         let (git_dir, main, copied) = (
@@ -225,7 +234,25 @@ impl Git {
             repository.top.clone(),
             copied.to_owned(),
         );
-        let head = head.ok();
+        let said = if has_barely_begun(&git_dir) {
+            let folder = folder.try_clone().map_err(|_| UNREADABLE)?;
+            let git_dir = git_dir.clone();
+            let looked = tokio::task::spawn_blocking(move || Said::without_git(&folder, &git_dir));
+            looked.await.map_err(|_| UNREADABLE)?
+        } else {
+            self.said(tree).await?
+        };
+        let Said {
+            filters_off,
+            status,
+            listed,
+            head,
+            commits,
+        } = said;
+        let status_known = status.is_some();
+        let status = status.unwrap_or_default();
+        let listed_known = listed.is_some();
+        let listed = listed.unwrap_or_default();
         let of_head = head.clone();
         let made = tokio::task::spawn_blocking(move || {
             let mut nested = Nested::default();
@@ -273,6 +300,27 @@ impl Git {
             head,
             filters_off,
             digest,
+        })
+    }
+
+    /// Ask git everything that only it can say about `tree`.
+    async fn said(&self, tree: &Linked) -> Result<Said, Refused> {
+        let about = About::Pinned {
+            git_dir: &tree.git_dir,
+            work_tree: tree.path(),
+        };
+        let quiet = quiet(&self.settings(about).await?);
+        let head = self.head(about).await.ok();
+        let status = match &quiet {
+            Some(quiet) => self.status(quiet, about).await,
+            None => None,
+        };
+        Ok(Said {
+            filters_off: quiet.as_deref().is_some_and(has_filters),
+            status,
+            listed: self.listed(about).await,
+            commits: self.only_here(about, head.as_ref()).await,
+            head,
         })
     }
 
@@ -635,6 +683,16 @@ impl Inside {
             None => What::Nothing,
         }
     }
+}
+
+/// Whether there is nothing in a worktree but its own `.git` file.
+fn is_empty(folder: &OwnedFd) -> bool {
+    let entries = openat(folder, ".", FOLDER, Mode::empty()).and_then(|it| Dir::read_from(&it));
+    entries.is_ok_and(|mut entries| {
+        entries.all(|it| {
+            it.is_ok_and(|it| matches!(it.file_name().to_bytes(), b"." | b".." | b".git"))
+        })
+    })
 }
 
 fn has_anything(folder: &OwnedFd, path: &str) -> bool {
