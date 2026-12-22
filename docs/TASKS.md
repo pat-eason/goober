@@ -264,8 +264,9 @@ shown. The tasks are one such part, in `app/src/renderer/tasks`.
   something else by then, the app shows both and saves nothing until the user has
   chosen. When the task is off the list or in another plan, what was written stays on
   the page with a way to keep it.
-- **Nothing here waits for the user** in the sense of the amber mark. How many
-  suggestions there are is a number at the top of the conversation.
+- **The plan is never amber**, neither its tab nor a suggestion in it. How many
+  suggestions there are is a number at the top of the conversation. The list of what
+  waits for the user has them as one item for each session: see [INBOX.md](INBOX.md).
 - **"Everything in this project"** is another state of the same tab. It has the tasks
   of all plans, by session. They can be moved there and not handed off.
 - **Before a thread is let go or merged** the app says what becomes of its tasks, with
