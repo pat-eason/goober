@@ -3,10 +3,17 @@
 // that has it anyway, and that one leads back here.
 
 import type { SpendLimits } from "@goober/protocol";
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+} from "react";
 import { useDraft } from "../chat/data/talk.ts";
 import { NEW } from "../home/new-session.ts";
 import { plainName } from "../identifiers/names.tsx";
+import { isWanted } from "../inbox/view.ts";
 import { useAll } from "../nav/data/workspace.ts";
 import { HOME, placeOf } from "../nav/places.ts";
 import { useKnownModels } from "../providers/model-list.tsx";
@@ -145,7 +152,16 @@ const Tick = () => (
 const SAID = { done: "Done", next: "Next", later: "After that" };
 
 /** In place of the message box on Home, while something is missing. */
-export function SetupLeft({ setup, who }: { setup: Open; who: ReactNode }) {
+export function SetupLeft({
+  setup,
+  who,
+  isAside,
+}: {
+  setup: Open;
+  who: ReactNode;
+  /** The user has come for something else on Home, and has the keyboard there. */
+  isAside: boolean;
+}) {
   const { steps } = setup;
   const words = useWords(setup);
   const heading = useId();
@@ -153,11 +169,14 @@ export function SetupLeft({ setup, who }: { setup: Open; who: ReactNode }) {
   const waits = useDraft(NEW).trim() !== "";
   const done = countDone(steps);
   const left = whatIsLeft(done, steps.length);
+  const goOn = useEffectEvent(() => {
+    if (!isAside && !isWanted()) focusAfterOpening(next.current);
+  });
   useEffect(() => {
     // Whoever comes back from one step goes on with the next. Not when the app
     // opens: nobody asked for anything yet.
     if (location.hash === "") return;
-    focusAfterOpening(next.current);
+    goOn();
     announce(left);
   }, [left]);
   return (

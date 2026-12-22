@@ -102,6 +102,16 @@ test("without a connection it stays as it was, until there is one again", async 
   expect(thing.now()).toBe(3);
 });
 
+test("an answer that came another way is told to everybody who watches", async () => {
+  const { thing, settle, asked } = engine();
+  const changed = vi.fn();
+  thing.watch(changed);
+  await settle();
+  thing.put(7);
+  expect([asked(), thing.now()]).toEqual([1, 7]);
+  expect(changed).toHaveBeenCalledTimes(2);
+});
+
 test("an answer is fresh for as long as nothing can have changed it", async () => {
   const { thing, settle } = engine();
   expect(thing.isFresh()).toBe(false);

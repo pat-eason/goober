@@ -6,6 +6,8 @@ import { useSyncExternalStore } from "react";
 interface Message {
   text: string;
   undo?: () => Promise<unknown>;
+  /** Where to go on, for those who want to. */
+  link?: { label: string; href: string };
 }
 
 /** Each has a number, so that the same words again are something new. */

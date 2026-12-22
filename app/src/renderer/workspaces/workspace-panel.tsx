@@ -5,7 +5,6 @@
 import type { Project, WorkspaceState } from "@goober/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { marked, plainName, written } from "../identifiers/names.tsx";
-import { explainCode } from "../nav/data/problems.ts";
 import { Confirm } from "../settings/parts/confirm.tsx";
 import { keepFocus } from "../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
@@ -19,6 +18,7 @@ import {
   useAttempts,
   useRepository,
 } from "./data.ts";
+import { explainFailure } from "./failure.ts";
 import { useFolder } from "./folder-line.tsx";
 import { OutcomeNote, tell } from "./outcomes.tsx";
 import { SetupProgress } from "./progress.tsx";
@@ -187,10 +187,6 @@ function Failed({
   const again = !NOT_AGAIN.includes(failure?.code ?? "");
   const removed = repository?.removed === true;
   const open = project.state === "open";
-  const file =
-    failure?.file == null
-      ? undefined
-      : repository?.setup?.files[failure.file - 1];
   const tryAgain = async () => {
     // The command stands above the button, and that one runs or none.
     if (repository?.setup) await checkSetup(repository.id, repository.setup);
@@ -204,15 +200,7 @@ function Failed({
       alert
     >
       {failure && (
-        <Problem>
-          {failure.file !== null &&
-            `File ${failure.file} of the list${file === undefined ? "" : `, ${marked(file)}`}: `}
-          {explainCode(failure.code)}
-          {failure.code === "setup_command_failed" &&
-            (failure.exit_code === null
-              ? " A signal ended it."
-              : ` It ended with code ${failure.exit_code}.`)}
-        </Problem>
+        <Problem>{explainFailure(failure, repository?.setup?.files)}</Problem>
       )}
       {!failure && problem !== undefined && <Problem>{problem}</Problem>}
       {children}

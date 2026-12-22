@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../../shell/icons.tsx";
 import { announce, dismiss, keepFocus, useMessages } from "./messages.ts";
-import { Button, useAction } from "./parts.tsx";
+import { Button, ButtonLink, useAction } from "./parts.tsx";
 
 /** Long enough to read, and what it offers can also be done elsewhere. */
 const STAYS = 20_000;
@@ -18,7 +18,12 @@ export function Toasts() {
         {said && <span key={said.number}>{said.text}</span>}
       </p>
       {shown && (
-        <Toast key={shown.number} text={shown.text} undo={shown.undo} />
+        <Toast
+          key={shown.number}
+          text={shown.text}
+          undo={shown.undo}
+          link={shown.link}
+        />
       )}
     </>
   );
@@ -27,9 +32,11 @@ export function Toasts() {
 function Toast({
   text,
   undo,
+  link,
 }: {
   text: string;
   undo: (() => Promise<unknown>) | undefined;
+  link: { label: string; href: string } | undefined;
 }) {
   const [held, setHeld] = useState(false);
   const { busy, problem, run } = useAction();
@@ -63,6 +70,11 @@ function Toast({
         >
           Undo
         </Button>
+      )}
+      {link && (
+        <ButtonLink href={link.href} onClick={dismiss}>
+          {link.label}
+        </ButtonLink>
       )}
       <Button weight="quiet" aria-label="Close this message" onClick={leave}>
         <Icon>
