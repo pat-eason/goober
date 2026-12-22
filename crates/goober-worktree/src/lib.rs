@@ -22,6 +22,7 @@ pub mod diff;
 mod error;
 mod filters;
 pub mod git;
+pub mod head;
 mod leave;
 mod linked;
 mod locks;
