@@ -10,11 +10,12 @@ mod workspace;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::time::Duration;
 
 use common::wait_for;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
-use pr::{MINUTE, STAND_IN, Stand, lines, make_program, text};
+use pr::{MINUTE, SECOND, STAND_IN, Stand, lines, make_program, text};
 use serde_json::json;
 use workspace::App;
 
@@ -264,6 +265,11 @@ fn time_and_output_limits() {
         }
     }
 
+    // It has said all that it will, and goes on all the same.
+    let silent = "/bin/cat \"$say/list.json\"\nexec >&-\nwhile :; do /bin/sleep 1; done\n";
+    stand.say_text("list.sh", silent);
+    assert_eq!(stand.look()["problem"]["code"], json!("gh_timeout"));
+
     // One that takes its time to end nicely gets it.
     stand.set_up(json!({"call_ms": 2_000}));
     let polite = "trap 'echo ended >>\"$say/polite\"; exit 0' TERM\necho ready >\"$say/ready\"\n\
@@ -389,9 +395,124 @@ fn the_engine_ends_in_the_middle() {
     let pid = wait_for("the look", || lines(&file).pop());
     assert!(!has_ended(&pid));
     let mut stand = stand.next_engine();
-    assert!(has_ended(&pid));
+    wait_for("it to end", || has_ended(&pid).then_some(()));
     // Nothing of it is known to the next one, and nothing goes on by itself.
     assert_eq!(stand.status()["state"], json!("not_read"));
     assert_eq!(stand.watching(), json!(0));
     assert_eq!(stand.lists(), 1);
+}
+
+/// One that is killed cannot end anything. The next one works all the same, and
+/// clears up what it can.
+#[test]
+fn the_engine_is_killed_in_the_middle() {
+    let mut stand = Stand::new();
+    stand.turn(true);
+    stand.say_text(
+        "list.sh",
+        "echo $$ >\"$say/pid\"\nwhile :; do /bin/sleep 1; done\n",
+    );
+    stand.watch(false);
+    let file = stand.says().join("pid");
+    let pid = wait_for("the look", || lines(&file).pop());
+    let mut stand = stand.after_a_crash();
+    let folders = || {
+        let all = fs::read_dir(stand.scene.engine.data_dir().join("gh"));
+        all.expect("lists").count()
+    };
+    assert_eq!(folders(), 1);
+    stand.forget("list");
+    stand.say("list", &stand.list(json!({})));
+    stand.watch(false);
+    stand.until_told();
+    assert_eq!(stand.status()["state"], json!("read"));
+    let left = fs::read_dir(stand.scene.engine.data_dir().join("gh"));
+    assert_eq!(left.expect("lists").count(), 0);
+    let pid = Pid::from_raw(pid.parse().expect("a number"));
+    kill(pid, Signal::SIGKILL).expect("it is still there, and it is this test's");
+}
+
+/// The start-up files of a shell can wait for something that never comes.
+#[test]
+fn the_shell_hangs() {
+    let mut stand = Stand::new();
+    let home = stand.home();
+    let start = "echo $$ >\"$HOME/pid\"\nwhile :; do /bin/sleep 1; done\n";
+    fs::write(home.join(".zprofile"), start).expect("writes");
+    stand.turn(true);
+    stand.set_up(json!({"login": true}));
+    stand.watch(false);
+    let pid = wait_for("the shell", || lines(&home.join("pid")).pop());
+    stand.turn(false);
+    wait_for("it to end", || has_ended(&pid).then_some(()));
+    assert_eq!(stand.starts(), [""; 0]);
+}
+
+/// Everything at once and in any order, from two apps.
+#[test]
+fn in_any_order() {
+    let mut stand = Stand::new();
+    let mut apps = [(); 2].map(|()| stand.scene.engine.enter());
+    let folder = json!({"folder_id": stand.folder});
+    let watch = json!({"folder_id": stand.folder, "checks_shown": true});
+    let mut last = 0;
+    for round in 0..60 {
+        // Most looks are ended before they come to anything. A few get some time,
+        // and nothing depends on whether it is enough.
+        if round % 6 == 2 {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        stand.pass(10 * SECOND);
+        let switch = json!({"id": stand.project, "on": round % 3 != 2});
+        let calls = [
+            ("project.set_pr_status", switch),
+            ("events.subscribe", json!({"since_seq": 0})),
+            ("pr.watch", watch.clone()),
+            ("pr.refresh", folder.clone()),
+            ("pr.status", folder.clone()),
+            ("pr.unwatch", folder.clone()),
+        ];
+        for (number, app) in apps.iter_mut().enumerate() {
+            // Only the first one turns the switch, and it never leaves.
+            let calls = calls.iter().skip(number).take(5);
+            for (method, params) in calls {
+                last += 1;
+                app.send(&json!({"id": last, "method": method, "params": params}));
+            }
+        }
+        // They are answered in whatever order.
+        for app in &mut apps {
+            let mut answers = 0;
+            while answers < 5 {
+                let message = app.receive().expect("an answer");
+                answers += usize::from(message["push"].is_null());
+                let error = message["error"]["code"].as_str().unwrap_or("none");
+                let known = [
+                    "already_subscribed",
+                    "none",
+                    "not_subscribed",
+                    "pr_not_watched",
+                    "pr_status_off",
+                ];
+                assert!(known.contains(&error), "{message}");
+            }
+        }
+    }
+    drop(apps);
+    stand.turn(false);
+    assert_eq!(stand.watching(), json!(0));
+    let place = stand.scene.engine.data_dir().join("gh");
+    let is_empty = || fs::read_dir(&place).is_ok_and(|all| all.count() == 0);
+    wait_for("the last one to end", || is_empty().then_some(()));
+    // Turning it off and on does not make for more of them: ten minutes have gone
+    // by, with six in each and those at the end.
+    let count = stand.count("pr ");
+    assert!(count <= 66, "{count}");
+
+    // It works as if nothing had been.
+    stand.pass(MINUTE);
+    stand.turn(true);
+    stand.watch(false);
+    let read = || (stand.status()["state"] == json!("read")).then_some(());
+    wait_for("a look", read);
 }

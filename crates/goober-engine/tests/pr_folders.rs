@@ -608,8 +608,24 @@ fn the_project_goes_in_the_middle() {
     assert_eq!((stand.lists(), stand.checks()), (lists, 0));
     // It can be turned off whether it is open or not.
     let project = json!({"id": stand.project});
-    stand.app().call("project.close", project);
+    stand.app().call("project.close", project.clone());
     stand.turn(false);
+
+    // The same when all that it had is deleted.
+    stand.app().call("project.reopen", project.clone());
+    stand.turn(true);
+    fs::remove_file(stand.says().join("go")).expect("removes");
+    stand.watch(true);
+    common::wait_for("the look", || (lines(&began).len() == 2).then_some(()));
+    stand.app().call("project.close", project.clone());
+    stand.app().call("project.purge", project);
+    write(&stand.says().join("go"), "");
+    stand.until_told();
+    assert_eq!(stand.watching(), json!(0));
+    assert_eq!((stand.lists(), stand.checks()), (lists + 1, 0));
+    let params = json!({"id": stand.project, "on": true});
+    let code = stand.app().code("project.set_pr_status", params);
+    assert!(["project_closed", "project_not_found"].contains(&&*code));
 }
 
 /// Two folders of one project, and one of another.

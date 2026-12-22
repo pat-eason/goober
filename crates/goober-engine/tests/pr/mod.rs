@@ -113,7 +113,16 @@ impl Stand {
 
     /// End the engine in the ordinary way, and start the next one.
     pub fn next_engine(self) -> Self {
-        let scene = self.scene.after_a_stop();
+        self.with_the_next(Scene::after_a_stop)
+    }
+
+    /// The same after it was killed.
+    pub fn after_a_crash(self) -> Self {
+        self.with_the_next(|scene| scene.after_a_crash(|_| {}))
+    }
+
+    fn with_the_next(self, next: impl FnOnce(Scene) -> Scene) -> Self {
+        let scene = next(self.scene);
         let mut next = Self { scene, ..self };
         next.app().subscribe(0);
         next.set_up(json!({}));
