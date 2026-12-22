@@ -532,7 +532,10 @@ test("tasks_closed: the plan of a closed session can only be read", async ({
   await expect(button(plan.at, "Add a task")).toHaveCount(0);
   await button(plan.at, /^Marked done 1/).click();
   await head(plan.task("One")).click();
-  await expect(plan.at.locator(".tasks button:not(.task-open)")).toHaveCount(0);
+  // All that is left is to take one out of it.
+  await expect(plan.at.locator(".tasks button:not(.task-open)")).toHaveText([
+    "Move to...",
+  ]);
   await expect(plan.at.locator(".task-grip")).toHaveCount(0);
   await expect(plan.at.getByRole("textbox")).toHaveCount(0);
 });

@@ -7,9 +7,20 @@ import { keepFocus } from "../settings/parts/messages.ts";
 export const rootOf = (inside: Element | null): Element | null =>
   inside?.closest(".plan, .message") ?? null;
 
-/** Once the page has been drawn again. */
-function soon(find: () => HTMLElement | null | undefined): void {
+const FIELD = "input, textarea, [contenteditable]";
+
+/**
+ * Once the page has been drawn again. The keyboard was at `before` when the user
+ * did it. Whoever is in another field by now stays there, or what they are typing
+ * would end up in two places.
+ */
+function soon(
+  find: () => HTMLElement | null | undefined,
+  before = document.activeElement,
+): void {
   requestAnimationFrame(() => {
+    const { activeElement: now } = document;
+    if (now !== before && now?.matches(FIELD)) return;
     const found = find();
     if (found) found.focus();
     else keepFocus();
@@ -60,6 +71,7 @@ export function focusNextSuggestion(
   ].map((it) => it.dataset.suggestion);
   const at = all.indexOf(id);
   const next = [all[at + 1], all[at - 1]];
+  const before = document.activeElement;
   return () =>
     soon(() => {
       for (const id of next) {
@@ -73,7 +85,7 @@ export function focusNextSuggestion(
         rowIn(root, id) ??
         root?.querySelector<HTMLElement>("[data-add-task]")
       );
-    });
+    }, before);
 }
 
 /** They can be far below the tasks. */
@@ -101,6 +113,7 @@ export function focusNext(root: Element | null, id: string): () => void {
   const next = [all[at + 1], all[at - 1]].map(
     (it) => it?.closest<HTMLElement>("[data-task]")?.dataset.task,
   );
+  const before = document.activeElement;
   return () =>
     soon(() => {
       for (const id of next) {
@@ -110,5 +123,5 @@ export function focusNext(root: Element | null, id: string): () => void {
       return root?.querySelector<HTMLElement>(
         "[data-add-task], [data-form] input",
       );
-    });
+    }, before);
 }

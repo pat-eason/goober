@@ -84,6 +84,17 @@ test("only what would be lost counts as not saved", () => {
   expect(drafts.hasUnsaved("s")).toBe(true);
 });
 
+test("a draft follows a task that the user moves", () => {
+  const drafts = new Drafts(shelf());
+  drafts.write("p", "t1", edit("New", "Old"));
+  drafts.follow("p", "t1", "other");
+  expect(drafts.of("p").get("t1")).toEqual(edit("New", "Old", "other"));
+  expect(drafts.hasUnsaved("s")).toBe(false);
+  expect(drafts.hasUnsaved("other")).toBe(true);
+  drafts.follow("p", "never", "other");
+  expect([...drafts.of("p").keys()]).toEqual(["t1"]);
+});
+
 test("a draft goes with what it is about", () => {
   const under = shelf();
   const drafts = new Drafts(under);

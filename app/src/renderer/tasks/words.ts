@@ -125,6 +125,32 @@ export const TASK = {
   writeAgain: "Edit with these words",
 } as const;
 
+/** From the plan of one session to that of another, or to none. */
+export const MOVE = {
+  to: "Move to...",
+  what: (number: number) => `Move ${numberOf(number)} to another plan`,
+  from: (plan: string | undefined) =>
+    plan === undefined ? "From no session to" : `From the plan of ${plan} to`,
+  noSession: "No session",
+  /** The engine takes nothing into the plan of a closed one. */
+  onlyOpen: "Closed sessions aren't here. Open one again to move a task to it.",
+  isIn: (number: number, plan: string | undefined) =>
+    plan === undefined
+      ? `${numberOf(number)} is in no plan now.`
+      : `${numberOf(number)} is in the plan of ${plan} now.`,
+
+  // It wasn't as it was on the page.
+  wasMoved: (number: number, plan: string | undefined) =>
+    plan === undefined
+      ? `${numberOf(number)} is in no plan by now, so it wasn't moved.`
+      : `${numberOf(number)} is in the plan of ${plan} by now, so it wasn't moved.`,
+  wasChanged: (number: number) =>
+    `${numberOf(number)} was changed in the meantime, so it wasn't moved. Look at it again.`,
+  isClosed: (plan: string) =>
+    `${plan} is closed by now, so nothing can go into its plan.`,
+  unknown: "a session that isn't there any more",
+} as const;
+
 /** The fields in which one is written. */
 export const FORM = {
   fresh: "New task",

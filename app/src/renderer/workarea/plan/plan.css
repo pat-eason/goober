@@ -130,6 +130,10 @@
   margin-inline-start: auto;
 }
 
+.plan-group-note {
+  margin-block-end: var(--space-3);
+}
+
 .plan-count {
   color: var(--color-ink-soft);
   font-size: var(--text-interface);

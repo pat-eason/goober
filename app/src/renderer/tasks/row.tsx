@@ -4,6 +4,7 @@
 
 import type { Project, Task } from "@goober/protocol";
 import {
+  type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
   useId,
@@ -18,7 +19,16 @@ import { type Anchor, anchorOf, Menu } from "../workarea/menu.tsx";
 import { ComesAfter, chooserOf, waitsFor } from "./after.tsx";
 import { isChanged, type Words } from "./data/drafts.ts";
 import { change, type Plan } from "./data/lists.ts";
-import { DOWN, END, move, TOP, type To, UP } from "./data/move.ts";
+import {
+  DOWN,
+  END,
+  move,
+  moveTo,
+  planName,
+  TOP,
+  type To,
+  UP,
+} from "./data/move.ts";
 import {
   drafts,
   edit,
@@ -30,9 +40,10 @@ import {
 import { Grip, type GripProps } from "./drag.tsx";
 import { focusForm, focusIn, focusNext, rootOf, stayWith } from "./focus.ts";
 import { EditForm } from "./form.tsx";
+import { canMove, MoveMenu, usePlaces } from "./move-menu.tsx";
 import { Rest, Source, Title, usePlace, Versions, Warnings } from "./text.tsx";
 import { Trouble, useDoing } from "./trouble.tsx";
-import { numberOf, TASK } from "./words.ts";
+import { MOVE, numberOf, TASK } from "./words.ts";
 
 export interface RowProps {
   task: Task;
@@ -101,6 +112,13 @@ export function walk(event: KeyboardEvent<HTMLElement>): void {
   all[to]?.focus();
 }
 
+/** What is open in a row: its menu, or where the task can go. */
+interface Opened {
+  is: "more" | "places";
+  at: Anchor;
+  number: number;
+}
+
 export function TaskRow({
   task,
   project,
@@ -116,9 +134,19 @@ export function TaskRow({
   const { id, number, revision, state } = task;
   const body = useId();
   const row = useRef<HTMLLIElement>(null);
-  const [menu, setMenu] = useState<Anchor>();
-  const closes = useRef(false);
+  // Each has a number of its own. One can be opened again before the browser has
+  // told that it was closed, and has to begin anew then.
+  const [menu, setMenu] = useState<Opened>();
+  const opened = useRef(0);
+  const open = (is: Opened["is"]) => (at: Anchor) => {
+    opened.current += 1;
+    setMenu({ is, at, number: opened.current });
+  };
+  const close = () => setMenu(undefined);
   const doing = useDoing(project);
+  const others = usePlaces(project, plan);
+  // Also out of the plan of a closed session, which nothing can go into.
+  const isMovable = canMove(project, plan, others);
   const draft = useDrafts(project.id).get(id);
   const isWritten = draft !== undefined && isOpen;
   const isOpened = useOpened(id) || isWritten;
@@ -156,6 +184,14 @@ export function TaskRow({
       await change(project.id, () => call("tasks.drop", at));
       toast({ text: TASK.isDropped(number) });
     });
+  const goTo = (to: Plan, root: Element | null) =>
+    leave(root, async () => {
+      await moveTo(task, plan, to);
+      const text = MOVE.isIn(number, planName(to));
+      // There is no way back into the plan of a closed session.
+      if (isOpen) toast({ text, undo: () => moveTo(task, to, plan) });
+      else toast({ text });
+    });
 
   const place = shown.findIndex((each) => each.id === id);
   const at = () => rootOf(row.current);
@@ -167,6 +203,11 @@ export function TaskRow({
   ) => ({ id, name, ...(aside ? { aside } : {}), run: () => void run() });
   const isFirst = place === 0;
   const isLast = place === shown.length - 1;
+  const toPlaces = isMovable && (
+    <MenuButton isShown={menu?.is === "places"} show={open("places")}>
+      {MOVE.to}
+    </MenuButton>
+  );
   return (
     <li
       ref={row}
@@ -204,25 +245,18 @@ export function TaskRow({
                 {TASK.markDone}
               </Button>
             )}
-            <Button
-              weight="quiet"
+            <MenuButton
               aria-label={TASK.more(number)}
               title={TASK.more(number)}
-              aria-haspopup="menu"
-              aria-expanded={menu !== undefined}
-              // The browser closes a menu at any click outside of it, so also
-              // at this one, which would open it again.
-              onPointerDown={() => {
-                closes.current = menu !== undefined;
-              }}
-              onClick={({ currentTarget }) => {
-                if (!closes.current) setMenu(anchorOf(currentTarget));
-                closes.current = false;
-              }}
+              isShown={menu?.is === "more"}
+              show={open("more")}
             >
               <MoreIcon />
-            </Button>
+            </MenuButton>
           </div>
+        )}
+        {!isOpen && !isOpened && toPlaces && (
+          <div className="task-actions">{toPlaces}</div>
         )}
       </div>
       <Notes task={task} all={all} isOpened={isOpened} />
@@ -270,6 +304,7 @@ export function TaskRow({
                   >
                     {TASK.edit}
                   </Button>
+                  {toPlaces}
                   <Button
                     weight="quiet"
                     busy={doing.busy}
@@ -281,13 +316,15 @@ export function TaskRow({
                   </Button>
                 </div>
               )}
+              {!isOpen && toPlaces && <div className="buttons">{toPlaces}</div>}
             </>
           )}
         </div>
       )}
-      {menu && (
+      {menu?.is === "more" && (
         <Menu
-          at={menu}
+          key={menu.number}
+          at={menu.at}
           label={TASK.more(number)}
           title={
             <>
@@ -327,12 +364,60 @@ export function TaskRow({
                     ]),
               ],
             },
-            { items: [item("drop", TASK.drop, () => takeOff(at()))] },
+            {
+              items: [
+                ...(isMovable
+                  ? [item("move", MOVE.to, () => open("places")(menu.at))]
+                  : []),
+                item("drop", TASK.drop, () => takeOff(at())),
+              ],
+            },
           ]}
-          close={() => setMenu(undefined)}
+          close={close}
+        />
+      )}
+      {menu?.is === "places" && (
+        <MoveMenu
+          key={menu.number}
+          task={task}
+          plan={plan}
+          places={others}
+          at={menu.at}
+          move={(to) => void goTo(to, at())}
+          close={close}
         />
       )}
     </li>
+  );
+}
+
+/**
+ * The browser closes a menu at any click outside of it, so also at one on what
+ * opened it. That click opens nothing.
+ */
+function MenuButton({
+  isShown,
+  show,
+  ...rest
+}: {
+  isShown: boolean;
+  show: (at: Anchor) => void;
+} & Pick<ComponentProps<typeof Button>, "aria-label" | "title" | "children">) {
+  const closes = useRef(false);
+  return (
+    <Button
+      {...rest}
+      weight="quiet"
+      aria-haspopup="menu"
+      aria-expanded={isShown}
+      onPointerDown={() => {
+        closes.current = isShown;
+      }}
+      onClick={({ currentTarget }) => {
+        if (!closes.current) show(anchorOf(currentTarget));
+        closes.current = false;
+      }}
+    />
   );
 }
 

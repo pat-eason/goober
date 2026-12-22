@@ -616,7 +616,8 @@ p.under-line {
     display: none;
   }
 
-  .task-body {
+  .task-body,
+  .task:has(> .task-body) > .task-trouble {
     padding-inline-start: calc(var(--size-icon-small) + var(--space-2));
   }
 

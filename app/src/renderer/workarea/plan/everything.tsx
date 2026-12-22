@@ -38,10 +38,11 @@ export function Everything({
   const sessions = useAll("sessions");
   const has = (plan: string) =>
     groups?.some((counts) => (counts.get(plan) ?? 0) > 0) ?? false;
-  // The one that the user comes from is where they look first.
-  const others = newestFirst(sessions.values()).filter(
-    ({ id, project_id }) => project_id === project.id && id !== here.id,
-  );
+  // The one that the user comes from is where they look first, and what is in a
+  // closed one is what they look for last.
+  const others = newestFirst(sessions.values())
+    .filter(({ id, project_id }) => project_id === project.id && id !== here.id)
+    .sort((a, b) => Number(b.state === "open") - Number(a.state === "open"));
   const shown = [here, ...others].filter(({ id }) => has(id));
   return (
     <>
@@ -116,7 +117,10 @@ function Group({
         )}
       </header>
       {session === undefined && (
-        <p className="plan-covers">These are in the plan of no session.</p>
+        <p className="plan-covers plan-group-note">
+          These are in no plan. Move one to a session when you want to work on
+          it there.
+        </p>
       )}
       {parts.map(({ id, label, Group }) => (
         <Fragment key={id}>

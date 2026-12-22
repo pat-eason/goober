@@ -435,6 +435,10 @@
   color: var(--color-ink-soft);
 }
 
+.work-menu-head > span {
+  flex: none;
+}
+
 .work-menu-head bdi {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -82,6 +82,13 @@ export class Drafts {
     this.#tell();
   }
 
+  /** The user has moved the task, and goes on writing where it is now. */
+  follow(project: string, id: string, plan: Plan): void {
+    const draft = this.of(project).get(id);
+    if (draft && draft.plan !== plan)
+      this.write(project, id, { ...draft, plan });
+  }
+
   /** Its text is to be gone, or what it is about. */
   forgetWhere(isGone: (id: string, draft: Draft, project: string) => boolean) {
     for (const [project, drafts] of [...this.#all])

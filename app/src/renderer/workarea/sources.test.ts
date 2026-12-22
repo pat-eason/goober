@@ -62,6 +62,8 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   ]);
   expect(using(/\bopenPlan\(/)).toEqual([
     "tasks/to-plan.tsx",
+    // A click on "Open the plan", below a message that suggests tasks.
+    "tasks/under.tsx",
     "workarea/area.tsx",
     "workarea/plan/open.ts",
   ]);
