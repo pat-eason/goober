@@ -12,6 +12,7 @@ import {
   come,
   countOn,
   failSetup,
+  goHome,
   headingOn,
   inboxOf,
   itemOn,
@@ -190,7 +191,45 @@ test("inbox_later_elsewhere: another window puts one off that is open here", asy
   await answerOn(page, "Choose answer 1");
 });
 
-test("inbox_news: it is good to know, leads there, and doesn't count", async ({
+test("inbox_later_no_mark: agents that are put off wait nowhere, and can go on in their chat", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const { page, session } = desk;
+  await ws.open("agents");
+  await askToSpend(ws, session);
+  const inSidebar = page.locator(".tree-session", { hasText: "Payment step" });
+  const onHome = page.locator(".home-recent li", { hasText: "Payment step" });
+  const words = "waits for your answer";
+  await expect(inSidebar).toContainText(words);
+  await goHome(ws);
+  await expect(onHome).toContainText(words);
+  await expect(page.locator(".home [data-waiting]")).not.toHaveCount(0);
+
+  await laterButton(page).click();
+  await choices(page).first().click();
+  await expect(later(page)).toContainText("Agents wait for your yes to spend");
+  await expect(inSidebar).toBeVisible();
+  await expect(inSidebar).not.toContainText(words);
+  await expect(onHome).toBeVisible();
+  await expect(onHome).not.toContainText(words);
+  await expect(countOn(page)).toHaveCount(0);
+  await expect(listOn(page)).toHaveAccessibleName("Nothing is waiting for you");
+  await expect(page.locator("[data-waiting]")).toHaveCount(0);
+
+  // The question is still in its chat, for whoever goes there after all.
+  await desk.show();
+  await expect(desk.tab("Payment step")).toHaveAccessibleName(
+    "Payment step, Session",
+  );
+  const bar = page.locator('[data-bar="question"]');
+  await expect(bar.getByRole("button")).toHaveText([/./, "Stop"]);
+  await bar.getByRole("button", { name: "Stop" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect.poll(async () => (await inboxOf(ws)).later).toEqual([]);
+});
+
+test("inbox_news:it is good to know, leads there, and doesn't count", async ({
   ws,
 }) => {
   await quietShell(ws.goober);

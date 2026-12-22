@@ -51,7 +51,9 @@ function Part({
   const id = useId();
   const [isAll, setAll] = useState(false);
   if (rows.length === 0) return null;
-  const rest = rows.length - FEW;
+  // A single one takes no more room than the button for it would.
+  const few = rows.length === FEW + 1 ? rows.length : FEW;
+  const rest = rows.length - few;
   return (
     <section className="home-kept" aria-labelledby={id}>
       <header>
@@ -60,7 +62,7 @@ function Part({
         </h2>
         <p className="soft">{note}</p>
       </header>
-      <ul>{isAll ? rows : rows.slice(0, FEW)}</ul>
+      <ul>{isAll ? rows : rows.slice(0, few)}</ul>
       {rest > 0 && (
         <Button
           weight="quiet"

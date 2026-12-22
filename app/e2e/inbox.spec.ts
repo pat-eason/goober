@@ -14,6 +14,7 @@ import {
   come,
   countOn,
   failSetup,
+  goHome,
   headingOn as heading,
   inboxOf,
   itemOn,
@@ -116,7 +117,7 @@ test("inbox_question: the link leads to the message that asked", async ({
   const { page } = ws;
   const { session } = await talkAway(ws);
   await askDecision(ws, session, "Which color?");
-  await ws.open("home");
+  await goHome(ws);
   await itemOn(page).getByRole("link", { name: "Payment step" }).click();
   await expect(page.locator(".session-body")).toContainText("Which color?");
   await page.goBack();
@@ -180,7 +181,7 @@ test("inbox_double_click: the second click is not for what comes after", async (
   const { session } = await talkAway(ws);
   const first = await askDecision(ws, session, "Which color?");
   const second = await askDecision(ws, session, "Which size?");
-  await ws.open("home");
+  await goHome(ws);
   await (await answerOn(page, "Choose answer 1")).dblclick();
   await isChosen(ws, first, 1);
   await expect(heading(page)).toHaveText("Which size?");
@@ -216,7 +217,7 @@ test("inbox_elsewhere: one that is over says so, and answers nothing", async ({
   const { session } = await talkAway(ws);
   const first = await askDecision(ws, session, "Which color?");
   await askDecision(ws, session, "Which size?");
-  await ws.open("home");
+  await goHome(ws);
   await answerOn(page, "Choose answer 1");
   // Another window is faster.
   const { id, version } = first;
@@ -232,6 +233,27 @@ test("inbox_elsewhere: one that is over says so, and answers nothing", async ({
   await expect(heading(page)).toHaveText("Which size?");
   await expect(linesOn(page)).toHaveCount(0);
   expect(await chosen(ws, first)).toBe(2);
+});
+
+test("inbox_over_in_view: why nothing can be answered is seen wherever they are in it", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  await toSize(ws, 860, 600);
+  const long = "that is as long as answers can get when somebody explains ";
+  const { id, version } = await askDecision(ws, session, "Which color?", [
+    ...["Red", "Blue", "Green"].map((name) => `- ${name}, ${long.repeat(3)}`),
+    `take: 2 | because: ${long.repeat(4)}`,
+  ]);
+  await goHome(ws);
+  // Down at the buttons, with the heading above the edge.
+  await itemOn(page).evaluate((it) => it.scrollIntoView({ block: "end" }));
+  await expect(heading(page)).not.toBeInViewport();
+  await ws.call("inbox.answer", { id, version, answer: { choose: 2 } });
+  const why = itemOn(page).getByText("This doesn't wait any more.");
+  await expect(why).toBeInViewport({ ratio: 1 });
+  await expect(heading(page)).not.toBeInViewport();
 });
 
 test("inbox_stale: what has changed since is shown, and not answered", async ({
@@ -379,7 +401,7 @@ test("inbox_still: nothing that comes in moves anything or takes the keyboard", 
   const { page } = ws;
   const { session, project } = await talkAway(ws);
   await askDecision(ws, session, "Which color?");
-  await ws.open("home");
+  await goHome(ws);
   const button = await answerOn(page, "Choose answer 1");
   await box(page).fill("A text that I have begun");
   const before = await button.boundingBox();
@@ -445,7 +467,7 @@ test("inbox_same_number: Home, the top bar and the engine say the same", async (
   await askToSpend(ws, other);
   const { count, items } = await inboxOf(ws);
   expect(count.open).toBe(5);
-  await ws.open("home");
+  await goHome(ws);
   await expect(countOn(page)).toHaveAttribute("data-waiting-count", "5");
   await expect(listOn(page)).toHaveAccessibleName(
     "Five things are waiting for you",
@@ -493,7 +515,7 @@ test("inbox_many: the first ones are whole, and the number of the rest is true",
     for (const what of ["color", "size"])
       await askDecision(ws, id, `Which ${what} for ${name}?`);
   }
-  await ws.open("home");
+  await goHome(ws);
   await expect(listOn(page)).toHaveAccessibleName(
     "Eight things are waiting for you",
   );
@@ -525,7 +547,7 @@ for (const palette of ["dark", "paper", "high_contrast"])
     await askDecision(ws, session, "Which color?");
     await askToSpend(ws, session);
     await failSetup(ws, channel_id);
-    await ws.open("home");
+    await goHome(ws);
     for (const at of [0, 1, 2]) {
       const items = listOn(page).locator("[data-item]");
       const line = items.nth(at);

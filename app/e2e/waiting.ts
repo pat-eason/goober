@@ -134,6 +134,16 @@ export async function talkAway(
   return talk;
 }
 
+/**
+ * Home, once the window knows of all that waits. What it hears of later doesn't
+ * move into the list by itself, and that is for other tests.
+ */
+export async function goHome(ws: Workspace): Promise<void> {
+  const { open } = (await inboxOf(ws)).count;
+  await expect(countOn(ws.page)).toHaveText(`${open} waiting`);
+  await ws.open("home");
+}
+
 /** Come for what waits, by the number in the top bar. */
 export async function come(page: Page): Promise<void> {
   await countOn(page).click();

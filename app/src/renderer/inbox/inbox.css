@@ -246,10 +246,12 @@
   border-block: var(--edge) solid var(--color-card-edge);
 }
 
+/* The number, the first line of the answer and the name of the button stand on one
+   line, however long the answer is. */
 .waiting-answers > li {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2) var(--space-3);
   padding-block: var(--space-2);
 }
@@ -263,7 +265,6 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  align-self: start;
   width: calc(22px * var(--text-scale));
   height: calc(22px * var(--text-scale));
   border: var(--edge) solid var(--color-card-edge-strong);
@@ -313,7 +314,12 @@
   background: var(--color-control);
 }
 
+/* It stays in view while any of the item is. Somebody who has scrolled down to
+   the buttons would only see that they are gone. */
 .waiting-notice {
+  position: sticky;
+  inset-block-start: var(--space-2);
+  z-index: 1;
   padding: var(--space-2) var(--space-3);
   background: var(--color-raised);
   border-radius: var(--radius-inner);
@@ -398,6 +404,10 @@ button.kept-line:hover {
 
 .kept-line :is(time, .button) {
   flex: none;
+}
+
+.home-kept > .button {
+  margin-inline-start: calc(-1 * var(--space-3));
 }
 
 /* Something came in while there was no list. It is over the picture, so that
