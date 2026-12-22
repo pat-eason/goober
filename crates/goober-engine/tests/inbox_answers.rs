@@ -11,7 +11,8 @@ mod projws;
 mod tasks;
 mod workspace;
 
-use std::fs;
+use std::time::Duration;
+use std::{fs, thread};
 
 use chat::{REPLY_COST, Talk};
 use inbox::{Desk, FAILS};
@@ -367,6 +368,47 @@ fn inbox_setup_answer() {
     assert_eq!(desk.app().waits(), [""; 0]);
     assert_eq!(desk.app().click(&next, "run_setup_again"), stale());
     assert_eq!(desk.app().call("test.rebuild", json!({})), true);
+}
+
+/// The same when something changes after the engine has looked at the item and
+/// before the setup begins. The database is kept busy, so that the change and the
+/// click are both on their way at once and the change comes first.
+#[test]
+fn a_setup_is_looked_at_again_when_it_begins() {
+    let mut desk = Desk::new();
+    let mut other = another_window(&desk.yard.scene.engine);
+    let mut busy = another_window(&desk.yard.scene.engine);
+    let command = "echo again >>ran; exit 7";
+    let (project, repository) = desk.setup_failed("broken", command);
+    write(&desk.scene().real.join("broken/.env"), "word\n");
+    let shown = desk.app().one("setup_failed");
+
+    let a_moment = || thread::sleep(Duration::from_millis(100));
+    let busy_now = busy.send("test.busy", json!(500));
+    a_moment();
+    let with_a_file = json!({
+        "id": repository, "setup_command": command, "copy_files": [".env"],
+    });
+    let change = other.send("repository.set_setup", with_a_file);
+    a_moment();
+    let click = desk.app().click(&shown, "run_setup_again");
+    assert!(busy.answer(busy_now)["error"].is_null());
+    assert!(other.answer(change)["error"].is_null());
+    desk.scene().settled(&workspace::id(&project));
+
+    // On a slow machine the click can be first after all, and then it counts.
+    let last = "SELECT max(seq) FROM events WHERE kind =";
+    let mut seq = |kind: &str| -> u64 {
+        let found = desk.app().query(&format!("{last} '{kind}'"));
+        found[0][0].parse().expect("a number")
+    };
+    let is_first = seq("workspace.setup_started") < seq("repository.setup_changed");
+    let ran = fs::read_to_string(path(&project).join("ran")).expect("reads");
+    match click {
+        Ok(_) => assert!(is_first, "the files were other ones by then"),
+        Err(code) => assert_eq!((code.as_str(), ran.as_str()), ("item_stale", "again\n")),
+    }
+    assert!(!path(&project).join(".env").exists());
 }
 
 /// Where Goober could not run it as it is shown, it does not offer to, and says

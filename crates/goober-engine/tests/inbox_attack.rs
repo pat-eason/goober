@@ -1170,8 +1170,16 @@ impl World {
             "click in two windows" => self.click_twice(&inbox),
             _ => {
                 let there = all_of(&inbox);
+                // As it was before something of it has changed. Most of the others
+                // are gone.
+                let old = self.shown.iter().filter(|old| {
+                    let mut there = there.iter();
+                    there.any(|it| it["id"] == old["id"] && it["version"] != old["version"])
+                });
+                let old: Vec<_> = old.cloned().collect();
                 let from = match step {
                     "click on what is there" => &there,
+                    _ if self.dice.roll(3) > 0 && !old.is_empty() => &old,
                     _ => &self.shown,
                 };
                 if let Some(item) = self.dice.one_of(from).cloned() {
@@ -1199,7 +1207,7 @@ fn number(name: &str, or: u64) -> u64 {
 #[test]
 fn inbox_random_days() {
     // With this one there is something of each kind.
-    let seed = number("GOOBER_ATTACK_SEED", 21);
+    let seed = number("GOOBER_ATTACK_SEED", 24);
     let steps = number("GOOBER_ATTACK_STEPS", 120);
     println!("seed {seed}, {steps} steps");
     let mut world = World::new(seed);
