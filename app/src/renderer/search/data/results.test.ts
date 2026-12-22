@@ -1,0 +1,292 @@
+import type {
+  SearchHit,
+  SearchKind,
+  SearchResults,
+  Session,
+} from "@goober/protocol";
+import { describe, expect, test } from "vitest";
+import {
+  arrange,
+  type Entry,
+  firstOf,
+  type Kind,
+  type Listing,
+  rowsOf,
+} from "./results.ts";
+import { Searchable } from "./words.ts";
+
+const entry = (
+  kind: Entry["kind"],
+  id: string,
+  label: string,
+  synonyms: string[],
+  about = "",
+): Entry => ({
+  kind,
+  id,
+  label: new Searchable(label),
+  synonyms: synonyms.map((each) => new Searchable(each)),
+  about: new Searchable(about),
+});
+
+const entries = [
+  entry("setting", "look.palette", "Colors", ["theme", "dark mode"], "Look"),
+  entry("setting", "look.size", "Interface size", ["bigger text"], "Look"),
+  entry("action", "new-project", "New project", ["add a project"]),
+  entry("action", "new-session", "New session", ["ask"]),
+];
+
+const hit = (id: string, change: Partial<SearchHit> = {}): SearchHit => ({
+  id,
+  title: null,
+  excerpt: null,
+  state: "open",
+  channel_id: null,
+  project_id: "p",
+  session_id: null,
+  session_title: null,
+  session_first_words: null,
+  thread_id: null,
+  author: null,
+  agent_id: null,
+  created_at: 1,
+  ...change,
+});
+const plain = (text: string) => ({ text, marks: [] });
+const titled = (id: string, title: string) => hit(id, { title: plain(title) });
+const said = (id: string, text: string, change: Partial<SearchHit> = {}) =>
+  hit(id, { excerpt: plain(text), author: "user", session_id: "s", ...change });
+
+const results = (
+  groups: Partial<Record<SearchKind, SearchHit[]>>,
+  totals: Partial<Record<SearchKind, number>> = {},
+): SearchResults => ({
+  seq: 1,
+  rebuilding: false,
+  groups: Object.entries(groups).map(([name, hits]) => {
+    const kind = name as SearchKind;
+    return { kind, hits, total: totals[kind] ?? hits.length };
+  }),
+});
+
+const session = (id: string, words: string | null, created_at: number) =>
+  ({
+    id,
+    title: null,
+    first_words: words,
+    state: "open",
+    created_at,
+  }) as Session;
+
+const list = (
+  text: string,
+  change: Partial<Parameters<typeof arrange>[0]> = {},
+): Listing =>
+  arrange({
+    text,
+    only: undefined,
+    results: results({}),
+    entries,
+    sessions: [],
+    ...change,
+  });
+
+/** Each group as its name and the keys of its rows. */
+const keys = ({ groups }: Listing) =>
+  groups.map(({ id, rows }) => [id, ...rows.map(({ key }) => key)]);
+
+describe("search_results_grouping", () => {
+  test("first the best one, then a few of each kind", () => {
+    const found = results(
+      {
+        message: ["m1", "m2", "m3", "m4", "m5"].map((id) => said(id, "pay")),
+        project: [titled("p1", "Shop"), titled("p2", "Payments")],
+        session: [titled("s1", "Pay later"), titled("s2", "Fix the pay page")],
+      },
+      { message: 214 },
+    );
+    const listing = list("pay", { results: found });
+    expect(keys(listing)).toEqual([
+      // The shortest name that begins like this.
+      ["best", "project p2"],
+      ["session", "session s1", "session s2"],
+      ["project", "project p1"],
+      [
+        "message",
+        ...["m1", "m2", "m3", "m4"].map((id) => `message ${id}`),
+        "more message",
+      ],
+    ]);
+    expect(listing.total).toBe(218);
+    expect(firstOf(listing)?.key).toBe("project p2");
+    expect(list("pay", { results: found })).toEqual(listing);
+  });
+
+  test("a name that somebody is typing stays on top until it is complete", () => {
+    const found = results({
+      session: [
+        titled("s1", "New onboarding project"),
+        titled("s2", "New project page"),
+      ],
+    });
+    for (const typed of ["new p", "new pro", "new project"])
+      expect(firstOf(list(typed, { results: found }))?.key, typed).toBe(
+        "action new-project",
+      );
+  });
+
+  test("the order inside of a kind is the one of the engine", () => {
+    const found = results({
+      message: [said("m2", "b"), said("m9", "b"), said("m1", "b")],
+    });
+    const listing = list("word", { results: found });
+    expect(rowsOf(listing).map(({ key }) => key)).toEqual([
+      "message m2",
+      "message m9",
+      "message m1",
+    ]);
+  });
+
+  test("while there is only one kind there is room for more of it", () => {
+    const many = Array.from({ length: 12 }, (_, at) => said(`m${at}`, "b"));
+    const [, group] = list("word", {
+      results: results({ message: many }, { message: 12 }),
+    }).groups;
+    expect(group?.rows).toHaveLength(11);
+    expect(group?.rows.at(-1)).toMatchObject({ kind: "more", total: 12 });
+  });
+
+  test("the best one is not announced again as one of more", () => {
+    const five = Array.from({ length: 5 }, (_, at) => titled(`s${at}`, "Pay"));
+    const found = results({ session: five, project: [titled("p", "x")] });
+    const [, sessions] = list("pay", { results: found }).groups;
+    expect(sessions?.rows).toHaveLength(4);
+    expect(sessions?.rows.at(-1)?.kind).toBe("session");
+  });
+
+  test("a list of one kind has all of it, without a best one", () => {
+    const many = Array.from({ length: 50 }, (_, at) => said(`m${at}`, "b"));
+    const found = results({ message: many }, { message: 900 });
+    const listing = list("word", { results: found, only: "message" });
+    expect(listing.groups.map(({ id, rows }) => [id, rows.length])).toEqual([
+      ["message", 50],
+    ]);
+    expect(listing.total).toBe(900);
+    const only: Kind = "setting";
+    expect(keys(list("size", { results: found, only }))).toEqual([
+      ["setting", "setting look.size"],
+    ]);
+  });
+});
+
+describe("settings and actions", () => {
+  test("are found by any of their words, and say by which", () => {
+    const [row] = rowsOf(list("dark mode"));
+    expect(row).toMatchObject({
+      key: "setting look.palette",
+      known: { text: "dark mode" },
+    });
+    expect(rowsOf(list("colo"))[0]).not.toHaveProperty("known.text");
+    expect(firstOf(list("text bigger"))?.key).toBe("setting look.size");
+    // One word from here and one from there.
+    expect(firstOf(list("size look"))?.key).toBe("setting look.size");
+  });
+
+  test("another word for one gives way to something with that name", () => {
+    const found = results({ session: [titled("s", "Dark corners")] });
+    expect(firstOf(list("dark", { results: found }))?.key).toBe("session s");
+    expect(firstOf(list("theme", { results: found }))?.key).toBe(
+      "setting look.palette",
+    );
+  });
+});
+
+describe("sessions without a title", () => {
+  const sessions = [
+    session("old", "Why is the cart slow?", 1),
+    session("new", "Cart slow again\u2026", 3),
+    session("none", null, 4),
+  ];
+
+  test("are found by how they began, the newest first", () => {
+    const listing = list("cart slow", {
+      sessions,
+      results: results({ session: [titled("t", "Is the cart slow")] }),
+    });
+    expect(keys(listing)).toEqual([
+      ["best", "session new"],
+      ["session", "session t", "session old"],
+    ]);
+    expect(rowsOf(listing)[0]).toMatchObject({
+      name: { text: "Cart slow again\u2026", marks: [{ start: 0 }, {}] },
+    });
+  });
+
+  test("don't come a second time as their first message", () => {
+    const first = said("m1", "Cart slow again, and the page too", {
+      session_id: "new",
+      session_first_words: "Cart slow again\u2026",
+    });
+    const reply = { ...first, id: "m2", author: "agent" };
+    const other = { ...first, id: "m3", excerpt: plain("the cart is slow") };
+    const found = results({ message: [first, reply, other] }, { message: 30 });
+    const listing = list("cart slow", { sessions, results: found });
+    expect(rowsOf(listing).map(({ key }) => key)).toEqual([
+      "session new",
+      "session old",
+      "message m2",
+      "message m3",
+      "more message",
+    ]);
+    expect(listing.total).toBe(31);
+    // With the messages alone there is nothing else that says it.
+    const only = list("cart slow", {
+      sessions,
+      results: found,
+      only: "message",
+    });
+    expect(only.total).toBe(30);
+  });
+});
+
+describe("when there is nothing", () => {
+  test("a session about it is offered, and Return does not begin one", () => {
+    const listing = list(" quokka? ");
+    expect(rowsOf(listing)).toEqual([
+      { key: "start", kind: "start", text: "quokka?" },
+    ]);
+    expect(listing.total).toBe(0);
+    expect(firstOf(listing)).toBeUndefined();
+  });
+
+  test("it isn't offered before everything was looked through", () => {
+    expect(rowsOf(list("quokka", { results: undefined }))).toEqual([]);
+    expect(rowsOf(list("quokka", { only: "message" }))).toEqual([]);
+  });
+
+  test("words that nobody can look for find nothing", () => {
+    expect(list("?!")).toEqual({ groups: [], total: 0 });
+  });
+});
+
+describe("search_assistant_row", () => {
+  const asked = { name: "Pip", provider: "Anthropic" };
+
+  test("comes last, and Return never means it", () => {
+    for (const text of ["colors", "quokka"]) {
+      const listing = list(text, { asked });
+      expect(rowsOf(listing).at(-1)).toEqual({
+        key: "assistant",
+        kind: "assistant",
+        asked,
+      });
+      expect(firstOf(listing)?.kind).not.toBe("assistant");
+    }
+    expect(firstOf(list("quokka", { asked }))).toBeUndefined();
+  });
+
+  test("is not there while there is nobody to ask", () => {
+    for (const text of ["colors", "quokka"])
+      expect(JSON.stringify(list(text))).not.toContain("assistant");
+  });
+});
