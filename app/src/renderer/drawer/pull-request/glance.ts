@@ -20,8 +20,10 @@ export interface Glance {
   mark: MarkName;
   /** With little room. */
   word: string;
-  /** All of it, for whoever points at it or listens. */
+  /** All of it, for whoever points at it. */
   said: string;
+  /** The same for whoever listens. It has the word in it, which others can see. */
+  name: string;
   /** Only then may it look like the state of things. */
   isSure: boolean;
 }
@@ -43,6 +45,17 @@ export function readingOf(known: Known, now: number): Reading | undefined {
   return { read: status, isFresh: fresh, isSure: fresh && !doubt };
 }
 
+/**
+ * Whoever talks to the Mac says what they see on a button, so its name has that. It
+ * comes first, unless one of the sentences has it anyway.
+ */
+function inWords(word: string, sentences: string[]) {
+  const others = sentences.filter((it) => !word.includes(it));
+  const has = others.some((it) => it.includes(word));
+  const name = (has ? others : [word, ...others]).join(". ");
+  return { word, said: sentences.join(". "), name };
+}
+
 /** Nothing where there is no pull request to look for, or nobody has said yes. */
 export function glanceOf(known: Known, now: number): Glance | undefined {
   const { status } = known;
@@ -51,11 +64,11 @@ export function glanceOf(known: Known, now: number): Glance | undefined {
   if (reading) return ofReading(reading, now);
   if (status.state === "problem") {
     if (status.asked === null) return undefined;
-    const said = status.problem.message;
-    return { mark: "unknown", word: "Unknown", said, isSure: false };
+    const words = inWords("Unknown", [status.problem.message]);
+    return { mark: "unknown", ...words, isSure: false };
   }
-  const said = "Looking for the pull request";
-  return { mark: "looking", word: "Looking", said, isSure: false };
+  const words = inWords("Looking", ["Looking for the pull request"]);
+  return { mark: "looking", ...words, isSure: false };
 }
 
 function ofReading({ read, isFresh, isSure }: Reading, now: number): Glance {
@@ -66,19 +79,17 @@ function ofReading({ read, isFresh, isSure }: Reading, now: number): Glance {
   if (isFresh)
     return {
       mark: outcomeOf(read),
-      word,
-      said: [...said, `Read ${agoWords(read_at, now)}`].join(". "),
+      ...inWords(word, [...said, `Read ${agoWords(read_at, now)}`]),
       isSure,
     };
   const { note } = read.freshness;
   return {
     mark: "old",
-    word: word + notNow(read, now),
-    said: [
+    ...inWords(word + notNow(read, now), [
       ...said,
       `As of ${asOf(read_at, now)}`,
       ...(note ? [note] : []),
-    ].join(". "),
+    ]),
     isSure,
   };
 }

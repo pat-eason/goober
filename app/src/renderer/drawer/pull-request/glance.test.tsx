@@ -66,6 +66,7 @@ test("the button is only there where there is something to look for", () => {
     mark: "unknown",
     word: "Unknown",
     said: "Sign in.",
+    name: "Unknown. Sign in.",
     isSure: false,
   });
   const looking = glanceOf(known({ state: "not_read", asked: ASKED }), NOW);
@@ -77,6 +78,7 @@ test("it is sure of what was read a short time ago, and says when that was", () 
     mark: "passed",
     word: "Passed",
     said: "All 2 checks passed. Approved. Read 3 min ago",
+    name: "Passed. All 2 checks passed. Approved. Read 3 min ago",
     isSure: true,
   });
 });
@@ -97,8 +99,26 @@ test("stale_never_fresh: whatever speaks against it takes the mark and the color
     mark: "old",
     word: "Passed, earlier commit",
     said: `All 2 checks passed. Approved. As of 11:57 AM. ${note}`,
+    name: `Passed, earlier commit. All 2 checks passed. Approved. As of 11:57 AM. ${note}`,
     isSure: false,
   });
+});
+
+test("what is seen on it is in its name, and no sentence is there twice", () => {
+  const nameOf = (some: object) => {
+    const status = read() as unknown as { pull_request: object };
+    const pull_request = { ...status.pull_request, holds: [], ...some };
+    const all = { ...status, pull_request } as unknown as PrStatus;
+    return glanceOf(known(all), NOW)?.name;
+  };
+  expect(nameOf({ mergeable: "no", holds: ["Has conflicts"] })).toBe(
+    "Has conflicts. All 2 checks passed. Read 3 min ago",
+  );
+  const none = { ...(read() as object), summary: "No pull request for this" };
+  const without = { ...none, pull_request: null } as unknown as PrStatus;
+  expect(glanceOf(known(without), NOW)?.name).toBe(
+    "No pull request for this. Read 3 min ago",
+  );
 });
 
 test("a doubt that can be over in a moment only takes the color away", () => {

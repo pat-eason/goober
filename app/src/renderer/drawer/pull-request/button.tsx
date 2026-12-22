@@ -28,21 +28,20 @@ export function PullRequestButton({
 }
 
 function Says({
-  glance: { mark, word, said, isSure },
+  glance: { mark, word, said, name, isSure },
   isShown,
   drawer,
   press,
 }: Props & { glance: Glance }) {
   const id = useId();
   const tips = useTips();
-  const all = `${PULL_REQUEST}: ${said}`;
   return (
     <>
       <button
         type="button"
         className="pr-button"
         data-sure={isSure || undefined}
-        aria-label={all}
+        aria-label={`${PULL_REQUEST}: ${name}`}
         aria-expanded={isShown}
         aria-controls={drawer}
         onClick={press}
@@ -71,7 +70,7 @@ function Says({
           stay={tips.stay}
           out={tips.out}
         >
-          {all}
+          {PULL_REQUEST}: {said}
         </Tip>
       )}
     </>
