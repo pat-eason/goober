@@ -495,27 +495,22 @@ p.under-line {
   flex: none;
 }
 
-.under-what,
+/* How many there are, and how many wait, is always there in full. */
+.under-what {
+  min-width: 0;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+/* These have what is left. They are gone before the words above need a second
+   line, which is why they shrink so much faster. */
 .under-titles {
+  flex-shrink: 1000000;
   min-width: 0;
   overflow: hidden;
+  padding-inline-start: var(--space-1);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* How many there are is always there. Only a very long name is cut. */
-.under-what {
-  flex-shrink: 0;
-  max-width: calc(100% - 3 * var(--space-5));
-  color: var(--color-ink);
-}
-
-.under-titles {
-  padding-inline-start: var(--space-1);
-}
-
-.under-open[aria-expanded="true"] > .under-what {
-  white-space: normal;
 }
 
 /* The titles stay behind what says how many they are. */

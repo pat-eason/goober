@@ -235,7 +235,11 @@ function SetAside({
       <h4 id={id}>
         {ASIDE.title} <span className="plan-count">{tasks.length}</span>
       </h4>
-      <p className="tasks-note">{ASIDE.why}</p>
+      <p className="tasks-note">
+        {ASIDE.why(tasks.length)}
+        {/* In the plan of a closed session nothing can be done with them. */}
+        {props.isOpen && ` ${ASIDE.waits(tasks.length)}`}
+      </p>
       <ul className="tasks">
         {tasks.map((task) => (
           <AsideRow key={task.id} task={task} {...props} />

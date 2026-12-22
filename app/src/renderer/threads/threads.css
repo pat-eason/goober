@@ -580,7 +580,8 @@ nav.thread-map + .thread .thread-title::before {
   field-sizing: content;
 }
 
-.facts-before {
+/* Boxes and no bullets, so it isn't set in from the left as a list in a dialog. */
+:is(.dialog, .ending) > .facts-before {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);

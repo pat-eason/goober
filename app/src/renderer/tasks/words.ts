@@ -318,10 +318,48 @@ export const DELETED = {
   ],
 } as const;
 
+/** What becomes of the tasks that came up in a thread, before that ends. */
+export const ENDED = {
+  // It is let go.
+  skipped: (of: number) =>
+    of === 1
+      ? "The task suggestion from it that still waits for your yes will be skipped."
+      : `${amount.format(of)} task suggestions from it still wait for your yes, and will be skipped.`,
+  setAside: (of: number) =>
+    of === 1
+      ? "The task that you added from it stays, set aside until you say what becomes of it."
+      : `The ${tasksOf(of)} that you added from it stay, set aside until you say what becomes of them.`,
+  /** Some are where the user moved them. */
+  elsewhere: (of: number, all: number) => {
+    const plan = "in this session's plan any more.";
+    if (all === 1) return `It isn't ${plan}`;
+    if (of === all) return `None of them is ${plan}`;
+    return `${several(of, "of them isn't", "of them aren't")} ${plan}`;
+  },
+
+  // It comes back, or goes on in a session of its own.
+  stay: (of: number) =>
+    of === 1
+      ? "The task that you added from it stays as it is."
+      : `The ${tasksOf(of)} that you added from it stay as they are.`,
+  wait: (of: number) =>
+    of === 1
+      ? "One suggestion from it still waits for your yes in the plan."
+      : `${suggestionsOf(of)} from it still wait for your yes in the plan.`,
+  startsEmpty: "The plan of the new session starts empty.",
+} as const;
+
 /** From a thread that was let go. */
 export const ASIDE = {
   title: "Set aside",
-  why: "The thread that they came up in was let go. They wait here until you say what becomes of them.",
+  why: (of: number) =>
+    of === 1
+      ? "It came up in a thread that you let go."
+      : "They came up in threads that you let go.",
+  waits: (of: number) =>
+    of === 1
+      ? "It waits here until you say what becomes of it."
+      : "They wait here until you say what becomes of them.",
   keep: "Keep on the list",
   isKept: (number: number) => `${numberOf(number)} is on the list again.`,
 } as const;

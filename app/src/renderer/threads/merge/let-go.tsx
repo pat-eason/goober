@@ -7,6 +7,8 @@ import { Confirm } from "../../settings/parts/confirm.tsx";
 import { toast } from "../../settings/parts/messages.ts";
 import { Problem } from "../../settings/parts/parts.tsx";
 import { call } from "../../shell/engine.ts";
+import { ofLetGo } from "../../tasks/data/ended.ts";
+import { useTaskCounts } from "../../tasks/deleted.tsx";
 import { put } from "../data/threads.ts";
 import type { Threads } from "../data/tree.ts";
 import { nameOfLine, nameOfThread } from "../names.tsx";
@@ -40,6 +42,8 @@ export function LetGo({
       wanted = false;
     };
   }, [id]);
+  const tasks = useTaskCounts("thread", id, session.id);
+  const problems = problem ?? tasks.problem;
   const name = nameOfThread(threads, thread);
   const into = preview?.into;
   const to = nameOfLine(
@@ -55,6 +59,7 @@ export function LetGo({
         put(await call("thread.discard", { id }));
         toast({ text: `You let ${name} go. Nothing from it went back.` });
       }}
+      isAsking={tasks.isAsking || (!preview && problem === undefined)}
       close={close}
     >
       <p>
@@ -68,9 +73,10 @@ export function LetGo({
           thread={thread}
           preview={{ ...preview, rerouted: false }}
           to={to}
+          tasks={tasks.counts && ofLetGo(tasks.counts)}
         />
       )}
-      {problem !== undefined && <Problem>{problem}</Problem>}
+      {problems !== undefined && <Problem>{problems}</Problem>}
       <p className="soft">This can't be undone.</p>
     </Confirm>
   );

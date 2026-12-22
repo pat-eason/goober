@@ -21,7 +21,7 @@ import { useOne } from "../nav/data/workspace.ts";
 import { DownIcon } from "../shell/icons.tsx";
 import { KindIcon } from "../workarea/kinds/icon.tsx";
 import { openPlan } from "../workarea/plan/open.ts";
-import { part, useBlock } from "./data/blocks.ts";
+import { part, useBlock, useNotTaken } from "./data/blocks.ts";
 import { useTask, useTasks } from "./data/lists.ts";
 import { setOpened, useOpened } from "./data/writing.ts";
 import { SuggestionCard } from "./suggestion.tsx";
@@ -29,7 +29,7 @@ import { Title } from "./text.tsx";
 import { Trouble, useDoing } from "./trouble.tsx";
 import { SkipAll } from "./waiting.tsx";
 import { momentOf } from "./when.ts";
-import { numberOf, SUGGESTION, TASK } from "./words.ts";
+import { ASIDE, numberOf, SUGGESTION, TASK } from "./words.ts";
 import "./tasks.css";
 
 /** The engine tells what came of a list a moment after its message has ended. */
@@ -47,6 +47,7 @@ export function MessageWithTasks({
   children: ReactNode;
 }): ReactNode {
   const block = useBlock(message);
+  const notTaken = useNotTaken(message);
   const session = useOne("sessions", message.session_id);
   const project = useOne("projects", session?.project_id ?? "");
   const agent = useOne("agents", message.agent_id ?? "");
@@ -60,6 +61,13 @@ export function MessageWithTasks({
         : new Markdown().append(before).end().blocks,
     [before],
   );
+  if (notTaken !== undefined)
+    return (
+      <>
+        {children}
+        <p className="under-line task-soft">{notTaken}</p>
+      </>
+    );
   if (!project || !session || (!block && !parted)) return children;
   const name = plainName(agent?.name, "An agent");
   return (
@@ -201,10 +209,10 @@ const Titles = ({ of }: { of: readonly Task[] }) => (
 function Answered({ of }: { of: SuggestedTask }) {
   const task = useTask(of.id);
   if (task === undefined) return null;
-  const { state, done_at } = task;
+  const { state, done_at, set_aside } = task;
   const words = {
     suggested: "",
-    open: SUGGESTION.onTheList,
+    open: set_aside ? ASIDE.title : SUGGESTION.onTheList,
     asked: TASK.asked,
     done: TASK.markedDone(momentOf(done_at ?? 0, Date.now())),
     dropped: SUGGESTION.offTheList,

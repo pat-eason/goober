@@ -37,6 +37,9 @@ test("nothing is taken from a text when something would be left out by that", ()
     `TASKS:\n${ONE}\n  in the garden`,
     `TASKS:\n${ONE}\nTASKS:\n${TWO}`,
     `\`\`\`\nTASKS:\n${ONE}\n\`\`\``,
+    // With a question to the user the engine takes neither.
+    `DECISION: Which ones?\n- Red\n- Blue\n\nTASKS:\n${ONE}`,
+    `> DECISION: Which ones?\n\nTASKS:\n${ONE}`,
   ])
     expect(part(text), text).toBeUndefined();
 });

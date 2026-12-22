@@ -36,6 +36,7 @@ import type {
   CreateChannel,
   CreateProject,
   CreateSession,
+  DecisionBlock,
   DraftMerge,
   EditTask,
   Empty,
@@ -51,6 +52,7 @@ import type {
   ListAll,
   ListChannels,
   ListCodingRuns,
+  ListDecisionBlocks,
   ListElsewhere,
   ListFiles,
   ListMessages,
@@ -288,6 +290,7 @@ export interface Calls {
   "tasks.leave_out": Call<LeaveOutTask, Versioned<TaskReview>>;
   "tasks.confirm": Call<ConfirmTasks, Versioned<TasksConfirmed>>;
   "tasks.of_run": Call<ById, Versioned<RunTasks>>;
+  "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;

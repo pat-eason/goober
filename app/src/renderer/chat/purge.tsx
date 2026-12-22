@@ -44,6 +44,11 @@ const COPIES: Record<string, readonly [string, string]> = {
     "threads, with everything said in them",
   ],
   task: DELETED.copies,
+  decided: ["decision that you made", "decisions that you made"],
+  decision: [
+    "message that told agents of a decision",
+    "messages that told agents of decisions",
+  ],
 };
 const OTHER = ["other text", "other texts"] as const;
 
@@ -109,7 +114,7 @@ export function PurgeDialog({
   const calm = useRef<HTMLButtonElement>(null);
   const [result, setResult] = useState<ChatPurge>();
   const { busy, problem, run } = useAction();
-  const tasks = useTaskCounts(of, what);
+  const tasks = useTaskCounts(of, what, session);
   const id = useId();
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();

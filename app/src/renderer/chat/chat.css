@@ -744,6 +744,15 @@
     padding-inline: var(--space-4);
   }
 
+  /* The numbers of the plan and the threads are beside it. */
+  .session-header > .button > .word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
   .talk-end {
     margin: 0 8px 8px;
   }
@@ -753,7 +762,7 @@
    leave their word, and the agents their names, to the tooltip and to a screen
    reader, so that each header and each field keeps to one row. */
 @container session (width < 520px) {
-  :is(.session-header, .composer-row) > .button > .word,
+  .composer-row > .button > .word,
   .session-header [data-level="calm"] > .name,
   .session-header .context-chip:not([data-level]) > .name {
     position: absolute;

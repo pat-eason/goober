@@ -38,6 +38,8 @@ test("tasks_copy: a suggestion is skipped, and a task is dropped", () => {
     "SUGGESTION.areSkipped",
     "SUGGESTION.hasMoved",
     "SUGGESTION.isOver",
+    // With the thread that it came up in.
+    "ENDED.skipped",
   ]);
   // Also where an agent suggests that a task goes.
   expect(having(/\bdrop/i)).toEqual([

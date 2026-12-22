@@ -11,6 +11,7 @@ export function Confirm({
   title,
   action,
   run: job,
+  isAsking = false,
   close,
   children,
 }: {
@@ -18,6 +19,8 @@ export function Confirm({
   /** On the button, so it says what happens and not "OK". */
   action: string;
   run: () => Promise<unknown>;
+  /** What goes and what stays isn't known yet, so nobody can say yes to it. */
+  isAsking?: boolean;
   /** It is closed, whether or not it was done. */
   close: () => void;
   children: ReactNode;
@@ -47,7 +50,7 @@ export function Confirm({
       <div className="buttons">
         <Button
           weight="main"
-          busy={busy}
+          busy={busy || isAsking}
           onClick={async () => {
             if (await run(job)) dialog.current?.close();
           }}
