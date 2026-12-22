@@ -82,7 +82,7 @@ pub use error::StoreError;
 pub use event::{
     Actor, ContentId, ContentKind, EntityId, EventRecord, Id, NewEvent, RowChange, Value,
 };
-pub use inbox::{InboxKey, InboxVersion};
+pub use inbox::{InboxKey, InboxVersion, PutOff};
 pub use projection::Change;
 pub use purge::{PurgeBlock, PurgeOutcome};
 pub use readers::Reader;

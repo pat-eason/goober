@@ -31,18 +31,34 @@ fn one_time_for_each_item() {
     let store = Store::open(dir.path()).expect("opens");
     let (run, other) = (Id::new(), Id::new());
     let version = |number| InboxVersion::default().id(&run).number(number);
-    put_off(&store, key("run_asks", Some(&run)), version(1), 10, Some(20));
+    put_off(
+        &store,
+        key("run_asks", Some(&run)),
+        version(1),
+        10,
+        Some(20),
+    );
     put_off(&store, key("run_asks", Some(&other)), version(1), 11, None);
     put_off(&store, key("day", None), version(3), 12, Some(20));
     // The last one counts.
-    put_off(&store, key("run_asks", Some(&run)), version(2), 13, Some(30));
+    put_off(
+        &store,
+        key("run_asks", Some(&run)),
+        version(2),
+        13,
+        Some(30),
+    );
     let here = format!("run_asks {run} {run}.2 13 30");
     let there = format!("run_asks {other} {run}.1 11 ");
     let day = format!("day  {run}.3 12 20");
     assert_eq!(rows(&store), [there.clone(), day.clone(), here.clone()]);
 
-    let kept = [key("run_asks", Some(&run)), key("day", None)];
-    let done = store.write(move |tx| tx.keep_put_off(&kept));
+    let done = store.write(|tx| {
+        tx.keep_put_off(|it| {
+            assert!(it.about.is_empty() || it.kind == "run_asks");
+            it.since > 11 && it.until > Some(19)
+        })
+    });
     done.expect("forgets the rest");
     assert_eq!(rows(&store), [day.clone(), here]);
     let gone = key("run_asks", Some(&run));

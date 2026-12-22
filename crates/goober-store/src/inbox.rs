@@ -20,9 +20,20 @@ pub struct InboxKey {
 
 impl InboxKey {
     /// As in the column `about`.
-    fn about(&self) -> &str {
+    pub fn about(&self) -> &str {
         self.about.as_ref().map_or("", Id::as_str)
     }
+}
+
+/// Something that was put off, as it is stored. Both times are milliseconds since
+/// 1970.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PutOff {
+    pub kind: String,
+    /// Empty for something that is about all of Goober.
+    pub about: String,
+    pub since: i64,
+    pub until: Option<i64>,
 }
 
 /// What an item was when somebody saw it: ids and numbers, in a fixed order.
@@ -81,21 +92,21 @@ impl WriteTx<'_> {
         Ok(())
     }
 
-    /// Forget all but these, for those that do not hide anything any more.
-    pub fn keep_put_off(&mut self, those: &[InboxKey]) -> Result<()> {
-        let all = self.query("SELECT kind, about FROM inbox_later", [], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    /// Forget what `keep` says no to.
+    pub fn keep_put_off(&mut self, keep: impl Fn(&PutOff) -> bool) -> Result<()> {
+        let all = "SELECT kind, about, put_off_ts, until_ts FROM inbox_later";
+        let all = self.query(all, [], |row| {
+            Ok(PutOff {
+                kind: row.get(0)?,
+                about: row.get(1)?,
+                since: row.get(2)?,
+                until: row.get(3)?,
+            })
         })?;
-        let kept = |kind: &str, about: &str| {
-            let mut those = those.iter();
-            those.any(|it| it.kind == kind && it.about() == about)
-        };
-        for (kind, about) in all {
-            if !kept(&kind, &about) {
-                self.db
-                    .prepare_cached("DELETE FROM inbox_later WHERE kind = ?1 AND about = ?2")?
-                    .execute([&kind, &about])?;
-            }
+        for it in all.into_iter().filter(|it| !keep(it)) {
+            self.db
+                .prepare_cached("DELETE FROM inbox_later WHERE kind = ?1 AND about = ?2")?
+                .execute([it.kind, it.about])?;
         }
         Ok(())
     }
