@@ -496,6 +496,29 @@ test("files_tree_marks: folder by folder, with what git says in words", async ({
   await expect(fileOf(page, "zebra.txt, New")).toBeVisible();
 });
 
+test("drawer_not_a_mode: it is beside the work, which stays as it is", async ({
+  ws,
+}) => {
+  const { desk } = await onBranch(ws);
+  const { page } = desk;
+  await toSize(ws, 1440, 900);
+  const bar = page.getByRole("banner");
+  const before = await desk.drawn();
+  await desk.press(TOGGLE);
+  await expect(drawerOf(page)).toBeVisible();
+  for (const name of ["Files", "Changes"] as const) {
+    await partOf(page, name).click();
+    await expect(partOf(page, name)).toHaveAttribute("aria-selected", "true");
+    expect(await desk.drawn()).toBe(before);
+  }
+  // One button opens it, and nothing up there turns the screen into another.
+  const buttons = bar.getByRole("button");
+  await expect(buttons).toHaveCount(1);
+  await expect(buttons).toHaveAccessibleName("Files and changes");
+  for (const role of ["tab", "radio", "switch"] as const)
+    await expect(bar.getByRole(role)).toHaveCount(0);
+});
+
 test("first_opening: changes come first, and files where there is no git", async ({
   ws,
 }) => {
