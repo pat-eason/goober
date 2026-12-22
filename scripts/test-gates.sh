@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Proves every gate can fail. Each case builds a throwaway git repo in a temp
 # directory, seeds one bad input, and asserts the gate exits non-zero; a clean
-# repo must pass. Also proves the plans_excluded rule (AC4) with a control.
+# repo must pass. Also proves the plans_excluded rule with a control.
 # Nothing here touches the real repo. Usage: test-gates.sh
 set -uo pipefail
 
@@ -80,7 +80,7 @@ for gate in "$src"/scripts/check-*.sh; do
   expect_pass "clean tree" "$clean" "$g"
 done
 
-# --- plans_excluded (AC4) ---------------------------------------------------
+# --- plans_excluded ---------------------------------------------------------
 # Control: without the init script, a careless `git add .` stages __plans__/.
 ctl=$(mktemp -d "$work/ctl.XXXXXX")
 git -C "$ctl" init -q -b main
@@ -158,6 +158,16 @@ seed_fail "naming_litellm window title" $G app/src/main/window.ts "const w = { t
 seed_fail "naming_litellm document title" $G app/src/renderer/a.ts 'document.title = "LiteLLM";'
 seed_pass "naming_litellm docs" $G docs/a.md 'Goober can use a LiteLLM that you run.'
 seed_pass "naming_litellm a heading" $G app/src/renderer/a.tsx 'const page = { title: "LiteLLM" };'
+seed_fail "naming_codex package name" $G app/package.json '{"name": "goober-codex"}'
+seed_fail "naming_codex crate" $G crates/x/Cargo.toml 'name = "codex-desk"'
+seed_fail "naming_codex appId" $G app/builder.yml 'appId: com.example.codex'
+seed_fail "naming_codex productName" $G app/builder.yml 'productName: Goober for Codex'
+seed_fail "naming_codex window title" $G app/src/main/window.ts "const w = { title: 'Codex' };"
+seed_fail "naming_codex document title" $G app/src/renderer/index.html '<title>Codex</title>'
+seed_fail "naming_codex feature constant" $G crates/x/src/a.rs 'const FEATURE_NAME: &str = "Codex panel";'
+seed_pass "naming_codex docs" $G docs/a.md 'Goober runs Codex in a terminal.'
+seed_pass "naming_codex a table of names" $G app/src/renderer/a.ts 'const NAMES = { codex: "Codex" };'
+seed_pass "naming_codex starting it" $G crates/x/src/a.rs 'Command::new("codex")'
 
 # --- check-data-dir ---------------------------------------------------------
 G=check-data-dir
@@ -1004,7 +1014,8 @@ expect_registry fails "a long text" "$(changed 'Moves no folder.' "Moves no fold
   'more than 140 characters'
 expect_registry fails "a dash" "$(changed 'Moves no folder.' "Moves nothing $(printf '\342\200\224') no folder.")" 'only plain ASCII'
 expect_registry fails "British spelling" "$(changed 'Moves no folder.' 'Changes no colour.')" 'not American spelling'
-expect_registry fails "a placeholder" "$(changed 'Moves no folder.' 'Moves no {folder}.')" 'signs that belong to code'
+expect_registry fails "the name of a coding tool" "$(changed 'Moves no folder.' 'Starts no Codex.')" 'right for any coding tool'
+expect_registry fails "a placeholder""$(changed 'Moves no folder.' 'Moves no {folder}.')" 'signs that belong to code'
 r=$(registry_repo "$ALL"); put "$r" tools/registry/run.sh 'true'
 expect_registry fails "a program beside it" "$r" 'run.sh: only README.md'
 r=$(registry_repo "$ALL"); chmod +x "$r/tools/registry/U1.toml"

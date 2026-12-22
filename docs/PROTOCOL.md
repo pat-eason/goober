@@ -2066,12 +2066,26 @@ Codex (`codex`). A new run uses the project's `coding_tool`, or else the setting
 | `coding_run.seen` | `ById` | `Empty`. The user has looked. See [Looking at a run](#looking-at-a-run) |
 | `coding_run.park` | `ById` | `Versioned<CodingRun>`, once its program has ended |
 | `coding_run.resume` | `ResumeCodingRun` | `Versioned<CodingRun>`, in a new terminal |
-| `coding_tool.check` | `CheckCodingTool` | `CodingToolChecked` |
+| `coding_tool.check` | `CheckCodingTool` | `CodingToolChecked`: its version, where it is, and whether Goober can start it. A tool that is not there is an error |
 | `coding_tool.set_path` | `SetCodingToolPath` | `Empty` |
+| `coding_tool.hooks` | `ShowCodingToolHooks` | `CodingToolHooks`: what the user has to trust in the tool itself, exactly as Goober passes it. Starts nothing |
 | `coding_tool.project_settings` | `ProjectToolSettings` | `ProjectToolSettingsFound`: the tool's own settings folders, such as `.codex`, that a run in that folder would read. None is opened |
 
 A run has a terminal, `terminal_id`, with which everything in
 [Terminals](#terminals) works. Typing is done there. Ending it there ends the run.
+
+`coding_tool.check` starts the user's login shell, which can take some seconds,
+so ask when somebody wants to know and not all the time. Only a version that is
+neither `too_old` nor `unsupported` can be started. `path` is for showing: what a
+run starts is looked for again.
+
+`coding_tool.set_path` takes an absolute path, or one that begins with `~/`. What
+it leads to has to be a program that the user can run, and its name has to begin
+with that of the tool's own program, `claude` or `codex`: Goober starts it to ask
+for its version, and a name that has nothing to do with the tool is a mistake
+that is better found before that. Links are followed. The file is looked at again
+before each use. The shell comes first: the path counts only when that finds
+nothing.
 
 ### Starting one
 
@@ -2210,10 +2224,15 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 |---|---|
 | `coding_run_not_found` | |
 | `coding_tool_not_found` | Neither the shell nor the setting leads to it |
-| `coding_tool_silent` | It did not say its version, within 20 seconds |
+| `coding_tool_silent` | It is there and did not say its version, within 20 seconds |
+| `login_shell_silent` | From `coding_tool.check`: the user's shell did not get through its start-up files within that time, so nothing could be looked for |
 | `coding_tool_too_old` | Goober needs Claude Code 2.1.335, for the hook that tells of an interrupted turn, and Codex 0.179.0 |
 | `codex_version_unsupported` | Its `--help` does not list `--no-daemon`, or a prompt after the options. Nothing was started |
-| `coding_tool_unknown`, `coding_tool_path_invalid` | |
+| `coding_tool_unknown` | Goober runs no tool with this name |
+| `coding_tool_path_invalid` | Not an absolute path, too long, or with control characters in it |
+| `coding_tool_path_missing`, `coding_tool_path_folder` | There is nothing there, or a folder |
+| `coding_tool_path_not_program` | It is no file that the user can run |
+| `coding_tool_path_other_program` | The name of the file does not begin with that of the tool's program |
 | `project_not_found`, `project_closed`, `session_not_found` | |
 | `workspace_not_ready` | |
 | `folder_not_in_project` | Also for a link inside of the workspace that leads out of it |

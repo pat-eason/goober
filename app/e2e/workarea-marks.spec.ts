@@ -84,6 +84,8 @@ test("waiting_tab_amber: behind other tabs, and Command U goes there", async ({
   await desk.terminalBy("Meta+t");
   const run = await runIn(desk);
   await run.works();
+  // It comes to the front once this window has heard of it.
+  await expect(desk.tab(TOOL)).toHaveAttribute("aria-selected", "true");
   await desk.tab("Terminal 1").click();
   await desk.press("Meta+u");
   await expect(desk.toast.last()).toHaveText(
@@ -682,8 +684,9 @@ test("kinds_register: every kind is a tab like the others, beside terminals and 
   await desk.tab("A file").click();
   await desk.moveTo("Into the pane with A thread");
   await expect(field("A file")).toHaveValue("typed");
-  const { layout } = await desk.stored();
-  expect(layout).toMatchObject({ split: { direction: "row" } });
+  await expect
+    .poll(async () => (await desk.stored()).layout)
+    .toMatchObject({ split: { direction: "row" } });
 
   // They close at once, and only the tab goes.
   await desk.press("Meta+w");
@@ -695,6 +698,9 @@ test("kinds_register: every kind is a tab like the others, beside terminals and 
   expect(await violations(desk.page)).toEqual([]);
 
   // An app that doesn't have them says so, and keeps their tabs.
+  await expect
+    .poll(async () => JSON.stringify(await desk.stored()))
+    .not.toContain(things.file);
   await ws.goober.close();
   await ws.launch();
   await desk.show();

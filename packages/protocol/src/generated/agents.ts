@@ -162,9 +162,55 @@ export type CodingToolChecked = {
   too_old: boolean;
   oldest: string;
   /**
+   * It is new enough and still does not take what Goober passes to it.
+   */
+  unsupported: boolean;
+  /**
+   * Where it is. Null when the shell started it and did not say where.
+   */
+  path: string | null;
+  /**
    * It was found at the path that the user set, and not by their shell.
    */
   at_path: boolean;
+};
+
+export type CodingToolHook = {
+  /**
+   * In the tool's own words, such as `Stop`.
+   */
+  event: string;
+  /**
+   * Shell text, as the tool gets it and shows it.
+   */
+  command: string;
+};
+
+/**
+ * The answer of `coding_tool.hooks`: what the user has to trust in the tool
+ * itself before it reports anything. Goober can neither do that nor see it.
+ */
+export type CodingToolHooks = {
+  /**
+   * All that Goober passes to the tool, exactly as it does. Empty for a tool
+   * that runs them without asking.
+   */
+  to_trust: Array<CodingToolHook>;
+  /**
+   * How each of the commands begins. The word after it is the event, and then
+   * the command is over.
+   */
+  begins: string | null;
+  /**
+   * The same hooks as lines for the tool's own settings file, for a user who
+   * wants to put them there. Goober does not open that file.
+   */
+  by_hand: string | null;
+  /**
+   * Whether the newest run with this tool has reported anything. Null when
+   * there was none.
+   */
+  last_run_reported: boolean | null;
 };
 
 /**
@@ -231,11 +277,17 @@ export type ResumeCodingRun = {
 export type SetCodingToolPath = {
   tool: string;
   /**
-   * An absolute path to the program. It is used only when the user's shell
-   * does not find the tool. Left out, there is none.
+   * An absolute path to the program, or one that begins with `~/`. The name of
+   * the file has to begin with that of the tool's program. It is used only
+   * when the user's shell does not find the tool. Left out, there is none.
    */
   path?: string;
 };
+
+/**
+ * Parameters of `coding_tool.hooks`.
+ */
+export type ShowCodingToolHooks = { tool: string };
 
 /**
  * Parameters of `coding_run.start`.

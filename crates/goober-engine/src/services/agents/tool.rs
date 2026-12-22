@@ -6,15 +6,23 @@
 //! Codex's help), and nothing else, each time, because these tools update
 //! themselves.
 //!
+//! That path is a program that Goober starts. Only the user can set it, and it
+//! is looked at when it is set and again before each use: an absolute path to a
+//! file that can be run and has the name of the tool. The shell gets it as an
+//! argument, never as a part of what it reads.
+//!
 //! Which tool a run uses: the project's own choice, or else the setting
 //! `tools.build_with`. A run that goes on keeps the tool it was started with.
 
 use std::future::pending;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use goober_agents::{CodingAgentAdapter, Version, registry};
-use goober_protocol::agents::{CheckCodingTool, CodingToolChecked, SetCodingToolPath};
+use goober_protocol::agents::{
+    CheckCodingTool, CodingToolChecked, CodingToolHook, CodingToolHooks, SetCodingToolPath,
+    ShowCodingToolHooks,
+};
 use goober_protocol::message::Empty;
 use goober_protocol::workspace::Limits;
 use goober_store::Actor;
@@ -27,7 +35,7 @@ use crate::services::project_workspace_runner::{Output, Run, StopWith};
 use crate::services::settings;
 use crate::services::workspace::{Rows, WorkspaceError};
 
-use super::{Agents, refused};
+use super::{Agents, refused, rows};
 
 /// An adapter, from [`registry`].
 pub(super) type Adapter = &'static dyn CodingAgentAdapter;
@@ -86,63 +94,73 @@ impl Agents {
     /// takes what Goober passes.
     pub(super) async fn find_tool(&self, adapter: Adapter) -> Result<Found, WorkspaceError> {
         let found = self.look_for_tool(adapter).await?;
-        let (title, oldest) = (adapter.title(), adapter.oldest());
-        if found.version < oldest {
-            return Err(WorkspaceError::refused(
+        let found = found.ok_or_else(|| not_found(adapter))?;
+        let title = adapter.title();
+        match self.fit(&found).await? {
+            Fit::Fits => Ok(found),
+            Fit::TooOld => Err(WorkspaceError::refused(
                 "coding_tool_too_old",
                 format!(
-                    "this {title} is too old for Goober, which needs {oldest} or newer; update it"
+                    "this {title} is too old for Goober, which needs {} or newer; update it",
+                    adapter.oldest()
                 ),
-            ));
+            )),
+            Fit::Unsupported => Err(WorkspaceError::refused(
+                adapter.unsupported(),
+                format!(
+                    "this {title} ({}) does not take what Goober passes to it; update it",
+                    found.version
+                ),
+            )),
         }
-        if let Some(args) = adapter.probe_args() {
-            let printed = self.ask(adapter, &found.program, args).await?;
-            if !printed.is_some_and(|it| adapter.supports(&it)) {
-                return Err(WorkspaceError::refused(
-                    adapter.unsupported(),
-                    format!(
-                        "this {title} ({}) does not take what Goober passes to it; update it",
-                        found.version
-                    ),
-                ));
-            }
-        }
-        Ok(found)
     }
 
-    async fn look_for_tool(&self, adapter: Adapter) -> Result<Found, WorkspaceError> {
+    /// Whether Goober can start what was found.
+    async fn fit(&self, found: &Found) -> Result<Fit, WorkspaceError> {
+        let adapter = found.adapter;
+        if found.version < adapter.oldest() {
+            return Ok(Fit::TooOld);
+        }
+        let Some(args) = adapter.probe_args() else {
+            return Ok(Fit::Fits);
+        };
+        let printed = self.ask(adapter, &found.program, args).await?;
+        Ok(if printed.is_some_and(|it| adapter.supports(&it)) {
+            Fit::Fits
+        } else {
+            Fit::Unsupported
+        })
+    }
+
+    /// None when neither the shell nor the setting leads to it.
+    async fn look_for_tool(&self, adapter: Adapter) -> Result<Option<Found>, WorkspaceError> {
         let name = adapter.program();
         if let Some(version) = self.ask_version(adapter, name).await? {
-            return Ok(Found {
+            return Ok(Some(Found {
                 name: adapter.name(),
                 program: name.to_owned(),
                 adapter,
                 version,
                 at_path: false,
-            });
+            }));
         }
         let key = adapter.path_setting();
         let path = self.read(move |r| Ok(settings::current(r, key)?)).await?;
         if let Some(path) = path.as_str()
-            && is_program(Path::new(path))
-            && let Some(version) = self.ask_version(adapter, path).await?
+            && wrong_path(adapter, Path::new(path)).is_none()
         {
-            return Ok(Found {
+            // It is there, so one that cannot be started is not missing.
+            let version = self.ask_version(adapter, path).await?;
+            let version = version.ok_or_else(|| silent(adapter))?;
+            return Ok(Some(Found {
                 name: adapter.name(),
                 program: path.to_owned(),
                 adapter,
                 version,
                 at_path: true,
-            });
+            }));
         }
-        Err(WorkspaceError::refused(
-            "coding_tool_not_found",
-            format!(
-                "your login shell does not find {}; install it, or set the path to it in the \
-                 settings",
-                adapter.title()
-            ),
-        ))
+        Ok(None)
     }
 
     /// None when there is no such program.
@@ -167,6 +185,12 @@ impl Agents {
         program: &str,
         args: &[&str],
     ) -> Result<Option<String>, WorkspaceError> {
+        let printed = self.ask_shell(program, args).await;
+        printed.ok_or_else(|| silent(adapter))
+    }
+
+    /// The same. None when nothing came to its end in time.
+    async fn ask_shell(&self, program: &str, args: &[&str]) -> Option<Option<String>> {
         let argv: Vec<_> = [program]
             .into_iter()
             .chain(args.iter().copied())
@@ -177,37 +201,75 @@ impl Agents {
             let env = login.environment()?.set("TERM", "dumb")?;
             Ok::<_, crate::spawn::SpawnError>(login.run_unseen(env, argv))
         });
-        let program = ready.await.map_err(|_| silent(adapter))?;
-        let program = program.map_err(|_| silent(adapter))?;
         let run = Run {
             label: "coding tool version",
-            program,
+            program: ready.await.ok()?.ok()?,
             input: Vec::new(),
             output: Output::Keep { most: OUTPUT },
             time: self.limits().version,
             stop_with: StopWith::HangUp,
             stop: Box::pin(pending()),
         };
-        let done = run.to_its_end().await.map_err(|_| silent(adapter))?;
+        let done = run.to_its_end().await.ok()?;
         match done.end {
-            End::Exited(Some(code)) if NOT_FOUND.contains(&code) => Ok(None),
-            End::Exited(_) => Ok(Some(String::from_utf8_lossy(&done.output).into_owned())),
-            End::Stopped | End::TimedOut | End::TooMuchOutput => Err(silent(adapter)),
+            End::Exited(Some(code)) if NOT_FOUND.contains(&code) => Some(None),
+            End::Exited(_) => Some(Some(String::from_utf8_lossy(&done.output).into_owned())),
+            End::Stopped | End::TimedOut | End::TooMuchOutput => None,
         }
     }
 
-    /// Say whether the tool is there and new enough. Starts it for its version.
+    /// Where the login shell finds the tool. None when it finds none.
+    ///
+    /// A program is asked and not the shell, because Goober starts a program: a
+    /// shell also knows short names that somebody gave to a command, and those
+    /// lead nowhere here.
+    async fn place(&self, adapter: Adapter) -> Result<Option<String>, WorkspaceError> {
+        let name = adapter.program();
+        let printed = self.ask_shell(WHICH, &[name]).await.ok_or_else(|| {
+            refused(
+                "login_shell_silent",
+                "your login shell did not get through its start-up files, so nothing could be \
+                 looked for; open a terminal to see what it waits for",
+            )
+        })?;
+        // What the start-up files print comes before it.
+        let last = printed.as_deref().and_then(|it| it.lines().next_back());
+        let path = last.filter(|it| {
+            let path = Path::new(it);
+            path.is_absolute() && path.ends_with(name)
+        });
+        Ok(path.map(str::to_owned))
+    }
+
+    /// Say whether the tool is there, where, and whether Goober can start it.
+    /// Starts it for its version, and for what else its adapter has to know.
     pub async fn check_tool(
         &self,
         params: CheckCodingTool,
     ) -> Result<CodingToolChecked, WorkspaceError> {
         let adapter = adapter(&params.tool)?;
-        let found = self.look_for_tool(adapter).await?;
-        let oldest = adapter.oldest();
+        let (place, found) = tokio::join!(self.place(adapter), self.look_for_tool(adapter));
+        let (found, place) = match (found, place) {
+            (Ok(Some(found)), place) => (found, place.ok().flatten()),
+            // The shell is why, whatever came of the tool.
+            (_, Err(shell)) => return Err(shell),
+            (Err(err), _) => return Err(err),
+            // The shell finds it, and it cannot be started: a program that it
+            // needs itself can be missing.
+            (Ok(None), Ok(Some(_))) => return Err(silent(adapter)),
+            (Ok(None), Ok(None)) => return Err(not_found(adapter)),
+        };
+        let fit = self.fit(&found).await?;
         Ok(CodingToolChecked {
             version: found.version.to_string(),
-            too_old: found.version < oldest,
-            oldest: oldest.to_string(),
+            too_old: fit == Fit::TooOld,
+            oldest: adapter.oldest().to_string(),
+            unsupported: fit == Fit::Unsupported,
+            path: if found.at_path {
+                Some(found.program)
+            } else {
+                place
+            },
             at_path: found.at_path,
         })
     }
@@ -219,24 +281,73 @@ impl Agents {
         _origin: &AppOrigin,
         params: SetCodingToolPath,
     ) -> Result<Empty, WorkspaceError> {
-        let key = adapter(&params.tool)?.path_setting();
-        let path = params.path.filter(|it| !it.is_empty());
-        if let Some(path) = path.clone() {
-            let good = tokio::task::spawn_blocking(move || {
-                path.len() <= Limits::PATH_BYTES && is_program(Path::new(&path))
-            });
-            if !good.await.unwrap_or(false) {
-                return Err(refused(
-                    "coding_tool_path_invalid",
-                    "path: not the absolute path of a program that you can run",
-                ));
+        let adapter = adapter(&params.tool)?;
+        let path = match params.path.filter(|it| !it.is_empty()) {
+            None => None,
+            Some(path) => {
+                let looked = tokio::task::spawn_blocking(move || good_path(adapter, &path));
+                Some(looked.await.map_err(|err| super::internal(&err))??)
             }
-        }
+        };
         let path = serde_json::json!(path);
+        let key = adapter.path_setting();
         self.write(move |tx| settings::set_own(tx, Actor::User, key, &path).map(drop))
             .await?;
         Ok(Empty {})
     }
+
+    /// What the user has to trust in the tool itself, exactly as Goober passes
+    /// it. Starts nothing, and opens no file of the tool's.
+    pub async fn tool_hooks(
+        &self,
+        params: ShowCodingToolHooks,
+    ) -> Result<CodingToolHooks, WorkspaceError> {
+        let adapter = adapter(&params.tool)?;
+        let hook = super::lock(&self.inner.tools).0.clone();
+        let Some(shown) = adapter.to_trust(&hook) else {
+            return Ok(CodingToolHooks {
+                to_trust: Vec::new(),
+                begins: None,
+                by_hand: None,
+                last_run_reported: None,
+            });
+        };
+        let last = self
+            .read(move |r| rows::last_with(r, adapter.name()))
+            .await?;
+        let to_trust = shown.commands.into_iter().map(|(event, command)| {
+            let event = event.to_owned();
+            CodingToolHook { event, command }
+        });
+        Ok(CodingToolHooks {
+            to_trust: to_trust.collect(),
+            begins: Some(shown.begins),
+            by_hand: Some(shown.by_hand),
+            last_run_reported: last.map(|it| {
+                let live = self.live(&it.run.id).map(|live| live.shown());
+                it.session.is_some() || live.is_some_and(|it| it.reported_at.is_some())
+            }),
+        })
+    }
+}
+
+/// What a tool that was found is good for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    Fits,
+    TooOld,
+    /// It does not take what Goober passes to it.
+    Unsupported,
+}
+
+fn not_found(adapter: Adapter) -> WorkspaceError {
+    WorkspaceError::refused(
+        "coding_tool_not_found",
+        format!(
+            "your login shell does not find {}; install it, or set the path to it in the settings",
+            adapter.title()
+        ),
+    )
 }
 
 fn silent(adapter: Adapter) -> WorkspaceError {
@@ -254,6 +365,55 @@ fn silent(adapter: Adapter) -> WorkspaceError {
 /// Wait for the version this long. A login shell can take a while.
 pub(super) const VERSION_WAIT: Duration = Duration::from_secs(20);
 
-fn is_program(path: &Path) -> bool {
-    path.is_absolute() && path.is_file() && access(path, AccessFlags::X_OK).is_ok()
+/// Says where a program is. It takes only names, and follows no short names of
+/// the shell.
+const WHICH: &str = "/usr/bin/which";
+
+/// A path as the user gave it, once it leads to a program that can be this tool.
+fn good_path(adapter: Adapter, given: &str) -> Result<String, WorkspaceError> {
+    let path = match given.strip_prefix("~/") {
+        Some(rest) => Login::current().home().join(rest),
+        None => PathBuf::from(given),
+    };
+    if let Some(wrong) = wrong_path(adapter, &path) {
+        return Err(wrong);
+    }
+    // It was text, and so is a home folder that has been joined to text.
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Why Goober would not run what is at this path. Links are followed, because
+/// installers make them. Asked again before each use, because files change.
+fn wrong_path(adapter: Adapter, path: &Path) -> Option<WorkspaceError> {
+    let (code, message) = if !path.is_absolute()
+        || path.as_os_str().len() > Limits::PATH_BYTES
+        || path.to_str().is_none_or(|it| it.contains(char::is_control))
+    {
+        ("coding_tool_path_invalid", "path: not an absolute path")
+    } else if !path.exists() {
+        ("coding_tool_path_missing", "path: there is nothing there")
+    } else if path.is_dir() {
+        ("coding_tool_path_folder", "path: this is a folder")
+    } else if !path.is_file() || access(path, AccessFlags::X_OK).is_err() {
+        (
+            "coding_tool_path_not_program",
+            "path: this is no program that you can run",
+        )
+    } else if !named_like(adapter, path) {
+        (
+            "coding_tool_path_other_program",
+            "path: the name of the file does not begin with that of the tool's program",
+        )
+    } else {
+        return None;
+    };
+    Some(refused(code, message))
+}
+
+/// Whether the file can be the tool, by its name. Goober starts what is there to
+/// ask for its version, and by then it is too late to find out that it was
+/// something that restarts the Mac.
+fn named_like(adapter: Adapter, path: &Path) -> bool {
+    let name = path.file_name().and_then(|it| it.to_str());
+    name.is_some_and(|it| it.starts_with(adapter.program()))
 }

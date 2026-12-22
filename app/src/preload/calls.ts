@@ -15,6 +15,7 @@ import type {
   ChatChannel,
   ChatPurge,
   CheckAddress,
+  CheckCodingTool,
   CheckCopyFiles,
   CheckPalette,
   CheckTasks,
@@ -22,6 +23,8 @@ import type {
   ClosedTerminal,
   CloseTerminal,
   CodingRun,
+  CodingToolChecked,
+  CodingToolHooks,
   ConfirmMerge,
   ConfirmTasks,
   ContextMeter,
@@ -85,6 +88,8 @@ import type {
   ProgramPlace,
   Project,
   ProjectPurge,
+  ProjectToolSettings,
+  ProjectToolSettingsFound,
   ProviderTest,
   PurgeText,
   ReadContext,
@@ -117,6 +122,7 @@ import type {
   Session,
   SessionAgentAdded,
   SetChannelAgents,
+  SetCodingToolPath,
   SetLimits,
   SetLiteLlm,
   SetLiteLlmModels,
@@ -134,6 +140,7 @@ import type {
   SetupSaved,
   SetWorkLayout,
   SetWorkspacesRoot,
+  ShowCodingToolHooks,
   SpawnTerminal,
   SpendLimits,
   TakeProgram,
@@ -305,6 +312,13 @@ export interface Calls {
   "terminal.rename": Call<RenameTerminal, Versioned<Terminal>>;
   "coding_run.get": Call<ById, Versioned<CodingRun>>;
   "coding_run.list": Call<ListCodingRuns, Page<CodingRun>>;
+  "coding_tool.check": Call<CheckCodingTool, CodingToolChecked>;
+  "coding_tool.set_path": Call<SetCodingToolPath, Empty>;
+  "coding_tool.hooks": Call<ShowCodingToolHooks, CodingToolHooks>;
+  "coding_tool.project_settings": Call<
+    ProjectToolSettings,
+    ProjectToolSettingsFound
+  >;
   "work_layout.get": Call<InPlace, WorkLayout>;
   "work_layout.set": Call<SetWorkLayout, WorkLayout>;
   "work_layout.touch": Call<InPlace, Empty>;

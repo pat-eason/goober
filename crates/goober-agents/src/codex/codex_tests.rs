@@ -119,7 +119,7 @@ fn only_hook_keys(table: &Table) {
     }
 }
 
-/// AC1: the whole list equals a written one, element by element.
+/// The whole list equals a written one, element by element.
 #[test]
 fn codex_argv_exact() {
     let hook = Path::new(HOOK);
@@ -259,6 +259,39 @@ fn codex_argv_exact() {
     assert!(Codex.settings(hook).is_none());
 }
 
+/// What the user is shown to compare with is what Codex gets: the same commands
+/// in the same order, and lines that mean the same as the argument.
+#[test]
+fn what_is_shown_is_what_is_passed() {
+    let long = format!(
+        "/Applications/My \"apps\" and 'more'/{}goober-hook",
+        "x/".repeat(40)
+    );
+    for hook in [HOOK, &long] {
+        let hook = Path::new(hook);
+        let shown = Codex.to_trust(hook).expect("Codex asks");
+        let argv = Codex.launch(&launch(hook, Session::New(None), None));
+        let passed = parsed(&argv[3]);
+        let hooks = passed["hooks"].as_table().expect("a table");
+        assert_eq!(shown.commands.len(), EVENTS.len());
+        assert_eq!(hooks.len(), EVENTS.len());
+        for (event, command) in &shown.commands {
+            let handler = &hooks[*event][0]["hooks"][0];
+            assert_eq!(handler["command"].as_str(), Some(command.as_str()));
+            assert_eq!(*command, format!("{} {event}", shown.begins));
+        }
+        // Whatever the file has in it before, also when it ends in a table.
+        let file = format!("[a]\nb = 1\n[[hooks.Stop]]\nhooks = []\n{}", shown.by_hand);
+        let mut file = file.parse::<Table>().expect("TOML");
+        let stop = file["hooks"]["Stop"].as_array_mut().expect("a list");
+        stop.remove(0);
+        file.remove("a");
+        assert_eq!(file, passed);
+        only_hook_keys(&file);
+    }
+    assert!(crate::Claude.to_trust(Path::new(HOOK)).is_none());
+}
+
 /// The program has to say that it can run without the shared server and take a
 /// prompt, or no run starts.
 #[test]
@@ -294,7 +327,7 @@ fn codex_version_supported() {
     assert_eq!(Codex.version_args(), ["--version"]);
 }
 
-/// AC7: `@` and `$` are written out anywhere; `/` and `!` where a line begins.
+/// `@` and `$` are written out anywhere; `/` and `!` where a line begins.
 /// What the card shows is the argument, byte for byte.
 #[test]
 fn codex_mention_guard() {
@@ -344,7 +377,7 @@ fn codex_mention_guard() {
     );
 }
 
-/// AC8: an absolute path in single quotes, the same on each launch, for any
+/// An absolute path in single quotes, the same on each launch, for any
 /// path that the app can be at.
 #[test]
 fn codex_hook_command_stable() {

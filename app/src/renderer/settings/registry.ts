@@ -55,8 +55,6 @@ export const SETTINGS_REGISTRY: readonly Setting[] = SECTIONS.flatMap(
  * Take a key out when its control comes.
  */
 export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
-  "tools.claude.path": "starting coding sessions",
-  "tools.codex.path": "starting coding sessions",
   "assistant.": "the assistant",
   "mcp.enabled": "connecting other tools",
   "providers.chatgpt.enabled": "agents on a ChatGPT plan",

@@ -1,0 +1,192 @@
+/* The coding tools: whether they are there, and how one is allowed to report. */
+.tools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  /* The widths below are in letters, so that they follow the text size. */
+  container: tools / inline-size;
+  font-size: var(--text-interface);
+}
+
+.tool-answer {
+  font-size: var(--text-reading);
+  font-weight: var(--weight-medium);
+}
+
+.tool {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.tool-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  /* As high with the choice at its end as without. */
+  min-height: var(--size-control);
+}
+
+.page .tool-head h2 {
+  font-size: var(--text-reading);
+}
+
+.tool[data-found="missing"] h2 {
+  color: var(--color-ink-soft);
+}
+
+.tool-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  font-size: var(--text-interface);
+  cursor: pointer;
+}
+
+.tool-rows {
+  display: grid;
+  grid-template-columns: calc(84px * var(--text-scale)) minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-2) var(--space-3);
+  /* Room for all there is to say, also before that, so that nothing moves. */
+  min-height: calc(
+    3 *
+    var(--line-body) *
+    var(--text-interface) +
+    var(--space-2)
+  );
+  margin: 0;
+  font-size: var(--text-interface);
+}
+
+@container tools (width < 52em) {
+  .tool-answer {
+    min-height: calc(2 * var(--line-body) * var(--text-reading));
+  }
+
+  .tool-rows {
+    min-height: calc(
+      4 *
+      var(--line-body) *
+      var(--text-interface) +
+      var(--space-2)
+    );
+  }
+}
+
+.tool-rows dt {
+  color: var(--color-ink-soft);
+}
+
+.tool-rows dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.tool-path {
+  overflow-wrap: anywhere;
+}
+
+.tool-again {
+  margin-inline-start: auto;
+}
+
+.tool-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tool-form .input,
+.tool-by-hand textarea {
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+}
+
+/* That a project brings settings of its own. No color: it is no warning. */
+.tool-own {
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--edge-focus) solid var(--color-card-edge-strong);
+  font-size: var(--text-interface);
+}
+
+.tool-own ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.tool-own button {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* The page about reporting. */
+.tool-steps,
+.tool-notes,
+.tool-hooks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: 1.6em;
+}
+
+.tool-hooks {
+  gap: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-control);
+}
+
+.tool-hooks > li {
+  padding: var(--space-2) var(--space-3);
+  line-height: var(--line-body);
+  overflow-wrap: anywhere;
+}
+
+.tool-hooks > li + li {
+  border-block-start: var(--edge) solid var(--color-well-edge);
+}
+
+.tool-hooks b {
+  font-weight: var(--weight-strong);
+}
+
+.tool-only {
+  font-weight: var(--weight-medium);
+}
+
+.tool-code {
+  padding: 1px 4px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-inner);
+  overflow-wrap: anywhere;
+}
+
+.tool-by-hand summary {
+  width: fit-content;
+  min-height: var(--size-control);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  cursor: pointer;
+}
+
+.tool-by-hand summary:hover {
+  color: var(--color-ink);
+}
