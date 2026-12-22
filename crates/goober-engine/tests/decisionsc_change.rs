@@ -13,12 +13,13 @@ use std::thread;
 use std::time::Duration;
 
 use chat::Talk;
-use common::Engine;
+use common::{Engine, hello};
 use decisions::{
     Decide, answers, as_shown, ask, asking, asking_with, crash_and_restart, room, start, text,
     writers,
 };
 use delivery::Follower;
+use goober_engine::describe_protocol;
 use serde_json::{Value, json};
 use tasks::Plan;
 use workspace::{App, id};
@@ -916,6 +917,100 @@ fn deleted_with_what_was_told() {
     let message = json!({"id": open["message_id"], "copies": true});
     app.call("message.purge", message);
     assert_eq!(app.number(left), 0);
+}
+
+/// AC6: all of it is for the user's own app. Nobody else gets as far as a method,
+/// not even with the key that lets the app in. That the assistant and connected
+/// tools can't call the functions behind them either does not compile: see
+/// `Decisions`.
+#[test]
+fn decision_commands_origin() {
+    let described = describe_protocol();
+    let methods = described["methods"].as_array().expect("methods").iter();
+    let methods: Vec<_> = methods
+        .map(|it| (text(&it["name"]), text(&it["origin"])))
+        .filter(|(name, _)| name.starts_with("decisions.") || name == "inbox.answer")
+        .collect();
+    let commands = [
+        "decisions.add",
+        "decisions.answer",
+        "decisions.change",
+        "decisions.drop",
+        "decisions.edit",
+        "decisions.move",
+        "decisions.reopen",
+        "decisions.restore",
+        "inbox.answer",
+    ];
+    let names: Vec<_> = methods.iter().map(|it| it.0.as_str()).collect();
+    for command in commands {
+        assert!(names.contains(&command), "{command}: {names:?}");
+    }
+    assert!(methods.iter().all(|it| it.1 == "app"), "{methods:?}");
+
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let session = room.session.as_str();
+    let open = ask(&mut app, session, None, &asking("Open?", &["Yes", "No"]));
+    let made = ask(&mut app, session, None, &asking("Made?", &["Yes", "No"]));
+    let made = app.choose(&made, 1).expect("decides");
+    let with = |shown: &Value, more: Value| {
+        let mut params = json!({"decision_id": shown["id"], "revision": shown["revision"]});
+        for (name, value) in more.as_object().expect("fields") {
+            params[name] = value.clone();
+        }
+        params
+    };
+    let asks = json!({"question": "New?", "answers": ["Yes", "No"]});
+    let mut adds = asks.clone();
+    adds["project_id"] = json!(room.project);
+    adds["session_id"] = json!(session);
+    let requests = [
+        ("decisions.answer", with(&open, json!({"own_text": "So"}))),
+        ("decisions.edit", with(&open, asks)),
+        ("decisions.drop", as_shown(&open)),
+        ("decisions.drop", as_shown(&made)),
+        ("decisions.reopen", as_shown(&made)),
+        (
+            "decisions.change",
+            with(&made, json!({"from": 1, "position": 2})),
+        ),
+        ("decisions.add", adds),
+    ];
+    let before = app.number("SELECT max(seq) FROM events");
+    for (method, params) in &requests {
+        let request = json!({"id": 1, "method": method, "params": params});
+        for kind in ["mcp", "hook"] {
+            let mut client = engine.connect();
+            let mut hello = hello(&engine.token());
+            hello["client_kind"] = json!(kind);
+            client.send(&hello);
+            client.send(&request);
+            let reply = client.receive().expect("a reply");
+            assert_eq!(reply["error"]["code"], "client_kind_refused", "{kind}");
+        }
+        // Without the key, and on the connection for the output of terminals.
+        let mut client = engine.connect();
+        client.send(&request);
+        let reply = client.receive().expect("a reply");
+        assert_eq!(reply["error"]["code"], "unauthorized", "{method}");
+        let mut control = engine.enter();
+        let mut stream = engine.enter_stream(&mut control);
+        stream.send(&request);
+        assert_eq!(stream.receive(), None, "{method}");
+    }
+    assert_eq!(app.number("SELECT max(seq) FROM events"), before);
+    for shown in [&open, &made] {
+        assert_eq!(app.decision(&id(shown)), *shown);
+    }
+    // The app can, with the very same requests.
+    for (method, params) in requests {
+        let done = app.try_run(method, params);
+        let refused = Err("decision_stale".to_owned());
+        assert!(done.is_ok() || done == refused, "{method}: {done:?}");
+    }
+    assert_ne!(app.number("SELECT max(seq) FROM events"), before);
 }
 
 /// One window deletes everything while another one changes its mind. Whoever was

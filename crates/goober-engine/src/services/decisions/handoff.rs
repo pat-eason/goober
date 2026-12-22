@@ -7,6 +7,11 @@
 //! Whoever starts a build puts [`for_envelope`] into the text for the tool and
 //! [`record`] into the event with the run, both of the same [`given`] and in one
 //! transaction. When the program does not start they call [`not_started`].
+//!
+//! If the user has agreed to a preview it is the [`given`] of that preview, and in
+//! the same transaction [`since_preview`] says whether that still holds.
+
+use std::collections::BTreeSet;
 
 use goober_protocol::decisions::{
     DecisionSince, DecisionState, DecisionThen, HandoffDecided, HandoffDecisions, HandoffOpen,
@@ -20,12 +25,25 @@ use goober_text::visible;
 
 use super::rows::{shown, writer};
 use super::{DecisionError, Decisions};
+use crate::bound::{Kind, same};
 use crate::services::threads::session_state;
 use crate::services::workspace::{Rows, some_text, text, versioned};
 
 /// What a build from the plan of this session is told, as it is now. A decision
 /// without its text is none, and neither is one whose thread was let go.
 pub fn given(db: &impl Rows, session: &Id) -> Result<HandoffDecisions, StoreError> {
+    Ok(within_limit(all(db, session)?))
+}
+
+fn within_limit(mut all: HandoffDecisions) -> HandoffDecisions {
+    let left_out = all.decided.len().saturating_sub(limits::DECIDED_FOR_BUILD);
+    all.decided.truncate(limits::DECIDED_FOR_BUILD);
+    all.left_out = u32::try_from(left_out).unwrap_or(u32::MAX);
+    all
+}
+
+/// However many there are.
+fn all(db: &impl Rows, session: &Id) -> Result<HandoffDecisions, StoreError> {
     let seen = |text: String| visible(&text, "").into_owned();
     let decided = db.rows(
         "SELECT d.id, d.number, d.current_revision, q.body, v.written_by, v.agent_id,
@@ -69,14 +87,47 @@ pub fn given(db: &impl Rows, session: &Id) -> Result<HandoffDecisions, StoreErro
             })
         },
     )?;
-    let left_out = decided.len().saturating_sub(limits::DECIDED_FOR_BUILD);
-    let mut decided = decided;
-    decided.truncate(limits::DECIDED_FOR_BUILD);
     Ok(HandoffDecisions {
         decided,
         open,
-        left_out: u32::try_from(left_out).unwrap_or(u32::MAX),
+        left_out: 0,
     })
+}
+
+/// Whether what a preview held of the decisions of a session is how they are now.
+/// To be asked in the transaction that starts the build. That one is told what the
+/// preview held, and nothing else.
+///
+/// If the user has answered, changed, edited, opened again, dropped, moved or
+/// deleted one of those, or let go of its thread, they agreed to something that is
+/// over: that is `preview_stale`. What was asked after the preview, or came into
+/// the plan, takes nothing back. The answer is what a new preview would have of
+/// that, so that a screen can name it.
+pub fn since_preview(
+    db: &impl Rows,
+    session: &Id,
+    held: &HandoffDecisions,
+) -> Result<HandoffDecisions, DecisionError> {
+    let now = all(db, session)?;
+    let is_now = versions(&now);
+    for shown in versions(held) {
+        same(Kind::Handoff, &Some(&shown), &is_now.get(&shown))?;
+    }
+    let held: BTreeSet<_> = versions(held).into_iter().map(|it| it.0).collect();
+    let mut new = within_limit(now);
+    new.decided.retain(|it| !held.contains(&*it.id));
+    new.open.retain(|it| !held.contains(&*it.id));
+    new.left_out = 0;
+    Ok(new)
+}
+
+/// Each with its revision, and with the place of its answer if it is decided. A
+/// revision never says anything else than it did.
+fn versions(of: &HandoffDecisions) -> BTreeSet<(&str, u32, Option<u32>)> {
+    let decided = of.decided.iter();
+    let decided = decided.map(|it| (&*it.id, it.revision, Some(it.position)));
+    let open = of.open.iter().map(|it| (&*it.id, it.revision, None));
+    decided.chain(open).collect()
 }
 
 /// The same for the text that is sent. An open question has no answers there.
@@ -146,18 +197,23 @@ pub fn not_started(tx: &mut WriteTx<'_>, run: &Id) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// How a decision is now for a build that was given it, and in words.
+/// How a decision is now for a build that was given it, and in words. It goes by
+/// what the build was told: the question, and the answer if there was one. Those
+/// can be the same in a later revision, and at another place.
 fn since(
-    (then, revision, position): (DecisionThen, u32, Option<u32>),
-    (state, now_revision, now_position): (DecisionState, u32, Option<u32>),
+    then: DecisionThen,
+    now: DecisionState,
+    is_same_question: bool,
+    is_same_answer: bool,
 ) -> (DecisionSince, Option<&'static str>) {
-    let is_same = revision == now_revision;
-    match (then, state) {
-        (DecisionThen::Open, DecisionState::Open) if is_same => (DecisionSince::Same, None),
-        (DecisionThen::Decided, DecisionState::Decided) if is_same && position == now_position => {
+    match (then, now) {
+        (DecisionThen::Open, DecisionState::Open) if is_same_question => {
             (DecisionSince::Same, None)
         }
-        (DecisionThen::Open, DecisionState::Decided) if is_same => (
+        (DecisionThen::Decided, DecisionState::Decided) if is_same_question && is_same_answer => {
+            (DecisionSince::Same, None)
+        }
+        (DecisionThen::Open, DecisionState::Decided) if is_same_question => (
             DecisionSince::Decided,
             Some("It was open then and is decided now"),
         ),
@@ -168,12 +224,15 @@ fn since(
 /// A run's record of one decision.
 fn of_run(db: &impl Rows, run: &str) -> Result<Vec<RunDecision>, StoreError> {
     db.rows(
-        "SELECT d.id, d.number, v.question_content_id, q.body, g.state_then, g.revision,
-           g.position, o.text_content_id, a.body, d.state, d.current_revision,
-           d.decided_position, n.text_content_id, b.body
+        "SELECT d.id, d.number, v.question_content_id, q.body, g.state_then, d.state,
+           o.text_content_id, a.body, n.text_content_id, b.body,
+           coalesce(p.body = q.body, c.question_content_id = v.question_content_id),
+           coalesce(b.body = a.body, n.text_content_id IS o.text_content_id)
          FROM decision_asked AS g JOIN decision AS d ON d.id = g.decision_id
            JOIN decision_version AS v ON v.decision_id = g.decision_id AND v.revision = g.revision
+           JOIN decision_version AS c ON c.decision_id = d.id AND c.revision = d.current_revision
            LEFT JOIN content AS q ON q.id = v.question_content_id
+           LEFT JOIN content AS p ON p.id = c.question_content_id
            LEFT JOIN decision_option AS o ON o.decision_id = g.decision_id
              AND o.revision = g.revision AND o.position = g.position
            LEFT JOIN content AS a ON a.id = o.text_content_id
@@ -188,19 +247,16 @@ fn of_run(db: &impl Rows, run: &str) -> Result<Vec<RunDecision>, StoreError> {
                 "decided" => DecisionThen::Decided,
                 _ => DecisionThen::Open,
             };
-            let state: String = row.get(9)?;
+            let state: String = row.get(5)?;
             let state = DecisionState::from_name(&state).unwrap_or(DecisionState::Dropped);
-            let (since, says) = since(
-                (then, row.get(5)?, row.get(6)?),
-                (state, row.get(10)?, row.get(11)?),
-            );
+            let (since, says) = since(then, state, row.get(10)?, row.get(11)?);
             Ok(RunDecision {
                 id: row.get(0)?,
                 number: row.get(1)?,
                 question: shown(some_text(row, 2, 3)?),
-                answer: text(row, 7, 8)?.map(shown),
+                answer: text(row, 6, 7)?.map(shown),
                 then,
-                answer_now: text(row, 12, 13)?.map(shown),
+                answer_now: text(row, 8, 9)?.map(shown),
                 since,
                 says: says.map(str::to_owned),
             })
@@ -247,23 +303,24 @@ mod tests {
 
     #[test]
     fn how_a_build_sees_a_decision_later() {
+        use DecisionSince::{Changed, Same};
         use DecisionState::{Decided, Dropped, Open};
-        let open = (DecisionThen::Open, 1, None);
-        let decided = (DecisionThen::Decided, 1, Some(2));
-        for (then, now, expected) in [
-            (open, (Open, 1, None), DecisionSince::Same),
-            (open, (Decided, 1, Some(1)), DecisionSince::Decided),
-            (open, (Dropped, 1, None), DecisionSince::Changed),
-            (open, (Open, 2, None), DecisionSince::Changed),
-            (open, (Decided, 2, Some(1)), DecisionSince::Changed),
-            (decided, (Decided, 1, Some(2)), DecisionSince::Same),
-            (decided, (Decided, 1, Some(1)), DecisionSince::Changed),
-            (decided, (Decided, 2, Some(2)), DecisionSince::Changed),
-            (decided, (Open, 1, None), DecisionSince::Changed),
-            (decided, (Dropped, 1, Some(2)), DecisionSince::Changed),
+        let (open, decided) = (DecisionThen::Open, DecisionThen::Decided);
+        // An open one has no answer, so that is the same as long as there is none.
+        for (then, now, question, answer, expected) in [
+            (open, Open, true, true, Same),
+            (open, Open, false, true, Changed),
+            (open, Decided, true, false, DecisionSince::Decided),
+            (open, Decided, false, false, Changed),
+            (open, Dropped, true, true, Changed),
+            (decided, Decided, true, true, Same),
+            (decided, Decided, true, false, Changed),
+            (decided, Decided, false, true, Changed),
+            (decided, Open, true, false, Changed),
+            (decided, Dropped, true, false, Changed),
         ] {
-            let (since, says) = since(then, now);
-            assert_eq!(since, expected, "{then:?} {now:?}");
+            let (since, says) = since(then, now, question, answer);
+            assert_eq!(since, expected, "{then:?} {now:?} {question} {answer}");
             assert_eq!(says.is_none(), since == DecisionSince::Same);
         }
     }

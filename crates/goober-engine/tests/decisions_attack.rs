@@ -193,6 +193,9 @@ struct World {
     decisions: Vec<Decision>,
     told: Vec<Told>,
     runs: Vec<(String, Vec<Given>)>,
+    /// The latest previews of a build: of which session, what they held, and the
+    /// same as the model has it.
+    previews: Vec<(String, Value, Vec<Given>)>,
     /// Below the messages: in which session, the message, and the words.
     below: Vec<(String, String, String)>,
     asks_agents: bool,
@@ -240,6 +243,7 @@ impl World {
             decisions: Vec::new(),
             told: Vec::new(),
             runs: Vec::new(),
+            previews: Vec::new(),
             below: Vec::new(),
             asks_agents: true,
             in_a_row: BTreeMap::new(),
@@ -794,11 +798,14 @@ impl World {
                 .iter()
                 .map(|(at, revision, position)| {
                     let it = &self.decisions[*at];
-                    let same = it.revision() == *revision;
-                    let chosen = it.chosen.map(|it| it.0);
+                    // It goes by what it was told, and not by where that is now.
+                    let then = &it.versions[*revision - 1];
+                    let same = then.question == it.now().question;
+                    let told = position.map(|at| &then.answer(at).0);
+                    let chosen = it.position().map(|at| &it.now().answer(at).0);
                     let says = match (position, it.state) {
                         (None, State::Open) if same => Value::Null,
-                        (Some(_), State::Decided) if same && chosen == *position => Value::Null,
+                        (Some(_), State::Decided) if same && chosen == told => Value::Null,
                         (None, State::Decided) if same => {
                             json!("It was open then and is decided now")
                         }
@@ -809,6 +816,39 @@ impl World {
                 .collect();
             assert_eq!(there, expected, "{after}: what a build was given");
         }
+        // The user may still have the preview of a build on the screen.
+        for (session, held, given) in &self.previews {
+            let now = self.would_give(session);
+            let new = now
+                .iter()
+                .filter(|it| given.iter().all(|held| held.0 != it.0))
+                .map(|it| json!(it.0 + 1));
+            let expected = if given.iter().all(|it| now.contains(it)) {
+                Ok(new.collect::<Vec<_>>())
+            } else {
+                Err("preview_stale".to_owned())
+            };
+            let params = json!({"session": session, "held": held});
+            let there = self.app.try_run("test.since_preview", params);
+            let there = there.map(|new| {
+                let new = ["decided", "open"].map(|it| new[it].as_array().expect("a list").clone());
+                let new = new.concat();
+                new.iter().map(|it| it["number"].clone()).collect()
+            });
+            assert_eq!(there, expected, "{after}: a preview of {session}");
+        }
+    }
+
+    /// What a build from the plan of a session would be given now.
+    fn would_give(&self, session: &str) -> Vec<Given> {
+        let (decided, open) = self.given(session);
+        let all = decided.into_iter().chain(open);
+        all.map(|at| {
+            let it = &self.decisions[at];
+            let chosen = it.position().filter(|_| it.state == State::Decided);
+            (at, it.revision(), chosen)
+        })
+        .collect()
     }
 
     fn compare_waiting(&mut self, after: &str, shown: &[Value]) {
@@ -1588,6 +1628,12 @@ impl World {
         let open: Vec<_> = self.sessions.iter().filter(|it| *it.1).collect();
         let open: Vec<_> = open.into_iter().map(|it| it.0.clone()).collect();
         let session = self.dice.one_of(&open)?;
+        let held = self.app.for_handoff(&session);
+        let would_give = self.would_give(&session);
+        self.previews.push((session.clone(), held, would_give));
+        if self.previews.len() > 3 {
+            self.previews.remove(0);
+        }
         let (decided, open) = self.given(&session);
         let (run, text) = self.app.build(&session);
         let mut given: Vec<Given> = Vec::new();

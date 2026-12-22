@@ -8,11 +8,12 @@ use std::sync::Arc;
 
 use goober_engine::agents::{Entered, Errand};
 use goober_engine::decisions::{
-    Caller, Decisions, NewDecision, for_envelope, given, not_started, record,
+    Caller, Decisions, NewDecision, for_envelope, given, not_started, record, since_preview,
 };
 use goober_engine::tasks::{Asks, Handoff, TaskError};
 use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
+use goober_protocol::decisions::HandoffDecisions;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_store::{
     Actor, ContentId, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as V, WriteTx,
@@ -64,6 +65,13 @@ pub fn crash_and_restart(engine: Engine) -> Engine {
 struct Build {
     session: String,
     brief: String,
+}
+
+/// A preview of a handoff that the user has looked at.
+#[derive(Clone, Deserialize)]
+struct Previewed {
+    session: String,
+    held: HandoffDecisions,
 }
 
 /// A caller as a test names it: the id of a pairing, or the assistant without
@@ -199,6 +207,18 @@ fn add_methods(context: &Context, registry: &mut Registry) {
             };
             let done = database.run(job).await.map_err(ErrorBody::from)?;
             Ok::<Value, ErrorBody>(done.value)
+        }
+    });
+    // What a confirmed handoff asks first about the decisions in its preview.
+    let database = context.database.clone();
+    registry.method("test.since_preview", move |_: AppOrigin, it: Previewed| {
+        let database = database.clone();
+        async move {
+            let job = move |store: &Store| {
+                store.write(move |tx| since_preview(tx, &Id::parse(&it.session)?, &it.held))
+            };
+            let new = database.run(job).await.map_err(ErrorBody::from)?;
+            Ok::<HandoffDecisions, ErrorBody>(new.value)
         }
     });
     let decisions = context.decisions.clone();

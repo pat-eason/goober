@@ -1918,7 +1918,10 @@ given it. `decisions.restore` gives it to builds again, and leaves the thread as
 **For a build.** `decisions.for_handoff` is what a build from the plan of a session would
 be told now. It has no answer that was not chosen. `left_out` counts what is over the
 limit. `decisions.of_run` has what a run was given, with `says` for what has changed
-since: "It was open then and is decided now" or "It has changed since".
+since: "It was open then and is decided now" or "It has changed since". It compares the
+words of the question and of the answer. An edit that leaves the question as it was is
+no change for a run that got it as open, and an answer that the user came back to is
+none either.
 
 **The setting.** Show the amount of `project.decisions_suggest_price` before you change
 it, whether it is turned on or off.

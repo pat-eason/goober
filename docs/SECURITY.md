@@ -426,6 +426,10 @@ commands. [DECISIONS.md](DECISIONS.md) says how it works.
 - **What you didn't choose goes nowhere.** Other answers, reasons, and what somebody
   would take are not in the message, not in what a build gets, and not in what the
   assistant and connected tools can read.
+- **A build gets what counts.** No build is started with decisions yet. The engine can
+  already compare what you saw of them with how they are now, so whatever starts one has
+  to ask that first, and refuse if a decision isn't what you saw. A build that was given
+  an older answer says so.
 - **Nobody can flood you.** At most 5 decisions are open in a project and 2 of one
   agent, and an agent can ask at most 5 until you write something again. What the
   project was ever asked isn't asked again. What is over a limit is said below that

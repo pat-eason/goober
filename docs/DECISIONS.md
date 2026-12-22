@@ -288,8 +288,21 @@ coding tool. If a decision's text was deleted, no build is told about it.
 The engine has this ready. No build is started with it yet: that comes with the screen
 on which you hand a plan to a coding tool.
 
-A run shows which decisions it was given. If you have decided one since, it says "It was
-open then and is decided now".
+A run shows which decisions it was given, word for word, and what became of them:
+
+| It says | When |
+|---|---|
+| Nothing | The question and the answer read as they did then |
+| "It was open then and is decided now" | You have answered the same question since |
+| "It has changed since" | Anything else: another answer, another question, opened again, dropped or deleted |
+
+Nobody tells the coding tool. The next build gets what counts now.
+
+On that screen you will confirm exactly what you see, and the engine can tell already
+whether it still holds. If you answer, change, edit, open again, drop, move or delete one
+of those decisions in the meantime, or let go of its thread, it doesn't, and you have to
+look again. A question that came up after you looked takes nothing back. It isn't in that
+build, and the engine names it.
 
 When you let a thread go, builds aren't told about the decisions you made in it. They are
 again when you take the thread back, or when you say that you want the decision anyway.
