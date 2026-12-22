@@ -175,7 +175,8 @@ impl Scene<'_, '_> {
 pub fn seed(store: &Store) -> World {
     let world = seed_first(store);
     let world = seed_chat(store, world);
-    seed_tasks(store, world)
+    let world = seed_tasks(store, world);
+    seed_viewed(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -203,6 +204,15 @@ pub fn seed_chat(store: &Store, world: World) -> World {
 /// What came with version 4.
 pub fn seed_tasks(store: &Store, world: World) -> World {
     play(store, 7, world, tasks)
+}
+
+/// What came with version 8. It is not in the log.
+pub fn seed_viewed(store: &Store, world: World) -> World {
+    play(store, 0, world, |scene| {
+        let workspace = scene.world.id("workspace").to_string();
+        let marked = scene.tx.mark_viewed(&workspace, "src/main.rs", "contents");
+        marked.expect("marks");
+    })
 }
 
 fn play(

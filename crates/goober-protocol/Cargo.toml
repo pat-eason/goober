@@ -19,6 +19,7 @@ zeroize = "1.9.2"
 goober-files = { path = "../goober-files" }
 goober-tasks = { path = "../goober-tasks" }
 goober-text = { path = "../goober-text" }
+goober-worktree = { path = "../goober-worktree" }
 ts-rs = "=12.0.1"
 
 [lints]

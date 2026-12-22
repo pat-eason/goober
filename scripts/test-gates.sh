@@ -190,10 +190,20 @@ READS=crates/goober-files/src/x.rs
 seed_fail "files_write_seeded" $G $READS 'fs::write(path, text)?;'
 seed_fail "files: in the service" $G crates/goober-engine/src/services/files.rs 'File::create(path)?;'
 seed_fail "files: in a part of it" $G crates/goober-engine/src/services/files/x.rs 'fs::rename(from, to)?;'
+seed_fail "files: where only the database may change" $G crates/goober-engine/src/services/files/viewed.rs \
+  'fs::write(path, mark)?;'
 for call in 'mkdirat(&dir, name, mode)' 'options.write(true)' 'renameat_with(a, b, c, d, flags)' \
   'symlinkat(a, &dir, b)' 'let flags = OFlags::RDWR' 'unlinkat(&dir, name, flags)' \
   'file.set_len(0)' 'use std::fs::write as put' 'Command::new("git")' 'git: Arc<dyn Runner>'; do
   seed_fail "files: $call" $G $READS "$call;"
+done
+LOOKS=crates/goober-engine/src/services/changes.rs
+for file in $TREE $LOOKS; do
+  seed_fail "no_index_seeded: in $file" $G $file 'let args = ["diff", "--no-index", "--", a, b];'
+done
+for file in $LOOKS crates/goober-engine/src/services/changes/x.rs crates/goober-worktree/src/diff.rs; do
+  seed_fail "changes: writing, in $file" $G $file 'fs::write(path, text)?;'
+  seed_fail "changes: a git command that writes, in $file" $G $file 'let args = ["checkout", path];'
 done
 seed_pass "files: writing into memory" $G $READS 'write!(f, "{code}")?; text.truncate(end);'
 seed_fail "deleting a file" $G $TREE 'fs::remove_file(path)?;'

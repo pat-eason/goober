@@ -78,6 +78,12 @@ pub(crate) fn parts(path: &str) -> Result<Vec<&str>, Refused> {
     Ok(parts)
 }
 
+/// Whether this can be the path of something inside of a folder that is shown.
+/// Does not look whether there is anything.
+pub fn check_path(path: &str) -> Result<(), Refused> {
+    parts(path).map(drop)
+}
+
 /// Whether this is git's directory under another spelling of its name, such as
 /// one with characters that the drive leaves out.
 fn check_not_git(directory: &OwnedFd, found: &Stat) -> Result<(), Refused> {
@@ -177,7 +183,7 @@ pub fn leads_to(path: &Path, wanted: (i32, u64)) -> bool {
 /// path, so all of it comes from the one folder that had the path at first.
 #[derive(Debug)]
 pub struct Root {
-    folder: OwnedFd,
+    pub(crate) folder: OwnedFd,
     /// Whether the contents of something are only online. The tests need another
     /// answer than the drive gives.
     pub(crate) is_online_only: fn(&Stat) -> bool,
@@ -191,6 +197,10 @@ pub struct Opened {
     pub size: u64,
     /// Reading it would fetch it.
     pub is_online_only: bool,
+    /// Its owner may run it. Of all that a file is allowed, git keeps this.
+    pub is_executable: bool,
+    /// See [`id`].
+    pub id: (i32, u64),
 }
 
 impl Root {
@@ -233,6 +243,8 @@ impl Root {
             file,
             size: u64::try_from(stat.st_size).unwrap_or(u64::MAX),
             is_online_only: (self.is_online_only)(&stat),
+            is_executable: Mode::from_raw_mode(stat.st_mode).contains(Mode::XUSR),
+            id: id(&stat),
         })
     }
 

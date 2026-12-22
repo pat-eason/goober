@@ -483,8 +483,9 @@ run on status as well as checkout,
 and a repository's own settings can define them. Goober lets them run when it
 fills a new worktree, because its files would be wrong otherwise. A repository
 that you cloned brings no settings along; one that you copied or unpacked can.
-When Goober only looks at what is in a worktree, it turns all filters off. A file
-that only a filter knows to be unchanged may then be reported as changed.
+Before Goober removes a worktree it looks for work in it with all filters off. A
+file that only a filter knows to be unchanged may then be reported as changed.
+What it does when you look at changes is [further down](#looking-at-changes).
 
 ### The setup command
 
@@ -619,12 +620,15 @@ while you look at it. So showing its files follows these rules:
 - **Nothing is run and nothing is changed.** Looking at a file starts no program,
   no git and no filter, and reads no setting of the repository. A check of this
   repository fails when the code for it writes, renames, deletes or starts
-  anything.
+  anything. In a list of files, what git thinks of each comes from git, by the
+  rules of the [next section](#looking-at-changes).
 - **Everything has a limit.** At most 2 MiB and 50,000 lines of a file, 5,000
   entries of a folder, and 10 seconds for a drive that does not answer. A file
   that iCloud keeps online is not fetched.
 - **Nobody else learns of it.** Text, names and paths go to the connection that
-  asked. They are in no log, no event and no database, and no agent gets them.
+  asked. They are in no log and no event, and no agent gets them. The database has
+  the paths of files that git does not ignore, for [the search](#the-search-index),
+  and nothing of what is in them.
 - **Secrets.** Files such as `.env`, private keys and `.npmrc` are your own, so
   you can open them. They are marked, going by their names, so that the app asks
   first. A secret in a file with an ordinary name has no mark.
@@ -640,6 +644,67 @@ What stays open:
   them. One that leads to a file outside of the workspace is read. Whoever made
   it could read that file before.
 - A folder in which another drive is mounted is a part of the workspace.
+
+## Looking at changes
+
+What has changed in a workspace only git can say, and git does what the settings
+of a repository tell it. An agent in the workspace can write to these settings,
+and Goober looks by itself. So all of this goes through one place,
+`crates/goober-worktree/src/look.rs`, and these rules hold:
+
+- **No program of the repository runs.** Hooks, the filesystem monitor, external
+  diff programs, `textconv` and all others are off for every command. Before each
+  command that reads files, Goober asks git for every setting and for the file it
+  is in, and turns off each filter that is not your own. A filter is yours when it
+  is in the settings of your account or of the computer, and that file is not in
+  the workspace or its repository. So Git LFS works, and a filter in
+  `.git/config`, in a file that this includes, or in the settings of one worktree
+  does not run. The answer says so, because a file can then look changed that is
+  not.
+- **It is the right repository.** Git is told where the files, the record of the
+  worktree and the shared part of the repository are. These places come from what
+  Goober has stored, and not from the `.git` file or `core.worktree`. If git's
+  files say something else, there is an error and no answer, also when that
+  happened while git was at work. For a project in a folder only the folder is
+  stored. Its repository is the one around it, and has to be yours. If a `.git`
+  file leads there, the repository has to have a record that leads back.
+- **Nothing is changed.** The index and the settings of the repository stay byte
+  for byte the same. `git diff` would write the index, so it is told not to.
+- **Everything ends.** A look takes 10 seconds at most and 8 MiB of what git says,
+  and git is stopped and gone after that. Pipes in the place of `.gitignore`, of
+  settings or of files end it with an error, and others do not wait meanwhile.
+- **Nothing is hidden.** Settings that make git say less do not count. Files that
+  git was told not to look at are listed as such. No other object stands in for a
+  commit or a file, as `git replace` can make git do. An answer that is not
+  complete says so, and what could not be found out is an error.
+- **A path is a path.** None is a pattern for git, and none leads out of the
+  workspace. Files that git does not know are read as
+  [any other file](#reading-files), and a check of this repository fails when the
+  code uses `git diff --no-index`.
+- **Repositories inside** of the workspace are one entry each. Nobody looks into
+  them, and their settings count for nothing.
+- **A viewed file is one that you have seen as it is.** The mark is for the
+  contents that were on screen. When an agent writes to the file afterwards, it
+  does not count any more. No tool can set one. The database has the id of the
+  workspace and digests for it, and neither the path nor the contents.
+
+What stays open:
+
+- The settings are read just before they are used. A program that runs as you and
+  changes them in the moment between can get a filter of its own started. It could
+  have started it itself.
+- Git does not read a file again whose size, times and number on the drive are
+  those in the index. A program that writes a made-up index can so keep a changed
+  file off the list, here as for any other use of git. The diff of that file still
+  shows the change.
+- A diff can hold keys, like the file. It is marked by the name of the file, and
+  by the one that it had before.
+- Whoever has the database can try whether a path or contents that they think of
+  are behind a digest of a viewed file.
+- For a changed file, git opens the file by its path. Goober looks before and
+  after that whether it is the same one and behind no link. A program that swaps
+  it and swaps it back in between can have a file of yours shown to you that is
+  not in the workspace.
 
 ## Terminals
 
@@ -919,7 +984,9 @@ These are gaps, stated plainly.
   request that had just left.
 - **Checkout filters.** Engine git commands disable hooks, but filters
   configured in a repository still run during checkout. See
-  [Workspace isolation](#workspace-isolation).
+  [Workspace isolation](#workspace-isolation). They do not run when you
+  [look at changes](#looking-at-changes), but for a program that changes the
+  settings in the right moment.
 - **Ad-hoc signing.** Local builds are not notarized.
 
 ## Reporting a vulnerability

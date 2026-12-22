@@ -1,0 +1,49 @@
+# What has changed in a workspace. See schema.md.
+
+[[entry]]
+method = "files.diff"
+class = 1
+group = "review"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows how one file of a workspace differs from the last commit or from where the work began."
+withheld = "A diff is the text of a file and can hold keys, also in lines that did not change and in what was removed. It waits for the answer about files.read."
+note = "Decide with files.read. If the assistant may read files, it may get no diff that has secrets_hint. The hint goes by names, so a key in any other file still gets through."
+
+[[entry]]
+method = "files.mark_viewed"
+class = 2
+group = "review"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Marks a changed file as viewed."
+does_not = "Changes nothing in the file. The mark stops counting when the file changes."
+withheld = "It means that you have looked, and only you can do that."
+
+[[entry]]
+method = "files.unmark_viewed"
+class = 2
+group = "review"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Takes the mark away that says that you have viewed a file."
+does_not = "Changes nothing in the file."
+withheld = "The marks say what you have looked at, so only you set them and take them away."
+
+[[entry]]
+method = "files.viewed_list"
+class = 1
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says which of the changed files you have viewed, and which have changed since."
+withheld = "An outside tool does not learn which files changed, so there is nothing that it could ask about."
+note = "Give it the paths from workspace.changes. Unknown means that nobody could compare the file. Never say then that it was viewed."
+
+[[entry]]
+method = "workspace.changes"
+class = 1
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists which files changed in a workspace since the last commit, or since the work began."
+withheld = "Names say what is private, such as key files, as in the list of a folder."
+note = "It has names and numbers of lines, and no text of a file. If complete is false, say that some changes may be missing, and never that nothing changed."

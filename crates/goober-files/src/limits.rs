@@ -3,6 +3,9 @@
 /// The largest file whose text is read, in bytes.
 pub const FILE_BYTES: u64 = 2 * 1024 * 1024;
 
+/// The largest file that is compared with what it was, in bytes.
+pub const COMPARED_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Zero bytes are looked for in this much of the start of a file. Text has none.
 pub const BINARY_LOOK: usize = 8 * 1024;
 

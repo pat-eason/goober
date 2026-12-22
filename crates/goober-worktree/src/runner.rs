@@ -1,6 +1,7 @@
 //! How a program is run. The engine has the only implementation that is used:
 //! it starts every process in one place, with rules of its own.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
@@ -22,7 +23,7 @@ pub struct Job {
     /// there. It gets no other.
     pub inherit: &'static [&'static str],
     /// Variables that are set to a value.
-    pub set: Vec<(&'static str, OsString)>,
+    pub set: Vec<(Cow<'static, str>, OsString)>,
     pub dir: PathBuf,
     /// What it reads. Nothing at all when empty.
     pub input: Vec<u8>,

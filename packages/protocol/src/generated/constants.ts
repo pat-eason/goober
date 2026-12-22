@@ -113,6 +113,15 @@ export const FILE_LIMITS = {
   watches: 2,
 } as const;
 
+/** The same for what has changed. `lines` and `bytes` are what a diff has before somebody has to ask twice. */
+export const CHANGE_LIMITS = {
+  files: 5000,
+  lines: 5000,
+  bytes: 204800,
+  mostBytes: 2097152,
+  fileBytes: 16777216,
+} as const;
+
 /** The same for tasks. `live` is how many there can be to do, `waiting` how many suggestions. */
 export const TASK_LIMITS = {
   title: 200,

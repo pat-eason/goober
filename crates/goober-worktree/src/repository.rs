@@ -107,16 +107,8 @@ impl Git {
         let names: Vec<_> = names
             .map(|name| String::from_utf8_lossy(name).into_owned())
             .collect();
-        let hook = |name: &String| {
-            let has = |variable| part(name, "hook.", variable).is_some();
-            has(".command") || has(".event")
-        };
-        if names.iter().any(hook) {
-            return Err(Refused::new(
-                "repository_has_config_hooks",
-                "the git settings of this repository, or your own, define hooks \
-                 (hook.<name>.command), and Goober cannot be sure to keep them from running",
-            ));
+        for name in &names {
+            check_no_hook(name)?;
         }
         Ok(names)
     }
@@ -357,6 +349,19 @@ const NO_BASE: Refused = Refused::new(
     "base_ref_not_found",
     "base_ref: this repository has no such branch, tag or commit, or the branch has no commits",
 );
+
+/// Refuse a setting that defines a hook.
+pub(crate) fn check_no_hook(setting: &str) -> Result<(), Refused> {
+    let has = |variable| part(setting, "hook.", variable).is_some();
+    if has(".command") || has(".event") {
+        return Err(Refused::new(
+            "repository_has_config_hooks",
+            "the git settings of this repository, or your own, define hooks \
+             (hook.<name>.command), and Goober cannot be sure to keep them from running",
+        ));
+    }
+    Ok(())
+}
 
 /// `<name>` in a setting that is called `<section><name><variable>`.
 pub(crate) fn part<'a>(setting: &'a str, section: &str, variable: &str) -> Option<&'a str> {

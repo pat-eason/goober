@@ -197,7 +197,7 @@ async fn output_and_end() {
         |job: &mut Job| job.program = "sh".into(),
         |job: &mut Job| job.dir = "/nonexistent".into(),
         |job: &mut Job| job.args = vec!["a\0b".into()],
-        |job: &mut Job| job.set = vec![("API_TOKEN", "x".into())],
+        |job: &mut Job| job.set = vec![("API_TOKEN".into(), "x".into())],
     ] {
         let mut job = shell("true");
         change(&mut job);
@@ -212,7 +212,8 @@ async fn limits() {
     job.most = 10_000;
     let done = run(job).await.expect("starts");
     assert_eq!(done.end, End::TooMuchOutput);
-    assert!(done.output.len() <= 10_000);
+    // What fits is kept, for whoever only needs the beginning.
+    assert_eq!(done.output.len(), 10_000);
     // Just as much as it may, and one more.
     for (most, end) in [(11, End::Exited(Some(0))), (10, End::TooMuchOutput)] {
         let mut job = shell("echo 0123456789");

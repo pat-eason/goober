@@ -81,6 +81,8 @@ rebuildable from the log.
   later reports have history. Cost carries a basis: measured, estimated,
   subscription-equivalent or unknown.
 - Terminal output is not stored in the database.
+- Which files of a workspace you have viewed is in no event, only in the table
+  `file_viewed`, as digests. A rebuild leaves it alone.
 
 ## Workspaces
 

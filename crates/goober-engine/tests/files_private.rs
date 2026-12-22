@@ -18,8 +18,8 @@ fn files_no_content_leak() {
     let mut scene = Scene::with(|command, _| {
         command.env("GOOBER_LOG", "trace");
     });
-    let ws = scene.in_folder("pond");
-    let top = scene.real.join("pond");
+    let top = projws::repository(&scene.real.join("pond"));
+    let ws = scene.workspace_at(&top);
     let (text, name) = (Canary::new(), Canary::new());
     let folder = format!("src/{}", name.0);
     let source = format!("{folder}/{}.rs", name.0);
@@ -48,7 +48,27 @@ fn files_no_content_leak() {
         let read = json!({"workspace_id": ws, "path": file});
         let read = ask(&mut scene, "files.read", read);
         assert!(text.is_in(read.to_string().as_bytes()));
+        let diff = json!({"workspace_id": ws, "path": file, "compare": "uncommitted"});
+        let diff = ask(&mut scene, "files.diff", diff);
+        assert!(text.is_in(diff.to_string().as_bytes()));
+        let mark = json!({"workspace_id": ws, "path": file, "content_id": diff["content_id"]});
+        assert_eq!(ask(&mut scene, "files.mark_viewed", mark), json!({}));
     }
+    let list = json!({"workspace_id": ws, "paths": files});
+    let list = ask(&mut scene, "files.viewed_list", list);
+    assert_eq!(list["marks"], json!(vec!["viewed"; 4]));
+    let unmark = json!({"workspace_id": ws, "path": ".env"});
+    ask(&mut scene, "files.unmark_viewed", unmark);
+    // Git reads these, and complains about the settings with what is in them.
+    write(&top.join("src/main.txt"), &text.0);
+    let main = json!({"workspace_id": ws, "path": "src/main.txt", "compare": "uncommitted"});
+    let diff = ask(&mut scene, "files.diff", main.clone());
+    assert!(text.is_in(diff.to_string().as_bytes()));
+    let config = top.join(".git/config");
+    let plain = std::fs::read_to_string(&config).expect("reads");
+    write(&config, &format!("{plain}[{}\n", text.0));
+    ask(&mut scene, "files.diff", main);
+    write(&config, &plain);
     for folder in ["", "src", &folder] {
         let list = json!({"workspace_id": ws, "folder": folder});
         ask(&mut scene, "files.list", list);
@@ -65,10 +85,34 @@ fn files_no_content_leak() {
             ("files.read", json!({"workspace_id": ws, "path": wrong})),
             ("files.read", json!({"workspace_id": wrong, "path": wrong})),
             ("files.read", json!({"workspace_id": ws, wrong: wrong})),
+            (
+                "files.diff",
+                json!({"workspace_id": ws, "path": wrong, "compare": "uncommitted"}),
+            ),
+            (
+                "files.diff",
+                json!({"workspace_id": ws, "path": source, "old_path": wrong, "compare": "uncommitted"}),
+            ),
+            (
+                "files.diff",
+                json!({"workspace_id": wrong, "path": wrong, "compare": wrong}),
+            ),
             ("files.list", json!({"workspace_id": ws, "folder": wrong})),
             ("files.list", json!({"workspace_id": wrong, "folder": ""})),
             ("files.watch", json!({"workspace_id": wrong})),
             ("files.unwatch", json!({"workspace_id": wrong})),
+            (
+                "files.mark_viewed",
+                json!({"workspace_id": ws, "path": wrong, "content_id": wrong}),
+            ),
+            (
+                "files.unmark_viewed",
+                json!({"workspace_id": wrong, "path": wrong}),
+            ),
+            (
+                "files.viewed_list",
+                json!({"workspace_id": wrong, "paths": [wrong]}),
+            ),
         ] {
             ask(&mut scene, method, params);
         }

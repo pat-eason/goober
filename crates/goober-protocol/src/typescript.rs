@@ -5,6 +5,7 @@
 use std::fs;
 
 use goober_files::limits;
+use goober_worktree::{changes, diff};
 use ts_rs::Config;
 
 use crate::chat::ChatLimits;
@@ -85,6 +86,15 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let changes = [
+        ("files", changes::FILES as u64),
+        ("lines", diff::LINES as u64),
+        ("bytes", diff::BYTES as u64),
+        ("mostBytes", diff::MOST_BYTES as u64),
+        ("fileBytes", diff::FILE_BYTES),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let tasks = [
         ("title", goober_tasks::limits::TITLE),
         ("details", goober_tasks::limits::DETAILS),
@@ -131,6 +141,8 @@ fn export_bindings_constants() {
          export const SEARCH_LIMITS = {{ {search} }} as const;\n\n\
          /** The most that is shown of a file or a folder, and the workspaces that can be watched at once. */\n\
          export const FILE_LIMITS = {{ {files} }} as const;\n\n\
+         /** The same for what has changed. `lines` and `bytes` are what a diff has before somebody has to ask twice. */\n\
+         export const CHANGE_LIMITS = {{ {changes} }} as const;\n\n\
          /** The same for tasks. `live` is how many there can be to do, `waiting` how many suggestions. */\n\
          export const TASK_LIMITS = {{ {tasks} }} as const;\n\n\
          /** From the first character to the second, with both, as code points. */\n\

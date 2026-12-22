@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use rustix::fs::OFlags;
 
 use crate::error::Refused;
+use crate::place::real_path;
 
 /// More worktrees than anybody has.
 const MOST: usize = 10_000;
@@ -61,24 +62,50 @@ pub(crate) fn is_unfinished(git_dir: &Path) -> bool {
     first_line(&git_dir.join("locked")).is_some_and(|it| it == "initializing")
 }
 
-/// Never waits, as opening a pipe in the place of the file would.
 pub(crate) fn first_line(path: &Path) -> Option<String> {
-    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(flags.bits().cast_signed())
-        .open(path);
-    line_of(file.ok()?)
+    line_of(open(path)?)
 }
 
 /// The first line of a file that was opened without waiting.
 pub(crate) fn line_of(file: fs::File) -> Option<String> {
+    text_of(file)?.lines().next().map(str::to_owned)
+}
+
+/// Whether git goes to the repository in `common_dir` for the branches of a
+/// checkout. It reads the place of what is shared from a file in the record, and
+/// for branches it does so even when it is told another place with
+/// `GIT_COMMON_DIR`.
+pub(crate) fn shares_with(git_dir: &Path, common_dir: &Path) -> bool {
+    let file = git_dir.join("commondir");
+    if git_dir == common_dir {
+        // Git would go by one in a main checkout as well.
+        return file
+            .symlink_metadata()
+            .is_err_and(|err| err.kind() == io::ErrorKind::NotFound);
+    }
+    // Git takes all of the text for the path.
+    let text = open(&file).and_then(text_of);
+    let place = text.and_then(|it| real_path(&git_dir.join(it.trim_end_matches(['\n', '\r']))));
+    place.as_deref() == Some(common_dir)
+}
+
+/// Never waits, as opening a pipe in the place of the file would.
+fn open(path: &Path) -> Option<fs::File> {
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(flags.bits().cast_signed())
+        .open(path)
+        .ok()
+}
+
+fn text_of(file: fs::File) -> Option<String> {
     if !file.metadata().ok()?.is_file() {
         return None;
     }
     let mut text = String::new();
     file.take(LINE).read_to_string(&mut text).ok()?;
-    text.lines().next().map(str::to_owned)
+    Some(text)
 }
 
 /// Take `..` out of a path by its names.

@@ -589,6 +589,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-services",
  "rustix",
+ "sha2",
  "tempfile",
  "tokio",
 ]
@@ -617,6 +618,7 @@ dependencies = [
  "goober-files",
  "goober-tasks",
  "goober-text",
+ "goober-worktree",
  "serde",
  "serde_json",
  "ts-rs",

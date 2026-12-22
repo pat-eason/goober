@@ -15,18 +15,26 @@
 //! | The index of the user's checkout, which even `status` rewrites | `GIT_OPTIONAL_LOCKS=0`, and no command here writes it |
 //! | Names in a commit that macOS takes for `.git` | `core.protectHFS` and `core.protectNTFS` are on |
 //! | A ref that looks like an option | Refused by its shape. Git gets full names and ids |
-//! | File names that are patterns | No command here takes one. For `check-ignore` they are refused before |
-//! | Editors, pagers, aliases, diff drivers, signature checks | Nothing here uses them. An alias cannot replace a command |
+//! | File names that are patterns | `GIT_LITERAL_PATHSPECS`, wherever a command takes a name. For `check-ignore`, which does not know that, they are refused before or begin with `./` |
+//! | Editors, pagers, aliases, signature checks | Nothing here uses them. An alias cannot replace a command |
+//! | Diff drivers (`diff.external`, `diff.<name>.command`, `.textconv`) | `--no-ext-diff` and `--no-textconv` |
+//! | Other contents in the place of a commit or a file (`refs/replace`, `info/grafts`), so that a change does not show | `GIT_NO_REPLACE_OBJECTS`, and there is no file of grafts |
 //! | `GIT_DIR`, `GIT_TRACE` and others from the environment | None is passed on |
 //! | Finding the repository of a folder further up | Looking stops at the folder. Later commands name the directory |
 //! | Pipes in place of files, and repositories of any size | A time limit and a limit on the output |
 //!
-//! **Open:** the filters of a repository (`filter.<name>.smudge`, `.process`)
-//! run when a worktree is filled, because without them its files would be
-//! wrong. They can be set in the repository's own settings. So can a program
-//! that changes these settings between the look at them and the command. Looking
-//! at what is in a worktree runs no filter: see `report`.
+//! **Filters** (`filter.<name>.clean`, `.smudge`, `.process`) are programs too,
+//! and a repository's own settings can name them. When Goober lists changes it
+//! does so by itself, often, and next to an agent that can write to these
+//! settings. So there the filters of the repository are off and only those of the
+//! user run: see `filters`. The report about a worktree runs none at all: see
+//! `report`.
+//!
+//! **Open:** they do run when a worktree is filled, which the user asks for,
+//! because without them its files would be wrong. And a program can change the
+//! settings between the look at them and the command.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -71,12 +79,30 @@ const SETTINGS: [&str; 9] = [
     "worktree.useRelativePaths=false",
 ];
 
+pub(crate) const TOO_LARGE: Refused = Refused::new(
+    "repository_too_large",
+    "this repository has more in it than Goober can read",
+);
+
+/// Not "nothing has changed": nobody knows.
+pub const TOO_SLOW: Refused = Refused::new(
+    "diff_timeout",
+    "git took too long to look at this workspace and was stopped; a pipe or a very large file in \
+     it can do that",
+);
+
 #[derive(Debug, Clone, Copy)]
 pub struct GitLimits {
     /// For a command that only looks something up.
     pub look: Duration,
     /// For one that can read a whole repository or write a whole checkout.
     pub work: Duration,
+    /// For everything together that is needed to say what has changed in a
+    /// checkout, or in one of its files.
+    pub changes: Duration,
+    /// For the marks beside the names of one folder, and for what git ignores.
+    /// Somebody waits for these, and can do without them.
+    pub marks: Duration,
     /// What a command that looks something up may print. The others may print
     /// eight times as much.
     pub output: usize,
@@ -87,6 +113,8 @@ impl Default for GitLimits {
         Self {
             look: Duration::from_secs(30),
             work: Duration::from_secs(15 * 60),
+            changes: Duration::from_secs(10),
+            marks: Duration::from_secs(3),
             output: 8 * 1024 * 1024,
         }
     }
@@ -112,21 +140,49 @@ pub(crate) enum About<'a> {
     },
 }
 
-/// How long a command may take.
+/// How long a command may take, and how much it may print.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Takes {
     Look,
     Work,
+    /// This long, and this many bytes. What it has printed by then is kept.
+    UpTo(Duration, usize),
 }
+
+/// What git is asked, and what goes with it.
+#[derive(Default)]
+pub(crate) struct Question<'a> {
+    pub(crate) args: &'a [&'a str],
+    pub(crate) input: Vec<u8>,
+    /// Settings that win over all others. In a name, `=` does not work.
+    pub(crate) settings: &'a [String],
+    /// More variables. Settings with any name can go in here.
+    pub(crate) variables: Vec<Variable>,
+}
+
+pub(crate) type Variable = (Cow<'static, str>, OsString);
 
 pub(crate) struct Answer {
     /// None when a signal ended it.
     pub(crate) code: Option<i32>,
     pub(crate) output: Vec<u8>,
+    /// It had more to print and was stopped. Only for [`Takes::UpTo`].
+    pub(crate) cut: bool,
     errors: Vec<u8>,
 }
 
 impl Answer {
+    /// An answer that worked, for the tests of what reads one.
+    #[cfg(test)]
+    pub(crate) fn of(output: &[u8]) -> Self {
+        Self {
+            code: Some(0),
+            output: output.to_vec(),
+            cut: false,
+            errors: Vec::new(),
+        }
+    }
+
     pub(crate) fn worked(&self) -> bool {
         self.code == Some(0)
     }
@@ -173,21 +229,27 @@ impl Git {
         args: &[&str],
         input: Vec<u8>,
     ) -> Result<Answer, Refused> {
-        let program = self.program.get_or_try_init(|| self.find()).await?;
-        self.run(program, about, takes, &[], args, input).await
+        let command = Question {
+            args,
+            input,
+            ..Question::default()
+        };
+        self.ask_with(about, takes, command).await
     }
 
-    /// The same without input, and with more settings that win over all others.
+    /// The same for a command that needs more than arguments and input.
     pub(crate) async fn ask_with(
         &self,
-        settings: &[String],
         about: About<'_>,
         takes: Takes,
-        args: &[&str],
+        command: Question<'_>,
     ) -> Result<Answer, Refused> {
         let program = self.program.get_or_try_init(|| self.find()).await?;
-        self.run(program, about, takes, settings, args, Vec::new())
-            .await
+        self.run(program, about, takes, command).await
+    }
+
+    pub(crate) fn limits(&self) -> GitLimits {
+        self.limits
     }
 
     async fn run(
@@ -195,10 +257,14 @@ impl Git {
         program: &Path,
         about: About<'_>,
         takes: Takes,
-        settings: &[String],
-        args: &[&str],
-        input: Vec<u8>,
+        command: Question<'_>,
     ) -> Result<Answer, Refused> {
+        let Question {
+            args,
+            input,
+            settings,
+            variables,
+        } = command;
         let mut all: Vec<OsString> = vec!["--no-pager".into()];
         for setting in SETTINGS
             .iter()
@@ -207,20 +273,24 @@ impl Git {
         {
             all.extend(["-c".into(), setting.into()]);
         }
-        let mut set: Vec<(&'static str, OsString)> = vec![
-            ("GIT_OPTIONAL_LOCKS", "0".into()),
-            ("GIT_NO_LAZY_FETCH", "1".into()),
+        let mut set: Vec<Variable> = vec![
+            ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
+            ("GIT_NO_LAZY_FETCH".into(), "1".into()),
             // Every protocol that is in this list is allowed. None is.
-            ("GIT_ALLOW_PROTOCOL", "".into()),
-            ("GIT_TERMINAL_PROMPT", "0".into()),
+            ("GIT_ALLOW_PROTOCOL".into(), "".into()),
+            // An id stands for what was stored under it, and for nothing else.
+            ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
+            ("GIT_GRAFT_FILE".into(), "/dev/null".into()),
+            ("GIT_TERMINAL_PROMPT".into(), "0".into()),
             // Messages that can be told apart, and names that are UTF-8.
-            ("LC_ALL", "en_US.UTF-8".into()),
-            ("PATH", programs()),
+            ("LC_ALL".into(), "en_US.UTF-8".into()),
+            ("PATH".into(), programs()),
         ];
+        set.extend(variables);
         let dir = match about {
             About::Folder(dir) => {
                 let above = dir.parent().unwrap_or(dir);
-                set.push(("GIT_CEILING_DIRECTORIES", above.into()));
+                set.push(("GIT_CEILING_DIRECTORIES".into(), above.into()));
                 dir
             }
             About::Pinned { git_dir, work_tree } => {
@@ -247,12 +317,14 @@ impl Git {
                 Takes::Look => self.limits.output,
                 // A line for each file of a checkout.
                 Takes::Work => self.limits.output.saturating_mul(8),
+                Takes::UpTo(_, most) => most,
             },
             time: match takes {
                 Takes::Look => self.limits.look,
                 Takes::Work => self.limits.work,
+                Takes::UpTo(time, _) => time,
             },
-            long: takes == Takes::Work,
+            long: takes != Takes::Look,
         };
         let done = self.runner.run(job).await.map_err(|_| {
             Refused::new(
@@ -264,12 +336,17 @@ impl Git {
             End::Exited(code) => Ok(Answer {
                 code,
                 output: done.output,
+                cut: false,
                 errors: done.errors,
             }),
-            End::TooMuchOutput => Err(Refused::new(
-                "repository_too_large",
-                "this repository has more in it than Goober can read",
-            )),
+            End::TooMuchOutput if matches!(takes, Takes::UpTo(..)) => Ok(Answer {
+                code: None,
+                output: done.output,
+                cut: true,
+                errors: done.errors,
+            }),
+            End::TooMuchOutput => Err(TOO_LARGE),
+            End::TimedOut if matches!(takes, Takes::UpTo(..)) => Err(TOO_SLOW),
             End::TimedOut => Err(Refused::new(
                 "git_timed_out",
                 "git took too long and was stopped",
@@ -287,7 +364,11 @@ impl Git {
         for place in PLACES.map(Path::new).into_iter().filter(|it| it.is_file()) {
             found = true;
             let about = About::Folder(Path::new("/"));
-            let asked = self.run(place, about, Takes::Look, &[], &["version"], Vec::new());
+            let version_of = Question {
+                args: &["version"],
+                ..Question::default()
+            };
+            let asked = self.run(place, about, Takes::Look, version_of);
             if let Ok(answer) = asked.await
                 && version(&answer.output).is_some_and(|version| version >= OLDEST)
             {

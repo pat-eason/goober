@@ -26,6 +26,10 @@ pub struct ListFiles {
     /// The folder, from the top of the workspace on, such as `src/app`. Empty
     /// for the top itself.
     pub folder: String,
+    /// Also list what git ignores.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub show_ignored: bool,
 }
 
 /// The answer of `files.list`: one folder, and nothing of what is in those
@@ -40,6 +44,23 @@ pub struct FileList {
     pub truncated: bool,
     /// How many are left out because their names are not text.
     pub unnamed: u32,
+    /// How many are left out because git ignores them.
+    pub ignored: u32,
+    pub marks: FileMarks,
+}
+
+/// Whether the entries of a list have marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "files.ts"))]
+pub enum FileMarks {
+    /// An entry without a mark is as in the last commit.
+    Known,
+    /// Git did not answer in time or could not answer. Every entry is listed,
+    /// also those that git ignores.
+    Unknown,
+    /// The folder is in no repository.
+    None,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +74,22 @@ pub struct FileEntry {
     /// Usually holds secrets, going by its name. Ask before showing what is in
     /// it.
     pub secrets_hint: bool,
+    /// What git says about it, compared with the last commit.
+    pub mark: Option<FileMark>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "files.ts"))]
+pub enum FileMark {
+    /// Of a folder: something in it is not as in the commit.
+    Changed,
+    /// The next commit will have it.
+    Added,
+    /// Git does not know it.
+    Untracked,
+    /// Git was told to leave it alone. Only with `show_ignored`.
+    Ignored,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

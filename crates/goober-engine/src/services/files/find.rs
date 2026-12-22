@@ -7,16 +7,21 @@ use goober_protocol::workspace::WorkspaceState;
 use goober_store::{Id, StoreError};
 
 use super::{Files, FilesError, refused};
+use crate::database::Database;
 use crate::services::workspace::Rows;
 
 /// A workspace whose files can be looked at.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Found {
-    pub(super) id: Id,
+pub(in crate::services) struct Found {
+    pub(in crate::services) id: Id,
     /// As the system spells it, without links.
-    pub(super) path: String,
-    /// Where git keeps the repository that a worktree comes from.
-    pub(super) repository: Option<PathBuf>,
+    pub(in crate::services) path: String,
+    /// Where git keeps the repository that a worktree comes from. None also when
+    /// the user has removed that repository.
+    pub(in crate::services) repository: Option<PathBuf>,
+    /// What a worktree was made from: the full name of a branch or tag, and the
+    /// id of a commit. None for a folder.
+    pub(in crate::services) base: Option<(Option<String>, String)>,
 }
 
 impl Found {
@@ -36,11 +41,12 @@ fn can_be_read(state: &str) -> bool {
 
 /// None when there is no such workspace. The inner one is None when its files
 /// cannot be looked at now.
-fn find(db: &impl Rows, id: &Id) -> Result<Option<Option<Found>>, StoreError> {
+pub(super) fn find(db: &impl Rows, id: &Id) -> Result<Option<Option<Found>>, StoreError> {
     let found = db.one(
-        "SELECT w.state, w.path, r.git_common_dir FROM (
-           SELECT id, state, path, repository_id FROM workspace
-           UNION ALL SELECT id, state, path, repository_id FROM build_worktree
+        "SELECT w.state, w.path, r.git_common_dir, w.base_ref, w.base_commit FROM (
+           SELECT id, state, path, repository_id, base_ref, base_commit FROM workspace
+           UNION ALL
+           SELECT id, state, path, repository_id, base_ref, base_commit FROM build_worktree
          ) AS w LEFT JOIN repository AS r ON r.id = w.repository_id
          WHERE w.id = ?1",
         [id.as_str()],
@@ -49,42 +55,59 @@ fn find(db: &impl Rows, id: &Id) -> Result<Option<Option<Found>>, StoreError> {
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
             ))
         },
     )?;
-    Ok(found.map(|(state, path, repository)| {
+    Ok(found.map(|(state, path, repository, name, commit)| {
         let path = path.filter(|_| can_be_read(&state))?;
         Some(Found {
             id: id.clone(),
             path,
             repository: repository.map(PathBuf::from),
+            base: commit.map(|commit| (name, commit)),
         })
     }))
 }
 
+/// The workspace with this id, if its files can be looked at now.
+pub(in crate::services) async fn find_ready(
+    database: &Database,
+    id: &str,
+) -> Result<Found, FilesError> {
+    let id = Id::parse(id).map_err(|_| unknown())?;
+    ready(look_up(database, id).await?)
+}
+
+fn unknown() -> FilesError {
+    refused("workspace_not_found", "there is no such workspace")
+}
+
+/// What to say when [`find`] has found nothing to look at.
+pub(super) fn ready(found: Option<Option<Found>>) -> Result<Found, FilesError> {
+    found.ok_or_else(unknown)?.ok_or_else(|| {
+        refused(
+            "workspace_not_ready",
+            "the workspace is being made, removed or repaired, or it is gone",
+        )
+    })
+}
+
+async fn look_up(database: &Database, id: Id) -> Result<Option<Option<Found>>, StoreError> {
+    database
+        .run(move |store| store.read(|r| find(r, &id)))
+        .await
+}
+
 impl Files {
     pub(super) async fn find(&self, id: &str) -> Result<Found, FilesError> {
-        let unknown = || refused("workspace_not_found", "there is no such workspace");
-        let id = Id::parse(id).map_err(|_| unknown())?;
-        let found = self.look_up(id).await?;
-        found.ok_or_else(unknown)?.ok_or_else(|| {
-            refused(
-                "workspace_not_ready",
-                "the workspace is being made, removed or repaired, or it is gone",
-            )
-        })
+        find_ready(&self.inner.database, id).await
     }
 
     /// Whether the files of a workspace are still the ones in this folder.
     pub(super) async fn is_still(&self, found: &Found) -> Result<bool, StoreError> {
-        let now = self.look_up(found.id.clone()).await?;
+        let now = look_up(&self.inner.database, found.id.clone()).await?;
         Ok(now.flatten().is_some_and(|now| now.path == found.path))
-    }
-
-    async fn look_up(&self, id: Id) -> Result<Option<Option<Found>>, StoreError> {
-        let database = &self.inner.database;
-        database
-            .run(move |store| store.read(|r| find(r, &id)))
-            .await
     }
 }
