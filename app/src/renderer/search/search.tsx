@@ -212,13 +212,16 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
     finder.want({ text, only });
     field.current?.focus();
   };
+  /** Not while more comes: what they mean can be in that. */
+  const isThere = isCurrent && found.missing !== "late";
   const openWhenThere = useEffectEvent(() => {
-    if (!waits.current || !isCurrent) return;
+    if (!waits.current || !isThere) return;
     waits.current = false;
-    if (row && isPlace(row)) open(row);
+    const best = firstOf(listing);
+    if (best && isPlace(best)) open(best);
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: it is there when the list is another one.
-  useEffect(() => openWhenThere(), [listing, isCurrent]);
+  useEffect(() => openWhenThere(), [listing, isThere]);
 
   const isOpening = useRef(false);
   const open = (row: Row) => {
@@ -306,8 +309,8 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
         break;
       case "Enter":
         if (event.repeat) break;
-        if (!isCurrent) waits.current = true;
-        else if (row && !wasWaiting) open(row);
+        if (!isCurrent || wasWaiting) waits.current = true;
+        else if (row) open(row);
         break;
       case "ArrowRight":
         if (event.shiftKey || !isAtEnd || !toPreview()) return;
@@ -406,7 +409,13 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
         </div>
         <div className="search-body">
           {/* The rows are about what was typed before until there are newer ones. */}
-          <div className="search-found" aria-busy={!isCurrent}>
+          <div
+            className="search-found"
+            aria-busy={!isCurrent}
+            // For the measurement: what the rows are about.
+            data-about={found.text}
+            data-missing={found.missing}
+          >
             <Notes found={found} listing={listing} known={known} />
             {problem !== undefined && <Problem>{problem}</Problem>}
             {rows.length > 0 && (

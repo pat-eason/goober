@@ -42,6 +42,8 @@ export class Finder {
   #found: Found = { text: "" };
   #connected = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the timer is the one that says it takes longer. */
+  #late = false;
 
   constructor(ask: (query: SearchQuery) => Promise<SearchResults>) {
     this.#latest = new Latest(
@@ -51,7 +53,10 @@ export class Finder {
             ? { text }
             : { text, kinds: [only], limit: MOST },
         ),
-      (wanted, outcome) => this.#hear(wanted, outcome),
+      (wanted, outcome, isNewest) =>
+        isNewest
+          ? this.#hear(wanted, outcome)
+          : this.#hearOvertaken(wanted, outcome),
     );
   }
 
@@ -82,32 +87,49 @@ export class Finder {
 
   /** Nothing of what was typed or found is kept. */
   forget(): void {
-    clearTimeout(this.#timer);
+    this.#stop();
     this.#latest.forget();
     this.#wanted = { text: "" };
     this.#show({ text: "" });
   }
 
   #go(): void {
-    clearTimeout(this.#timer);
     const wanted = this.#wanted;
     const isLocal =
       wanted.only === "setting" || typedWords(wanted.text).length === 0;
     if (isLocal || !this.#connected) {
+      this.#stop();
       this.#latest.forget();
       this.#show(isLocal ? wanted : { ...wanted, missing: "offline" });
       return;
     }
     this.#latest.ask(wanted);
-    if (isSame(this.#found, wanted)) return;
-    this.#timer = setTimeout(
-      () => this.#show({ ...wanted, missing: "late" }),
-      LATE,
-    );
+    if (isSame(this.#found, wanted)) this.#stop();
+    // The engine is behind already, so there is nothing better to wait for.
+    else if (this.#found.missing === "late") this.#sayLate();
+    // From the first key that the list doesn't follow. If each key began anew,
+    // somebody who types without a pause would look at an old list all the time.
+    else if (!this.#late) this.#wait();
+  }
+
+  #wait(): void {
+    this.#stop();
+    this.#late = true;
+    this.#timer = setTimeout(() => this.#sayLate(), LATE);
+  }
+
+  #sayLate(): void {
+    this.#stop();
+    this.#show({ ...this.#wanted, missing: "late" });
+  }
+
+  #stop(): void {
+    clearTimeout(this.#timer);
+    this.#late = false;
   }
 
   #hear(wanted: Wanted, outcome: Outcome<SearchResults>): void {
-    clearTimeout(this.#timer);
+    this.#stop();
     if ("answer" in outcome) {
       this.#show({ ...wanted, results: outcome.answer });
       return;
@@ -120,6 +142,19 @@ export class Finder {
       ...(isGone ? {} : { error }),
     });
     this.#timer = setTimeout(() => this.#go(), PAUSE);
+  }
+
+  /**
+   * The next key was faster. What was found is newer than what is shown, so the
+   * list follows whoever types. It never takes the place of a list that is about
+   * what they want now.
+   */
+  #hearOvertaken(wanted: Wanted, outcome: Outcome<SearchResults>): void {
+    if (!("answer" in outcome) || wanted.only !== this.#wanted.only) return;
+    if (isSame(this.#found, this.#wanted)) return;
+    this.#show({ ...wanted, results: outcome.answer });
+    if (isSame(wanted, this.#wanted)) this.#stop();
+    else this.#wait();
   }
 
   #show(found: Found): void {

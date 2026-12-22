@@ -563,6 +563,9 @@ test("search_keyboard: Return before the list waits for it, and only goes to pla
   try {
     await type(page, "payment step");
     await page.keyboard.press("Enter");
+    // What the app finds by itself is not all, so it goes on waiting.
+    await expect(search(page)).toContainText("Still looking.");
+    await page.keyboard.press("Enter");
   } finally {
     process.kill(pid, "SIGCONT");
   }

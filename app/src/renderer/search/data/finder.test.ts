@@ -44,12 +44,44 @@ test("one search at a time, and of those that wait the newest", async () => {
   for (const text of ["p", "pa", "pay"]) finder.want({ text });
   expect(texts()).toEqual(["p"]);
   await answer(1);
-  // Nobody sees what was found for the first letter.
-  expect(shown).toEqual([]);
+  // It is newer than what was there before, so the list follows the keys.
+  expect(shown).toEqual(["p: 1"]);
   expect(texts()).toEqual(["p", "pay"]);
   await answer(2);
-  expect(shown).toEqual(["pay: 2"]);
+  expect(shown).toEqual(["p: 1", "pay: 2"]);
   expect(texts()).toHaveLength(2);
+});
+
+test("an answer to older words never takes the place of a newer list", async () => {
+  const { finder, shown, answer } = start();
+  finder.want({ text: "pay" });
+  await answer(1);
+  finder.want({ text: "payment" });
+  finder.want({ text: "pay" });
+  await answer(2);
+  expect(shown).toEqual(["pay: 1"]);
+  await answer(3);
+  expect(shown).toEqual(["pay: 1", "pay: 3"]);
+});
+
+test("an answer about one kind is not shown for another", async () => {
+  const { finder, shown, answer, asked } = start();
+  finder.want({ text: "pay", only: "message" });
+  finder.want({ text: "pay", only: "agent" });
+  await answer(1);
+  expect(shown).toEqual([]);
+  // Not even if there was something in between that the engine doesn't have.
+  finder.want({ text: "pay", only: "setting" });
+  finder.want({ text: "paym", only: "agent" });
+  await answer(2);
+  expect(shown).toEqual(["pay: nothing"]);
+  await answer(3);
+  expect(shown.at(-1)).toBe("paym: 3");
+  expect(asked.map(({ kinds }) => kinds?.[0])).toEqual([
+    "message",
+    "agent",
+    "agent",
+  ]);
 });
 
 test("somebody who goes back to the same words gets their own answer", async () => {
@@ -58,7 +90,7 @@ test("somebody who goes back to the same words gets their own answer", async () 
   await answer(1);
   await answer(2);
   expect(texts()).toEqual(["pay", "pay"]);
-  expect(shown).toEqual(["pay: 2"]);
+  expect(shown).toEqual(["pay: 1", "pay: 2"]);
 });
 
 test("what was found before stays until there is an answer", async () => {
@@ -73,6 +105,27 @@ test("what was found before stays until there is an answer", async () => {
   expect(shown).toEqual(["pay: 1", "payment: late"]);
   await answer(2);
   expect(shown.at(-1)).toBe("payment: 2");
+});
+
+test("somebody who types without a pause doesn't look at an old list", async () => {
+  const { finder, shown, answer, texts } = start();
+  finder.want({ text: "p" });
+  await vi.advanceTimersByTimeAsync(LATE / 2);
+  finder.want({ text: "pa" });
+  await vi.advanceTimersByTimeAsync(LATE / 2);
+  expect(shown).toEqual(["pa: late"]);
+  // From here on each key counts at once.
+  finder.want({ text: "pay" });
+  expect(shown).toEqual(["pa: late", "pay: late"]);
+  await answer(1);
+  expect(shown).toHaveLength(2);
+  await answer(2);
+  expect(shown.at(-1)).toBe("pay: 2");
+  expect(texts()).toEqual(["p", "pay"]);
+  // And once the engine has answered, the list waits for it again.
+  finder.want({ text: "paym" });
+  await vi.advanceTimersByTimeAsync(LATE - 1);
+  expect(shown).toHaveLength(3);
 });
 
 test("only the engine is asked for what it has", async () => {

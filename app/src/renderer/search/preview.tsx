@@ -38,7 +38,7 @@ import {
 import { explain } from "../nav/data/problems.ts";
 import { Button } from "../settings/parts/parts.tsx";
 import { providerName } from "../settings/providers.ts";
-import { call } from "../shell/engine.ts";
+import { call, useEngineStatus } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import type { Known } from "./data/browse.ts";
 import { Latest } from "./data/latest.ts";
@@ -84,6 +84,14 @@ export function useRead(row: Row | undefined): Read | undefined {
         },
       ),
   );
+  const connected = useEngineStatus().state === "connected";
+  useEffect(() => {
+    // What could not be read then can be now.
+    if (connected)
+      setRead(
+        (before) => new Map([...before].filter(([, it]) => "preview" in it)),
+      );
+  }, [connected]);
   const [key, kind, id] =
     row && "hit" in row ? [row.key, row.kind, row.hit.id] : [];
   const isKnown = key !== undefined && read.has(key);
