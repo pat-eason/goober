@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { listenForStandard } from "./appearance/change.ts";
 import { Appearance, applyFirstLook } from "./appearance/look.tsx";
 import { home } from "./home/home.tsx";
+import { beginAtLastPlace } from "./nav/last-place.ts";
 import { projects } from "./nav/projects.tsx";
 import { Sidebar } from "./nav/sidebar.tsx";
 import { agents } from "./settings/agents.tsx";
@@ -19,6 +20,7 @@ addFonts();
 applyFirstLook();
 listenForStandard();
 listenForSettings();
+await beginAtLastPlace();
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
