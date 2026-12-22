@@ -40,6 +40,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Below the words where there is no room beside them. */
+.setup-steps .button-main {
+  margin-inline-start: calc(18px * var(--text-scale) + var(--space-3));
+}
+
 .setup-name {
   padding-inline-end: 6px;
   font-size: var(--text-reading);

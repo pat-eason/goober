@@ -516,7 +516,9 @@ test("new_project: named after the repository, folded, and the button in view", 
   ] as const) {
     await toSize(ws, width, height);
     await ws.open("home");
-    await ws.open("projects", "new-project");
+    // The way that Home leads there, which has one more line above the form.
+    await ws.open("projects", "new-project", "any", "home");
+    await expect(link(page, /^Back to Home/)).toBeVisible();
     // The repository is there the second time.
     if (width === 1440) await button(page, "Add a repository").click();
     await expect(field(page, "Project name")).toHaveValue("shop");
@@ -535,7 +537,7 @@ test("new_project: named after the repository, folded, and the button in view", 
     expect(await violations(page)).toEqual([]);
   }
   await button(page, "Create project").click();
-  await expect(heading(page)).toContainText("shop");
+  await expect(heading(page)).toContainText("Three more steps");
   const [project] = (await ws.call("project.list", {})).items;
   const [channel] = (await ws.call("channel.list", {})).items;
   expect(channel?.name).toEqual({ text: "Work" });

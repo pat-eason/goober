@@ -203,6 +203,21 @@
   max-width: 620px;
 }
 
+.agents[data-first] {
+  display: block;
+}
+
+/* The form for a new one needs the room more than the others do. */
+@media (width < 960px) {
+  .agents[data-new] {
+    display: block;
+  }
+
+  .agents[data-new] > .agent-list {
+    display: none;
+  }
+}
+
 @media (width < 860px) {
   .settings-nav-place {
     display: block;

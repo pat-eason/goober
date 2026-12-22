@@ -30,6 +30,7 @@
 
 .model-group > .button-quiet {
   margin-inline-start: calc(-1 * var(--space-3));
+  text-align: start;
 }
 
 /* The one for a model that isn't listed. */
@@ -52,12 +53,24 @@ div.model-group {
   cursor: pointer;
 }
 
+/* The name is always beside its button, and the price below it if need be. */
+.model-row > .about {
+  flex-basis: min(200px, 100% - 44px);
+}
+
+.model-row > .code {
+  margin-inline-start: 30px;
+}
+
 .model-row:has(:checked) {
   background: var(--color-control);
 }
 
+.model-name {
+  padding-inline-end: 6px;
+}
+
 .model-usual {
-  padding-inline-start: 6px;
   color: var(--color-track);
   font-size: var(--text-interface);
   font-weight: var(--weight-normal);

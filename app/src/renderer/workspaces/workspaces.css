@@ -58,6 +58,19 @@
   min-width: 0;
 }
 
+/* Another one is beside the one that was chosen, so that all of the form and its
+   button fit in a small window. */
+.repository-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.repository-choice > .field {
+  flex: 1 1 240px;
+}
+
 /* As tall as what is in it, so that no part of a command is out of sight. */
 .code-input {
   field-sizing: content;

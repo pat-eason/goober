@@ -268,7 +268,7 @@ function nameAndChannel(
           label="Channel"
           value={common.newChannel}
           onText={common.setNewChannel}
-          note="Holds projects that belong together. Goober makes it with this project."
+          note="A group for projects. Goober makes it too."
           problem={about}
         />
       ) : (
@@ -499,7 +499,7 @@ function FromRepository({
         cancel={{ href: common.cancel }}
         fields={(problem) => (
           <>
-            <div className="code-field">
+            <div className="repository-choice">
               <Choice
                 label="Repository"
                 value={id}

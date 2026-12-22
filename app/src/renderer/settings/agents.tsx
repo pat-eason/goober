@@ -93,20 +93,28 @@ function Agents({ rest }: { rest: readonly string[] }) {
   );
   const archived = all.filter((agent) => agent.archived);
   return (
-    <div className="agents">
-      <nav className="agent-list" aria-label="Agents">
-        {all.filter((agent) => !agent.archived).map(item)}
-        <ButtonLink weight="quiet" href={placeOf.newAgent}>
-          <PlusIcon />
-          New agent
-        </ButtonLink>
-        {archived.length > 0 && (
-          <>
-            <h2>Archived</h2>
-            {archived.map(item)}
-          </>
-        )}
-      </nav>
+    <div
+      className="agents"
+      data-new={open === NEW || undefined}
+      data-first={all.length === 0 || undefined}
+    >
+      {/* With nobody to choose from it would only lead to the form that is
+          open, and lose where the user came from. */}
+      {all.length > 0 && (
+        <nav className="agent-list" aria-label="Agents">
+          {all.filter((agent) => !agent.archived).map(item)}
+          <ButtonLink weight="quiet" href={placeOf.newAgent}>
+            <PlusIcon />
+            New agent
+          </ButtonLink>
+          {archived.length > 0 && (
+            <>
+              <h2>Archived</h2>
+              {archived.map(item)}
+            </>
+          )}
+        </nav>
+      )}
       {open === NEW ? (
         <NewAgent key={rest.join("/")} agents={agents} from={rest.slice(1)} />
       ) : (

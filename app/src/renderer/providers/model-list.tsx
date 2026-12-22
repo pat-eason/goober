@@ -251,7 +251,7 @@ export function ModelList({
                   <About
                     name={
                       <>
-                        {model.name}{" "}
+                        <span className="model-name">{model.name}</span>{" "}
                         {model.usual && (
                           <span className="model-usual">
                             Usually the right one
