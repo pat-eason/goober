@@ -187,7 +187,7 @@ fn copy_destination_guard() {
     let tree = path(&first);
     write(&tree.join(".gitignore"), ".env\nran\n");
     write(&tree.join("config/.env"), "mine");
-    let retry = json!({"id": first["workspace"]["id"], "setup": "run"});
+    let retry = scene.retry(&first);
     scene.app.call("workspace.setup_retry", retry);
     let done = scene.settled(&workspace::id(&first));
     assert_eq!(state(&done), "ready");

@@ -145,6 +145,21 @@ pub(super) fn limits(db: &impl Rows) -> Result<Limits, StoreError> {
     Ok(limits)
 }
 
+/// The limit of the day in millionths of a dollar. None without one.
+pub(in crate::services) fn day_limit(db: &impl Rows) -> Result<Option<u64>, StoreError> {
+    Ok(match limits(db)?.daily_stop {
+        Limit::Amount(amount) => Some(amount.get()),
+        Limit::Off | Limit::Unset => None,
+    })
+}
+
+/// Names the limit of the day without telling it: the number of the event with
+/// which the user chose it.
+pub(in crate::services) fn day_limit_since(db: &impl Rows) -> Result<Option<i64>, StoreError> {
+    let since = "SELECT updated_seq FROM setting WHERE key = ?1";
+    db.one(since, [DAILY_STOP], |row| row.get(0))
+}
+
 /// Whether the user has chosen both, "off" being a choice.
 pub(super) fn chosen(limits: &Limits) -> bool {
     ![limits.burst_ask, limits.daily_stop].contains(&Limit::Unset)

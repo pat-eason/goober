@@ -576,7 +576,7 @@ fn what_cannot_be_taken_back_stays() {
     assert!(git(&main, &["branch", "--list"]).contains("goober/one"));
 
     // Nothing is run in half a checkout.
-    let retry = json!({"id": made["workspace"]["id"], "setup": "run"});
+    let retry = scene.retry(&made);
     let code = scene.app.code("workspace.setup_retry", retry);
     assert_eq!(code, "workspace_incomplete");
     // The user can let go of it, and the folder still stays.

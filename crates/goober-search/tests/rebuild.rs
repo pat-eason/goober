@@ -399,6 +399,8 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             DROP TABLE inbox_start;
+             DROP TABLE inbox_later;
              DROP TABLE work_layout_ref;
              DROP TABLE work_layout;
              DROP TABLE work_layout_file;

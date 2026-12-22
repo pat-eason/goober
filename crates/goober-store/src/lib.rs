@@ -63,6 +63,7 @@ mod files;
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
 mod history;
+mod inbox;
 mod migrate;
 mod projection;
 mod purge;
@@ -81,6 +82,7 @@ pub use error::StoreError;
 pub use event::{
     Actor, ContentId, ContentKind, EntityId, EventRecord, Id, NewEvent, RowChange, Value,
 };
+pub use inbox::{InboxKey, InboxVersion, PutOff};
 pub use projection::Change;
 pub use purge::{PurgeBlock, PurgeOutcome};
 pub use readers::Reader;

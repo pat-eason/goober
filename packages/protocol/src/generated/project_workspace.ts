@@ -102,6 +102,10 @@ export type RepositoryDetails = {
    */
   setup_command: string | null;
   /**
+   * Names this very command, for `workspace.setup_retry`. Null without one.
+   */
+  setup_command_id: string | null;
+  /**
    * Paths inside the main checkout, in the order they were given.
    */
   copy_files: Array<string>;
@@ -140,6 +144,13 @@ export type RetrySetup = {
    * Whether to run the setup command. Files are copied either way.
    */
   setup: Setup;
+  /**
+   * The `setup_command_id` of the command that the user was shown, or null
+   * if they were shown that there is none. If the repository has another one
+   * now, nothing runs. With `setup: "skip"` no command runs, and this may be
+   * null.
+   */
+  setup_command_id: string | null;
 };
 
 /**

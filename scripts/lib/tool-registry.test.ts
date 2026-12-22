@@ -191,6 +191,43 @@ test("what a tool may do with the tabs of a session", () => {
   ]);
 });
 
+test("inbox_assistant_coverage: tools read the list without what others wrote", () => {
+  const tables = readTables(committed("U50.toml"), () => {});
+  const nobody = { assistant: false, mcp_look: false, mcp_change: false };
+  const assistant = { ...nobody, assistant: true };
+  const everybody = { assistant: true, mcp_look: true, mcp_change: true };
+  const entries = tables
+    .filter(({ name }) => name === "entry")
+    .map(({ values }) => Object.fromEntries(values));
+  const reads = { class: 1, reads: true };
+  expect(entries).toMatchObject([
+    // The user clicks on the card, which the app fills in by itself.
+    { method: "inbox.answer", class: 2, exposure: assistant },
+    { method: "inbox.count", ...reads, exposure: assistant },
+    { method: "inbox.items", ...reads, exposure: nobody },
+    {
+      method: "inbox.later",
+      class: 1,
+      undo: "inbox.unlater",
+      exposure: assistant,
+    },
+    { method: "inbox.list", ...reads, exposure: everybody },
+    { method: "inbox.news", ...reads, exposure: nobody },
+    {
+      method: "inbox.unlater",
+      class: 1,
+      undo: "inbox.later",
+      exposure: assistant,
+    },
+  ]);
+  const changes = entries.filter((entry) => !("reads" in entry));
+  expect(changes).toMatchObject([
+    { method: "inbox.answer" },
+    { method: "inbox.later" },
+    { method: "inbox.unlater" },
+  ]);
+});
+
 test("only the app uses these twelve", () => {
   // Written out again, so that adding one takes a second look.
   expect(ONLY_THE_APP).toEqual([

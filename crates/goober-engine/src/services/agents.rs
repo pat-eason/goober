@@ -11,6 +11,7 @@
 //! - `hooks` is the socket that reports come in on.
 //! - `tool` chooses the tool of a run, finds it and asks for its version.
 //! - `files` has the settings files.
+//! - `unseen` finds the runs that nobody has looked at since they were done.
 //! - `project` says where a project has settings of a tool's own.
 //!
 //! What the tools are like is in the crate `goober-agents`, and nothing here
@@ -38,8 +39,8 @@ pub use goober_agents::status::Waits;
 use goober_agents::status::{Busy, State};
 use goober_agents::{Launch, Session, is_session_id, prompt};
 use goober_protocol::agents::{
-    CheckCodingTool, CodingRun, ListCodingRuns, ProjectToolSettings, ResumeCodingRun,
-    SetCodingToolPath, ShowCodingToolHooks, StartCodingRun,
+    CheckCodingTool, CodingQuestion, CodingRun, CodingStep, ListCodingRuns, ProjectToolSettings,
+    ResumeCodingRun, SetCodingToolPath, ShowCodingToolHooks, StartCodingRun,
 };
 use goober_protocol::message::{Empty, ErrorBody, ErrorCode};
 use goober_protocol::workspace::{ById, Page, StoredText, Versioned};
@@ -62,12 +63,14 @@ mod project;
 mod rows;
 mod run;
 mod tool;
+mod unseen;
 
 pub use errand::{Entered, Errand};
-pub(super) use rows::GOES_ON;
 use rows::NewRun;
+pub(super) use rows::{GOES_ON, began};
 use run::{Live, Message};
 pub use tool::Found;
+pub(super) use unseen::{Left, unseen};
 
 /// Longer than the terminals give a program to end.
 const SHUT_DOWN: Duration = Duration::from_secs(9);
@@ -137,6 +140,15 @@ pub struct StartRun {
     pub folder: Option<String>,
     pub cols: u16,
     pub rows: u16,
+}
+
+/// A question of a run. It is in memory only, and nobody may store it.
+pub(super) struct Asks {
+    pub(super) terminal: Id,
+    /// Grows with each question in this terminal, also when it says the same.
+    pub(super) number: u64,
+    pub(super) question: CodingQuestion,
+    pub(super) last_step: Option<CodingStep>,
 }
 
 /// The right to do something with a run. It ends when this is dropped.
@@ -286,14 +298,28 @@ impl Agents {
         live.find(|live| live.terminal == *terminal).cloned()
     }
 
-    /// The user has looked at a run that was done.
-    pub async fn seen(&self, id: String) -> Result<Empty, WorkspaceError> {
+    /// The user has looked at a run that is done, that has failed, or that has
+    /// ended.
+    pub async fn seen(&self, _origin: &AppOrigin, id: String) -> Result<Empty, WorkspaceError> {
+        let run = id.clone();
+        self.write(move |tx| unseen::seen(tx, &run)).await?;
         if let Some(live) = self.live(&id) {
             let _ = live.say(Message::Seen).await;
-            return Ok(Empty {});
         }
-        self.read(move |r| rows::find(r, &id).map(drop)).await?;
         Ok(Empty {})
+    }
+
+    /// What a run asks at this moment, and the terminal that it does so in. None
+    /// when it asks nothing.
+    pub(super) fn asks(&self, run: &str) -> Option<Asks> {
+        let live = self.live(run)?;
+        let (number, shown) = live.asks()?;
+        Some(Asks {
+            terminal: live.terminal.clone(),
+            number,
+            question: shown.question?,
+            last_step: shown.last_step,
+        })
     }
 
     // Starting ----------------------------------------------------------------
@@ -744,7 +770,7 @@ pub(super) fn register(registry: &mut Registry, service: &Agents) {
     on.add("coding_run.start", |it, origin, p: StartCodingRun| async move { it.start(origin, p.into()).await });
     on.add("coding_run.get", |it, _, p: ById| async move { it.get(p.id).await });
     on.add("coding_run.list", |it, _, p: ListCodingRuns| async move { it.list(p).await });
-    on.add("coding_run.seen", |it, _, p: ById| async move { it.seen(p.id).await });
+    on.add("coding_run.seen", |it, origin, p: ById| async move { it.seen(&origin, p.id).await });
     on.add("coding_run.park", |it, origin, p: ById| async move { it.park(origin, p.id).await });
     on.add("coding_run.resume", |it, origin, p: ResumeCodingRun| async move { it.resume(origin, p).await });
     on.add("coding_tool.check", |it, _, p: CheckCodingTool| async move { it.check_tool(p).await });

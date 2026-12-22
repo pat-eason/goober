@@ -257,6 +257,8 @@ const SENTENCES: Record<string, string> = {
   git_timed_out: "Git took too long, so Goober stopped it.",
   command_characters:
     "The command has characters in it that hide or reorder text. Type it again.",
+  item_stale:
+    "This was changed a moment ago, so nothing was done. Look at it again.",
   setup_running: "The setup is still running.",
   setup_not_failed: "The setup didn't fail, so there is nothing to try again.",
   setup_not_defined:

@@ -15,6 +15,25 @@ pub(super) const OVER: [&str; 3] = ["parked", "ended", "lost"];
 /// For a query over runs `r`: those in none of these states.
 pub(in crate::services) const GOES_ON: &str = "r.state NOT IN ('parked', 'ended', 'lost')";
 
+/// For a query over runs `r` and events `e`: the events with which a run got
+/// from one state to another. Others say that it still is in the same one, and
+/// that less or more goes on beside it.
+pub(super) const TURNS: &str = "e.entity_type = 'coding_run' AND e.entity_id = r.id
+    AND e.kind IN ('coding_run.starting', 'coding_run.idle', 'coding_run.working',
+      'coding_run.needs_you', 'coding_run.done', 'coding_run.working_background',
+      'coding_run.errored', 'coding_run.unknown', 'coding_run.parked', 'coding_run.ended',
+      'coding_run.lost')
+    AND e.kind IS NOT 'coding_run.' || json_extract(e.payload, '$.data.was')";
+
+/// For a query over runs `r`: the number of the event with which the state began
+/// that it is in.
+pub(in crate::services) fn began() -> String {
+    format!(
+        "coalesce((SELECT max(e.seq) FROM events AS e
+           WHERE {TURNS} AND e.kind = 'coding_run.' || r.state), r.updated_seq)"
+    )
+}
+
 /// The number of the event that made it comes last.
 const RUN: &str = "
     SELECT r.id, r.project_id, r.session_id, r.tool, c.body, r.state,
@@ -310,6 +329,8 @@ pub(super) struct Change {
     pub(super) reason: Option<&'static str>,
     pub(super) running: usize,
     pub(super) wakeups: usize,
+    /// The user has ended its program in Goober.
+    pub(super) by_user: bool,
 }
 
 /// Store a change. False when there is no such run, or its program was not
@@ -352,6 +373,10 @@ pub(super) fn change(
         .data("wakeups", count(change.wakeups));
     let event = match change.session_changed {
         true => event.data("session_changed", true),
+        false => event,
+    };
+    let event = match change.by_user {
+        true => event.data("by_user", true),
         false => event,
     };
     let row = RowChange::update("coding_run", [("id", id.into())], set);
@@ -419,5 +444,17 @@ mod tests {
     fn queries_leave_out_the_same_states() {
         let over = OVER.map(|it| format!("'{it}'")).join(", ");
         assert_eq!(GOES_ON, format!("r.state NOT IN ({over})"));
+    }
+
+    #[test]
+    fn every_state_has_its_event() {
+        let live = goober_agents::status::State::ALL.map(|it| it.as_str());
+        for state in live.into_iter().chain(OVER) {
+            assert!(TURNS.contains(&format!("'coding_run.{state}'")), "{state}");
+            // The store itself finds those that were lost.
+            if state != "lost" {
+                assert_eq!(kind(state), format!("coding_run.{state}"));
+            }
+        }
     }
 }

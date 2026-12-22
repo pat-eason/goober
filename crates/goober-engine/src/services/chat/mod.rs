@@ -69,13 +69,15 @@ mod threads_tests;
 mod till;
 mod turn;
 
+pub(super) use clock::now_ms;
 pub use drafts::{Draft, DraftPurpose, Drafted, Shown};
 pub use history::Place;
 pub(super) use history::changed_since;
-pub(super) use messages::stored as stored_message;
+pub(super) use messages::{one_burst as stored_burst, stored as stored_message};
 pub use send::{NewMessage, store_message};
-pub(super) use settings::prices as model_prices;
 pub(crate) use settings::{BURST_ASK, DAILY_STOP};
+pub(super) use settings::{day_limit, day_limit_since, prices as model_prices};
+pub(super) use till::{Today, reached};
 
 use history::Recorded;
 use runner::Traffic;
