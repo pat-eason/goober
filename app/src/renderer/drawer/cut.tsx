@@ -1,7 +1,9 @@
 // A name that is cut in its middle where there is no room for all of it, because
 // the end of the name of a file says the most. All of it is in the tooltip.
 
+import { useLayoutEffect, useRef } from "react";
 import { marked } from "../identifiers/names.tsx";
+import { closeGap } from "./gap.ts";
 import { tailOf } from "./tail.ts";
 
 /**
@@ -20,10 +22,17 @@ export function Cut({
 }) {
   const text = marked(of);
   const [start, end] = tailOf(text, tail);
+  const first = useRef<HTMLSpanElement>(null);
+  // Other words can be cut elsewhere, also when they are as wide as these.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: that is why they are here.
+  useLayoutEffect(
+    () => (first.current && end ? closeGap(first.current) : undefined),
+    [start, end],
+  );
   return (
     <bdi className="cut" title={text}>
       {spoken && <span className="unseen">{text}</span>}
-      <span className="cut-start" aria-hidden={spoken || undefined}>
+      <span ref={first} className="cut-start" aria-hidden={spoken || undefined}>
         {start}
       </span>
       {end !== "" && (

@@ -17,19 +17,30 @@ import { Goober, TEST_ENGINE } from "./goober.ts";
 import { Workspace } from "./workspace.ts";
 
 type Params = Record<string, unknown>;
+type Instead = { error: string } | { result: unknown };
+
+/**
+ * An engine that hears these can look for the gh of whoever runs the test, and ask
+ * GitHub with their account. So none of them ever gets to one from here.
+ */
+const isForGitHub = (method: string): boolean =>
+  method.startsWith("pr.") || method === "project.set_pr_status";
 
 export class Between {
   /** The same workspace, seen by an app that has this in between. */
   readonly ws: Workspace;
   /** Answers in place of the engine. Undefined leaves it to the engine. */
-  instead: (method: Method, params: Params) => { error: string } | undefined =
-    () => undefined;
+  instead: (method: Method, params: Params) => Instead | undefined = () =>
+    undefined;
+  /** What `instead` has comes when this is over. The answer is made only then. */
+  later: (method: Method) => Promise<void> | undefined = () => undefined;
   /** What the app gets for the result of the engine. */
   changed: (method: Method, result: unknown) => unknown = (_, result) => result;
   readonly #real: Workspace;
   readonly #lines = new Map<Client, Promise<Connection>>();
   readonly #asked = new Map<Client, Map<number, Method>>();
-  #calls: Method[] = [];
+  /** Everything that the app has asked for, in that order. */
+  readonly calls: { method: Method; params: Params }[] = [];
   #stub!: StubEngine;
 
   /**
@@ -59,7 +70,7 @@ export class Between {
 
   /** How often the app has asked for this. */
   asked(method: Method): number {
-    return this.#calls.filter((call) => call === method).length;
+    return this.calls.filter((call) => call.method === method).length;
   }
 
   /** Tell the app that this happened. */
@@ -77,9 +88,15 @@ export class Between {
   async #pass(client: Client, request: Request): Promise<void> {
     const { id, params } = request;
     const method = request.method as Method;
-    this.#calls.push(method);
-    const instead = this.instead(method, params as Params);
-    if (instead !== undefined) return client.fail(id, instead.error);
+    this.calls.push({ method, params: params as Params });
+    await this.later(method);
+    const instead =
+      this.instead(method, params as Params) ??
+      (isForGitHub(method) ? { error: "not_in_a_test" } : undefined);
+    if (instead !== undefined)
+      return "error" in instead
+        ? client.fail(id, instead.error)
+        : client.answer(id, instead.result);
     const line = this.#lines.get(client) ?? this.#open(client);
     this.#lines.set(client, line);
     this.#asked.get(client)?.set(id, method);

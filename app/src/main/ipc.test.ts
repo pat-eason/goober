@@ -187,7 +187,7 @@ test("every channel checks who is asking", async () => {
   expect(asked).toEqual([]);
   expect(page.sent).toEqual([]);
   // There is no channel that this test does not know of.
-  const { status: _, menu: __, ...incoming } = CHANNEL;
+  const { status: _, menu: __, sleep: ___, ...incoming } = CHANNEL;
   expect([...handlers.keys()].sort()).toEqual(Object.values(incoming).sort());
 });
 
@@ -476,6 +476,40 @@ test("chatgpt_url_main_only: a sign-in opens after a click, and the page gets no
   expect(opened).toHaveLength(1);
 });
 
+test("GitHub is asked for a project only after a click", async () => {
+  const set = (on?: unknown) =>
+    send(CHANNEL.invoke, ["project.set_pr_status", { id: "p", on }]);
+  const refused = { error: { code: "no_click" } };
+  // Whatever is not plainly off could be taken for on.
+  for (const on of [true, "true", 1, null, undefined])
+    expect(await set(on)).toMatchObject(refused);
+  // What somebody does in another window counts there.
+  click(admit());
+  expect(await set(true)).toMatchObject(refused);
+  expect(asked).toEqual([]);
+
+  click(page);
+  expect(await set(true)).toEqual({ result: "done" });
+  expect(asked).toEqual([["project.set_pr_status", { id: "p", on: true }]]);
+  // The click is used up, also for a link.
+  expect(await set(true)).toMatchObject(refused);
+  send(CHANNEL.openLink, ["https://example.com/"]);
+  expect(opened).toEqual([]);
+  expect(asked).toHaveLength(1);
+});
+
+test("to stop asking GitHub takes no click, and uses none up", async () => {
+  click(page);
+  expect(
+    await send(CHANNEL.invoke, [
+      "project.set_pr_status",
+      { id: "p", on: false },
+    ]),
+  ).toEqual({ result: "done" });
+  send(CHANNEL.openLink, ["https://example.com/"]);
+  expect(opened).toHaveLength(1);
+});
+
 test("only an address that is for the browser gets there", () => {
   for (const address of [
     "http://example.com/",
@@ -540,6 +574,17 @@ test("every page hears what the user chose in the menu", () => {
   for (const each of [page, other])
     expect(each.sent).toEqual([[CHANNEL.menu, "standard_look"]]);
   expect(gone.sent).toEqual([]);
+});
+
+test("every page hears that the Mac goes to sleep, and that it woke up", () => {
+  const other = admit();
+  pages.sleep(true);
+  pages.sleep(false);
+  for (const each of [page, other])
+    expect(each.sent).toEqual([
+      [CHANNEL.sleep, true],
+      [CHANNEL.sleep, false],
+    ]);
 });
 
 test("the status goes to every page that asked, and names no process", () => {
