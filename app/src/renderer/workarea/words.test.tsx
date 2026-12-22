@@ -1,7 +1,7 @@
 import type { UnsureWhy, WaitingMark } from "@goober/protocol";
 import { expect, test } from "vitest";
 import type { TabFacts } from "./kinds/kinds.ts";
-import { endedWords, sentenceOn, spokenName } from "./words.ts";
+import { endedWords, sentenceOn, spokenEntry, spokenName } from "./words.ts";
 
 const waiting = (why: string): WaitingMark => ({
   waiting: { why: why as "run_asks", since: 1 },
@@ -65,4 +65,17 @@ test("a screen reader hears the name, the kind and what goes on", () => {
 test("only a failure says its exit status", () => {
   expect(endedWords({})).toBe("ended");
   expect(endedWords({ status: 1 })).toBe("ended with exit status 1");
+});
+
+test("an entry of the list is read in the order that it is seen in", () => {
+  const run = facts({ name: "Codex" });
+  expect(spokenEntry("coding_run", run, waiting("run_asks"))).toBe(
+    "Codex, waiting for you, Coding agent",
+  );
+  const ended = facts({ name: "server", over: true, status: 3 });
+  expect(spokenEntry("terminal", ended, undefined)).toBe(
+    "server, ended with exit status 3, Terminal",
+  );
+  const second = facts({ name: "Terminal", tail: " 2", over: true });
+  expect(spokenEntry("terminal", second, undefined)).toBe("Terminal 2, ended");
 });

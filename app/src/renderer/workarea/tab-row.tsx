@@ -372,9 +372,7 @@ function Tab({
         const at = { x: event.clientX, y: event.clientY, width: 0, height: 0 };
         row.openMenu("tab", at, tab);
       }}
-      onPointerEnter={({ movementX, movementY }) =>
-        row.tips.enter(tab.id, movementX !== 0 || movementY !== 0)
-      }
+      onPointerEnter={(event) => row.tips.enter(tab.id, event)}
       onPointerMove={({ currentTarget }) => {
         if (!isWhole && !isNamed) row.tips.over(tab.id, currentTarget);
       }}

@@ -38,6 +38,24 @@ export function sentenceOn(mark: WaitingMark | undefined): string | undefined {
 export const endedWords = ({ status }: Pick<TabFacts, "status">): string =>
   status === undefined ? "ended" : `ended with exit status ${status}`;
 
+/** So that no mark and no colour has to say it alone. */
+export function stateWords(
+  facts: TabFacts,
+  mark: WaitingMark | undefined,
+): string | undefined {
+  if (mark !== undefined)
+    return "waiting" in mark ? "waiting for you" : "may be waiting for you";
+  if (facts.over) return endedWords(facts);
+  return facts.works ? "at work" : undefined;
+}
+
+/** "Terminal 2" says it already. */
+const kindWord = (kind: TabKind, name: string): string | undefined =>
+  name.startsWith(KIND_WORDS[kind]) ? undefined : KIND_WORDS[kind];
+
+const inOne = (...parts: (string | undefined)[]): string =>
+  parts.filter((part) => part !== undefined).join(", ");
+
 /** What a screen reader says of a tab, with what others see as a mark. */
 export function spokenName(
   kind: TabKind,
@@ -45,17 +63,20 @@ export function spokenName(
   mark: WaitingMark | undefined,
 ): string {
   const name = fullName(facts);
-  const word = KIND_WORDS[kind];
-  const parts = [name];
-  // "Terminal 2" says it already.
-  if (!name.startsWith(word)) parts.push(word);
-  if (mark !== undefined)
-    parts.push(
-      "waiting" in mark ? "waiting for you" : "may be waiting for you",
-    );
-  else if (facts.over) parts.push(endedWords(facts));
-  else if (facts.works) parts.push("at work");
-  return parts.join(", ");
+  return inOne(name, kindWord(kind, name), stateWords(facts, mark));
+}
+
+/**
+ * The same of an entry in a list, which shows its state in words. These come in
+ * the order that they are seen in, for whoever says to the Mac what to click.
+ */
+export function spokenEntry(
+  kind: TabKind,
+  facts: TabFacts,
+  mark: WaitingMark | undefined,
+): string {
+  const name = fullName(facts);
+  return inOne(name, stateWords(facts, mark), kindWord(kind, name));
 }
 
 export const countOf = (count: number, one: string, many: string): string =>

@@ -18,7 +18,7 @@ import { stacksOf } from "./layout/tree.ts";
 import { type Anchor, Menu, type MenuGroup, type MenuItem } from "./menu.tsx";
 import { StateMark } from "./state-mark.tsx";
 import { canClose, type DrawnTab } from "./tab-row.tsx";
-import { endedWords, spokenName } from "./words.ts";
+import { spokenEntry, stateWords } from "./words.ts";
 
 /** What can be opened, and what runs already without a tab here. */
 export function NewMenu({
@@ -260,11 +260,12 @@ export function TabList({
         ...(stacks.length > 1 ? { title: `Pane ${index + 1}` } : {}),
         items: tabs.map((tab): MenuItem => {
           const { facts, mark } = draw(tab);
+          const state = stateWords(facts, mark);
           return {
             id: tab.id,
-            name: spokenName(tab.kind, facts, mark),
+            name: spokenEntry(tab.kind, facts, mark),
             shown: <bdi>{fullName(facts)}</bdi>,
-            aside: stateWords({ facts, mark }),
+            aside: state,
             icon: (
               <>
                 <KindIcon kind={tab.kind} />
@@ -278,11 +279,4 @@ export function TabList({
       }))}
     />
   );
-}
-
-/** So that no colour has to say it alone. */
-function stateWords({ facts, mark }: Pick<DrawnTab, "facts" | "mark">) {
-  if (mark !== undefined)
-    return "waiting" in mark ? "waits for you" : "may wait for you";
-  return facts.over ? endedWords(facts) : undefined;
 }

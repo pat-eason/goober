@@ -9,7 +9,7 @@
 // Everything has one tab at most. So one that is open already is brought to the
 // front, wherever it is, and nothing else moves.
 
-import { LAYOUT_LIMITS, type TabKind } from "@goober/protocol";
+import { LAYOUT_LIMITS, type LayoutTab, type TabKind } from "@goober/protocol";
 import { type Area, LayoutRefused } from "./data/area.ts";
 import { areaOnDisplay } from "./data/areas.ts";
 import { newId, newIds } from "./data/ids.ts";
@@ -39,6 +39,8 @@ export interface OpenOptions {
    * be typing somewhere else.
    */
   keyboard?: boolean;
+  /** Which folder a file is in and how it is shown. Only a file has them. */
+  flags?: LayoutTab["flags"];
 }
 
 /** Resolves once the tab is there and stored. Rejects when it is not. */
@@ -49,10 +51,11 @@ export async function openTab(
   {
     area = areaOnDisplay(),
     keyboard = !(typeof where === "object" && "beside" in where),
+    flags = null,
   }: OpenOptions = {},
 ): Promise<void> {
   if (area === undefined) throw new Error("no work area is on display");
-  const tab = { id: newId(), kind, ref, flags: null };
+  const tab = { id: newId(), kind, ref, flags };
   const ids = newIds();
   const at = placeFor(where, area);
   const done = area.change((now) => layoutOf(openIn(now, tab, at, ids)), {

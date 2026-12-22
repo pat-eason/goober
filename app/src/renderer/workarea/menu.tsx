@@ -202,7 +202,8 @@ function Item({ item }: { item: MenuItem }) {
       onPointerMove={({ currentTarget }) => currentTarget.focus()}
     >
       {icon !== undefined && <span className="work-menu-icon">{icon}</span>}
-      <span className="work-menu-name">{shown ?? name}</span>
+      {/* The space is for whoever reads the text in one piece. */}
+      <span className="work-menu-name">{shown ?? name}</span>{" "}
       {(aside || action) && (
         <span className="work-menu-aside" aria-hidden="true">
           {aside ?? (action && signsOf(action))}
