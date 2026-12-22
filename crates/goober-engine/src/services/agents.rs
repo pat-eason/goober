@@ -39,7 +39,7 @@ use goober_agents::status::{Busy, State};
 use goober_agents::{Launch, Session, is_session_id, prompt};
 use goober_protocol::agents::{
     CheckCodingTool, CodingRun, ListCodingRuns, ProjectToolSettings, ResumeCodingRun,
-    SetCodingToolPath, StartCodingRun,
+    SetCodingToolPath, ShowCodingToolHooks, StartCodingRun,
 };
 use goober_protocol::message::{Empty, ErrorBody, ErrorCode};
 use goober_protocol::workspace::{ById, Page, StoredText, Versioned};
@@ -749,6 +749,7 @@ pub(super) fn register(registry: &mut Registry, service: &Agents) {
     on.add("coding_run.resume", |it, origin, p: ResumeCodingRun| async move { it.resume(origin, p).await });
     on.add("coding_tool.check", |it, _, p: CheckCodingTool| async move { it.check_tool(p).await });
     on.add("coding_tool.set_path", |it, origin, p: SetCodingToolPath| async move { it.set_tool_path(&origin, p).await });
+    on.add("coding_tool.hooks", |it, _, p: ShowCodingToolHooks| async move { it.tool_hooks(p).await });
     on.add("coding_tool.project_settings", |it, _, p: ProjectToolSettings| async move { it.project_settings(p).await });
 }
 

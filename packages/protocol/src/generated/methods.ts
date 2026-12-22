@@ -33,6 +33,7 @@ export const METHODS = [
   "coding_run.seen",
   "coding_run.start",
   "coding_tool.check",
+  "coding_tool.hooks",
   "coding_tool.project_settings",
   "coding_tool.set_path",
   "context.meter",

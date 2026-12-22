@@ -142,7 +142,10 @@ fn codex_version_unsupported() {
         .call("coding_tool.check", json!({"tool": "codex"}));
     assert_eq!(
         checked,
-        json!({"version": "0.179.0", "too_old": false, "oldest": "0.179.0", "at_path": true})
+        json!({
+            "version": "0.179.0", "too_old": false, "oldest": "0.179.0", "unsupported": false,
+            "path": elsewhere, "at_path": true,
+        })
     );
     let (run, mut tool) = yard.start(json!({}));
     codex::quit(&mut yard, &run, &mut tool);

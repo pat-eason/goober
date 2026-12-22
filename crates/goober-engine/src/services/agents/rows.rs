@@ -68,6 +68,12 @@ pub(super) fn get(db: &impl Rows, id: &str) -> Result<Versioned<CodingRun>, Work
     versioned(db, find(db, id)?.run)
 }
 
+/// The newest run with this tool, in any project.
+pub(super) fn last_with(db: &impl Rows, tool: &str) -> Result<Option<Found>, WorkspaceError> {
+    let sql = format!("{RUN} WHERE r.tool = ?1 ORDER BY r.created_seq DESC LIMIT 1");
+    Ok(db.one(&sql, [tool], found)?)
+}
+
 /// Newest first.
 pub(super) fn list(
     db: &impl Rows,

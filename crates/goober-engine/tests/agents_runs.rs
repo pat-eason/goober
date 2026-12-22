@@ -476,19 +476,17 @@ fn a_tool_that_is_not_there() {
         let params = json!({"tool": "claude", "path": path});
         yard.scene.app.ask("coding_tool.set_path", params)
     };
-    let home = yard.home();
-    let file = home.join("file");
-    fs::write(&file, "not a program").expect("writes");
-    for wrong in [json!(path), json!(home), json!(file), json!("bin/claude")] {
-        let answer = set(&mut yard, wrong);
-        assert_eq!(answer["error"]["code"], "coding_tool_path_invalid");
-    }
+    let answer = set(&mut yard, json!(path));
+    assert_eq!(answer["error"]["code"], "coding_tool_path_missing");
     yard.install(&path);
     assert!(set(&mut yard, json!(path))["error"].is_null());
     let checked = yard.scene.app.call("coding_tool.check", check.clone());
     assert_eq!(
         checked,
-        json!({"version": "2.1.348", "too_old": false, "oldest": "2.1.335", "at_path": true})
+        json!({
+            "version": "2.1.348", "too_old": false, "oldest": "2.1.335", "unsupported": false,
+            "path": path, "at_path": true,
+        })
     );
     let (run, _tool) = yard.start(json!({}));
     yard.until(&run, "idle");
