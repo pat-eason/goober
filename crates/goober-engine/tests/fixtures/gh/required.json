@@ -1,0 +1,4 @@
+[
+  { "name": "build", "workflow": "CI" },
+  { "name": "lint", "workflow": "CI" }
+]
