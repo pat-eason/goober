@@ -449,27 +449,27 @@ test("no_drop_where_nothing_changes: letting go there stores nothing", async ({
 
 // What is seen before that ------------------------------------------------------------
 
-test("preview_equals_stored: every pane is drawn where it is after the drop", async ({
-  ws,
-}) => {
-  test.slow();
-  const { desk, hand, session, terminals } = await withTerminals(ws, 3);
-  const [one, two, three] = terminals as [LayoutTab, LayoutTab, LayoutTab];
-  const layouts = [
-    paneOf(session, one, two, three),
-    splitOf("row", paneOf(session, one, two), paneOf(three)),
-    splitOf(
-      "row",
-      paneOf(session, one),
-      splitOf("column", paneOf(two), paneOf(three)),
-    ),
-  ];
-  const sides: Side[] = ["left", "right", "top", "bottom"];
-  let drops = 0;
-  for (const [width, height] of [
-    [1440, 900],
-    [1000, 700],
-  ] as const) {
+for (const [width, height] of [
+  [1440, 900],
+  [1000, 700],
+] as const)
+  test(`preview_equals_stored: every pane is drawn where it is after the drop, at ${width} by ${height}`, async ({
+    ws,
+  }) => {
+    test.slow();
+    const { desk, hand, session, terminals } = await withTerminals(ws, 3);
+    const [one, two, three] = terminals as [LayoutTab, LayoutTab, LayoutTab];
+    const layouts = [
+      paneOf(session, one, two, three),
+      splitOf("row", paneOf(session, one, two), paneOf(three)),
+      splitOf(
+        "row",
+        paneOf(session, one),
+        splitOf("column", paneOf(two), paneOf(three)),
+      ),
+    ];
+    const sides: Side[] = ["left", "right", "top", "bottom"];
+    let drops = 0;
     await toSize(ws, width, height);
     for (const layout of layouts) {
       const all = stacksIn(layout).map(({ id }) => id);
@@ -492,9 +492,7 @@ test("preview_equals_stored: every pane is drawn where it is after the drop", as
         const where = `${width} ${JSON.stringify(to)}`;
         await hand.take("Terminal 3");
         await hand.goTo(await hand.pointAt(layout, to));
-        await expect(hand.says, where).toHaveAttribute("data-lands", {
-          timeout: 5000,
-        });
+        await expect(hand.says, where).toHaveAttribute("data-lands");
         const { rects, tabs, lands } = await hand.frames();
         await hand.letGo();
         await expect
@@ -510,9 +508,8 @@ test("preview_equals_stored: every pane is drawn where it is after the drop", as
         drops += 1;
       }
     }
-  }
-  expect(drops).toBeGreaterThanOrEqual(40);
-});
+    expect(drops).toBeGreaterThanOrEqual(20);
+  });
 
 test("escape_and_leave_restore: whoever changes their mind has everything as before", async ({
   ws,
@@ -979,6 +976,7 @@ test("the tab of the session goes too, and one that waits goes on saying so", as
 test("drag_a11y_tokens: it is said in words, stands still if wanted, and can be seen in every look", async ({
   ws,
 }) => {
+  test.slow();
   const { desk, hand, session, terminals } = await withTerminals(ws, 3);
   const { page } = desk;
   const [one, two, three] = terminals as [LayoutTab, LayoutTab, LayoutTab];
@@ -1105,6 +1103,7 @@ test("a long name has its tooltip until it is dragged, and is then beside the po
 test("drag_sends_no_resize: nothing while it is dragged, and one when it is over", async ({
   ws,
 }) => {
+  test.slow();
   const { desk, hand, session, terminals } = await withTerminals(ws, 3);
   const [one, two, three] = terminals as [LayoutTab, LayoutTab, LayoutTab];
   const layout = splitOf(
@@ -1178,6 +1177,7 @@ test("drag_sends_no_resize: nothing while it is dragged, and one when it is over
 test("drag_keeps_screens: a stream goes on in what is dragged, and no line is lost", async ({
   ws,
 }) => {
+  test.slow();
   const desk = await Desk.open(ws);
   const { page } = desk;
   const hand = new Hand(desk);

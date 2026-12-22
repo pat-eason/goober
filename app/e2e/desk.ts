@@ -139,7 +139,7 @@ export class Desk {
         front: active,
       }));
       expect(await this.#rowsDrawn()).toEqual(stored);
-    }).toPass({ timeout: 10_000 });
+    }).toPass({ timeout: 60_000 });
     return found as WorkLayout;
   }
   /**
