@@ -836,26 +836,26 @@ test("a small window with large text: all of it fits, and nothing is cut without
   await edgeOf(page).focus();
   await desk.press("Shift+ArrowRight");
   await expect(edgeOf(page)).toHaveAttribute("aria-valuenow", "280");
-  const names = await page.evaluate(() => {
-    const close = document.querySelector(".drawer-close") as HTMLElement;
-    const end = close.getBoundingClientRect().left;
-    return [...document.querySelectorAll(".drawer-tab")].map((tab) => {
-      const name = tab.querySelector(".drawer-tab-name") as HTMLElement;
-      const words = document.createRange();
-      words.selectNodeContents(name);
-      const { left, right } = tab.getBoundingClientRect();
-      const lines = [...words.getClientRects()];
-      const isInside = lines.every(
-        (it) => it.left >= left && it.right <= Math.min(right, end),
-      );
-      return `${tab.textContent}: ${lines.length} ${isInside}`;
+  // The row is measured with the next picture that is drawn.
+  const names = () =>
+    page.evaluate(() => {
+      const close = document.querySelector(".drawer-close") as HTMLElement;
+      const end = close.getBoundingClientRect().left;
+      return [...document.querySelectorAll(".drawer-tab")].map((tab) => {
+        const name = tab.querySelector(".drawer-tab-name") as HTMLElement;
+        const words = document.createRange();
+        words.selectNodeContents(name);
+        const { left, right } = tab.getBoundingClientRect();
+        const lines = [...words.getClientRects()];
+        const isInside = lines.every(
+          (it) => it.left >= left && it.right <= Math.min(right, end),
+        );
+        return `${tab.textContent}: ${lines.length} ${isInside}`;
+      });
     });
-  });
-  expect(names).toEqual([
-    "Files: 1 true",
-    "Changes: 1 true",
-    "Pull request: 1 true",
-  ]);
+  await expect
+    .poll(names)
+    .toEqual(["Files: 1 true", "Changes: 1 true", "Pull request: 1 true"]);
   await expect(
     page.getByRole("button", { name: "Look again" }),
   ).toBeInViewport();
