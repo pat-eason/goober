@@ -54,6 +54,9 @@ export const ONLY_THE_APP: readonly string[] = [
   "terminal.bind_stream",
   "terminal.detach",
   "terminal.resize",
+  "work_layout.adopt",
+  "work_layout.file_ref",
+  "work_layout.touch",
 ];
 
 /** Methods that only the user calls, whatever an entry says. */
