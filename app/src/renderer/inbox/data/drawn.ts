@@ -29,6 +29,18 @@ export function drawnOf(then: Inbox, now: Inbox): Drawn {
   return { items, more };
 }
 
+/**
+ * The same list with each item as it was last. One that changes on the screen and
+ * ends after that is read as the user had it in front of them, and not as it was
+ * when they came. It is `then` itself when nothing has changed.
+ */
+export function followed(then: Inbox, now: Inbox): Inbox {
+  const waiting = new Map(now.items.map((item) => [item.id, item]));
+  const items = then.items.map((item) => waiting.get(item.id) ?? item);
+  const isSame = items.every((item, at) => item === then.items[at]);
+  return isSame ? then : { ...then, items };
+}
+
 /** Which one is next after this one, in the engine's order and around the end. */
 export function nextAfter(
   id: string,

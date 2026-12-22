@@ -10,7 +10,7 @@ import {
 } from "react";
 import { goTo, HOME, placeOf } from "../nav/places.ts";
 import { parseRoute } from "../shell/routes.ts";
-import { type Drawn, drawnOf, nextAfter } from "./data/drawn.ts";
+import { type Drawn, drawnOf, followed, nextAfter } from "./data/drawn.ts";
 import { readInbox, useInbox } from "./data/inbox.ts";
 import { visit } from "./visit.ts";
 
@@ -75,7 +75,10 @@ const useIsInFront = (): boolean =>
   useSyncExternalStore(watchFront, () => document.hasFocus());
 
 interface State {
-  /** The list as it was when the user last did something with it. */
+  /**
+   * The list as it was when the user last did something with it. What is in it
+   * is as it was last.
+   */
   read: Inbox | undefined;
   /** The item that they opened, or that came after the one they answered. */
   opened: string | undefined;
@@ -132,6 +135,12 @@ export function useList(isBusy: boolean): List {
     const isThere = now.items.some(({ id }) => id === last);
     state = { read: now, opened: isThere ? last : undefined, stays: false };
     setState(state);
+  } else if (now && kept.read) {
+    const read = followed(kept.read, now);
+    if (read !== kept.read) {
+      state = { ...kept, read };
+      setState(state);
+    }
   }
   const { read, opened, stays } = state;
 
