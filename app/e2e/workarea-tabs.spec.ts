@@ -386,6 +386,47 @@ test("no_focus_theft: whoever types goes on typing, whatever happens around them
   await expect(fieldOf(page, "thread")).toBeFocused();
 });
 
+test("no_focus_theft: a link that takes long opens nothing over what is typed meanwhile", async ({
+  ws,
+}) => {
+  const { desk, session } = await talkIn(ws);
+  const { page } = desk;
+  const refunds = await fork(ws, session, "Refunds");
+  const { session: receipts } = await desk.another("Receipts");
+  await ws.script([{ text: ["Yes."] }]);
+  await ws.call("session.send_message", {
+    session_id: receipts,
+    text: "Mail?",
+  });
+  const there = await fork(ws, receipts, "By mail");
+  await desk.terminalBy("Meta+d");
+  const engine = (await ws.goober.enginePid()) as number;
+  // To a thread here, and to one that is in another session.
+  for (const [at, thread] of [refunds, there].entries()) {
+    await desk.tab("Terminal 1").click();
+    await expect(desk.terminal("Terminal 1").locator("textarea")).toBeFocused();
+    process.kill(engine, "SIGSTOP");
+    try {
+      await follow(desk, "thread", thread);
+      await fieldOf(page, "main").click();
+      await page.keyboard.type(`${at} still `);
+    } finally {
+      process.kill(engine, "SIGCONT");
+    }
+    // The engine has answered everything that came before this.
+    await page.evaluate(() => window.goober.invoke("limits.get"));
+    await page.keyboard.type("here ");
+    await desk.shows(`[${SESSION}] | [Terminal 1]`);
+    await expect(fieldOf(page, "main")).toBeFocused();
+    expect(await hash(page)).toBe(`#/projects/session/${session}`);
+  }
+  await expect(fieldOf(page, "main")).toHaveValue("0 still here 1 still here ");
+  // Whoever waits for it is taken there.
+  await desk.tab("Terminal 1").click();
+  await follow(desk, "thread", refunds);
+  await expect(fieldOf(page, "thread")).toBeFocused();
+});
+
 test("top_bar_focused_only: the bar is about the tab in use, and each can be read without it", async ({
   ws,
 }) => {
@@ -766,7 +807,7 @@ test("threads_entry_in_header: two side by side in a small window keep to one ro
   expect(current.bottom).toBeLessThanOrEqual(map.bottom);
 });
 
-test("address_threads_same:the address of the threads does what the button does", async ({
+test("address_threads_same: the address of the threads does what the button does", async ({
   ws,
 }) => {
   const { desk, session } = await talkIn(ws);

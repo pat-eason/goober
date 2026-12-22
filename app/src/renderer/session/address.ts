@@ -73,6 +73,9 @@ export const addressOfTab = (
 const GONE = "This thread isn't here. It may never have been, or not any more.";
 const NO_THREADS = "This session has no threads yet.";
 
+/** Where the user works: in what a tab shows, and in any field. */
+const WORKS = ".work-panel, input, textarea";
+
 /** In what the browser keeps of a step. */
 interface Kept {
   goober?: Seen;
@@ -115,6 +118,8 @@ function follow(area: Area, from: Element | null): () => void {
   let isFollowing = false;
   /** Each way to somewhere has a number. Only the last one counts. */
   let way = 0;
+  /** The one that waits for an answer of the engine. */
+  let asking: number | undefined;
 
   const noteStep = () => {
     step = navigation.currentEntry?.id;
@@ -233,8 +238,16 @@ function follow(area: Area, from: Element | null): () => void {
     isLast: () => boolean,
   ) => {
     if (session === undefined || wish === "as_left") return asLeft(start);
+    const answer = async <T>(of: Promise<T>): Promise<T> => {
+      asking = way;
+      try {
+        return await of;
+      } finally {
+        if (isLast()) asking = undefined;
+      }
+    };
     if (wish === "threads") {
-      const threads = await knownThreads(session);
+      const threads = await answer(knownThreads(session));
       if (!isLast()) return;
       quietly(() => {
         if (!openThreads(session, threads)) toast({ text: NO_THREADS });
@@ -250,9 +263,11 @@ function follow(area: Area, from: Element | null): () => void {
     if (kind === "session" || kind === "plan" || kind === "file")
       return asLeft(start);
     try {
-      const other = await (kind === "thread"
-        ? otherOfThread(ref, session)
-        : otherOfProgram(kind, ref, session));
+      const other = await answer(
+        kind === "thread"
+          ? otherOfThread(ref, session)
+          : otherOfProgram(kind, ref, session),
+      );
       if (!isLast()) return;
       if (other !== undefined) return location.replace(other);
       quietly(() => {
@@ -268,14 +283,27 @@ function follow(area: Area, from: Element | null): () => void {
     }
   };
 
+  // Whoever clicks or types in a tab while an address waits has gone on. Nothing
+  // may open over that any more.
+  const wentOn = ({ target }: Event) => {
+    if (asking !== way || !isMine(location.hash, area)) return;
+    if (!(target instanceof Element) || !target.closest(WORKS)) return;
+    way += 1;
+    note(false);
+  };
+
   const moved = () => arrive(false);
   window.addEventListener("popstate", moved);
   window.addEventListener("hashchange", moved);
+  window.addEventListener("pointerdown", wentOn, true);
+  window.addEventListener("keydown", wentOn, true);
   const stop = area.watch(changed);
   arrive(true);
   return () => {
     way += 1;
     stop();
+    window.removeEventListener("pointerdown", wentOn, true);
+    window.removeEventListener("keydown", wentOn, true);
     window.removeEventListener("popstate", moved);
     window.removeEventListener("hashchange", moved);
   };
