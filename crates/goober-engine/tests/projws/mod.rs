@@ -30,6 +30,7 @@ use crate::workspace::{self, App, id};
 pub mod changes;
 mod errand;
 pub mod files;
+pub mod inbox;
 pub mod removal;
 
 /// Not a test. [`Scene`] runs this binary again with only this in it.
@@ -46,6 +47,7 @@ fn engine_process() {
         add_methods(context, registry);
         removal::add_methods(context, registry);
         errand::add_methods(context, registry);
+        inbox::add_methods(context, registry);
     });
 }
 

@@ -383,6 +383,38 @@ What you confirm is given to a program that can run commands.
   before it is done, and a check in the build fails if another part decides by
   itself that something has changed.
 
+## Decision inbox
+
+What an answer there can do, and who can read it. What it is like to use is in
+[INBOX.md](INBOX.md).
+
+- **An answer is your click.** Answering an item and putting one off take a
+  connection of the app's own and the version of the item that you were shown. If
+  what you decide on has changed since, nothing happens. The question of an agent
+  and the setup are looked at once more in the transaction in which your answer
+  counts. So of two windows one has answered, and an old answer never counts for a
+  question that came later, also not when it says the same.
+- **Few things are answered there.** A round of agents may go on or has to stop, and
+  a setup runs again. Everything else leads to the screen that shows all of it.
+  Goober answers no coding tool. No method takes two items.
+- **A yes to spend is for one reply.** It is up to the amount that you saw, like a
+  yes in the chat, and it lifts neither limit.
+- **The command.** "Run setup again" is there only if you can read the command as it
+  is, and runs that one or none. The page of the project works the same way.
+- **What stands beside it.** Whose words are shown beside a question about money
+  follows a fixed rule, so that no agent can choose to be there. They can still be
+  wrong. They are marked as the words of an agent.
+- **No model and no network.** The order is a fixed table, and it is in
+  [INBOX.md](INBOX.md#what-comes-first).
+- **Nothing is kept twice.** The list is made each time from the state of the engine.
+  Only what you put off is stored, as ids, numbers and times, in the table
+  `inbox_later`. The question of a run stays in memory. It is in no table, event or
+  log, so after a restart the item says that it was not kept.
+- **Tools read less.** The assistant and outside tools get Goober's own title for each
+  kind, ids, times and counts. They get no question, command, name or output, and no
+  amount, also not hidden in a version.
+- **What it doesn't stop.** Somebody at your keyboard can answer like you.
+
 ## Settings
 
 - Text that the assistant reads can tell it to change a setting. What it may

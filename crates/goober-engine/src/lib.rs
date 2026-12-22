@@ -44,7 +44,7 @@ pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
-    Context, agents, changes, chat, chatgpt_tokens, files, project_workspace,
+    Context, agents, changes, chat, chatgpt_tokens, files, inbox, project_workspace,
     project_workspace_removal, project_workspace_runner, providers_litellm, search, settings,
     tasks, terminal, threads, workspace,
 };
@@ -148,6 +148,7 @@ pub fn run_with(
         context.tasks.recover().await?;
         context.search.check();
         context.removal.recover_all();
+        context.inbox.start();
         hooks.set_nonblocking(true)?;
         let hooks = UnixListener::from_std(hooks)?;
         tokio::spawn(context.agents.clone().listen(hooks));

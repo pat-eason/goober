@@ -1,0 +1,215 @@
+//! What Goober itself says about each kind of item, and how the kinds stand to
+//! each other. Nothing here depends on what somebody wrote. `docs/INBOX.md` says
+//! the same to the user, and a test compares the two.
+
+use goober_protocol::inbox::{InboxAnswer, InboxKind, InboxOffer, InboxPlace, InboxWait};
+
+pub(super) struct Words {
+    /// 1 before 2 before 3. Within a class the oldest is first.
+    pub(super) class: u8,
+    pub(super) title: &'static str,
+    /// What waits because of it.
+    pub(super) waits: &'static str,
+    pub(super) place: InboxPlace,
+    /// On the button that goes there.
+    pub(super) open: &'static str,
+    /// How it can be put off.
+    pub(super) wait: Option<InboxWait>,
+}
+
+/// The one table of the kinds.
+pub(super) fn of(kind: InboxKind) -> Words {
+    use InboxKind::*;
+    use InboxWait::{Time, TimeOrChange};
+    let (class, title, waits, (place, open), wait) = match kind {
+        RunAsks => (
+            1,
+            "A build waits for an answer",
+            "The build has stopped until you answer in its terminal.",
+            (InboxPlace::Run, "Open terminal"),
+            Some(TimeOrChange),
+        ),
+        BurstAsks => (
+            1,
+            "Agents wait for your yes to spend",
+            "The agents have stopped until you answer.",
+            (InboxPlace::Chat, "Open chat"),
+            Some(Time),
+        ),
+        BurstDayLimit => (
+            1,
+            "Your limit for today stops the agents",
+            "The agents have stopped until you raise the limit or a new day begins.",
+            (InboxPlace::Limits, "Open spending limits"),
+            Some(Time),
+        ),
+        BurstHeld => (
+            1,
+            "Agents can't go on without something from you",
+            "The agents have stopped until it is there.",
+            (InboxPlace::Chat, "Open chat"),
+            Some(Time),
+        ),
+        SetupFailed => (
+            2,
+            "The setup of a workspace failed",
+            "Terminals and builds in it wait until the setup works.",
+            (InboxPlace::Project, "Open project"),
+            Some(Time),
+        ),
+        FolderMissing => (
+            2,
+            "The folder of a workspace is gone",
+            "Nothing can be built in it until the folder is back.",
+            (InboxPlace::Project, "Open project"),
+            Some(Time),
+        ),
+        DayLimit => (
+            2,
+            "Your limit for today is reached",
+            "Agents reply again when you raise the limit or a new day begins.",
+            (InboxPlace::Limits, "Open spending limits"),
+            Some(Time),
+        ),
+        TasksSuggested => (
+            3,
+            "Suggested tasks wait for you",
+            "They aren't in the plan until you accept them.",
+            (InboxPlace::Plan, "Open plan"),
+            Some(TimeOrChange),
+        ),
+        RunFailed => (
+            3,
+            "A build stopped with an error",
+            "Nothing else waits for it.",
+            (InboxPlace::Run, "Open terminal"),
+            Some(Time),
+        ),
+        RunCutOff => (
+            3,
+            "A build ended in the middle of its work",
+            "Nothing else waits for it.",
+            (InboxPlace::Run, "Open terminal"),
+            Some(Time),
+        ),
+        RunFinished => (
+            3,
+            "A build is finished",
+            "Nothing else waits for it.",
+            (InboxPlace::Run, "Open terminal"),
+            Some(Time),
+        ),
+        // It ends by itself after a few minutes, so it cannot be put off.
+        Request => (
+            3,
+            "A tool asks for something",
+            "It ends by itself when you don't answer.",
+            (InboxPlace::Request, "Open request"),
+            None,
+        ),
+    };
+    Words {
+        class,
+        title,
+        waits,
+        place,
+        open,
+        wait,
+    }
+}
+
+/// For a run that asked something when its program ended. The question was in
+/// memory, and nothing else ever had it.
+pub(super) const QUESTION_LOST: &str = "The question was not kept. Open the terminal.";
+
+/// Why a setup cannot be run again from here.
+pub(super) const REPOSITORY_GONE: &str =
+    "Its repository was removed from Goober and the setup with it, so it can't be run again.";
+pub(super) const INCOMPLETE: &str =
+    "Git didn't finish this workspace, so the setup can't be run in it.";
+pub(super) const NOT_SHOWN: &str =
+    "The setup has characters that can't be shown, so it can't be run from here.";
+
+fn offer(answer: InboxAnswer, label: &str, does: &str) -> InboxOffer {
+    InboxOffer {
+        answer,
+        label: label.to_owned(),
+        does: does.to_owned(),
+    }
+}
+
+/// For agents that want to spend more than the user is asked for.
+pub(super) fn to_spend() -> Vec<InboxOffer> {
+    let does = "Sends the one reply that waits. It can cost up to the amount shown.";
+    vec![offer(InboxAnswer::GoOn, "Go on", does), to_stop()]
+}
+
+/// For agents that have come to the limit of the day.
+pub(super) fn to_try_again() -> Vec<InboxOffer> {
+    let does = "Asks once more whether the reply may be sent. Your limit stays as it is.";
+    vec![offer(InboxAnswer::GoOn, "Try again", does), to_stop()]
+}
+
+fn to_stop() -> InboxOffer {
+    let does = "Ends this round. The replies that are there stay.";
+    offer(InboxAnswer::Stop, "Stop", does)
+}
+
+pub(super) fn to_set_up(command: bool, files: bool) -> Vec<InboxOffer> {
+    let does = match (command, files) {
+        (true, true) => "Copies the files on the list, and then runs exactly this command.",
+        (true, false) => "Runs exactly this command in the workspace.",
+        (false, true) => "Copies the files on the list. There is no command to run.",
+        (false, false) => {
+            "There is no setup any more, so this makes the workspace ready without one."
+        }
+    };
+    vec![offer(InboxAnswer::RunSetupAgain, "Run setup again", does)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The part of the document between two comments.
+    fn part<'a>(document: &'a str, name: &str) -> &'a str {
+        let (_, rest) = document
+            .split_once(&format!("<!-- {name} -->\n"))
+            .expect("begins");
+        rest.split_once(&format!("<!-- end of {name} -->"))
+            .expect("ends")
+            .0
+    }
+
+    /// AC1: the rules that a user can read are the ones that the code has.
+    #[test]
+    fn inbox_order_in_the_document() {
+        let document = include_str!("../../../../../docs/INBOX.md");
+        let mut rows = part(document, "order").lines().filter(|line| {
+            let head = line.starts_with("| Group") || line.starts_with("|---");
+            line.starts_with('|') && !head
+        });
+        let mut last = 0;
+        let mut kinds = InboxKind::ALL.to_vec();
+        kinds.sort_by_key(|kind| of(*kind).class);
+        for kind in kinds {
+            let words = of(kind);
+            assert!(words.class >= last && (1..=3).contains(&words.class));
+            last = words.class;
+            let expected = format!("| {} | {} | {} |", words.class, words.title, words.waits);
+            assert_eq!(rows.next(), Some(expected.as_str()), "{}", kind.as_str());
+        }
+        assert_eq!(rows.next(), None, "a kind that the code does not have");
+    }
+
+    #[test]
+    fn every_sentence_is_one() {
+        for kind in InboxKind::ALL {
+            let words = of(kind);
+            assert!(words.waits.ends_with('.') && !words.title.ends_with('.'));
+        }
+        for offer in [to_spend(), to_try_again(), to_set_up(true, true)].concat() {
+            assert!(offer.does.ends_with('.') && !offer.label.ends_with('.'));
+        }
+    }
+}
