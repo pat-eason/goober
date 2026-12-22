@@ -87,7 +87,7 @@ mod testing;
 
 pub use error::PtyError;
 pub use limits::{NofileLimit, raise_nofile};
-pub use pty::{End, Process, Pty};
+pub use pty::{End, Line, Process, Pty};
 pub use screen::{Screen, ScreenCell, ScreenColor, TermSize};
 pub use snapshot::Snapshot;
 pub use stream::{HIGH_WATERMARK, OutputStream, Received};

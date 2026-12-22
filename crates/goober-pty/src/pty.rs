@@ -11,13 +11,13 @@ use std::sync::{Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{Mode, OFlags, open};
-use rustix::io::Errno;
+use rustix::fs::{Mode, OFlags, fstat, open};
+use rustix::io::{Errno, ioctl_fionread};
 use rustix::process::Pid;
 use rustix::pty::{grantpt, ptsname, unlockpt};
 use rustix::termios::{
-    Action, InputModes, OptionalActions, Winsize, tcflow, tcgetattr, tcgetsid, tcsetattr,
-    tcsetwinsize,
+    Action, InputModes, LocalModes, OptionalActions, Winsize, tcflow, tcgetattr, tcgetpgrp,
+    tcgetsid, tcsetattr, tcsetwinsize,
 };
 
 use crate::error::PtyError;
@@ -139,6 +139,44 @@ pub enum End {
 /// Only a program that the terminal controls ends it that way; see
 /// [`Master::controls`].
 pub(crate) struct Slave(OwnedFd);
+
+/// How a terminal stands with its program at one moment. Counts and numbers of
+/// the system's, and nothing of what was typed or printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Line {
+    /// Bytes that were typed and that no program has read yet. While a program
+    /// takes whole lines, one that was not finished does not count.
+    pub unread: u64,
+    /// Something was printed that has not been taken from the terminal yet.
+    pub untaken: bool,
+    /// Whole lines go to the program, and not each key. A shell with an editor
+    /// for its command line has it so except while that editor waits for a key.
+    pub by_line: bool,
+    /// The process group in the foreground.
+    pub foreground: i32,
+    /// The system's number for this terminal, by which it knows the processes
+    /// that are on it.
+    pub device: u32,
+}
+
+impl Line {
+    /// Read in this order: what was typed first. What comes after that is then
+    /// not older than the last key that the program has read.
+    pub(crate) fn read(master: &Master, slave: &Slave) -> io::Result<Self> {
+        let unread = ioctl_fionread(&slave.0)?;
+        // Not the same call on the master: that counts what was typed as well.
+        let untaken = master.wait(PollFlags::IN, Some(Duration::ZERO))?;
+        let modes = tcgetattr(&slave.0)?.local_modes;
+        let foreground = tcgetpgrp(&master.fd)?.as_raw_nonzero().get();
+        Ok(Self {
+            unread,
+            untaken,
+            by_line: modes.contains(LocalModes::ICANON),
+            foreground,
+            device: fstat(&slave.0)?.st_rdev as u32,
+        })
+    }
+}
 
 /// Kill a program whose output nobody is going to read.
 pub(crate) fn abandon(master: Master, slave: Slave, process: &dyn Process) {
