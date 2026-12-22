@@ -462,6 +462,7 @@
   z-index: 1;
   inset-block-start: 0;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   width: 100%;
