@@ -78,6 +78,37 @@ export interface TalkProps extends Extras {
   focus?: boolean;
 }
 
+/** A session before its first message: who is here, and that nothing began. */
+function Untouched({
+  session: { title },
+  project,
+  all,
+  lead,
+}: {
+  session: Session;
+  project: Project;
+  all: readonly Participant[];
+  lead: Participant;
+}) {
+  const names = all.map(({ agent }) => plainName(agent.name));
+  const who = plainName(lead.agent.name);
+  return (
+    <div className="log-untouched">
+      <h2>New session in {plainName(project.name)}</h2>
+      <p>
+        {all.length === 1
+          ? `${who} answers.`
+          : `${new Intl.ListFormat("en").format(names)} take part. ${who} answers when you don't mention anyone.`}
+      </p>
+      <p className="soft">
+        Nothing is sent, and nothing costs anything, until you write.
+        {title === null &&
+          " Your first words name the session until you give it a name."}
+      </p>
+    </div>
+  );
+}
+
 /** Each line has its own, so that nothing of one is left in another. */
 export function Talk(props: TalkProps) {
   const line = { session: props.session.id, thread: props.thread };
@@ -204,14 +235,24 @@ function Open({
             item={item}
             begins={begins}
           >
-            {phase === "ready" && isEmpty && unsent.length === 0 && (
-              <p className="soft log-empty">
-                Nothing has been said here yet.
-                {isOpen &&
-                  lead &&
-                  ` ${plainName(lead.agent.name)} answers when you don't mention anyone.`}
-              </p>
-            )}
+            {phase === "ready" &&
+              isEmpty &&
+              unsent.length === 0 &&
+              (isOpen && lead && thread === undefined ? (
+                <Untouched
+                  session={session}
+                  project={project}
+                  all={all}
+                  lead={lead}
+                />
+              ) : (
+                <p className="soft log-empty">
+                  Nothing has been said here yet.
+                  {isOpen &&
+                    lead &&
+                    ` ${plainName(lead.agent.name)} answers when you don't mention anyone.`}
+                </p>
+              ))}
             {phase === "trying" && (
               <p className="soft log-empty" role="status">
                 Goober can't read this conversation right now. It keeps trying.
