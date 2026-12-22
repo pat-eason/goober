@@ -154,6 +154,9 @@ export class Workspace {
       burst_ask: { micro_usd: 2_000_000 },
       daily_stop: { micro_usd: 10_000_000 },
     });
+    // The page hears of it a moment later, and sends whoever opens a session
+    // before that to choose them.
+    await expect(this.page.locator("footer")).toContainText("of $10");
     await this.call("profile.update", { name: "Robin", about: "About Robin." });
     const { agent } = await this.call("agent.create", {
       handle: "margo",
