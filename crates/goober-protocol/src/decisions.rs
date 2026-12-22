@@ -299,8 +299,8 @@ pub struct DecisionBlock {
     pub says: String,
     /// The one that the message asked, or that the project had already.
     pub decision: Option<DecisionRef>,
-    /// The answers of a question that the project had already, when they are not
-    /// the ones it had. They were not added to anything.
+    /// For a question that the project had already: the answers in this message
+    /// that the decision does not have. They were not added to it.
     pub other_answers: Vec<String>,
 }
 
@@ -400,8 +400,7 @@ pub struct HandoffOpen {
     pub asked_by: DecisionWriter,
 }
 
-/// The answer of `decisions.of_run`: what a build was given, in the order in
-/// which it was.
+/// The answer of `decisions.of_run`: what a build was given, by number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
 pub struct RunDecisions {

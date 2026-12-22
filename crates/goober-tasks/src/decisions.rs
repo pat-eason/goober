@@ -83,10 +83,51 @@ pub fn read(message: &str) -> Option<Found> {
     Some(block.map_or(Found::Unreadable, Found::Block))
 }
 
+/// What a message says before its question, and all of it when it has none that
+/// can be read. Whoever is named in the question is not spoken to.
+pub fn before(message: &str) -> &str {
+    let Some(Found::Block(_)) = read(message) else {
+        return message;
+    };
+    let mut start = 0;
+    for line in message.split_inclusive('\n') {
+        if line.starts_with(HEADER) {
+            break;
+        }
+        start += line.len();
+    }
+    &message[..start]
+}
+
 /// The same for two texts that say the same to a person: without capitals,
 /// spaces and which of two letters that look alike was used.
 pub fn key(text: &str) -> String {
     alike::looks(text)
+}
+
+/// A question that comes in parts and not at the end of a message. It has the same
+/// rules: it is one that a message could ask, to the letter. None for any other.
+/// Nobody is named in it, because there is no conversation that they are in.
+pub fn checked(question: &str, answers: &[String], opinion: Option<Opinion>) -> Option<Block> {
+    let block = Block {
+        question: question.to_owned(),
+        answers: answers
+            .iter()
+            .map(|text| Answer {
+                text: text.clone(),
+                by: None,
+            })
+            .collect(),
+        opinion,
+    };
+    let mut message = format!("{HEADER} {question}");
+    for answer in answers {
+        message += &format!("\n{ANSWER}{answer}");
+    }
+    if let Some(Opinion { take, why }) = &block.opinion {
+        message += &format!("\n{TAKE} {take} | {BECAUSE} {why}");
+    }
+    (read(&message)? == Found::Block(block.clone())).then_some(block)
 }
 
 /// The one block of a message that has one header.
@@ -219,6 +260,16 @@ mod tests {
             why: "it is calm | and cheap".to_owned(),
         });
         is(message, Some(Found::Block(expected)));
+    }
+
+    #[test]
+    fn what_stands_before() {
+        let asks = format!("{GOOD} | by @moss\n\n");
+        assert_eq!(before(&asks), "");
+        assert_eq!(before(&format!("@reed, see.\n\n{asks}")), "@reed, see.\n\n");
+        for message in ["", "@reed?", &format!("{asks}@reed?"), &format!("> {asks}")] {
+            assert_eq!(before(message), message);
+        }
     }
 
     #[test]
@@ -358,6 +409,41 @@ mod tests {
         assert_eq!(block.question, long(200), "nothing is cut");
         for (question, answer, why) in [(201, 1, 1), (1, 201, 1), (1, 1, 301)] {
             assert_eq!(with(question, answer, why), Some(Found::Unreadable));
+        }
+    }
+
+    #[test]
+    fn a_question_in_parts() {
+        let ask = |question: &str, answers: &[&str], opinion: Option<(usize, &str)>| {
+            let answers: Vec<_> = answers.iter().map(|it| (*it).to_owned()).collect();
+            let opinion = opinion.map(|(take, why)| Opinion {
+                take,
+                why: why.to_owned(),
+            });
+            checked(question, &answers, opinion)
+        };
+        let good = ask("Which color?", &["Red", "Blue"], Some((2, "calm | cheap")));
+        let good = good.expect("in the form");
+        assert_eq!(good.answers, plain(&["Red", "Blue"]).answers);
+        assert_eq!(good.opinion.map(|it| it.take), Some(2));
+        assert!(ask("Which color?", &["Red", "Blue"], None).is_some());
+        for (question, answers, opinion) in [
+            ("", &["Red", "Blue"][..], None),
+            (" Which color?", &["Red", "Blue"], None),
+            ("Which color?\n- Green", &["Red", "Blue"], None),
+            ("Which color?\nTASKS:", &["Red", "Blue"], None),
+            ("Which color?", &["Red"], None),
+            ("Which color?", &["Red", "Red"], None),
+            ("Which color?", &["Red", "Blue\n- Green"], None),
+            ("Which color?", &["Red", "Blue | by @moss"], None),
+            ("Which color?", &["Red", "Blue", "a", "b", "c"], None),
+            ("Which color?", &["Red", "Blue\n\n"], None),
+            ("Which color?", &["Red", "Blue"], Some((3, "x"))),
+            ("Which color?", &["Red", "Blue"], Some((1, ""))),
+            ("Which color?", &["Red", "Blue"], Some((1, "x\n\n"))),
+        ] {
+            let found = ask(question, answers, opinion);
+            assert_eq!(found, None, "{question:?} {answers:?} {opinion:?}");
         }
     }
 
