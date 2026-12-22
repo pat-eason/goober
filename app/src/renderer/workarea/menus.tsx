@@ -130,6 +130,7 @@ export function sessionOf(place: Place | null): string | undefined {
 
 export interface TabActions {
   rename: () => void;
+  keep: () => void;
   splitRight: () => void;
   splitBelow: () => void;
   moveTo: () => void;
@@ -218,7 +219,9 @@ export function TabMenu({
                 run: act.rename,
               },
             ]
-          : [],
+          : tab.flags?.preview
+            ? [{ id: "keep", name: "Keep open", run: act.keep }]
+            : [],
     },
     { items: arrange },
     { items: ends },

@@ -17,6 +17,7 @@ import type {
   OpenOptions,
   OpenWhere,
 } from "../src/renderer/workarea/open-tab.ts";
+import { Between } from "./between.ts";
 import { Desk, paneOf, tabOf } from "./desk.ts";
 import { STAND_INS, TEST_ENGINE } from "./goober.ts";
 import { type Run, startRun, TOOL } from "./tools.ts";
@@ -359,7 +360,10 @@ test("tab_pulse: on the button for the tabs that have no room, and in the list",
   const front = page.locator('[role="tab"][aria-selected="true"]');
   const seen = new Set<string | null>();
   for (let at = 0; at < all; at++) {
+    const before = await front.getAttribute("id");
     await desk.press("Meta+u");
+    // The one before says the same, and is there until the next one is.
+    await expect.poll(() => front.getAttribute("id")).not.toBe(before);
     await expect(front).toHaveAccessibleName(/waiting for you$/);
     seen.add(await front.getAttribute("id"));
   }
@@ -768,19 +772,29 @@ test("kinds_register: every kind is a tab like the others, beside terminals and 
   await expect(desk.dialog).toHaveCount(0);
   expect(await violations(desk.page)).toEqual([]);
 
-  // An app that doesn't have them says so, and keeps their tabs.
+  // An app that doesn't have a kind yet says so, and keeps its tab.
   expect(await openAs(desk, "file", things.file, undefined, options)).toBe("");
   await expect(desk.tabs).toHaveCount(6);
-  await ws.goober.close();
-  await ws.launch();
-  await desk.show();
+  await expect
+    .poll(async () => JSON.stringify((await desk.stored()).layout))
+    .toContain(things.file);
+  const between = await Between.start(ws, (_, result) =>
+    JSON.parse(JSON.stringify(result), (_, it) =>
+      it?.kind === "file" && it.ref === things.file
+        ? { ...it, kind: "from_a_newer_one" }
+        : it,
+    ),
+  );
+  const older = new Desk(between.ws, desk.project, desk.session);
+  await older.show();
   await expect(
-    desk.panels.filter({
+    older.panels.filter({
       hasText:
         "This version of Goober can't show what is in this tab. A newer one can.",
     }),
   ).toHaveCount(1);
-  await expect(desk.tabs).toHaveCount(6);
+  await expect(older.tabs).toHaveCount(6);
+  await between.end();
 });
 
 test("kind_icons_fixed: one icon for each kind, whatever something is called", async ({

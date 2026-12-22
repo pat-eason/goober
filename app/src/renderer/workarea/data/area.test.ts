@@ -1,4 +1,9 @@
-import type { LayoutNode, LayoutTab, WorkLayout } from "@goober/protocol";
+import type {
+  Drawer,
+  LayoutNode,
+  LayoutTab,
+  WorkLayout,
+} from "@goober/protocol";
 import { expect, test, vi } from "vitest";
 import { openIn } from "../layout/open.ts";
 import { withRatio } from "../layout/panes.ts";
@@ -57,6 +62,7 @@ class Engine implements LayoutEngine {
     _place: unknown,
     layout: LayoutNode,
     base: number,
+    drawer?: Drawer,
   ): Promise<WorkLayout> {
     this.sets += 1;
     await null;
@@ -65,19 +71,28 @@ class Engine implements LayoutEngine {
     before?.();
     if (!this.isConnected) throw failure("not_connected");
     if (base !== this.now.version) throw failure("layout_stale");
-    this.store(layout);
+    this.store(layout, drawer);
     if (this.losesAnswer) throw failure("connection_lost");
     return this.now;
   }
 
   /** Also what another window does. */
-  store(layout: LayoutNode): number {
+  store(layout: LayoutNode, drawer = this.now.drawer): number {
     // Written down and read again, so it is never the same object.
-    const stored: LayoutNode = JSON.parse(JSON.stringify(layout));
-    this.now = { ...this.now, layout: stored, version: this.now.version + 1 };
+    const stored = JSON.parse(JSON.stringify({ layout, drawer }));
+    this.now = { ...this.now, ...stored, version: this.now.version + 1 };
     return this.now.version;
   }
 }
+
+const DRAWER: Drawer = {
+  open: false,
+  part: "files",
+  width: 340,
+  selection: null,
+  compare: "uncommitted",
+  folder: null,
+};
 
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -297,4 +312,69 @@ test("the engine is asked to do something, which another window can delay", asyn
   });
   expect(asked).toBe(2);
   expect(fronts(area.state().layout)).toEqual(["a", "c"]);
+});
+
+/** The same in a session, which has a drawer. */
+async function startWithDrawer() {
+  const { engine, area } = await start();
+  engine.now = { ...engine.now, drawer: DRAWER };
+  area.refresh();
+  await settle();
+  return { engine, area };
+}
+
+test("drawer_state_per_session: the drawer shows at once, and the tabs stay as they are", async () => {
+  const { engine, area } = await startWithDrawer();
+  const opened = area.changeDrawer({ open: true, part: "changes" });
+  expect(area.state().drawer).toMatchObject({ open: true, part: "changes" });
+  const wide = area.changeDrawer({ width: 420 });
+  await Promise.all([opened, wide]);
+  const wanted = { ...DRAWER, open: true, part: "changes", width: 420 };
+  expect(engine.now.drawer).toEqual(wanted);
+  expect(area.state().drawer).toEqual(wanted);
+  expect(isSame(engine.now.layout, START)).toBe(true);
+  // A tab that comes to the front takes nothing from it.
+  await area.change(show("b"));
+  expect(engine.now.drawer).toEqual(wanted);
+  // What is so already isn't sent.
+  await area.changeDrawer({ width: 420 });
+  expect(engine.sets).toBe(3);
+});
+
+test("drawer_state_per_session: another window was faster, and both are kept", async () => {
+  const { engine, area } = await startWithDrawer();
+  engine.before = () =>
+    engine.store(showTab(engine.now.layout, "b"), { ...DRAWER, width: 500 });
+  await area.changeDrawer({ open: true });
+  expect(engine.now.drawer).toEqual({ ...DRAWER, open: true, width: 500 });
+  expect(fronts(area.state().layout)).toEqual(["b", "c"]);
+});
+
+test("drawer_state_per_session: without a connection it waits, and is stored once", async () => {
+  const { engine, area } = await startWithDrawer();
+  engine.isConnected = false;
+  const lost = area.changeDrawer({ open: true });
+  await settle();
+  expect(area.state().drawer?.open).toBe(true);
+  engine.isConnected = true;
+  area.refresh();
+  await lost;
+  expect(engine.now.drawer?.open).toBe(true);
+
+  engine.losesAnswer = true;
+  const before = engine.sets;
+  const unanswered = area.changeDrawer({ open: false });
+  await settle();
+  engine.losesAnswer = false;
+  area.refresh();
+  await unanswered;
+  expect(engine.sets).toBe(before + 1);
+  expect(area.state().drawer?.open).toBe(false);
+});
+
+test("where there is no drawer none comes of a change", async () => {
+  const { engine, area } = await start();
+  await area.changeDrawer({ open: true });
+  expect(engine.sets).toBe(0);
+  expect(area.state().drawer).toBeNull();
 });

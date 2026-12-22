@@ -269,6 +269,39 @@ const SENTENCES: Record<string, string> = {
   git_too_old: "The git on this Mac is too old for this.",
   git_not_started: "Goober couldn't start git.",
   git_timed_out: "Git took too long, so Goober stopped it.",
+
+  // What is in a folder. macOS can be slow to begin with telling what changes
+  // there. That is no trouble with the folder, and is tried again by itself.
+  file_not_found: "This isn't there any more.",
+  file_not_readable:
+    "Goober can't open this. macOS may have to allow it first, in System Settings, Privacy & Security.",
+  file_not_downloaded:
+    "This is only online so far. Open it in Finder once, and macOS gets it.",
+  file_is_link: "This is a link, and Goober doesn't follow those.",
+  file_not_a_folder: "This isn't a folder any more.",
+  file_not_regular: "This isn't a file with something in it to show.",
+  file_in_git: "Git keeps this for itself, so Goober doesn't show it.",
+  file_path_invalid: "This doesn't lead to anything in the project's folder.",
+  files_timeout: "Reading this folder took too long.",
+  watch_limit: "Goober follows the changes in other folders right now.",
+  watch_failed: "Goober isn't told yet what changes in this folder.",
+  not_subscribed: "Goober isn't told yet what changes in this folder.",
+
+  // What has changed there.
+  diff_unavailable: "This folder isn't in a git repository.",
+  diff_timeout: "Git took too long to say what has changed.",
+  compare_unavailable:
+    "Goober didn't begin a branch in this folder, so it can only be compared with the last commit.",
+  base_commit_gone:
+    "The commit where this branch began isn't in the repository any more. You can still compare with the last commit.",
+  file_changing: "This file keeps changing. Try again in a moment.",
+  file_changed: "This file has just changed. Look at it again first.",
+  too_many_files: "That's more files than Goober can ask about at once.",
+  workspace_git_changed:
+    "The git files in this folder lead to another repository now, so Goober doesn't ask git about it.",
+  workspace_git_unknown:
+    "This folder is in a repository that doesn't know it, or that belongs to somebody else, so Goober doesn't ask git about it.",
+
   command_characters:
     "The command has characters in it that hide or reorder text. Type it again.",
   item_stale:

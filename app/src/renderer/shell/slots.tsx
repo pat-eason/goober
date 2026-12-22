@@ -6,13 +6,19 @@ import { createPortal } from "react-dom";
 /**
  * - `crumbs`: where the user is, after the logo.
  * - `actions`: the end of the top bar.
+ * - `drawer`: after those, above the drawer that its buttons open.
  * - `meters`: the end of the status bar.
  */
-export type SlotName = "crumbs" | "actions" | "meters";
+export type SlotName = "crumbs" | "actions" | "drawer" | "meters";
 
 export type Slots = Readonly<Record<SlotName, HTMLElement | null>>;
 
-const NOWHERE: Slots = { crumbs: null, actions: null, meters: null };
+const NOWHERE: Slots = {
+  crumbs: null,
+  actions: null,
+  drawer: null,
+  meters: null,
+};
 
 export const SlotContext = createContext<Slots>(NOWHERE);
 

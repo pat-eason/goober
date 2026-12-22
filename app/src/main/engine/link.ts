@@ -153,6 +153,21 @@ export class Link {
     this.#followers.add(follower);
   }
 
+  /**
+   * The same as `invoke`, for something that the engine tells only to the
+   * connection that asked. It is told to `outlet`, after `subscribe`.
+   */
+  invokeOver(
+    outlet: Outlet | undefined,
+    method: Method,
+    params: object,
+  ): Promise<Outcome> {
+    for (const follower of this.#followers)
+      if (outlet !== undefined && follower.isFor(outlet))
+        return follower.ask(method, params);
+    return refused("not_connected", "this page does not follow the events");
+  }
+
   /** Show a terminal on `outlet`, with `credit` bytes to begin with. */
   openTerminal(terminal: string, credit: number, outlet: Outlet): void {
     if (this.#views === undefined) endView(outlet, { ended: "lost" });
