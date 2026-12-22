@@ -607,6 +607,8 @@
   text-overflow: ellipsis;
 }
 
+/* It is moved to where the dots before it end. See gap.ts. */
 .cut-end {
+  position: relative;
   flex: none;
 }
