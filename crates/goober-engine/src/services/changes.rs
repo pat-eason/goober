@@ -26,6 +26,7 @@ use goober_protocol::changes::{
 use goober_protocol::files::FileMark;
 use goober_protocol::message::ErrorBody;
 use goober_store::Id;
+use goober_text::alike::composed;
 use goober_worktree::changes::{Changed, Changes as Found, Compare, Hidden, Kind};
 use goober_worktree::diff::{Diff, Hunk, Part, PartKind, Side, SideKind, State, Wanted};
 use goober_worktree::git::TOO_SLOW;
@@ -34,7 +35,7 @@ use tokio::sync::{Mutex as Turn, Semaphore, SemaphorePermit};
 use tokio::time::timeout;
 
 use super::files::{
-    self, ANSWER, IgnoreProvider, Ignored, Marks, find_ready, fit, json_size, number,
+    self, ANSWER, IgnoreProvider, Ignored, Marks, SurelyIgnored, find_ready, fit, json_size, number,
 };
 use super::project_workspace::ProjectWorkspaces;
 use super::search::Search;
@@ -285,6 +286,35 @@ impl IgnoreProvider for Changes {
             let _place = self.place().await?;
             let git = self.inner.workspaces.git();
             Ok(git.ignored(&checkout, &paths).await?)
+        })
+    }
+
+    fn surely_ignored(&self, workspace: &Id, mut paths: Vec<String>) -> SurelyIgnored<'_> {
+        let workspace = workspace.to_string();
+        Box::pin(async move {
+            let found = self.find(&workspace).await?;
+            let Some(checkout) = in_a_repository(self.checkout(&found).await)? else {
+                return Ok(None);
+            };
+            // Git compares letter by letter, so a rule with an accent does not
+            // fit a name that has it apart. It is asked about both.
+            let count = paths.len();
+            let mut also = Vec::new();
+            for index in 0..count {
+                let composed = composed(&paths[index]);
+                if composed != paths[index] {
+                    also.push(index);
+                    paths.push(composed);
+                }
+            }
+            let _place = self.place().await?;
+            let git = self.inner.workspaces.git();
+            let mut ignored = git.surely_ignored(&checkout, &paths).await?;
+            let composed = ignored.split_off(count);
+            for (index, is_ignored) in also.into_iter().zip(composed) {
+                ignored[index] |= is_ignored;
+            }
+            Ok(Some(ignored))
         })
     }
 

@@ -78,6 +78,10 @@ struct Inner {
 /// See [`IgnoreProvider::ignored`].
 pub type Ignored<'a> = Pin<Box<dyn Future<Output = Result<Vec<bool>, FilesError>> + Send + 'a>>;
 
+/// See [`IgnoreProvider::surely_ignored`].
+pub type SurelyIgnored<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<Vec<bool>>, FilesError>> + Send + 'a>>;
+
 /// See [`IgnoreProvider::marks`].
 pub type Marks<'a> =
     Pin<Box<dyn Future<Output = Result<Option<Vec<Option<FileMark>>>, FilesError>> + Send + 'a>>;
@@ -88,6 +92,19 @@ pub trait IgnoreProvider: Send + Sync {
     /// Say for each of these paths whether it is ignored. They start at the top
     /// of the workspace, and need not exist.
     fn ignored(&self, workspace: &Id, paths: Vec<String>) -> Ignored<'_>;
+
+    /// The same for whoever must not get a file that is ignored. An error means
+    /// that nobody can tell, and then none of them may go anywhere. None for all
+    /// of them together is a folder that is in no repository, where nothing is
+    /// ignored. The paths are those that the drive has.
+    fn surely_ignored(&self, _workspace: &Id, _paths: Vec<String>) -> SurelyIgnored<'_> {
+        Box::pin(async {
+            Err(refused(
+                "ignored_unknown",
+                "nobody can say what git ignores in this folder",
+            ))
+        })
+    }
 
     /// Say for each of these names in one folder of a workspace which mark it
     /// has. None for all of them together is a folder that is in no repository.

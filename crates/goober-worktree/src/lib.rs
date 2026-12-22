@@ -23,6 +23,7 @@ mod error;
 mod filters;
 pub mod git;
 pub mod head;
+mod ignored;
 mod leave;
 mod linked;
 mod locks;

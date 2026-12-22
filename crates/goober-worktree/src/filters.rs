@@ -146,7 +146,7 @@ fn is_elsewhere(origin: &[u8], places: &[PathBuf]) -> bool {
 }
 
 /// Settings as git takes them from its environment.
-fn variables(settings: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<Variable> {
+pub(crate) fn variables(settings: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<Variable> {
     let mut variables = vec![("GIT_CONFIG_COUNT".into(), settings.len().to_string().into())];
     for (number, (name, value)) in settings.into_iter().enumerate() {
         let (name, value) = (OsString::from_vec(name), OsString::from_vec(value));

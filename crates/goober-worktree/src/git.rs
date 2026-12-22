@@ -187,6 +187,11 @@ impl Answer {
         self.code == Some(0)
     }
 
+    /// It printed a warning or an error, whatever its code says.
+    pub(crate) fn complained(&self) -> bool {
+        !self.errors.is_empty()
+    }
+
     /// The output as lines of text. None when it is not text.
     pub(crate) fn lines(&self) -> Option<Vec<&str>> {
         let text = std::str::from_utf8(&self.output).ok()?;
