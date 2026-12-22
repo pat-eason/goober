@@ -94,6 +94,9 @@ function endOf({ kind, detail }: InboxItem): number | undefined {
 /** For what is no component. */
 export const readInbox = (): Inbox | undefined => asked.now()?.value;
 
+/** False from the moment that something came which can have changed it. */
+export const isInboxFresh = (): boolean => asked.isFresh();
+
 /** It is asked for as long as somebody watches. */
 export const watchInbox = asked.watch;
 
