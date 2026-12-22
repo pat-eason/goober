@@ -399,6 +399,9 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             DROP TRIGGER terminal_number_stays;
+             DROP INDEX terminal_number;
+             ALTER TABLE terminal DROP COLUMN number;
              DROP TABLE inbox_start;
              DROP TABLE inbox_later;
              DROP TABLE work_layout_ref;
