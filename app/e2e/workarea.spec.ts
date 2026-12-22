@@ -439,13 +439,14 @@ test("close_rules: what runs is asked about, and closing a pane ends nothing", a
   await desk.terminalBy("Meta+d");
   // Only what is in front can be closed with the mouse, one in each pane.
   await expect(close).toHaveCount(2);
+  await desk.type("x=kept; sleep 100 &");
+  await desk.reads(/^\[1\] \d+$/m);
   await desk.press("Meta+w");
   await expect(desk.dialog).toContainText('End "\u{2068}Terminal 2\u{2069}"?');
   await desk.dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(desk.inUse).toHaveCount(1);
 
   // The pane goes, and what was in it goes on behind what the other one shows.
-  await desk.type("x=kept");
   await desk.choose("Close this pane, keep its tabs");
   await desk.shows(`${SESSION} [Terminal 1] Terminal 2`);
   await desk.tab("Terminal 2").click();
@@ -626,8 +627,8 @@ test("narrow_window_one_stack: one row for all, and the arrangement comes back",
   expect(await violations(desk.page)).toEqual([]);
   await toSize(ws, 1440, 900);
   await expect(desk.rows).toHaveCount(4);
+  await desk.isReady();
   await desk.press("Meta+w");
-  await desk.dialog.getByRole("button", { name: "End it" }).click();
   await desk.shows(wide);
   expect((await desk.stored()).layout).toEqual(before.layout);
 });
