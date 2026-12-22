@@ -1,5 +1,6 @@
 //! Invented conversations for the tests.
 
+use crate::abilities::FileAccess;
 use crate::context::{Body, Entry, Speaker, Viewer};
 use crate::names::{AgentId, Handle};
 
@@ -29,6 +30,7 @@ pub fn viewer(name: &str) -> Viewer {
         persona: format!("You are {name}, who grows vegetables."),
         user: handle("pat"),
         about_user: "I have a small garden.".to_owned(),
+        files: FileAccess::Off,
         suggest_tasks: false,
         raise_decisions: false,
     }

@@ -136,6 +136,7 @@ fn notice(why: Halt, handle: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::abilities::FileAccess;
     use crate::context::{Entry, Speaker, Viewer, render};
     use crate::provider::{ChatProvider, Chunk, FakeProvider};
 
@@ -178,6 +179,7 @@ mod tests {
                 persona: "Helps.".to_owned(),
                 user: Handle::new("pat").expect("valid"),
                 about_user: String::new(),
+                files: FileAccess::Off,
                 suggest_tasks: false,
                 raise_decisions: false,
             };

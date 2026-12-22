@@ -82,7 +82,8 @@ fn context_counted_or_estimate() {
     let [ana, ben] = room.agents.clone().try_into().expect("two");
     app.no_limits();
     app.subscribe(0);
-    let long = "Beans need sun, and the wall takes it. ".repeat(500);
+    // More than ten times as long as what an agent is told before it.
+    let long = "Beans need sun, and the wall takes it. ".repeat(800);
     assert_eq!(basis(&reading(&mut app, session, &ana)), ("estimate", None));
 
     // The provider counts the prompt, and that is the number.

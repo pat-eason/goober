@@ -14,6 +14,7 @@
 //! A thread is the conversation it branched from, up to the branch, followed by
 //! its own entries. See [`crate::threads::render`].
 
+use crate::abilities::FileAccess;
 use crate::decision::Decision;
 use crate::names::{APP, AgentId, Handle};
 use crate::provider::ProviderRequest;
@@ -100,6 +101,8 @@ pub struct Viewer {
     /// What the user wrote about themselves, as it was when the session was
     /// created. A later change is an [`Entry::ProfileEdit`].
     pub about_user: String,
+    /// What it is told that it can do. See [`crate::abilities`].
+    pub files: FileAccess,
     /// Ask it to suggest tasks. See [`crate::tasks_prompt`].
     pub suggest_tasks: bool,
     /// Ask it to bring questions to the user in a form that Goober reads.
@@ -123,7 +126,7 @@ pub struct Block {
 /// What a text in a prompt is there for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    /// The agent's persona, and how to read the conversation.
+    /// The agent's persona, how to read the conversation, and what it can do.
     Instructions,
     /// What the user says about themselves.
     Profile,
@@ -219,9 +222,10 @@ fn from_others(tag: &str, text: &str) -> Block {
 }
 
 /// The persona, then what the user says about themselves, then how to read the
-/// conversation, how to suggest tasks and how to ask for a decision.
+/// conversation, what the agent can do, how to suggest tasks and how to ask for a
+/// decision.
 fn instructions(viewer: &Viewer) -> Vec<(Part, String)> {
-    let mut parts = Vec::with_capacity(6);
+    let mut parts = Vec::with_capacity(7);
     if !viewer.persona.trim().is_empty() {
         parts.push((Part::Instructions, viewer.persona.clone()));
     }
@@ -243,6 +247,7 @@ fn instructions(viewer: &Viewer) -> Vec<(Part, String)> {
         me = viewer.handle.as_str()
     );
     parts.push((Part::Instructions, how_to_read));
+    parts.push((Part::Instructions, viewer.files.text().to_owned()));
     if viewer.suggest_tasks {
         parts.push((Part::Plan, TASKS_LINE.to_owned()));
     }
