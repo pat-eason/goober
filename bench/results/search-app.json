@@ -1,0 +1,181 @@
+{
+  "scenario": "search-app",
+  "measured_at": "2026-12-22T02:48:58.599Z",
+  "cpu": "Apple M4 Max",
+  "window": "hidden",
+  "documents": 200000,
+  "pause_between_keys_ms": 120,
+  "sessions": 5714,
+  "sessions_without_title": 2857,
+  "app_start_ms": 2717,
+  "key_to_list_p95_ms": 161.6,
+  "key_to_list_again_p95_ms": 120.5,
+  "frame_p95_ms": 10.2,
+  "key_to_list": {
+    "all": {
+      "samples": 617,
+      "p50_ms": 24,
+      "p95_ms": 161.6,
+      "p99_ms": 385.1,
+      "max_ms": 463.1
+    },
+    "one_letter": {
+      "samples": 60,
+      "p50_ms": 136.7,
+      "p95_ms": 413.3,
+      "p99_ms": 458.5,
+      "max_ms": 458.5
+    },
+    "two_letters": {
+      "samples": 60,
+      "p50_ms": 68.2,
+      "p95_ms": 289.9,
+      "p99_ms": 335.2,
+      "max_ms": 335.2
+    },
+    "more": {
+      "samples": 497,
+      "p50_ms": 19.8,
+      "p95_ms": 86.8,
+      "p99_ms": 216.2,
+      "max_ms": 463.1
+    }
+  },
+  "key_to_first_list": {
+    "all": {
+      "samples": 617,
+      "p50_ms": 23.1,
+      "p95_ms": 145.4,
+      "p99_ms": 206.7,
+      "max_ms": 220
+    },
+    "one_letter": {
+      "samples": 60,
+      "p50_ms": 136.7,
+      "p95_ms": 208.8,
+      "p99_ms": 220,
+      "max_ms": 220
+    },
+    "two_letters": {
+      "samples": 60,
+      "p50_ms": 68.2,
+      "p95_ms": 105.1,
+      "p99_ms": 139.8,
+      "max_ms": 139.8
+    },
+    "more": {
+      "samples": 497,
+      "p50_ms": 18.4,
+      "p95_ms": 73.8,
+      "p99_ms": 120.5,
+      "max_ms": 206.7
+    }
+  },
+  "key_to_list_again": {
+    "all": {
+      "samples": 617,
+      "p50_ms": 23.9,
+      "p95_ms": 120.5,
+      "p99_ms": 171.4,
+      "max_ms": 314.5
+    },
+    "one_letter": {
+      "samples": 60,
+      "p50_ms": 112.6,
+      "p95_ms": 176.8,
+      "p99_ms": 314.5,
+      "max_ms": 314.5
+    },
+    "two_letters": {
+      "samples": 60,
+      "p50_ms": 52.7,
+      "p95_ms": 136,
+      "p99_ms": 190.7,
+      "max_ms": 190.7
+    },
+    "more": {
+      "samples": 497,
+      "p50_ms": 18.5,
+      "p95_ms": 70.3,
+      "p99_ms": 100.2,
+      "max_ms": 161.4
+    }
+  },
+  "key_to_first_list_again": {
+    "all": {
+      "samples": 617,
+      "p50_ms": 23.8,
+      "p95_ms": 116.1,
+      "p99_ms": 168,
+      "max_ms": 209.3
+    },
+    "one_letter": {
+      "samples": 60,
+      "p50_ms": 112.6,
+      "p95_ms": 176.8,
+      "p99_ms": 209.3,
+      "max_ms": 209.3
+    },
+    "two_letters": {
+      "samples": 60,
+      "p50_ms": 52.7,
+      "p95_ms": 97.9,
+      "p99_ms": 168,
+      "max_ms": 168
+    },
+    "more": {
+      "samples": 497,
+      "p50_ms": 18.1,
+      "p95_ms": 70.3,
+      "p99_ms": 100.2,
+      "max_ms": 161.4
+    }
+  },
+  "engine_alone": {
+    "all": {
+      "samples": 617,
+      "p50_ms": 12.9,
+      "p95_ms": 97.1,
+      "p99_ms": 150.3,
+      "max_ms": 354.8
+    },
+    "one_letter": {
+      "samples": 60,
+      "p50_ms": 96.7,
+      "p95_ms": 155,
+      "p99_ms": 354.8,
+      "max_ms": 354.8
+    },
+    "two_letters": {
+      "samples": 60,
+      "p50_ms": 34.9,
+      "p95_ms": 66.7,
+      "p99_ms": 92,
+      "max_ms": 92
+    },
+    "more": {
+      "samples": 497,
+      "p50_ms": 8.4,
+      "p95_ms": 60.7,
+      "p99_ms": 71.1,
+      "max_ms": 119.4
+    }
+  },
+  "frames": {
+    "samples": 24805,
+    "p50_ms": 8.2,
+    "p95_ms": 10.2,
+    "p99_ms": 11.1,
+    "max_ms": 14.9
+  },
+  "display_hz": 120.00000762939453,
+  "display_scale": 2,
+  "on_battery": false,
+  "electron": "45.7.0",
+  "chrome": "156.0.8078.129",
+  "load_average": [
+    9.59,
+    9.85,
+    10.38
+  ]
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ago } from "./when.ts";
+import { ago, onDay } from "./when.ts";
 
 /** On the clock of this Mac, whichever zone it is in. A Wednesday. */
 const now = new Date("2026-06-10T09:30:00").getTime();
@@ -43,4 +43,15 @@ test("an evening goes on after midnight", () => {
 
 test("a clock that was set back makes nothing negative", () => {
   expect(ago(now + 60_000, now)).toBe("now");
+  expect(onDay(now + 48 * 3_600_000, now)).toBe("today");
+});
+
+test("the day alone has no hours", () => {
+  const day = (text: string) => onDay(new Date(text).getTime(), now);
+  expect(
+    ["2026-06-10T00:10:00", "2026-06-09T23:50:00", "2026-06-08T09:00:00"].map(
+      day,
+    ),
+  ).toEqual(["today", "yesterday", "Monday"]);
+  expect(day("2026-06-03T12:00:00")).toBe("Jun 3");
 });

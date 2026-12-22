@@ -9,8 +9,9 @@ mod workspace;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::process::Command;
+use std::time::Instant;
 
-use common::wait_for;
+use common::{PATIENCE, wait_for};
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
 use projws::{Scene, git, path, state, write};
@@ -95,6 +96,26 @@ fn setup_runner() {
     let again = scene.ask("workspace.setup_retry", &fixed, json!({"setup": "run"}));
     assert_eq!(again["error"]["code"], "setup_not_failed");
     assert_eq!(scene.app.call("test.rebuild", json!({})), true);
+}
+
+/// Whoever reads that it failed can try again at once, also in the moment in
+/// which the engine is still putting it away.
+#[test]
+fn setup_retry_at_once() {
+    let mut scene = Scene::new();
+    let (_, repository) = scene.repository("shop");
+    scene.set_setup(&repository, Some("exit 7"), &[]);
+    let project = scene.project(&repository, "one", json!({}));
+    let get = json!({"id": project["id"]});
+    for round in 0..100 {
+        // Without a rest between two looks, or the moment is always over.
+        let started = Instant::now();
+        while state(&scene.app.value("project.get", get.clone())) != "setup_failed" {
+            assert!(started.elapsed() < PATIENCE, "{round}: it never ends");
+        }
+        let again = scene.ask("workspace.setup_retry", &project, json!({"setup": "run"}));
+        assert_eq!(again["result"], json!({}), "{round}: {again}");
+    }
 }
 
 #[test]

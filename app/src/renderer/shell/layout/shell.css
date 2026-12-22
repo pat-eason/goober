@@ -227,8 +227,11 @@ a {
   padding-inline: var(--space-3);
 }
 
+/* A column, so what is below the search can take the height that is left. */
 .sidebar {
+  display: flex;
   flex: none;
+  flex-direction: column;
   width: var(--size-sidebar);
   padding: var(--pad-panel);
   overflow-y: auto;

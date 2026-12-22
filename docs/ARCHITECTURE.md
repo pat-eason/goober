@@ -267,6 +267,35 @@ the best ones. The aim is 100 ms for 19 of 20 searches. It is met with 200,000
 documents and not with 500,000. `bench/results/search-latency.json` has the
 numbers for these and for commands, purges and making the index again.
 
+### The search in the app
+
+Command K opens one field over any screen. `app/src/renderer/search` has all of
+it. The engine finds what is in its database. The app adds what only it knows:
+its settings with their other names, its actions, and sessions without a title,
+whose first words it has from the engine and the index does not have. Then it
+says which of all these is the best match. The order depends on nothing but the
+words and what there is, so the same words give the same list. Only where nothing
+matches, one wrong letter in a word of five or more is forgiven, and only for
+settings and actions. Those come under "Did you mean".
+
+One question is under way at a time, and then the newest words are asked. The
+list follows with each answer, and an answer to older words never takes the place
+of a newer list. When the list is 200 ms behind the keys, it shows what the app
+finds by itself and says that it is still looking. From then on what is
+highlighted stays, whatever comes, because somebody can be about to press Return.
+Without an engine it is the same, with a line that says so: settings, actions and
+everything that has a name are found, and nothing that was said. Return pressed
+before everything is there waits for it.
+
+Return does what the bottom line says. It opens a place, or it turns a switch
+that the engine lists as harmless (`tool_access` is `right_away`). Other settings
+are changed on their page, where it says what comes with the change. No row
+spends money, sends anything or deletes. Over another dialog the search does not
+open, because a result would lead away from a question without an answer.
+
+How long it takes from a key to the list on the screen is in
+`bench/results/search-app.json`.
+
 ## Repository layout
 
 | Path | Purpose |

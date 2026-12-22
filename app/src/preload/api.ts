@@ -168,7 +168,8 @@ export interface GooberApi {
 }
 
 /** What the menu of the app has for the page to do. */
-export type MenuChoice = "settings" | "new_session" | "home" | "standard_look";
+export type MenuChoice =
+  "settings" | "new_session" | "home" | "search" | "standard_look";
 
 /** The channels between preload and main. */
 export const CHANNEL = {

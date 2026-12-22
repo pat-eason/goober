@@ -1,0 +1,502 @@
+/* The search, over whatever is on the screen. It has the same size and the same
+   place whatever is found, so that nothing moves while somebody types. */
+
+.search {
+  display: none;
+  width: min(1040px, 100% - 2 * var(--space-4));
+  max-width: none;
+  height: min(712px, 100% - 2 * var(--space-4));
+  max-height: none;
+  margin-block-start: clamp(var(--space-4), 10vh, 97px);
+  padding: 0;
+  overflow: clip;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: 14px;
+  color: var(--color-ink);
+}
+
+.search[open] {
+  display: block;
+}
+
+.search::backdrop {
+  background: var(--color-ground);
+  opacity: 0.72;
+}
+
+/* In a low window it has all of the height, and not what is left below. */
+@media (height < 820px) {
+  .search {
+    margin-block-start: auto;
+  }
+}
+
+.search-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.search-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  padding: var(--space-4) 20px var(--space-3);
+}
+
+.search-top > .icon {
+  flex: none;
+  color: var(--color-ink-soft);
+}
+
+.search-top input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: var(--text-screen);
+}
+
+.search-top input::placeholder {
+  color: var(--color-ink-soft);
+  opacity: 1;
+}
+
+/* The keyboard is always there, and the caret says so. */
+.search-top input:focus-visible {
+  outline: none;
+}
+
+.search-close {
+  flex: none;
+  padding: 3px 8px;
+  background: none;
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font-family: inherit;
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.search-tabs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 14px var(--space-3);
+  border-block-end: var(--edge) solid var(--color-card-edge);
+}
+
+.search-tabs button {
+  min-height: 28px;
+  padding: 0 10px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font-family: inherit;
+  font-size: var(--text-interface);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.search-tabs button:is([aria-pressed="true"], :hover),
+.search-close:hover {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+/* Which one is on can be seen without telling two greys apart. */
+.search-tabs button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--color-focus);
+}
+
+.search-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.search-found {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.search-list {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 8px 10px;
+  overflow-y: auto;
+  scroll-padding-block: 40px 10px;
+}
+
+.search-list:focus-visible {
+  outline: none;
+}
+
+.search-heading {
+  padding: 11px 10px 5px;
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.search-apart {
+  margin-block-start: var(--space-2);
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: calc(50px * var(--text-scale));
+  padding: 5px 10px;
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.search-row[aria-selected="true"] {
+  background: var(--color-raised);
+  box-shadow: inset 3px 0 var(--color-focus);
+}
+
+[dir="rtl"] .search-row[aria-selected="true"] {
+  box-shadow: inset -3px 0 var(--color-focus);
+}
+
+.search-row[data-kind="more"] {
+  min-height: calc(36px * var(--text-scale));
+}
+
+.search-mark {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: calc(26px * var(--text-scale));
+  color: var(--color-ink-soft);
+}
+
+.search-mark .avatar {
+  width: calc(24px * var(--text-scale));
+  height: calc(24px * var(--text-scale));
+  font-size: var(--text-small);
+}
+
+.search-what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* One line each, and all of it is beside the list. */
+.search-name,
+.search-about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-name {
+  font-weight: var(--weight-medium);
+}
+
+.search-about,
+.search-end {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.search-about .code {
+  font-size: var(--text-code);
+}
+
+.search-end {
+  flex: none;
+}
+
+.search-switch {
+  padding: 2px 9px;
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: 999px;
+}
+
+.search-switch[data-on="true"] {
+  border-color: var(--color-focus);
+  color: var(--color-ink);
+}
+
+/* What matches. The line says so without a colour. */
+.search mark {
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-focus);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* It cannot be thicker here: the words would move. */
+::highlight(search-found) {
+  text-decoration: underline 2px;
+  text-decoration-color: var(--color-focus);
+}
+
+.search-notes {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-3) var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-panel);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+  font-size: var(--text-interface);
+}
+
+.search-found > .problem {
+  margin: var(--space-3) var(--space-4) 0;
+}
+
+.search-none {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-5) 20px var(--space-3);
+  color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.search-none-title {
+  color: var(--color-ink);
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+}
+
+/* Beside the list. */
+.search-beside {
+  display: flex;
+  flex: 0 0 42%;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: 20px 0 20px;
+  background: var(--color-panel);
+  border-inline-start: var(--edge) solid var(--color-card-edge);
+}
+
+.search-beside > .button {
+  flex: none;
+  margin-inline: 22px;
+}
+
+.search-read {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  align-self: stretch;
+  min-height: 0;
+  padding-inline: 22px;
+  overflow: hidden auto;
+  overflow-wrap: anywhere;
+}
+
+.search-read h2 {
+  font-size: var(--text-screen);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-tight);
+}
+
+/* It goes with the heading. */
+.search-read h2 + .note {
+  margin-block-start: calc(var(--space-1) - var(--space-4));
+}
+
+/* A setting by itself is no list that needs lines. */
+.search-read > .row {
+  min-height: 0;
+  padding-block: 0;
+  border-block-start: 0;
+}
+
+.search-read h3 {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-normal);
+}
+
+.search-doing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.search-purpose {
+  white-space: pre-line;
+}
+
+.search-said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.search-by {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-interface);
+}
+
+.search-by .avatar {
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  font-size: var(--text-small);
+}
+
+.search-by .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+.search-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-interface);
+}
+
+.search-facts > div {
+  display: grid;
+  grid-template-columns: calc(84px * var(--text-scale)) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.search-facts dt {
+  color: var(--color-ink-soft);
+}
+
+.search-facts dd {
+  margin: 0;
+}
+
+.search-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.search-agents > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.search-agents .avatar {
+  width: calc(20px * var(--text-scale));
+  height: calc(20px * var(--text-scale));
+  font-size: var(--text-small);
+}
+
+.search-inside ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-inside li {
+  padding-block: var(--space-2);
+  overflow: hidden;
+  border-block-start: var(--edge) solid var(--color-card-edge);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-inside h3 {
+  padding-block-end: var(--space-1);
+}
+
+/* What the keys do. */
+.search-keys {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-1) 18px;
+  padding: var(--space-3) 20px;
+  border-block-start: var(--edge) solid var(--color-card-edge);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.search-does {
+  color: var(--color-ink);
+}
+
+.search-local {
+  margin-inline-start: auto;
+}
+
+/* No room for both. search.tsx has the same number. */
+@media (width < 900px) {
+  .search-local {
+    display: none;
+  }
+}
+
+/* The way in. It looks like the field that it opens, and it stays where it is
+   while the list below it is scrolled. */
+.search-button {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  margin-block-end: var(--space-3);
+  padding: 0 11px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-soft);
+  font-family: inherit;
+  font-size: var(--text-body);
+  cursor: pointer;
+  transition: background-color var(--time-hover);
+}
+
+.search-button:hover {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.search-button .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.search-shortcut {
+  margin-inline-start: auto;
+  font-size: var(--text-small);
+}
+
+/* Where the shell hides the list of sessions, at the same width. */
+@media (width >= 860px) {
+  .search-button-small {
+    display: none;
+  }
+}

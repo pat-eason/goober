@@ -14,7 +14,7 @@ import {
 } from "react";
 import { Composer, type ComposerHandle } from "../chat/composer.tsx";
 import { stillToAnswer } from "../chat/data/mentions.ts";
-import { useDraft, useToday } from "../chat/data/talk.ts";
+import { outbox, useDraft, useToday } from "../chat/data/talk.ts";
 import { Avatar, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { explainCode } from "../nav/data/problems.ts";
@@ -49,6 +49,10 @@ export function toMessageBox(): boolean {
   box?.focus();
   return box !== null;
 }
+
+/** Puts words into the box, after what is there. The user sends them. */
+export const addToMessageBox = (words: string): void =>
+  outbox.addToDraft(NEW, words);
 
 export function Start({
   wanted,

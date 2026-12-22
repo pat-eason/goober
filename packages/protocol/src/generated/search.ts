@@ -102,6 +102,11 @@ export type SearchHit = {
   session_id: string | null;
   session_title: StoredText | null;
   /**
+   * How the session began that a message or thread is in, when it has no
+   * title. Like [`Session::first_words`], and only for the app as well.
+   */
+  session_first_words: string | null;
+  /**
    * The thread that a message is in.
    */
   thread_id: string | null;

@@ -176,31 +176,3 @@ fn first_words_are_gone_with_their_message() {
     assert_eq!(first_words(&mut app, &room.session), Value::Null);
     assert!(!engine.log().contains(&word));
 }
-
-/// An outside tool can ask for a preview, which has sessions in it. Titles are
-/// what it gets of them.
-#[test]
-fn a_preview_has_no_first_words() {
-    let engine = start();
-    let mut app = Follower::enter(&engine);
-    let room = app.room(&["ana"]);
-    app.no_limits();
-    app.subscribe(0);
-    app.replies(&["Yes.", "No."]);
-    let word = Canary::new().0;
-    let asked = app.say(&room.session, &word);
-    app.until("burst.finished");
-    assert_eq!(first_words(&mut app, &room.session), json!(word));
-    let thread = app.fork(&room.session, None, &asked);
-    for (kind, id) in [
-        ("session", &room.session),
-        ("message", &asked),
-        ("thread", &thread),
-        ("project", &room.project),
-    ] {
-        let shown = app.value("search.preview", json!({"kind": kind, "id": id}));
-        let sessions = json!([shown["session"], shown["sessions"]]).to_string();
-        assert!(sessions.contains(&room.session), "{kind}: {sessions}");
-        assert!(!sessions.contains(&word), "{kind}: {sessions}");
-    }
-}

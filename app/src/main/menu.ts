@@ -39,6 +39,12 @@ export function setMenu(
       accelerator: "Command+N",
       click: () => choose("new_session"),
     },
+    {
+      id: "search",
+      label: "Search",
+      accelerator: "Command+K",
+      click: () => choose("search"),
+    },
   ];
   const view: MenuItemConstructorOptions[] = [
     // The page hears of the keys first. A field there that uses them keeps them.

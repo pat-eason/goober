@@ -325,27 +325,72 @@ fn load() -> String {
     load.trim().to_owned()
 }
 
-fn measure(documents: usize) -> Json {
+/// Fills a directory for a measurement of the whole app, and measures nothing:
+/// `pnpm -C app bench:search` starts it, with the directory in
+/// `GOOBER_SEARCH_INTO`.
+#[test]
+#[ignore = "a part of a benchmark"]
+fn search_fill() {
+    let into = std::env::var_os("GOOBER_SEARCH_INTO").expect("where to");
+    let documents = std::env::var("GOOBER_SEARCH_DOCS").expect("how many");
+    let documents = documents.parse().expect("a number");
     let desk = Desk::new();
-    let before = footprint(desk.path());
     let mut dice = Dice(1);
     let words = Words::new(&mut dice);
+    let Filled {
+        projects, sessions, ..
+    } = fill(&desk, &words, &mut dice, documents);
+    // As many again without a title. The app looks through how those began.
+    let untitled: Vec<Id> = sessions
+        .iter()
+        .map(|_| {
+            let project = &dice.pick(&projects).0;
+            desk.add(
+                "session",
+                vec![
+                    ("project_id", To::Value(project.into())),
+                    ("kind", To::Value("chat".into())),
+                ],
+            )
+        })
+        .collect();
+    for some in untitled.chunks(TOGETHER) {
+        let texts = some.iter().map(|_| words.message(&mut dice)).collect();
+        say(&desk.store, some.to_vec(), texts);
+    }
+    desk.store.close().expect("closes");
+    common::crash_copy(desk.path(), Path::new(&into));
+}
 
+/// What is there to look for, all of it made up.
+struct Filled {
+    files: usize,
+    /// Each with its workspace.
+    projects: Vec<(Id, Id)>,
+    sessions: Vec<Id>,
+    /// Messages of up to 1,000 characters, and of more.
+    short: Vec<Id>,
+    long: Vec<Id>,
+    text_bytes: usize,
+    messages_per_second: f64,
+}
+
+fn fill(desk: &Desk, words: &Words, dice: &mut Dice, documents: usize) -> Filled {
     // A third of them are files.
     let workspaces = (documents * 3 / 10).div_ceil(MAX_FILES);
     let files = documents * 3 / 10 / workspaces;
     let mut projects = Vec::new();
     let mut text_bytes = 0;
     for number in 0..60 {
-        let channel = desk.channel(&words.text(&mut dice, 1, 2), &words.text(&mut dice, 5, 20));
-        let name = words.text(&mut dice, 1, 2);
-        let (project, workspace) = desk.project(&channel, &name, &words.text(&mut dice, 5, 20));
-        desk.agent(&format!("agent-{number}"), &words.text(&mut dice, 1, 2));
+        let channel = desk.channel(&words.text(dice, 1, 2), &words.text(dice, 5, 20));
+        let name = words.text(dice, 1, 2);
+        let (project, workspace) = desk.project(&channel, &name, &words.text(dice, 5, 20));
+        desk.agent(&format!("agent-{number}"), &words.text(dice, 1, 2));
         if number < workspaces {
             let mut paths = std::collections::BTreeSet::new();
             while paths.len() < files {
-                let folders = words.text(&mut dice, 1, 4).replace(' ', "/");
-                let name = words.text(&mut dice, 1, 3).replace(' ', "-");
+                let folders = words.text(dice, 1, 4).replace(' ', "/");
+                let name = words.text(dice, 1, 3).replace(' ', "-");
                 paths.insert(format!("{folders}/{name}.ts"));
             }
             text_bytes += paths.iter().map(String::len).sum::<usize>();
@@ -355,15 +400,15 @@ fn measure(documents: usize) -> Json {
     }
     let mut sessions = Vec::new();
     for _ in 0..documents / 70 {
-        let title = words.text(&mut dice, 1, 6);
+        let title = words.text(dice, 1, 6);
         text_bytes += title.len();
         let project = &dice.pick(&projects).0;
         sessions.push(desk.session(project, &title));
     }
     for session in sessions.iter().step_by(2) {
-        desk.thread(session, &words.text(&mut dice, 1, 6));
+        desk.thread(session, &words.text(dice, 1, 6));
     }
-    let count = |desk: &Desk| -> usize {
+    let count = || -> usize {
         let sql = "SELECT count(*) FROM search_doc";
         let count: i64 = raw(desk.path())
             .query_row(sql, [], |row| row.get(0))
@@ -372,11 +417,11 @@ fn measure(documents: usize) -> Json {
     };
     let mut messages = Vec::new();
     let mut long = Vec::new();
-    let missing = documents - count(&desk);
+    let missing = documents - count();
     let started = Instant::now();
     while messages.len() < missing {
         let some = TOGETHER.min(missing - messages.len());
-        let texts: Vec<_> = (0..some).map(|_| words.message(&mut dice)).collect();
+        let texts: Vec<_> = (0..some).map(|_| words.message(dice)).collect();
         text_bytes += texts.iter().map(String::len).sum::<usize>();
         let places = (0..some).map(|_| dice.pick(&sessions).clone()).collect();
         let is_long: Vec<bool> = texts.iter().map(|text| text.len() > 1_000).collect();
@@ -391,9 +436,34 @@ fn measure(documents: usize) -> Json {
         .filter(|id| !long_ones.contains(id))
         .cloned()
         .collect();
-    let filled = started.elapsed();
-    assert_eq!(count(&desk), documents);
+    let messages_per_second = (missing as f64 / started.elapsed().as_secs_f64()).round();
+    assert_eq!(count(), documents);
     println!("{documents} documents");
+    Filled {
+        files: files * workspaces,
+        projects,
+        sessions,
+        short,
+        long,
+        text_bytes,
+        messages_per_second,
+    }
+}
+
+fn measure(documents: usize) -> Json {
+    let desk = Desk::new();
+    let before = footprint(desk.path());
+    let mut dice = Dice(1);
+    let words = Words::new(&mut dice);
+    let Filled {
+        files,
+        projects,
+        sessions,
+        short,
+        long,
+        text_bytes,
+        messages_per_second,
+    } = fill(&desk, &words, &mut dice, documents);
 
     let index_bytes = |desk: &Desk| -> f64 {
         let sql = "SELECT sum(pgsize) FROM dbstat WHERE name LIKE 'search_%'";
@@ -521,11 +591,11 @@ fn measure(documents: usize) -> Json {
 
     json!({
         "documents": documents,
-        "of_files": files * workspaces,
+        "of_files": files,
         "text_mb": (text_bytes as f64 / 1e5).round() / 10.0,
         "index_mb": (size / 1e5).round() / 10.0,
         "index_times_text": (size / text_bytes as f64 * 100.0).round() / 100.0,
-        "messages_filled_per_second": (missing as f64 / filled.as_secs_f64()).round(),
+        "messages_filled_per_second": messages_per_second,
         "queries": latency,
         "commands_with_index": with_index,
         "commands_without_index": without_index,
