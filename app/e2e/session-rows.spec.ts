@@ -3,7 +3,7 @@
 // status bar keeps when the window gets narrow. With stand-ins for the coding
 // tools. What the tabs themselves say is in workarea-marks.spec.ts.
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { Desk, sideBySide, stacksIn } from "./desk.ts";
 import { quietShell } from "./terminals.ts";
 import { installTool, startRun, TOOL } from "./tools.ts";
@@ -49,23 +49,22 @@ const cat = async (ws: Workspace, project_id: string): Promise<string> => {
   return (await ws.call("terminal.spawn", params)).id;
 };
 
-/** The mark of a row and what a screen reader says, or nothing at all. */
-async function stateIn(page: Page, name: string): Promise<string | undefined> {
-  const row = inSidebar(page, name);
-  if ((await row.locator(".tab-mark").count()) === 0) return undefined;
-  const mark = await row.locator(".tab-mark").getAttribute("data-state");
-  const words = await row.locator(".row-state .unseen").textContent();
-  return `${mark}${words}`;
-}
-async function stateOnHome(
-  page: Page,
-  name: string,
-): Promise<string | undefined> {
-  const row = onHome(page, name);
-  if ((await row.locator(".tab-mark").count()) === 0) return undefined;
-  const mark = await row.locator(".tab-mark").getAttribute("data-state");
-  return `${mark}${await row.locator(".home-state").textContent()}`;
-}
+/**
+ * The mark of a row and its words, or nothing at all. Both at one moment: what an
+ * agent does can be over between two looks.
+ */
+const stateOf = (row: Locator, words: string): Promise<string | undefined> =>
+  row.evaluateAll((rows, words) => {
+    const mark = rows[0]?.querySelector(".tab-mark");
+    if (!mark) return undefined;
+    const said = rows[0]?.querySelector(words)?.textContent;
+    return `${mark.getAttribute("data-state")}${said}`;
+  }, words);
+/** With what a screen reader says. */
+const stateIn = (page: Page, name: string) =>
+  stateOf(inSidebar(page, name), ".row-state .unseen");
+const stateOnHome = (page: Page, name: string) =>
+  stateOf(onHome(page, name), ".home-state");
 
 test("sidebar_marks: what runs in a session and what waits there is on its row, unopened", async ({
   ws,
