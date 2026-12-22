@@ -386,9 +386,12 @@ fn check_programs(
             return Err(tree::not_found());
         }
     }
+    // Each is looked up by its key, however many programs have a tab somewhere.
     let elsewhere = db.rows(
-        "SELECT kind, ref FROM work_layout_ref
-         WHERE ref IN (SELECT value FROM json_each(?1)) AND (place_kind <> ?2 OR place_id <> ?3)",
+        "SELECT w.kind, w.ref FROM json_each(?1) AS wanted
+           CROSS JOIN work_layout_ref AS w
+             ON w.kind IN ('terminal', 'coding_run') AND w.ref = wanted.value
+         WHERE w.place_kind <> ?2 OR w.place_id <> ?3",
         [&ids, here.place.kind(), here.place.id()],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
