@@ -18,7 +18,7 @@ import {
   put,
   saidOf,
   storedIn,
-  TOGGLE,
+  toggle,
   treeIn,
   watchedByApp,
   widthOf,
@@ -97,7 +97,7 @@ test("files_header: the folder of the project, its branch, and who shares it", a
   const { desk, made } = await onBranch(ws);
   const { page } = desk;
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const drawer = drawerOf(page);
   await expect(drawer).toContainText("Branch goober/gift-cards");
   await expect(drawer).toContainText("Gift cards in ");
@@ -112,7 +112,7 @@ test("files_header: the folder of the project, its branch, and who shares it", a
     /Every session of .*Gift cards.* sees the same files and changes/,
   );
   await other.show();
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(drawer).toContainText("Branch goober/gift-cards");
   await expect(drawer).toContainText("Shared by 2 sessions");
 });
@@ -122,7 +122,7 @@ test("files_header: a folder of the user's own says that it isn't isolated", asy
 }) => {
   const desk = await Desk.open(ws);
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const drawer = drawerOf(desk.page);
   await expect(drawer).toContainText("Folder, not isolated");
   await expect(drawer).toContainText(/checkout in .*\/shop/);
@@ -145,7 +145,7 @@ test("drawer_one_resize: a program hears of the drawer once, when its width is s
   await desk.reads(/^up/m);
   expect(sizesIn(desk)).toHaveLength(1);
 
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect.poll(() => sizesIn(desk).length).toBe(2);
 
   const edge = await edgeOf(page).boundingBox();
@@ -167,7 +167,7 @@ test("drawer_one_resize: a program hears of the drawer once, when its width is s
   await expect.poll(() => sizesIn(desk).length).toBe(3);
   await expect.poll(async () => (await storedIn(desk))?.width).toBe(460);
 
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(drawerOf(page)).toHaveCount(0);
   await expect.poll(() => sizesIn(desk).length).toBe(4);
   expect(sizesIn(desk)[3]).toBe(sizesIn(desk)[0]);
@@ -179,7 +179,7 @@ test("drawer_width: by keys and back, and never wider than there is room", async
   const desk = await Desk.open(ws);
   const { page } = desk;
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const edge = edgeOf(page);
   await edge.focus();
   await desk.press("ArrowLeft", "ArrowLeft", "ArrowRight");
@@ -214,7 +214,7 @@ test("drawer_narrow_overlay: it lies over the tabs, and nothing below it moves",
   const area = page.locator(".work-area");
   const room = await area.boundingBox();
 
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const drawer = drawerOf(page);
   await expect(drawer).toBeVisible();
   expect(await area.boundingBox()).toEqual(room);
@@ -233,7 +233,7 @@ test("drawer_narrow_overlay: it lies over the tabs, and nothing below it moves",
   expect(JSON.stringify(await desk.stored())).toBe(before);
 
   // Another session, and this one again: it isn't in the way of either.
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(drawer).toBeVisible();
   const other = await desk.another("Refunds");
   await other.show();
@@ -241,9 +241,29 @@ test("drawer_narrow_overlay: it lies over the tabs, and nothing below it moves",
   await desk.show();
   await expect(buttonOf(page)).toHaveAttribute("aria-expanded", "false");
 
-  // One that is open for good is out of the way while there is no room for it.
+  // Whoever makes it narrow and presses the keys at once, before anything of it
+  // was drawn, gets the same.
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  const row = page.locator(".beside");
+  await expect
+    .poll(async () => (await row.boundingBox())?.width)
+    .toBeGreaterThan(900);
+  await row.evaluate((it) => {
+    it.style.flex = "none";
+    it.style.width = "700px";
+    const keys = { key: "b", code: "KeyB", altKey: true, metaKey: true };
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { ...keys, bubbles: true }),
+    );
+  });
+  await expect(drawer).toBeVisible();
+  await desk.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  expect(JSON.stringify(await desk.stored())).toBe(before);
+  await row.evaluate((it) => it.removeAttribute("style"));
+
+  // One that is open for good is out of the way while there is no room for it.
+  await toggle(desk);
   await expect.poll(async () => (await storedIn(desk))?.open).toBe(true);
   await toSize(ws, 800, 600);
   await expect(drawer).toHaveCount(0);
@@ -285,7 +305,7 @@ test("changes_picker: both comparisons have the files and lines that git has", a
   await git(made, "update-index", "--skip-worktree", "local.toml");
 
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const drawer = drawerOf(page);
   const picker = drawer.getByLabel("Compared with");
   await expect(drawer).toContainText("4 files changed");
@@ -339,7 +359,7 @@ test("viewed_count: a tick is for the contents that were there", async ({
   const { page } = desk;
   for (const name of ["a.txt", "b.txt", "c.txt"]) await put(made, name, "1\n");
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const drawer = drawerOf(page);
   await expect(drawer).toContainText("0 of 3 viewed");
 
@@ -364,7 +384,7 @@ test("viewed_count: a tick is for the contents that were there", async ({
   // The folder is the project's, and so are the marks.
   const other = await desk.another("Refunds");
   await other.show();
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(drawer).toContainText("1 of 3 viewed");
   await expect(drawer).toContainText("3 files changed");
 });
@@ -375,7 +395,7 @@ test("drawer_shared_folder: what changes shows up by itself, in every session", 
   const { desk, made } = await onBranch(ws);
   const { page } = desk;
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const drawer = drawerOf(page);
   await expect(drawer).toContainText("Nothing has changed");
   await put(made, "src/deep/new.ts", "1\n");
@@ -384,7 +404,7 @@ test("drawer_shared_folder: what changes shows up by itself, in every session", 
 
   const other = await desk.another("Refunds");
   await other.show();
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(changeOf(page, "new.ts, in src/deep, New")).toBeVisible();
   await rm(join(made, "src"), { recursive: true });
   await expect(drawer).toContainText("Nothing has changed");
@@ -404,7 +424,7 @@ test("ignored_not_listed: whichever way git was told, and the drawer says so", a
   for (const name of ["by-me.log", "by-info.log", "src/by-folder.log"])
     await put(made, name, "1\n");
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const drawer = drawerOf(page);
   await expect(drawer).toContainText("1 file changed");
   await expect(drawer).toContainText("Files that git ignores aren't listed.");
@@ -438,7 +458,7 @@ test("files_tree_marks: folder by folder, with what git says in words", async ({
   await symlink("docs/a.md", join(made, "link.md"));
 
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await partOf(page, "Files").click();
   const top = [
     "docs",
@@ -504,7 +524,7 @@ test("drawer_not_a_mode: it is beside the work, which stays as it is", async ({
   await toSize(ws, 1440, 900);
   const bar = page.getByRole("banner");
   const before = await desk.drawn();
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(drawerOf(page)).toBeVisible();
   for (const name of ["Files", "Changes"] as const) {
     await partOf(page, name).click();
@@ -525,7 +545,7 @@ test("first_opening: changes come first, and files where there is no git", async
   const { desk } = await onBranch(ws);
   const { page } = desk;
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(partOf(page, "Changes")).toHaveAttribute(
     "aria-selected",
     "true",
@@ -539,9 +559,9 @@ test("first_opening: changes come first, and files where there is no git", async
     });
   // From then on it is where the user left it.
   await partOf(page, "Files").click();
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(drawerOf(page)).toHaveCount(0);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(partOf(page, "Files")).toHaveAttribute("aria-selected", "true");
   await expect(fileOf(page, "page.txt")).toBeVisible();
 
@@ -559,7 +579,7 @@ test("first_opening: changes come first, and files where there is no git", async
   });
   const other = new Desk(ws, project, id);
   await other.show();
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(fileOf(page, "soup.md")).toBeVisible();
   await expect(partOf(page, "Files")).toBeFocused();
   await expect(drawerOf(page)).not.toContainText("git");
@@ -597,19 +617,19 @@ test("watch_visible_only: one folder at most, and only while it is on display", 
   await toSize(ws, 1440, 900);
   expect(await watched()).toBe(0);
 
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(drawerOf(page)).toBeVisible();
   await expect.poll(watched).toBe(1);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect.poll(watched).toBe(0);
 
   // The other one has its drawer closed.
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect.poll(watched).toBe(1);
   await other.show();
   await expect.poll(watched).toBe(0);
   // From one open drawer to the next there is one watch, for the other folder.
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect.poll(watched).toBe(1);
   await desk.show();
   await expect(drawerOf(page)).toBeVisible();
@@ -626,7 +646,7 @@ test("a11y: both parts are usable without a mouse", async ({ ws }) => {
   await put(made, ".env.local", "1\n");
   await put(made, "page.txt", "two\n");
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(changesIn(page)).toHaveCount(3);
   await expect(partOf(page, "Changes")).toBeFocused();
   expect(await violations(page)).toEqual([]);
@@ -660,7 +680,7 @@ test("a11y: the drawer has the keyboard only when the user opened it", async ({
   const desk = await Desk.open(ws);
   const { page } = desk;
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const has = () =>
     drawerOf(page).evaluate((it) => it.contains(document.activeElement));
   await expect.poll(has).toBe(true);
@@ -672,9 +692,9 @@ test("a11y: the drawer has the keyboard only when the user opened it", async ({
   // The same key closes it, and the keyboard goes back to where it was.
   await desk.tab("Payment step").click();
   await desk.terminalBy("Meta+t");
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect.poll(has).toBe(true);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(drawerOf(page)).toHaveCount(0);
   await expect(desk.inUse).toHaveCount(1);
 

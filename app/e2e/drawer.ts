@@ -16,6 +16,11 @@ export const drawerOf = (page: Page): Locator =>
   page.getByRole("region", { name: "Files and changes" });
 export const buttonOf = (page: Page): Locator =>
   page.getByRole("button", { name: "Files and changes", exact: true });
+/** With its keys, which do nothing before the app knows the project's folder. */
+export async function toggle(desk: Desk): Promise<void> {
+  await expect(buttonOf(desk.page)).toBeVisible();
+  await desk.press(TOGGLE);
+}
 export const edgeOf = (page: Page): Locator =>
   page.getByRole("separator", { name: "Width of files and changes" });
 export const widthOf = async (page: Page): Promise<number> =>

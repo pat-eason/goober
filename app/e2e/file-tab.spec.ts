@@ -17,7 +17,7 @@ import {
   partOf,
   put,
   storedIn,
-  TOGGLE,
+  toggle,
   watchedByApp,
 } from "./drawer.ts";
 import {
@@ -91,7 +91,7 @@ test("file_opens_as_preview_tab: one tab to look at files, and one for each that
   await put(made, "a.txt", "A\n");
   await put(made, `secret-place/${canary}.txt`, "c\n");
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await partOf(page, "Files").click();
 
   await fileOf(page, "a.txt").click();
@@ -176,7 +176,7 @@ test("drawer_state_per_session: the file that was opened last is found again", a
   const chosen = () =>
     drawerOf(ws.page).locator('.file[aria-selected="true"] .unseen');
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await partOf(page, "Files").click();
   await fileOf(page, "docs").click();
   await fileOf(page, "deep").click();
@@ -195,7 +195,7 @@ test("drawer_state_per_session: the file that was opened last is found again", a
 
   // The other one has chosen nothing.
   await other.show();
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(drawerOf(page)).toBeVisible();
   expect((await storedIn(other))?.selection).toBeNull();
 
@@ -217,7 +217,7 @@ test("file_tab_keys: from the list to the file and back, without a mouse", async
   for (const name of ["a.txt", "b.txt", "c.txt"])
     await put(made, name, `${name}\n${numbered(200)}`);
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await expect(changesIn(page)).toHaveCount(3);
   const list = page.getByRole("listbox", { name: "Changed files" });
   await desk.press("ArrowDown");
@@ -285,7 +285,7 @@ test("file_tab_diff: the lines that git has, also of a file with a new name", as
   );
   await rm(join(made, "gone.txt"));
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
 
   const byGit = async (...paths: string[]) => {
     const said = await git(made, "diff", "-M", "HEAD", "--", ...paths);
@@ -349,7 +349,7 @@ test("file_tab_states: a sentence in place of what can't be shown", async ({
   await put(made, name, "one\rtwo \u202ethree\n");
   await symlink("empty.txt", join(made, "link"));
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await partOf(page, "Files").click();
   for (const [name, words] of [
     ["empty.txt", "This file is empty"],
@@ -403,7 +403,7 @@ test("file_tab_secrets: nothing of such a file is shown until the user wants it"
   const asks = "This file may contain secrets";
   const { page } = desk;
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await changeOf(page, ".env.local").dblclick();
   const diff = diffOf(page, ".env.local");
   await expect(diff).toContainText(asks);
@@ -453,7 +453,7 @@ test("file_tab_follows: a file that is written to is never a mix of two", async 
   const version = (at: number) => numbered(300, `v${at} line`);
   await put(made, "log.txt", version(0));
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await partOf(page, "Files").click();
   await fileOf(page, "log.txt").dblclick();
   const panel = textOf(page, "log.txt");
@@ -483,7 +483,8 @@ test("file_tab_follows: a file that is written to is never a mix of two", async 
     () => (window as unknown as { seen: string[] }).seen,
   );
   expect(seen.at(-1)).toBe("v5");
-  for (const one of seen) expect(one).toMatch(/^v\d$/);
+  // Whoever writes a file empties it first, and that can be what is found.
+  for (const one of seen) expect(one).toMatch(/^(v\d)?$/);
 
   // It has fewer lines now, and what is left of them is in sight.
   await put(made, "log.txt", "short\n");
@@ -502,7 +503,7 @@ test("file_tab_long_lines: a file of one line is cut, and so is the page", async
     `\u200b${"var a=1;".repeat(all / 8)}\nlast\n`,
   );
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   const cut = async (panel: Locator, sign: string) => {
     await expect
       .poll(async () => (await rowsIn(panel)).filter((row) => row !== "@"))
@@ -547,7 +548,7 @@ test("watch_visible_only: the tab of a file follows it without the drawer", asyn
   const watched = () => watchedByApp(ws, spare as [string, string]);
   await put(made, "note.txt", "one\n");
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await changeOf(page, "note.txt").dblclick();
   await expect
     .poll(() => rowsIn(diffOf(page, "note.txt")))

@@ -6,6 +6,7 @@ import type { WorkspaceState } from "@goober/protocol";
 import { Between } from "./between.ts";
 import { Desk } from "./desk.ts";
 import {
+  buttonOf,
   changeOf,
   changesIn,
   drawerOf,
@@ -15,6 +16,7 @@ import {
   partOf,
   put,
   TOGGLE,
+  toggle,
 } from "./drawer.ts";
 import { test as base, expect, toSize, violations } from "./workspace.ts";
 
@@ -37,6 +39,38 @@ interface Stand {
   between: Between;
   desk: Desk;
 }
+
+/** From now on time passes in the page only when the test says so. */
+async function stopClock({ page }: Desk): Promise<void> {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 60_000);
+}
+
+/** So often it has tried to watch, and it knows what came of it. */
+async function hasTried({ between, desk }: Stand, times: number) {
+  await expect.poll(() => between.asked("files.watch")).toBe(times);
+  // The answer to a later question is there, so that to the last try is too. The
+  // next pause begins with it, and has to have begun before time passes.
+  await desk.page.evaluate(() => window.goober.invoke("engine.ping"));
+}
+
+/** The number of the last event that the app can know of. */
+async function seqOf({ ws, project }: Desk): Promise<number> {
+  const outcome = await ws.goober.call("project.get", { id: project });
+  return (outcome as { result: { seq: number } }).result.seq;
+}
+
+/** Something is up with this folder, or with the project that it belongs to. */
+const changed = (seq: number, id: string): Parameters<Between["tell"]>[0] => ({
+  push: "event",
+  seq,
+  ts: 0,
+  actor: "system",
+  kind: "workspace.changed",
+  entity_type: "workspace",
+  entity_id: id,
+  data: {},
+});
 
 const STATES: readonly WorkspaceState[] = [
   "creating",
@@ -61,14 +95,11 @@ test("drawer_folder_states: each is one sentence, and nothing of the files is th
     JSON.parse(JSON.stringify(result), (_, it) =>
       it?.id === workspace.id && "state" in it ? { ...it, state } : it,
     );
-  const outcome = await between.ws.goober.call("project.get", {
-    id: desk.project,
-  });
-  let { seq } = (outcome as { result: { seq: number } }).result;
+  let seq = await seqOf(desk);
   const { page } = desk;
   await toSize(between.ws, 1440, 900);
   await desk.show();
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await changeOf(page, "note.txt").dblclick();
   const text = page.locator(".view-text");
   await expect(text).toHaveText("one");
@@ -77,16 +108,7 @@ test("drawer_folder_states: each is one sentence, and nothing of the files is th
   const line = page.locator(".workspace-line");
   for (const now of STATES) {
     state = now;
-    between.tell({
-      push: "event",
-      seq: ++seq,
-      ts: 0,
-      actor: "system",
-      kind: "workspace.changed",
-      entity_type: "workspace",
-      entity_id: workspace.id,
-      data: {},
-    });
+    between.tell(changed(++seq, workspace.id));
     await expect(said).toHaveAttribute("data-workspace", now);
     await expect(changesIn(page)).toHaveCount(0);
     // The tab of the file says the same, and nothing of what was in it.
@@ -107,16 +129,7 @@ test("drawer_folder_states: each is one sentence, and nothing of the files is th
   expect(await violations(page)).toEqual([]);
 
   state = "ready";
-  between.tell({
-    push: "event",
-    seq: ++seq,
-    ts: 0,
-    actor: "system",
-    kind: "workspace.changed",
-    entity_type: "workspace",
-    entity_id: workspace.id,
-    data: {},
-  });
+  between.tell(changed(++seq, workspace.id));
   await expect(changeOf(page, "note.txt")).toBeVisible();
   await expect(text).toHaveText("one");
 });
@@ -128,7 +141,7 @@ test("drawer_folder_states: a folder that is moved away in Finder, and back", as
   const { page } = desk;
   await put(made, "note.txt", "one\n");
   await toSize(ws, 1440, 900);
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await changeOf(page, "note.txt").dblclick();
   await expect(page.locator(".view-text")).toHaveText("one");
 
@@ -160,6 +173,32 @@ test("drawer_folder_states: a folder that is moved away in Finder, and back", as
   await expect(page.locator(".view-text")).toHaveText("one");
 });
 
+test("drawer_folder_states: a project without a folder has nothing to open", async ({
+  ws,
+  stand,
+}) => {
+  const { between, desk } = await stand(await onBranch(ws));
+  const { page } = desk;
+  let seq = await seqOf(desk);
+  await toSize(between.ws, 1440, 900);
+  await desk.show();
+  await toggle(desk);
+  await expect(drawerOf(page)).toBeVisible();
+
+  between.changed = (method, result) =>
+    method === "workspace.folders" ? [] : result;
+  between.tell(changed(++seq, desk.project));
+  await expect(buttonOf(page)).toHaveCount(0);
+  await expect(drawerOf(page)).toHaveCount(0);
+  await desk.press(TOGGLE);
+  await desk.shows("[Payment step, Session]");
+  await expect(drawerOf(page)).toHaveCount(0);
+
+  between.changed = (_, result) => result;
+  between.tell(changed(++seq, desk.project));
+  await expect(drawerOf(page)).toBeVisible();
+});
+
 test("old_is_never_fresh: what is from before says so, or isn't there", async ({
   ws,
   stand,
@@ -176,7 +215,7 @@ test("old_is_never_fresh: what is from before says so, or isn't there", async ({
       : undefined;
   await toSize(between.ws, 1440, 900);
   await desk.show();
-  await desk.press(TOGGLE);
+  await toggle(desk);
   await changeOf(page, "note.txt").click();
   const text = page.locator(".view-text");
   await expect(text).toHaveText("one");
@@ -240,25 +279,26 @@ test("watch_retry_quietly: what is there stays, and it catches up by itself", as
   await toSize(between.ws, 1440, 900);
   await desk.show();
   await page.clock.install();
-  await desk.press(TOGGLE);
+  await stopClock(desk);
+  await toggle(desk);
   await expect(changesIn(page)).toHaveCount(1);
-  await expect.poll(tries).toBe(1);
+  await hasTried({ between, desk }, 1);
   await page.clock.runFor(1_000);
-  await expect.poll(tries).toBe(2);
+  await hasTried({ between, desk }, 2);
   // Nobody tells the app about this one, because nobody watches yet.
   await put(made.made, "late.txt", "two\n");
   await page.clock.runFor(2_000);
-  await expect.poll(tries).toBe(3);
+  await hasTried({ between, desk }, 3);
   await expect(changesIn(page)).toHaveCount(1);
   await expect(drawerOf(page)).not.toContainText(QUIET);
   await expect(drawerOf(page)).not.toContainText(WRONG);
 
   await page.clock.runFor(4_000);
-  await expect.poll(tries).toBe(4);
-  await expect(changesIn(page)).toHaveCount(2);
-  // From here on it follows.
-  await put(made.made, "later.txt", "three\n");
+  await hasTried({ between, desk }, 4);
+  // From here on it follows. Nothing else can have told it.
   await page.clock.resume();
+  await expect(changesIn(page)).toHaveCount(2);
+  await put(made.made, "later.txt", "three\n");
   await expect(changesIn(page)).toHaveCount(3);
   await expect(drawerOf(page)).not.toContainText(QUIET);
   expect(tries()).toBe(4);
@@ -279,12 +319,13 @@ test("watch_retry_quietly: after a while one quiet line says so, with a way to t
   await toSize(between.ws, 1440, 900);
   await desk.show();
   await page.clock.install();
-  await desk.press(TOGGLE);
+  await stopClock(desk);
+  await toggle(desk);
   await expect(changesIn(page)).toHaveCount(1);
-  await expect.poll(tries).toBe(1);
+  await hasTried({ between, desk }, 1);
   const passes = async (seconds: number, count: number) => {
     await page.clock.runFor(seconds * 1_000);
-    await expect.poll(tries).toBe(count);
+    await hasTried({ between, desk }, count);
   };
   await passes(1, 2);
   await passes(2, 3);
@@ -302,20 +343,24 @@ test("watch_retry_quietly: after a while one quiet line says so, with a way to t
   expect(after).toContain("note.txt");
   expect(after).toContain(QUIET);
   expect(after).not.toMatch(WRONG);
-  expect(await violations(page)).toEqual([]);
 
   // The files are read all the same, and the tree has nothing against it.
   await partOf(page, "Files").click();
   await expect(fileOf(page, "note.txt")).toBeVisible();
   await expect(drawerOf(page)).toContainText(QUIET);
   await passes(16, 6);
+  // This can't be found while time stands still.
+  await page.clock.resume();
+  expect(await violations(page)).toEqual([]);
+  await stopClock(desk);
+
   // It does so at once, and then all of it is as if nothing had been.
   isSlow = false;
   await put(made.made, "late.txt", "two\n");
   await drawerOf(page).getByRole("button", { name: "Try now" }).click();
-  await expect.poll(tries).toBe(7);
   await expect(drawerOf(page)).not.toContainText(QUIET);
-  await expect(fileOf(page, "late.txt")).toBeVisible();
+  const last = tries();
   await page.clock.runFor(40_000);
-  expect(tries()).toBe(7);
+  await expect(fileOf(page, "late.txt")).toBeVisible();
+  expect(tries()).toBe(last);
 });

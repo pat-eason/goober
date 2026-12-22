@@ -87,6 +87,11 @@ function backToWork(area: Area): void {
   if (front) area.turnTo(front);
 }
 
+const besideIn = (width: number): number => width - LEAST_WIDTH;
+/** By what it measures right now. What was drawn can be from before. */
+const isNarrow = (row: HTMLElement | null): boolean =>
+  row !== null && besideIn(row.clientWidth) < LEAST;
+
 /** Give it the `key` of its session, so that another one starts anew. */
 export function WithDrawer({
   session,
@@ -116,14 +121,14 @@ export function WithDrawer({
   const uid = useId();
 
   const room = useRoom(row);
-  const beside = (room?.width ?? Number.POSITIVE_INFINITY) - LEAST_WIDTH;
+  const beside = besideIn(room?.width ?? Number.POSITIVE_INFINITY);
   const isOver = beside < LEAST;
   const [isOpenOver, setOpenOver] = useState(false);
   const isOpen =
     folder !== undefined && (isOver ? isOpenOver : drawer?.open === true);
   // Somebody made room for it, and it has to be there.
   useEffect(() => {
-    if (isOver || !isOpenOver) return;
+    if (isOver || !isOpenOver || isNarrow(row.current)) return;
     setOpenOver(false);
     setGuess(undefined);
     tell(area.changeDrawer({ open: true, ...guess?.view }));
@@ -137,23 +142,26 @@ export function WithDrawer({
     Math.round(Math.max(LEAST, Math.min(most, width)));
   const sizes = useSizes(area, drawer?.width ?? USUAL, within);
 
-  // Counts how often the user has opened it. The keyboard goes there then.
-  const [opened, setOpened] = useState(0);
+  // The user has opened it, so the keyboard goes there as soon as it is drawn. It
+  // doesn't when another window has.
+  const takesKeys = useRef(false);
   useEffect(() => {
     const it = panel.current;
-    if (opened > 0)
-      (
-        it?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
-        it
-      )?.focus();
-  }, [opened]);
+    if (!isOpen || !it || !takesKeys.current) return;
+    takesKeys.current = false;
+    const tab = it.querySelector<HTMLElement>(
+      '[role="tab"][aria-selected="true"]',
+    );
+    (tab ?? it).focus();
+  }, [isOpen]);
   const show = () => {
     if (folder === undefined || !stored) return;
     const first = isUnused(stored) ? FIRST_VIEW : undefined;
-    if (first) setGuess({ view: isOver ? first : {} });
-    if (isOver) setOpenOver(true);
+    const liesOver = isNarrow(row.current);
+    if (first) setGuess({ view: liesOver ? first : {} });
+    takesKeys.current = true;
+    if (liesOver) setOpenOver(true);
     else tell(area.changeDrawer({ open: true, ...first }));
-    setOpened((times) => times + 1);
   };
   const choose = (change: Partial<Drawer>) => {
     setGuess(undefined);
