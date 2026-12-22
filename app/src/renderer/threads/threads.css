@@ -23,10 +23,11 @@
   max-height: 75%;
 }
 
-/* In the header of the session. With almost no room it is the first thing to go:
-   each thread is also below the message that it begins with. */
-@container session (width < 620px) {
-  .to-threads-word {
+/* In the header of the session, beside its plan. Each has a picture, so the words
+   go before the header needs a second row. With almost no room the threads are
+   the first thing to go: each is also below the message that it begins with. */
+@container session (width < 800px) {
+  :is(.to-threads-word, .to-plan-word) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -579,7 +580,8 @@ nav.thread-map + .thread .thread-title::before {
   field-sizing: content;
 }
 
-.facts-before {
+/* Boxes and no bullets, so it isn't set in from the left as a list in a dialog. */
+:is(.dialog, .ending) > .facts-before {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);

@@ -24,14 +24,7 @@ const LATER = [
   "not_subscribed",
   "watch_failed",
   "watch_limit",
-  // Tasks, and opening a thread again that was let go.
-  "check_stale",
-  "order_breaks_dependency",
-  "suggestion_stale",
-  "task_changed",
-  "task_limit",
-  "task_not_found",
-  "task_wrong_state",
+  // Opening a thread again that was let go.
   "thread_not_discarded",
   // Confirming tasks, and starting a build with them.
   "confirmation_not_found",

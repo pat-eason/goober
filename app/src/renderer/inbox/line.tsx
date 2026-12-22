@@ -1,0 +1,44 @@
+// What a line says in one glance: what it is, what it is about, and whose it is.
+
+import type { InboxItem } from "@goober/protocol";
+import { ProjectMark } from "../identifiers/marks.tsx";
+import { Name, written } from "../identifiers/names.tsx";
+import { useOne } from "../nav/data/workspace.ts";
+import { nameOf } from "../tools/names.ts";
+import { Words } from "./quote.tsx";
+
+/** `title` is Goober's, and `about` can be from anybody. */
+export const What = ({ title, about }: { title: string; about: string }) => (
+  <span className="waiting-what">
+    <span className="waiting-title">{title}</span>
+    {about !== "" && (
+      <span className="soft">
+        {" "}
+        <Words of={about} />
+      </span>
+    )}
+  </span>
+);
+
+/** What tells an item from others of its kind. */
+export function gistOf({ detail, about, count, names }: InboxItem): string {
+  if ("decision" in detail) return written(detail.decision.question);
+  if ("tasks" in detail) {
+    const first = detail.tasks.first[0]?.title ?? "";
+    const more = (count ?? 1) - 1;
+    return more > 0 ? `${first} and ${more} more` : first;
+  }
+  if ("spending" in detail) return names.agent ?? "";
+  return about.tool === null ? "" : nameOf(about.tool);
+}
+
+/** Nothing for what is about all of Goober. */
+export function ProjectOf({ id }: { id: string | null }) {
+  const project = useOne("projects", id ?? "");
+  return project === undefined ? null : (
+    <span className="waiting-project soft">
+      <ProjectMark color={project.color} icon={project.icon} />
+      <Name of={project.name} />
+    </span>
+  );
+}

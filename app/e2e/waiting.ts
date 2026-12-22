@@ -2,9 +2,17 @@
 // ask or are held back, a setup that failed, and coding runs. All of it comes
 // from the engine as it would in use, and nothing is put into the list by hand.
 
-import type { Inbox, InboxItem } from "@goober/protocol";
+import type {
+  Inbox,
+  InboxItem,
+  MergePreview,
+  Versioned,
+} from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
+import { Desk } from "./desk.ts";
 import { expect } from "./goober.ts";
+import { quietShell } from "./terminals.ts";
+import { installTool } from "./tools.ts";
 import { checkout, type Workspace } from "./workspace.ts";
 
 /** What an agent writes to ask for a decision. */
@@ -49,7 +57,7 @@ export async function failSetup(
   name = "Gift cards",
   setup_command = "echo no such thing; exit 3",
 ): Promise<InboxItem> {
-  const main_path = await checkout(ws, "gifts");
+  const main_path = await checkout(ws, name.replaceAll(" ", "-"));
   const { repository } = await ws.call("repository.add", { main_path });
   const { id } = repository;
   await ws.call("repository.set_setup", { id, setup_command });
@@ -59,6 +67,31 @@ export async function failSetup(
     workspace: { kind: "worktree", repository_id: id, setup: "run" },
   });
   return waitsFor(ws, "setup_failed");
+}
+
+/** A thread that came back to its session with all it has, which is news. */
+export async function mergeThread(
+  ws: Workspace,
+  session_id: string,
+  title: string,
+): Promise<string> {
+  const say = async (text: string, thread_id?: string) => {
+    await ws.script([{ text: ["Yes."] }]);
+    const line = thread_id === undefined ? {} : { thread_id };
+    await ws.call("session.send_message", { session_id, ...line, text });
+    const { messages } = await ws.quiet(session_id, thread_id);
+    return messages.at(-1)?.id as string;
+  };
+  const at_message_id = await say("@margo Is that so?");
+  const params = { session_id, at_message_id, title };
+  const { id } = await ws.call("thread.fork", params);
+  await say("@margo Really?", id);
+  const outcome = await ws.goober.call("thread.merge.preview", { id });
+  if ("error" in outcome) throw new Error(JSON.stringify(outcome.error));
+  const { seq } = outcome.result as Versioned<MergePreview>;
+  const how = { mode: "full", into_thread_id: null } as const;
+  await ws.call("thread.merge.confirm", { id, seq, how });
+  return id;
 }
 
 /** Until one of this kind is on the engine's list. */
@@ -90,6 +123,57 @@ export const linesOn = (page: Page): Locator => page.locator(".waiting-line");
 /** In the top bar. */
 export const countOn = (page: Page): Locator =>
   page.locator("[data-waiting-count]");
+/** The question of the open one, or what it is. */
+export const headingOn = (page: Page): Locator =>
+  itemOn(page).getByRole("heading");
+export const toastOn = (page: Page): Locator => page.locator(".toast");
+
+/** Everything is set up, and the user is not on Home, where a list would wait. */
+export async function talkAway(
+  ws: Workspace,
+): ReturnType<Workspace["answered"]> {
+  const talk = await ws.answered();
+  await ws.open("agents");
+  return talk;
+}
+
+/**
+ * The same with coding tools and a work area. The user is in the session, and its
+ * agents answer.
+ */
+export async function deskAway(ws: Workspace): Promise<Desk> {
+  await quietShell(ws.goober);
+  await installTool(ws);
+  const { session, project } = await ws.answered("Payment step");
+  const desk = new Desk(ws, project, session);
+  await desk.show();
+  return desk;
+}
+
+/** Choose something from the menu of the Mac. No key gets there from a test. */
+export function chooseInMenu(ws: Workspace, id: string): Promise<void> {
+  return ws.goober.app.evaluate(({ Menu }, id) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(id);
+    if (!item) throw new Error(`no ${id} in the menu`);
+    item.click();
+  }, id);
+}
+
+/**
+ * Home, once the window knows of all that waits. What it hears of later doesn't
+ * move into the list by itself, and that is for other tests.
+ */
+export async function goHome(ws: Workspace): Promise<void> {
+  const { open } = (await inboxOf(ws)).count;
+  await expect(countOn(ws.page)).toHaveText(`${open} waiting`);
+  await ws.open("home");
+}
+
+/** Come for what waits, by the number in the top bar. */
+export async function come(page: Page): Promise<void> {
+  await countOn(page).click();
+  await expect(itemOn(page)).toBeFocused();
+}
 
 /** A button for an answer, once it takes a click. */
 export async function answerOn(page: Page, name: string): Promise<Locator> {

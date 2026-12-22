@@ -10,6 +10,7 @@ import { toMessageBox } from "../home/start.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, SessionName } from "../identifiers/names.tsx";
 import { WaitingCount } from "../inbox/count.tsx";
+import { WaitingInProject } from "../inbox/on-project.tsx";
 import { SearchButton, SmallSearchButton } from "../search/button.tsx";
 import { RowState, stateOfMore, useSessionState } from "../session/state.tsx";
 import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
@@ -71,14 +72,15 @@ function NewSessionButton() {
   return (
     <ButtonLink
       href={address}
-      title="Command and N"
+      aria-label="New session"
+      title="New session, Command and N"
       aria-keyshortcuts="Meta+N"
       onClick={(event) => {
         if (toMessageBox()) event.preventDefault();
       }}
     >
       <PlusIcon />
-      New session
+      <span className="new-session-word">New session</span>
     </ButtonLink>
   );
 }
@@ -191,6 +193,7 @@ function ProjectItem({
           <ProjectMark color={color} icon={icon} />
           <Name of={name} />
         </a>
+        <WaitingInProject project={project} sessions={sessions} />
         <a
           className="tree-plus"
           href={placeOf.newIn(id)}

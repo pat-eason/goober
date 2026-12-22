@@ -20,7 +20,7 @@ use super::{DecisionError, Decisions, no_decision};
 use crate::services::chat::now_ms;
 use crate::services::tasks::check_scope;
 use crate::services::threads::session_state;
-use crate::services::waiting::hides;
+use crate::services::waiting::still_put_off;
 use crate::services::workspace::{Rows, Window, some_text, text, versioned};
 
 /// Who wrote something, from three columns: the kind, the agent, the pairing.
@@ -175,7 +175,8 @@ fn decision(row: &Row<'_>) -> rusqlite::Result<(i64, Decision)> {
                     since: row.get(24)?,
                     until: row.get(25)?,
                 };
-                still_put_off(&id, revision, &version, later, now_ms())
+                let is = Id::parse(&id).ok().map(|id| version_of(&id, revision));
+                is.and_then(|is| still_put_off(&is, &version, later, now_ms()))
             }
             _ => None,
         },
@@ -193,20 +194,6 @@ fn decision(row: &Row<'_>) -> rusqlite::Result<(i64, Decision)> {
 /// which never says anything else than it did.
 pub(in crate::services) fn version_of(id: &Id, revision: u32) -> InboxVersion {
     InboxVersion::default().id(id).number(revision.into())
-}
-
-/// Until when an open decision is put off, if it is. `version` is the one that
-/// the user has put off.
-pub(in crate::services) fn still_put_off(
-    id: &str,
-    revision: u32,
-    version: &str,
-    later: InboxLater,
-    now: i64,
-) -> Option<InboxLater> {
-    let id = Id::parse(id).ok()?;
-    let is_this = version_of(&id, revision).as_str() == version;
-    (is_this && hides(later, now)).then_some(later)
 }
 
 pub(super) fn parse(id: &str) -> Result<Id, DecisionError> {

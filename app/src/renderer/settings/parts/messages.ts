@@ -29,11 +29,18 @@ function set(next: State): void {
 export const announce = (text: string): void =>
   set({ ...state, said: { text, number: ++last } });
 
-/** Replaces the one before. */
-export function toast(message: Message): void {
-  set({ ...state, shown: { ...message, number: ++last } });
+/**
+ * Replaces the one before. What comes back takes this one away again, for when
+ * it is no longer true, and leaves any other that has come since.
+ */
+export function toast(message: Message): () => void {
+  const number = ++last;
+  set({ ...state, shown: { ...message, number } });
   const { text, undo } = message;
   announce(undo ? `${text} You can undo this.` : text);
+  return () => {
+    if (state.shown?.number === number) dismiss();
+  };
 }
 
 export const dismiss = (): void => set({ ...state, shown: undefined });

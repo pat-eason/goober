@@ -6,18 +6,24 @@ import { create } from "zustand";
 
 interface State {
   open: boolean;
-  /** How often somebody wanted it where it doesn't open. See `toggleSearch`. */
-  refused: number;
+  /** What a key said that does nothing here, and how often there was one. */
+  refused: { says: string; times: number };
 }
 
 export const useSearchState = create<State>()(() => ({
   open: false,
-  refused: 0,
+  refused: { says: "", times: 0 },
 }));
 
 /** The window of the app that is in front of everything, if there is one. */
 export const openDialog = (): HTMLDialogElement | null =>
   document.querySelector("dialog[open]");
+
+/** For a key that would lead away from that window. It is not simply dead. */
+export const sayInDialog = (says: string): void =>
+  useSearchState.setState(({ refused: { times } }) => ({
+    refused: { says, times: times + 1 },
+  }));
 
 /**
  * Open it, or close it if it is open.
@@ -25,12 +31,11 @@ export const openDialog = (): HTMLDialogElement | null =>
  * It does not open over another window of the app. That one asks something, and
  * a result would lead away from it: what was typed there would be gone, or a
  * question about money or a deletion would be left behind without an answer. It
- * says so in that window, so that the key is not simply dead.
+ * says so in that window.
  */
 export function toggleSearch(): void {
-  const { open, refused } = useSearchState.getState();
-  if (open) closeSearch();
-  else if (openDialog()) useSearchState.setState({ refused: refused + 1 });
+  if (useSearchState.getState().open) closeSearch();
+  else if (openDialog()) sayInDialog("Search opens once this is closed.");
   else useSearchState.setState({ open: true });
 }
 
@@ -58,7 +63,9 @@ export function listenForSearch(): void {
   );
   window.goober.onMenu((choice) => {
     if (choice === "search") toggleSearch();
-    // The others lead somewhere, and nobody would see it behind the search.
-    else if (choice !== "standard_look") closeSearch();
+    // The others lead somewhere, and nobody would see it behind the search. The
+    // way to what waits closes it by itself: see inbox/next.ts.
+    else if (choice !== "standard_look" && choice !== "next_waiting")
+      closeSearch();
   });
 }

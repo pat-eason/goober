@@ -63,7 +63,7 @@ pub use outside::{
 #[cfg(feature = "test-providers")]
 pub(super) use raise::set_fault;
 pub(super) use raise::{collect, spoken};
-pub(super) use rows::{find, shown, still_put_off, version_of, writer};
+pub(super) use rows::{find, shown, version_of, writer};
 pub(super) use setting::is_on;
 
 /// Why a command was not carried out.

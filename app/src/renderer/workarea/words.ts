@@ -50,9 +50,11 @@ export function stateWords(
   return facts.works ? "at work" : undefined;
 }
 
-/** "Terminal 2" says it already. */
+/** "Terminal 2" and "Payment step plan" say it already. */
 const kindWord = (kind: TabKind, name: string): string | undefined =>
-  name.startsWith(KIND_WORDS[kind]) ? undefined : KIND_WORDS[kind];
+  kind === "plan" || name.startsWith(KIND_WORDS[kind])
+    ? undefined
+    : KIND_WORDS[kind];
 
 const inOne = (...parts: (string | undefined)[]): string =>
   parts.filter((part) => part !== undefined).join(", ");

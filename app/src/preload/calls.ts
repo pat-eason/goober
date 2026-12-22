@@ -37,6 +37,7 @@ import type {
   CreateChannel,
   CreateProject,
   CreateSession,
+  DecisionBlock,
   DraftMerge,
   EditTask,
   Empty,
@@ -47,12 +48,14 @@ import type {
   GetSettings,
   GetSetupLog,
   Inbox,
+  InboxNewsList,
   InPlace,
   LastSession,
   LeaveOutTask,
   ListAll,
   ListChannels,
   ListCodingRuns,
+  ListDecisionBlocks,
   ListElsewhere,
   ListFiles,
   ListMessages,
@@ -95,6 +98,7 @@ import type {
   ProjectToolSettingsFound,
   ProviderTest,
   PurgeText,
+  PutOffInboxItem,
   ReadContext,
   ReadFile,
   RecentSession,
@@ -146,6 +150,7 @@ import type {
   ShowCodingToolHooks,
   SpawnTerminal,
   SpendLimits,
+  TakeBackInboxItem,
   TakeProgram,
   Task,
   TaskAt,
@@ -290,6 +295,7 @@ export interface Calls {
   "tasks.leave_out": Call<LeaveOutTask, Versioned<TaskReview>>;
   "tasks.confirm": Call<ConfirmTasks, Versioned<TasksConfirmed>>;
   "tasks.of_run": Call<ById, Versioned<RunTasks>>;
+  "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;
@@ -327,6 +333,9 @@ export interface Calls {
   "inbox.items": Call<Empty, Versioned<Inbox>>;
   // Only for a button that the user pressed, or the number of a decision.
   "inbox.answer": Call<AnswerInboxItem, Versioned<Inbox>>;
+  "inbox.later": Call<PutOffInboxItem, Versioned<Inbox>>;
+  "inbox.unlater": Call<TakeBackInboxItem, Versioned<Inbox>>;
+  "inbox.news": Call<Empty, Versioned<InboxNewsList>>;
   "work_layout.get": Call<InPlace, WorkLayout>;
   "work_layout.set": Call<SetWorkLayout, WorkLayout>;
   "work_layout.touch": Call<InPlace, Empty>;

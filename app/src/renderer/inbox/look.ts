@@ -76,11 +76,12 @@ export function useTimeToLook(
   what: string,
   ms: number,
 ): { isReady: boolean; check: () => boolean } {
-  const [isReady, setReady] = useState(false);
+  // What it is that was seen for long enough. Another one in its place is not
+  // ready for even the moment until the browser says that it is in view.
+  const [seen, setSeen] = useState<string>();
   const [look] = useState(() => new Look());
   const again = useRef(() => {});
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another one is read anew.
   useEffect(() => {
     const element = ref.current;
     if (element === null) return;
@@ -88,10 +89,10 @@ export function useTimeToLook(
     const begin = () => {
       clearTimeout(timer);
       look.ends();
-      setReady(false);
+      setSeen(undefined);
       if (!document.hasFocus() || !isAllInView(element)) return;
       look.begins(element.getBoundingClientRect());
-      timer = setTimeout(() => setReady(true), ms);
+      timer = setTimeout(() => setSeen(what), ms);
     };
     again.current = begin;
     // It says how things are now, and then whenever a part more or less of it is
@@ -126,5 +127,5 @@ export function useTimeToLook(
     if (!look.lasted(0, place)) again.current();
     return false;
   };
-  return { isReady, check };
+  return { isReady: seen === what, check };
 }

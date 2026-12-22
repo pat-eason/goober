@@ -460,6 +460,18 @@ export const updateProject = (change: UpdateProject): Promise<void> =>
     () => call("project.update", change),
   );
 
+/** Whether its agents suggest tasks. What that costs is said before. */
+export const setTasksSuggest = (
+  id: string,
+  tasks_suggest: boolean,
+): Promise<void> =>
+  mirror.change(
+    "projects",
+    id,
+    (now) => ({ ...now, tasks_suggest }),
+    () => call("project.set_tasks_suggest", { id, tasks_suggest }),
+  );
+
 export const moveProject = (id: string, channel_id: string): Promise<void> =>
   mirror.change(
     "projects",
@@ -588,6 +600,15 @@ export const setSessionState = (
     (now) => ({ ...now, state }),
     () => call(SESSION[state], { id }),
   );
+
+/**
+ * Once the engine has whatever the page shows already of this project and of
+ * sessions. One that was opened again a moment ago is closed for it until then,
+ * and it would refuse what the user wants to do there.
+ */
+export const placesSettled = async (project: string): Promise<void> => {
+  await Promise.all([mirror.settled("projects", project), sessionsSettled()]);
+};
 
 /** Once the engine has every change of a session that the page shows already. */
 export const sessionsSettled = (): Promise<void> =>

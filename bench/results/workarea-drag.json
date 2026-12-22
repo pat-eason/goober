@@ -1,0 +1,32 @@
+{
+  "scenario": "workarea-drag",
+  "measured_at": "2026-12-22T15:59:24.596Z",
+  "cpu": "Apple M4 Max",
+  "window": "hidden",
+  "tabs": 48,
+  "terminals": 12,
+  "times": 20,
+  "frame_ms_median": 8.3,
+  "frame_ms_p95": 10,
+  "frame_ms_worst": 14.1,
+  "follow_ms_median": 7.1,
+  "follow_ms_p95": 10.2,
+  "follow_ms_worst": 16.5,
+  "drop_to_drawn_ms_median": 20.9,
+  "drop_to_drawn_ms_p95": 28.4,
+  "drop_to_drawn_ms_worst": 33.5,
+  "drop_to_stored_ms_median": 21.7,
+  "drop_to_stored_ms_p95": 28.7,
+  "drop_to_stored_ms_worst": 33.4,
+  "frames": 5163,
+  "display_hz": 120.00000762939453,
+  "display_scale": 2,
+  "on_battery": false,
+  "electron": "45.7.0",
+  "chrome": "156.0.8078.129",
+  "load_average": [
+    27.1,
+    23.93,
+    28.02
+  ]
+}

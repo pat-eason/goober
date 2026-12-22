@@ -6,10 +6,9 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { CHANNEL } from "../src/preload/api.ts";
-import type { KnownMethod } from "../src/preload/calls.ts";
 import { Desk } from "./desk.ts";
 import { type Goober, STAND_INS, TEST_ENGINE } from "./goober.ts";
+import { holdBack } from "./held.ts";
 import {
   atRest,
   call,
@@ -236,57 +235,6 @@ test("number_stable: the same after the app and the engine were started again", 
 
 // The keyboard ------------------------------------------------------------------------
 
-type Handler = (event: unknown, method: string, params: object) => unknown;
-
-/**
- * The engine does what these calls ask for, and the app hears of it only when it
- * is let through. So a test can do what a user does in between.
- */
-async function holdBack({ app, page }: Goober, ...methods: KnownMethod[]) {
-  await app.evaluate(
-    ({ ipcMain }, [channel, methods]) => {
-      // Electron offers no way to put something in front of a handler.
-      const { _invokeHandlers: all } = ipcMain as unknown as {
-        _invokeHandlers: Map<string, Handler>;
-      };
-      const real = all.get(channel);
-      if (real === undefined) throw new Error("nobody answers the page");
-      const waiting: (() => void)[] = [];
-      all.set(channel, async (event, method, params) => {
-        const answer = await real(event, method, params);
-        if (methods.includes(method))
-          await new Promise<void>((pass) => waiting.push(pass));
-        return answer;
-      });
-      const letThrough = () => {
-        all.set(channel, real);
-        for (const pass of waiting) pass();
-      };
-      Object.assign(globalThis, { held: { waiting, letThrough } });
-    },
-    [CHANNEL.invoke, methods as string[]] as const,
-  );
-  type Held = { held: { waiting: unknown[]; letThrough: () => void } };
-  return {
-    /** Resolves once the engine has done so many of them. */
-    async isHeld(count = 1): Promise<void> {
-      const waiting = () =>
-        app.evaluate(() => (globalThis as unknown as Held).held.waiting.length);
-      await expect.poll(waiting).toBe(count);
-    },
-    letThrough: () =>
-      app.evaluate(() => (globalThis as unknown as Held).held.letThrough()),
-    /** The app has heard of all of it, and has drawn what came of it. */
-    async isOver(): Promise<void> {
-      await page.evaluate(async () => {
-        await window.goober.invoke("engine.ping");
-        await new Promise(requestAnimationFrame);
-        await new Promise(requestAnimationFrame);
-      });
-    },
-  };
-}
-
 const CHAT = "Payment step, Session";
 
 test("keyboard_stays: whoever goes on elsewhere while a tab closes is left there", async ({
@@ -300,16 +248,31 @@ test("keyboard_stays: whoever goes on elsewhere while a tab closes is left there
   await ws.goober.connected();
   await desk.show();
   const { page } = desk;
-  await page.evaluate((session) => {
-    type Open = (kind: string, ref: string) => Promise<void>;
-    const { standIns } = window as unknown as { standIns: { openTab: Open } };
-    return standIns.openTab("plan", session);
-  }, desk.session);
-  const plan = page.getByRole("textbox", { name: "A plan" });
-  await expect(plan).toBeFocused();
+  const { workspace } = await ws.call("project.get", { id: desk.project });
+  const path = "page.txt";
+  await writeFile(join(await ws.folder("shop"), path), "one\n");
+  const folder = workspace?.id as string;
+  const { ref } = await ws.scripted((engine) =>
+    engine.call("work_layout.file_ref", {
+      session_id: desk.session,
+      folder_id: folder,
+      path,
+    }),
+  );
+  await page.evaluate(
+    ([ref, folder]) => {
+      type Open = (...all: unknown[]) => Promise<void>;
+      const { standIns } = window as unknown as { standIns: { openTab: Open } };
+      const flags = { folder, preview: false, view: "whole" };
+      return standIns.openTab("file", ref, "pane_in_use", { flags });
+    },
+    [ref as string, folder] as const,
+  );
+  const file = page.getByRole("textbox", { name: "A file" });
+  await expect(file).toBeFocused();
   await desk.terminalBy("Meta+d");
   for (let count = 0; count < 3; count++) await desk.terminalBy("Meta+t");
-  const left = `${CHAT} [A plan, Plan] |`;
+  const left = `${CHAT} [A file, File] |`;
   await desk.shows(`${left} Terminal 1 Terminal 2 Terminal 3 [Terminal 4]`);
 
   // The shell has ended, and the app doesn't know it yet.
@@ -318,13 +281,13 @@ test("keyboard_stays: whoever goes on elsewhere while a tab closes is left there
   await desk.press("Meta+w");
   await slow.isHeld();
   await expect(desk.inUse).toHaveCount(1);
-  await plan.click();
+  await file.click();
   await page.keyboard.type("One ");
   await slow.letThrough();
   await desk.shows(`${left} Terminal 1 Terminal 2 [Terminal 3]`);
   await slow.isOver();
   await page.keyboard.type("two");
-  await expect(plan).toHaveValue("One two");
+  await expect(file).toHaveValue("One two");
 
   // The tab is gone, and the engine hasn't said yet that it has stored that.
   await desk.tab("Terminal 3").click();
@@ -335,13 +298,13 @@ test("keyboard_stays: whoever goes on elsewhere while a tab closes is left there
   await desk.press("Delete");
   await desk.shows(`${left} Terminal 1 [Terminal 2]`);
   await slow.isHeld();
-  await plan.click();
+  await file.click();
   await page.keyboard.press("End");
   await page.keyboard.type(" three");
   await slow.letThrough();
   await slow.isOver();
   await page.keyboard.type(" four");
-  await expect(plan).toHaveValue("One two three four");
+  await expect(file).toHaveValue("One two three four");
 
   // A name that is being typed is in the same row of tabs.
   await desk.terminal("Terminal 2").click();

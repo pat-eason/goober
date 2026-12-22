@@ -26,6 +26,7 @@ use tasks::Tasks;
 use terminal::Terminals;
 use thread_merge::ThreadMerges;
 use threads::Threads;
+use waiting::Clock;
 use work_layout::WorkLayouts;
 use workspace::Workspace;
 
@@ -114,12 +115,15 @@ impl Context {
             subscriptions.clone(),
             data_dir,
         );
+        // One for both, so that nothing is put off here and waits there.
+        let clock = Clock::default();
         let work_layouts = WorkLayouts::new(
             database.clone(),
             subscriptions.clone(),
             agents.clone(),
             files.clone(),
             changes.clone(),
+            clock.clone(),
         );
         let decisions = Decisions::new(database.clone(), chat.clone());
         let inbox = Inbox::new(
@@ -129,6 +133,7 @@ impl Context {
             chat.clone(),
             decisions.clone(),
             project_workspaces.clone(),
+            clock,
         );
         let pr_statuses = PrStatuses::new(
             database.clone(),

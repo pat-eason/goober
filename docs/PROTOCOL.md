@@ -2478,11 +2478,15 @@ one without a `place` for what has no tab. A tab in it has one of two marks:
   coding run with a question or a wish for a permission, `burst_asks` for agents of a
   chat that have [stopped to ask](#questions), and `decision_open` for an open
   [decision](#decisions). That one is on the session or thread where it was asked, never
-  on a plan, and not while it is put off.
+  on a plan.
 - `unsure`: a coding run of which nobody can say whether it waits. `why` is a
   reason that the run has for its [state](#states), such as `not_reported`, or
   `not_live` when the engine is not in touch with its program. It counts neither
   in `waiting` nor in `runs_working`.
+
+What the user has [put off](#later) in the inbox has no mark while it is put off,
+and nothing counts it. That holds for all three that can wait. A run whose question is
+put off isn't `unsure` either. The mark is there again when the item is.
 
 There is no message for a mark that changes. Ask again after an event of a coding
 run, a burst, a terminal, a decision, a session or a thread, and after
@@ -2706,8 +2710,8 @@ question has changed. It says nothing about any of these, so do not read it.
 | `request` | A tool's request is open and its time is not over | `request` | `request` |
 
 `run_asks`, `decision_open` and the three `burst_` kinds are those that
-[`work_layout.marks`](#what-waits) has as `waiting`. Both come from the same place in
-the engine.
+[`work_layout.marks`](#what-waits) has as `waiting`, as long as they aren't put off.
+Both come from the same place in the engine.
 
 `about` has the ids that `open` needs. `names` are for showing, and null for one that
 has no name or was deleted. `context` has at most two messages of other agents. They

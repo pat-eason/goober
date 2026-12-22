@@ -311,7 +311,10 @@ it. [TASKS.md](TASKS.md) says how the list works.
 - **A suggestion is text until you click.** An agent can write a list of
   suggestions at the end of a message. That stores them beside the list and does
   nothing else. You accept them one at a time, and only in the version that you
-  have seen. There is no way to accept several at once.
+  have seen. There is no way to accept several at once. In the app the button stands
+  below the title, the details and "done when", and works only after the page has shown
+  all of them and nothing was cut. A page behind another tab has shown nothing. Whether
+  you scrolled past them or read them, the app does not know.
 - **Nothing changes the tasks without a click of the user's.** Adding, changing,
   ordering, moving, dropping and marking as done take a connection of the app's own.
   An agent cannot do it by writing something. The assistant and outside tools can at
@@ -333,7 +336,7 @@ it. [TASKS.md](TASKS.md) says how the list works.
   you accept it, also the part that says when it is done.
 - **What you see is what there is.** Characters that nobody sees are written out,
   as `<U+202E>`. Titles that are the same, or look alike with a letter of another
-  script, are pointed out.
+  script, are pointed out. An address in a task is text and cannot be clicked.
 - **Agents are not shown the list**, except for the one that checks it when you
   ask.
 - **Deleting.** With a message or a session go the suggestions that were made from
@@ -1147,6 +1150,12 @@ details are in [PROTOCOL.md](PROTOCOL.md#the-work-area).
   database ensures. One that runs in no open session is in the list that
   `work_layout.elsewhere` gives. A layout that comes from an old window is
   refused, and so is one that takes a program from another open session.
+- **Only your pointer drags (I3).** A drag begins with a press on a tab, or on the
+  empty part of a row, and an event that a script has made is no press. The page
+  takes no drops: a file or a text from another app opens nothing and moves
+  nothing, and nobody reads its path. Until you let go, no layout is stored and no
+  program is told of a new size. `workarea/sources.test.ts` looks at who can begin
+  a drag.
 - **What waits.** `services/waiting.rs` is the only code that decides it. A run
   waits when its tool has reported a question. When a tool does not report,
   Goober says that it cannot tell. A program that rings the bell or prints a

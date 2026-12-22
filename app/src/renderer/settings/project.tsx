@@ -21,6 +21,7 @@ import {
 } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
 import { call } from "../shell/engine.ts";
+import { SuggestSetting } from "../tasks/setting.tsx";
 import { ProjectTool } from "../tools/project.tsx";
 import { WorkspaceLine } from "../workspaces/folder-line.tsx";
 import { RemoveRow, WorkspaceSetup } from "../workspaces/project-setup.tsx";
@@ -136,6 +137,7 @@ export function ProjectSettings({ project }: { project: Project }) {
         <>
           <Section title="Building">
             <ProjectTool project={project} disabled={closed} />
+            <SuggestSetting project={project} disabled={closed} />
           </Section>
           <WorkspaceSetup project={project} />
           <ProjectAgents project={project} />

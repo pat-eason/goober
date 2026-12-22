@@ -37,7 +37,7 @@
   image-rendering: pixelated;
 }
 
-:is(.home-card, .home-recent) {
+:is(.home-card, .home-recent, .home-kept) {
   width: min(720px, 100% - 2 * var(--space-4));
   margin-inline: auto;
 }
@@ -107,6 +107,12 @@
   .home-card[data-below]:has(textarea:placeholder-shown) .composer-end {
     flex-basis: auto;
     justify-content: end;
+  }
+
+  /* Whoever is at one of the items has the whole height for it. Nothing moves:
+     the box only goes back to its own place. */
+  .home:has(.waiting-item:focus-within) > .home-card[data-below] {
+    position: static;
   }
 }
 
