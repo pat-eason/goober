@@ -9,6 +9,13 @@
   flex: none;
 }
 
+/* In the narrowest windows the way here needs the room, and the sign is enough. */
+@media (width < 640px) {
+  .new-session-words {
+    display: none;
+  }
+}
+
 .trail {
   display: flex;
   gap: 7px;
