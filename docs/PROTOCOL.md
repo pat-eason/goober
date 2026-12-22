@@ -481,8 +481,9 @@ is called and where it is: its names and purpose, the names, paths and branches
 of its workspace and build worktrees, the folders its terminals and coding runs
 worked in, the names of its terminals, the paths of files that had a tab, the
 review comments on its files, and the titles of threads that a review opened. Its
-list of tasks goes too, with every version and suggestion. That includes texts
-that have been replaced since. A setup that still runs in its worktree is ended
+list of tasks goes too, with every version and suggestion, and so do its decisions and
+the messages that told agents of them. That includes texts that have been replaced
+since. A setup that still runs in its worktree is ended
 first, and the log of it deleted.
 
 What was written in its sessions stays, with their titles, and so do the
@@ -1350,7 +1351,8 @@ archived. Its title is what the user gave, or none.
 
 **Letting it go** with `thread.discard` leaves its messages where they are.
 Suggestions of tasks that came from it are skipped, and open tasks are set aside, in
-whatever plan they are. Ask `tasks.counts` before how many are in another one.
+whatever plan they are. Ask `tasks.counts` before how many are in another one. Open
+[decisions](#decisions) from it are dropped, and those that the user made are set aside.
 
 **Taking that back** is `thread.restore`, with a `ById`. It answers with a
 `Versioned<RestoredThread>`. The thread is open as it was before, and agents are
@@ -1571,6 +1573,12 @@ With a session goes its plan. Every task that was in it is in none then, also on
 came from elsewhere or that the user added. `tasks` has them in `left_without_plan`,
 and `tasks.counts` in `in_plan` before.
 
+A [decision](#decisions) that the user has not made goes with the message that asked. One
+that the user made stays and is listed with the kind `decided`, each message that told
+agents of it with the kind `decision`, and each coding run that was given it as `brief`.
+With `copies` the first two lose their text too, which has to wait until nobody is
+writing where one of these messages is shown. `decisions` has the numbers.
+
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.
 
@@ -1628,6 +1636,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
+| `fake.decisions` `{fault, read}` | The same for a question to the user |
 
 `provider` is `anthropic` if it is left out. A reply has these fields, all of them
 optional:
@@ -1790,6 +1799,115 @@ of the start. `text` is null when it cannot be told to the letter.
 | `confirmation_not_found` | There is none with this id in this project |
 | `confirmation_other_session` | At the start: what was confirmed is the plan of another session. It can still be used there |
 | `coding_run_not_found` | |
+
+## Decisions
+
+Questions that agents bring to the user, and what the user chose. The types are in
+`decisions.ts`, and [DECISIONS.md](DECISIONS.md) says what a decision is and how an
+agent asks for one. Write "Decision 3" and never `#3`, which is a task.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `decisions.list` | `ListDecisions` | `Versioned<DecisionList>` |
+| `decisions.past` | `ListPastDecisions` | `Page<Decision>` |
+| `decisions.get` | `ById` | `Versioned<Decision>` |
+| `decisions.blocks` | `ListDecisionBlocks` | `Page<DecisionBlock>` |
+| `decisions.answer` | `AnswerDecision` | `Versioned<Decision>` |
+| `decisions.move` | `MoveDecision` | `Versioned<Decision>` |
+| `decisions.restore` | `ById` | `Versioned<Decision>` |
+| `decisions.for_handoff` | `ById`, the session | `Versioned<HandoffDecisions>` |
+| `decisions.of_run` | `ById`, the run | `Versioned<RunDecisions>` |
+| `project.set_decisions_suggest` | `SetDecisionsSuggest` | `Versioned<Project>` |
+| `project.decisions_suggest_price` | `ById` | `Versioned<TasksSuggestPrice>` |
+
+No method raises a decision. Agents ask at the end of a message, and the assistant and
+connected tools do it inside the engine.
+
+**The scope** is that of the [tasks](#tasks): `{"session": id}`, `"none"` or `"all"`. It
+goes by `plan_session_id`, which is the plan that a decision is in. `session_id` and
+`thread_id` say where it was asked, and that stays the same when it is moved.
+
+**Answering.** Send the `revision` that the user was shown and the `position` of the
+answer. If the decision has another revision by then, is not open any more, or has lost
+one of its texts, the answer is `decision_stale` and nothing is done. Read it again and
+let the user look at it. Never send an answer again by yourself with a newer revision.
+
+`told` in the answer is the message that tells the agents. It is null when there is
+nobody to tell: the session is closed, the thread was let go, or the question was asked
+in no conversation. Say then that the agents hear of it when the session is opened again.
+Otherwise say "The agents in" and the name of the session of `told`, and not "every
+agent". With `waits` it has its turn after what is being written there.
+
+Nobody replies to it. With `go_on_with`, the id of an agent, that one does, which costs
+money like any reply. Make that a choice of its own that is off, and say what it can
+cost. If this agent cannot reply there, nothing is done and nothing is decided.
+
+**The message** has the kind `decision` and the author `system`. Draw it as Goober's
+and never as the user's. Its `body` is what the agents are told, to the letter.
+`decision` has the same in parts, with who wrote each. It is null once the text was
+deleted.
+
+**Who wrote it.** `asked_by` and `written_by` are who wrote the text, always.
+`named_agent_id` is whom they say an idea is from: "Written by Finch, who says it is
+Margo's idea". Never show it as Margo's, and not with Margo's picture.
+
+**Below a message** say what `decisions.blocks` has in `says`, and link to its
+`decision`. This is the only place that tells of a question that was not added.
+`other_answers` are answers of a question that the project had already. Show them as
+text. They are stored before the event `burst.finished`.
+
+**Moving** works as for tasks: send in which plan the user sees it, `from_session`, and
+where it goes, `to_session`. For an Undo exchange the two. If `builds` is not empty, say
+before the click for the session of each: "A build of (the session) already used this
+decision. That stays in its record."
+
+**Set aside.** `set_aside` is true for a decision whose thread was let go. No build is
+given it. `decisions.restore` gives it to builds again, and leaves the thread as it is.
+
+**For a build.** `decisions.for_handoff` is what a build from the plan of a session would
+be told now. It has no answer that was not chosen. `left_out` counts what is over the
+limit. `decisions.of_run` has what a run was given, with `says` for what has changed
+since: "It was open then and is decided now" or "It has changed since".
+
+**The setting.** Show the amount of `project.decisions_suggest_price` before you change
+it, whether it is turned on or off.
+
+Every text is ready to be shown: characters that nobody sees are written out, and
+`has_hidden` says that there were some. Show it as plain text.
+
+| Event | About | When |
+|---|---|---|
+| `decision.raised` | decision | There is a new one |
+| `decision.decided` | decision | The user chose. `data` has the `revision` and the `position` |
+| `decision.dropped` | decision | Its thread was let go, `data.thread_id`, and it was open |
+| `decision.set_aside` | decision | The same, and it was decided |
+| `decision.restored` | decision | The thread is back, or the user wants it without the thread |
+| `decision.moved` | decision | It is in the plan of `data.to_session_id` now and not in that of `data.from_session_id`. Null is none. Also when a session was purged |
+| `decision.purged` | decision | Its text was deleted |
+| `decisions.collected` | message | It asked something. Read `decisions.blocks` again |
+| `message.queued`, with `data.decision_id` | message | It tells the agents of a decision |
+| `message.placed` | message | It has its place now, without a burst |
+| `project.decisions_suggest_set` | project | |
+
+`data.project_id` is in all that are about a decision. When one comes, read
+`decisions.list` again. Being put off in the inbox is no event: see
+[When to ask again](#when-to-ask-again).
+
+### Errors of the decisions
+
+| Code | When |
+|---|---|
+| `decision_not_found` | There is none with this id |
+| `decision_stale` | It is not what the user has seen, or is not open any more. Nothing was done |
+| `answer_not_found` | It has no answer at this position |
+| `nobody_to_answer` | The agent of `go_on_with` cannot reply where the question was asked, or that is nowhere |
+| `decision_moved` | It is in another plan than the user has seen it in |
+| `decision_wrong_state` | Nothing like that can be done to it in its state |
+| `session_not_open` | The session is closed or archived, and nothing goes into its plan |
+| `project_closed`, `project_not_found`, `session_not_found`, `coding_run_not_found` | |
+
+With `go_on_with` it can also be a code that `session.send_message` has, such as
+`session_closed`, `thread_parked` or `limits_not_set`.
 
 ## Terminals
 
@@ -2292,16 +2410,18 @@ nothing from an open session.
 one without a `place` for what has no tab. A tab in it has one of two marks:
 
 - `waiting`: it waits for the user, since `since`. `why` is `run_asks` for a
-  coding run with a question or a wish for a permission, and `burst_asks` for
-  agents of a chat that have [stopped to ask](#questions).
+  coding run with a question or a wish for a permission, `burst_asks` for agents of a
+  chat that have [stopped to ask](#questions), and `decision_open` for an open
+  [decision](#decisions). That one is on the session or thread where it was asked, never
+  on a plan, and not while it is put off.
 - `unsure`: a coding run of which nobody can say whether it waits. `why` is a
   reason that the run has for its [state](#states), such as `not_reported`, or
   `not_live` when the engine is not in touch with its program. It counts neither
   in `waiting` nor in `runs_working`.
 
 There is no message for a mark that changes. Ask again after an event of a coding
-run, a burst or a terminal, and after `coding_run.question` and
-`work_layout.changed`.
+run, a burst, a terminal, a decision, a session or a thread, and after
+`coding_run.question`, `inbox.changed` and `work_layout.changed`.
 
 ### Folders of a project
 
@@ -2372,11 +2492,12 @@ question has changed. It says nothing about any of these, so do not read it.
 | `setup_failed` | A workspace is `setup_failed` | `setup` | `project` |
 | `folder_missing` | A workspace is `missing` | `folder` | `project` |
 | `day_limit` | The limit of the day is reached, and no agent is held because of it | `day` | `limits` |
+| `decision_open` | A [decision](#decisions) is open that was asked in an open session or in none | `decision` | `decision` |
 | `tasks_suggested` | A plan has suggested tasks. One item for each plan, with their `count` | `tasks` | `plan` |
 | `run_failed`, `run_cut_off`, `run_finished` | Nobody has [looked at the run](#looking-at-a-run) | `run` | `run` |
 | `request` | A tool's request is open and its time is not over | `request` | `request` |
 
-`run_asks` and the three `burst_` kinds are those that
+`run_asks`, `decision_open` and the three `burst_` kinds are those that
 [`work_layout.marks`](#what-waits) has as `waiting`. Both come from the same place in
 the engine.
 
@@ -2399,6 +2520,10 @@ front of them, and one of these:
 | `go_on` | What `burst.continue` does with the question that was shown |
 | `stop` | Ends the burst, if the question that was shown is still open |
 | `run_setup_again` | What `workspace.setup_retry` does with `setup: "run"` and the command that was shown |
+| `{"choose": 2}` | What `decisions.answer` does with this answer of the decision that was shown. Nobody goes on from there |
+
+A decision has no `answers` when it is longer than fits, and `note` says so. If it is not
+as it was shown, the answer is `decision_stale` and not `item_stale`.
 
 If the item is gone or has another version, the answer is `item_stale` and nothing
 happens. Ask for the list again then, and let the user look at it. Never send an answer
@@ -2423,7 +2548,7 @@ Only the kind, the id, the version and the two times are stored, in no event.
 There is no message for each change of the list. Ask again after:
 
 - an event about a `burst`, `coding_run`, `workspace`, `project`, `session`, `task`,
-  `repository`, `thread` or `agent`, and after `setting.changed`
+  `decision`, `repository`, `thread` or `agent`, and after `setting.changed`
 - the live messages `coding_run.question` and `inbox.changed`. The second one has no
   fields. It comes when something was put off or taken back, and when the time of
   something has come that was put off, at most 15 seconds late after the computer slept
@@ -2449,6 +2574,7 @@ questions and commands, and are for the app alone.
 | Code | When |
 |---|---|
 | `item_stale` | The item is gone, or not as it was shown. Nothing was done |
+| `decision_stale` | The same for a decision |
 | `not_answered_here` | The item has no such answer. It is decided where `open` goes |
 | `cannot_wait` | A `request` cannot be put off |
 | `later_needs_a_time` | `until` is null, and only the user can change this item |
