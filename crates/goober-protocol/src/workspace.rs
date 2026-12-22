@@ -616,6 +616,12 @@ pub struct Session {
     pub id: String,
     pub project_id: String,
     pub title: Option<StoredText>,
+    /// How the user began, on one line, for a session without a title. It is
+    /// something they said and no title, so only the app gets it, from the
+    /// methods that begin with `session.`. For everybody else it is null. Null
+    /// as well with a title, and where nothing that the user said is left. It
+    /// can have characters in it that nobody can see: show those.
+    pub first_words: Option<String>,
     #[cfg_attr(test, ts(as = "SessionState"))]
     pub state: String,
     /// The ids of its agents, in order. Some may be archived.
@@ -678,6 +684,40 @@ pub struct ListSessions {
     pub project_id: Option<String>,
     pub after: Option<u64>,
     pub limit: Option<u32>,
+}
+
+/// Parameters of `session.recent`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "workspace.ts", optional_fields)
+)]
+pub struct ListRecent {
+    /// At most and by default 20.
+    pub limit: Option<u32>,
+}
+
+/// An open session that somebody can go on with. `session.get` has the rest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "workspace.ts"))]
+pub struct RecentSession {
+    pub id: String,
+    /// When something was last said in it or in one of its threads, or when it
+    /// was made. Milliseconds since 1970, UTC.
+    pub last_at: i64,
+    pub doing: SessionDoing,
+}
+
+names! {
+    /// What goes on in a session, its threads included.
+    SessionDoing {
+        Quiet = "quiet",
+        Writing = "writing",
+        /// Something waits for an answer of the user.
+        Asking = "asking",
+    }
 }
 
 // API keys --------------------------------------------------------------------
@@ -778,6 +818,10 @@ impl Limits {
     pub const AGENTS: usize = 16;
     /// Items in one page of a list.
     pub const PAGE: u32 = 500;
+    /// Sessions that `session.recent` gives.
+    pub const RECENT: u32 = 20;
+    /// Characters that a session without a title is shown by.
+    pub const FIRST_WORDS: usize = 60;
 }
 
 #[cfg(test)]
@@ -890,7 +934,9 @@ mod tests {
         let session = Session {
             id: id(),
             project_id: id(),
+            // One or the other, and a title can be longer.
             title: Some(longest(Limits::TITLE)),
+            first_words: None,
             state: "archived".to_owned(),
             agents: ids(),
             lead: Some(id()),

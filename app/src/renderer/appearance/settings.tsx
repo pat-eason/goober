@@ -2,7 +2,9 @@
 // shows everywhere at once, and there is nothing to save.
 
 import { SETTINGS } from "@goober/protocol";
-import { useId, useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { pictureFor, SCENES, type SceneChoice } from "../home/day.ts";
+import { Still } from "../home/sheet.tsx";
 import {
   Button,
   Choice,
@@ -12,7 +14,7 @@ import {
   useAction,
   useSaving,
 } from "../settings/parts/parts.tsx";
-import { UNCHANGED } from "../settings/parts/saved.tsx";
+import { Toggle, UNCHANGED } from "../settings/parts/saved.tsx";
 import type { Control, Section } from "../settings/section.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import {
@@ -75,6 +77,7 @@ function Appearance({ rest }: { rest: readonly string[] }) {
           session list. Both show as chosen here once the window is wider.
         </p>
       </Part>
+      <OnHome look={look} />
       <Standard />
     </>
   );
@@ -352,6 +355,70 @@ function Segments({
   );
 }
 
+// The home picture ------------------------------------------------------------------------
+
+const SCENE_NAMES: readonly (readonly [SceneChoice, name: string])[] = [
+  ["rotate", "A new one each day"],
+  ["valley", "Valley"],
+  ["coast", "Coast"],
+  ["lake", "Lake"],
+  ["none", "No picture"],
+];
+
+function OnHome({ look }: { look: Look }) {
+  const { problem, run } = useSaving(UNCHANGED);
+  const name = useId();
+  // As they are at this time of day.
+  const [now] = useState(() => new Date());
+  const chosen = look["look.home_scene"];
+  return (
+    <Part title="Home picture">
+      <fieldset
+        className="plain palettes scenes"
+        data-setting-id="look.home_scene"
+      >
+        <legend className="unseen">Home picture</legend>
+        {SCENE_NAMES.map(([scene, words]) => (
+          <label key={scene} className="palette">
+            <input
+              type="radio"
+              name={name}
+              checked={scene === chosen}
+              onChange={() => void run(() => choose("look.home_scene", scene))}
+            />
+            <span className="scene-sample" aria-hidden="true">
+              {(scene === "rotate" ? SCENES : [scene]).map((each) => {
+                const picture = pictureFor(now, each);
+                return picture ? (
+                  <Still key={each} picture={picture} />
+                ) : (
+                  <span key={each} className="scene-none" />
+                );
+              })}
+            </span>
+            {words}
+          </label>
+        ))}
+      </fieldset>
+      {problem !== undefined && <Problem>{problem}</Problem>}
+      <Toggle
+        name="Animate the home picture"
+        note={
+          chosen === "none"
+            ? "There is no picture to animate."
+            : "It rests while you use another app."
+        }
+        on={look["look.home_animate"]}
+        save={animateHome}
+        disabled={chosen === "none"}
+        data-setting-id="look.home_animate"
+      />
+    </Part>
+  );
+}
+
+const animateHome = (on: boolean) => choose("look.home_animate", on);
+
 // The way back ----------------------------------------------------------------------------
 
 function Standard() {
@@ -454,6 +521,24 @@ const CONTROLS: readonly Control[] = [
     label: "Spacing",
     synonyms: ["compact", "roomy", "density", "padding"],
     kind: "choice",
+  },
+  {
+    id: "look.home_scene",
+    label: "Home picture",
+    synonyms: [
+      "banner",
+      "scene",
+      "wallpaper",
+      ...SCENE_NAMES.map(([, name]) => name.toLowerCase()),
+    ],
+    kind: "choice",
+  },
+  {
+    id: "look.home_animate",
+    label: "Animate the home picture",
+    synonyms: ["banner", "animation", "motion", "movement"],
+    kind: "switch",
+    apply: animateHome,
   },
   {
     id: STANDARD_LOOK,

@@ -14,7 +14,7 @@ import { type LookKey, type OwnKey, useAhead } from "./look.tsx";
 /** Rejects when the engine does not take it. Then it looks as before. */
 export async function choose<K extends LookKey>(
   key: K,
-  value: SettingValues[K] & (string | number),
+  value: SettingValues[K] & (string | number | boolean),
 ): Promise<void> {
   // Otherwise the rest of what the user has just left would come back with it.
   if (useAhead.getState().standard) await storeStandard();

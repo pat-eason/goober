@@ -105,7 +105,6 @@ export type SetSetting = {
  */
 export type SettingGroup =
   | "look"
-  | "home"
   | "notify"
   | "tools"
   | "assistant"

@@ -3,7 +3,12 @@
 import { LIMITS, type Project, type Session } from "@goober/protocol";
 import { type ReactNode, useRef, useState } from "react";
 import { Avatar } from "../identifiers/marks.tsx";
-import { Name, plainName, written } from "../identifiers/names.tsx";
+import {
+  Name,
+  plainName,
+  SessionName,
+  written,
+} from "../identifiers/names.tsx";
 import { setSessionState, useAll } from "../nav/data/workspace.ts";
 import { SettingsIcon } from "../nav/icons.tsx";
 import { placeOf } from "../nav/places.ts";
@@ -44,7 +49,7 @@ export function SessionScreen({
   bar,
   ...extras
 }: SessionProps) {
-  const { id, title, state } = session;
+  const { id, state } = session;
   const isOpen = state === "open" && project.state === "open";
   // Whoever opens it wants to talk to somebody. A closed one is only to read.
   useLimitsFirst(isOpen);
@@ -64,7 +69,7 @@ export function SessionScreen({
     <div className="session">
       <header className="session-header">
         <h1 className="unseen">
-          <Name of={title} none="Untitled session" />
+          <SessionName of={session} />
         </h1>
         <Who session={session} />
         {room && adding !== id && (
@@ -105,7 +110,8 @@ export function SessionScreen({
           }
           session={session}
           project={project}
-          name={plainName(title, "this session")}
+          // Not how it began: that would be said again where the user writes.
+          name={plainName(session.title, "this session")}
           closed={
             isOpen ? undefined : <Closed session={session} project={project} />
           }

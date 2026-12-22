@@ -1,0 +1,115 @@
+import type { SpendLimits, UsageToday } from "@goober/protocol";
+import { describe, expect, test, vi } from "vitest";
+import type { AgentEntry } from "../nav/data/workspace.ts";
+import type { Known, Trouble } from "./needs.ts";
+
+// Nothing here asks the engine. What it is asked through is there all the same.
+vi.stubGlobal("window", { goober: { onStatus() {} } });
+const { needOf } = await import("./needs.ts");
+
+const limits: SpendLimits = {
+  burst_ask: { micro_usd: 2_000_000 },
+  daily_stop: { micro_usd: 10_000_000 },
+};
+const agent = (id: string, provider = "anthropic") =>
+  ({
+    id,
+    provider,
+    model: "any",
+    name: { text: id, needs_marking: false },
+  }) as unknown as AgentEntry;
+const [margo, finch] = [agent("margo"), agent("finch", "litellm")];
+
+/** Nothing is missing here. */
+const fine: Known = {
+  channels: { all: 1, open: ["c1"] },
+  projects: { all: 1, open: 1 },
+  agents: { all: 2, open: 2 },
+  limits,
+  today: { spent_micro_usd: 0 } as UsageToday,
+  asked: [margo],
+  troubles: new Map(),
+};
+const need = (change: Partial<Known>) => needOf({ ...fine, ...change });
+const none = { all: 0, open: 0 };
+
+test("nothing is said when nothing is missing", () => {
+  expect(need({})).toBeUndefined();
+  expect(need({ limits: { burst_ask: "off", daily_stop: "off" } })).toBe(
+    undefined,
+  );
+  // What isn't known yet is not said to be missing.
+  expect(need({ limits: undefined, today: undefined })).toBeUndefined();
+});
+
+test("what comes first is said first, with the way to it", () => {
+  const nothing = { channels: { all: 0, open: [] }, projects: none };
+  const steps: [Partial<Known>, string, string][] = [
+    [{ ...nothing, agents: none }, "no_channel", "#/projects/new-channel"],
+    [
+      { projects: none, agents: none },
+      "no_project",
+      "#/projects/new-project/c1",
+    ],
+    [{ agents: none }, "no_agent", "#/agents/new"],
+    [
+      { limits: { burst_ask: null, daily_stop: "off" } },
+      "limits_not_set",
+      "limits",
+    ],
+  ];
+  for (const [change, code, href] of steps)
+    expect(need(change)).toMatchObject({ code, href });
+});
+
+test("what is put away can come back", () => {
+  const away = { all: 1, open: 0 };
+  expect(need({ channels: { all: 1, open: [] }, projects: away })?.code).toBe(
+    "channels_archived",
+  );
+  expect(need({ projects: away })?.code).toBe("projects_closed");
+  expect(need({ agents: away })?.code).toBe("agents_archived");
+  // Whoever comes from a project in an archived channel can go on there.
+  expect(need({ channels: { all: 1, open: [] } })).toBeUndefined();
+});
+
+describe("the limit for today", () => {
+  const spent = (micro_usd: number) =>
+    need({ today: { spent_micro_usd: micro_usd } as UsageToday });
+
+  test("is said when it is reached, and not before", () => {
+    expect(spent(9_999_999)).toBeUndefined();
+    expect(spent(10_000_000)).toMatchObject({
+      code: "daily_stop",
+      href: "#/settings/limits/limits.daily_stop",
+    });
+    expect(spent(10_000_000)?.text).toContain("$10.");
+  });
+});
+
+describe("an agent who can't answer", () => {
+  const trouble = (who: AgentEntry, trouble: Trouble) =>
+    need({ asked: [who], troubles: new Map([[who.id, trouble]]) });
+
+  test("is named, with the place where that can be changed", () => {
+    expect(trouble(margo, "no_key")).toMatchObject({
+      title: expect.stringContaining("margo"),
+      text: expect.stringContaining("Anthropic"),
+      href: "#/settings/keys/keys.anthropic",
+    });
+    expect(trouble(margo, "price_unknown")?.href).toBe("#/agents/margo");
+    for (const each of [
+      "no_address",
+      "no_key",
+      "model_not_chosen",
+      "price_unknown",
+    ] as const)
+      expect(trouble(finch, each)?.href).toBe(trouble(finch, "no_key")?.href);
+  });
+
+  test("matters only when they would be asked", () => {
+    const troubles = new Map([[finch.id, "no_key" as const]]);
+    expect(need({ troubles })).toBeUndefined();
+    expect(need({ asked: [margo, finch], troubles })?.code).toBe("no_key");
+  });
+});

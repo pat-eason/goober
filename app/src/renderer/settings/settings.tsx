@@ -113,14 +113,28 @@ function Opened({ setting }: { setting: string | undefined }) {
     const control = document.querySelector<HTMLElement>(
       `[data-setting-id="${CSS.escape(setting)}"]`,
     );
+    if (control === null) return;
     const inside = "input, select, textarea, button";
-    const find = (what: string) => control?.querySelector<HTMLElement>(what);
-    focusAfterOpening(
-      control?.matches(inside)
+    const target = () =>
+      control.matches(inside)
         ? control
         : // Of radio buttons the one that is chosen, which is where Tab stops.
-          (find("input[type=radio]:checked") ?? find(inside)),
-    );
+          (control.querySelector<HTMLElement>("input[type=radio]:checked") ??
+          control.querySelector<HTMLElement>(inside));
+    if (target()) {
+      focusAfterOpening(target());
+      return;
+    }
+    // The buttons of a key come with an answer of the engine. Whoever has gone
+    // on to something else by then stays there.
+    const observer = new MutationObserver(() => {
+      if (!target()) return;
+      observer.disconnect();
+      if (document.activeElement?.matches("body, main, main h1"))
+        target()?.focus();
+    });
+    observer.observe(control, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, [setting]);
   return null;
 }

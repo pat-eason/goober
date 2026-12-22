@@ -22,7 +22,7 @@ use goober_protocol::chat::AddSessionAgent;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::{
     ById, CreateAgent, CreateChannel, CreateProject, CreateSession, ListAll, ListChannels,
-    ListProjects, ListSessions, MoveProject, RenameProject, RenameSession, SecretName,
+    ListProjects, ListRecent, ListSessions, MoveProject, RenameProject, RenameSession, SecretName,
     SetChannelAgents, SetLook, SetProjectAgents, SetSecret, UpdateAgent, UpdateChannel,
     UpdateProfile, UpdateProject,
 };
@@ -45,6 +45,7 @@ mod projects;
 mod provision;
 pub(super) mod purge;
 mod purge_channel;
+mod recent;
 pub(super) mod rows;
 pub(super) mod secrets;
 mod session_agents;
@@ -63,11 +64,15 @@ pub(super) use words::short;
 pub(super) use purge::outcome as purge_outcome;
 
 use folders::Ground;
+use sessions::FirstWords;
 
 /// The commands and queries of this service. Copies are the same service.
 #[derive(Clone)]
 pub struct Workspace {
     inner: Arc<Inner>,
+    /// Whoever calls it inside the engine gets titles of sessions and nothing
+    /// that was said in them. See [`Workspace::for_app`].
+    first_words: FirstWords,
 }
 
 struct Inner {
@@ -84,6 +89,16 @@ impl Workspace {
                 ground: Ground::new(data_dir),
                 worktrees: OnceLock::new(),
             }),
+            first_words: FirstWords::UNTOLD,
+        }
+    }
+
+    /// The same service, whose answers also say how a session without a title
+    /// began. No tool can get there: only a request of the app has an origin.
+    fn for_app(&self, origin: &AppOrigin) -> Self {
+        Self {
+            first_words: FirstWords::for_app(origin),
+            ..self.clone()
         }
     }
 
@@ -169,6 +184,7 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("session.create", |it, p: CreateSession| async move { it.create_session(USER, p).await });
     on.add("session.get", |it, p: ById| async move { it.session(p.id).await });
     on.add("session.list", |it, p: ListSessions| async move { it.sessions(p).await });
+    on.add("session.recent", |it, p: ListRecent| async move { it.recent_sessions(p).await });
     on.add("session.rename", |it, p: RenameSession| async move { it.rename_session(USER, p).await });
     on.add("session.close", |it, p: ById| async move { it.close_session(USER, p.id).await });
     on.add("session.archive", |it, p: ById| async move { it.archive_session(USER, p.id).await });
@@ -199,8 +215,8 @@ impl Methods<'_> {
     {
         let workspace = self.workspace.clone();
         self.registry
-            .method(name, move |_origin: AppOrigin, params: P| {
-                let done = job(workspace.clone(), params);
+            .method(name, move |origin: AppOrigin, params: P| {
+                let done = job(workspace.for_app(&origin), params);
                 async move { done.await.map_err(ErrorBody::from) }
             });
     }
@@ -216,7 +232,7 @@ impl Methods<'_> {
         let workspace = self.workspace.clone();
         self.registry
             .method(name, move |origin: AppOrigin, params: P| {
-                let done = job(workspace.clone(), origin, params);
+                let done = job(workspace.for_app(&origin), origin, params);
                 async move { done.await.map_err(ErrorBody::from) }
             });
     }

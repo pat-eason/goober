@@ -11,6 +11,7 @@
     "test": "vitest run --exclude 'e2e/**'",
     "e2e": "node bundle.ts && node bench/prod/build.ts && playwright test",
     "bench:build": "node bench/build.ts",
+    "bench:home": "node bundle.ts && node bench/prod/home.ts",
     "bench:prod": "node bench/prod/run.ts",
     "bench:smoke": "node ../bench/shell/run.ts smoke"
   },

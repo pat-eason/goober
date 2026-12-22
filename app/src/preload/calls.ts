@@ -43,6 +43,7 @@ import type {
   ListMessages,
   ListPastTasks,
   ListProjects,
+  ListRecent,
   ListSessions,
   ListTaskBlocks,
   ListTaskVersions,
@@ -70,6 +71,7 @@ import type {
   ProviderTest,
   PurgeText,
   ReadFile,
+  RecentSession,
   RecoverWorkspace,
   RemoveWorkspace,
   RenameProject,
@@ -192,6 +194,7 @@ export interface Calls {
   "session.archive": Call<ById, Versioned<Session>>;
   "session.reopen": Call<ById, Versioned<Session>>;
   "session.list": Call<ListSessions, Page<Session>>;
+  "session.recent": Call<ListRecent, Versioned<RecentSession[]>>;
   "session.add_agent": Call<AddSessionAgent, Versioned<SessionAgentAdded>>;
   "secrets.set": Call<SetSecret, Empty>;
   "secrets.exists": Call<SecretName, SecretExists>;

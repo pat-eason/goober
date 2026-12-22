@@ -1,0 +1,11 @@
+# What a tool may do with the list on the home screen. schema.md explains the
+# fields. The texts in `does` are shown to people.
+
+[[entry]]
+method = "session.recent"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the sessions you can go on with, first the one where something was said last."
+withheld = "It is the order of a list on the home screen and has no names. Which sessions there are is in session.list, which gives a tool titles only."

@@ -3,7 +3,13 @@
 import type { Project, Session } from "@goober/protocol";
 import { PurgeSession } from "../chat/purge.tsx";
 import { Avatar, ProjectMark } from "../identifiers/marks.tsx";
-import { Name, plainName, written } from "../identifiers/names.tsx";
+import {
+  beginning,
+  Name,
+  plainSession,
+  SessionName,
+  written,
+} from "../identifiers/names.tsx";
 import {
   renameSession,
   setSessionState,
@@ -15,18 +21,19 @@ import { ButtonLink, Page, Section } from "./parts/parts.tsx";
 import { SavedText } from "./parts/saved.tsx";
 
 export function SessionSettings({
-  session: { id, title, state, agents: members, lead },
+  session,
   project,
 }: {
   session: Session;
   project: Project;
 }) {
+  const { id, title, state, agents: members, lead } = session;
   const agents = useAll("agents");
   const places = [...agents.keys()];
-  const name = plainName(title, "Untitled session");
+  const name = plainSession(session);
   return (
     <Page
-      title={<Name of={title} none="Untitled session" />}
+      title={<SessionName of={session} />}
       lead={
         <span className="marked">
           <ProjectMark color={project.color} icon={project.icon} />
@@ -39,6 +46,7 @@ export function SessionSettings({
       <SavedText
         label="What it's about"
         value={written(title)}
+        placeholder={beginning(session)}
         save={(title) => renameSession(id, title)}
       />
       <Section

@@ -2,7 +2,8 @@
 // without an address of one it shows all of them, also those that are archived
 // or closed.
 
-import { Name } from "../identifiers/names.tsx";
+import { StartScreen } from "../home/home.tsx";
+import { Name, SessionName } from "../identifiers/names.tsx";
 import { ChannelSettings } from "../settings/channel.tsx";
 import { ButtonLink, Empty, Page } from "../settings/parts/parts.tsx";
 import { ProjectSettings } from "../settings/project.tsx";
@@ -13,7 +14,7 @@ import { NewProject } from "../workspaces/new-project.tsx";
 import { useOne } from "./data/workspace.ts";
 import { Everything } from "./everything.tsx";
 import { FolderIcon } from "./icons.tsx";
-import { NewChannel, NewSession } from "./new.tsx";
+import { NewChannel } from "./new.tsx";
 import { PROJECTS, placeOf } from "./places.ts";
 import { ProjectPage } from "./project.tsx";
 import { Ready } from "./ready.tsx";
@@ -51,7 +52,7 @@ function Place({
     case "new-project":
       return <NewProject channel={id} />;
     case "new-session":
-      return <NewSession project={id} />;
+      return <StartScreen name="New session" project={id || undefined} />;
     default:
       return <Nothing what="page" />;
   }
@@ -107,7 +108,7 @@ function OfSession({
   const project = useOne("projects", session?.project_id ?? "");
   if (session === undefined || project === undefined)
     return <Nothing what="session" />;
-  const title = <Name of={session.title} none="Untitled session" />;
+  const title = <SessionName of={session} />;
   const trail = [
     { name: <Name of={project.name} />, href: placeOf.project(project.id) },
   ];

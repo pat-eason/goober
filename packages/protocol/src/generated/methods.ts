@@ -99,6 +99,7 @@ export const METHODS = [
   "session.get",
   "session.list",
   "session.purge",
+  "session.recent",
   "session.rename",
   "session.reopen",
   "session.send_message",

@@ -339,6 +339,8 @@ fn workspace_nothing_logged() {
         ask("session.rename", json!({"id": session, "title": title}));
     }
     ask("session.list", json!({"project_id": word}));
+    ask("session.recent", json!({}));
+    ask("session.recent", json!({ word: word }));
     for method in ["get", "close", "archive", "reopen", "close"] {
         ask(&format!("session.{method}"), json!({"id": word}));
         ask(&format!("session.{method}"), json!({"id": session}));

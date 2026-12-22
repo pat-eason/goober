@@ -10,24 +10,62 @@ use super::agents::{check_list, choose_lead, member_rows};
 use super::error::not_found;
 use super::rows::{Window, content_id, id, ids, same, text, versioned};
 use super::{Rows, Workspace, WorkspaceError, profile, projects, words};
+use crate::connection::AppOrigin;
 
-/// The event that made it comes last. The assistant's own conversation is not
-/// one of these.
-const SESSION: &str = "
-    SELECT s.id, s.project_id, s.title_content_id, t.body, s.state,
-      (SELECT json_group_array(m.agent_id ORDER BY m.position) FROM session_agent AS m
-       WHERE m.session_id = s.id),
-      s.lead_agent_id, e.ts, s.created_seq
-    FROM session AS s
-      JOIN events AS e ON e.seq = s.created_seq
-      LEFT JOIN content AS t ON t.id = s.title_content_id
-    WHERE s.kind = 'chat'";
+/// Whether an answer says how the user began a session that has no title. That
+/// is something they said, so whoever is given titles is not given this. Only
+/// the app is, which proves itself with an [`AppOrigin`].
+#[derive(Clone, Copy)]
+pub(super) struct FirstWords(bool);
+
+impl FirstWords {
+    pub(super) const UNTOLD: Self = Self(false);
+
+    pub(super) fn for_app(_: &AppOrigin) -> Self {
+        Self(true)
+    }
+}
+
+/// The first text of the user in the main line that is still there: one that was
+/// purged has no content row. A message that waits for its turn has no place
+/// yet, so it only counts when no other does. The index on the places finds the
+/// first one without a look at the rest, however long the conversation is. 400
+/// characters are enough for the first words, whatever is in front of them.
+const SAID: &str = "
+    CASE WHEN s.title_content_id IS NULL THEN coalesce(
+      (SELECT substr(c.body, 1, 400) FROM message AS m JOIN content AS c ON c.id = m.body_content_id
+       WHERE m.session_id = s.id AND m.thread_id IS NULL AND m.placed_seq IS NOT NULL
+         AND m.kind = 'chat' AND m.author = 'user'
+       ORDER BY m.placed_seq LIMIT 1),
+      (SELECT substr(c.body, 1, 400) FROM message AS m JOIN content AS c ON c.id = m.body_content_id
+       WHERE m.session_id = s.id AND m.thread_id IS NULL AND m.placed_seq IS NULL
+         AND m.kind = 'chat' AND m.author = 'user'
+       ORDER BY m.created_seq LIMIT 1))
+    END";
+
+/// The event that made it comes last but one. The assistant's own conversation
+/// is not one of these.
+fn select(first_words: FirstWords) -> String {
+    let said = if first_words.0 { SAID } else { "NULL" };
+    format!(
+        "SELECT s.id, s.project_id, s.title_content_id, t.body, s.state,
+           (SELECT json_group_array(m.agent_id ORDER BY m.position) FROM session_agent AS m
+            WHERE m.session_id = s.id),
+           s.lead_agent_id, e.ts, s.created_seq, {said}
+         FROM session AS s
+           JOIN events AS e ON e.seq = s.created_seq
+           LEFT JOIN content AS t ON t.id = s.title_content_id
+         WHERE s.kind = 'chat'"
+    )
+}
 
 fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
+    let said: Option<String> = row.get(9)?;
     Ok(Session {
         id: row.get(0)?,
         project_id: row.get(1)?,
         title: text(row, 2, 3)?,
+        first_words: said.as_deref().and_then(words::first),
         state: row.get(4)?,
         agents: ids(row, 5)?,
         lead: row.get(6)?,
@@ -37,15 +75,18 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
 
 impl Workspace {
     pub async fn session(&self, id: String) -> Result<Versioned<Session>, WorkspaceError> {
-        self.read(move |r| versioned(r, find(r, &id)?.1)).await
+        let told = self.first_words;
+        self.read(move |r| versioned(r, look_up(r, &id, told)?.1))
+            .await
     }
 
     /// Closed and archived ones too, newest first.
     pub async fn sessions(&self, params: ListSessions) -> Result<Page<Session>, WorkspaceError> {
         let window = Window::new(params.after, params.limit);
+        let select = select(self.first_words);
         self.read(move |r| {
             let sql = format!(
-                "{SESSION} AND s.created_seq < ?1 AND (?3 IS NULL OR s.project_id = ?3)
+                "{select} AND s.created_seq < ?1 AND (?3 IS NULL OR s.project_id = ?3)
                  ORDER BY s.created_seq DESC LIMIT ?2"
             );
             let project = params.project_id;
@@ -71,7 +112,13 @@ impl Workspace {
         actor: Actor,
         params: RenameSession,
     ) -> Result<Versioned<Session>, WorkspaceError> {
-        let done = self.write(move |tx| rename(tx, actor, &params)).await?;
+        let told = self.first_words;
+        let done = self
+            .write(move |tx| {
+                let id = rename(tx, actor, &params)?;
+                answer(tx, &id, told)
+            })
+            .await?;
         Ok(done.value)
     }
 
@@ -80,13 +127,14 @@ impl Workspace {
         actor: Actor,
         id: String,
     ) -> Result<Versioned<Session>, WorkspaceError> {
+        let told = self.first_words;
         let done = self
             .write(move |tx| {
                 let (id, now) = find(tx, &id)?;
                 if now.state == SessionState::Open.as_str() {
                     close(tx, actor, &id, &now)?;
                 }
-                answer(tx, &id)
+                answer(tx, &id, told)
             })
             .await?;
         Ok(done.value)
@@ -99,6 +147,7 @@ impl Workspace {
         actor: Actor,
         id: String,
     ) -> Result<Versioned<Session>, WorkspaceError> {
+        let told = self.first_words;
         let done = self
             .write(move |tx| {
                 let (id, now) = find(tx, &id)?;
@@ -113,7 +162,7 @@ impl Workspace {
                     let row = RowChange::update("session", [("id", (&id).into())], archived);
                     tx.append(NewEvent::new(actor, "session.archived", "session", &id).row(row))?;
                 }
-                answer(tx, &id)
+                answer(tx, &id, told)
             })
             .await?;
         Ok(done.value)
@@ -126,6 +175,7 @@ impl Workspace {
         actor: Actor,
         id: String,
     ) -> Result<Versioned<Session>, WorkspaceError> {
+        let told = self.first_words;
         let done = self
             .write(move |tx| {
                 let (id, now) = find(tx, &id)?;
@@ -141,23 +191,36 @@ impl Workspace {
                     let event = NewEvent::new(actor, "session.reopened", "session", &id);
                     tx.append(event.data("project_id", &project).row(row))?;
                 }
-                answer(tx, &id)
+                answer(tx, &id, told)
             })
             .await?;
         Ok(done.value)
     }
 }
 
+/// For a command that decides something. No decision needs the first words.
 pub(super) fn find(db: &impl Rows, text_id: &str) -> Result<(Id, Session), WorkspaceError> {
+    look_up(db, text_id, FirstWords::UNTOLD)
+}
+
+fn look_up(
+    db: &impl Rows,
+    text_id: &str,
+    told: FirstWords,
+) -> Result<(Id, Session), WorkspaceError> {
     let id = id(text_id).ok_or_else(|| not_found("session"))?;
-    let sql = format!("{SESSION} AND s.id = ?1");
+    let sql = format!("{} AND s.id = ?1", select(told));
     let found = db.one(&sql, [id.as_str()], session)?;
     let found = found.ok_or_else(|| not_found("session"))?;
     Ok((id, found))
 }
 
-pub(super) fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<Session>, WorkspaceError> {
-    versioned(tx, find(tx, id.as_str())?.1)
+pub(super) fn answer(
+    tx: &WriteTx<'_>,
+    id: &Id,
+    told: FirstWords,
+) -> Result<Versioned<Session>, WorkspaceError> {
+    versioned(tx, look_up(tx, id.as_str(), told)?.1)
 }
 
 /// Also as part of another command, such as one that puts a note in it.
@@ -223,7 +286,8 @@ pub(in crate::services) fn create(
         event = event.row(row);
     }
     tx.append(event)?;
-    answer(tx, &id)
+    // Nothing was said in it yet.
+    answer(tx, &id, FirstWords::UNTOLD)
 }
 
 /// The agents of the channel, and then those that are only in this project,
@@ -268,7 +332,7 @@ fn rename(
     tx: &mut WriteTx<'_>,
     actor: Actor,
     params: &RenameSession,
-) -> Result<Versioned<Session>, WorkspaceError> {
+) -> Result<Id, WorkspaceError> {
     let new = words::short("title", &params.title, Limits::TITLE)?;
     let (id, now) = find(tx, &params.id)?;
     if !same(now.title.as_ref(), new.as_deref()) {
@@ -292,5 +356,9 @@ fn rename(
                 )),
         )?;
     }
-    answer(tx, &id)
+    Ok(id)
 }
+
+#[cfg(test)]
+#[path = "sessions_tests.rs"]
+mod tests;

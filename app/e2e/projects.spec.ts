@@ -110,11 +110,12 @@ test("channel_purge: an archived channel loses its name, and its projects stay",
     page.getByRole("link", { name: "Channel settings" }),
   ).toHaveCount(0);
   // A session can start in it all the same, and not in another project.
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await ws.open("projects", "new-session", project);
   await expect(page.getByLabel("Project", { exact: true })).toHaveValue(
     project,
   );
-  await page.getByRole("button", { name: "Start" }).click();
+  await ws.begin();
   await expect(page.locator(".session-who")).toContainText("Margo");
   await ws.open("projects", "project", project, "settings");
   await page.getByLabel("Channel", { exact: true }).selectOption(other);
@@ -184,12 +185,15 @@ test("project_agents: some are only in this project, after those of the channel"
     1,
   );
 
-  // What the form for a session says is who joins.
+  // Those are who joins a session, unless the user chooses others.
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await ws.open("projects", "new-session", project);
-  await expect(page.getByText("take part")).toHaveText(
-    "The agents of Growth take part, and ⁨Ivy⁩ from this project.",
-  );
-  await page.getByRole("button", { name: "Start" }).click();
+  await expect(
+    page
+      .getByRole("group", { name: "Who takes part" })
+      .getByRole("button", { pressed: true }),
+  ).toHaveText([/Margo/, /Finch/, /Ivy/]);
+  await ws.begin();
   await expect(page.locator(".session-who li")).toHaveText([
     /Margo/,
     /Finch/,
@@ -306,11 +310,12 @@ test("worktree: a project in one can be used, whatever became of its folder", as
   await expect(alert(page)).toContainText("doesn't find the workspace there");
   // Sessions need no folder.
   await expect(line).toContainText("Sessions still work.");
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await page
     .getByRole("main")
     .getByRole("link", { name: "New session" })
     .click();
-  await page.getByRole("button", { name: "Start" }).click();
+  await ws.begin();
   await expect(page.locator(".session-who")).toContainText("Margo");
   // It is back, and nobody has to load anything again.
   await ws.open("projects", "project", fine.id);

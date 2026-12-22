@@ -18,7 +18,9 @@ export const bothChosen = (limits: SpendLimits | undefined): boolean =>
 /** Go and choose. The address of this screen goes along, for the way back. */
 function toLimits(replace: boolean): void {
   const { screen, rest } = parseRoute(location.hash);
-  const address = addressOf("settings", "limits", FIRST, screen, ...rest);
+  // The app opens without an address, and then it shows its first screen.
+  const from = [screen || "home", ...rest];
+  const address = addressOf("settings", "limits", FIRST, ...from);
   if (replace) location.replace(address);
   else location.hash = address;
 }

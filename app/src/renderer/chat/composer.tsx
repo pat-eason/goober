@@ -18,7 +18,7 @@ import type { AgentEntry } from "../nav/data/workspace.ts";
 import { Button, Problem } from "../settings/parts/parts.tsx";
 import { Icon } from "../shell/icons.tsx";
 import type { Line } from "./data/conversation.ts";
-import { type Member, stillToAnswer } from "./data/mentions.ts";
+import { type Member, mentions, stillToAnswer } from "./data/mentions.ts";
 import { outbox, useDraft } from "./data/talk.ts";
 
 /** Somebody who can be asked here. */
@@ -43,12 +43,15 @@ export function Composer({
   send,
   busy,
   before,
+  choices,
   buttons,
+  action,
+  nobody = "Nobody here can answer.",
   ref,
 }: {
   line: Line;
-  /** "Message Payment step". */
-  label: string;
+  /** "Message Payment step", or the id of what says it on the screen. */
+  label: string | { id: string };
   /** In the empty field, instead of the label. */
   hint?: string | undefined;
   participants: readonly Participant[];
@@ -59,11 +62,18 @@ export function Composer({
   busy: boolean;
   /** Lines above the field, in the same frame. */
   before?: ReactNode;
+  /** What else there is to choose for the message, below the field. */
+  choices?: ReactNode;
   /** More buttons, after the one that mentions somebody. */
   buttons?: ReactNode;
+  /** What sending does here, in a word, where it is more than that. */
+  action?: { name: string; busy: boolean; ready: boolean };
+  /** Said when there is nobody to answer. */
+  nobody?: string;
   ref?: Ref<ComposerHandle>;
 }) {
   const text = useDraft(line);
+  const named = typeof label === "string";
   const field = useRef<HTMLTextAreaElement>(null);
   const [problem, setProblem] = useState<string>();
   const menu = useMentions(field, text, participants, (text) => write(text));
@@ -71,6 +81,8 @@ export function Composer({
   const length = [...text].length;
   const tooLong = length > CHAT_LIMITS.message;
   const isEmpty = text.trim() === "";
+  const isLeadAlone =
+    participants.length > 1 && mentions(text, participants).length === 0;
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
 
   const write = (text: string) => {
@@ -78,7 +90,11 @@ export function Composer({
     outbox.setDraft(line, text);
   };
   const submit = () => {
-    if (isEmpty) return;
+    if (isEmpty) {
+      // Whoever has pressed the button still has to write something.
+      field.current?.focus();
+      return;
+    }
     if (tooLong) {
       const more = (length - CHAT_LIMITS.message).toLocaleString("en");
       setProblem(
@@ -109,10 +125,13 @@ export function Composer({
         <textarea
           ref={field}
           dir="auto"
-          aria-label={label}
+          aria-label={named ? label : undefined}
+          aria-labelledby={named ? undefined : label.id}
           aria-describedby={note}
           aria-invalid={tooLong || undefined}
-          placeholder={`${hint ?? label}. Use @ to ask somebody.`}
+          placeholder={
+            named ? `${hint ?? label}. Use @ to ask somebody.` : hint
+          }
           value={text}
           onChange={({ target }) => write(target.value)}
           onKeyDown={keyDown}
@@ -120,32 +139,42 @@ export function Composer({
         />
         {problem !== undefined && <Problem>{problem}</Problem>}
         <div className="composer-row">
-          <Button
-            weight="quiet"
-            aria-label="Mention an agent"
-            title="Mention an agent"
-            onClick={menu.open}
-          >
-            <AtIcon />
-          </Button>
+          {choices}
+          {named && (
+            <Button
+              weight="quiet"
+              aria-label="Mention an agent"
+              title="Mention an agent"
+              onClick={menu.open}
+            >
+              <AtIcon />
+            </Button>
+          )}
           {buttons}
-          <p className="note composer-note" id={note}>
-            <WhoAnswers
-              text={text}
-              participants={participants}
-              lead={lead}
-              busy={busy}
-            />
-          </p>
-          <Button
-            type="submit"
-            weight="main"
-            aria-label="Send"
-            title="Send. Shift and Enter begin a new line."
-            data-empty={isEmpty || undefined}
-          >
-            <SendIcon />
-          </Button>
+          <div className="composer-end">
+            <p className="note composer-note" id={note}>
+              <WhoAnswers
+                text={text}
+                participants={participants}
+                lead={lead}
+                busy={busy}
+                nobody={nobody}
+              />
+              {/* Elsewhere the empty field says it. */}
+              {!named && isLeadAlone && " Type @ to ask others."}
+            </p>
+            <Button
+              type="submit"
+              weight="main"
+              busy={action?.busy ?? false}
+              aria-label={action ? undefined : "Send"}
+              title={`${action?.name ?? "Send"}. Shift and Enter begin a new line.`}
+              data-empty={isEmpty || action?.ready === false || undefined}
+            >
+              {action?.name}
+              <SendIcon />
+            </Button>
+          </div>
         </div>
       </form>
     </div>
@@ -158,14 +187,16 @@ function WhoAnswers({
   participants,
   lead,
   busy,
+  nobody,
 }: {
   text: string;
   participants: readonly Participant[];
   lead: Participant | undefined;
   busy: boolean;
+  nobody: string;
 }) {
   const due = stillToAnswer(text, participants, lead);
-  if (due.length === 0) return "Nobody here can answer.";
+  if (due.length === 0) return nobody;
   const all = names.format(due.map(({ agent }) => plainName(agent.name)));
   const order = due.length > 1 ? ", in this order" : "";
   return `${all} ${due.length === 1 ? "answers" : "answer"}${order}${busy ? ", once this is over" : ""}.`;

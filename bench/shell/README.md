@@ -203,6 +203,23 @@ its limit.
 Most keys mean what they mean above. `glyph_pixels` is the size of all pictures
 of characters at the end, and `glyph_renewals` how often they were given up.
 
+## The picture of the home screen
+
+What the picture costs while it moves: the processor time of the page and of the
+GPU process, in percent of one core, over a minute, and the same after the
+setting has stopped it. It is the built app, with a few sessions in the list.
+
+```sh
+pnpm -C app bench:home            # in a hidden window
+pnpm -C app bench:home --shown    # in front of everything, on the display
+```
+
+A hidden window is drawn like any other, but no display shows it, so only
+`--shown` has what the display costs. The report says which of the two it was,
+and goes to `bench/results/home-picture.json`. The limits are 3 percent while it
+moves and 0.5 percent at rest. What is left at rest is the caret, which blinks in
+the message box.
+
 ## Probes
 
 `scripts/probe-notification.sh` and `scripts/probe-keychain.sh` need a person to

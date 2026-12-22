@@ -19,11 +19,8 @@ import { applyFonts } from "../shell/tokens/fonts.ts";
 import { applyPalette, type Palette } from "../shell/tokens/palette.ts";
 import { ownPalette, PALETTES } from "./tokens/palettes.ts";
 
-/** Those of the group `look`. The home picture has a group of its own. */
-export type LookKey = Exclude<
-  Extract<keyof SettingValues, `look.${string}`>,
-  `look.home_${string}`
->;
+/** Those of the group `look`. */
+export type LookKey = Extract<keyof SettingValues, `look.${string}`>;
 export type Look = Pick<SettingValues, LookKey>;
 export type OwnKey = "look.own_base" | "look.own_track";
 

@@ -5,7 +5,7 @@ import type { Message, Session, Thread } from "@goober/protocol";
 import type { MouseEvent, ReactNode } from "react";
 import { showMessage } from "../chat/data/talk.ts";
 import { Plain } from "../chat/text/text.tsx";
-import { Name, plainName, written } from "../identifiers/names.tsx";
+import { plainName, SessionName, written } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
 import { goTo, placeOf } from "../nav/places.ts";
 import type { Beginning } from "./data/beginnings.ts";
@@ -72,7 +72,7 @@ export function Begins({
     const line = parent ? (
       <ThreadName threads={threads} thread={parent} />
     ) : (
-      <Name of={session.title} none="Untitled session" />
+      <SessionName of={session} quoted />
     );
     if (message === undefined) return null;
     if (message === null)

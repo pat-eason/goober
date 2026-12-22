@@ -32,6 +32,14 @@ export function setMenu(
     { type: "separator" },
     { role: "quit" },
   ];
+  const file: MenuItemConstructorOptions[] = [
+    {
+      id: "new-session",
+      label: "New session",
+      accelerator: "Command+N",
+      click: () => choose("new_session"),
+    },
+  ];
   const view: MenuItemConstructorOptions[] = [
     { role: "resetZoom" },
     { role: "zoomIn" },
@@ -55,6 +63,7 @@ export function setMenu(
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: "appMenu", submenu: own },
+      { label: "File", submenu: file },
       { role: "editMenu" },
       { label: "View", submenu: view },
       { role: "windowMenu" },

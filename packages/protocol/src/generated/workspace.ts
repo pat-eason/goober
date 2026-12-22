@@ -249,6 +249,16 @@ export type ListProjects = {
 };
 
 /**
+ * Parameters of `session.recent`.
+ */
+export type ListRecent = {
+  /**
+   * At most and by default 20.
+   */
+  limit?: number;
+};
+
+/**
  * Parameters of `session.list`, newest first.
  */
 export type ListSessions = {
@@ -357,6 +367,19 @@ export type ProjectPurge = {
 export type ProjectState = "open" | "closed";
 
 /**
+ * An open session that somebody can go on with. `session.get` has the rest.
+ */
+export type RecentSession = {
+  id: string;
+  /**
+   * When something was last said in it or in one of its threads, or when it
+   * was made. Milliseconds since 1970, UTC.
+   */
+  last_at: number;
+  doing: SessionDoing;
+};
+
+/**
  * Parameters of `project.rename`.
  */
 export type RenameProject = { id: string; name: string };
@@ -390,6 +413,14 @@ export type Session = {
   id: string;
   project_id: string;
   title: StoredText | null;
+  /**
+   * How the user began, on one line, for a session without a title. It is
+   * something they said and no title, so only the app gets it, from the
+   * methods that begin with `session.`. For everybody else it is null. Null
+   * as well with a title, and where nothing that the user said is left. It
+   * can have characters in it that nobody can see: show those.
+   */
+  first_words: string | null;
   state: SessionState;
   /**
    * The ids of its agents, in order. Some may be archived.
@@ -404,6 +435,11 @@ export type Session = {
    */
   created_at: number;
 };
+
+/**
+ * What goes on in a session, its threads included.
+ */
+export type SessionDoing = "quiet" | "writing" | "asking";
 
 export type SessionState = "open" | "closed" | "archived";
 

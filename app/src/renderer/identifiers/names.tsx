@@ -2,7 +2,7 @@
 // markup, and they cannot disturb what is around them: a name in a script that
 // runs from right to left stays in its place.
 
-import type { StoredText } from "@goober/protocol";
+import type { Session, StoredText } from "@goober/protocol";
 import { unhidden } from "../shell/hidden.ts";
 
 /** Said in place of a text that was deleted for good. */
@@ -40,6 +40,50 @@ export function Name({
       {of.text}
     </bdi>
   );
+}
+
+/** What a session is known by. Undefined for one that is gone. */
+type Called = Pick<Session, "title" | "first_words"> | undefined;
+
+/** How it began, if it has no title. A message can have anything in it. */
+export const beginning = (session: Called): string =>
+  session?.title ? "" : marked(session?.first_words ?? "");
+
+/**
+ * What a session is called, everywhere: its title, or else how the user began
+ * it. Only where nothing was said it is untitled. In a sentence what was said is
+ * quoted, so that it doesn't run into the rest.
+ */
+export function SessionName({
+  of,
+  quoted = false,
+}: {
+  of: Called;
+  quoted?: boolean;
+}) {
+  const words = beginning(of);
+  if (words === "") return <Name of={of?.title} none="Untitled session" />;
+  const quote = quoted ? '"' : "";
+  return (
+    <>
+      {quote}
+      <bdi className="name" title={words}>
+        {words}
+      </bdi>
+      {quote}
+    </>
+  );
+}
+
+/** As part of a sentence, where what was said has to look like it. */
+export function plainSession(
+  session: Called,
+  none = "Untitled session",
+): string {
+  const words = beginning(session);
+  return words === ""
+    ? plainName(session?.title, none)
+    : `"\u2068${words}\u2069"`;
 }
 
 /** What a text field starts with. */

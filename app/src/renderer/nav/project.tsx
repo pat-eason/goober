@@ -2,7 +2,7 @@
 
 import type { Project, Session } from "@goober/protocol";
 import { ProjectMark } from "../identifiers/marks.tsx";
-import { Name, written } from "../identifiers/names.tsx";
+import { Name, SessionName, written } from "../identifiers/names.tsx";
 import {
   About,
   ButtonLink,
@@ -84,12 +84,12 @@ export function ProjectPage({ project }: { project: Project }) {
 function Sessions({ sessions }: { sessions: readonly Session[] }) {
   return (
     <div>
-      {sessions.map(({ id, title, state, created_at }) => (
-        <a key={id} className="row" href={placeOf.session(id)}>
-          <span className="session-track" data-state={state} />
+      {sessions.map((session) => (
+        <a key={session.id} className="row" href={placeOf.session(session.id)}>
+          <span className="session-track" data-state={session.state} />
           <About
-            name={<Name of={title} none="Untitled session" />}
-            note={`Started ${date.format(created_at)}`}
+            name={<SessionName of={session} />}
+            note={`Started ${date.format(session.created_at)}`}
           />
           <GoIcon />
         </a>

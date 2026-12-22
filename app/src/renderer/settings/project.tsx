@@ -2,7 +2,12 @@
 
 import type { CodingTool, Project } from "@goober/protocol";
 import { ProjectMark } from "../identifiers/marks.tsx";
-import { Name, plainName, written } from "../identifiers/names.tsx";
+import {
+  Name,
+  plainName,
+  SessionName,
+  written,
+} from "../identifiers/names.tsx";
 import { IdentityPicker } from "../identifiers/picker.tsx";
 import {
   moveProject,
@@ -114,7 +119,7 @@ export function ProjectSettings({ project }: { project: Project }) {
           {session && (
             <div className="preview-session">
               <p className="preview-title">
-                <Name of={session.title} none="Untitled session" />
+                <SessionName of={session} />
               </p>
               <p className="marked note">
                 <ProjectMark color={color} icon={icon} />
