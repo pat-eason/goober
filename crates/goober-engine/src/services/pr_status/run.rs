@@ -156,7 +156,7 @@ fn start(
         NotRun::Failed
     };
     let folder = Folder::new(folders).map_err(|_| failed("working_directory_not_made"))?;
-    let env = environment().map_err(|err| failed(err.code()))?;
+    let env = environment(folders).map_err(|err| failed(err.code()))?;
     let gh = spawn::Program::new(program.path(), env)
         .args(args.into_list())
         .dir(&folder.0)
@@ -218,14 +218,16 @@ async fn read(pipe: Option<&mut Receiver>, output: &mut Vec<u8>, most: usize) ->
 }
 
 /// Everything that `gh` gets to know. Not where a token could be, not how git is
-/// set up, and nothing of the engine's own.
-fn environment() -> Result<Environment, SpawnError> {
+/// set up, and nothing of the engine's own. `folders` is where the folder is that
+/// it runs in: a git that it starts does not look for a repository from there up.
+fn environment(folders: &Path) -> Result<Environment, SpawnError> {
     let user = User::from_uid(Uid::effective()).ok().flatten();
     let name = user.map(|it| it.name).unwrap_or_default();
     let mut env = Environment::new()
         .set("HOME", Login::current().home())?
         .set("USER", &name)?
         .set("LOGNAME", &name)?
+        .set("GIT_CEILING_DIRECTORIES", folders)?
         .inherit(INHERITED)?;
     for (name, value) in FIXED {
         env = env.set(name, value)?;

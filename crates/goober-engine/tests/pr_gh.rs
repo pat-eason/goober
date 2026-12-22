@@ -16,6 +16,7 @@ use common::wait_for;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use pr::{MINUTE, SECOND, STAND_IN, Stand, lines, make_program, text};
+use projws::git;
 use serde_json::json;
 use workspace::App;
 
@@ -57,7 +58,12 @@ fn gh_found_safely() {
     // Others can change it, or the folder that it is in. It is another file
     // then, so it is looked at again.
     let bin = home.join("bin");
-    for (path, open) in [(&stand.gh(), 0o777), (&bin, 0o777), (&bin, 0o775)] {
+    for (path, open) in [
+        (&stand.gh(), 0o777),
+        (&bin, 0o777),
+        (&bin, 0o775),
+        (&home, 0o757),
+    ] {
         mode(path, open);
         let starts = stand.starts().len();
         fs::copy(stand.gh(), bin.join("next")).expect("copies");
@@ -65,6 +71,8 @@ fn gh_found_safely() {
         stand.look();
         let status = stand.status();
         assert_eq!(status["problem"]["code"], json!("gh_not_safe"), "{status}");
+        let said = text(&status["problem"]["message"]);
+        assert!(said.ends_with(" Install one of your own."), "{said}");
         assert_eq!(stand.starts().len(), starts, "it was not started");
         mode(path, 0o755);
     }
@@ -175,17 +183,27 @@ fn child_environment() {
         "list.sh",
         "/usr/bin/env >\"$say/environment\"\n\
          { /bin/pwd -P; /usr/bin/stat -f %Lp .; /bin/ls -A | /usr/bin/wc -l; } >\"$say/place\"\n\
+         git rev-parse --show-toplevel >\"$say/repository\" 2>/dev/null\n\
+         (unset GIT_CEILING_DIRECTORIES; git rev-parse --show-toplevel) >\"$say/above\"\n\
          /bin/ps -o pid=,pgid= -p $$ >\"$say/group\"\n\
          if read -r line; then echo \"$line\"; else echo nothing; fi >\"$say/input\"\n\
          if [ -t 0 ] || [ -t 1 ] || [ -t 2 ]; then echo a terminal; fi >\"$say/terminal\"\n\
          /bin/cat \"$say/list.json\"\n",
     );
+    // Somebody has a repository around everything that Goober has.
+    let data = stand.scene.engine.data_dir();
+    let around = data.parent().expect("a parent").to_owned();
+    git(&around, &["init", "-q"]);
     stand.turn(true);
     stand.watch(false);
     stand.until_told();
     assert_eq!(stand.status()["state"], json!("read"));
 
     let says = stand.says();
+    let around = around.canonicalize().expect("exists");
+    let around = around.to_str().expect("text");
+    assert_eq!(lines(&says.join("above")), [around], "git would find it");
+    assert_eq!(lines(&says.join("repository")), [""; 0]);
     let mut found = lines(&says.join("environment"));
     // The shell of the stand-in adds these by itself.
     found.retain(|it| {
@@ -199,6 +217,7 @@ fn child_environment() {
         format!("HOME={}", stand.scene.home.path().display()),
         format!("USER={user}"),
         format!("LOGNAME={user}"),
+        format!("GIT_CEILING_DIRECTORIES={}", data.join("gh").display()),
     ];
     wanted.extend(
         [
@@ -226,12 +245,7 @@ fn child_environment() {
     assert_eq!(found, wanted);
 
     let place = lines(&says.join("place"));
-    let data = stand
-        .scene
-        .engine
-        .data_dir()
-        .canonicalize()
-        .expect("exists");
+    let data = data.canonicalize().expect("exists");
     assert_eq!(
         Path::new(&place[0]).parent(),
         Some(data.join("gh").as_path())

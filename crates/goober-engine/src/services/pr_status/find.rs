@@ -6,13 +6,15 @@
 //! a token or another place to look for its sign-in.
 //!
 //! A program that somebody else on this Mac can change is not started. So the
-//! file and the folder that it is really in may be changed by nobody but their
-//! owner. The place where it was found is often another one: Homebrew keeps the
-//! program in a folder of its own and puts a link into a common one, which every
-//! administrator of the Mac may change. That is allowed, because they can change
-//! everything else as well. Lists of who may do what beyond that are not looked
-//! at.
+//! file, and all folders on the way to it, have to belong to the user or to the
+//! system. The file and the folder that it is really in may be changed by nobody
+//! but their owner. The place where it was found is often another one: Homebrew
+//! keeps the program in a folder of its own and puts a link into a common one,
+//! which every administrator of the Mac may change. That is allowed, because they
+//! can change everything else as well, and so it is in the folders above. Lists of
+//! who may do what beyond that are not looked at.
 
+use std::collections::BTreeSet;
 use std::fs::{self, Metadata};
 use std::future::pending;
 use std::os::unix::fs::MetadataExt;
@@ -20,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use goober_pr::{Args, Ended, OLDEST, Problem, Version};
 use goober_worktree::End;
-use nix::unistd::{AccessFlags, access};
+use nix::unistd::{AccessFlags, Uid, access};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
@@ -39,6 +41,13 @@ const PRINTED: usize = 64 * 1024;
 
 /// The administrators of this Mac.
 const ADMIN: u32 = 80;
+
+/// In a folder with this mark, nobody can put something else in the place of what
+/// is not theirs, whoever may write there.
+const STICKY: u32 = 0o1000;
+
+/// More links in a row than the system follows.
+const LINKS: usize = 40;
 
 /// Where to look for it.
 #[derive(Debug, Clone)]
@@ -93,27 +102,43 @@ impl File {
 impl Program {
     /// Look at what is there. None when there is nothing.
     fn look(place: &Path) -> Option<Result<Self, Problem>> {
+        Self::look_as(Uid::effective().as_raw(), |_, it| it.uid(), place)
+    }
+
+    /// The same for any user. `owner` says whose something is.
+    fn look_as(
+        user: u32,
+        owner: impl Fn(&Path, &Metadata) -> u32,
+        place: &Path,
+    ) -> Option<Result<Self, Problem>> {
         // A link that leads nowhere is nothing.
         let path = place.canonicalize().ok()?;
-        let looked = Self::check(place, path);
+        let is_ours = |path: &Path, it: &Metadata| is_trusted(owner(path, it), user);
+        let looked = Self::check(place, path, is_ours);
         Some(looked.unwrap_or(Err(Problem::NotSafe)))
     }
 
-    fn check(place: &Path, path: PathBuf) -> Option<Result<Self, Problem>> {
+    fn check(
+        place: &Path,
+        path: PathBuf,
+        is_ours: impl Fn(&Path, &Metadata) -> bool,
+    ) -> Option<Result<Self, Problem>> {
         let found = fs::symlink_metadata(&path).ok()?;
         if !found.is_file() || access(&path, AccessFlags::X_OK).is_err() {
             return Some(Err(Problem::NoVersion));
         }
-        let by_others = |it: &Metadata| it.mode() & 0o022 != 0;
         let around = fs::metadata(path.parent()?).ok()?;
-        let around_place = fs::metadata(place.parent()?).ok()?;
-        let by_strangers = around_place.mode() & 0o002 != 0
-            || (around_place.mode() & 0o020 != 0 && around_place.gid() != ADMIN);
-        if by_others(&found) || by_others(&around) || by_strangers {
-            return Some(Err(Problem::NotSafe));
+        let mut is_safe = is_ours(&path, &found) && only_by_owner(&found) && only_by_owner(&around);
+        for folder in on_the_way(place)? {
+            let it = fs::metadata(&folder).ok()?;
+            is_safe &= is_ours(&folder, &it) && not_by_strangers(it.mode(), it.gid());
         }
         let file = File::of(&found);
-        Some(Ok(Self { path, file }))
+        Some(
+            is_safe
+                .then_some(Self { path, file })
+                .ok_or(Problem::NotSafe),
+        )
     }
 
     pub(super) fn path(&self) -> &Path {
@@ -124,6 +149,42 @@ impl Program {
     pub(super) fn is_same(&self) -> bool {
         fs::symlink_metadata(&self.path).is_ok_and(|it| File::of(&it) == self.file)
     }
+}
+
+/// Whether nobody but the user is behind something with this owner. The system
+/// can change everything anyway.
+fn is_trusted(owner: u32, user: u32) -> bool {
+    owner == 0 || owner == user
+}
+
+fn only_by_owner(it: &Metadata) -> bool {
+    it.mode() & 0o022 == 0
+}
+
+/// Whether only the owner of a folder and the administrators can put something
+/// else in the place of what is in it.
+fn not_by_strangers(mode: u32, group: u32) -> bool {
+    let by_others = mode & 0o002 != 0;
+    let by_group = mode & 0o020 != 0 && group != ADMIN;
+    mode & STICKY != 0 || !(by_others || by_group)
+}
+
+/// All folders on the way to a file, up to the root: those that it is really in,
+/// and those of each link that leads to it. None when there is no end to them.
+fn on_the_way(place: &Path) -> Option<BTreeSet<PathBuf>> {
+    let mut all = BTreeSet::new();
+    let mut next = place.to_owned();
+    for _ in 0..=LINKS {
+        let around = next.parent()?.to_owned();
+        let real = around.canonicalize().ok()?;
+        let above = around.ancestors().chain(real.ancestors());
+        all.extend(above.map(Path::to_owned));
+        match fs::read_link(&next) {
+            Ok(to) => next = around.join(to),
+            Err(_) => return Some(all),
+        }
+    }
+    None
 }
 
 /// Find one that Goober can use. The first one counts, and when there is none
@@ -289,6 +350,96 @@ mod tests {
         mode(&links, 0o755);
         fs::remove_file(&place).expect("removes");
         assert_eq!(look(&link), None, "it leads nowhere");
+    }
+
+    #[test]
+    fn whose_it_may_be() {
+        for (owner, user, is) in [
+            (501, 501, true),
+            (0, 501, true),
+            (0, 0, true),
+            (502, 501, false),
+            (501, 502, false),
+            (501, 0, false),
+        ] {
+            assert_eq!(is_trusted(owner, user), is, "{owner} {user}");
+        }
+        for (mode, group, is) in [
+            (0o755, 20, true),
+            (0o775, ADMIN, true),
+            (0o775, 20, false),
+            (0o775, 0, false),
+            (0o757, ADMIN, false),
+            (0o777, ADMIN, false),
+            (0o1777, 0, true),
+            (0o1775, 20, true),
+        ] {
+            assert_eq!(not_by_strangers(mode, group), is, "{mode:o} {group}");
+        }
+    }
+
+    /// As Homebrew does it, with one more link and one more folder: `ours/bin/gh`
+    /// leads to `opt/gh`, which leads to `keg/1/bin/gh`.
+    #[test]
+    fn every_folder_on_the_way() {
+        const ME: u32 = 501;
+        const OTHER: u32 = 502;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let real = dir.path().canonicalize().expect("is there");
+        for name in ["ours/bin", "opt", "keg/1/bin"] {
+            fs::create_dir_all(real.join(name)).expect("creates");
+        }
+        let program = real.join("keg/1/bin/gh");
+        fs::write(&program, "#!/bin/sh\n").expect("writes");
+        mode(&program, 0o755);
+        symlink("../keg/1/bin/gh", real.join("opt/gh")).expect("links");
+        symlink("../../opt/gh", real.join("ours/bin/gh")).expect("links");
+        // It is asked for through a folder that is a link itself.
+        symlink("ours", real.join("mine")).expect("links");
+        let place = real.join("mine/bin/gh");
+        let mut above: Vec<_> = ["", "ours", "ours/bin", "opt", "keg", "keg/1"]
+            .map(|it| real.join(it))
+            .into();
+        for folder in &above {
+            mode(folder, 0o755);
+        }
+        mode(&real.join("keg/1/bin"), 0o755);
+
+        // All of it is of one account, but for one part.
+        let look = |all: u32, part: &Path, owner: u32| {
+            let owner = |path: &Path, _: &Metadata| match path.canonicalize() {
+                Ok(path) if path == part => owner,
+                _ => all,
+            };
+            let found = Program::look_as(ME, owner, &place).expect("is there");
+            found.map(|it| it.path)
+        };
+        let none = Path::new("");
+        assert_eq!(look(ME, none, ME), Ok(program.clone()));
+        assert_eq!(look(0, none, 0), Ok(program.clone()));
+        assert_eq!(look(OTHER, none, OTHER), Err(Problem::NotSafe));
+        for folder in &above {
+            for (open, is) in [(0o757, false), (0o1777, true), (0o755, true)] {
+                mode(folder, open);
+                let found = look(ME, none, ME);
+                assert_eq!(found.is_ok(), is, "{} {open:o}", folder.display());
+            }
+        }
+        above.extend([real.join("keg/1/bin"), program.clone(), PathBuf::from("/")]);
+        for part in &above {
+            assert_eq!(look(ME, part, 0), Ok(program.clone()));
+            let found = look(ME, part, OTHER);
+            assert_eq!(found, Err(Problem::NotSafe), "{}", part.display());
+        }
+
+        // Of the system, whoever asks.
+        let system = Program::look_as(OTHER, |_, it| it.uid(), Path::new("/bin/sh"));
+        assert!(system.expect("is there").is_ok());
+        // It leads to itself.
+        fs::remove_file(real.join("opt/gh")).expect("removes");
+        symlink("../ours/bin/gh", real.join("opt/gh")).expect("links");
+        assert_eq!(Program::look(&place), None);
+        assert_eq!(on_the_way(&place), None);
     }
 
     /// It says which version it is, and writes down that it was started.
