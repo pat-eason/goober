@@ -11,7 +11,10 @@ use std::thread;
 
 use chat::{Talk, blocks};
 use common::Engine;
-use decisions::{Decide, answers, ask, asking, asking_with, crash_and_restart, room, start, text};
+use decisions::{
+    Decide, another_session, answers, ask, asking, asking_with, crash_and_restart, room, start,
+    text,
+};
 use delivery::Follower;
 use serde_json::{Value, json};
 use tasks::Plan;
@@ -480,6 +483,58 @@ fn it_is_told_after_a_crash() {
     assert_eq!(app.choose(&decision, 1), Err("decision_stale".to_owned()));
     app.choose(&open, 1).expect("decides");
     assert_eq!(app.told().len(), 2);
+}
+
+/// What still waited when the engine ended costs money, and an answer is no order
+/// to send it.
+#[test]
+fn an_answer_sends_nothing_that_waited() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let session = room.session.as_str();
+    let decision = ask(
+        &mut app,
+        session,
+        None,
+        &asking("Which color?", &["Red", "Blue"]),
+    );
+    app.script("openai", json!([{"text": ["Well"], "open": true}]));
+    app.say(session, "Go on.");
+    app.until_text("Well");
+    let waits = app.say(session, "And this.");
+    drop(app);
+    let engine: Engine = crash_and_restart(engine);
+    let mut app = Follower::enter(&engine);
+    let last = app.number("SELECT max(seq) FROM events");
+    app.subscribe(last);
+    let key = json!({"provider": "openai", "key": "fake-key"});
+    app.call("secrets.set", key);
+    let other = another_session(&mut app, &room.project, &room.agents);
+
+    // Nobody writes there, so what was decided has its place at once.
+    let decided = app.choose(&decision, 1).expect("decides");
+    assert_eq!(decided["told"]["waits"], false);
+    // Somebody is asked elsewhere and has replied, so there was time to send it.
+    app.talk(&other, None, "Are you there?", &["I am."]);
+    assert_eq!(app.requests("openai").len(), 1);
+    let state = |app: &mut Follower| {
+        let message = app.value("message.get", json!({"id": waits}));
+        text(&message["state"])
+    };
+    assert_eq!(state(&mut app), "queued");
+
+    // It has its turn when the user says so, and the agent knows the answer then.
+    app.replies(&["Done."]);
+    app.call("session.send_waiting", json!({"id": session}));
+    app.until("burst.finished");
+    assert_eq!(state(&mut app), "complete");
+    let seen = blocks(&last_requests(&mut app, 1).remove(0)).concat();
+    let told = seen.find("Decision 1").expect("the decision");
+    assert!(
+        told < seen.find("And this.").expect("the message"),
+        "{seen}"
+    );
 }
 
 /// AC8: what a build was told stays what it was told.

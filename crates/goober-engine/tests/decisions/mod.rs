@@ -15,7 +15,7 @@ use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_store::{
-    Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as V, WriteTx,
+    Actor, ContentId, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as V, WriteTx,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -235,6 +235,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
     });
     chat::on_store(context, registry, "test.pair", pair);
     chat::on_store(context, registry, "test.revise", revise);
+    chat::on_store(context, registry, "test.lose", lose);
     let inbox = context.inbox.clone();
     registry.method("test.inbox_time", move |_: AppOrigin, it: Time| {
         inbox.set_time(it.time);
@@ -295,6 +296,32 @@ fn revise(store: &Store, it: Revise) -> Result<Value, StoreError> {
         Ok::<_, StoreError>(revision)
     })?;
     Ok(json!(made.value))
+}
+
+#[derive(Deserialize)]
+struct Lose {
+    decision: String,
+    /// `question`, `why`, or the place of an answer.
+    text: String,
+}
+
+/// Delete one text of a decision and leave the decision as it is. No command of
+/// today does that.
+fn lose(store: &Store, it: Lose) -> Result<Value, StoreError> {
+    let lost = store.write(move |tx| {
+        let text = tx.query(
+            "SELECT CASE ?2 WHEN 'question' THEN v.question_content_id
+               WHEN 'why' THEN v.why_content_id
+               ELSE (SELECT text_content_id FROM decision_option AS o
+                 WHERE o.decision_id = v.decision_id AND o.revision = v.revision
+                   AND o.position = CAST(?2 AS INTEGER)) END
+             FROM decision_version AS v WHERE v.decision_id = ?1 AND v.revision = 1",
+            [&it.decision, &it.text],
+            |row| row.get::<_, String>(0),
+        )?;
+        tx.purge(Actor::User, [&ContentId::parse(&text[0])?])
+    })?;
+    Ok(json!(lost.value))
 }
 
 /// A tool that the user has connected.

@@ -183,6 +183,61 @@ fn a_long_one_is_decided_on_its_page() {
     app.choose(&decision, 1).expect("decides on the page");
 }
 
+/// Nobody chooses when they cannot read all that there is to choose from. That
+/// goes for the inbox and for the page, and also when somebody still has it on
+/// the screen.
+#[test]
+fn nothing_is_chosen_with_a_text_gone() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let asking = asking_with("Which color?", &["Red", "Blue"], 1, "it is warm");
+    for text in ["question", "why", "1", "2"] {
+        // A project for each, because only so many wait in one.
+        let (_dir, _, session) = another_project(&mut app, &room.agents);
+        let shown = ask(&mut app, &session, None, &asking);
+        let own = |app: &mut Follower| {
+            let mut items = app.in_inbox().into_iter();
+            items.find(|it| it["about"]["decision_id"] == shown["id"])
+        };
+        let before = own(&mut app).expect("it waits");
+        app.call("test.lose", json!({"decision": shown["id"], "text": text}));
+        let refused = match own(&mut app) {
+            // Without its question it asks nothing.
+            None => {
+                assert_eq!(text, "question");
+                "decision_stale"
+            }
+            Some(item) => {
+                assert_eq!(item["answers"], json!([]), "{text}");
+                assert_eq!(
+                    item["note"],
+                    "Some of its text was deleted, so nothing can be chosen."
+                );
+                "not_answered_here"
+            }
+        };
+        for position in 1..=2 {
+            assert_eq!(
+                app.click(&before, &choose(position)),
+                Err(refused.to_owned()),
+                "{text}"
+            );
+            assert_eq!(
+                app.choose(&shown, position),
+                Err("decision_stale".to_owned())
+            );
+        }
+        let now = app.decision(&id(&shown));
+        assert_eq!(now["state"], "open", "{text}");
+        assert_eq!(app.told(), [""; 0]);
+        let open = app.for_handoff(&session)["open"].clone();
+        // A build is told of the question, which says nothing of the rest.
+        let there = usize::from(text != "question");
+        assert_eq!(open.as_array().map(Vec::len), Some(there), "{text}");
+    }
+}
+
 /// As long as a question can be, with something in it that can be read.
 fn hidden_question(hidden: &str) -> String {
     let mut question: String = hidden.chars().skip(2).collect();
