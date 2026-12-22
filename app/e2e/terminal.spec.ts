@@ -117,6 +117,16 @@ const seen = (page: Page, view: number): Promise<Seen> =>
 const output = async (page: Page, view: number) =>
   (await seen(page, view)).live;
 
+/**
+ * The same, once the engine has taken the view. What a program answers before
+ * that is part of the snapshot, and not of the output after it.
+ */
+async function follow(page: Page, id: string): Promise<number> {
+  const view = await look(page, id);
+  await expect.poll(async () => (await seen(page, view)).size).toBeDefined();
+  return view;
+}
+
 /** The screen, once the shell has stopped changing it. */
 async function screen(page: Page, id: string): Promise<Seen> {
   const now = async () => {
@@ -176,7 +186,7 @@ test("terminal: type, read and resize, and find it again after a restart of the 
   expect(after.snapshot).toBe(before.snapshot);
 
   // And it goes on, in the same shell.
-  const again = await look(page, id);
+  const again = await follow(page, id);
   await type(page, id, 'echo "still $((40 + 3))"\r');
   await expect.poll(() => output(page, again)).toContain("still 43");
   expect((await seen(page, again)).snapshot).toContain("got 42");
@@ -193,7 +203,7 @@ test("terminal: an engine that is killed takes its terminals with it", async ({
 }) => {
   const page = await start(goober);
   const id = await spawn(page);
-  const view = await look(page, id);
+  const view = await follow(page, id);
   await type(page, id, 'echo "pid=$$."\r');
   await expect.poll(() => output(page, view)).toMatch(/pid=\d+\./);
   const pid = Number(/pid=(\d+)\./.exec(await output(page, view))?.[1]);
@@ -218,7 +228,7 @@ test("terminal: an engine that is killed takes its terminals with it", async ({
 
   // The new engine has new terminals, and the old view gets nothing of them.
   const next = await spawn(page);
-  const fresh = await look(page, next);
+  const fresh = await follow(page, next);
   await type(page, next, 'echo "new $((40 + 4))"\r');
   await expect.poll(() => output(page, fresh)).toContain("new 44");
   expect(await seen(page, view)).toEqual(last);
@@ -229,7 +239,7 @@ test("stream_binding_sent: without a binding of its own nobody sees what a termi
 }) => {
   const page = await start(goober);
   const id = await spawn(page);
-  const view = await look(page, id);
+  const view = await follow(page, id);
   await type(page, id, 'echo "shown $((40 + 5))"\r');
   // The app gets output, so it has sent the one that it was given.
   await expect.poll(() => output(page, view)).toContain("shown 45");
