@@ -13,6 +13,7 @@ import type {
   AnswerInboxItem,
   Burst,
   ById,
+  ChangeList,
   ChannelPurge,
   ChatChannel,
   ChatPurge,
@@ -42,17 +43,21 @@ import type {
   EditTask,
   Empty,
   FileContent,
+  FileDiff,
   FileList,
   FindProgram,
   ForkThread,
+  GetDiff,
   GetSettings,
   GetSetupLog,
   Inbox,
   InboxNewsList,
   InPlace,
   LastSession,
+  LayoutFile,
   LeaveOutTask,
   ListAll,
+  ListChanges,
   ListChannels,
   ListCodingRuns,
   ListDecisionBlocks,
@@ -69,9 +74,11 @@ import type {
   ListTaskVersions,
   ListTerminals,
   ListThreads,
+  ListViewed,
   LiteLlmAddress,
   LiteLlmModels,
   LiteLlmSetup,
+  MarkViewed,
   MergeDraft,
   Merged,
   MergePreview,
@@ -84,6 +91,7 @@ import type {
   MoveProject,
   MoveTask,
   OfProject,
+  OpenFileRef,
   Page,
   PaletteCheck,
   PlaceMarks,
@@ -93,6 +101,7 @@ import type {
   ProgramElsewhere,
   ProgramPlace,
   Project,
+  ProjectFolder,
   ProjectPurge,
   ProjectToolSettings,
   ProjectToolSettingsFound,
@@ -168,6 +177,7 @@ import type {
   TextPurge,
   Thread,
   UndoSetting,
+  UnmarkViewed,
   UpdateAgent,
   UpdateChannel,
   UpdateProfile,
@@ -176,6 +186,7 @@ import type {
   UsageSession,
   UsageToday,
   Versioned,
+  ViewedFiles,
   WatchFiles,
   WorkLayout,
   WorkspaceForgotten,
@@ -310,6 +321,12 @@ export interface Calls {
   "files.read": Call<ReadFile, FileContent>;
   "files.watch": Call<WatchFiles, Empty>;
   "files.unwatch": Call<WatchFiles, Empty>;
+  "files.diff": Call<GetDiff, FileDiff>;
+  // Only for what the user ticked. It is for the contents of that moment, and not
+  // for what comes after them.
+  "files.mark_viewed": Call<MarkViewed, Empty>;
+  "files.unmark_viewed": Call<UnmarkViewed, Empty>;
+  "files.viewed_list": Call<ListViewed, ViewedFiles>;
   // What a terminal shows comes over a port: see `GooberApi.terminalPort`.
   "terminal.spawn": Call<SpawnTerminal, Versioned<Terminal>>;
   "terminal.get": Call<ById, Versioned<Terminal>>;
@@ -347,6 +364,7 @@ export interface Calls {
   "work_layout.adopt": Call<AdoptWorkLayout, WorkLayout>;
   // Only for something that the user clicked.
   "work_layout.take": Call<TakeProgram, WorkLayout>;
+  "work_layout.file_ref": Call<OpenFileRef, LayoutFile>;
   "repository.add": Call<AddRepository, Versioned<RepositoryDetails>>;
   "repository.get": Call<ById, Versioned<RepositoryDetails>>;
   "repository.list": Call<ListAll, Page<Repository>>;
@@ -355,6 +373,8 @@ export interface Calls {
   "repository.check_copy_files": Call<CheckCopyFiles, CopyFilesChecked>;
   "repository.set_setup": Call<SetSetup, Versioned<SetupSaved>>;
   "repository.remove": Call<ById, Versioned<TextPurge>>;
+  "workspace.folders": Call<OfProject, ProjectFolder[]>;
+  "workspace.changes": Call<ListChanges, ChangeList>;
   // The id is that of a workspace, not of its project.
   "workspace.setup_log": Call<GetSetupLog, SetupLog>;
   "workspace.setup_cancel": Call<ById, Empty>;

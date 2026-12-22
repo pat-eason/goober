@@ -131,6 +131,17 @@
   white-space: pre;
 }
 
+/* A file that is only looked at. The next one takes its place. */
+.tab[data-preview] :is(.tab-name, .tab-tail) {
+  font-style: italic;
+}
+
+/* The last letter leans out of its own width. This gives it room, not the tab. */
+.tab[data-preview] .tab-name {
+  margin-inline-end: -0.2em;
+  padding-inline-end: 0.2em;
+}
+
 .tab-over {
   flex: none;
   margin-inline-start: var(--tab-gap);

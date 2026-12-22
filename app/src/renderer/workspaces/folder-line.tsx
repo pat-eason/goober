@@ -22,6 +22,14 @@ const LINES: Partial<Record<WorkspaceState, string>> = {
   forgotten: "Goober doesn't know this project's folder any more.",
 };
 
+/** The same with what stays as it is. Undefined for `ready`. */
+export const lineFor = (
+  state: WorkspaceState,
+  project: Project["state"],
+): string | undefined =>
+  LINES[state] &&
+  `${LINES[state]} ${project === "open" ? CAN_TALK : "Its sessions stay."}`;
+
 /**
  * The state of a project's folder in words. The engine only looks for it when
  * somebody asks, so whoever shows this asks. What it finds comes as an event.
@@ -35,14 +43,10 @@ export function useFolder({
     // When it can't look, there is nothing new to say.
     if (known) findWorkspace(id).catch(() => {});
   }, [id, known]);
-  const line = LINES[state];
   return {
     /** Whether Goober still has where the folder is. */
     known,
-    line:
-      known && line !== undefined
-        ? `${line} ${project === "open" ? CAN_TALK : "Its sessions stay."}`
-        : undefined,
+    line: known ? lineFor(state, project) : undefined,
     /** Look again, because the user says that it is back. */
     async look(): Promise<void> {
       const found = await findWorkspace(id);

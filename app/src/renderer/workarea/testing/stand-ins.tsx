@@ -1,6 +1,7 @@
-// The app with kinds of tabs and parts of a plan that it doesn't have yet, so that
-// a test sees how any of them behaves. It is built beside the app and is never in
-// it: see bench/prod/build.ts.
+// The app with parts of a plan that it doesn't have yet, so that a test sees how
+// any of them behaves. A file is something to type into here, which shows whether
+// the panel of a tab is kept. It is built beside the app and is never in it: see
+// bench/prod/build.ts.
 
 import type { TabKind } from "@goober/protocol";
 import { useEffect, useRef } from "react";

@@ -93,6 +93,11 @@ plain JSON. Whether they fit the method is for the engine to decide. A page neve
 gets the socket, the token or a process id, and of a failed connection it learns
 only the name of the case.
 
+Some things the engine tells only to the connection that asked. These calls,
+`files.watch`, `files.unwatch`, `pr.watch` and `pr.unwatch`, go over the page's
+own subscription and end with it. So what one page watches is told to that page
+and to no other, and none can end it for another.
+
 How the last window looked is a file in the profile of the app, `look.json`, so
 that the next one begins with the same colors and not with a flash of others. It
 has the settings of the look and up to ten colors. What a page says and what the
@@ -762,7 +767,8 @@ while you look at it. So showing its files follows these rules:
   and nothing of what is in them.
 - **Secrets.** Files such as `.env`, private keys and `.npmrc` are your own, so
   you can open them. They are marked, going by their names, so that the app asks
-  first. A secret in a file with an ordinary name has no mark.
+  first, and again after each start. Until you say yes it shows nothing of what is
+  in one. A secret in a file with an ordinary name has no mark.
 - **Characters that hide.** A text can hold characters that nobody sees, or that
   make it read in another order than a program does. There is one list of them,
   in `crates/goober-text`, and the app writes them out as `<U+202E>`.
@@ -1152,7 +1158,8 @@ details are in [PROTOCOL.md](PROTOCOL.md#the-work-area).
   is started in the place of another takes its name over. A title that a
   program asks for is in no name, no event and no database. Signs that are not
   seen or that reorder text are written out in a name, so it shows all that is in
-  it.
+  it. The tab of a file has the name of the file, which can be from anybody. Its
+  icon says that it is a file.
 - **No text in a layout.** It has ids, kinds, sizes and switches. The types allow
   no other field, and the database refuses any word that is not one of these
   kinds. The path of a file in a tab is a text that purging the session or the

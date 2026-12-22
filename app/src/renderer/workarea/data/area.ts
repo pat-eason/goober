@@ -7,6 +7,8 @@
 //   has now is shown. Opening, closing and bringing a tab to the front are done
 //   again on top of that, because they fit whatever arrangement there is. The
 //   others are not: whoever moved a tab saw another picture.
+// - The drawer beside the tabs is kept with them and goes the same way. What is
+//   done to it is done again as well.
 // - Without a connection nothing is lost. What was not answered is compared with
 //   what the engine has once it is back.
 //
@@ -14,6 +16,8 @@
 // this window alone, and is not kept.
 
 import type {
+  Drawer,
+  LayoutFile,
   LayoutNode,
   LayoutStack,
   LayoutTab,
@@ -40,7 +44,13 @@ export const placeKey = (place: Place): string => {
 
 export interface LayoutEngine {
   get(place: Place): Promise<WorkLayout>;
-  set(place: Place, layout: LayoutNode, base: number): Promise<WorkLayout>;
+  /** Without a `drawer`, that one stays as it is. */
+  set(
+    place: Place,
+    layout: LayoutNode,
+    base: number,
+    drawer?: Drawer,
+  ): Promise<WorkLayout>;
 }
 
 /** Undefined when there is nothing to change any more. */
@@ -49,6 +59,10 @@ export type Apply = (now: LayoutNode) => LayoutNode | Refused | undefined;
 export interface AreaState {
   /** Undefined until the engine has said it. */
   layout: LayoutNode | undefined;
+  /** Null where there is none, and undefined until the engine has said it. */
+  drawer: Drawer | null | undefined;
+  /** The files that the tabs and the drawer have an id of. */
+  files: readonly LayoutFile[];
   /** Why it could not be asked for, by its code. */
   problem: string | undefined;
   /** The id of the pane that new tabs go to. It is always one that is there. */
@@ -83,6 +97,8 @@ type Run = (now: WorkLayout) => Promise<WorkLayout>;
 
 interface Pending {
   apply: Apply;
+  /** Given for a change of the drawer, which leaves the layout as it is. */
+  drawer?: ((now: Drawer) => Drawer) | undefined;
   run: Run | undefined;
   again: boolean;
   /** How often somebody else was faster. */
@@ -118,6 +134,8 @@ export class Area {
   #heard: number | undefined;
   #state: AreaState = {
     layout: undefined,
+    drawer: undefined,
+    files: [],
     problem: undefined,
     inUse: "",
     used: [],
@@ -184,12 +202,30 @@ export class Area {
     return this.#queue({ apply, run: undefined, again });
   }
 
+  /**
+   * The same for the drawer. It fits whatever another window has done, so it is
+   * always done again. Where there is no drawer nothing happens.
+   */
+  changeDrawer(change: Partial<Drawer>): Promise<void> {
+    const { drawer } = this.#state;
+    if (drawer === null) return Promise.resolve();
+    const apply = (now: Drawer) => ({ ...now, ...change });
+    if (drawer !== undefined && isSameDrawer(apply(drawer), drawer))
+      return Promise.resolve();
+    return this.#queue({
+      apply: (now) => now,
+      drawer: apply,
+      run: undefined,
+      again: true,
+    });
+  }
+
   /** Have the engine change it. It shows once that is done. */
   ask(run: Run): Promise<void> {
     return this.#queue({ apply: (now) => now, run, again: true });
   }
 
-  #queue(change: Pick<Pending, "apply" | "run" | "again">): Promise<void> {
+  #queue(change: Omit<Pending, "tries" | "done" | "failed">): Promise<void> {
     return new Promise((done, failed) => {
       this.#pending.push({ ...change, tries: 0, done, failed });
       this.#show();
@@ -312,15 +348,20 @@ export class Area {
       return true;
     };
     const layout = next.apply(known.layout);
-    if (!next.run && (layout === undefined || layout === known.layout))
-      return settle(next.done);
+    const drawer = known.drawer ? next.drawer?.(known.drawer) : undefined;
+    const isNew =
+      (layout !== undefined && layout !== known.layout) ||
+      (drawer !== undefined &&
+        known.drawer !== null &&
+        !isSameDrawer(drawer, known.drawer));
+    if (!next.run && !isNew) return settle(next.done);
     if (layout !== undefined && "refused" in layout)
       return settle(() => next.failed(new LayoutRefused(layout.refused)));
     const wanted = layout ?? known.layout;
     try {
       this.#known = next.run
         ? await next.run(known)
-        : await this.#engine.set(this.place, wanted, known.version);
+        : await this.#engine.set(this.place, wanted, known.version, drawer);
     } catch (error) {
       const code = codeOf(error);
       const isLost = UNANSWERED.has(code);
@@ -332,7 +373,9 @@ export class Area {
       if (isLost) this.#isOld = true;
       // It can be sent again and mean the same, which a request to do something
       // cannot.
-      if (isLost && !next.run) this.#unanswered = wanted;
+      if (isLost && next.drawer) {
+        // It waits. If the engine has done it, there is nothing to do any more.
+      } else if (isLost && !next.run) this.#unanswered = wanted;
       else settle(() => next.failed(error));
       return !isLost;
     }
@@ -343,12 +386,17 @@ export class Area {
 
   #show(): void {
     if (this.#known === undefined) return;
-    let layout = this.#known.layout;
-    for (const { apply } of this.#pending) {
+    let { layout, drawer } = this.#known;
+    const { files } = this.#known;
+    for (const { apply, drawer: change } of this.#pending) {
       const next = apply(layout);
       if (next !== undefined && !("refused" in next)) layout = next;
+      if (drawer !== null && change !== undefined) drawer = change(drawer);
     }
-    this.#set({ layout, problem: undefined });
+    // The same one while nothing is new, so that nobody draws it again.
+    const { drawer: shown } = this.#state;
+    if (shown && drawer && isSameDrawer(shown, drawer)) drawer = shown;
+    this.#set({ layout, drawer, files, problem: undefined });
   }
 
   #set(change: Partial<AreaState>): void {
@@ -385,6 +433,14 @@ function settled(state: AreaState, layout: LayoutNode): AreaState {
 
 const lastUsed = (used: readonly string[], tab: string): readonly string[] =>
   used[0] === tab ? used : [tab, ...used.filter((id) => id !== tab)];
+
+const isSameDrawer = (one: Drawer, other: Drawer): boolean =>
+  one.open === other.open &&
+  one.part === other.part &&
+  one.width === other.width &&
+  one.selection === other.selection &&
+  one.compare === other.compare &&
+  one.folder === other.folder;
 
 /** Whether two layouts are the same. The order of their keys is not looked at. */
 export function isSame(one: LayoutNode, other: LayoutNode): boolean {

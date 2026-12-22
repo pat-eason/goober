@@ -24,10 +24,11 @@ export function Shell({
   const screen = screens.find(({ id }) => id === route.screen) ?? screens[0];
   const [crumbs, setCrumbs] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
+  const [drawer, setDrawer] = useState<HTMLElement | null>(null);
   const [meters, setMeters] = useState<HTMLElement | null>(null);
   const slots = useMemo(
-    () => ({ crumbs, actions, meters }),
-    [crumbs, actions, meters],
+    () => ({ crumbs, actions, drawer, meters }),
+    [crumbs, actions, drawer, meters],
   );
   const main = useFocusOnChange(screen.id);
   return (
@@ -37,6 +38,7 @@ export function Shell({
           <Logo />
           <div className="crumbs" ref={setCrumbs} />
           <div className="actions" ref={setActions} />
+          <div className="drawer-buttons" ref={setDrawer} />
         </header>
         <Banner />
         <div className="body">

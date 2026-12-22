@@ -6,11 +6,21 @@
 // connection stops being read. Answers to requests and the other pages are not
 // held up, and the engine applies its rule for slow clients to exactly this
 // subscription.
+//
+// What the engine tells only to whoever asked, such as that the files of a
+// folder have changed, it tells to the connection that asked. So a page asks for
+// it over this one. It ends with the page, and no page can end it for another.
 
-import type { Push, Subscribed } from "@goober/protocol";
-import type { Delivery } from "../../preload/api.ts";
+import type {
+  Method,
+  Outcome,
+  Push,
+  Response,
+  Subscribed,
+} from "@goober/protocol";
+import { appError, type Delivery } from "../../preload/api.ts";
 import { type Address, Connection } from "./connection.ts";
-import { decodeJson, encodeJson, type Frame } from "./frames.ts";
+import { decodeJson, encodeJson, type Frame, FrameError } from "./frames.ts";
 import type { Outlet } from "./outlet.ts";
 
 /**
@@ -29,8 +39,11 @@ export interface FollowerHost {
   readonly backoff: (failures: number) => number;
 }
 
-/** The only request on the connection. */
+/** The first request on the connection. Those of the page come after it. */
 const REQUEST = 1;
+
+/** Requests of the page that may wait for an answer. */
+export const MAX_ASKED = 16;
 
 export class Follower {
   readonly #host: FollowerHost;
@@ -39,6 +52,11 @@ export class Follower {
   /** The last event that was passed on. */
   #seq: number;
   #connection: Connection | undefined;
+  /** The engine tells this connection what happens. */
+  #subscribed = false;
+  /** Counts on across connections, so no answer goes to another request. */
+  #lastId = REQUEST;
+  readonly #asked = new Map<number, (outcome: Outcome) => void>();
   /** Sizes of the messages the page has not dealt with, oldest first. */
   #waiting: number[] = [];
   #waitingBytes = 0;
@@ -67,6 +85,48 @@ export class Follower {
     this.#done();
   }
 
+  /** Whether this is the one that delivers there. */
+  isFor(outlet: Outlet): boolean {
+    return this.#outlet === outlet;
+  }
+
+  /** Send a request over the connection that is told what happens. */
+  async ask(method: Method, params: object): Promise<Outcome> {
+    const connection = this.#connection;
+    if (connection === undefined || !this.#subscribed)
+      return {
+        error: appError("not_connected", "Goober's engine is not connected"),
+      };
+    if (this.#asked.size >= MAX_ASKED)
+      return {
+        error: appError("too_many_requests", "too many requests are open"),
+      };
+    const id = ++this.#lastId;
+    let frame: Buffer;
+    try {
+      frame = encodeJson({ id, method, params });
+    } catch (err) {
+      if (!(err instanceof FrameError)) throw err;
+      return { error: appError("bad_request", "the request is too large") };
+    }
+    return new Promise((settle) => {
+      this.#asked.set(id, settle);
+      connection.send(frame);
+    });
+  }
+
+  /** The connection is over, and nobody is going to answer. */
+  #lose(): void {
+    this.#connection = undefined;
+    this.#subscribed = false;
+    const error = appError(
+      "connection_lost",
+      "the connection to Goober's engine was lost",
+    );
+    for (const settle of this.#asked.values()) settle({ error });
+    this.#asked.clear();
+  }
+
   async #run(): Promise<void> {
     let failures = 0;
     while (!this.#ended) {
@@ -90,7 +150,8 @@ export class Follower {
     return new Promise((resolve) => {
       if (this.#ended) connection.destroy();
       this.#connection = connection;
-      let subscribed = false;
+      this.#subscribed = false;
+      let taken = false;
       const params = { since_seq: this.#seq };
       connection.send(
         encodeJson({ id: REQUEST, method: "events.subscribe", params }),
@@ -98,12 +159,12 @@ export class Follower {
       connection.listen({
         frame: (frame) => {
           if (this.#ended) return;
-          if (this.#take(frame)) subscribed = true;
+          if (this.#take(frame)) taken = true;
           else connection.destroy();
         },
         closed: () => {
-          this.#connection = undefined;
-          resolve(subscribed);
+          this.#lose();
+          resolve(taken);
         },
       });
     });
@@ -111,18 +172,28 @@ export class Follower {
 
   /** Pass a frame on. False when the subscription did not come about. */
   #take({ payload }: Frame): boolean {
-    const message = decodeJson(payload) as
-      | Push
-      | { id: number; result: Subscribed }
-      | { id: number; error: { code: string } };
+    const message = decodeJson(payload) as Push | Response;
     if ("push" in message) {
       this.#post(message, payload.length);
       if (message.push === "event") this.#seq = message.seq;
       if (message.push === "resync_required") this.end();
       return true;
     }
+    if (message.id !== REQUEST) {
+      const settle = this.#asked.get(message.id);
+      this.#asked.delete(message.id);
+      settle?.(
+        "error" in message
+          ? { error: message.error }
+          : { result: message.result },
+      );
+      return true;
+    }
     if ("result" in message) {
-      this.#post({ push: "subscribed", seq: message.result.seq }, 0);
+      const { seq } = message.result as Subscribed;
+      // First, because the page may ask as soon as it hears of it.
+      this.#subscribed = true;
+      this.#post({ push: "subscribed", seq }, 0);
       return true;
     }
     if (message.error.code !== "since_seq_ahead") return false;

@@ -51,6 +51,8 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   // Whoever is new in these lists says in a review which click or key it is. An
   // event, a program or an agent never is a reason.
   expect(using(/\bopenTab\(/)).toEqual([
+    // A click on a file in the drawer, or Return.
+    "files/open.ts",
     // Somebody followed a link, or typed an address.
     "session/address.ts",
     // A click on a thread: on the map, below a message, or "Start a thread".

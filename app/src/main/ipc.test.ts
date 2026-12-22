@@ -68,6 +68,10 @@ beforeEach(() => {
         return { result: { address: SIGN_IN } };
       return { result: "done" };
     },
+    invokeOver: async (outlet: Outlet | undefined, ...args: unknown[]) => {
+      asked.push(["over", outlet && outlets.indexOf(outlet), ...args]);
+      return { result: "watched" };
+    },
     subscribe: (since: number, outlet: Outlet) => {
       asked.push(["subscribe", since]);
       outlets.push(outlet);
@@ -193,6 +197,28 @@ test("a method of the engine is passed on", async () => {
     result: "done",
   });
   expect(asked).toEqual([["channel.create" satisfies Method, params]]);
+});
+
+test("what is told to whoever asked goes over the subscription of that page", async () => {
+  const other = admit();
+  for (const each of [other, page])
+    send(
+      CHANNEL.subscribe,
+      [0],
+      { sender: each, senderFrame: each.mainFrame },
+      [new FakePort()],
+    );
+  asked = [];
+  const params = { workspace_id: "w" };
+  for (const method of ["files.watch", "files.unwatch"] satisfies Method[])
+    expect(await send(CHANNEL.invoke, [method, params])).toEqual({
+      result: "watched",
+    });
+  // Not over the one of the other page, which came first.
+  expect(asked).toEqual([
+    ["over", 1, "files.watch", params],
+    ["over", 1, "files.unwatch", params],
+  ]);
 });
 
 test("only names from the generated list are methods", async () => {
