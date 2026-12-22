@@ -12,7 +12,6 @@ use goober_store::{Id, LayoutPlace, Row, StoreError};
 
 use super::wire;
 use crate::services::agents::{Agents, GOES_ON};
-use crate::services::chat::now_ms;
 use crate::services::waiting::{Item, items};
 use crate::services::workspace::Rows;
 
@@ -23,8 +22,11 @@ pub(super) fn of(
     db: &impl Rows,
     agents: &Agents,
     project: &str,
+    now: i64,
 ) -> Result<Vec<PlaceMarks>, StoreError> {
-    let items = items(db, agents, Some(project), now_ms())?;
+    let mut items = items(db, agents, Some(project), now)?;
+    // Whoever has put something off has decided that it doesn't wait now.
+    items.retain(|it| it.later.is_none());
 
     let runs = db.rows(
         &format!(

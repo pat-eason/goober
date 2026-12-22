@@ -85,7 +85,8 @@ like `<U+202E>`.
 
 **Later** takes an item off the list for a while, for a week at most.
 
-- It is always there under Later, and it doesn't count until it is back.
+- It is always there under Later, and it doesn't count until it is back. No tab and no
+  session says that it waits. In its chat or its terminal you can still answer it.
 - It comes back at the time you chose. If your Mac was asleep then, it is back soon
   after it wakes up. Restarting Goober changes nothing about it.
 - It comes back at once when there is something new, such as another question from the
