@@ -122,8 +122,8 @@ mod tests {
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
     use crate::history::{
-        projections, seed_chat, seed_decisions, seed_first, seed_inbox, seed_layout, seed_plans,
-        seed_tasks, seed_viewed,
+        projections, seed_chat, seed_decisions, seed_every_decision, seed_first, seed_inbox,
+        seed_layout, seed_plans, seed_tasks, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -548,6 +548,137 @@ mod tests {
         let filled = projections(dir.path());
         store.rebuild_projections().expect("rebuilds");
         assert!(projections(dir.path()) == filled && filled != migrated);
+    }
+
+    /// What the schema has that belongs to `decision_option` or names it, but for
+    /// the table itself.
+    fn around_the_answers(dir: &std::path::Path) -> Vec<(String, String, Option<String>)> {
+        let db = crate::history::raw(dir);
+        let mut all = db
+            .prepare(
+                "SELECT type, name, sql FROM sqlite_schema
+                 WHERE name <> 'decision_option'
+                   AND (tbl_name = 'decision_option' OR sql LIKE '%decision_option%')
+                 ORDER BY type, name",
+            )
+            .expect("prepares");
+        let rows = all.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+        rows.expect("runs")
+            .collect::<rusqlite::Result<_>>()
+            .expect("reads")
+    }
+
+    /// The table of the answers is made again with one more place. Every decision
+    /// is as it was, in whatever state, and what was deleted stays that.
+    #[test]
+    fn own_answer_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "own_answer");
+        let world = seed_first(&store);
+        let world = seed_chat(&store, world);
+        let world = seed_tasks(&store, world);
+        let world = seed_plans(&store, world);
+        let world = seed_decisions(&store, world);
+        let world = seed_every_decision(&store, world);
+        store.close().expect("closes");
+        let before = projections(dir.path());
+        let around = around_the_answers(dir.path());
+        assert_eq!(before["decision"].len(), 6);
+        assert_eq!(before["decision_option"].len(), 14);
+        for table in ["decision_told", "decision_asked", "decision_block"] {
+            assert_eq!(before[table].len(), 1, "{table}");
+        }
+        let names: Vec<_> = around.iter().map(|it| it.1.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "decision_option_message",
+                "sqlite_autoindex_decision_option_1",
+                "sqlite_autoindex_decision_option_2",
+                "decision",
+                "decision_asked",
+                "decision_told",
+                "decision_version",
+                "decision_option_in_order",
+                "decision_option_is_fixed",
+            ]
+        );
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        assert_eq!(store.opened().from_version, 14);
+        let check = |store: &crate::Store, after: &str| {
+            assert!(projections(dir.path()) == before, "{after}");
+            assert_eq!(around_the_answers(dir.path()), around, "{after}");
+            let db = crate::history::raw(dir.path());
+            let broken = db
+                .query_row("PRAGMA foreign_key_check", [], |row| {
+                    row.get::<_, String>(0)
+                })
+                .optional();
+            assert_eq!(broken.expect("runs"), None, "{after}");
+            // No row brings back a text that was deleted, and the others have
+            // theirs.
+            let texts = store.read(|r| {
+                r.query(
+                    "SELECT c.body FROM decision_option AS o
+                       LEFT JOIN content AS c ON c.id = o.text_content_id
+                     ORDER BY o.decision_id, o.revision, o.position",
+                    [],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+            });
+            let texts = texts.expect("reads");
+            assert_eq!(texts.len(), 14, "{after}");
+            assert_eq!(texts.iter().filter(|it| it.is_none()).count(), 2, "{after}");
+        };
+        check(&store, "the migration");
+        store.rebuild_projections().expect("rebuilds");
+        check(&store, "a rebuild");
+        store.close().expect("closes");
+        let deleted = crate::history::testing::Canary::any_of(
+            [
+                "purged question",
+                "purged reason",
+                "purged first answer",
+                "purged second answer",
+            ]
+            .map(|name| world.canary(name)),
+        );
+        // Neither the backup that was made before it.
+        assert_eq!(deleted.files(dir.path()), []);
+
+        // There is a fifth place now, and no sixth.
+        let store = crate::Store::open(dir.path()).expect("opens");
+        let id = world.id("open decision").clone();
+        let add = |at: i64| {
+            let id = id.clone();
+            store.write(move |tx| {
+                let text = tx.text(ContentKind("decision"), format!("Answer {at}"));
+                let row = RowChange::insert(
+                    "decision_option",
+                    [("id", (&Id::new()).into())],
+                    [
+                        ("decision_id", (&id).into()),
+                        ("revision", 1i64.into()),
+                        ("position", at.into()),
+                        ("text_content_id", (&text).into()),
+                        ("written_by", "user".into()),
+                        ("created_seq", Value::SEQ),
+                    ],
+                );
+                let event = NewEvent::new(Actor::User, "test.added", "decision", &id);
+                tx.append(event.row(row))
+            })
+        };
+        assert!(matches!(add(4), Err(StoreError::Constraint(_))));
+        for at in 3..=5 {
+            add(at).expect("there is room");
+        }
+        assert!(matches!(add(6), Err(StoreError::Constraint(_))));
+        let filled = projections(dir.path());
+        assert_eq!(filled["decision_option"].len(), 17);
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled);
     }
 
     #[test]
