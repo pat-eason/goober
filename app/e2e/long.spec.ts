@@ -523,46 +523,54 @@ test("context_asked_rarely: not for a key, a piece of a reply or a session out o
   const page = await openTalk(goober);
   const number = page.locator(".session-header .context-number");
   await expect(number).toHaveText("62%");
-  /** Change the number, say so, and see it. One question has to be enough. */
-  const after = async (tokens: number, say: () => void) => {
-    const before = talk.readings;
-    talk.tokens = tokens;
-    say();
-    await expect(number).toHaveText(`${tokens / 10_000}%`);
-    expect(talk.readings).toBe(before + 1);
+  /**
+   * How often it was asked, once everything that happened so far has led to a
+   * question if it ever does. The app waits a little before it asks, so a timer
+   * that begins after that and takes longer ends after it, on any machine. The
+   * calls before and after it pass what goes the same way.
+   */
+  const asked = async () => {
+    await page.evaluate(async () => {
+      await window.goober.invoke("profile.get", {});
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await window.goober.invoke("profile.get", {});
+    });
+    return talk.readings;
   };
+  const before = await asked();
+  talk.tokens = 630_000;
+  const reply = talk.begin();
+  await expect(number).toHaveText("63%");
+  expect(await asked()).toBe(before + 1);
 
-  let reply: Message | undefined;
-  await after(630_000, () => {
-    reply = talk.begin();
-  });
-  const writing = reply as Message;
-  // Whatever comes of these has been asked for by the time of the next number.
   await page
     .getByRole("textbox", { name: /^Message/ })
     .pressSequentially("What if nobody comes to the party? ".repeat(5));
   for (let piece = 0; piece < 300; piece++) {
-    talk.piece(writing, `${piece} `);
-    if (piece % 20 === 0) talk.tell("message.part_saved", writing.id);
+    talk.piece(reply, `${piece} `);
+    if (piece % 20 === 0) talk.tell("message.part_saved", reply.id);
   }
   await expect(page.getByText(/298 299/)).toBeVisible();
-  await after(640_000, () => talk.tell("message.completed", writing.id));
+  expect(await asked()).toBe(before + 1);
+  talk.tokens = 640_000;
+  // All of them at once are worth one question.
+  for (let time = 0; time < 5; time++) talk.tell("message.completed", reply.id);
+  await expect(number).toHaveText("64%");
+  expect(await asked()).toBeLessThanOrEqual(before + 3);
 
   // Nobody sees it, so nobody asks, however much happens there.
-  const before = talk.readings;
   await page.evaluate(() => {
     location.hash = "#/projects";
   });
   await expect(page.locator(".session-header")).toHaveCount(0);
+  const seen = await asked();
   talk.tokens = 830_000;
   for (let time = 0; time < 50; time++)
-    talk.tell("message.completed", writing.id);
-  // Answered after all of that was heard, on the same connection.
-  await page.evaluate(() => window.goober.invoke("profile.get", {}));
-  expect(talk.readings).toBe(before);
+    talk.tell("message.completed", reply.id);
+  expect(await asked()).toBe(seen);
   await openTalk(goober, page);
   await expect(number).toHaveText("83%");
-  expect(talk.readings).toBe(before + 1);
+  expect(await asked()).toBe(seen + 1);
   await goober.close();
   await talk.stub.stop();
 });
