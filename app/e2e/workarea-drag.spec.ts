@@ -93,6 +93,20 @@ class Hand {
 
   /** What another window does, once the panes stand like that here. */
   async arrange(layout: LayoutNode): Promise<WorkLayout> {
+    // The engine takes nothing that was made before it had the last change of the
+    // page. Tabs without room are not drawn, so only the others are compared.
+    await expect
+      .poll(async () => {
+        const stored = stacksIn((await this.desk.stored()).layout);
+        const { tabs, fronts } = await this.places();
+        const has = stored.map((it, at) => [
+          it.active,
+          it.tabs.map(({ id }) => id).filter((id) => tabs[at]?.includes(id)),
+        ]);
+        const shown = tabs.map((ids, at) => [fronts[at], ids]);
+        return JSON.stringify(has) === JSON.stringify(shown);
+      })
+      .toBe(true);
     await this.desk.arrange(layout);
     await expect
       .poll(async () => {
@@ -112,8 +126,9 @@ class Hand {
   async places(): Promise<{
     area: Rect;
     panes: Rect[];
-    /** The ids of those in each. */
+    /** The ids of those in each, and of the one in front. */
     tabs: string[][];
+    fronts: (string | null)[];
     row: number;
   }> {
     return this.page.evaluate(() => {
@@ -134,6 +149,10 @@ class Hand {
             ({ dataset }) => dataset.tab ?? "",
           ),
         ),
+        fronts: rows.map((row) => {
+          const front = row.querySelector<HTMLElement>(".tab[data-front]");
+          return front?.dataset.tab ?? null;
+        }),
         panes: rows.map(box).map((row) => {
           const below = panels.find(
             ({ x, y }) => x === row.x && y === row.y + row.height,
