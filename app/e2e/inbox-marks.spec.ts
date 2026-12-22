@@ -1,0 +1,196 @@
+// What waits, on the rows of the sidebar, and that a build that is over goes from
+// everywhere once somebody has looked at it. With stand-ins for the provider and
+// for the coding tools.
+
+import type { Locator, Page } from "@playwright/test";
+import { type Run, startRun } from "./tools.ts";
+import {
+  askDecision,
+  chooseInMenu,
+  countOn,
+  deskAway,
+  failSetup,
+  goHome,
+  headingOn as heading,
+  inboxOf,
+  itemOn,
+  listOn,
+  talkAway,
+  waitsFor,
+} from "./waiting.ts";
+import { expect, test, violations, type Workspace } from "./workspace.ts";
+
+/** The row of a project, and what it has at its end. */
+const rowOf = (page: Page, project: string): Locator =>
+  page.locator(".tree-line", { hasText: project });
+const markOf = (page: Page, project: string): Locator =>
+  rowOf(page, project).locator(".tree-waiting");
+const amberIn = (place: Locator): Locator => place.locator("[data-waiting]");
+
+/** Whether something was there at any moment from here on. */
+async function watch(page: Page, selector: string, text: string) {
+  await page.evaluate(
+    ([selector, text]) => {
+      const seen = window as unknown as { wasThere: boolean };
+      const look = () => {
+        for (const row of document.querySelectorAll(".tree-line"))
+          if (row.textContent?.includes(text) && row.querySelector(selector))
+            seen.wasThere = true;
+      };
+      seen.wasThere = false;
+      look();
+      new MutationObserver(look).observe(document.body, {
+        childList: true,
+        subtree: true,
+      });
+    },
+    [selector, text] as const,
+  );
+  return () =>
+    page.evaluate(() => (window as unknown as { wasThere: boolean }).wasThere);
+}
+
+async function finish(ws: Workspace, project: string): Promise<Run> {
+  const run = await startRun(ws, project);
+  await run.works();
+  await run.fire("Stop");
+  await run.ends();
+  return run;
+}
+const openRuns = async (ws: Workspace) =>
+  (await inboxOf(ws)).items.flatMap(({ about }) => about.run_id ?? []);
+
+test("inbox_rows: what has no row of its own is on that of its project, and leads to it", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session, project } = await talkAway(ws);
+  const { channel_id } = await ws.call("project.get", { id: project });
+  await expect(page.locator(".tree-waiting")).toHaveCount(0);
+  await failSetup(ws, channel_id);
+  const mark = markOf(page, "Gift cards");
+  await expect(mark).toHaveAccessibleName(
+    /^.?Gift cards.?: The setup of a workspace failed\. Show it$/,
+  );
+  await expect(amberIn(mark)).toHaveCount(1);
+  // Pulsing is for a tab where somebody waits for an answer.
+  expect(
+    await mark.evaluate((it) => it.getAnimations({ subtree: true })),
+  ).toEqual([]);
+
+  // What waits in a tab is on the row of its session, and nowhere twice.
+  const wasThere = await watch(page, ".tree-waiting", "checkout");
+  await askDecision(ws, session, "Which color?");
+  const tree = page.locator(".tree");
+  await expect(amberIn(tree.locator(".tree-session"))).toHaveCount(1);
+  await expect(countOn(page)).toHaveText("2 waiting");
+  await expect(amberIn(tree)).toHaveCount(2);
+  expect(await wasThere()).toBe(false);
+  expect(await violations(page)).toEqual([]);
+
+  await mark.click();
+  await expect(heading(page)).toHaveText("The setup of a workspace failed");
+  await expect(itemOn(page)).toBeFocused();
+  await chooseInMenu(ws, "back");
+  await expect(page.locator("h1")).toHaveText("Margo");
+});
+
+test("inbox_rows_quiet: a build that is over is no one who waits", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const desk = await deskAway(ws);
+  await ws.open("agents");
+  const mark = markOf(page, "checkout");
+  for (let count = 1; count <= 2; count++) {
+    await finish(ws, desk.project);
+    await expect(countOn(page)).toHaveText(`${count} waiting`);
+  }
+  await expect(mark).toHaveAccessibleName(
+    /: Two things are waiting for you\. Show it$/,
+  );
+  await expect(mark).toContainText("2");
+  await expect(amberIn(mark)).toHaveCount(0);
+
+  // One that asks and that nobody has a tab of is on the project as well.
+  const run = await startRun(ws, desk.project);
+  await run.works();
+  await run.asks();
+  await expect(mark).toContainText("3");
+  await expect(amberIn(mark)).toHaveCount(1);
+  // As soon as it has a tab, it is on the row of that session.
+  await desk.press("Meta+u");
+  await expect(amberIn(page.locator(".tree-session"))).toHaveCount(1);
+  await expect(mark).toContainText("2");
+  await expect(amberIn(mark)).toHaveCount(0);
+});
+
+test("inbox_run_seen_on_open: whoever opens a build has seen it, on every way there", async ({
+  ws,
+}) => {
+  const desk = await deskAway(ws);
+  const { page, project, session } = desk;
+  await ws.open("agents");
+  const runs: Run[] = [];
+  for (let count = 1; count <= 4; count++) {
+    runs.push(await finish(ws, project));
+    await expect(countOn(page)).toHaveText(`${count} waiting`);
+  }
+  // The engine tells every window, and each asks it again.
+  const [byKey, byButton, byAddress, byOther] = runs.map(({ id }) => id);
+  expect(await openRuns(ws)).toEqual([byKey, byButton, byAddress, byOther]);
+
+  await desk.press("Meta+u");
+  await expect(countOn(page)).toHaveText("3 waiting");
+  await expect.poll(() => openRuns(ws)).toEqual([byButton, byAddress, byOther]);
+
+  await goHome(ws);
+  await expect(heading(page)).toHaveText("A build is finished");
+  // To read of it is not to have seen it.
+  expect(await openRuns(ws)).toEqual([byButton, byAddress, byOther]);
+  await itemOn(page).getByRole("button", { name: "Open terminal" }).click();
+  await expect(countOn(page)).toHaveText("2 waiting");
+  await expect.poll(() => openRuns(ws)).toEqual([byAddress, byOther]);
+
+  await ws.open("projects", "session", session, "run", byAddress ?? "");
+  await expect(countOn(page)).toHaveText("1 waiting");
+  await expect.poll(() => openRuns(ws)).toEqual([byOther]);
+
+  // Somebody looks at the last one in another window.
+  await ws.call("coding_run.seen", { id: byOther ?? "" });
+  await expect(countOn(page)).toHaveCount(0);
+});
+
+test("inbox_untrusted_text: what somebody else wrote is text and nothing more", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  let alerts = 0;
+  page.on("dialog", (dialog) => {
+    alerts += 1;
+    void dialog.dismiss();
+  });
+  await askDecision(
+    ws,
+    session,
+    "Is <img src=x onerror=alert(1)> [safe](javascript:alert(1))?",
+    [
+      "- <b>Yes</b>, see https://example.com/a",
+      "- No\u202e, **never**",
+      "take: 1 | because: <script>alert(1)</script> says so",
+    ],
+  );
+  await waitsFor(ws, "decision_open");
+  await goHome(ws);
+  await expect(heading(page)).toHaveText(
+    "Is <img src=x onerror=alert(1)> [safe](javascript:alert(1))?",
+  );
+  await expect(itemOn(page)).toContainText("<b>Yes</b>, see https://example");
+  await expect(itemOn(page)).toContainText("No<U+202E>, **never**");
+  await expect(itemOn(page)).toContainText("<script>alert(1)</script> says so");
+  await expect(listOn(page).locator("img, b, script, strong")).toHaveCount(0);
+  // Goober's own ways are within the app.
+  await expect(listOn(page).locator('a:not([href^="#/"])')).toHaveCount(0);
+  expect(alerts).toBe(0);
+});

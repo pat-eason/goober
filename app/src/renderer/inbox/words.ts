@@ -35,6 +35,12 @@ export function headline(open: number): string {
   return `${number} things are waiting for you`;
 }
 
+/** On the row of a project. A single one is said as it is on Home. */
+export const inProject = (items: readonly InboxItem[]): string =>
+  items.length === 1 && items[0] !== undefined
+    ? items[0].title
+    : headline(items.length);
+
 /** Command and U where there is nowhere to go. */
 export const NOTHING = "Nothing is waiting for you.";
 export const NOTHING_ELSE = "Nothing else is waiting for you.";

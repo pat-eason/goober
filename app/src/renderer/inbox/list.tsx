@@ -58,7 +58,11 @@ function Items({ list }: { list: List }) {
   const rest = items.length - few.length;
   const groups = [...Map.groupBy(shown, ({ item }) => item.class)];
   return (
-    <section className="home-waiting" aria-labelledby={id}>
+    <section
+      className="home-waiting"
+      aria-labelledby={id}
+      data-tour-part="inbox"
+    >
       <header className="waiting-top">
         <h2 id={id} ref={heading} tabIndex={-1}>
           {headline(now?.count.open ?? items.length)}
