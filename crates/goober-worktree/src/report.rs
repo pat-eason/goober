@@ -9,7 +9,11 @@
 //! Nothing in the worktree or in the repository runs. The filters that its
 //! settings name are off, also those that the user's own settings name. A file
 //! that only a filter knows to be unchanged can then be in the list of changed
-//! ones, which does no harm.
+//! ones, which does no harm. The report says when that can be.
+//!
+//! What git says goes by its own record of the files, and a program that ran in
+//! the worktree can have changed that record. Whoever shows a report has to say
+//! so.
 //!
 //! A report has a [seal](Report::seal): a digest of everything that the reader
 //! could have seen in it, and of the size, time and number of every file that is
@@ -31,6 +35,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::Refused;
 use crate::git::{About, Git, Question, Takes};
+use crate::leave::{check_shared, early_head, has_barely_begun};
 use crate::linked::{Linked, is_missing};
 use crate::look::HONEST;
 use crate::place::{NO_LINKS, path_of};
@@ -105,6 +110,10 @@ pub struct Item {
 pub struct Report {
     pub groups: Vec<Group>,
     pub head: Option<Head>,
+    /// Some settings name filters, and those were off. A file that only a filter
+    /// knows to be unchanged can be among the changed ones. The seal leaves this
+    /// out: a yes is for what is in the lists, and they are in it.
+    pub filters_off: bool,
     digest: [u8; 32],
 }
 
@@ -182,6 +191,31 @@ struct Listed {
     submodules: Vec<Vec<u8>>,
 }
 
+/// What git says about a worktree. None is what it could not say.
+struct Said {
+    filters_off: bool,
+    status: Option<Status>,
+    listed: Option<Listed>,
+    head: Option<Head>,
+    commits: (Kind, Texts),
+}
+
+impl Said {
+    /// For a record that git [cannot be asked about](has_barely_begun). Nobody
+    /// knows anything then, except that nothing is in an empty folder.
+    fn without_git(folder: &OwnedFd, git_dir: &Path) -> Self {
+        let empty = is_empty(folder);
+        let no_commit = empty && early_head(git_dir).is_none();
+        Self {
+            filters_off: false,
+            status: empty.then(Status::default),
+            listed: empty.then(Listed::default),
+            head: None,
+            commits: (Kind::DetachedCommit, (Vec::new(), 0, no_commit)),
+        }
+    }
+}
+
 impl Git {
     /// Say what is in the worktree `tree` of `repository`. `copied` are the
     /// files that the user wants copied from the main checkout.
@@ -191,24 +225,8 @@ impl Git {
         tree: &Linked,
         copied: &[String],
     ) -> Result<Report, Refused> {
-        let about = About::Pinned {
-            git_dir: &tree.git_dir,
-            work_tree: tree.path(),
-        };
-        let quiet = quiet(&self.settings(about).await?);
-        let head = self.head(about).await;
-
-        let status = match &quiet {
-            Some(quiet) => self.status(quiet, about).await,
-            None => None,
-        };
-        let status_known = status.is_some();
-        let status = status.unwrap_or_default();
-        let listed = self.listed(about).await;
-        let listed_known = listed.is_some();
-        let listed = listed.unwrap_or_default();
-        let commits = self.only_here(about, head.as_ref().ok()).await;
-
+        // Otherwise git would speak of another repository.
+        check_shared(&repository.common_dir, &tree.git_dir)?;
         // The folder that was opened, whatever the path leads to by now.
         let folder = tree.folder.try_clone().map_err(|_| UNREADABLE)?;
         let (git_dir, main, copied) = (
@@ -216,7 +234,25 @@ impl Git {
             repository.top.clone(),
             copied.to_owned(),
         );
-        let head = head.ok();
+        let said = if has_barely_begun(&git_dir) {
+            let folder = folder.try_clone().map_err(|_| UNREADABLE)?;
+            let git_dir = git_dir.clone();
+            let looked = tokio::task::spawn_blocking(move || Said::without_git(&folder, &git_dir));
+            looked.await.map_err(|_| UNREADABLE)?
+        } else {
+            self.said(tree).await?
+        };
+        let Said {
+            filters_off,
+            status,
+            listed,
+            head,
+            commits,
+        } = said;
+        let status_known = status.is_some();
+        let status = status.unwrap_or_default();
+        let listed_known = listed.is_some();
+        let listed = listed.unwrap_or_default();
         let of_head = head.clone();
         let made = tokio::task::spawn_blocking(move || {
             let mut nested = Nested::default();
@@ -262,7 +298,29 @@ impl Git {
         Ok(Report {
             groups,
             head,
+            filters_off,
             digest,
+        })
+    }
+
+    /// Ask git everything that only it can say about `tree`.
+    async fn said(&self, tree: &Linked) -> Result<Said, Refused> {
+        let about = About::Pinned {
+            git_dir: &tree.git_dir,
+            work_tree: tree.path(),
+        };
+        let quiet = quiet(&self.settings(about).await?);
+        let head = self.head(about).await.ok();
+        let status = match &quiet {
+            Some(quiet) => self.status(quiet, about).await,
+            None => None,
+        };
+        Ok(Said {
+            filters_off: quiet.as_deref().is_some_and(has_filters),
+            status,
+            listed: self.listed(about).await,
+            commits: self.only_here(about, head.as_ref()).await,
+            head,
         })
     }
 
@@ -438,6 +496,11 @@ fn quiet(names: &[String]) -> Option<Vec<String>> {
         ]);
     }
     Some(settings)
+}
+
+/// Whether [`quiet`] had a filter to turn off.
+fn has_filters(quiet: &[String]) -> bool {
+    quiet.iter().any(|it| it.starts_with("filter."))
 }
 
 fn head_text(head: Option<&Head>) -> String {
@@ -622,6 +685,16 @@ impl Inside {
     }
 }
 
+/// Whether there is nothing in a worktree but its own `.git` file.
+fn is_empty(folder: &OwnedFd) -> bool {
+    let entries = openat(folder, ".", FOLDER, Mode::empty()).and_then(|it| Dir::read_from(&it));
+    entries.is_ok_and(|mut entries| {
+        entries.all(|it| {
+            it.is_ok_and(|it| matches!(it.file_name().to_bytes(), b"." | b".." | b".git"))
+        })
+    })
+}
+
 fn has_anything(folder: &OwnedFd, path: &str) -> bool {
     let folder = openat(folder, path, FOLDER, Mode::empty());
     let entries = folder.and_then(|it| Dir::read_from(&it));
@@ -725,5 +798,26 @@ impl<'a> Writer<'a> {
 
     fn done(self) -> (Vec<Group>, [u8; 32]) {
         (self.groups, self.seal.0.finalize().into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filters_are_turned_off_and_told() {
+        let off = |names: &[&str]| {
+            let names: Vec<_> = names.iter().map(|it| (*it).to_owned()).collect();
+            quiet(&names)
+        };
+        let none = off(&["core.bare", "filter.odd", "user.name"]).expect("all have names");
+        assert_eq!(none, HONEST);
+        assert!(!has_filters(&none));
+        let some = off(&["core.bare", "filter.lfs.required", "filter.lfs.clean"]);
+        let some = some.expect("all have names");
+        assert!(has_filters(&some));
+        assert_eq!(some.len(), HONEST.len() + 4, "each once: {some:?}");
+        assert_eq!(off(&["filter.a=b.clean"]), None);
     }
 }

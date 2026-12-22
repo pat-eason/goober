@@ -54,18 +54,29 @@ impl Reader<'_> {
 
 impl WriteTx<'_> {
     /// Remember that the user has seen this file with these contents. This is no
-    /// event, so nobody hears of it and a rebuild does not touch it.
+    /// event, so nobody hears of it from the log and a rebuild does not touch it.
+    ///
+    /// A workspace has no more than `most` marks. The oldest ones go for a new
+    /// one. Nobody can say which marks are for files that are not there any more,
+    /// because no path is stored.
     ///
     /// Call it only for a workspace that is not forgotten: nothing would ever
     /// take the mark away.
-    pub fn mark_viewed(&mut self, workspace: &str, path: &str, content_id: &str) -> Result<()> {
+    pub fn mark_viewed(
+        &mut self,
+        workspace: &str,
+        path: &str,
+        content_id: &str,
+        most: usize,
+    ) -> Result<()> {
         let seq = self.newest_event()?.unwrap_or(0);
+        // Between two events many files can be marked. So this always makes a new
+        // row, and the oldest mark is the one with the oldest row.
         self.db
             .prepare_cached(
-                "INSERT INTO file_viewed (workspace_id, path_digest, content_digest, seq)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT DO UPDATE SET content_digest = excluded.content_digest,
-                                           seq = excluded.seq",
+                "INSERT OR REPLACE INTO file_viewed
+                   (workspace_id, path_digest, content_digest, seq)
+                 VALUES (?1, ?2, ?3, ?4)",
             )?
             .execute((
                 workspace,
@@ -73,15 +84,23 @@ impl WriteTx<'_> {
                 digest("content", workspace, path, content_id),
                 seq,
             ))?;
+        self.db
+            .prepare_cached(
+                "DELETE FROM file_viewed WHERE rowid IN (
+                   SELECT rowid FROM file_viewed WHERE workspace_id = ?1
+                   ORDER BY seq DESC, rowid DESC LIMIT -1 OFFSET ?2)",
+            )?
+            .execute((workspace, i64::try_from(most).unwrap_or(i64::MAX)))?;
         Ok(())
     }
 
-    /// Take the mark away, if there is one.
-    pub fn unmark_viewed(&mut self, workspace: &str, path: &str) -> Result<()> {
-        self.db
+    /// Take the mark away. Returns whether there was one.
+    pub fn unmark_viewed(&mut self, workspace: &str, path: &str) -> Result<bool> {
+        let gone = self
+            .db
             .prepare_cached("DELETE FROM file_viewed WHERE workspace_id = ?1 AND path_digest = ?2")?
             .execute([workspace, &digest("path", workspace, path, "")])?;
-        Ok(())
+        Ok(gone > 0)
     }
 }
 

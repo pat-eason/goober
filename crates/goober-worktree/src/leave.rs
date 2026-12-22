@@ -10,13 +10,22 @@
 //!   that is not finished, the repositories of submodules, or a lock that the
 //!   user has put on it.
 //!
+//! A record says in `commondir` which repository it is a part of, and git goes by
+//! that. A program that ran in the worktree can have changed it. Then git would
+//! look for lost commits in the history of another repository, find none, and a
+//! branch for them would be made over there. So nothing is asked and nothing is
+//! cleared unless that file leads to the repository that has the record. Only a
+//! record that git was stopped over before it wrote the file can go without. Git
+//! is asked nothing about that one, and the repository is asked about the commit
+//! that its HEAD names.
+//!
 //! `git worktree remove` clears one record and no other. But it goes by the
 //! path, and it deletes a folder that it finds there, with the ignored files in
 //! it. Somebody can put the folder back at just that moment. So the record gets
 //! another path before, where nothing is and nobody would put anything.
 
 use std::fs::File;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{Mode, OFlags, openat, renameat};
@@ -25,9 +34,9 @@ use crate::error::{Refused, cannot_write};
 use crate::git::{About, Git, Takes};
 use crate::linked::is_missing;
 use crate::place::open_stored;
-use crate::record::{find_record, is_unfinished};
+use crate::record::{find_record, first_line, is_unfinished, shares_with};
 use crate::report::operations;
-use crate::repository::{Repository, is_id};
+use crate::repository::{Repository, UNREADABLE, is_id};
 
 /// What became of the record of a worktree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,18 +102,29 @@ impl Git {
         git_dir: &Path,
         branch: &str,
     ) -> Result<Option<Rescued>, Refused> {
-        let about = repository.about_record(git_dir);
-        let Ok(head) = self.head(about).await else {
-            // Git was stopped before it had written the HEAD of a new worktree.
-            // Nobody can have made a commit there.
-            return if is_unfinished(git_dir) {
-                Ok(None)
-            } else {
-                Err(NOT_RESCUED)
+        check_shared(&repository.common_dir, git_dir)?;
+        let (about, commit) = if has_barely_begun(git_dir) {
+            // The repository knows its commits without this record.
+            match early_head(git_dir) {
+                Some(head) if is_id(&head) => (repository.about(), head),
+                Some(head) if !head.starts_with("ref: ") => return Err(NOT_RESCUED),
+                _ => return Ok(None),
+            }
+        } else {
+            let about = repository.about_record(git_dir);
+            let Ok(head) = self.head(about).await else {
+                // Git was stopped before it had written the HEAD of a new
+                // worktree. Nobody can have made a commit there.
+                return if is_unfinished(git_dir) {
+                    Ok(None)
+                } else {
+                    Err(NOT_RESCUED)
+                };
             };
-        };
-        let Some(commit) = head.commit.filter(|_| head.branch.is_none()) else {
-            return Ok(None);
+            let Some(commit) = head.commit.filter(|_| head.branch.is_none()) else {
+                return Ok(None);
+            };
+            (about, commit)
         };
         if self.count_only(about, &commit, None).await == Ok(0) {
             return Ok(None);
@@ -156,6 +176,11 @@ impl Git {
     ) -> Result<(Cleared, Option<Rescued>), Refused> {
         let nowhere = nowhere(path);
         let mut rescued = None;
+        let (common_dir, first) = (repository.common_dir.clone(), path.to_owned());
+        let looked = tokio::task::spawn_blocking(move || has_record(&common_dir, &first));
+        if !looked.await.unwrap_or(Err(NOT_CLEARED))? {
+            return Ok((Cleared::Gone, None));
+        }
         // Both, because an engine may have ended in between.
         for at in [path, &nowhere] {
             let (common_dir, there) = (repository.common_dir.clone(), at.to_owned());
@@ -219,7 +244,7 @@ impl Git {
         let asked = self.ask(repository.about(), Takes::Look, &question, Vec::new());
         let answer = asked.await?;
         if !answer.worked() {
-            return Err(crate::repository::UNREADABLE);
+            return Err(UNREADABLE);
         }
         let text = String::from_utf8_lossy(&answer.output).into_owned();
         let found = text.lines().find_map(|line| {
@@ -246,10 +271,50 @@ pub(crate) struct Branch {
 }
 
 /// Whether git has a record of the worktree at `path`, also when somebody was in
-/// the middle of clearing it.
+/// the middle of clearing it. Refused when there is one that leads to another
+/// repository, because nobody can say whose it is.
 pub fn has_record(common_dir: &Path, path: &Path) -> Result<bool, Refused> {
-    let found = |path: &Path| find_record(common_dir, path).map(|it| it.is_some());
-    Ok(found(path)? || found(&nowhere(path))?)
+    let mut found = false;
+    for at in [path, &nowhere(path)] {
+        if let Some(record) = find_record(common_dir, at)? {
+            check_shared(common_dir, &record.git_dir)?;
+            found = true;
+        }
+    }
+    Ok(found)
+}
+
+/// Check that git takes the record in `git_dir` for a part of this repository,
+/// or that it [has barely begun](has_barely_begun).
+pub(crate) fn check_shared(common_dir: &Path, git_dir: &Path) -> Result<(), Refused> {
+    if shares_with(git_dir, common_dir) || has_barely_begun(git_dir) {
+        Ok(())
+    } else {
+        Err(UNREADABLE)
+    }
+}
+
+/// Git was stopped before it had written which repository the record is a part
+/// of. It comes to that before there is anything to work with. But a program can
+/// make a record look like this later, and it can add what git needs to take the
+/// record for a repository of its own. So git is asked nothing about it, and
+/// whoever wants to know what is in the worktree has to be told that nobody
+/// looked.
+pub(crate) fn has_barely_begun(git_dir: &Path) -> bool {
+    let shared = git_dir.join("commondir").symlink_metadata();
+    is_unfinished(git_dir) && shared.is_err_and(|it| it.kind() == ErrorKind::NotFound)
+}
+
+/// What is checked out, by the HEAD of a record that has barely begun. None when
+/// git had not come to that. Older versions write zeros first.
+pub(crate) fn early_head(git_dir: &Path) -> Option<String> {
+    let head = git_dir.join("HEAD");
+    if head.symlink_metadata().is_err_and(|it| is_missing(&it)) {
+        return None;
+    }
+    let head = first_line(&head).unwrap_or_default();
+    let is_nothing = is_id(&head) && head.bytes().all(|it| it == b'0');
+    (!is_nothing).then_some(head)
 }
 
 /// Whether a record has something in it that is nowhere else.

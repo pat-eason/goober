@@ -714,6 +714,16 @@ files that git was told not to look at, a rebase or merge that is not finished,
 submodules, and runs of coding agents that are parked there. What cannot be
 checked is listed as that. Looking starts no program but git, and changes nothing.
 
+**What git cannot see is not in there.** Goober asks git what differs from the
+last commit. Git trusts its own record of the files in this folder, and does not
+read a file again that looks the same in that record. A program that ran in the
+folder can have changed the record, and so keep a change off the list. The dialog
+says so under every report. Nothing is deleted: the folder goes to the Trash with
+everything in it, and can be put back. The other way round, a file that a filter
+manages, such as Git LFS, can be listed although nothing was done to it, because
+no filter runs for the report. The dialog says that too, with the changed files,
+when any settings name a filter.
+
 **Your yes is for what you saw.** It carries a digest of the report, with the
 size, time and number of every file that is named. If anything of it has changed,
 you are asked again. An ignored folder, such as `node_modules`, is one line, and
@@ -740,7 +750,14 @@ deletes a folder that it finds at the path of the record, so the record is given
 path first at which there is nothing. The record stays when something is in it
 that is nowhere else, such as an unfinished rebase or the repository of a
 submodule. What goes with it is which changes were staged, and the list of
-commits that this worktree was once at (`git reflog`).
+commits that this worktree was once at (`git reflog`). The record says which
+repository it belongs to, and git looks there for lost commits. If a program has
+changed that to another repository, there is no report, nothing is moved, nothing
+is cleared, and no branch is made anywhere. A record that doesn't say it, and has
+git's own mark for one that it is still making, is what git leaves when it is
+stopped early. A program can fake that, so git is not asked about such a record.
+The report then says that nobody could look, unless the folder is empty, and a
+commit that the record names gets its branch all the same.
 
 **Getting it back.** A folder that is put back, by you or by Goober, gets a new
 record, and no file in it but its one-line `.git` file is changed. Nothing is ever
@@ -843,7 +860,8 @@ and Goober looks by itself. So all of this goes through one place,
 - **A viewed file is one that you have seen as it is.** The mark is for the
   contents that were on screen. When an agent writes to the file afterwards, it
   does not count any more. No tool can set one. The database has the id of the
-  workspace and digests for it, and neither the path nor the contents.
+  workspace and digests for it, and neither the path nor the contents. What tells
+  the other windows of a new mark has that id and nothing else.
 
 What stays open:
 

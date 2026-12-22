@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Look, Turns } from "./look.ts";
 
 /** Milliseconds that an answer takes. */
@@ -35,6 +35,24 @@ test("it asks when somebody looks, and only once for all of them", async () => {
     problem: undefined,
     isSlow: false,
   });
+});
+
+test("what is known since the question stays, whatever the answer says", async () => {
+  const look = new Look(ask);
+  look.change((answer) => answer + 100);
+  look.watch(() => {});
+  await pass(50);
+  expect(look.seen().answer).toBe(1);
+  look.again();
+  look.change((answer) => answer + 100);
+  look.change((answer) => answer * 2);
+  expect(look.seen().answer).toBe(202);
+  await pass(50);
+  expect(look.seen().answer).toBe(204);
+  // The next question is from after it.
+  look.again();
+  await pass(50);
+  expect(look.seen().answer).toBe(3);
 });
 
 test("many changes at once are one question", async () => {
@@ -137,6 +155,124 @@ test("nobody waits for the rest of an answer that they don't look at", async () 
   look.watch(() => {});
   await pass(50);
   expect(asked).toBe(2);
+});
+
+describe("a part of an answer", () => {
+  /** What was asked for, and how long each of them takes. */
+  let log: string[] = [];
+  let pauses = { all: 10, part: 10 };
+  let isOpen = false;
+  const wait = async (what: "all" | "part") => {
+    log.push(what);
+    await new Promise((resolve) => setTimeout(resolve, pauses[what]));
+    if (refuses) throw new Error("no");
+  };
+  const lookAt = () =>
+    new Look(
+      async () => {
+        await wait("all");
+        return "all";
+      },
+      () => isOpen,
+      async (answer) => {
+        await wait("part");
+        return `${answer} part`;
+      },
+    );
+  const asked = () => log.splice(0);
+
+  beforeEach(() => {
+    log = [];
+    pauses = { all: 10, part: 10 };
+    isOpen = false;
+  });
+
+  test("is asked for alone, and once for many changes", async () => {
+    const look = lookAt();
+    look.watch(() => {});
+    await pass(50);
+    for (let change = 0; change < 40; change++) look.refresh("part");
+    await pass(1_000);
+    expect(asked()).toEqual(["all", "part"]);
+    expect(look.seen().answer).toBe("all part");
+  });
+
+  test("is in every new answer, so it isn't asked for beside it", async () => {
+    const look = lookAt();
+    look.refresh("part");
+    look.watch(() => {});
+    await pass(50);
+    expect(asked()).toEqual(["all"]);
+    look.refresh("part");
+    look.refresh();
+    look.refresh("part");
+    await pass(1_000);
+    expect(asked()).toEqual(["all"]);
+    // Whether this one had the change nobody knows.
+    look.refresh();
+    await pass(105);
+    look.refresh("part");
+    await pass(1_000);
+    expect(asked()).toEqual(["all", "part"]);
+  });
+
+  test("is asked for when somebody comes back", async () => {
+    const look = lookAt();
+    look.watch(() => {})();
+    await pass(50);
+    look.refresh("part");
+    await pass(1_000);
+    expect(asked()).toEqual(["all"]);
+    look.watch(() => {});
+    await pass(50);
+    expect(asked()).toEqual(["part"]);
+  });
+
+  test("doesn't wait for the rest that all of it needs, and doesn't take it", async () => {
+    pauses.all = 2_000;
+    const look = lookAt();
+    look.watch(() => {});
+    await pass(2_050);
+    look.refresh("part");
+    await pass(150);
+    expect(asked()).toEqual(["all", "part"]);
+    look.refresh("part");
+    look.refresh();
+    await pass(1_900);
+    expect(asked()).toEqual([]);
+    await pass(200);
+    expect(asked()).toEqual(["all"]);
+  });
+
+  test("says nothing about a problem with the rest", async () => {
+    const look = lookAt();
+    look.watch(() => {});
+    await pass(50);
+    refuses = true;
+    look.again();
+    await pass(50);
+    refuses = false;
+    look.refresh("part");
+    await pass(200);
+    expect(asked()).toEqual(["all", "all", "part"]);
+    expect(look.seen()).toMatchObject({
+      answer: "all part",
+      problem: expect.any(Error),
+    });
+  });
+
+  test("leaves open what was open, so all of it is asked for again", async () => {
+    isOpen = true;
+    const look = lookAt();
+    look.watch(() => {});
+    await pass(1_000);
+    look.refresh("part");
+    await pass(1_000);
+    expect(asked()).toEqual(["all", "part"]);
+    isOpen = false;
+    await pass(300_000);
+    expect(asked()).toEqual(["all"]);
+  });
 });
 
 test("only so many go at once, and all of them go", async () => {

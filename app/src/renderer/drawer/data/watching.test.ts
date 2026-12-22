@@ -14,6 +14,7 @@ const engine = {
   unwatch: vi.fn(async () => {}),
 };
 const changed = vi.fn();
+const viewed = vi.fn();
 let folder: FolderWatch;
 
 const live = (kind: string, workspace_id = ID) =>
@@ -37,7 +38,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   answers = [];
-  folder = new FolderWatch(ID, engine, changed);
+  folder = new FolderWatch(ID, engine, { changed, viewed });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -101,6 +102,19 @@ test("it hears of its own folder only", async () => {
   expect(changed).not.toHaveBeenCalled();
   live("files.changed");
   expect(changed).toHaveBeenCalledTimes(1);
+});
+
+test("a mark is no change in the folder", async () => {
+  answers = ["on"];
+  live("files.viewed_changed");
+  folder.start();
+  await seconds(0);
+  changed.mockClear();
+  live("files.viewed_changed", "other");
+  expect(viewed).not.toHaveBeenCalled();
+  live("files.viewed_changed");
+  expect(viewed).toHaveBeenCalledTimes(1);
+  expect(changed).not.toHaveBeenCalled();
 });
 
 test("with another connection it begins again, because that one doesn't know", async () => {
