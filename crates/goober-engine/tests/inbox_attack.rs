@@ -198,9 +198,18 @@ impl Replayed {
     }
 }
 
-/// The last event, how many requests went to a provider, which commands ran in
-/// each place, and what is stored of what was put off.
-type Before = (i64, usize, Vec<Vec<String>>, Vec<Vec<String>>);
+/// Everything that a click can do.
+#[derive(Debug, PartialEq)]
+struct Before {
+    /// The last events, each with its number. The newest is the last one.
+    events: Vec<(i64, String)>,
+    /// How many requests went to a provider.
+    sent: usize,
+    /// Which commands ran in each place.
+    ran: Vec<Vec<String>>,
+    /// What is stored of what was put off.
+    later: Vec<Vec<String>>,
+}
 
 struct World {
     dice: Dice,
@@ -929,11 +938,20 @@ impl World {
             "SELECT kind, about, version, put_off_ts, until_ts FROM inbox_later ORDER BY 1, 2";
         let later = self.app().query(later);
         self.read_on();
-        // Runs go on by themselves meanwhile.
-        let mut events = self.events.iter();
-        let last = events.rfind(|it| !it.kind.starts_with("coding_run."));
-        let last = last.map_or(0, |it| it.seq);
-        (last, self.app().requests("openai").len(), ran, later)
+        // Runs go on by themselves meanwhile, and a terminal says a moment later
+        // than its run that the program has ended.
+        let by_itself = ["coding_run.", "terminal."];
+        let events = self.events.iter().rev();
+        let events = events.filter(|it| !by_itself.iter().any(|of| it.kind.starts_with(of)));
+        let events = events.take(5).map(|it| (it.seq, it.kind.clone()));
+        let mut events: Vec<_> = events.collect();
+        events.reverse();
+        Before {
+            events,
+            sent: self.app().requests("openai").len(),
+            ran,
+            later,
+        }
     }
 
     /// Click on something that was on a screen some time.
@@ -993,18 +1011,19 @@ impl World {
             let at = at.expect("this test has made it");
             let project = id(&self.places[at].project);
             self.desk.scene().settled(&project);
-            let mut expected = before.2[at].clone();
+            let mut expected = before.ran[at].clone();
             if let Some(command) = item["detail"]["setup"]["command"].as_str() {
                 let its = command.split(' ').nth(1).expect("its name");
                 expected.push(its.to_owned());
             }
             assert_eq!(self.places[at].ran(), expected, "exactly this one");
-            assert_eq!(self.app().requests("openai").len(), before.1);
+            assert_eq!(self.app().requests("openai").len(), before.sent);
             return;
         }
         let session = item["about"]["session_id"].as_str().expect("an id");
-        let came_to = self.until_burst(session, before.0);
-        let sent = self.app().requests("openai").len() - before.1;
+        let last = before.events.last().expect("there are some").0;
+        let came_to = self.until_burst(session, last);
+        let sent = self.app().requests("openai").len() - before.sent;
         if answer == "stop" {
             assert_eq!((came_to.as_str(), sent), ("burst.stopped", 0));
         } else if item["kind"] == "burst_asks" && self.limits.0 == 0 {
@@ -1040,8 +1059,7 @@ impl World {
             done.unwrap_or_else(|code| panic!("{code}: {until:?} {item}"));
             let decided = self.decided(item);
             self.later.insert(id(item), (decided, self.time, until));
-            let after = self.all_of_it();
-            assert_eq!((after.0, after.1, after.2), (before.0, before.1, before.2));
+            self.only_later_changed(before);
             *self.did.entry("put off").or_default() += 1;
             return;
         };
@@ -1055,11 +1073,18 @@ impl World {
         if is_there {
             done.unwrap_or_else(|code| panic!("{code}: {item}"));
             self.later.remove(&id(item));
-            assert_eq!(self.all_of_it().0, before.0, "no event says it");
+            self.only_later_changed(before);
         } else {
             assert_eq!(done, Err("item_stale".to_owned()), "{item}");
             assert_eq!(self.all_of_it(), before);
         }
+    }
+
+    /// No event says it either.
+    fn only_later_changed(&mut self, before: Before) {
+        let after = self.all_of_it();
+        let later = after.later.clone();
+        assert_eq!(after, Before { later, ..before });
     }
 
     /// What was decided on in this version, in the words of this test.
@@ -1125,6 +1150,8 @@ impl World {
             is_it
         });
         let step = step.expect("one of them").0;
+        // Only seen when something went wrong.
+        println!("after event {}: {step}", self.read_on());
         *self.did.entry(step).or_default() += 1;
         match step {
             "say something" => self.say(),
