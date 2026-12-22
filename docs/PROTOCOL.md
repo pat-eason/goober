@@ -1162,6 +1162,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
 | `usage.today` | | `UsageToday` |
 | `usage.session` | `ById` | `UsageSession` |
+| `context.meter` | `ReadContext` | `Versioned<ContextMeter>` |
 | `provider.test` | `ModelName` | `ProviderTest` |
 
 ### From a message to the last reply
@@ -1385,6 +1386,39 @@ every piece is either in the answer to 2 or arrives. If `at` is ever larger, ste
 When `message.completed` or `message.interrupted` arrives, the message is stored
 and `message.get` has all of it. It can have more than the pieces did if the
 client was told to fetch its state again.
+
+### How full an agent is
+
+A model reads all of a conversation again for each reply, and it can only read so
+much. `context.meter` says how much that is by now, for each agent that can reply
+in the main line of a session or in one of its threads. The types are in
+`context_meter.ts`. It sends nothing, costs nothing and stores nothing.
+
+The answer comes from the very request that the agent would be sent next.
+
+- `tokens` is all of it, and `parts` is what each part of it has: the persona and
+  how to read a conversation, what the user says about themselves, what was said,
+  what came back from threads, and tasks. Together the parts are always `tokens`.
+- `basis` is `counted` when `tokens` is what the provider said about the last
+  reply of this agent, and nothing but that reply was said since. Everything else
+  is an `estimate`. The parts are always Goober's estimate, because no provider
+  counts them one by one.
+- `count` is what the estimate goes on from, if there is something. An earlier
+  count is still a good beginning when only a little has changed since, such as a
+  persona in a long conversation, or after the engine was started again. It is of
+  no use, and null, when the model is another one or something was deleted.
+- `last_reply` says whether the provider counted the last reply. Some don't.
+- `window` is how much the model can read at most. It is null when nobody has told
+  Goober, and then `nearly_full` is false.
+- `nearly_full` begins at 80 percent of the window. That is also when a message
+  has it in `message.context`, which is what was known when its reply began.
+
+Agents who are archived, and coding tools, are not in the list.
+
+No event says that these numbers have changed. Ask again after a `turn.*`,
+`burst.*` or `message.*` event of the line, but not after `message.part_saved`,
+and after one about an agent, a profile, a project, a session, a thread or a
+price. Leave lines alone that nobody looks at.
 
 ### How a reply ends
 

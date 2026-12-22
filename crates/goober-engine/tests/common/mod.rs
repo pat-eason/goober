@@ -38,7 +38,8 @@ pub fn is_of_the_chat(method: &str) -> bool {
     let (service, verb) = method.split_once('.').expect("service.verb");
     match service {
         _ if is_of_the_tasks(method) => false,
-        "burst" | "fake" | "limits" | "message" | "price" | "provider" | "thread" | "usage" => true,
+        "burst" | "context" | "fake" | "limits" | "message" => true,
+        "price" | "provider" | "thread" | "usage" => true,
         "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
         _ => false,
     }

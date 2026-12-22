@@ -423,6 +423,11 @@ What you confirm is given to a program that can run commands.
   limit of the day is for all of them together, and the other limit is for each
   burst.
 - A parked thread takes nothing new, and opening it again sends nothing.
+- `context.meter` reads everything that an agent would be sent and answers with
+  numbers, ids and the names of the provider and the model. A test has the list of
+  all fields, and fails when there is a new one or when any of them has text in it.
+- A count of tokens that is only in the engine's books says how full an agent is,
+  and never how much money is set aside for a request.
 - A provider's own words about an error are dropped, because they can quote the
   request. Its status and the time to wait are kept.
 - The scripted providers for tests are behind a build feature, and
