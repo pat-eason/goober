@@ -720,7 +720,10 @@ deletes a folder that it finds at the path of the record, so the record is given
 path first at which there is nothing. The record stays when something is in it
 that is nowhere else, such as an unfinished rebase or the repository of a
 submodule. What goes with it is which changes were staged, and the list of
-commits that this worktree was once at (`git reflog`).
+commits that this worktree was once at (`git reflog`). The record says which
+repository it belongs to, and git looks there for lost commits. If a program has
+changed that to another repository, nothing is moved, nothing is cleared, and no
+branch is made anywhere.
 
 **Getting it back.** A folder that is put back, by you or by Goober, gets a new
 record, and no file in it but its one-line `.git` file is changed. Nothing is ever
