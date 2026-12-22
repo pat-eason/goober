@@ -47,7 +47,8 @@ mod kickoff;
 mod set;
 mod tools;
 
-pub use kickoff::{Asks, Handoff, Kickoffs};
+pub(in crate::services) use kickoff::start_of;
+pub use kickoff::{Asks, Given, Handoff, Kickoffs, open_tasks};
 pub use tools::Tools;
 
 use set::{Plan, Set, differences};
@@ -329,7 +330,9 @@ fn elsewhere(db: &impl Rows, plan: &Plan, set: &Set) -> Result<BTreeSet<String>,
 }
 
 /// What the user confirmed last in the plan of a session, whatever became of it.
-/// What was confirmed before there were such plans is of none of them.
+/// What was confirmed before there were such plans is of none of them. And one
+/// without a task is no list that anybody has read: it says that the user has
+/// started a build without them.
 struct Last {
     set: Set,
     left_out: HashMap<String, u32>,
@@ -341,8 +344,10 @@ struct Last {
 impl Last {
     fn read(db: &impl Rows, session: &Id) -> Result<Self, TaskError> {
         let last = db.one(
-            "SELECT id, state <> 'used' FROM task_confirmation WHERE session_id = ?1
-             ORDER BY created_seq DESC LIMIT 1",
+            "SELECT c.id, c.state <> 'used' FROM task_confirmation AS c
+             WHERE c.session_id = ?1 AND EXISTS (
+               SELECT 1 FROM task_confirmation_item AS i WHERE i.confirmation_id = c.id)
+             ORDER BY c.created_seq DESC LIMIT 1",
             [session.as_str()],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
         )?;

@@ -3,7 +3,9 @@
 
 use goober_protocol::agents::{CodingRun, ListCodingRuns};
 use goober_protocol::workspace::{Limits, Page, ProjectState, StoredText, Versioned};
-use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
+use goober_store::{
+    Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx,
+};
 
 use crate::services::workspace::{Rows, WorkspaceError, versioned};
 
@@ -136,6 +138,30 @@ pub(super) fn settle(
     folder: Option<&str>,
     itself: Option<&str>,
 ) -> Result<(Id, String), WorkspaceError> {
+    let at = place(db, project, folder)?;
+    if at_work(db, project, &at.root, itself)?.is_some() {
+        return Err(refused(
+            "workspace_has_run",
+            "a coding run is at work in this workspace already; park or end it first",
+        ));
+    }
+    Ok((at.project, at.folder))
+}
+
+/// Where a run works.
+pub(super) struct Place {
+    pub(super) project: Id,
+    /// The whole folder of the workspace or build worktree.
+    pub(super) root: String,
+    pub(super) folder: String,
+}
+
+/// The same, whether or not another run is there.
+pub(super) fn place(
+    db: &impl Rows,
+    project: &str,
+    folder: Option<&str>,
+) -> Result<Place, WorkspaceError> {
     let state = db.one(
         "SELECT state FROM project WHERE id = ?1",
         [project],
@@ -179,26 +205,37 @@ pub(super) fn settle(
     if state != "ready" {
         return Err(not_ready(&state));
     }
-    // Where a purge has deleted the folder, the project has to do.
-    let other = db.one(
-        "SELECT 1 FROM coding_run
-         WHERE state NOT IN ('parked', 'ended', 'lost') AND id IS NOT ?2
-           AND (cwd = ?1 OR substr(cwd, 1, length(?1) + 1) = ?1 || '/'
-                OR (cwd IS NULL AND project_id = ?3)) LIMIT 1",
-        (&root, itself, project.as_str()),
-        |_| Ok(()),
-    )?;
-    if other.is_some() {
-        return Err(refused(
-            "workspace_has_run",
-            "a coding run is at work in this workspace already; park or end it first",
-        ));
-    }
-    Ok((project, folder.map_or(root, str::to_owned)))
+    let folder = folder.map_or_else(|| root.clone(), str::to_owned);
+    Ok(Place {
+        project,
+        root,
+        folder,
+    })
 }
 
-/// The same code as for a terminal.
-fn not_ready(state: &str) -> WorkspaceError {
+/// The run that is at work in the folder of a workspace or build worktree, of
+/// whatever project it is. `itself` is one that does not count.
+pub(super) fn at_work(
+    db: &impl Rows,
+    project: &str,
+    root: &str,
+    itself: Option<&str>,
+) -> Result<Option<String>, StoreError> {
+    // Where a purge has deleted the folder, the project has to do.
+    db.one(
+        "SELECT id FROM coding_run
+         WHERE state NOT IN ('parked', 'ended', 'lost') AND id IS NOT ?2
+           AND (cwd = ?1 OR substr(cwd, 1, length(?1) + 1) = ?1 || '/'
+                OR (cwd IS NULL AND project_id = ?3))
+         ORDER BY created_seq DESC LIMIT 1",
+        (root, itself, project),
+        |row| row.get(0),
+    )
+}
+
+/// Why nothing can start in a folder that is in this state. The same code as for
+/// a terminal.
+pub(in crate::services) fn not_ready(state: &str) -> WorkspaceError {
     let message = match state {
         "setup_running" => "the setup of this workspace is still running; wait for it or cancel it",
         "setup_failed" => "the setup of this workspace failed; try it again, or go on without it",

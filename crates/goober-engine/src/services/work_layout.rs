@@ -48,6 +48,7 @@ use super::changes::Changes;
 use super::files::Files;
 use super::waiting::Clock;
 use super::workspace::{Rows, WorkspaceError, find_session, text};
+pub(super) use folders::list as folders_of;
 use tree::Things;
 
 mod drawer;

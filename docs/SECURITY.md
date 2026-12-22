@@ -371,10 +371,38 @@ it. [TASKS.md](TASKS.md) says how the list works.
   a session goes its plan: the tasks that were in it stay, in no plan, and the answer
   counts them. No build gets them before you have moved them.
 
-## Starting a build with tasks
+## Starting a build
 
-What you confirm is given to a program that can run commands.
-[TASKS.md](TASKS.md#from-the-list-to-a-build) has the steps.
+What you start is given to a program that can run commands.
+[TASKS.md](TASKS.md#from-the-list-to-a-build) has the steps. First what holds for every
+build that starts from a plan:
+
+- **What you saw is what starts.** Before a build you see all of it: the text that the
+  coding tool gets, to the letter, which tool and which version, the folder, the branch
+  that is checked out there, the tasks and the decisions. When you start it, all of that
+  is read again in the transaction that stores the run, and compared to the byte. If
+  anything is different, nothing starts, and Goober says what has changed. The branch and
+  the version of the tool are in no database, so they are looked at right before it.
+- **The start says nothing new.** It takes the number of what you were shown and the size
+  of the terminal, and no text, folder or tool. So nothing can get into a build that you
+  have not seen.
+- **Once.** What you were shown starts one build at most, whatever comes of it. It ends
+  after 30 minutes and with the engine. Of two windows at the same moment one starts it.
+- **Only you.** Both steps take a connection of the app's own. No agent, no text and no
+  outside tool can do either, and the assistant can only say where to go.
+- **Characters that do something.** Those that nobody can see are written out, and so are
+  those that the coding tool would take for a file to read or a command to run. Each tool
+  has its own. You see them as they are sent, with a word on why.
+- **Open tasks are not forgotten.** When there are open tasks in the plan and you have not
+  confirmed them, nothing starts before you have said that you want to start without
+  them. The run says how many they were.
+- **Nothing is done to your work.** Goober makes no commit, pushes nothing and checks out
+  no other branch. Nothing that the repository's own settings or hooks say is run.
+- **What cannot be checked:** Goober looks up a coding tool by its name each time. If
+  another program with that name and the same version takes its place in between, that is
+  not noticed.
+
+And this for the tasks in it:
 
 - **What you confirmed is what is sent.** The text is made again from what is in the
   database when you confirm and once more when the build starts, and compared to the
@@ -387,7 +415,8 @@ What you confirm is given to a program that can run commands.
   plan or out of it ends the yes like an edit does. It starts nothing in another
   session, and what happens in the plan of another session does not end it. The run
   has to be stored as one of the same session, or nothing starts. A start without
-  tasks is possible only when the plan of its own session has none that are open.
+  tasks is possible when the plan of its own session has none that are open, or when you
+  were shown every one of them and said that you want to start without them.
   A yes from before every session had a plan starts nothing any more.
 - **Once.** A confirmation starts one build. Two windows at the same moment get one
   run. A start that fails, 30 minutes, a newer confirmation of the same plan and the
@@ -399,8 +428,8 @@ What you confirm is given to a program that can run commands.
   The page says so, and the engine only checks that it names each of them.
 - **For one coding tool.** What you confirm is for the tool that you were shown. A
   text with `@path` in it cannot make a tool read that file unseen: either the tool is
-  kept from that, or each `@` is written out. That is also done for a tool of which
-  Goober does not know.
+  kept from that, or each `@` is written out. The same goes for the other characters that
+  a tool takes for a command. That is also done for a tool of which Goober does not know.
 - **Nothing poses as Goober.** All that people, agents and models wrote stands in
   blocks that it cannot end, between fixed lines that say whose text it is. That
   keeps the parts apart. It does not make a text harmless: a task that asks for
@@ -451,10 +480,9 @@ commands. [DECISIONS.md](DECISIONS.md) says how it works.
 - **What you didn't choose goes nowhere.** Other answers, reasons, and what somebody
   would take are not in the message, not in what a build gets, and not in what the
   assistant and connected tools can read.
-- **A build gets what counts.** No build is started with decisions yet. The engine can
-  already compare what you saw of them with how they are now, so whatever starts one has
-  to ask that first, and refuse if a decision isn't what you saw. A build that was given
-  an older answer says so.
+- **A build gets what counts.** You see the decisions that a build is told of before it
+  starts. If one of them isn't what you saw by then, nothing starts. See
+  [Starting a build](#starting-a-build). A build that was given an older answer says so.
 - **Nobody can flood you.** At most 5 decisions are open in a project and 2 of one
   agent, and an agent can ask at most 5 until you write something again. What the
   project was ever asked isn't asked again. What is over a limit is said below that

@@ -13,7 +13,10 @@ use crate::services::workspace::{Rows, some_text, text};
 /// Those of the project itself, and then those of builds, each in the order in
 /// which they were made. One that was given up is not there any more. All others
 /// are, whatever state they are in.
-pub(super) fn list(db: &impl Rows, project: &str) -> Result<Vec<ProjectFolder>, StoreError> {
+pub(in crate::services) fn list(
+    db: &impl Rows,
+    project: &str,
+) -> Result<Vec<ProjectFolder>, StoreError> {
     db.rows(
         "SELECT f.id, f.of_build, f.repository_id, f.coding_run_id, f.state,
            f.name_content_id, n.body, f.path_content_id, p.body, f.branch_content_id, b.body

@@ -9,6 +9,7 @@ export * from "./decisions.js";
 export * from "./decisions_change.js";
 export * from "./events.js";
 export * from "./files.js";
+export * from "./handoff.js";
 export * from "./handshake.js";
 export * from "./inbox.js";
 export * from "./litellm.js";
