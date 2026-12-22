@@ -1365,8 +1365,10 @@ test("reading: the view goes along with the end, and only with the end", async (
     await ws.more({ text: ["\n\na piece", "\n\nand one"], open: true });
     await down;
     await expect(toEnd).toBeVisible();
+    // How far it gets is for the browser, which can end it when the text grows.
+    // On a slow machine it begins later than `still` waits for.
+    await expect.poll(left).toBeGreaterThan(8);
     await still();
-    // How far it got is for the browser, which can end it when the text grows.
     expect(await left()).toBeGreaterThan(8);
   }
   await ws.more({ text: ["."] });
