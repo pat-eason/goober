@@ -293,6 +293,20 @@ async function listen(ws: Workspace) {
   };
 }
 
+/**
+ * Once these have the size of their panes, which they are told a moment after they
+ * are first on display. They were started with another one.
+ */
+async function fitted({ ws }: Desk, ...tabs: LayoutTab[]): Promise<void> {
+  for (const { ref } of tabs)
+    await expect
+      .poll(async () => {
+        const { screen } = await ws.call("terminal.get", { id: `${ref}` });
+        return [screen?.cols, screen?.rows];
+      })
+      .not.toEqual([80, 24]);
+}
+
 /** For much longer than the app waits until a size has settled. */
 const settle = (page: Page) => page.waitForTimeout(600);
 
@@ -725,6 +739,8 @@ test("menu_keys_same_preview: a place in the list shows what a drag to it shows"
       a: { stack: { ...(stacksIn(layout)[0] as LayoutStack), active: one.id } },
     },
   });
+  await fitted(desk, one, two);
+  await settle(page);
   const { changes, sizes } = await listen(ws);
   const [left, right] = stacksIn(before).map(({ id }) => id) as [
     string,
@@ -1112,6 +1128,7 @@ test("drag_sends_no_resize: nothing while it is dragged, and one when it is over
     splitOf("column", paneOf(two), paneOf(three)),
   );
   await hand.arrange(layout);
+  await fitted(desk, one, two, three);
   await settle(desk.page);
   const { sizes, changes } = await listen(ws);
   const screens = () =>
@@ -1158,8 +1175,10 @@ test("drag_sends_no_resize: nothing while it is dragged, and one when it is over
   );
   await hand.letGo();
   await desk.shows(`Terminal 1 [Terminal 3] ${SESSION} | [Terminal 2]`);
+  const changed = [two.ref, three.ref].sort();
+  await expect.poll(async () => (await sizes()).sort()).toEqual(changed);
   await settle(desk.page);
-  expect((await sizes()).sort()).toEqual([two.ref, three.ref].sort());
+  expect((await sizes()).sort()).toEqual(changed);
   expect(await changes()).toHaveLength(1);
 
   // In its own row it keeps its size, and nobody hears anything.
