@@ -52,7 +52,7 @@ const mirror = new Mirror({ terminals }, follow);
 let started = false;
 
 /** Nothing is asked for before somebody wants to know, and from then on. */
-function watch(changed: () => void): () => void {
+export function watch(changed: () => void): () => void {
   if (!started) {
     started = true;
     window.goober.onStatus(({ state }) => {
@@ -64,34 +64,54 @@ function watch(changed: () => void): () => void {
 
 export type Terminals = ReadonlyMap<string, Terminal>;
 
-const all = (): Terminals => mirror.state().things.terminals;
+export const all = (): Terminals => mirror.state().things.terminals;
 
 export const useTerminals = (): Terminals =>
   useSyncExternalStore(watch, all, all);
+
+/** Whether the app knows yet which terminals there are. */
+export const areKnown = (): boolean => mirror.state().phase === "ready";
 
 export const useTerminal = (id: string): Terminal | undefined => {
   const read = () => all().get(id);
   return useSyncExternalStore(watch, read, read);
 };
 
-/** Whether the app knows yet which terminals there are. */
-export function useTerminalsKnown(): boolean {
-  const read = () => mirror.state().phase === "ready";
-  return useSyncExternalStore(watch, read, read);
-}
-
 /** Ask for one again. Not everything about a terminal makes an event. */
 export const refreshTerminal = (id: string): void =>
   mirror.refresh("terminals", id);
 
-/** Start the user's shell, in the folder of a project or the home folder. */
-export async function openShell(project?: string): Promise<string> {
+/**
+ * Start the user's shell, in the folder of a project or the home folder, or in
+ * `cwd`. `size` is what it will have room for, as far as anybody knows.
+ */
+export async function openShell({
+  project,
+  cwd,
+  size = usualSize,
+}: {
+  project?: string | undefined;
+  cwd?: string | undefined;
+  size?: { cols: number; rows: number } | undefined;
+}): Promise<string> {
   const answer = await call("terminal.spawn", {
-    ...usualSize,
+    ...size,
     ...(project === undefined ? {} : { project_id: project }),
+    ...(cwd === undefined ? {} : { cwd }),
   });
   mirror.put("terminals", answer.value.id, answer);
   return answer.value.id;
+}
+
+/** An empty name takes it away. Only what the user typed may come here. */
+export function renameTerminal(id: string, typed: string): Promise<void> {
+  const name = typed.trim();
+  return mirror.change(
+    "terminals",
+    id,
+    (now) => ({ ...now, name: name === "" ? null : { text: name } }),
+    () => call("terminal.rename", { id, name }),
+  );
 }
 
 /** End what runs in it, if anything does, and forget its screen. */

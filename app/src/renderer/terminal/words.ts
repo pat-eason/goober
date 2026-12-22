@@ -54,6 +54,12 @@ export function noteOn(
         text: "Goober isn't connected to its engine right now. This goes on by itself when it is.",
       };
     case "refused":
+      // It ended, and then the engine did, which had its screen.
+      if (view.code === "terminal_not_found" && terminal?.state === "exited")
+        return {
+          text: `${howItEnded(terminal)} What was on its screen is gone.`,
+          over: true,
+        };
       return {
         text: REFUSED[view.code] ?? explainCode(view.code),
         ...(view.code === "terminal_not_found"
