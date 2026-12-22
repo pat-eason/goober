@@ -95,7 +95,7 @@ impl Workspace {
 
     /// The same service, whose answers also say how a session without a title
     /// began. No tool can get there: only a request of the app has an origin.
-    fn for_app(&self, origin: &AppOrigin) -> Self {
+    pub(super) fn for_app(&self, origin: &AppOrigin) -> Self {
         Self {
             first_words: FirstWords::for_app(origin),
             ..self.clone()

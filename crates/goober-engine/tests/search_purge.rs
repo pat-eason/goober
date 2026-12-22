@@ -138,6 +138,100 @@ fn back_up(dir: &Path) {
         .expect("copies");
 }
 
+/// A session without a title is shown by how it began. That is read from its
+/// first message, which is in the index as a message and in no other way. Who is
+/// told and who is not is in `sessions_tests.rs`.
+#[test]
+fn search_first_words() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = app.room(&["ana"]);
+    let session = room.session.clone();
+    app.no_limits();
+    app.subscribe(0);
+    let dir = engine.data_dir();
+    let canary = index::Canary::new();
+    // With a character in it that nobody can see. Whoever shows it has to.
+    let question = format!("quokka\u{202E} {}", canary.text);
+    // Its last word is one too many.
+    let (began, _) = question.rsplit_once(' ').expect("words");
+    let began = format!("{began}\u{2026}");
+    app.replies(&["wombat", "numbat"]);
+    let asked = app.say(&session, &question);
+    app.until("burst.finished");
+    let next = app.say(&session, "And the frogs?");
+    app.until("burst.finished");
+    let fork = json!({"session_id": session, "at_message_id": next, "title": "bilby"});
+    let thread = id(&app.value("thread.fork", fork));
+
+    // With every result in this session, and beside every preview of it.
+    let told = |app: &mut Follower| {
+        let mut told = Vec::new();
+        for text in ["wombat", "bilby"] {
+            let hit = app.search(json!({"text": text}))["groups"][0]["hits"][0].take();
+            assert_eq!(hit["session_id"], json!(session));
+            told.push(hit["session_first_words"].clone());
+        }
+        for (kind, id) in [
+            ("session", &session),
+            ("message", &next),
+            ("thread", &thread),
+            ("project", &room.project),
+        ] {
+            let shown = app.value("search.preview", json!({"kind": kind, "id": id}));
+            let its = if kind == "project" {
+                &shown["sessions"][0]
+            } else {
+                &shown["session"]
+            };
+            assert_eq!(its["id"], json!(session), "{kind}");
+            told.push(its["first_words"].clone());
+        }
+        told.dedup();
+        told
+    };
+    assert_eq!(told(&mut app), [json!(began)]);
+
+    // One copy of the text, one document with it, and the session has none.
+    let word = &canary.text[..6];
+    let copies = format!("SELECT count(*) FROM content WHERE instr(body, '{word}')");
+    assert_eq!(app.number(&copies), 1);
+    let indexed = format!(
+        "SELECT d.kind || ' ' || d.ref_id FROM search_doc AS d JOIN search_text AS t USING (id)
+         WHERE instr(t.title || t.body, '{word}')"
+    );
+    let found = format!("message {asked}");
+    assert_eq!(app.query(&indexed), [[found.clone()]]);
+    assert_eq!(app.finds(word), [found]);
+    let of_session = format!("SELECT count(*) FROM search_doc WHERE ref_id = '{session}'");
+    assert_eq!(app.number(&of_session), 0);
+    let events = app.query("SELECT kind || payload FROM events").concat();
+    assert!(
+        events
+            .iter()
+            .all(|event| canary.pieces_in(event.as_bytes()) == 0)
+    );
+
+    // A title takes their place, and gives it back.
+    let mut rename = |title: &str| {
+        let title = json!({"id": session, "title": title});
+        app.value("session.rename", title);
+        told(&mut app)
+    };
+    assert_eq!(rename("Pond"), [Value::Null]);
+    assert_eq!(rename(""), [json!(began)]);
+
+    // They go with their message, from everywhere.
+    back_up(&dir);
+    assert!(files_with_letters(&dir, &canary).len() >= 2);
+    let purged = app.value("message.purge", json!({"id": asked}));
+    assert_eq!(purged["finished"], json!(true));
+    assert_eq!(files_with_letters(&dir, &canary), [""; 0]);
+    assert_eq!(canary.pieces_in(&index_bytes(&dir)), 0);
+    assert_eq!(told(&mut app), [json!("And the frogs?")]);
+    assert_eq!(canary.pieces_in(engine.log().as_bytes()), 0);
+}
+
 /// Each of the three purges, through the engine.
 #[test]
 fn search_purge() {

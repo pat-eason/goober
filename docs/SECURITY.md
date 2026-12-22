@@ -279,6 +279,9 @@ its sessions, nor the instructions of coding runs. Both can repeat a task.
   user, and the assistant's conversation with everything its tools returned. The
   list is `crates/goober-search/src/catalog.rs`, and a text that is not on it
   fails the tests.
+- A session without a title is shown by how it began, which is something that was
+  said. Only the app is told, in results and previews too. It is read from the
+  first message each time, and the index has no copy of it for the session.
 - What somebody searches for is turned into words before it gets to the database,
   and is in no log, no event and no error.
 - A name that was replaced, or a file of a workspace that went to the Trash, is
