@@ -1,11 +1,16 @@
-// The app with kinds of tabs that it doesn't have yet, so that a test sees how
-// any kind opens, moves and closes. It is built beside the app and is never in
+// The app with kinds of tabs and parts of a plan that it doesn't have yet, so that
+// a test sees how any of them behaves. It is built beside the app and is never in
 // it: see bench/prod/build.ts.
 
 import type { TabKind } from "@goober/protocol";
 import { useEffect, useRef } from "react";
 import { type PanelProps, registerKind } from "../kinds/kinds.ts";
 import { openTab } from "../open-tab.ts";
+import {
+  registerHandoffStep,
+  registerPlanPart,
+  type Watched,
+} from "../plan/parts.ts";
 
 declare global {
   interface Window {
@@ -13,10 +18,16 @@ declare global {
   }
 }
 
-const LATER: readonly TabKind[] = ["plan", "file"];
+const LATER: readonly TabKind[] = ["file"];
 
 const names = new Map<string, string>();
 const listeners = new Set<() => void>();
+
+/** An answer that never changes. */
+const always = <T,>(is: T): Watched<T> => ({
+  watch: () => () => {},
+  now: () => is,
+});
 
 const standIns = {
   openTab,
@@ -25,6 +36,36 @@ const standIns = {
   name(ref: string, name: string): void {
     names.set(ref, name);
     for (const listener of listeners) listener();
+  },
+  /** One part more in every plan, above the tasks, and what a plan leads to. */
+  addToPlan(): void {
+    const covers = always({ here: 2, others: 1, none: 0 });
+    const groups = always(new Map());
+    registerPlanPart({
+      id: "notes",
+      label: "Notes",
+      order: 10,
+      nouns: ["note", "notes"],
+      covers: () => covers,
+      Panel: () => <p>Two notes of this session.</p>,
+      groups: () => groups,
+      Group: () => <p>Notes of one plan.</p>,
+    });
+    registerHandoffStep({
+      Action: ({ go }) => (
+        <button type="button" onClick={go}>
+          Go on from here
+        </button>
+      ),
+      Panel: ({ back }) => (
+        <>
+          <h2 tabIndex={-1}>Where the plan leads</h2>
+          <button type="button" onClick={back}>
+            Back to the plan
+          </button>
+        </>
+      ),
+    });
   },
 };
 window.standIns = standIns;

@@ -16,6 +16,7 @@ import { placeOf } from "../nav/places.ts";
 import { useLimitsFirst } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
 import { watchTokens } from "../shell/tokens/watch.ts";
+import { ToPlan } from "../tasks/to-plan.tsx";
 import { MAIN, useThreads } from "./data/threads.ts";
 import { countOf, type Threads } from "./data/tree.ts";
 import { Asking, ThreadMap } from "./map.tsx";
@@ -50,7 +51,12 @@ export function MainLine(props: TabProps) {
       actions={isOpenIn(props) ? actions : undefined}
       below={below}
       buttons={<StartThread line={line} />}
-      tools={threads.size > 0 && <ToThreads session={id} threads={threads} />}
+      tools={
+        <>
+          <ToPlan session={props.session} />
+          {threads.size > 0 && <ToThreads session={id} threads={threads} />}
+        </>
+      }
     />
   );
 }

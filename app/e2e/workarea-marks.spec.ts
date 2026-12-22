@@ -22,6 +22,7 @@ import {
 } from "./workspace.ts";
 
 const SESSION = "Payment step, Session";
+const PLAN = "Payment step plan";
 const CANARY = "canary-question-51c9";
 
 /** The next message to an agent waits until the user agrees to what it costs. */
@@ -660,7 +661,7 @@ test("kinds_register: every kind is a tab like the others, beside terminals and 
   const options = { flags: things.flags };
   expect(await openAs(desk, "file", things.file, undefined, options)).toBe("");
   await desk.shows(
-    `${SESSION} Terminal 1 A thread, Thread A plan, Plan ` +
+    `${SESSION} Terminal 1 A thread, Thread ${PLAN} ` +
       `${TOOL}, Coding agent [A file, File]`,
   );
   // Each is in front with what it shows, and the keyboard is in it.
@@ -669,7 +670,7 @@ test("kinds_register: every kind is a tab like the others, beside terminals and 
   await desk.page.keyboard.type("typed");
 
   await desk.moveTo("To the right of this pane");
-  await desk.tab("A plan").click();
+  await desk.tab(PLAN).click();
   await desk.moveTo("Below A file");
   // In a text field these keys are for the text.
   await desk.tab("A thread").focus();
@@ -678,7 +679,7 @@ test("kinds_register: every kind is a tab like the others, beside terminals and 
   await desk.press("Alt+Shift+Meta+ArrowLeft");
   await desk.shows(
     `${SESSION} [A thread, Thread] Terminal 1 ${TOOL}, Coding agent` +
-      " | [A file, File] | [A plan, Plan]",
+      ` | [A file, File] | [${PLAN}]`,
   );
   // It is the same one after all of that.
   await expect(field("A file")).toHaveValue("typed");
@@ -693,22 +694,24 @@ test("kinds_register: every kind is a tab like the others, beside terminals and 
   await desk.press("Meta+w");
   await desk.shows(
     `${SESSION} A thread, Thread Terminal 1 [${TOOL}, Coding agent]` +
-      " | [A plan, Plan]",
+      ` | [${PLAN}]`,
   );
   await expect(desk.dialog).toHaveCount(0);
   expect(await violations(desk.page)).toEqual([]);
 
   // An app that doesn't have them says so, and keeps their tabs.
-  await expect
-    .poll(async () => JSON.stringify(await desk.stored()))
-    .not.toContain(things.file);
+  expect(await openAs(desk, "file", things.file, undefined, options)).toBe("");
+  await expect(desk.tabs).toHaveCount(6);
   await ws.goober.close();
   await ws.launch();
   await desk.show();
-  await expect(desk.panels.last()).toContainText(
-    "This version of Goober can't show what is in this tab. A newer one can.",
-  );
-  await expect(desk.tabs).toHaveCount(5);
+  await expect(
+    desk.panels.filter({
+      hasText:
+        "This version of Goober can't show what is in this tab. A newer one can.",
+    }),
+  ).toHaveCount(1);
+  await expect(desk.tabs).toHaveCount(6);
 });
 
 test("kind_icons_fixed: one icon for each kind, whatever something is called", async ({
@@ -742,15 +745,16 @@ test("kind_icons_fixed: one icon for each kind, whatever something is called", a
 
   // In the "+" menu, also that of a run, and then it gets its tab.
   await row.getByRole("button", { name: "New tab" }).click();
-  await expect(desk.menu.getByRole("menuitem")).toHaveCount(2);
+  await expect(desk.menu.getByRole("menuitem")).toHaveCount(3);
   const inNew = await drawing(desk.menu.locator(".kind-icon"));
   expect(inNew.terminal).toBe(inRow.terminal);
+  expect(inNew.plan).toBe(inRow.plan);
   await expect(
     desk.menu.getByRole("img", { name: "Coding agent" }),
   ).toHaveCount(1);
   await desk.menu.getByRole("menuitem", { name: TOOL }).click();
   await desk.shows(
-    `${SESSION} Terminal 1 A thread, Thread A plan, Plan A file, File ` +
+    `${SESSION} Terminal 1 A thread, Thread ${PLAN} A file, File ` +
       `[${TOOL}, Coding agent, at work]`,
   );
   const all = await drawing(row.locator(".kind-icon"));
@@ -808,12 +812,12 @@ test("kind_icons_fixed: one icon for each kind, whatever something is called", a
     id: things.thread,
     title: "Coding agent, waiting for you",
   });
-  await callIt(desk, things.plan, "Session");
   await callIt(desk, things.file, "Terminal 1, waiting for you");
   await run.print(title);
   await expect(desk.tab("Codex needs you, Terminal")).toHaveCount(1);
   await expect(desk.tab("Terminal, Coding agent, at work")).toHaveCount(1);
   await expect(desk.tab("Plan, Session")).toHaveCount(1);
+  await expect(desk.tab("Plan plan")).toHaveCount(1);
   expect(await drawing(row.locator(".kind-icon"))).toEqual(all);
   const after = await pictures();
   expect(after.map((it, at) => isSame(it, before[at]))).toEqual(
@@ -840,6 +844,7 @@ test("open_tab_places: in the pane in use, or beside, and never in anybody's way
   const things = await withAllKinds(desk);
   const { page } = desk;
   await openAs(desk, "plan", things.plan);
+  const planPanel = page.getByRole("tabpanel", { name: PLAN });
   const plan = async () => {
     const { layout } = await desk.stored();
     const tabs = JSON.stringify(layout).match(
@@ -848,20 +853,20 @@ test("open_tab_places: in the pane in use, or beside, and never in anybody's way
     return tabs[1] as string;
   };
   await desk.terminalBy("Meta+d");
-  await desk.shows(`${SESSION} [A plan, Plan] | [Terminal 1]`);
+  await desk.shows(`${SESSION} [${PLAN}] | [Terminal 1]`);
   // It is open already, so it comes to the front where it is.
   await desk.tab(SESSION).click();
   await desk.tab("Terminal 1").click();
   const before = (await desk.stored()).layout;
   await openAs(desk, "plan", things.plan);
-  await desk.shows(`${SESSION} [A plan, Plan] | [Terminal 1]`);
+  await desk.shows(`${SESSION} [${PLAN}] | [Terminal 1]`);
   expect(JSON.stringify((await desk.stored()).layout).length).toBe(
     JSON.stringify(before).length,
   );
   // It is not, so it is the last tab of the pane in use.
   await desk.terminal("Terminal 1").click();
   await openAs(desk, "thread", things.thread);
-  await desk.shows(`${SESSION} [A plan, Plan] | Terminal 1 [A thread, Thread]`);
+  await desk.shows(`${SESSION} [${PLAN}] | Terminal 1 [A thread, Thread]`);
 
   // A run that starts while somebody types in a terminal. It comes to the right
   // of the plan, behind what is shown there, and gets no key.
@@ -873,7 +878,7 @@ test("open_tab_places: in the pane in use, or beside, and never in anybody's way
   expect(await openAs(desk, "coding_run", first.id, beside)).toBe("");
   await page.keyboard.type("ne\n");
   await desk.shows(
-    `${SESSION} [A plan, Plan] | [Terminal 1] A thread, Thread ${TOOL}, Coding agent`,
+    `${SESSION} [${PLAN}] | [Terminal 1] A thread, Thread ${TOOL}, Coding agent`,
   );
   await desk.reads(/^half a line\nhalf a line$/m);
   await expect(desk.inUse).toHaveCount(1);
@@ -882,22 +887,20 @@ test("open_tab_places: in the pane in use, or beside, and never in anybody's way
   await desk.press("Meta+w");
   await desk.dialog.getByRole("button", { name: "End it" }).click();
   await desk.shows(
-    `${SESSION} [A plan, Plan] | [A thread, Thread] ${TOOL}, Coding agent`,
+    `${SESSION} [${PLAN}] | [A thread, Thread] ${TOOL}, Coding agent`,
   );
   await expect(desk.dialog).toHaveCount(0);
   await desk.press("Meta+w");
   await first.ends();
-  await desk.shows(
-    `${SESSION} [A plan, Plan] | [${TOOL}, Coding agent, ended]`,
-  );
+  await desk.shows(`${SESSION} [${PLAN}] | [${TOOL}, Coding agent, ended]`);
   await desk.press("Meta+w");
-  await desk.shows(`${SESSION} [A plan, Plan]`);
+  await desk.shows(`${SESSION} [${PLAN}]`);
   const second = await startRun(ws, desk.project);
-  await desk.tab("A plan").click();
-  await expect(page.getByRole("textbox", { name: "A plan" })).toBeFocused();
+  await desk.tab(PLAN).click();
+  await expect(planPanel).toBeFocused();
   await openAs(desk, "coding_run", second.id, { beside: await plan() });
-  await desk.shows(`${SESSION} [A plan, Plan] | [${TOOL}, Coding agent]`);
-  await expect(page.getByRole("textbox", { name: "A plan" })).toBeFocused();
+  await desk.shows(`${SESSION} [${PLAN}] | [${TOOL}, Coding agent]`);
+  await expect(planPanel).toBeFocused();
 
   // In a narrow window there is no beside. It is one more tab, and it is seen.
   await second.ends();
@@ -911,7 +914,7 @@ test("open_tab_places: in the pane in use, or beside, and never in anybody's way
   await expect(desk.panels.locator(".terminal-pane")).toBeVisible();
   await toSize(ws, 1440, 900);
   await desk.shows(
-    `${SESSION} [A plan, Plan] | ${TOOL}, Coding agent, ended [${TOOL}, Coding agent]`,
+    `${SESSION} [${PLAN}] | ${TOOL}, Coding agent, ended [${TOOL}, Coding agent]`,
   );
   // What is not there can't be opened, and nothing changes.
   const now = await desk.stored();

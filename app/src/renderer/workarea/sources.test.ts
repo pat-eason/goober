@@ -57,6 +57,13 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     "threads/open.ts",
     "workarea/kinds/terminal.tsx",
     "workarea/open-tab.ts",
+    // A click on "Plan": in the "+" menu, or on the number of tasks.
+    "workarea/plan/open.ts",
+  ]);
+  expect(using(/\bopenPlan\(/)).toEqual([
+    "tasks/to-plan.tsx",
+    "workarea/area.tsx",
+    "workarea/plan/open.ts",
   ]);
   // The same for those that show a thread in a tab that is there.
   expect(using(/\bturnTab\(/)).toEqual([

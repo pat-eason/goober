@@ -165,7 +165,6 @@ test("workspace_address_and_links: each address leads to its tab, and adds nothi
   // What nothing here can show yet leaves it as it is.
   const before = await desk.settled();
   for (const address of [
-    ["plan", session],
     ["file", anId()],
     ["other", "x"],
   ]) {

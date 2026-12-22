@@ -13,6 +13,7 @@ import { WorkArea } from "../workarea/area.tsx";
 import type { Area } from "../workarea/data/area.ts";
 import { areaOf, useArea } from "../workarea/data/areas.ts";
 import "../workarea/kinds/all.ts";
+import { KIND_WORDS } from "../workarea/kinds/icon.tsx";
 import { fullName, useFacts } from "../workarea/kinds/kinds.ts";
 import { frontOf, stackOf } from "../workarea/layout/tree.ts";
 import { useAddress } from "./address.ts";
@@ -129,6 +130,8 @@ function Crumbs({
   const facts = useFacts();
   const tab = layout && frontOf(stackOf(layout, inUse));
   if (tab === undefined || tab.kind === "session") return crumbs(undefined);
+  // It has the name of the session, which is there already.
+  if (tab.kind === "plan") return crumbs(KIND_WORDS.plan);
   const name = fullName(facts(tab.kind, tab.ref));
   return crumbs(
     <bdi className="name" title={name}>

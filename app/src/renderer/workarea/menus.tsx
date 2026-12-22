@@ -26,6 +26,7 @@ export function NewMenu({
   project,
   isNarrow,
   open,
+  plan,
   take,
   close,
 }: {
@@ -33,6 +34,8 @@ export function NewMenu({
   project: string | undefined;
   isNarrow: boolean;
   open: () => void;
+  /** Undefined where there is none, which is everywhere but in a session. */
+  plan: (() => void) | undefined;
   take: (program: ProgramElsewhere) => void;
   close: () => void;
 }) {
@@ -65,6 +68,16 @@ export function NewMenu({
               action: "new_terminal",
               run: open,
             },
+            ...(plan
+              ? [
+                  {
+                    id: "plan",
+                    name: "Plan",
+                    icon: <KindIcon kind="plan" />,
+                    run: plan,
+                  },
+                ]
+              : []),
           ],
         },
         {

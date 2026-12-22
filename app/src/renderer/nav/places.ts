@@ -12,6 +12,7 @@ export const NEW = "new";
 /** Parts of a session, after its id. A tab has its kind there: see session/. */
 export const MAIN = "main";
 export const THREADS = "threads";
+export const PLAN = "plan";
 
 export const placeOf = {
   home: addressOf(HOME),
@@ -27,6 +28,8 @@ export const placeOf = {
   newIn: (project: string) => addressOf(PROJECTS, "project", project, NEW),
   /** As the user left it. */
   session: (id: string) => addressOf(PROJECTS, "session", id),
+  /** What is to be done in it. There is one, so it needs no id of its own. */
+  plan: (session: string) => addressOf(PROJECTS, "session", session, PLAN),
   /** The thread that was shown last, with the map of all of them. */
   threads: (session: string) =>
     addressOf(PROJECTS, "session", session, THREADS),

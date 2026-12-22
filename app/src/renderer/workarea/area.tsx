@@ -74,6 +74,7 @@ import { NewMenu, sessionOf, TabList, TabMenu } from "./menus.tsx";
 import { MoveTo } from "./move-to.tsx";
 import type { OpenWhere } from "./open-tab.ts";
 import { Panel, PanelFrame, turnOf, usePanels, useTurns } from "./panels.tsx";
+import { openPlan } from "./plan/open.ts";
 import { useIsNarrow, useRoom, useRoomIn } from "./room.ts";
 import { canClose, type DrawnTab, focusTab, TabRow } from "./tab-row.tsx";
 import { Tip, useTips } from "./tooltip.tsx";
@@ -610,6 +611,11 @@ function Panes({
           project={project}
           isNarrow={isNarrow}
           open={() => start("pane_in_use")}
+          plan={
+            place !== "home" && "session" in place
+              ? () => openPlan(place.session)
+              : undefined
+          }
           take={(program) => void tell(take(program))}
           close={closeOverlay}
         />

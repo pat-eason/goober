@@ -12,7 +12,7 @@
 import type { TabKind } from "@goober/protocol";
 import { useEffect } from "react";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
-import { MAIN, NEW, PROJECTS, placeOf, THREADS } from "../nav/places.ts";
+import { MAIN, NEW, PLAN, PROJECTS, placeOf, THREADS } from "../nav/places.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf, parseRoute } from "../shell/routes.ts";
@@ -41,7 +41,7 @@ const WORDS: Record<TabKind, string> = {
   thread: "thread",
   terminal: "terminal",
   coding_run: "run",
-  plan: "plan",
+  plan: PLAN,
   file: "file",
 };
 const KINDS = new Map(
@@ -57,18 +57,20 @@ export function wishOf([word = "", ref]: readonly string[]): Wish {
   if (word === THREADS) return "threads";
   const kind = KINDS.get(word);
   if (kind === undefined) return "as_left";
-  if (kind === "session") return { kind, ref: undefined };
+  // There is one of each in a session, and it is the session's.
+  if (kind === "session" || kind === "plan") return { kind, ref: undefined };
   return ref === undefined ? "as_left" : { kind, ref };
 }
 
 /** The session by itself is where its own tab is. */
-export const addressOfTab = (
+export function addressOfTab(
   session: string,
   { kind, ref }: { kind: TabKind; ref: string | null },
-): string =>
-  kind === "session" || ref === null
-    ? placeOf.session(session)
-    : addressOf(PROJECTS, "session", session, WORDS[kind], ref);
+): string {
+  if (kind === "session" || ref === null) return placeOf.session(session);
+  if (kind === "plan") return placeOf.plan(session);
+  return addressOf(PROJECTS, "session", session, WORDS[kind], ref);
+}
 
 const GONE = "This thread isn't here. It may never have been, or not any more.";
 const NO_THREADS = "This session has no threads yet.";
@@ -255,13 +257,21 @@ function follow(area: Area, from: Element | null): () => void {
       return;
     }
     const { kind } = wish;
-    const ref = kind === "session" ? session : (wish.ref ?? "");
+    // Without one it is the session's own, or its plan.
+    const ref = wish.ref ?? session;
     const { layout } = area.state();
     const tab = layout && tabFor(layout, { kind, ref });
     if (tab) return show(tab.id, start);
-    // Nothing here can show one of these yet.
-    if (kind === "session" || kind === "plan" || kind === "file")
-      return asLeft(start);
+    // Nothing here can show a file yet.
+    if (kind === "session" || kind === "file") return asLeft(start);
+    const open = () =>
+      quietly(() => {
+        const keyboard = isFree(start);
+        openTab(kind, ref, "pane_in_use", { area, keyboard }).catch((error) =>
+          say(error, kind),
+        );
+      });
+    if (kind === "plan") return open();
     try {
       const other = await answer(
         kind === "thread"
@@ -270,12 +280,7 @@ function follow(area: Area, from: Element | null): () => void {
       );
       if (!isLast()) return;
       if (other !== undefined) return location.replace(other);
-      quietly(() => {
-        const keyboard = isFree(start);
-        openTab(kind, ref, "pane_in_use", { area, keyboard }).catch((error) =>
-          say(error, kind),
-        );
-      });
+      open();
     } catch (error) {
       if (!isLast()) return;
       say(error, kind);

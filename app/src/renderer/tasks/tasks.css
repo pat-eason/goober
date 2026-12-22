@@ -1,0 +1,59 @@
+/* The tasks: in the plan, and under the message of the agent that suggests them. */
+
+.tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tasks-note {
+  max-width: var(--size-text-column);
+  padding-block-end: var(--space-2);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.task {
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.task-line {
+  display: flex;
+  align-items: start;
+  gap: var(--space-3);
+  padding-block: 7px;
+}
+
+.task-number {
+  flex: none;
+  min-width: 3.5ch;
+  color: var(--color-ink-soft);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(var(--text-body) * var(--line-body));
+}
+
+.task-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+}
+
+.task-state,
+.task-notes {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+/* In the header of a session. Where there is little room only the number is left:
+   see threads.css. */
+.to-plan .kind-icon {
+  display: flex;
+}
+
+.to-plan-new {
+  color: var(--color-ink-soft);
+  font-weight: var(--weight-normal);
+}
