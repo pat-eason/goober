@@ -34,6 +34,7 @@ pub mod chatgpt_tokens;
 mod engine;
 mod events;
 pub mod files;
+mod models;
 pub mod project_workspace;
 pub mod project_workspace_removal;
 pub mod project_workspace_runner;
@@ -154,6 +155,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     agents::register(&mut registry, &context.agents);
     settings::register(&mut registry, &context.settings);
     providers_litellm::register(&mut registry, &context.litellm);
+    models::register(&mut registry, &context.database);
     project_workspace::register(&mut registry, &context.project_workspaces);
     project_workspace_removal::register(&mut registry, &context.removal);
     files::register(&mut registry, &context.files);

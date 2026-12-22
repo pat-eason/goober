@@ -423,6 +423,15 @@ export const SETTINGS = {
     user_only: false,
     undoable: false,
   },
+  "ui.last_place": {
+    group: "window",
+    type: "place",
+    screens: ["home", "projects", "agents", "settings"],
+    things: ["channel", "project", "session", "agent"],
+    tool_access: "none",
+    user_only: false,
+    undoable: false,
+  },
 } as const satisfies Record<string, SettingInfo>;
 
 export type SettingKey = keyof typeof SETTINGS;
@@ -496,4 +505,5 @@ export interface SettingValues {
   "providers.chatgpt.enabled": boolean;
   "onboarding.done": boolean;
   "onboarding.tour_seen": boolean;
+  "ui.last_place": string | null;
 }

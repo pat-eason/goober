@@ -740,7 +740,7 @@ group = "find"
 exposure = { assistant = true, mcp_look = true, mcp_change = true }
 reads = true
 does = "Shows how Goober is set."
-note = "Nobody gets a setting that is for the user only. An outside tool gets the look and nothing else."
+note = "Nobody gets a setting that is for the user only, or ui.last_place, which says where the user was. An outside tool gets the look and nothing else."
 
 [[entry]]
 method = "settings.purge"

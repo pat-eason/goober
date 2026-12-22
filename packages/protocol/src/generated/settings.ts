@@ -113,7 +113,8 @@ export type SettingGroup =
   | "links"
   | "models"
   | "limits"
-  | "onboarding";
+  | "onboarding"
+  | "window";
 
 export type SettingInfo = {
   group: SettingGroup;
@@ -163,6 +164,7 @@ export type SettingInfo = {
        */
       most: number;
     }
+  | { type: "place"; screens: readonly string[]; things: readonly string[] }
   | { type: "limit" }
 );
 
@@ -205,6 +207,7 @@ export type SettingType =
        */
       most: number;
     }
+  | { type: "place"; screens: readonly string[]; things: readonly string[] }
   | { type: "limit" };
 
 /**

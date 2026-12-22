@@ -23,7 +23,7 @@
 use goober_chat::provider::{Address, ProviderId};
 use goober_protocol::settings::{SettingGroup, SettingInfo, SettingType, ToolAccess};
 use goober_protocol::workspace::{CodingTool, Color, Limits};
-use goober_store::Value;
+use goober_store::{Id, Value};
 use serde_json::{Value as Json, json};
 
 use crate::services::chat;
@@ -157,8 +157,16 @@ pub(crate) const AUTH_NOT_NEEDED: &str = "not_needed";
 /// Whether agents may use the user's ChatGPT plan.
 pub(crate) const CHATGPT_ENABLED: &str = "providers.chatgpt.enabled";
 
+/// Where the app opens. An id and no name, because a name would stay in the log
+/// when what it belongs to is deleted.
+const PLACE: SettingType = SettingType::Place {
+    screens: &["home", "projects", "agents", "settings"],
+    things: &["channel", "project", "session", "agent"],
+};
+
 use SettingGroup::{
-    Assistant, Limits as Spending, Links, Look, Mcp, Models, Notify, Onboarding, Tools, Workspaces,
+    Assistant, Limits as Spending, Links, Look, Mcp, Models, Notify, Onboarding, Tools, Window,
+    Workspaces,
 };
 
 #[rustfmt::skip]
@@ -240,6 +248,9 @@ pub const SETTINGS: &[Spec] = &[
 
     Spec::new("onboarding.done", Onboarding, switch(false)).for_good(),
     Spec::new("onboarding.tour_seen", Onboarding, switch(false)).for_good(),
+
+    // The app writes it by itself when the user goes somewhere.
+    Spec::new("ui.last_place", Window, PLACE).for_good(),
 ];
 
 /// The setting with this key.
@@ -251,8 +262,8 @@ pub fn find(key: &str) -> Option<&'static Spec> {
 #[derive(Debug, Clone)]
 pub(crate) enum Checked {
     /// As it is sent, and as it is stored. Both are a switch, a number, a name
-    /// from a list of ours, a colour or the id of a model: nothing that
-    /// somebody wrote.
+    /// from a list of ours, a colour, the id of a model or a place: nothing
+    /// that somebody wrote.
     Plain(Json, Value),
     /// As it is sent, and the text that goes into the content table.
     Written(Json, String),
@@ -333,7 +344,7 @@ impl Spec {
             SettingType::Name { default, .. } | SettingType::Color { default } => json!(default),
             SettingType::Text { default, .. } => json!(default),
             SettingType::Hosts { .. } | SettingType::Models { .. } => json!([]),
-            SettingType::Model | SettingType::Limit => Json::Null,
+            SettingType::Model | SettingType::Place { .. } | SettingType::Limit => Json::Null,
         }
     }
 
@@ -417,6 +428,19 @@ impl Spec {
                 let json = json!(hosts);
                 let text = json.to_string();
                 Ok(Checked::Written(json, text))
+            }
+            SettingType::Place { screens, things } => {
+                let text = text()?;
+                let place = match text.split_once('/') {
+                    None => screens.contains(&text),
+                    Some((thing, id)) => things.contains(&thing) && Id::parse(id).is_ok(),
+                };
+                let stored = Value::token(text).ok().filter(|_| place);
+                let stored = stored.ok_or_else(|| {
+                    let (screens, things) = (screens.join(", "), things.join(", "));
+                    out_of_range(format!("{screens}, or with a slash and an id {things}"))
+                })?;
+                Ok(Checked::Plain(json!(text), stored))
             }
             SettingType::Limit => Err(wrong_type("set with limits.set")),
         }

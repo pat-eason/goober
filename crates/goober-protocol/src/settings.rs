@@ -34,6 +34,8 @@ pub enum SettingGroup {
     Models,
     Limits,
     Onboarding,
+    /// What the app remembers about its window by itself.
+    Window,
 }
 
 /// What somebody who acts for the user may do with a setting.
@@ -88,6 +90,14 @@ pub enum SettingType {
     Models {
         /// The most there can be.
         most: usize,
+    },
+    /// Where the user was: one of `screens`, or one of `things` with a slash and
+    /// its id. Without a default.
+    Place {
+        #[cfg_attr(test, ts(type = "readonly string[]"))]
+        screens: &'static [&'static str],
+        #[cfg_attr(test, ts(type = "readonly string[]"))]
+        things: &'static [&'static str],
     },
     /// A spending limit. Only `limits.get` and `limits.set` know its value.
     Limit,

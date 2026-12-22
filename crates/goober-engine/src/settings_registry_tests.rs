@@ -20,7 +20,7 @@ fn typescript(kind: &SettingType) -> String {
             Some(_) => "string".to_owned(),
             None => "string | null".to_owned(),
         },
-        SettingType::Model => "string | null".to_owned(),
+        SettingType::Model | SettingType::Place { .. } => "string | null".to_owned(),
         SettingType::Hosts { .. } | SettingType::Models { .. } => "string[]".to_owned(),
         SettingType::Limit => unreachable!("not read here"),
     }
@@ -69,6 +69,10 @@ fn row(spec: &Spec) -> String {
         SettingType::Model => "`provider/model`".to_owned(),
         SettingType::Hosts { most } => format!("up to {most} host names"),
         SettingType::Models { most } => format!("up to {most} ids of models"),
+        SettingType::Place { screens, things } => {
+            let things = things.join(", ");
+            format!("{}, or with an id {things}", screens.join(", "))
+        }
         SettingType::Limit => "see `limits.get`".to_owned(),
     };
     let default = match spec.default() {
@@ -207,6 +211,34 @@ fn a_colour_is_three_numbers() {
         " #1a2b3c",
     ] {
         assert!(Rgb::parse(bad).is_err(), "{bad}");
+    }
+}
+
+/// It is written without a click, so no word can come in with it.
+#[test]
+fn a_place_is_a_screen_or_an_id() {
+    let spec = find("ui.last_place").expect("a setting");
+    assert_eq!(spec.tool_access, ToolAccess::None);
+    assert!(!spec.is_written() && !spec.undoable);
+    let id = Id::new();
+    for good in ["home", "settings", &format!("session/{id}")] {
+        let checked = spec.check(&json!(good)).expect(good);
+        assert!(matches!(checked, Checked::Plain(..)), "{good}");
+    }
+    for bad in [
+        "",
+        "Home",
+        "elsewhere",
+        "session",
+        "session/",
+        "session/payment-step",
+        &format!("home/{id}"),
+        &format!("session/{id}/thread"),
+        &format!("note/{id}"),
+        &format!("session/{id} "),
+    ] {
+        let refused = spec.check(&json!(bad)).expect_err(bad);
+        assert_eq!(refused.code(), "setting_out_of_range", "{bad}");
     }
 }
 
