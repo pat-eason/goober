@@ -98,9 +98,12 @@ sub fire {
     return \@results;
 }
 
-# Report something itself, with more patience than a hook has.
+# Report something itself, with more patience than a hook has. The engine closes
+# the connection of a run it turns away, maybe before anything is written. That
+# must not end this program.
 sub report {
     my ($event, $input) = @_;
+    local $SIG{PIPE} = 'IGNORE';
     while (1) {
         socket(my $socket, AF_UNIX, SOCK_STREAM, 0) or die;
         connect($socket, sockaddr_un($ENV{GOOBER_HOOK_SOCKET})) or next;
