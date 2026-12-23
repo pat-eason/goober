@@ -1,0 +1,521 @@
+//! What it costs when an agent looks at files: each request is in the books and
+//! is held against the limits, and the user is asked once.
+
+mod chat;
+mod common;
+mod context_meter;
+mod delivery;
+mod projws;
+mod reading;
+mod workspace;
+
+use chat::{MODEL, Talk, line};
+use context_meter::{SMALL, counted, number, uncounted};
+use goober_chat::abilities::WITHOUT_FILES;
+use projws::{Scene, files_with};
+use reading::{Desk, answers, asks, read, says, tools};
+use serde_json::{Value, json};
+use workspace::{App, Canary};
+
+/// A file of some 6,000 bytes. Until a provider has counted them, each can be a
+/// token.
+fn large(desk: &Desk) -> Canary {
+    long(desk, 30)
+}
+
+fn long(desk: &Desk, lines: usize) -> Canary {
+    let canary = Canary::new();
+    let line = format!("{} {}\n", canary.0, "0123456789".repeat(17));
+    desk.write("src/large.txt", &line.repeat(lines));
+    canary
+}
+
+fn look() -> Value {
+    asks(&[read("src/large.txt")])
+}
+
+/// Many looks at it, of which each costs `more` than the one before. Then these
+/// replies.
+fn looks(count: u64, more: u64, then: &[Value]) -> Value {
+    let looks = (0..count).map(|at| {
+        let mut look = look();
+        look["usage"] = used(1_500 + at * more);
+        look
+    });
+    looks.chain(then.iter().cloned()).collect()
+}
+
+fn used(input: u64) -> Value {
+    json!({"input": input, "output": 10, "cache_read": 0, "cache_write": 0})
+}
+
+/// What [`looks`] cost, the first of them or all.
+fn cost(count: u64, more: u64) -> u64 {
+    (0..count).map(|at| 1_510 + at * more).sum()
+}
+
+/// By how much each look costs more when nothing is about that.
+const MORE: u64 = 100;
+
+/// Enough for a few looks. What is set aside for each is the file once more and
+/// a long answer, beside what the ones before have cost.
+const LIMIT: u64 = 18_000;
+
+/// What was set aside for each request, in their order.
+fn reserves(desk: &mut Desk) -> Vec<u64> {
+    let rows = desk.app().query(
+        "SELECT json_extract(payload, '$.data.reserve_micro_usd') FROM events
+         WHERE kind = 'call.started' ORDER BY seq",
+    );
+    let rows = rows.into_iter().flatten();
+    rows.map(|it| it.parse().expect("a number")).collect()
+}
+
+/// The question that is open, and the parameters of an answer to it.
+fn question(desk: &mut Desk) -> (Value, Value) {
+    let session = desk.session.clone();
+    desk.app().until("burst.waiting");
+    let burst = desk.app().page(&session)["burst"].clone();
+    let question = burst["question"].clone();
+    (
+        question.clone(),
+        json!({"id": burst["id"], "question": question["id"]}),
+    )
+}
+
+fn say(desk: &mut Desk, text: &str, replies: Value) {
+    let (session, provider) = (desk.session.clone(), desk.provider.clone());
+    desk.app().script(&provider, replies);
+    desk.app().say(&session, text);
+}
+
+fn last(desk: &mut Desk) -> Value {
+    let session = desk.session.clone();
+    let page = desk.app().page(&session);
+    let all = page["messages"].as_array().expect("a list");
+    all.last().expect("a message").clone()
+}
+
+fn reserved(desk: &mut Desk) -> u64 {
+    number(&desk.app().call("usage.today", json!({}))["reserved_micro_usd"])
+}
+
+/// AC5 and AC22. The limit is reached in the middle of a reply. The user is asked
+/// once, sees the most that all the rest can cost, and that is what holds.
+#[test]
+fn one_question_per_reply_engine() {
+    let mut desk = Desk::new(&["sage"]);
+    large(&desk);
+    desk.app().limits(json!(LIMIT), json!("off"));
+    let mut answer = says("That was a lot.");
+    answer["usage"] = used(2_500);
+    say(&mut desk, "Read it ten times.", looks(10, MORE, &[answer]));
+
+    let (asked, yes) = question(&mut desk);
+    assert_eq!(asked["code"], "ask_to_continue");
+    assert_eq!(asked["reason"], "limit");
+    assert_eq!(asked["limit_micro_usd"], LIMIT);
+    let so_far = &asked["reply"];
+    assert_eq!(so_far["message_id"], last(&mut desk)["id"]);
+    assert_eq!(so_far["files"], 1);
+    let before = reserves(&mut desk).len();
+    assert!(before > 1, "it is in the middle: {before}");
+    assert_eq!(so_far["spent_micro_usd"], cost(before as u64, MORE));
+    assert_eq!(asked["spent_micro_usd"], so_far["spent_micro_usd"]);
+    let most = number(&asked["reserve_micro_usd"]);
+    let answer = number(&so_far["answer_micro_usd"]);
+    assert!(answer < most, "{answer} of {most}");
+    assert_eq!(desk.requests().len(), before);
+
+    desk.app().value("burst.continue", yes);
+    // Until the end nobody is asked again.
+    loop {
+        let kind = desk.app().next()["kind"].clone();
+        assert_ne!(kind, "burst.waiting");
+        if kind == "burst.finished" {
+            break;
+        }
+    }
+    let reply = last(&mut desk);
+    assert_eq!(line(&reply), "agent: That was a lot.");
+    let all = reserves(&mut desk);
+    assert_eq!(all.len(), 11);
+    let (first, rest) = all.split_at(before);
+    assert!(first.iter().all(|it| *it <= LIMIT), "{first:?}");
+    // The most is for what is set aside at any moment beside what is spent, so
+    // it is never less than what comes.
+    let spent = desk.costs(reply["id"].as_str().expect("an id"));
+    let spent: u64 = spent[before..].iter().map(|it| it.1).sum();
+    assert!(spent <= most, "{spent} of {most}");
+    assert!(rest.iter().all(|it| *it <= most), "{rest:?} of {most}");
+    assert_eq!(reserved(&mut desk), 0);
+
+    // The yes was for that reply. The next one asks again.
+    say(&mut desk, "And again.", looks(8, MORE, &[says("Fine.")]));
+    let (asked, _) = question(&mut desk);
+    assert_ne!(asked["reply"]["message_id"], reply["id"]);
+}
+
+/// The amount in the question is a promise. A reply that needs more than that
+/// asks again before it goes past it.
+#[test]
+fn a_yes_goes_as_far_as_it_said() {
+    let mut desk = Desk::new(&["sage"]);
+    large(&desk);
+    desk.app().limits(json!(LIMIT), json!("off"));
+    say(&mut desk, "Read it.", looks(9, 5_000, &[says("Never.")]));
+    let (asked, yes) = question(&mut desk);
+    desk.app().value("burst.continue", yes);
+    let (next, _) = question(&mut desk);
+    assert_ne!(next["id"], asked["id"]);
+    assert_eq!(next["reason"], "limit", "{next}");
+    assert_eq!(next["reply"]["message_id"], asked["reply"]["message_id"]);
+    let [before, after] = [&asked, &next].map(|it| number(&it["reply"]["spent_micro_usd"]));
+    let most = number(&asked["reserve_micro_usd"]);
+    assert!(
+        before < after && after - before <= most,
+        "{after} after {before} and {most}"
+    );
+    assert_eq!(reserved(&mut desk), 0);
+}
+
+/// AC22. The second answer: no more looking, and the answer with what there is.
+#[test]
+fn answer_with_what_it_has() {
+    let mut desk = Desk::new(&["sage"]);
+    large(&desk);
+    desk.app().limits(json!(LIMIT), json!("off"));
+    say(&mut desk, "Read it.", looks(8, MORE, &[says("So far.")]));
+    let (asked, now) = question(&mut desk);
+    let sent = desk.requests().len();
+    let burst = desk.app().value("burst.answer_now", now.clone());
+    assert_eq!(burst["question"], Value::Null);
+    // Only one of the two can be the answer.
+    for method in ["burst.answer_now", "burst.continue"] {
+        assert_eq!(desk.app().code(method, now.clone()), "question_answered");
+    }
+    // The stand-in goes on with its script, so what it is asked is what counts.
+    desk.app().until("burst.finished");
+    let requests = desk.requests();
+    assert_eq!(requests.len(), sent + 1);
+    assert_eq!(requests[sent]["last"], true);
+    assert_eq!(
+        answers(&requests[sent]).len(),
+        sent,
+        "with all that it has read"
+    );
+    let answer = number(&asked["reply"]["answer_micro_usd"]);
+    let all = reserves(&mut desk);
+    assert!(all[sent] <= answer, "{} of {answer}", all[sent]);
+}
+
+/// AC5. The third answer: it stops. What was read is gone, and so is the amount.
+#[test]
+fn stop_is_an_answer() {
+    let mut desk = Desk::new(&["sage"]);
+    large(&desk);
+    desk.app().limits(json!(LIMIT), json!("off"));
+    say(&mut desk, "Read it.", looks(8, MORE, &[says("Never.")]));
+    let (_, burst) = question(&mut desk);
+    let sent = desk.requests().len();
+    let stopped = desk.app().value("burst.stop", json!({"id": burst["id"]}));
+    assert_eq!(stopped["state"], "stopped");
+    assert_eq!(line(&last(&mut desk)), "agent: - (interrupted: stopped)");
+    assert_eq!(desk.requests().len(), sent);
+    assert_eq!(reserved(&mut desk), 0);
+}
+
+/// FR-R7. A question can be open for as long as somebody is away. What the agent
+/// has read does not wait for that: it is let go of, and a yes begins anew.
+#[test]
+fn a_question_that_nobody_answers() {
+    let mut desk = Desk::new(&["sage"]);
+    large(&desk);
+    desk.app().limits(json!(LIMIT), json!("off"));
+    let live = |holds: u64| json!({"live": true, "holds_for_ms": holds});
+    desk.app().call("fake.reading", live(1));
+    say(&mut desk, "Read it.", looks(4, MORE, &[]));
+    let (asked, yes) = question(&mut desk);
+    let sent = desk.requests().len();
+    assert_eq!(sent, 4);
+    desk.app().until("burst.let_go");
+    let session = desk.session.clone();
+    let now = desk.app().page(&session)["burst"]["question"].clone();
+    assert_eq!(now["id"], asked["id"], "it is the same question");
+    assert_eq!(now["reply"]["files"], 0);
+    assert_eq!(now["reply"]["answer_micro_usd"], Value::Null);
+    let refused = desk.app().code("burst.answer_now", yes.clone());
+    assert_eq!(refused, "answer_not_offered");
+
+    desk.app().call("fake.reading", live(600_000));
+    let again = looks(1, MORE, &[says("It is long.")]);
+    desk.app().script("openai", again);
+    desk.app().value("burst.continue", yes);
+    desk.app().until("burst.finished");
+    let requests = desk.requests();
+    assert!(
+        answers(&requests[sent]).is_empty(),
+        "it begins with nothing"
+    );
+    assert_eq!(requests.len(), sent + 2);
+    // It is the same message, and says all that it cost.
+    let reply = last(&mut desk);
+    assert_eq!(line(&reply), "agent: It is long.");
+    let id = reply["id"].as_str().expect("an id").to_owned();
+    assert_eq!(asked["reply"]["message_id"], *id);
+    let costs = desk.costs(&id);
+    assert_eq!(costs.iter().filter(|it| it.0 == "reply").count(), 1);
+    assert_eq!(costs.len(), requests.len());
+}
+
+/// FR-R7. A yes to a reply never lifts the stop for the day.
+#[test]
+fn the_day_still_has_an_end() {
+    let mut desk = Desk::new(&["sage"]);
+    large(&desk);
+    let day = LIMIT + 4_000;
+    desk.app().limits(json!(LIMIT), json!(day));
+    say(&mut desk, "Read it.", looks(8, MORE, &[says("Never.")]));
+    let (asked, yes) = question(&mut desk);
+    assert_eq!(asked["code"], "ask_to_continue");
+    let before = desk.requests().len();
+    desk.app().value("burst.continue", yes);
+    let (asked, _) = question(&mut desk);
+    assert_eq!(asked["code"], "daily_stop");
+    assert!(desk.requests().len() > before);
+    // Whatever was set aside fitted beside what was spent by then.
+    for (at, reserve) in reserves(&mut desk).into_iter().enumerate() {
+        let before = cost(at as u64, MORE);
+        assert!(before + reserve <= day, "{at}: {before} and {reserve}");
+    }
+}
+
+/// The first request can already be more than the user is not asked about. The
+/// question is for all of the reply then too.
+#[test]
+fn a_question_before_the_first_look() {
+    let mut desk = Desk::new(&["sage"]);
+    large(&desk);
+    desk.app().limits(json!(1_000), json!("off"));
+    say(&mut desk, "Read it.", json!([says("I have not looked.")]));
+    let (asked, now) = question(&mut desk);
+    assert_eq!(asked["code"], "ask_to_continue");
+    assert_eq!(asked["reply"]["message_id"], Value::Null);
+    assert_eq!(asked["reply"]["files"], 0);
+    assert!(desk.requests().is_empty());
+    // An answer now is one without a look at anything.
+    desk.app().value("burst.answer_now", now);
+    desk.app().until("burst.finished");
+    let requests = desk.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["last"], true);
+    assert_eq!(line(&last(&mut desk)), "agent: I have not looked.");
+}
+
+/// AC6. What an agent reads is in no reading of the meter afterwards, and what
+/// the tools take of a request is.
+#[test]
+fn meter_and_context() {
+    let mut desk = Desk::over_a_window(200_000);
+    let session = desk.session.clone();
+    let sage = desk.agents[0].clone();
+    let meter = |desk: &mut Desk| context_meter::reading(desk.app(), &session, &sage);
+    large(&desk);
+    let with_tools = meter(&mut desk);
+    desk.may_read(false);
+    let without = meter(&mut desk);
+    let tools_take = number(&with_tools["tokens"]) - number(&without["tokens"]);
+    // Two descriptions, and what a provider says around them.
+    assert!((300..3_000).contains(&tools_take), "{tools_take}");
+    let of = |it: &Value, part: &str| number(&it["parts"][part]);
+    for part in ["profile", "conversation", "threads", "plan"] {
+        assert_eq!(of(&with_tools, part), of(&without, part), "{part}");
+    }
+    desk.may_read(true);
+
+    // The first request says how long the conversation is. The ones after it
+    // have files in them.
+    let mut first = counted("", 5_000);
+    first["asks"] = json!([read("src/large.txt")]);
+    first["text"] = json!([]);
+    say(
+        &mut desk,
+        "Read it.",
+        json!([first, counted("Done.", 60_000)]),
+    );
+    desk.app().until("burst.finished");
+    let after = meter(&mut desk);
+    assert_eq!(after["basis"], "counted", "{after}");
+    let tokens = number(&after["tokens"]);
+    assert!((5_000..6_000).contains(&tokens), "{tokens}");
+}
+
+/// AC6 and AC16. The next look would leave too little room for the answer, so
+/// there is none.
+#[test]
+fn a_window_that_is_nearly_full() {
+    let mut desk = Desk::over_a_window(200_000);
+    long(&desk, 200);
+    let session = desk.session.clone();
+    say(&mut desk, "Hello.", json!([counted("Hello.", 157_000)]));
+    desk.app().until("burst.finished");
+    let mut look = counted("", 157_050);
+    look["asks"] = json!([read("src/large.txt")]);
+    say(&mut desk, "Read it.", json!([look, uncounted("Short.")]));
+    desk.app().until("burst.finished");
+    let requests = desk.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[1]["last"], false);
+    assert_eq!(requests[2]["last"], true, "more would be too much");
+    let page = desk.app().page(&session);
+    assert_eq!(line_of(&page), "agent: Short.");
+    assert_eq!(reserved(&mut desk), 0);
+}
+
+fn line_of(page: &Value) -> String {
+    line(
+        page["messages"]
+            .as_array()
+            .expect("a list")
+            .last()
+            .expect("one"),
+    )
+}
+
+/// The user says no while the agent is at it. No file is opened any more, none
+/// that was read is sent, and the next reply has no tools.
+#[test]
+fn turned_off_in_the_middle() {
+    let mut desk = Desk::new(&["sage"]);
+    let canary = large(&desk);
+    let session = desk.session.clone();
+    say(
+        &mut desk,
+        "Read it.",
+        json!([look(), {"text": ["Let me"], "open": true}]),
+    );
+    desk.app().until_text("Let me");
+    desk.may_read(false);
+    desk.app()
+        .more("openai", json!({"asks": [read("src/large.txt")]}));
+    desk.app().until("burst.finished");
+    let page = desk.app().page(&session);
+    assert_eq!(line_of(&page), "agent: - (interrupted: reading_off)");
+    assert_eq!(desk.requests().len(), 2);
+
+    say(&mut desk, "And now?", json!([says("I can't.")]));
+    desk.app().until("burst.finished");
+    let last = desk.requests().pop().expect("a request");
+    assert!(tools(&last).is_empty());
+    assert!(
+        last["system"]
+            .to_string()
+            .contains(&WITHOUT_FILES.replace('"', "\\\""))
+    );
+    assert!(!canary.is_in(last.to_string().as_bytes()));
+
+    // The same while a question is open. What was read before that is not sent
+    // after a yes.
+    desk.may_read(true);
+    desk.app().limits(json!(LIMIT), json!("off"));
+    say(&mut desk, "Read it.", looks(8, MORE, &[says("Never.")]));
+    let (_, yes) = question(&mut desk);
+    let sent = desk.requests().len();
+    desk.may_read(false);
+    desk.app().value("burst.continue", yes);
+    desk.app().until("burst.finished");
+    assert_eq!(desk.requests().len(), sent);
+    let page = desk.app().page(&session);
+    assert_eq!(line_of(&page), "agent: - (interrupted: reading_off)");
+    assert_eq!(reserved(&mut desk), 0);
+    assert_eq!(files_with(&desk.scene.engine, &[&canary]), [""; 0]);
+}
+
+/// AC21. What was read is for the provider that it was read for. The agent gets
+/// another one in the middle, and that one hears nothing of it.
+#[test]
+fn reply_stays_with_its_provider() {
+    let mut desk = Desk::new(&["sage"]);
+    let canary = large(&desk);
+    let (session, sage) = (desk.session.clone(), desk.agents[0].clone());
+    let key = json!({"provider": "anthropic", "key": "fake-key"});
+    desk.app().run("secrets.set", key);
+    for model in [MODEL, "another-model"] {
+        for provider in ["openai", "anthropic"] {
+            desk.app().cheap(provider, model);
+        }
+    }
+    for (what, change) in [
+        ("a provider", json!({"id": sage, "provider": "anthropic"})),
+        ("a model", json!({"id": sage, "model": "another-model"})),
+    ] {
+        let before = desk.requests().len();
+        say(
+            &mut desk,
+            what,
+            json!([look(), {"text": ["Let me"], "open": true}]),
+        );
+        desk.app().until_text("Let me");
+        desk.app().value("agent.update", change);
+        desk.app()
+            .more("openai", json!({"asks": [read("src/large.txt")]}));
+        desk.app().until("burst.finished");
+        let page = desk.app().page(&session);
+        assert_eq!(
+            line_of(&page),
+            "agent: - (interrupted: agent_changed)",
+            "{what}"
+        );
+        assert_eq!(desk.requests().len(), before + 2);
+        assert!(desk.app().requests("anthropic").is_empty());
+        let back = json!({"id": sage, "provider": "openai", "model": MODEL});
+        desk.app().value("agent.update", back);
+    }
+
+    // And while a question is open.
+    desk.app().limits(json!(LIMIT), json!("off"));
+    say(&mut desk, "Read it.", looks(8, MORE, &[says("Never.")]));
+    let (_, yes) = question(&mut desk);
+    let sent = desk.requests().len();
+    desk.app()
+        .value("agent.update", json!({"id": sage, "provider": "anthropic"}));
+    desk.app().value("burst.continue", yes);
+    desk.app().until("burst.finished");
+    assert_eq!(desk.requests().len(), sent);
+    let page = desk.app().page(&session);
+    assert_eq!(line_of(&page), "agent: - (interrupted: agent_changed)");
+    // Before anything was read there is nothing to protect: whoever it is by
+    // then is asked.
+    desk.app().limits(json!(1), json!("off"));
+    let back = json!({"id": sage, "provider": "openai", "model": MODEL});
+    desk.app().value("agent.update", back.clone());
+    say(&mut desk, "Hello.", json!([]));
+    let (_, yes) = question(&mut desk);
+    desk.app()
+        .value("agent.update", json!({"id": sage, "provider": "anthropic"}));
+    desk.app()
+        .script("anthropic", json!([says("Hello from here.")]));
+    desk.app().value("burst.continue", yes);
+    desk.app().until("burst.finished");
+    let page = desk.app().page(&session);
+    assert_eq!(line_of(&page), "agent: Hello from here.");
+    let heard = json!(desk.app().requests("anthropic")).to_string();
+    assert!(!canary.is_in(heard.as_bytes()));
+}
+
+impl Desk {
+    /// With an agent whose model can read this much, for the price of the others.
+    fn over_a_window(tokens: u64) -> Self {
+        let scene = Scene::new();
+        let top = projws::repository(&scene.real.join("pond"));
+        let mut desk = Self::over(scene, top, &["sage@anthropic"]);
+        let sage = desk.agents[0].clone();
+        desk.app().cheap("anthropic", SMALL);
+        desk.app()
+            .value("agent.update", json!({"id": sage, "model": SMALL}));
+        let session = desk.session.clone();
+        let read = context_meter::reading(desk.app(), &session, &sage);
+        assert_eq!(read["window"], tokens, "{read}");
+        desk
+    }
+}
