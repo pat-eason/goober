@@ -181,7 +181,8 @@ pub fn seed(store: &Store) -> World {
     let world = seed_plans(store, world);
     let world = seed_layout(store, world);
     let world = seed_inbox(store, world);
-    seed_decisions(store, world)
+    let world = seed_decisions(store, world);
+    seed_reading(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -280,6 +281,47 @@ pub fn seed_decisions(store: &Store, world: World) -> World {
 /// thread, open and dropped with that thread, and one whose texts were deleted.
 pub fn seed_every_decision(store: &Store, world: World) -> World {
     play(store, 16, world, every_decision)
+}
+
+/// A project whose agents may read its files, a reply that did, what was written
+/// after it, and a model that can't.
+pub fn seed_reading(store: &Store, world: World) -> World {
+    play(store, 1, world, |s| {
+        let on = vec![("agent_reading", "on".into()), UPDATED];
+        s.update("project", "project", on);
+        let which = s.text("what was read", ContentKind::PATH);
+        let of = vec![
+            ("message_id", s.id("reply")),
+            CREATED,
+            ("burst_id", s.id("burst")),
+            ("files", 2i64.into()),
+            ("folders", 1i64.into()),
+            ("what_content_id", which),
+        ];
+        let read = NewEvent::new(Actor::Agent, "agent.read", "message", s.world.id("reply"));
+        let read = read.row(RowChange::insert("message_read", of, []));
+        s.tx.append(read).expect("appends");
+        for (it, table) in [("open decision", "decision"), ("task", "task")] {
+            let marked = vec![("after_reading", true.into()), UPDATED];
+            s.update(it, table, marked);
+        }
+        let asks = vec![
+            ("question_message_id", s.id("broken reply")),
+            ("question_files", 2i64.into()),
+            ("question_answer", 1i64.into()),
+        ];
+        s.update("asking burst", "burst", asks);
+        let model = RowChange::upsert(
+            "model_tools",
+            [
+                ("place", s.id("reply")),
+                ("model", Value::token("claude-x").expect("a token")),
+            ],
+            [("takes", false.into()), UPDATED],
+        );
+        let event = NewEvent::new(Actor::System, "test.added", "model_tools", "model_tools");
+        s.tx.append(event.row(model)).expect("appends");
+    })
 }
 
 fn play(

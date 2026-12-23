@@ -60,6 +60,7 @@ pub const TEXTS: &[(&str, &str, Use)] = &[
     ("mcp_attempt", "name_content_id", Never("another program chose it")),
     ("mcp_pairing", "name_content_id", Never("another program chose it")),
     ("message", "body_content_id", Body(Message)),
+    ("message_read", "what_content_id", Never("it names files, and the message shows them")),
     ("profile", "about_content_id", Never("the profile is a setting")),
     ("profile", "call_me_content_id", Never("the profile is a setting")),
     ("profile", "name_content_id", Never("the profile is a setting")),

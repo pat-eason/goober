@@ -123,7 +123,7 @@ mod tests {
     use crate::history::watch::Watch;
     use crate::history::{
         projections, seed_chat, seed_decisions, seed_every_decision, seed_first, seed_inbox,
-        seed_layout, seed_plans, seed_tasks, seed_viewed,
+        seed_layout, seed_plans, seed_reading, seed_tasks, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -177,10 +177,13 @@ mod tests {
             for row in rows {
                 // New columns come last. An old row has nothing in them, or the
                 // default: every project is asked to suggest tasks, and to bring
-                // up what the user has to decide, and none asks GitHub anything.
+                // up what the user has to decide, none asks GitHub anything, and
+                // nobody was told that agents can read files.
                 let added = match table.as_str() {
-                    "project" => "|Integer(1)|Integer(1)|Integer(0)",
-                    _ => "",
+                    "project" => {
+                        format!("|Integer(1)|Integer(1)|Integer(0)|Text({:?})", b"not_told")
+                    }
+                    _ => String::new(),
                 };
                 let same = |new: &&String| {
                     let rest = new.strip_prefix(row.as_str());
@@ -198,7 +201,8 @@ mod tests {
         let world = seed_plans(&store, world);
         let world = seed_layout(&store, world);
         let world = seed_inbox(&store, world);
-        seed_decisions(&store, world);
+        let world = seed_decisions(&store, world);
+        seed_reading(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
@@ -550,6 +554,54 @@ mod tests {
         assert!(projections(dir.path()) == filled && filled != migrated);
     }
 
+    /// Nobody has told the user of a project from before that its agents can read
+    /// its files, so none of them does. What the user says later is in the log.
+    #[test]
+    fn agent_reading_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "agent_reading");
+        let world = seed_chat(&store, seed_first(&store));
+        let world = seed_tasks(&store, world);
+        let world = seed_decisions(&store, world);
+        store.close().expect("closes");
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let read = |sql: &str| {
+            let found = store.read(|r| r.query(sql, [], |row| row.get::<_, String>(0)));
+            found.expect("reads")
+        };
+        let answers = "SELECT DISTINCT agent_reading FROM project";
+        assert_eq!(read(answers), ["not_told"]);
+        let marked = "SELECT id FROM task WHERE after_reading <> 0
+             UNION ALL SELECT id FROM decision WHERE after_reading <> 0";
+        assert_eq!(read(marked), [""; 0]);
+        let migrated = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        let project = world.id("project").clone();
+        let set = |value: &'static str| {
+            let project = project.clone();
+            store.write(move |tx| {
+                let row = RowChange::update(
+                    "project",
+                    [("id", (&project).into())],
+                    [("agent_reading", value.into())],
+                );
+                let kind = "project.agent_reading_set";
+                tx.append(NewEvent::new(Actor::User, kind, "project", &project).row(row))
+            })
+        };
+        set("off").expect("says no");
+        assert!(matches!(set("always"), Err(StoreError::Constraint(_))));
+        seed_reading(&store, world);
+        assert_eq!(read(answers), ["on", "not_told"]);
+        assert_eq!(read(marked).len(), 2);
+        let filled = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled && filled != migrated);
+    }
+
     /// What the schema has that belongs to `decision_option` or names it, but for
     /// the table itself.
     fn around_the_answers(dir: &std::path::Path) -> Vec<(String, String, Option<String>)> {
@@ -604,7 +656,8 @@ mod tests {
             ]
         );
 
-        let store = crate::Store::open(dir.path()).expect("migrates");
+        // Not further: what came later gives these tables a column more.
+        let store = store_before(dir.path(), "agent_reading");
         assert_eq!(store.opened().from_version, 14);
         let check = |store: &crate::Store, after: &str| {
             assert!(projections(dir.path()) == before, "{after}");

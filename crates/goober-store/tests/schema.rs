@@ -939,6 +939,45 @@ fn decisions_schema() {
 }
 
 #[test]
+fn agent_reading_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let (project, task) = (id("project"), id("task"));
+    let refused = |why: &str, sql: &str| refused(&db, why, sql);
+    let answer = format!("UPDATE project SET agent_reading = 'yes' WHERE id = {project}");
+    refused("CHECK", &answer);
+    let mark = format!("UPDATE task SET after_reading = 2 WHERE id = {task}");
+    refused("CHECK", &mark);
+    refused(
+        "CHECK",
+        &mark
+            .replace("task", "decision")
+            .replace("WHERE", "WHERE 1 --"),
+    );
+
+    let read = format!(
+        "INSERT INTO message_read VALUES ({}, 1, {}, 3, 4, 'which')",
+        id("broken reply"),
+        id("asking burst")
+    );
+    refused("CHECK", &with(&read, "3, 4", "0, 0"));
+    refused("CHECK", &with(&read, "3, 4", "-1, 4"));
+    refused("NOT NULL", &with(&read, "'which'", "NULL"));
+    refused(
+        "FOREIGN KEY",
+        &with(&read, &id("asking burst"), "'nothing'"),
+    );
+    accepted(&db, &read);
+    refused("UNIQUE", &read);
+
+    let model = "INSERT INTO model_tools VALUES ('openai', 'm', 1, 1)";
+    refused("CHECK", &with(model, "1, 1", "2, 1"));
+    accepted(&db, model);
+    refused("UNIQUE", model);
+    accepted(&db, &with(model, "openai", "anthropic"));
+}
+
+#[test]
 fn identifiers_schema() {
     let (_dir, _store, world, db) = seeded();
     for table in ["channel", "project"] {
