@@ -91,7 +91,7 @@ fn decision_sql(rest: &str) -> String {
               FROM decision_asked AS g JOIN coding_run AS r ON r.id = g.coding_run_id
               WHERE g.decision_id = d.id
               ORDER BY g.created_seq DESC, g.coding_run_id LIMIT {BUILDS}) AS b),
-           made.ts, d.updated_seq
+           made.ts, d.updated_seq, d.after_reading
          FROM decision AS d
            JOIN decision_version AS v ON v.decision_id = d.id AND v.revision = d.current_revision
            LEFT JOIN content AS q ON q.id = v.question_content_id
@@ -186,6 +186,7 @@ fn decision(row: &Row<'_>) -> rusqlite::Result<(i64, Decision)> {
             .map(|(run_id, session_id)| DecisionBuild { run_id, session_id })
             .collect(),
         created_at: row.get(27)?,
+        after_reading: row.get(29)?,
         id,
     };
     Ok((row.get(28)?, decision))

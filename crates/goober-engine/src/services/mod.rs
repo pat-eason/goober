@@ -109,6 +109,7 @@ impl Context {
         let changes = Changes::new(database.clone(), project_workspaces.clone(), search.clone());
         let files = Files::new(database.clone(), subscriptions.clone());
         files.provide_ignored(Arc::new(changes.clone()));
+        chat.provide_ignored(Arc::new(changes.clone()));
         let agents = Agents::new(
             database.clone(),
             terminals.clone(),

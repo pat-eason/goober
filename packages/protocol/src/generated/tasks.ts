@@ -380,6 +380,12 @@ export type Task = {
    * When the user marked it as done.
    */
   done_at: number | null;
+  /**
+   * An agent wrote it after it or another one had read files in the same
+   * burst, so it can hold what somebody has put into a file. No change of the
+   * text takes that away. Left out when it is false.
+   */
+  after_reading?: boolean;
 };
 
 /**

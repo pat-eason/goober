@@ -97,6 +97,13 @@ pub struct Decision {
     pub builds: Vec<DecisionBuild>,
     /// Milliseconds since 1970, UTC.
     pub created_at: i64,
+    /// An agent asked it after it or another one had read files in the same
+    /// burst, so it can hold what somebody has put into a file. Choosing takes a
+    /// click then and no key. No change of the texts takes that away. Left out
+    /// when it is false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
 }
 
 /// Who wrote something.
@@ -399,6 +406,10 @@ pub struct HandoffDecided {
     pub answer_by: DecisionWriter,
     /// Its position, for the record of the build.
     pub position: u32,
+    /// As in [`Decision`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -409,6 +420,10 @@ pub struct HandoffOpen {
     pub revision: u32,
     pub question: String,
     pub asked_by: DecisionWriter,
+    /// As in [`Decision`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
 }
 
 /// The answer of `decisions.of_run`: what a build was given, by number.

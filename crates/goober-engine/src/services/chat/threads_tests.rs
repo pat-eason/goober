@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::drafts::Counted;
-use super::history::{A_MESSAGE, Place, reach, shown_in, view};
+use super::history::{self, A_MESSAGE, Place, Tools, View, reach, shown_in};
 use super::purge::COPIES;
 use super::runner::{begin, ended};
 use super::till::{Errand, How};
@@ -37,6 +37,11 @@ use crate::services::thread_merge::{Drafts, confirm, discard};
 use crate::services::threads::{BranchPoint, NewThread, find, fork_thread};
 use crate::services::workspace::Rows;
 use crate::subscriptions::Subscriptions;
+
+/// As for a reply in this engine.
+fn view(db: &impl Rows, place: &Place, agent: &Id) -> Result<Option<View>, StoreError> {
+    history::view(db, place, agent, Tools::IfLive(false))
+}
 
 /// Numbers that look random and are the same in every run (SplitMix64).
 struct Numbers(u64);

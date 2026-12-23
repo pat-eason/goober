@@ -1,0 +1,60 @@
+# What a tool may do about agents that read the files of a project. schema.md
+# explains the fields. The texts in `does` are shown to people.
+
+[[entry]]
+method = "project.set_agent_reading"
+class = 3
+group = "go"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Lets the agents of this project read its files, or ends that."
+screen = "projects/project"
+field = "project.agent-reading"
+reason = "self_escalation"
+withheld = "It decides whether files of yours are sent to a provider, so no tool has a say and none can ask for it."
+
+[[entry]]
+method = "project.agent_reading"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says whether the agents of a project can read its files, and where what they read is sent."
+withheld = "Agents and their providers are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "agent.file_access"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says whether the model of an agent can read files, and why if it can't."
+withheld = "Agents are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "agent.try_files_again"
+class = 2
+group = "settings"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Forgets that a model could not read files, so its next reply tries it again."
+does_not = "Sends nothing now, and lets no agent read files that could not before."
+withheld = "Agents are not part of a project that an outside tool was given."
+
+[[entry]]
+method = "message.files_read"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the files that an agent has read for a reply."
+withheld = "It names files of yours. That an agent has read some, and how many, is in the message itself."
+
+[[entry]]
+method = "burst.answer_now"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Lets an agent answer with what it has read so far, and for how much."
+screen = "projects/session"
+field = "question"
+reason = "spend_lever"
+note = "Like burst.continue it lifts a limit for one request, so no tool gets this method."

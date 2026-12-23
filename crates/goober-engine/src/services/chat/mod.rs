@@ -8,7 +8,10 @@
 //! - `send` stores a message, which then waits for its turn.
 //! - `runner` gives each conversation a task of its own, which takes one message
 //!   after the other and lets the agents reply.
-//! - `turn` is one reply, from the request to the stored text.
+//! - `reply` is the turn of one agent, with as many requests as it takes.
+//! - `turn` is the message that it writes, from the first request to the stored
+//!   text.
+//! - `reading` lets agents look at the files of their project.
 //! - `till` is the only way to a provider, and keeps the books.
 //! - `drafts` asks an agent for a text that is not part of the conversation.
 //! - `messages` reads all of it back, and `purge` deletes it.
@@ -25,9 +28,9 @@
 //! for all of them together.
 //!
 //! No text of a conversation is kept in memory, except the replies that are
-//! being written. Everything else is read when it is needed. So a purge, which
-//! is refused while anybody who can see the text is writing, has nothing to
-//! chase.
+//! being written and what their agents have read for them. Everything else is
+//! read when it is needed. So a purge, which is refused while anybody who can
+//! see the text is writing, has nothing to chase.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -62,7 +65,9 @@ mod messages;
 mod names;
 mod providers;
 mod purge;
+pub(super) mod reading;
 mod recover;
+mod reply;
 mod runner;
 mod send;
 mod settings;
@@ -85,6 +90,7 @@ pub(super) use settings::{day_limit, day_limit_since, prices as model_prices};
 pub(super) use till::{Today, reached};
 
 use history::Recorded;
+use reading::Reading;
 use runner::Traffic;
 use till::Till;
 use turn::Open;
@@ -112,6 +118,7 @@ struct Inner {
     /// agent the size of its prompt goes by the books then, and the money that
     /// is set aside for it goes by an estimate of all of it.
     known: Mutex<HashMap<(Id, Id), KnownPrefixes>>,
+    reading: Reading,
 }
 
 impl Chat {
@@ -125,6 +132,7 @@ impl Chat {
                 traffic: Mutex::default(),
                 open: Mutex::default(),
                 known: Mutex::default(),
+                reading: Reading::default(),
             }),
         }
     }
@@ -197,6 +205,7 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     const USER: Actor = Actor::User;
     #[cfg(feature = "test-providers")]
     fake::register(registry, chat);
+    reading::register(registry, chat);
     let mut on = Methods { registry, chat: chat.clone() };
 
     on.add("session.send_message", |it, p: SendMessage| async move {
@@ -214,6 +223,12 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     on.add("burst.get", |it, p: ById| async move { it.burst(p.id).await });
     on.add("burst.stop", |it, p: ById| async move { it.stop(USER, p.id).await });
     on.add("burst.continue", |it, p: ContinueBurst| async move { it.go_on(USER, p).await });
+    on.add("burst.answer_now", |it, p: ContinueBurst| async move { it.answer_now(USER, p).await });
+
+    on.add("agent.file_access", |it, p: ById| async move { it.file_access(p.id).await });
+    on.add("agent.try_files_again", |it, p: ById| async move { it.try_files_again(USER, p.id).await });
+    on.add("message.files_read", |it, p: ById| async move { it.files_read(p.id).await });
+    on.add("project.agent_reading", |it, p: ById| async move { it.agent_reading(p.id).await });
 
     on.add("limits.get", |it, _: Empty| async move { it.limits().await });
     on.add("limits.set", |it, p: SetLimits| async move { it.set_limits(USER, p).await });

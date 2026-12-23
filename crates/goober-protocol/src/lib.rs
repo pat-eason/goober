@@ -26,6 +26,7 @@ pub mod models;
 pub mod pr_status;
 pub mod project_workspace;
 pub mod project_workspace_removal;
+pub mod reading;
 pub mod search;
 pub mod settings;
 pub mod tasks;

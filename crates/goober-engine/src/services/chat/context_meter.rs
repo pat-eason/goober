@@ -16,7 +16,7 @@ use goober_protocol::context_meter::{
 use goober_protocol::workspace::Versioned;
 use goober_store::Id;
 
-use super::history::{View, conversation};
+use super::history::{Tools, View, conversation};
 use super::messages::{check_session, newest};
 use super::{Chat, ChatError, send, settings};
 use crate::services::threads;
@@ -33,7 +33,8 @@ impl Chat {
         self.read(move |r| {
             check_session(r, &line.session)?;
             threads::check_exists(r, &line)?;
-            let conversation = conversation(r, &line)?.ok_or_else(send::no_session)?;
+            let tools = Tools::IfLive(chat.inner.reading.is_live());
+            let conversation = conversation(r, &line, tools)?.ok_or_else(send::no_session)?;
             let mut agents = Vec::new();
             for agent in conversation.agents() {
                 let Some(view) = conversation.view(agent) else {
@@ -57,9 +58,10 @@ impl Chat {
             render,
             last_reply,
             recorded,
+            files,
         } = view;
         let parts = render.parts();
-        let request = render.request(&model);
+        let request = files.with(render.request(&model));
         let known = self.known(session, agent, &request, recorded.as_ref());
         let read = meter::read(provider, &request, &parts, prices, known.as_ref());
         // The count that it goes by has to be one that the books have as well.
@@ -85,7 +87,8 @@ impl Chat {
             last_reply,
             nearly_full: read.context.nearly_full(),
             parts: ContextParts {
-                instructions: read.shares.of(Part::Instructions),
+                // The tools are one more thing that it is told it can do.
+                instructions: read.shares.of(Part::Instructions) + read.shares.of(Part::Files),
                 profile: read.shares.of(Part::Profile),
                 conversation: read.shares.of(Part::Conversation),
                 threads: read.shares.of(Part::Threads),

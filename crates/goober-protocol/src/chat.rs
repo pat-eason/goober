@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::decisions::{DecisionNotice, DecisionsPurged};
+use crate::reading::{ReplyReading, ReplySoFar};
 use crate::thread_merge::MergeNotice;
 use crate::workspace::{Session, StoredText};
 
@@ -100,6 +101,22 @@ pub struct Message {
     /// For the kind `decision`: what was decided. Null once that message was
     /// deleted.
     pub decision: Option<DecisionNotice>,
+    /// What the agent has read of the project's files for this reply. Left out
+    /// when it read nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub reading: Option<ReplyReading>,
+    /// Files were read in the same burst before this was written, by this agent
+    /// or by one before it. So it can hold what somebody has put into a file, and
+    /// no link in it opens without a question. Left out when it is false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
+    /// While it is streaming: which text of this reply `body` is, as in
+    /// `message.delta`. Left out for the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub round: Option<u32>,
 }
 
 /// Why a reply ended early, or did not come.
@@ -107,8 +124,8 @@ pub struct Message {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct ReplyEnd {
     /// `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
-    /// `stopped`, `engine_stopped`, `too_long`, `context_full` or the code of a
-    /// provider's error for an interrupted one.
+    /// `stopped`, `engine_stopped`, `too_long`, `context_full`, `reading_off`,
+    /// `agent_changed` or the code of a provider's error for an interrupted one.
     pub code: String,
     /// The provider's HTTP status, where that is what the error was about.
     pub status: Option<u16>,
@@ -186,8 +203,13 @@ pub struct MessageDelta {
     /// Null in the main line of the session.
     pub thread_id: Option<String>,
     pub message_id: String,
-    /// Where the piece belongs: how much text comes before it, counted as
-    /// JavaScript counts the `length` of a string.
+    /// Which text of the reply it belongs to, from 0. An agent that reads files
+    /// can say something before it looks, and what it says after that is a new
+    /// text with a higher number. That one takes the place of the text before,
+    /// which was for the way there and is not kept.
+    pub round: u32,
+    /// Where the piece belongs: how much of the same text comes before it,
+    /// counted as JavaScript counts the `length` of a string.
     pub at: u64,
     pub text: String,
 }
@@ -259,21 +281,28 @@ pub struct Question {
     pub reason: Option<String>,
     /// Whose reply it is about.
     pub agent_id: Option<String>,
-    /// The most the request can cost.
+    /// The most that a yes allows: what the request can cost, or with `reply` all
+    /// the rest of that reply.
     pub reserve_micro_usd: Option<u64>,
     /// Spent so far, in this burst or for `daily_stop` today.
     pub spent_micro_usd: Option<u64>,
     pub limit_micro_usd: Option<u64>,
+    /// For a reply that can take several requests, because its agent reads files.
+    /// Left out for any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub reply: Option<ReplySoFar>,
 }
 
-/// Parameters of `burst.continue`.
+/// Parameters of `burst.continue` and `burst.answer_now`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct ContinueBurst {
     pub id: String,
     /// The `id` of the question the user was shown. A yes is good for one
-    /// request and up to the amount in that question.
+    /// request, or with a `reply` in the question for the rest of that one, and
+    /// up to the amount in that question.
     pub question: u64,
 }
 

@@ -1,0 +1,265 @@
+//! Agents that look at the files of their project.
+//!
+//! - `access` decides which agent is given which tools, before every request.
+//! - `look` does what an agent asks for.
+//! - `kept` writes down what was sent, without a word of what is in it, and
+//!   answers whether something was read before a text was written.
+//!
+//! How a reply goes on after an agent has looked is the business of
+//! [`reply`](super::reply). What it has read is in memory there while the reply
+//! is written, and nowhere else.
+//!
+//! Here are the commands: the user's yes and no, and what there is to know about
+//! it.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+
+use goober_chat::provider::{Address, ProviderId};
+use goober_chat::tools::Support;
+use goober_protocol::message::ErrorBody;
+use goober_protocol::reading::{
+    AgentFiles, AgentReading, CanRead, FilesRead, ProjectReading, ReadingPlace, SetAgentReading,
+    WhyNotRead,
+};
+use goober_protocol::workspace::{Project, Versioned};
+use goober_store::{Actor, Id, NewEvent, RowChange, Value};
+
+use super::{Chat, ChatError, messages, settings};
+use crate::connection::AppOrigin;
+use crate::registry::Registry;
+use crate::services::files::IgnoreProvider;
+use crate::services::providers_litellm::chosen;
+use crate::services::tasks::check_project_open;
+use crate::services::workspace::{Rows, find_project, versioned};
+
+pub(super) mod access;
+pub(super) mod kept;
+pub(super) mod look;
+
+pub(in crate::services) use kept::{Written, was_read};
+use look::Looker;
+
+/// Whether agents are given tools at all, once the user has said yes.
+///
+/// It is off until the app shows what an agent has read and asks for every link
+/// in a message that was written afterwards. Everything here is built and
+/// tested before that, and no request brings a tool and no file is read for
+/// anybody. Whoever turns it on makes the tests of those screens pass first.
+pub(crate) const AGENT_READING_LIVE: bool = false;
+
+/// How long a reply keeps what its agent has read while it waits for the user.
+/// After that it is let go of, and a later yes begins the reply again.
+const HOLDS_FOR: Duration = Duration::from_secs(30 * 60);
+
+/// What there is of all this in memory.
+pub(super) struct Reading {
+    pub looker: Looker,
+    /// Only a test changes these two.
+    is_live: AtomicBool,
+    holds_for: AtomicU64,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        let holds_for = u64::try_from(HOLDS_FOR.as_millis()).unwrap_or(u64::MAX);
+        Self {
+            looker: Looker::default(),
+            is_live: AtomicBool::new(AGENT_READING_LIVE),
+            holds_for: AtomicU64::new(holds_for),
+        }
+    }
+}
+
+impl Reading {
+    pub(super) fn is_live(&self) -> bool {
+        self.is_live.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn holds_for(&self) -> Duration {
+        Duration::from_millis(self.holds_for.load(Ordering::Relaxed))
+    }
+
+    /// An engine for tests can have what no other has yet, does not wait for half
+    /// an hour, and gives a busy machine the time that it needs.
+    #[cfg(feature = "test-providers")]
+    pub(super) fn set(&self, is_live: bool, holds_for: Option<u64>, longest: Option<u64>) {
+        self.is_live.store(is_live, Ordering::Relaxed);
+        if let Some(holds_for) = holds_for {
+            self.holds_for.store(holds_for, Ordering::Relaxed);
+        }
+        if let Some(longest) = longest {
+            self.looker.set_longest(Duration::from_millis(longest));
+        }
+    }
+}
+
+impl Chat {
+    /// Until somebody does, no agent gets anything of a file: nobody could say
+    /// what git ignores.
+    pub fn provide_ignored(&self, provider: std::sync::Arc<dyn IgnoreProvider>) {
+        self.inner.reading.looker.provide_ignored(provider);
+    }
+
+    /// The user's yes or no to agents that read the files of a project. It takes
+    /// an [`AppOrigin`], because nobody says that for the user.
+    pub async fn set_agent_reading(
+        &self,
+        _origin: &AppOrigin,
+        params: SetAgentReading,
+    ) -> Result<Versioned<Project>, ChatError> {
+        let done = self.write(move |tx| {
+            check_project_open(tx, &params.id)?;
+            let (id, now) = find_project(tx, &params.id)?;
+            let new = match params.on {
+                true => AgentReading::On,
+                false => AgentReading::Off,
+            };
+            if now.agent_reading != new {
+                let set = [
+                    ("agent_reading", new.as_str().into()),
+                    ("updated_seq", Value::SEQ),
+                ];
+                let row = RowChange::update("project", [("id", (&id).into())], set);
+                let event = NewEvent::new(Actor::User, "project.agent_reading_set", "project", &id);
+                tx.append(event.data("agent_reading", new.as_str()).row(row))?;
+            }
+            versioned(tx, find_project(tx, &params.id)?.1)
+        });
+        Ok(done.await?.value)
+    }
+
+    /// What to tell the user before they say it.
+    pub async fn agent_reading(&self, id: String) -> Result<Versioned<ProjectReading>, ChatError> {
+        self.read(move |r| {
+            let (id, project) = find_project(r, &id)?;
+            // A session can have others than the project has by now.
+            let agents = r.rows(
+                "SELECT a.id FROM agent AS a
+                 WHERE a.archived = 0 AND a.id IN (
+                   SELECT agent_id FROM project_agent WHERE project_id = ?1
+                   UNION
+                   SELECT m.agent_id FROM session_agent AS m JOIN session AS s
+                     ON s.id = m.session_id AND s.state = 'open'
+                   WHERE s.project_id = ?1)
+                 ORDER BY a.created_seq",
+                [id.as_str()],
+                |row| row.get::<_, String>(0),
+            )?;
+            let agents = agents.iter().map(|agent| of_agent(r, agent));
+            let agents = agents.collect::<Result<Vec<_>, ChatError>>()?;
+            let mut places: Vec<ReadingPlace> = Vec::new();
+            for agent in agents.iter().filter(|it| it.can_read != CanRead::No) {
+                if !places.contains(&agent.place) {
+                    places.push(agent.place.clone());
+                }
+            }
+            let value = ProjectReading {
+                agent_reading: project.agent_reading,
+                places,
+                agents,
+            };
+            versioned(r, value)
+        })
+        .await
+    }
+
+    /// Whether this agent can read files, and why not.
+    pub async fn file_access(&self, agent: String) -> Result<Versioned<AgentFiles>, ChatError> {
+        self.read(move |r| versioned(r, of_agent(r, &agent)?)).await
+    }
+
+    /// Forget that a model has refused tools. Its next reply is given them.
+    pub async fn try_files_again(
+        &self,
+        actor: Actor,
+        agent: String,
+    ) -> Result<Versioned<AgentFiles>, ChatError> {
+        let done = self.write(move |tx| {
+            let (_, provider, model) = find_agent(tx, &agent)?;
+            let at = access::At::read(tx, provider)?;
+            access::forget(tx, actor, &at, &model)?;
+            versioned(tx, of_agent(tx, &agent)?)
+        });
+        Ok(done.await?.value)
+    }
+
+    /// Which files an agent was given for a reply.
+    pub async fn files_read(&self, message: String) -> Result<Versioned<FilesRead>, ChatError> {
+        let id = Id::parse(&message).map_err(|_| messages::no_message())?;
+        self.read(move |r| {
+            let found = kept::files_read(r, &id)?;
+            versioned(r, found.ok_or_else(messages::no_message)?)
+        })
+        .await
+    }
+}
+
+/// The one method that takes who asks: nobody but the user's own hands.
+pub(super) fn register(registry: &mut Registry, chat: &Chat) {
+    let chat = chat.clone();
+    registry.method(
+        "project.set_agent_reading",
+        move |origin: AppOrigin, params: SetAgentReading| {
+            let chat = chat.clone();
+            async move {
+                let done = chat.set_agent_reading(&origin, params).await;
+                done.map_err(ErrorBody::from)
+            }
+        },
+    );
+}
+
+/// An agent, its provider and its model.
+fn find_agent(db: &impl Rows, agent: &str) -> Result<(Id, ProviderId, String), ChatError> {
+    let missing = || ChatError::refused("agent_not_found", "there is no such agent");
+    let id = Id::parse(agent).map_err(|_| missing())?;
+    let found = db.one(
+        "SELECT provider, model FROM agent WHERE id = ?1",
+        [id.as_str()],
+        |row| Ok((row.get::<_, String>(0)?, row.get(1)?)),
+    )?;
+    let (provider, model) = found.ok_or_else(missing)?;
+    Ok((id, settings::provider(&provider)?, model))
+}
+
+fn of_agent(db: &impl Rows, agent: &str) -> Result<AgentFiles, ChatError> {
+    let (id, provider, model) = find_agent(db, agent)?;
+    let support = access::support(db, provider, &model)?;
+    let seen = access::seen(db, &access::At::read(db, provider)?, &model)?;
+    let address = match provider {
+        ProviderId::LiteLlm => chosen(db)?.map(|it| Address::short(&it.address).to_owned()),
+        _ => None,
+    };
+    Ok(AgentFiles {
+        agent_id: id.to_string(),
+        place: ReadingPlace {
+            provider: provider.as_str().to_owned(),
+            address,
+        },
+        model,
+        can_read: match support {
+            Support::Yes => CanRead::Yes,
+            Support::No => CanRead::No,
+            Support::Unknown => CanRead::Unknown,
+        },
+        why_not: (support == Support::No).then_some(match seen {
+            Some(_) => WhyNotRead::Refused,
+            None => WhyNotRead::Route,
+        }),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever changes this has to have the screens first: the user has to see
+    /// what an agent has read, and is asked about every link in what was written
+    /// after that.
+    #[test]
+    fn off_in_effect_until_the_screens() {
+        assert!(!Reading::default().is_live(), "see AGENT_READING_LIVE");
+        assert_eq!(Reading::default().holds_for(), Duration::from_secs(1_800));
+    }
+}

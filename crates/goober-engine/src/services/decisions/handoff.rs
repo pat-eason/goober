@@ -47,7 +47,8 @@ fn all(db: &impl Rows, session: &Id) -> Result<HandoffDecisions, StoreError> {
     let seen = |text: String| visible(&text, "").into_owned();
     let decided = db.rows(
         "SELECT d.id, d.number, d.current_revision, q.body, v.written_by, v.agent_id,
-           v.pairing_id, a.body, o.written_by, o.agent_id, o.pairing_id, o.position
+           v.pairing_id, a.body, o.written_by, o.agent_id, o.pairing_id, o.position,
+           d.after_reading
          FROM decision AS d
            JOIN decision_version AS v ON v.decision_id = d.id AND v.revision = d.current_revision
            JOIN decision_option AS o ON o.decision_id = d.id AND o.revision = d.current_revision
@@ -67,11 +68,13 @@ fn all(db: &impl Rows, session: &Id) -> Result<HandoffDecisions, StoreError> {
                 answer: seen(row.get(7)?),
                 answer_by: writer(row, 8)?,
                 position: row.get(11)?,
+                after_reading: row.get(12)?,
             })
         },
     )?;
     let open = db.rows(
-        "SELECT d.id, d.number, d.current_revision, q.body, v.written_by, v.agent_id, v.pairing_id
+        "SELECT d.id, d.number, d.current_revision, q.body, v.written_by, v.agent_id, v.pairing_id,
+           d.after_reading
          FROM decision AS d
            JOIN decision_version AS v ON v.decision_id = d.id AND v.revision = d.current_revision
            JOIN content AS q ON q.id = v.question_content_id
@@ -84,6 +87,7 @@ fn all(db: &impl Rows, session: &Id) -> Result<HandoffDecisions, StoreError> {
                 revision: row.get(2)?,
                 question: seen(row.get(3)?),
                 asked_by: writer(row, 4)?,
+                after_reading: row.get(7)?,
             })
         },
     )?;

@@ -20,19 +20,19 @@ use goober_chat::AgentId;
 use goober_chat::burst::Burst;
 use goober_chat::call::Refusal;
 use goober_chat::money::MicroUsd;
-use goober_chat::provider::StopReason;
-use goober_chat::spend::{Approval, AskReason, Ledger};
+use goober_chat::spend::{Ask, AskReason, Ledger};
 use goober_protocol::chat::{Burst as WireBurst, ContinueBurst};
 use goober_protocol::workspace::Versioned;
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use tokio::sync::{oneshot, watch};
 
 use super::history::{self, Place};
-use super::till::{Belongs, Held, How, Order, Stop, whole};
+use super::reply::Within;
+use super::till::{Held, Stop, whole};
 use super::turn::{Turn, note};
-use super::{Chat, ChatError, lock, look_up, messages, told};
+use super::{Chat, ChatError, lock, messages, told};
+use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
-use crate::services::{decisions, tasks, threads};
 
 /// How long the engine waits for replies to be stored when it shuts down.
 const GOODBYE: Duration = Duration::from_secs(2);
@@ -63,7 +63,7 @@ struct Active {
     id: Id,
     stop: watch::Sender<Option<Actor>>,
     /// Set while the burst waits for an answer.
-    answer: Option<oneshot::Sender<()>>,
+    answer: Option<oneshot::Sender<Yes>>,
 }
 
 /// A burst that has begun.
@@ -73,16 +73,43 @@ pub(super) struct Begun {
 }
 
 /// What became of one agent's turn.
-enum Next {
+pub(super) enum Next {
     GoOn,
     Stop(Actor),
     /// The engine could not write it down.
     Fault,
 }
 
-enum Answer {
-    Yes,
+/// How the user says yes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Yes {
+    GoOn,
+    /// To an answer with what the agent has, and to nothing more.
+    AnswerNow,
+}
+
+pub(super) enum Answer {
+    Yes(Yes),
     Stopped(Actor),
+}
+
+/// One that the user has been asked.
+pub(super) struct Question {
+    /// Names it.
+    seq: i64,
+    stop: Stop,
+    answered: oneshot::Receiver<Yes>,
+}
+
+impl Question {
+    /// Can be given up and asked for again.
+    pub(super) async fn answer(&mut self) -> Answer {
+        tokio::select! {
+            biased;
+            by = self.stop.asked() => Answer::Stopped(by),
+            Ok(yes) = &mut self.answered => Answer::Yes(yes),
+        }
+    }
 }
 
 impl Chat {
@@ -181,6 +208,14 @@ impl Chat {
     async fn talk(&self, place: &Place, begun: Begun, stop: Stop) {
         let Begun { id, mut burst } = begun;
         let spent = Ledger::default();
+        let within = Within {
+            place,
+            burst: &id,
+            spent: &spent,
+            stop: &stop,
+        };
+        // How often agents have looked at something, all of them together.
+        let mut rounds = 0;
         let next = loop {
             if let Some(by) = stop.by() {
                 break Next::Stop(by);
@@ -188,10 +223,7 @@ impl Chat {
             let Some(agent) = burst.next_turn() else {
                 break Next::GoOn;
             };
-            match self
-                .turn(place, &id, &agent, &mut burst, &spent, &stop)
-                .await
-            {
+            match self.turn(&within, &agent, &mut burst, &mut rounds).await {
                 Next::GoOn => {}
                 other => break other,
             }
@@ -213,107 +245,14 @@ impl Chat {
         drop(stop);
     }
 
-    async fn turn(
+    /// Ask the user.
+    pub(super) async fn question(
         &self,
-        place: &Place,
-        burst_id: &Id,
-        agent: &AgentId,
-        burst: &mut Burst,
-        spent: &Ledger,
-        stop: &Stop,
-    ) -> Next {
-        let fault = |err: StoreError| {
-            tracing::error!(%err, "a reply could not be written down");
-            Next::Fault
-        };
-        let Ok(agent) = Id::parse(agent.as_str()) else {
-            return Next::GoOn;
-        };
-        let mut approval = None;
-        loop {
-            // Read again each time: while the user thought about a question
-            // they may have changed the agent.
-            let (here, who) = (place.clone(), agent.clone());
-            let view = look_up(&self.inner.database, move |r| history::view(r, &here, &who));
-            let view = match view.await {
-                Ok(Some(view)) => view,
-                Ok(None) => return Next::GoOn,
-                Err(err) => return fault(err),
-            };
-            let request = view.render.request(view.model);
-            let known = self.known(&place.session, &agent, &request, view.recorded.as_ref());
-            let mut turn = Turn::new(&self.inner, place, burst_id, &agent, &mut *burst);
-            let order = Order {
-                provider: view.provider,
-                request,
-                purpose: "reply",
-                belongs: Belongs {
-                    session: Some(place.session.clone()),
-                    burst: Some(burst_id.clone()),
-                    message: Some(turn.message.clone()),
-                    agent: Some(agent.clone()),
-                },
-                burst: Some(spent),
-                known: known.as_ref(),
-                approval: Option::take(&mut approval),
-                shown: None,
-            };
-            let held = match self.inner.till.call(order, &mut turn, stop.clone()).await {
-                Ok(done) => {
-                    if let Some(known) = done.known {
-                        let mut all = lock(&self.inner.known);
-                        let of = (place.session.clone(), agent.clone());
-                        all.entry(of).or_default().add(known);
-                    }
-                    return match done.how {
-                        How::Stopped(by) => Next::Stop(by),
-                        How::Done(StopReason::EndTurn) => {
-                            // The message is stored by now, whatever comes of
-                            // this.
-                            tasks::collect(&self.inner.database, turn.message.clone()).await;
-                            decisions::collect(&self.inner.database, turn.message.clone()).await;
-                            Next::GoOn
-                        }
-                        _ => Next::GoOn,
-                    };
-                }
-                Err(Held::Store(err)) => return fault(err),
-                Err(Held::Refused(Refusal::ContextFull { tokens, window })) => {
-                    // Nothing the user could change makes it shorter.
-                    let event = turn.missing("context_full", Some((tokens, window)));
-                    return match self.append(event).await {
-                        Ok(()) => Next::GoOn,
-                        Err(err) => fault(err),
-                    };
-                }
-                Err(held) => held,
-            };
-            drop(turn);
-            let asked = match &held {
-                Held::Stopped => Ok(Answer::Stopped(stop.by().unwrap_or(Actor::System))),
-                held => {
-                    let question = Asking::about(held);
-                    self.ask(place, burst_id, &agent, question, stop.clone())
-                        .await
-                }
-            };
-            match asked {
-                Ok(Answer::Yes) => approval = yes(held),
-                Ok(Answer::Stopped(by)) => return Next::Stop(by),
-                Err(err) => return fault(err),
-            }
-        }
-    }
-
-    /// Ask the user and wait, for as long as it takes.
-    async fn ask(
-        &self,
-        place: &Place,
-        burst: &Id,
+        within: &Within<'_>,
         agent: &Id,
-        question: Asking,
-        mut stop: Stop,
-    ) -> Result<Answer, StoreError> {
+        asking: Asking,
+    ) -> Result<Question, StoreError> {
+        let Within { place, burst, .. } = *within;
         let (answer, answered) = oneshot::channel();
         if let Some(active) = lock(&self.inner.traffic)
             .lines
@@ -322,12 +261,49 @@ impl Chat {
         {
             active.answer = Some(answer);
         }
-        self.append(question.event(burst, place, agent)).await?;
-        tokio::select! {
-            biased;
-            by = stop.asked() => Ok(Answer::Stopped(by)),
-            Ok(()) = answered => Ok(Answer::Yes),
-        }
+        Ok(Question {
+            seq: self.append(asking.event(burst, place, agent)).await?,
+            stop: within.stop.clone(),
+            answered,
+        })
+    }
+
+    /// Nobody has answered for a long time, and what the agent had read is gone.
+    /// So there is nothing left that it could answer with now, and going on
+    /// means to begin again.
+    pub(super) async fn let_go(
+        &self,
+        within: &Within<'_>,
+        question: &Question,
+    ) -> Result<(), StoreError> {
+        let (place, burst) = (within.place.clone(), within.burst.clone());
+        let seq = question.seq;
+        let job = move |tx: &mut WriteTx<'_>| {
+            let open = tx.one(
+                "SELECT 1 FROM burst WHERE id = ?1 AND question_seq = ?2",
+                (burst.as_str(), seq),
+                |_| Ok(()),
+            )?;
+            if open.is_none() {
+                // Answered just now.
+                return Ok(());
+            }
+            let nothing = [
+                ("question_files", 0i64.into()),
+                ("question_answer", Value::NULL),
+            ];
+            let event = NewEvent::new(Actor::System, "burst.let_go", "burst", &burst)
+                .data("session_id", &place.session)
+                .data("thread_id", place.thread.as_ref())
+                .row(RowChange::update(
+                    "burst",
+                    [("id", (&burst).into())],
+                    nothing,
+                ));
+            tx.append(event).map(drop)
+        };
+        let done = self.inner.database.run(move |store| store.write(job));
+        done.await.map(drop)
     }
 
     /// The user's yes to a question. The request that was held is tried again,
@@ -340,13 +316,20 @@ impl Chat {
         actor: Actor,
         params: ContinueBurst,
     ) -> Result<Versioned<WireBurst>, ChatError> {
-        let yes = |active: &mut Active| {
-            if let Some(answer) = active.answer.take() {
-                // Fails when the burst has just been stopped.
-                let _ = answer.send(());
-            }
-        };
+        let yes = |active: &mut Active| active.yes(Yes::GoOn);
         self.answer(actor, "burst.continued", params, yes).await
+    }
+
+    /// Another yes, to a question about all the rest of a reply: only to the
+    /// answer, with what the agent has read by now. It allows spending too, so
+    /// the same holds for it.
+    pub async fn answer_now(
+        &self,
+        actor: Actor,
+        params: ContinueBurst,
+    ) -> Result<Versioned<WireBurst>, ChatError> {
+        let yes = |active: &mut Active| active.yes(Yes::AnswerNow);
+        self.answer(actor, ANSWERING, params, yes).await
     }
 
     /// The user's no to a question, which ends the burst. Unlike [`stop`], which
@@ -433,13 +416,23 @@ impl Chat {
         }
     }
 
-    async fn append(&self, event: NewEvent) -> Result<(), StoreError> {
+    /// Gives the number of the event.
+    pub(super) async fn append(&self, event: NewEvent) -> Result<i64, StoreError> {
         let done = self
             .inner
             .database
             .run(move |store| store.write(move |tx| tx.append(event)))
             .await;
-        done.map(drop)
+        done.map(|done| done.value)
+    }
+}
+
+impl Active {
+    fn yes(&mut self, yes: Yes) {
+        if let Some(answer) = self.answer.take() {
+            // Fails when the burst has just been stopped.
+            let _ = answer.send(yes);
+        }
     }
 }
 
@@ -483,7 +476,8 @@ fn close(
     question: u64,
 ) -> Result<Versioned<WireBurst>, ChatError> {
     let asked = tx.one(
-        "SELECT session_id, thread_id, state, question_seq FROM burst WHERE id = ?1",
+        "SELECT session_id, thread_id, state, question_seq, question_answer IS NOT NULL
+         FROM burst WHERE id = ?1",
         [burst.as_str()],
         |row| {
             Ok((
@@ -491,14 +485,21 @@ fn close(
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, Option<i64>>(3)?,
+                row.get::<_, bool>(4)?,
             ))
         },
     )?;
-    let (session, thread, state, open) = asked.ok_or_else(no_burst)?;
+    let (session, thread, state, open, can_answer) = asked.ok_or_else(no_burst)?;
     if state != "waiting" || open.map(i64::unsigned_abs) != Some(question) {
         return Err(ChatError::refused(
             "question_answered",
             "this question is no longer open",
+        ));
+    }
+    if kind == ANSWERING && !can_answer {
+        return Err(ChatError::refused(
+            "answer_not_offered",
+            "this question can only be answered with yes or no",
         ));
     }
     let place = Place::stored(&session, thread.as_deref())?;
@@ -512,43 +513,55 @@ fn close(
     messages::one_burst(tx, burst)
 }
 
-/// What the request may cost, if that was the question.
-fn yes(held: Held) -> Option<Approval> {
-    match held {
-        Held::Refused(Refusal::Ask(ask)) => Some(ask.approve()),
-        _ => None,
-    }
-}
+/// The event of an answer that only some questions have.
+const ANSWERING: &str = "burst.answering_now";
 
 /// A question, as it is stored.
-struct Asking {
+pub(super) struct Asking {
     code: &'static str,
     reason: Option<&'static str>,
     reserve: Option<MicroUsd>,
     spent: Option<MicroUsd>,
     limit: Option<MicroUsd>,
+    /// The reply that has begun, how many files its agent has looked at for it,
+    /// and the most that the answer costs when it is written now. None for a
+    /// question about one request.
+    message: Option<Id>,
+    files: Option<usize>,
+    answer: Option<MicroUsd>,
 }
 
 impl Asking {
-    fn about(held: &Held) -> Self {
+    pub(super) fn about(held: &Held, turn: &Turn<'_>) -> Self {
+        let begun = Some(turn).filter(|turn| turn.has_begun);
         let plain = |code| Self {
             code,
             reason: None,
             reserve: None,
             spent: None,
             limit: None,
+            message: begun.map(|turn| turn.message.clone()),
+            files: begun.map(Turn::files),
+            answer: None,
+        };
+        let about = |ask: &Ask| Self {
+            reason: Some(match ask.reason {
+                AskReason::Limit => "limit",
+                AskReason::Overrun => "overrun",
+                AskReason::Unpriced => "unpriced",
+            }),
+            reserve: Some(ask.reserve),
+            spent: Some(ask.spent),
+            limit: Some(ask.limit),
+            ..plain("ask_to_continue")
         };
         match held {
-            Held::Refused(Refusal::Ask(ask)) => Self {
-                code: "ask_to_continue",
-                reason: Some(match ask.reason {
-                    AskReason::Limit => "limit",
-                    AskReason::Overrun => "overrun",
-                    AskReason::Unpriced => "unpriced",
-                }),
-                reserve: Some(ask.reserve),
-                spent: Some(ask.spent),
-                limit: Some(ask.limit),
+            Held::Refused(Refusal::Ask(ask)) => about(ask),
+            Held::Rest(rest) => Self {
+                reserve: Some(rest.most),
+                files: Some(turn.files()),
+                answer: Some(rest.answer),
+                ..about(&rest.ask)
             },
             Held::Refused(Refusal::DailyStop {
                 reserve,
@@ -567,12 +580,15 @@ impl Asking {
             Held::Keys(code) => plain(code),
             Held::NoProvider => plain("provider_unavailable"),
             // These are not asked about.
-            Held::Dearer(_) | Held::Stopped | Held::Store(_) => plain("internal"),
+            Held::Dearer(_) | Held::Full | Held::Changed(_) | Held::Stopped | Held::Store(_) => {
+                plain("internal")
+            }
         }
     }
 
     fn event(&self, burst: &Id, place: &Place, agent: &Id) -> NewEvent {
         let amount = |amount: Option<MicroUsd>| amount.map(|amount| whole(amount.get())).into();
+        let files = self.files.and_then(|files| i64::try_from(files).ok());
         NewEvent::new(Actor::System, "burst.waiting", "burst", burst)
             .data("session_id", &place.session)
             .data("thread_id", place.thread.as_ref())
@@ -590,6 +606,9 @@ impl Asking {
                     ("question_reserve", amount(self.reserve)),
                     ("question_spent", amount(self.spent)),
                     ("question_limit", amount(self.limit)),
+                    ("question_message_id", self.message.as_ref().into()),
+                    ("question_files", files.into()),
+                    ("question_answer", amount(self.answer)),
                 ],
             ))
     }
@@ -604,6 +623,9 @@ fn no_question() -> impl Iterator<Item = (&'static str, Value)> {
         "question_reserve",
         "question_spent",
         "question_limit",
+        "question_message_id",
+        "question_files",
+        "question_answer",
     ]
     .into_iter()
     .map(|column| (column, Value::NULL))

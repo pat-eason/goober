@@ -130,6 +130,12 @@ pub struct Task {
     pub created_at: i64,
     /// When the user marked it as done.
     pub done_at: Option<i64>,
+    /// An agent wrote it after it or another one had read files in the same
+    /// burst, so it can hold what somebody has put into a file. No change of the
+    /// text takes that away. Left out when it is false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
 }
 
 /// A task in another plan than the one that is shown. Without what it says.

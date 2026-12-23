@@ -11,7 +11,7 @@ use super::Chat;
 use super::history::Place;
 use super::runner::ended;
 use super::told;
-use super::turn::{ENGINE_STOPPED, PART};
+use super::turn::{ENGINE_STOPPED, PART, WENT_ON};
 
 impl Chat {
     /// For the engine to call once, before it serves anybody.
@@ -53,11 +53,14 @@ fn mend(tx: &mut WriteTx<'_>, place: Option<&Place>) -> Result<usize, StoreError
     for (reply, session, thread) in replies {
         let reply = Id::parse(&reply)?;
         let place = Place::stored(&session, thread.as_deref())?;
+        // What an agent wrote before it looked at something is not part of it.
         let parts = tx.query(
             "SELECT c.body FROM events AS e JOIN content AS c ON c.created_seq = e.seq
              WHERE e.entity_type = 'message' AND e.entity_id = ?1 AND e.kind = ?2
+               AND e.seq > coalesce((SELECT max(b.seq) FROM events AS b
+                 WHERE b.entity_type = 'message' AND b.entity_id = ?1 AND b.kind = ?3), 0)
              ORDER BY e.seq",
-            (reply.as_str(), PART),
+            (reply.as_str(), PART, WENT_ON),
             |row| row.get::<_, String>(0),
         )?;
         let text = parts.concat();

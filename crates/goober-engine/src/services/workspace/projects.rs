@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use goober_protocol::reading::AgentReading;
 use goober_protocol::workspace::{
     self as wire, CreateProject, Limits, ListProjects, NewWorkspace, NewWorktree, Page, Project,
     RenameProject, StoredText, Versioned,
@@ -21,7 +22,7 @@ const PROJECT: &str = "
       p.icon, p.state, w.id, w.kind, w.state, w.path_content_id, l.body, w.branch_content_id,
       b.body, w.repository_id, p.created_seq, p.coding_tool,
       (SELECT json_group_array(m.agent_id ORDER BY m.rowid) FROM project_agent AS m
-       WHERE m.project_id = p.id), p.tasks_suggest, p.decisions_suggest
+       WHERE m.project_id = p.id), p.tasks_suggest, p.decisions_suggest, p.agent_reading
     FROM project AS p
       JOIN workspace AS w ON w.project_id = p.id
       LEFT JOIN content AS n ON n.id = p.name_content_id
@@ -30,6 +31,7 @@ const PROJECT: &str = "
       LEFT JOIN content AS b ON b.id = w.branch_content_id";
 
 fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
+    let reading: String = row.get(22)?;
     Ok(Project {
         id: row.get(0)?,
         channel_id: row.get(1)?,
@@ -42,6 +44,8 @@ fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
         agents: ids(row, 19)?,
         tasks_suggest: row.get(20)?,
         decisions_suggest: row.get(21)?,
+        // The schema allows no other. Nobody reads anything without a yes.
+        agent_reading: AgentReading::from_name(&reading).unwrap_or(AgentReading::NotTold),
         workspace: wire::Workspace {
             id: row.get(9)?,
             kind: row.get(10)?,
@@ -60,12 +64,25 @@ struct Draft {
     name: String,
     purpose: Option<String>,
     look: Look,
+    agent_reading: AgentReading,
 }
 
 impl Draft {
-    fn check(params: &CreateProject) -> Result<Self, WorkspaceError> {
+    fn check(actor: Actor, params: &CreateProject) -> Result<Self, WorkspaceError> {
         let purpose = params.purpose.clone().unwrap_or_default();
         Ok(Self {
+            agent_reading: match params.agent_reading {
+                None => AgentReading::NotTold,
+                // It says what the user has answered, so nobody says it for them.
+                Some(_) if actor != Actor::User => {
+                    return Err(WorkspaceError::refused(
+                        "only_the_user",
+                        "whether agents may read files is for the user to say",
+                    ));
+                }
+                Some(true) => AgentReading::On,
+                Some(false) => AgentReading::Off,
+            },
             channel: params.channel_id.clone(),
             name: words::name("name", &params.name)?,
             purpose: words::long("purpose", purpose, Limits::PURPOSE)?,
@@ -119,7 +136,7 @@ impl Workspace {
         actor: Actor,
         params: CreateProject,
     ) -> Result<Versioned<Project>, WorkspaceError> {
-        let draft = Draft::check(&params)?;
+        let draft = Draft::check(actor, &params)?;
         match params.workspace {
             NewWorkspace::Folder { path } => self.create_in_folder(actor, draft, path).await,
             NewWorkspace::Worktree(worktree) => {
@@ -381,6 +398,7 @@ fn record(
                     ("color", color.into()),
                     ("icon", icon.into()),
                     ("state", wire::ProjectState::Open.as_str().into()),
+                    ("agent_reading", draft.agent_reading.as_str().into()),
                     ("created_seq", Value::SEQ),
                     ("updated_seq", Value::SEQ),
                 ],
@@ -504,6 +522,7 @@ mod tests {
                 agents: Vec::new(),
                 tasks_suggest: true,
                 decisions_suggest: true,
+                agent_reading: AgentReading::NotTold,
                 workspace: wire::Workspace {
                     id: String::new(),
                     kind: "worktree".to_owned(),

@@ -5,10 +5,13 @@ use goober_protocol::chat::{
     Burst, ChatLimits, ContextSize, Cost, ListMessages, Message, MessagePage, Question, ReplyEnd,
     UsageSession, UsageToday,
 };
+use goober_protocol::reading::ReplySoFar;
 use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 
+use super::reading::kept::{AFTER_READING, READING, reading};
+use super::reading::{Written, was_read};
 use super::till::Today;
 use super::{Chat, ChatError, Place, history, lock, merges, send, told};
 use crate::services::threads;
@@ -21,15 +24,21 @@ const PAGE_BYTES: i64 = 512 * 1024;
 /// A reply with fewer characters than this is short.
 const SHORT: i64 = 200;
 
-const MESSAGE: &str = "
-    SELECT m.id, m.session_id, m.thread_id, m.burst_id, m.kind, m.author, m.agent_id,
-      m.body_content_id, c.body, m.state, m.note, m.end_code, m.end_status, m.retry_at,
-      m.context_tokens, m.context_window, u.cost_micro_usd, u.cost_basis, m.via, e.ts,
-      m.placed_seq
-    FROM message AS m
-      JOIN events AS e ON e.seq = m.created_seq
-      LEFT JOIN content AS c ON c.id = m.body_content_id
-      LEFT JOIN usage_event AS u ON u.message_id = m.id";
+/// One row for each message, however many requests its text took.
+fn message_sql(rest: &str) -> String {
+    format!(
+        "SELECT m.id, m.session_id, m.thread_id, m.burst_id, m.kind, m.author, m.agent_id,
+           m.body_content_id, c.body, m.state, m.note, m.end_code, m.end_status, m.retry_at,
+           m.context_tokens, m.context_window,
+           (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis))
+            FROM usage_event AS u WHERE u.message_id = m.id),
+           m.via, e.ts, m.placed_seq, {READING}, {AFTER_READING}
+         FROM message AS m
+           JOIN events AS e ON e.seq = m.created_seq
+           LEFT JOIN content AS c ON c.id = m.body_content_id
+         {rest}"
+    )
+}
 
 /// How often to read again because a reply was finished in between. Once is
 /// enough for that; the rest is for the next one that begins. A reply whose end
@@ -55,8 +64,8 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         tokens: tokens.unsigned_abs(),
         window,
     });
-    let basis: Option<String> = row.get(17)?;
-    let spent = number(16)?.map(i64::unsigned_abs);
+    let costs: String = row.get(16)?;
+    let read: String = row.get(20)?;
     Ok(Message {
         id: row.get(0)?,
         session_id: row.get(1)?,
@@ -80,17 +89,32 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         }),
         // While the reply is being written the books hold the most it can cost,
         // which is not what it costs.
-        cost: basis.filter(|_| state != "streaming").map(|basis| Cost {
-            micro_usd: spent,
-            basis,
-        }),
+        cost: cost(&costs).filter(|_| state != "streaming"),
         state,
-        via_assistant: row.get::<_, Option<String>>(18)?.is_some(),
-        created_at: row.get(19)?,
-        place: number(20)?.map(i64::unsigned_abs),
+        via_assistant: row.get::<_, Option<String>>(17)?.is_some(),
+        created_at: row.get(18)?,
+        place: number(19)?.map(i64::unsigned_abs),
+        reading: reading(&read),
+        after_reading: row.get(21)?,
+        // See `so_far`.
+        round: None,
         // See `with_notices`.
         merge: None,
         decision: None,
+    })
+}
+
+/// What all requests for one message have cost together. It is known only as well
+/// as the least known one of them.
+fn cost(costs: &str) -> Option<Cost> {
+    let costs: Vec<(Option<u64>, String)> = serde_json::from_str(costs).unwrap_or_default();
+    let has = |basis: &str| costs.iter().any(|it| it.1 == basis);
+    let first = &costs.first()?.1;
+    let basis = ["unknown", "estimated"].into_iter().find(|it| has(it));
+    let sum = |sum: u64, cost: &(Option<u64>, String)| Some(sum.saturating_add(cost.0?));
+    Some(Cost {
+        micro_usd: costs.iter().try_fold(0, sum),
+        basis: basis.unwrap_or(first).to_owned(),
     })
 }
 
@@ -119,6 +143,15 @@ fn with_notices(db: &impl Rows, session: &Id, messages: &mut [Message]) -> Resul
     let mut found = merges::read(db, &names, &ids, false)?;
     for message in messages {
         message.merge = found.remove(&message.id).map(merges::Found::notice);
+        if let Some(merge) = &message.merge {
+            // An agent wrote it from what was said there, or it is all of that.
+            // For the first message of a new session that is in another one.
+            let of = "SELECT session_id FROM thread WHERE id = ?1";
+            let there = db.one(of, [&merge.thread_id], |row| row.get::<_, String>(0))?;
+            let there = there.unwrap_or_else(|| session.to_string());
+            let thread = Place::stored(&there, Some(&merge.thread_id))?;
+            message.after_reading = was_read(db, Written::From(&thread))?;
+        }
     }
     Ok(())
 }
@@ -140,10 +173,8 @@ pub(in crate::services) fn stored(
     db: &impl Rows,
     id: &Id,
 ) -> Result<Versioned<Message>, ChatError> {
-    let sql = format!(
-        "{MESSAGE} JOIN session AS s ON s.id = m.session_id
-         WHERE m.id = ?1 AND s.kind = 'chat'"
-    );
+    let sql =
+        message_sql("JOIN session AS s ON s.id = m.session_id WHERE m.id = ?1 AND s.kind = 'chat'");
     let value = db.one(&sql, [id.as_str()], message)?;
     let mut value = value.ok_or_else(no_message)?;
     let session = Id::parse(&value.session_id)?;
@@ -157,13 +188,27 @@ pub(in crate::services) fn stored(
 const BURST: &str = "
     SELECT b.id, b.session_id, b.thread_id, b.message_id, b.state, b.hops, b.question_seq,
       b.question_code, b.question_reason, b.question_agent_id, b.question_reserve,
-      b.question_spent, b.question_limit
+      b.question_spent, b.question_limit, b.question_answer, b.question_message_id,
+      b.question_files,
+      (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis))
+       FROM usage_event AS u WHERE u.message_id = b.question_message_id)
     FROM burst AS b JOIN session AS s ON s.id = b.session_id AND s.kind = 'chat'";
 
 fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
     let amount = |column| {
         let amount = row.get::<_, Option<i64>>(column)?;
         Ok::<_, rusqlite::Error>(amount.map(i64::unsigned_abs))
+    };
+    let costs: String = row.get(16)?;
+    let reply = match row.get::<_, Option<u32>>(15)? {
+        Some(files) => Some(ReplySoFar {
+            message_id: row.get(14)?,
+            files,
+            spent_micro_usd: cost(&costs).map_or(Some(0), |it| it.micro_usd),
+            answer_micro_usd: amount(13)?,
+        }),
+        // It is about one request.
+        None => None,
     };
     let question = match (amount(6)?, row.get::<_, Option<String>>(7)?) {
         (Some(id), Some(code)) => Some(Question {
@@ -174,6 +219,7 @@ fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
             reserve_micro_usd: amount(10)?,
             spent_micro_usd: amount(11)?,
             limit_micro_usd: amount(12)?,
+            reply,
         }),
         _ => None,
     };
@@ -226,6 +272,7 @@ impl Chat {
                     return false;
                 };
                 message.body = Some(StoredText::Text(reply.text.clone()));
+                message.round = Some(reply.round).filter(|round| *round > 0);
                 true
             })
     }
@@ -344,9 +391,8 @@ fn page(
     let session = line.session.as_str();
     let thread = line.thread.as_ref().map(Id::as_str);
     // Newest first, as many as fit, and always one.
-    let sql = format!(
-        "{MESSAGE}
-         WHERE m.id IN (
+    let sql = message_sql(
+        "WHERE m.id IN (
            SELECT id FROM (
              SELECT id, row_number() OVER newest AS number, sum(size) OVER newest AS size FROM (
                SELECT i.id, i.placed_seq, i.created_seq,
@@ -356,7 +402,7 @@ fn page(
                ORDER BY i.placed_seq DESC, i.created_seq DESC LIMIT ?4)
              WINDOW newest AS (ORDER BY placed_seq DESC, created_seq DESC))
            WHERE number = 1 OR size <= ?5)
-         ORDER BY m.placed_seq, m.created_seq"
+         ORDER BY m.placed_seq, m.created_seq",
     );
     let mut messages = db.rows(&sql, (session, thread, before, limit, PAGE_BYTES), message)?;
     with_notices(db, &line.session, &mut messages)?;
@@ -370,10 +416,10 @@ fn page(
         )?,
         None => None,
     };
-    let waiting = format!(
-        "{MESSAGE} WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND {WAITING}
+    let waiting = message_sql(&format!(
+        "WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND {WAITING}
          ORDER BY m.created_seq LIMIT ?3"
-    );
+    ));
     let mut waiting = match last {
         true => db.rows(&waiting, (session, thread, limit), message)?,
         false => Vec::new(),

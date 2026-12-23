@@ -12,6 +12,7 @@ use goober_chat::context::Role;
 use goober_chat::provider::{
     ChatProvider, Chunk, FakeProvider, OpenReply, ProviderError, ProviderId, StopReason, Usage,
 };
+use goober_chat::rounds::Asked;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_store::Id;
 use serde::Deserialize;
@@ -92,12 +93,22 @@ struct Reply {
     text: Vec<String>,
     /// Left out, it is the one of `FakeProvider::USAGE`.
     usage: Option<Tokens>,
+    /// What the model wants to look at after its text. That is the end of it.
+    asks: Vec<Call>,
     /// `end_turn` unless it says something else. Not together with `open`.
     stop: Option<String>,
     /// Does not end. `fake.more` goes on with it.
     open: bool,
     /// Ends with this, or refuses the request when there is no text.
     error: Option<Problem>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Call {
+    tool: String,
+    /// An object. A text stands for itself, also when it is none.
+    arguments: Value,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +157,10 @@ fn unknown(what: &str) -> ErrorBody {
 
 impl Reply {
     fn chunks(self) -> Result<Vec<Chunk>, ErrorBody> {
+        let asked = match self.asks.is_empty() {
+            true => None,
+            false => Some(asked(&self.text.concat(), &self.asks)?),
+        };
         let mut chunks: Vec<_> = self.text.into_iter().map(Chunk::Text).collect();
         let usage = self.usage.map(|tokens| Usage {
             input_tokens: tokens.input,
@@ -164,6 +179,11 @@ impl Reply {
             return Ok(chunks);
         }
         chunks.push(Chunk::Usage(usage.unwrap_or(FakeProvider::USAGE)));
+        if let Some(asked) = asked {
+            chunks.push(Chunk::Asks(asked));
+            chunks.push(Chunk::Done(StopReason::ToolUse));
+            return Ok(chunks);
+        }
         chunks.push(Chunk::Done(match self.stop.as_deref() {
             None | Some("end_turn") => StopReason::EndTurn,
             Some("max_tokens") => StopReason::MaxTokens,
@@ -173,6 +193,19 @@ impl Reply {
         }));
         Ok(chunks)
     }
+}
+
+fn asked(text: &str, calls: &[Call]) -> Result<Asked, ErrorBody> {
+    let calls = calls.iter().map(|call| {
+        let arguments = match &call.arguments {
+            Value::String(text) => text.clone(),
+            object => object.to_string(),
+        };
+        (call.tool.as_str(), arguments)
+    });
+    let calls: Vec<_> = calls.collect();
+    let calls: Vec<_> = calls.iter().map(|it| (it.0, it.1.as_str())).collect();
+    Asked::scripted(text, &calls).ok_or_else(|| unknown("asks"))
 }
 
 impl Fake {
@@ -236,12 +269,21 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
                     };
                     json!({"role": role, "text": text})
                 });
+                let rounds = request.rounds.into_iter().map(|round| {
+                    let calls = round
+                        .into_iter()
+                        .map(|(tool, answer)| json!({"tool": tool, "answer": answer}));
+                    Value::from(calls.collect::<Vec<_>>())
+                });
                 json!({
                     "model": request.model,
                     "system": request.system,
                     "blocks": blocks.collect::<Vec<_>>(),
                     "breakpoints": request.breakpoints,
                     "max_tokens": request.max_tokens,
+                    "tools": request.tools,
+                    "last": request.last,
+                    "rounds": rounds.collect::<Vec<_>>(),
                 })
             });
             Value::from(seen.collect::<Vec<_>>())
@@ -251,6 +293,16 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     let it = chat.clone();
     registry.method("fake.today", move |_: AppOrigin, params: Today| {
         it.inner.till.set_clock(Arc::new(params));
+        async { Ok::<_, ErrorBody>(Empty {}) }
+    });
+    let it = chat.clone();
+    registry.method("fake.reading", move |_: AppOrigin, params: Files| {
+        let Files {
+            live,
+            holds_for_ms,
+            call_ms,
+        } = params;
+        it.inner.reading.set(live, holds_for_ms, call_ms);
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     let it = chat.clone();
@@ -275,6 +327,19 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
             Ok::<_, ErrorBody>(Empty {})
         }
     });
+}
+
+/// Parameters of `fake.reading`: whether agents are given tools at all, how long
+/// a reply keeps what its agent has read while it waits for an answer, and how
+/// long one look at something can take.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Files {
+    live: bool,
+    #[serde(default)]
+    holds_for_ms: Option<u64>,
+    #[serde(default)]
+    call_ms: Option<u64>,
 }
 
 /// Parameters of `fake.tasks` and `fake.decisions`: what goes wrong from now on

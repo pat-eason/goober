@@ -18,6 +18,7 @@ export * from "./models.js";
 export * from "./pr_status.js";
 export * from "./project_workspace.js";
 export * from "./project_workspace_removal.js";
+export * from "./reading.js";
 export * from "./registry.js";
 export * from "./search.js";
 export * from "./settings.js";

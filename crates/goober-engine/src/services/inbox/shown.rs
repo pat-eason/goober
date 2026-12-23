@@ -236,6 +236,7 @@ fn spending(
         reserve_micro_usd: None,
         spent_micro_usd: None,
         limit_micro_usd: None,
+        reply: None,
     });
     more.about = InboxAbout {
         session_id: Some(burst.session_id.clone()),
@@ -394,7 +395,7 @@ fn tasks(
     session: Option<&str>,
 ) -> Result<Vec<InboxTask>, StoreError> {
     let first = db.rows(
-        "SELECT c.body, t.suggestion_kind, t.agent_id
+        "SELECT c.body, t.suggestion_kind, t.agent_id, t.after_reading
          FROM task AS t
            JOIN task_version AS v ON v.task_id = t.id AND v.revision = t.current_revision
            LEFT JOIN content AS c ON c.id = v.title_content_id
@@ -406,10 +407,11 @@ fn tasks(
                 row.get::<_, Option<String>>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get(3)?,
             ))
         },
     )?;
-    let first = first.into_iter().map(|(title, change, by)| {
+    let first = first.into_iter().map(|(title, change, by, after_reading)| {
         Ok(InboxTask {
             title: title.as_deref().map(line),
             change: match change.as_deref() {
@@ -418,6 +420,7 @@ fn tasks(
                 _ => SuggestionKind::Add,
             },
             agent: agent(db, by.as_deref())?,
+            after_reading,
         })
     });
     first.collect()
