@@ -13,6 +13,9 @@ const { EngineError } = await import("../../shell/engine.ts");
 const LATER = [
   // Opening a thread again that was let go.
   "thread_not_discarded",
+  // Agents that read files. No agent does before there are screens for it.
+  "agent_changed",
+  "answer_not_offered",
   // Confirming tasks, and starting a build with them.
   "confirmation_not_found",
   "handoff_too_large",
