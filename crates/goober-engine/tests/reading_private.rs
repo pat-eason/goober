@@ -177,6 +177,32 @@ fn fork_merge_handoff_carry_nothing() {
     assert_eq!(files_with(&desk.scene.engine, &[&inside]), [""; 0]);
 }
 
+/// A no counts from the moment it is said: what the agent asks for after that is
+/// not even looked at. The engine would write down that git told it nothing.
+#[test]
+fn no_file_is_opened_after_a_no() {
+    let mut desk = all_logged();
+    desk.app().call("test.limits", json!({"output": 40}));
+    let has_looked = |desk: &Desk| desk.scene.engine.log().contains("an agent got nothing");
+
+    let app = &mut desk.scene.app;
+    app.script("openai", json!([{"text": ["Let me"], "open": true}]));
+    app.say(&desk.session, "Read it.");
+    app.until_text("Let me");
+    desk.may_read(false);
+    let app = &mut desk.scene.app;
+    app.more("openai", json!({"asks": [read("src/main.txt")]}));
+    app.until("burst.finished");
+    let page = app.page(&desk.session);
+    let end = chat::line(&page["messages"][1]);
+    assert_eq!(end, "agent: - (interrupted: reading_off)");
+    assert!(!has_looked(&desk));
+
+    desk.may_read(true);
+    desk.file("src/main.txt");
+    assert!(has_looked(&desk), "or this test proves nothing");
+}
+
 /// Whatever is asked for, no event, no refusal and no line of the log repeats
 /// it.
 #[test]
