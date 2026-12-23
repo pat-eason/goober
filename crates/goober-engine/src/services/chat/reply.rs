@@ -289,7 +289,7 @@ impl Chat {
         ahead.leave = Some(Leave { same, room });
         turn.new = seen;
         turn.step = Step::Round;
-        if is_enough || room.rounds == 0 {
+        if is_enough || room.is_used_up() {
             ahead.last(turn);
         }
         Ok(None)

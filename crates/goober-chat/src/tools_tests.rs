@@ -308,4 +308,14 @@ fn a_reply_has_room_for_so_much() {
         text: LEAST_PER_CALL,
     };
     assert_eq!(tight.per_call(&ask(1)), None, "not worth a request");
+
+    // That is known before the request, and not only once the agent has asked.
+    assert!(tight.is_used_up());
+    assert!(Room { rounds: 0, ..new }.is_used_up());
+    let enough = Room {
+        rounds: 1,
+        text: LEAST_PER_CALL + ids(1),
+    };
+    assert_eq!(enough.per_call(&ask(1)), Some(LEAST_PER_CALL));
+    assert!(!enough.is_used_up());
 }

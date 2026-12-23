@@ -329,6 +329,12 @@ impl Room {
         (each >= LEAST_PER_CALL).then_some(each.min(TEXT_PER_CALL))
     }
 
+    /// Whether [`Room::per_call`] would say no to every call. A request that
+    /// allows calls would be paid for nothing then.
+    pub fn is_used_up(self) -> bool {
+        self.rounds == 0 || self.text <= LEAST_PER_CALL
+    }
+
     /// What is left after a round. None if the round is too large, and then it
     /// must not be sent.
     pub fn after(self, round: &Round) -> Option<Self> {

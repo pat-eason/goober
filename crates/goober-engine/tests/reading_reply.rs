@@ -105,17 +105,17 @@ fn text_is_bounded() {
 
     // Nobody knows how much this model can read, so the reply gets less.
     let wide = format!("{}\n", "0123456789".repeat(20)).repeat(300);
-    for name in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+    for name in ["a", "b", "c", "d"] {
         desk.write(&format!("wide/{name}.txt"), &wide);
     }
     let one = |name: &str| asks(&[read(&format!("wide/{name}.txt"))]);
-    let replies = ["a", "b", "c", "d", "e", "f"].map(one);
-    let mut replies = replies.to_vec();
-    // It gets its fourth or fifth file, and is asked for the answer then.
-    replies.truncate(4);
+    // Four files are all there is room for. So it is asked for the answer right
+    // away, and not for a fifth look that it would not get.
+    let mut replies = ["a", "b", "c", "d"].map(one).to_vec();
     replies.push(says("Enough."));
     let said = desk.talk("Read them.", json!(replies));
     let last = desk.requests().pop().expect("a request");
+    assert_eq!(last["last"], true);
     let given: usize = answers(&last).concat().iter().map(String::len).sum();
     assert!(given <= TEXT_PER_REPLY_OF_UNKNOWN_SIZE, "{given}");
     assert!(given > TEXT_PER_REPLY_OF_UNKNOWN_SIZE / 2, "{given}");
