@@ -99,7 +99,7 @@ impl Lines {
 
 /// Where the lines are that both texts have exactly once: as many as there can
 /// be that are in the same order in both.
-fn in_both(before: &[&str], after: &[&str]) -> Vec<(usize, usize)> {
+pub(super) fn in_both(before: &[&str], after: &[&str]) -> Vec<(usize, usize)> {
     /// Where a line is, as long as that is one place.
     #[derive(Default)]
     struct Places {

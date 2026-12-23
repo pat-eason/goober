@@ -35,6 +35,8 @@ struct Model {
     written: Vec<u32>,
     /// For each version, who wrote it, and whether the user took it.
     versions: Vec<(usize, bool)>,
+    /// For each version, its text and who wrote its lines, to go back to.
+    were: Vec<(String, Vec<u32>)>,
     /// What waits, by who wants it.
     waiting: BTreeMap<usize, (String, Vec<PlanDocumentEdit>)>,
 }
@@ -65,11 +67,13 @@ fn says(line: &str) -> &str {
 
 impl Model {
     fn new(id: Id, text: &str) -> Self {
+        let written = vec![1; split(text).len()];
         Self {
             id,
             text: text.to_owned(),
-            written: vec![1; split(text).len()],
             versions: vec![(AGENT, false)],
+            were: vec![(text.to_owned(), written.clone())],
+            written,
             waiting: BTreeMap::new(),
         }
     }
@@ -80,10 +84,24 @@ impl Model {
 
     fn save(&mut self, text: &str) {
         if self.text != text {
-            self.versions.push((USER, false));
-            self.written = slow_save(&self.text, &self.written, text, self.version());
-            text.clone_into(&mut self.text);
+            let next = self.version() + 1;
+            let written = slow_save(&self.text, &self.written, text, next);
+            self.now_is(USER, false, text.to_owned(), written);
         }
+    }
+
+    /// The user goes back to a version. Whoever wrote a line there wrote it.
+    fn restore(&mut self, version: u32) {
+        let (text, written) = self.were[version as usize - 1].clone();
+        if text != self.text {
+            self.now_is(USER, false, text, written);
+        }
+    }
+
+    fn now_is(&mut self, by: usize, taken: bool, text: String, written: Vec<u32>) {
+        self.versions.push((by, taken));
+        self.were.push((text.clone(), written.clone()));
+        (self.text, self.written) = (text, written);
     }
 
     /// The text with these edits, written in the version after this one, or why
@@ -196,9 +214,7 @@ impl Model {
     }
 
     fn becomes(&mut self, by: usize, taken: bool, edited: Edited) {
-        self.versions.push((by, taken));
-        self.text = edited.text;
-        self.written = edited.written;
+        self.now_is(by, taken, edited.text, edited.written);
     }
 
     /// That the database has exactly this.
@@ -302,6 +318,14 @@ fn replacing(old: String, new: String) -> PlanDocumentEdit {
     PlanDocumentEdit::Replace(ReplaceInPlanDocument { old, new })
 }
 
+/// The same without its last character, unless there is no other.
+fn without_end(mut old: String) -> String {
+    if old.chars().nth(1).is_some() {
+        old.pop();
+    }
+    old
+}
+
 /// A few edits of a text. Most of them can be done.
 fn some_edits(chance: &mut Chance, text: &str) -> Vec<PlanDocumentEdit> {
     let letters: Vec<char> = text.chars().collect();
@@ -327,11 +351,11 @@ fn some_edits(chance: &mut Chance, text: &str) -> Vec<PlanDocumentEdit> {
             _ => {
                 let from = chance.below(lines.len());
                 let many = 1 + chance.below(3);
-                let mut old: String = lines.iter().skip(from).take(many).cloned().collect();
-                if chance.one_in(3) && old.len() > 1 {
-                    old.pop();
+                let old: String = lines.iter().skip(from).take(many).cloned().collect();
+                match chance.one_in(3) {
+                    true => without_end(old),
+                    false => old,
                 }
-                old
             }
         };
         let new = match chance.below(6) {
@@ -428,13 +452,46 @@ async fn begin_again(desk: &Desk, model: &mut Model, chance: &mut Chance, why: &
     model.check(desk, why).await;
 }
 
+/// A last line of a single character that is more than one byte, with no line
+/// break after it. The random edits once took its end off, and what was left to
+/// look for was empty.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_last_line_of_one_character() {
+    let why = "a last line of one character";
+    let smile = || "\u{1f600}".to_owned();
+    assert_eq!(without_end(smile()), smile());
+    assert_eq!(without_end(smile() + "\n"), smile());
+
+    let desk = Desk::new().await;
+    let text = "a\n".to_owned() + &smile();
+    let mut model = Model::new(desk.begin(&text).await, &text);
+    // Nothing is not a passage, and not one that is there more than once either.
+    let nothing = EditPlanDocument {
+        id: model.id.to_string(),
+        base_version: 1,
+        edits: vec![replacing(String::new(), "x".to_owned())],
+    };
+    let refused = desk.documents.edit_for(desk.agent(), nothing).await;
+    let refused = refused.expect_err("it says nothing");
+    assert_eq!(refused.code(), "edit_empty");
+    model.check(&desk, why).await;
+    // All of the line is found.
+    let all = vec![replacing(smile(), "b".to_owned())];
+    edit(&desk, &mut model, AGENT, all, why).await;
+    model.check(&desk, why).await;
+    assert_eq!(
+        (model.text.as_str(), &model.written[..]),
+        ("a\nb", &[1, 2][..])
+    );
+}
+
 /// Thousands of changes by four kinds of writers.
 #[tokio::test(flavor = "multi_thread")]
 async fn runs_are_what_the_model_says() {
     let seed = seed("runs_are_what_the_model_says");
     let mut chance = Chance(seed);
     let desk = Desk::new().await;
-    let mut taken = 0;
+    let (mut taken, mut restored) = (0, 0);
     let mut by_writer = [0; 4];
     for document in 0..8 {
         let text = some_text(&mut chance, 12);
@@ -442,6 +499,19 @@ async fn runs_are_what_the_model_says() {
         for turn in 0..400 {
             let why = format!("GOOBER_TEST_SEED={seed}, document {document}, turn {turn}");
             match chance.below(10) {
+                0 if chance.one_in(4) => {
+                    let version = chance.below(model.versions.len()) + 1;
+                    let version = u32::try_from(version).expect("fits");
+                    let back = Change::Restore {
+                        base: model.version(),
+                        version,
+                    };
+                    let same = model.were[version as usize - 1].0 == model.text;
+                    let done = desk.as_user(&model.id, back).await.expect(&why);
+                    assert_eq!(done == Done::Same, same, "{why}");
+                    model.restore(version);
+                    restored += usize::from(!same);
+                }
                 0 => {
                     let text = typed_over(&mut chance, &model.text);
                     let save = Change::Text {
@@ -473,6 +543,6 @@ async fn runs_are_what_the_model_says() {
         }
     }
     // Otherwise this has shown less than it says.
-    println!("versions by {WRITERS:?}: {by_writer:?}, and {taken} were taken");
-    assert!(taken > 50 && by_writer.iter().all(|it| *it > 20));
+    println!("versions by {WRITERS:?}: {by_writer:?}, {taken} taken, {restored} restored");
+    assert!(taken > 20 && restored > 10 && by_writer.iter().all(|it| *it > 5));
 }

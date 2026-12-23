@@ -68,6 +68,25 @@ export type ListPlanDocuments = {
 };
 
 /**
+ * Parameters of `docs.move`: the plan of another session, or none. Nothing else
+ * about the document changes. The same call the other way round takes it back.
+ *
+ * Neither end can be left out, so that nothing moves by an omission.
+ */
+export type MovePlanDocument = {
+  id: string;
+  /**
+   * The plan that the user has seen it in. Null for none. If it is in another
+   * one by now, the error is `document_moved`.
+   */
+  from_session: string | null;
+  /**
+   * An open session of the same project. Null for none.
+   */
+  to_session: string | null;
+};
+
+/**
  * A document as it is now, without its text.
  */
 export type PlanDocument = {
@@ -127,6 +146,57 @@ export type PlanDocument = {
 };
 
 /**
+ * A place where two versions differ.
+ */
+export type PlanDocumentChange = {
+  /**
+   * The line of the newest text that it comes after. 0 for its beginning.
+   */
+  after_line: number;
+  /**
+   * The lines that aren't there any more, with who wrote them. Their numbers
+   * are those of the older text.
+   */
+  gone: Array<PlanDocumentPart>;
+  /**
+   * The lines that are there now and were not.
+   */
+  new: Array<PlanDocumentPart>;
+};
+
+/**
+ * The answer of `docs.changes`: what is different in the newest version from the
+ * one that the user said they have read, line by line.
+ *
+ * It compares two texts to show something, and says nothing about who wrote what
+ * that isn't stored with the lines. A line break at the very end is no
+ * difference.
+ */
+export type PlanDocumentChanges = {
+  document: PlanDocument;
+  /**
+   * The version that it is compared with. Null when the user hasn't read any.
+   * Then the whole text is new.
+   */
+  since: number | null;
+  /**
+   * The title of that version, if it has another one now.
+   */
+  title_before: StoredText | null;
+  /**
+   * How many lines of that version aren't there any more, and how many are
+   * there that it didn't have. A line that was changed is one of each.
+   */
+  lines_gone: number;
+  lines_new: number;
+  /**
+   * From the beginning of the text to its end. Everything in between is as it
+   * was.
+   */
+  changes: Array<PlanDocumentChange>;
+};
+
+/**
  * One change of a text. `old` has to be there exactly once.
  */
 export type PlanDocumentEdit = ReplaceInPlanDocument | AppendToPlanDocument;
@@ -171,6 +241,18 @@ export type PlanDocumentMarks = {
    * It comes from a connected tool. Goober doesn't know what that has seen.
    */
   outside: boolean;
+};
+
+/**
+ * Lines with what they say.
+ */
+export type PlanDocumentPart = {
+  passage: PlanDocumentPassage;
+  /**
+   * With the line breaks. A character that nobody sees is written out, as in
+   * [`PlanDocumentText::text`].
+   */
+  text: string;
 };
 
 /**
@@ -343,6 +425,24 @@ export type ReplaceInPlanDocument = {
    * Empty to take the passage out.
    */
   new: string;
+};
+
+/**
+ * Parameters of `docs.restore`: the text and the title of an older version again,
+ * as a new one. Nothing is deleted, so there is a way back from this too. If
+ * both are as they are now, there is no new version.
+ */
+export type RestorePlanDocument = {
+  id: string;
+  /**
+   * The one to go back to.
+   */
+  version: number;
+  /**
+   * The newest one that was on the screen. If there is a newer one by now,
+   * nothing is changed, and the error is `document_changed`.
+   */
+  base_version: number;
 };
 
 /**

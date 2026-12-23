@@ -8,9 +8,10 @@ use goober_engine::plan_documents::{Caller, HasRead, Outcome, Written, WroteIn};
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
 use goober_protocol::plan_documents::{
-    CreatePlanDocument, EditPlanDocument, GetPlanDocument, ListPlanDocuments, PlanDocumentEdit,
-    PlanDocumentHistory,
+    CreatePlanDocument, EditPlanDocument, GetPlanDocument, ListPlanDocuments, MovePlanDocument,
+    PlanDocumentEdit, PlanDocumentHistory,
 };
+use goober_protocol::workspace::ById;
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as V};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -172,6 +173,12 @@ struct ListFor {
     list: ListPlanDocuments,
 }
 
+#[derive(Deserialize)]
+struct Move {
+    by: By,
+    to: MovePlanDocument,
+}
+
 /// What whoever wrote something is told.
 fn told(written: Written) -> Value {
     let (outcome, proposal, instead) = match written.outcome {
@@ -268,6 +275,22 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         async move {
             let put = documents.unarchive_for(it.by.caller(), it.id).await;
             put.map_err(ErrorBody::from)
+        }
+    });
+    let documents = context.plan_documents.clone();
+    registry.method("test.docs_changes", move |_: AppOrigin, it: Put| {
+        let documents = documents.clone();
+        async move {
+            let changes = documents.changes_for(it.by.caller(), ById { id: it.id });
+            changes.await.map_err(ErrorBody::from)
+        }
+    });
+    let documents = context.plan_documents.clone();
+    registry.method("test.docs_move", move |_: AppOrigin, it: Move| {
+        let documents = documents.clone();
+        async move {
+            let moved = documents.move_for(it.by.caller(), it.to).await;
+            moved.map_err(ErrorBody::from)
         }
     });
     chat::on_store(context, registry, "test.pair", pair);
@@ -395,6 +418,24 @@ pub trait Write: Talk {
         text_of(&self.whole(document))
     }
 
+    /// The user says that they have read it up to this version.
+    fn read(&mut self, document: &Value, version: u64) -> Value {
+        let params = json!({"id": document["id"], "version": version, "read_it": true});
+        self.value("docs.seen", params)
+    }
+
+    /// What to ask for to go back to a version.
+    fn back(&mut self, document: &Value, version: u64) -> Value {
+        let base = self.document(document)["version"].clone();
+        json!({"id": document["id"], "base_version": base, "version": version})
+    }
+
+    /// The user goes back to it.
+    fn restore(&mut self, document: &Value, version: u64) -> Value {
+        let params = self.back(document, version);
+        self.value("docs.restore", params)
+    }
+
     /// Who wrote each line of the newest version, as `user 2` for the user in
     /// version 2, or `agent 3 taken`.
     fn writers(&mut self, document: &Value) -> Vec<String> {
@@ -419,6 +460,14 @@ pub trait Write: Talk {
 }
 
 impl Write for Follower {}
+
+/// The marks that are set, on a document, a version or a change that waits.
+pub fn marks(of: &Value) -> Vec<&'static str> {
+    let all = ["read_files", "read_web", "outside"];
+    all.into_iter()
+        .filter(|it| of["marks"][*it] == true)
+        .collect()
+}
 
 pub fn text_of(whole: &Value) -> String {
     whole["text"]["text"].as_str().expect("a text").to_owned()

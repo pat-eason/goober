@@ -746,6 +746,10 @@ test("search_local_only: what is only in a plan document is nothing found", asyn
     text: "Where the zebra walks\n",
   });
   expect(document).toHaveProperty("result");
+  // The engine does find it. The window has no row for one.
+  expect(await goober.call("search.query", { text: "zebra" })).toMatchObject({
+    result: { groups: [{ kind: "plan_document" }] },
+  });
   await openSearch(page);
   const status = search(page).getByRole("status");
   // The same words as for anything else that isn't there, and the same row.

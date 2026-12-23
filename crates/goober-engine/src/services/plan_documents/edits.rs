@@ -126,6 +126,8 @@ impl Edits {
                 PlanDocumentEdit::Append(it) => append(cleaned(it.append)?),
             });
         }
+        // Again, because a character that is written out is longer than it was.
+        check(&all)?;
         Ok(Self { all, keys_left_out })
     }
 

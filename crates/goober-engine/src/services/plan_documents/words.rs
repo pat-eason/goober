@@ -36,7 +36,7 @@ pub(super) fn written_out(text: &str) -> Cow<'_, str> {
 /// Text of the user as everybody else gets it: without what looks like a key, and
 /// with hidden characters written out. Text of theirs is the same as before,
 /// because it was stored like that.
-pub(super) fn for_others(text: &str) -> Cow<'_, str> {
+pub(in crate::services) fn for_others(text: &str) -> Cow<'_, str> {
     match masked(text) {
         Cow::Borrowed(text) => written_out(text),
         Cow::Owned(text) => Cow::Owned(written_out(&text).into_owned()),

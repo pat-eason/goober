@@ -16,7 +16,7 @@ use plan_documents::{Write, assistant, having_read, room, start_with_log};
 use serde_json::{Value, json};
 use workspace::{App, Canary};
 
-/// AC18: every method of documents, where it works and where it is refused, with
+/// Every method of documents, where it works and where it is refused, with
 /// words that must not be in an event, in the log or in a refusal.
 #[test]
 fn events_carry_no_text() {
@@ -153,15 +153,39 @@ fn events_carry_no_text() {
 
     ask_for(&mut app, "docs.archive", of_it.clone());
     assert_eq!(ask_for(&mut app, "docs.save", save(3)), Value::Null);
-    ask_for(&mut app, "docs.unarchive", of_it);
+    ask_for(&mut app, "docs.unarchive", of_it.clone());
+    let mut last = None;
     for by in [having_read(&ana, "web"), assistant()] {
-        app.begin_by(&by, session, &text);
+        last = Some(app.begin_by(&by, session, &text));
         let new = json!({"by": by, "session": word, "title": word, "text": word});
-        failures.push(app.ask("test.docs_create", new)["error"].to_string());
+        of_others.push(app.ask("test.docs_create", new)["error"].to_string());
     }
+
+    // What is new, an older version, another plan, and the end.
+    let new = ask_for(&mut app, "docs.changes", of_it.clone());
+    assert!(canary.is_in(new.to_string().as_bytes()));
+    let back = |base: &Value, version: u32| json!({"id": made["id"], "base_version": base, "version": version});
+    let now = app.document(&made)["version"].clone();
+    ask_for(&mut app, "docs.restore", back(&now, 1));
+    ask_for(&mut app, "docs.restore", back(&now, 1));
+    let to =
+        |from: Value, to: Value| json!({"id": made["id"], "from_session": from, "to_session": to});
+    ask_for(&mut app, "docs.move", to(json!(session), Value::Null));
+    ask_for(&mut app, "docs.move", to(json!(session), json!(word)));
+    ask_for(&mut app, "docs.move", to(Value::Null, json!(word)));
+    for method in ["docs.changes", "docs.purge"] {
+        assert_eq!(ask_for(&mut app, method, json!({"id": word})), Value::Null);
+    }
+    let nowhere = json!({"id": word, "base_version": 1, "version": 1});
+    ask_for(&mut app, "docs.restore", nowhere);
+    let nowhere = json!({"id": word, "from_session": word, "to_session": word});
+    ask_for(&mut app, "docs.move", nowhere);
 
     let bodies = format!("SELECT count(*) FROM content WHERE body LIKE '%{word}%'");
     assert!(app.number(&bodies) > 4, "there was something to find");
+    let last = last.expect("a document");
+    let purged = ask_for(&mut app, "docs.purge", json!({"id": last["id"]}));
+    assert_eq!(purged["value"]["finished"], true);
     let kinds = "SELECT kind FROM events WHERE entity_type = 'plan_document' GROUP BY kind";
     let kinds: Vec<_> = app.query(kinds).concat();
     assert_eq!(
@@ -171,8 +195,11 @@ fn events_carry_no_text() {
             "document.created",
             "document.edited",
             "document.left",
+            "document.moved",
             "document.proposed",
+            "document.purged",
             "document.renamed",
+            "document.restored",
             "document.saved",
             "document.seen",
             "document.stale",

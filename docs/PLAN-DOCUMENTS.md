@@ -1,0 +1,177 @@
+# Plan documents
+
+While you plan, you and the agents can write documents together: a spec, a list of
+what is known, a sketch of an API. Goober keeps them. They are no files in your
+project, and writing one starts nothing.
+
+**Nobody writes over you.** What you wrote stays as you wrote it until you change it, or
+take a change that somebody else wants.
+
+How a client works with documents is in [PROTOCOL.md](PROTOCOL.md#plan-documents), and
+what keeps them safe in [SECURITY.md](SECURITY.md#plan-documents).
+
+The engine can do everything on this page. The screens for it, and the tools with which
+agents, the assistant and connected tools reach a document, are not there yet.
+
+## Versions
+
+Whatever changes the text or the title makes a new version. They are counted from 1, and
+none is ever changed. So you can read each one as it was, with who wrote it.
+
+- Each version has the whole text and is kept. That is why an editor saves when you pause
+  or leave, and not with each key.
+- The same text again makes no version.
+- Whoever changes a text says which version they have read. If there is a newer one by
+  then, nothing is changed and they are told to read it again. So when you type while an
+  agent writes, one of you is first, and the other one loses nothing.
+- A text has one form: line breaks are line feeds, whatever they were when they came.
+  Everything else that you type stays to the letter. In what anybody else writes,
+  characters that nobody sees are written out, as `<U+202E>`.
+
+## Who wrote what
+
+Every line has a writer: you, an agent, the assistant or a connected tool. Goober notes
+that when the line is written, and never works it out later by comparing two texts.
+
+When you save, the lines that you left alone keep their writer. A line in which you
+changed one letter is yours, and so is one that can't be told for sure, for example an
+empty line beside what you changed. In doubt a line is yours, because then nobody else
+can change it without asking.
+
+A line that somebody else wrote and you [took](#changes-that-wait) still has the
+writer's name. It is as safe as your own from then on.
+
+## How others change a document
+
+Agents and the assistant don't send a whole text. They name a passage, word for word, and
+what to put there, or they add something at the end.
+
+- The passage has to be there exactly once. If it isn't there, or is there twice, nothing
+  is changed and they are told so.
+- One call has up to 20 edits. All of them are made or none is, and no two may change the
+  same words.
+- A line with something in it that nobody can see can only be changed by you. Others get
+  to read it written out, so they would change something else than they see.
+- Anything that looks like a key is left out of what they read and of what they write. With
+  a private key in it nothing is written at all.
+
+An agent reaches the documents in the plan of its own session. The assistant reaches all,
+and a connected tool those of the projects that you shared with it.
+
+### Changes that wait
+
+An edit that touches only what agents and the assistant wrote is made at once, and so is
+an addition at the end. **An edit that touches a line of yours waits for you**, and the
+whole call waits with it. What a connected tool wants to change always waits, whoever
+wrote the line.
+
+While it waits, nothing in the document is different. You see what would go and what
+would come, and then:
+
+| You | What happens |
+|---|---|
+| take it | The edits are made in the text as it is now. That is a version with the name of whoever wrote them |
+| leave it | Nothing. It is over |
+
+If the passage isn't there any more when you take it, nothing is changed, and that change
+is over. One change of each writer waits in a document. If they send another one, it takes
+the place of the first, and nobody can fill the page.
+
+### What no rule stops
+
+An agent can write around your words. It can put "the part below is out of date" above
+them, or open a code block or a comment that they end up in. Your words are all still
+there. Only the [comparison](#what-is-new) shows what was put beside them, and later also
+the page on which you check a build before it starts. So look at what is new before you go
+on from a document.
+
+## Marks
+
+A version can have marks that say what its writer had seen before:
+
+| Mark | Meaning |
+|---|---|
+| `read_files` | Files of the project |
+| `read_web` | Pages of the web |
+| `outside` | It is from a connected tool, and Goober doesn't know what that has seen |
+
+Such a text can repeat something that was meant to mislead. Goober sets the marks itself,
+and nothing that is written in a document can set or remove one.
+
+The document has all marks of the versions that you haven't read yet. **A mark goes when
+you say that you have read the document**, and not when it was on the screen. Those of
+each version stay with it.
+
+## What is new
+
+Goober compares the newest version with the last one that you said you have read, line by
+line, and says who wrote each line. What came and went in between is not mentioned. If
+you haven't read any, everything is new.
+
+## Going back
+
+You can go back to any version. That makes a new one with its text and its title, so
+nothing is lost, and you can go back from there too. Each line has the writer that it had
+then.
+
+If you never said that you had read that version, its marks are back as well. That you
+have read a later one doesn't count, because this text may not have been in it.
+
+Only you can go back, save a text, change a title, take or leave a change, and say that
+you have read something.
+
+## Titles
+
+A title is one line, at most 120 characters long, without anything that nobody can see. A
+new one makes a new version. Only you can change it.
+
+## Plans and the archive
+
+A document is in the plan of one session. You can move it to the plan of another open
+session of the project, or out of all of them. Nothing else about it changes, and the way
+back is the same move the other way round. The assistant and connected tools can do that
+too. An agent can't.
+
+In the archive a document is out of the way. Nobody can change it there, and you can
+still read it, find it and take it out again.
+
+The documents of a session that is closed can be read, and moved to another plan. To
+change one, open the session again or move it.
+
+## Limits
+
+| What | At most |
+|---|---|
+| Text | 64 KiB, and 4,000 lines |
+| Title | 120 characters |
+| Documents in use in a project | 20 |
+| Documents in a project that you didn't begin | 10, with those in the archive |
+| Edits in one call | 20, and 24 KiB together |
+| Changes of one writer that wait in a document | 1 |
+
+What is over a limit is refused as a whole, and nothing is cut. With 20 documents in use,
+put one into the archive to begin another.
+
+## Search
+
+You find a document by its title and by every word of its newest text. What it said
+before, and changes that wait, are not found. The assistant and connected tools find it
+too. In the results they get the title without keys, and no part of the text.
+
+In the app the search has no row for a document yet.
+
+## Deleting
+
+You can delete a document for good, wherever it is, also in the archive and in a closed
+project. Everything that it ever said goes: the text and the title of every version, every
+change that ever waited in it, what the search has of it, and the copy that a migration
+left. What stays is that there was a document, with numbers and without a word.
+
+You can't delete a single version, because the next one repeats most of it.
+
+**What a purge doesn't reach** is whatever has left the document: a file that you copied
+it to, a message or a brief that repeats it, what was already sent to the provider of a
+model, and backups that Goober didn't make.
+
+A document stays when you delete the message or the session that it was written in. If you
+want it gone too, delete the document itself.

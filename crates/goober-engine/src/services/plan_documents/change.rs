@@ -10,14 +10,14 @@
 //! it, the whole change waits for the user, with every edit in it.
 
 use goober_protocol::plan_documents::{
-    PlanDocument, PlanDocumentLimits as Limits, PlanDocumentState,
+    PlanDocument, PlanDocumentLimits as Limits, PlanDocumentMarks, PlanDocumentState,
 };
-use goober_store::{ContentId, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
+use goober_store::{Actor, ContentId, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 
 use super::edits::{Applied, Edits, Shown};
 use super::lines::Lines;
 use super::proposals::{Waiting, ended, is_stale, propose};
-use super::rows::{Stored, find, stored};
+use super::rows::{Stored, find, no_version, stored};
 use super::who::{By, Who};
 use super::words::check_length;
 use super::{BODY, DocumentError, NOT_FOUND, TITLE, fault, no_document};
@@ -32,6 +32,9 @@ pub(super) enum Change {
     Edits { base: u32, edits: Edits },
     /// What somebody else has proposed.
     Take(Waiting),
+    /// Text and title of version `version` again. `base` is the newest that
+    /// whoever asks has seen.
+    Restore { base: u32, version: u32 },
     /// Only the title.
     Title(String),
 }
@@ -64,19 +67,28 @@ struct Next {
     title: Its,
     body: Its,
     lines: Lines,
-    /// The proposal that it was.
-    proposal: Option<Id>,
+    was: Was,
+}
+
+/// What a version was before it became one.
+enum Was {
+    /// It was written now.
+    New,
+    /// A proposal that the user takes.
+    Proposal(Id),
+    /// An older version that the user goes back to.
+    Version(u32),
 }
 
 /// An event about one document. Says which project it is in, so that whoever
 /// shows that one knows what to read again.
 pub(super) fn event(
-    by: &By,
+    actor: Actor,
     kind: &'static str,
     project: &str,
     document: &Id,
 ) -> Result<NewEvent, StoreError> {
-    let event = NewEvent::new(by.actor(), kind, "plan_document", document);
+    let event = NewEvent::new(actor, kind, "plan_document", document);
     Ok(event.data("project_id", &Id::parse(project)?))
 }
 
@@ -199,7 +211,7 @@ pub(super) fn change(
                 title: same_title,
                 lines: is.lines.after_save(&is.text, &text, number),
                 body: Its::New(text),
-                proposal: None,
+                was: Was::New,
             };
             ("document.saved", next)
         }
@@ -226,7 +238,7 @@ pub(super) fn change(
                 title: same_title,
                 body: Its::New(applied.text),
                 lines: applied.lines,
-                proposal: None,
+                was: Was::New,
             };
             ("document.edited", next)
         }
@@ -246,9 +258,27 @@ pub(super) fn change(
                 title: same_title,
                 body: Its::New(applied.text),
                 lines: applied.lines,
-                proposal: Some(proposal.id),
+                was: Was::Proposal(proposal.id),
             };
             ("document.taken", next)
+        }
+        Change::Restore { base, version } => {
+            check_is_user(who)?;
+            check_base(base, &now)?;
+            let old = stored(tx, id, version)?.ok_or_else(no_version)?;
+            if (&old.text, &old.title_text) == (&is.text, &is.title_text) {
+                return Ok(Done::Same);
+            }
+            by.marks = standing(tx, id, version)?;
+            // Each line has the writer that it had there. Whoever wrote it did so
+            // then, and what was the user's is theirs again.
+            let next = Next {
+                title: Its::Same(old.title),
+                body: Its::Same(old.body),
+                lines: old.lines,
+                was: Was::Version(version),
+            };
+            ("document.restored", next)
         }
         Change::Title(title) => {
             check_is_user(who)?;
@@ -259,20 +289,13 @@ pub(super) fn change(
                 title: Its::New(title),
                 body: Its::Same(is.body),
                 lines: is.lines,
-                proposal: None,
+                was: Was::New,
             };
             ("document.renamed", next)
         }
     };
-    let taken = next.proposal.clone();
-    let mut event = event(&who.by(), kind, &now.project_id, id)?;
-    if let Some(proposal) = &taken {
-        event = event.data("proposal_id", proposal);
-    }
-    let mut event = write(tx, event, &by, id, number, next);
-    if let Some(proposal) = &taken {
-        event = event.row(ended(proposal, "taken", Some(number)));
-    }
+    let event = event(who.by().actor(), kind, &now.project_id, id)?;
+    let event = write(tx, event, &by, id, number, next);
     let set = [
         ("current_version", i64::from(number).into()),
         ("updated_seq", Value::SEQ),
@@ -280,6 +303,37 @@ pub(super) fn change(
     let row = RowChange::update("plan_document", [("id", id.into())], set);
     tx.append(event.row(row))?;
     Ok(Done::Changed)
+}
+
+/// The marks that stand for an older version: those of all versions up to it after
+/// the last of these that the user said they have read.
+///
+/// How far they have read by now doesn't answer that, because they can have read a
+/// newer version that this text wasn't in. What they said each time is in the
+/// events.
+fn standing(
+    db: &impl Rows,
+    document: &Id,
+    version: u32,
+) -> Result<PlanDocumentMarks, DocumentError> {
+    let marks = db.one(
+        "SELECT coalesce(max(mark_read_files), 0), coalesce(max(mark_read_web), 0),
+           coalesce(max(mark_outside), 0)
+         FROM plan_document_version WHERE document_id = ?1 AND version <= ?2 AND version > (
+           SELECT coalesce(max(json_extract(payload, '$.data.version')), 0) FROM events
+           WHERE entity_type = 'plan_document' AND entity_id = ?1 AND kind = 'document.seen'
+             AND json_extract(payload, '$.data.read')
+             AND json_extract(payload, '$.data.version') <= ?2)",
+        (document.as_str(), version),
+        |row| {
+            Ok(PlanDocumentMarks {
+                read_files: row.get(0)?,
+                read_web: row.get(1)?,
+                outside: row.get(2)?,
+            })
+        },
+    )?;
+    Ok(marks.unwrap_or_default())
 }
 
 /// That everything the user wrote or took is still there, word for word and in
@@ -332,14 +386,14 @@ pub(super) fn create(
             ("updated_seq", Value::SEQ),
         ],
     );
-    let event = event(&by, "document.created", &project, &id)?
+    let event = event(by.actor(), "document.created", &project, &id)?
         .data("session_id", &session)
         .row(row);
     let next = Next {
         lines: Lines::all_of(&text, 1),
         title: Its::New(title),
         body: Its::New(text),
-        proposal: None,
+        was: Was::New,
     };
     let event = write(tx, event, &by, &id, 1, next);
     tx.append(event)?;
@@ -360,12 +414,27 @@ fn write(
         Its::New(text) => tx.text(kind, text),
     };
     let (title, body) = (id_of(next.title, TITLE), id_of(next.body, BODY));
+    let (proposal, restored) = match &next.was {
+        Was::New => (None, None),
+        Was::Proposal(proposal) => (Some(proposal), None),
+        Was::Version(version) => (None, Some(i64::from(*version))),
+    };
+    let mut event = event;
+    if let Some(proposal) = proposal {
+        event = event
+            .data("proposal_id", proposal)
+            .row(ended(proposal, "taken", Some(number)));
+    }
+    if let Some(version) = restored {
+        event = event.data("restored_from", version);
+    }
     let says = [
         ("document_id", document.into()),
         ("version", i64::from(number).into()),
         ("title_content_id", (&title).into()),
         ("body_content_id", (&body).into()),
-        ("proposal_id", next.proposal.as_ref().into()),
+        ("restored_from", restored.into()),
+        ("proposal_id", proposal.into()),
     ];
     let version = RowChange::insert(
         "plan_document_version",

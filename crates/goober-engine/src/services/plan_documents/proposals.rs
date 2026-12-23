@@ -11,7 +11,7 @@ use goober_protocol::plan_documents::{
     PlanDocumentProposal, PlanDocumentProposalId, PlanDocumentProposedEdit,
 };
 use goober_protocol::workspace::Versioned;
-use goober_store::{Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx};
+use goober_store::{Actor, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx};
 
 use super::change::{Change, Done, change, check_is_user, event};
 use super::edits::{Applied, Edits, Shown};
@@ -177,7 +177,8 @@ pub(super) fn propose(
     )?;
     let before = before.as_deref().map(Id::parse).transpose()?;
     let id = Id::new();
-    let mut event = event(by, "document.proposed", project, document)?.data("proposal_id", &id);
+    let event = event(by.actor(), "document.proposed", project, document)?;
+    let mut event = event.data("proposal_id", &id);
     if let Some(before) = &before {
         event = event
             .data("instead_of", before)
@@ -217,7 +218,7 @@ fn over(
     state: &'static str,
     kind: &'static str,
 ) -> Result<NewEvent, StoreError> {
-    let event = event(&By::USER, kind, project, &proposal.document)?;
+    let event = event(Actor::User, kind, project, &proposal.document)?;
     let event = event.data("proposal_id", &proposal.id);
     Ok(event.row(ended(&proposal.id, state, None)))
 }

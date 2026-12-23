@@ -17,8 +17,7 @@ use workspace::App;
 
 const EVENTS: &str = "SELECT count(*) FROM events WHERE entity_type = 'plan_document'";
 
-/// AC2 and AC16, what of it is about one call: all edits or none, each at the one
-/// place where its passage is.
+/// All edits of a call or none, each at the one place where its passage is.
 #[test]
 fn exact_edits() {
     let engine = start();
@@ -121,7 +120,7 @@ fn exact_edits() {
     assert_eq!(app.call("test.rebuild", json!({})), true);
 }
 
-/// AC3: a change by somebody who has not read the newest version is none, also
+/// A change by somebody who has not read the newest version is none, also
 /// when its passage is still there.
 #[test]
 fn change_names_its_base() {
@@ -147,7 +146,7 @@ fn change_names_its_base() {
     assert_eq!(app.number(EVENTS), before);
 }
 
-/// AC5: what the user didn't write is changed at once, whoever of the others
+/// What the user didn't write is changed at once, whoever of the others
 /// wrote it, and what they did write is as it was.
 #[test]
 fn agent_changes_to_agent_text_apply_at_once() {
@@ -181,7 +180,7 @@ fn agent_changes_to_agent_text_apply_at_once() {
     assert_eq!(app.document(&made)["waiting"], 0);
 }
 
-/// AC6: whatever an agent does around the user's lines, they stay the user's, and
+/// Whatever an agent does around the user's lines, they stay the user's, and
 /// what it writes is its own.
 #[test]
 fn agent_cannot_move_ownership() {
@@ -331,7 +330,7 @@ fn a_correction_beside_a_paragraph() {
     }
 }
 
-/// AC12 and AC14: what somebody reads is what they can change, to the letter, and
+/// What somebody reads is what they can change, to the letter, and
 /// where that can't be they are told.
 #[test]
 fn read_then_edit_matches() {
@@ -377,7 +376,7 @@ fn read_then_edit_matches() {
     assert_eq!(writers_of(&whole), writers);
 }
 
-/// AC13: nobody but the user can put a key into a document, and nobody but the
+/// Nobody but the user can put a key into a document, and nobody but the
 /// user gets to read one that is there.
 #[test]
 fn keys_are_masked_on_write() {
@@ -460,7 +459,7 @@ fn keys_are_masked_on_write() {
     assert_eq!(app.code("test.docs_edit", params), "passage_fixed");
 }
 
-/// AC16: a document and a project have room for so much, and nobody else can use
+/// A document and a project have room for so much, and nobody else can use
 /// up what the user needs.
 #[test]
 fn limits() {

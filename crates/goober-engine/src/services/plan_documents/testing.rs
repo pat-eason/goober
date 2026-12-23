@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use goober_protocol::plan_documents::CreatePlanDocument;
+use goober_protocol::plan_documents::{CreatePlanDocument, GetPlanDocument};
 use goober_secrets::MemoryStore;
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, WriteTx};
 use serde::de::DeserializeOwned;
@@ -17,6 +17,7 @@ use super::{DocumentError, PlanDocuments};
 use crate::database::Database;
 use crate::services::Context;
 use crate::services::chat::{NewMessage, Place, store_message};
+use crate::services::search::Search;
 
 /// The seed of a test. Another one each time, unless `GOOBER_TEST_SEED` names
 /// one. A test that fails has it in its output.
@@ -114,9 +115,12 @@ fn params<T: DeserializeOwned>(params: Value) -> T {
 /// A database with an agent in a session, and nothing around it that runs.
 pub(super) struct Desk {
     pub documents: PlanDocuments,
+    /// As somebody else than the app has it.
+    pub search: Search,
     pub session: Id,
     agent: Id,
-    message: Id,
+    /// Where the agent writes, unless a test says otherwise.
+    pub message: Id,
     pairing: Id,
     _dirs: [TempDir; 2],
 }
@@ -182,6 +186,7 @@ impl Desk {
         let paired = context.database.run(|store| store.write(pair)).await;
         Self {
             documents: context.plan_documents.clone(),
+            search: context.search.clone(),
             pairing: paired.expect("paired").value,
             session,
             agent: Id::parse(&agent).expect("an id"),
@@ -191,12 +196,50 @@ impl Desk {
     }
 
     pub(super) fn agent(&self) -> Caller {
+        self.agent_in(WroteIn::Message(self.message.clone()))
+    }
+
+    pub(super) fn agent_in(&self, wrote_in: WroteIn) -> Caller {
         Caller::Agent {
             agent: self.agent.clone(),
             session: self.session.clone(),
-            wrote_in: WroteIn::Message(self.message.clone()),
+            wrote_in,
             has_read: HasRead::default(),
         }
+    }
+
+    /// What this agent said in a burst: the burst, and its message.
+    pub(super) async fn reply(&self) -> (Id, Id) {
+        let (session, agent) = (self.session.clone(), self.agent.clone());
+        self.write(move |tx| {
+            let (burst, message) = (Id::new(), Id::new());
+            let event = |of: &'static str, id: &Id| NewEvent::new(Actor::User, "test.said", of, id);
+            let row = [
+                ("session_id", (&session).into()),
+                ("state", "finished".into()),
+                ("created_seq", goober_store::Value::SEQ),
+                ("ended_seq", goober_store::Value::SEQ),
+            ];
+            let row = RowChange::insert("burst", [("id", (&burst).into())], row);
+            tx.append(event("burst", &burst).row(row))?;
+            let text = tx.text(ContentKind::MESSAGE, "Done.");
+            let row = [
+                ("session_id", (&session).into()),
+                ("burst_id", (&burst).into()),
+                ("kind", "chat".into()),
+                ("author", "agent".into()),
+                ("agent_id", (&agent).into()),
+                ("body_content_id", (&text).into()),
+                ("state", "complete".into()),
+                ("created_seq", goober_store::Value::SEQ),
+                ("placed_seq", goober_store::Value::SEQ),
+            ];
+            let row = RowChange::insert("message", [("id", (&message).into())], row);
+            tx.append(event("message", &message).row(row))?;
+            Ok((burst, message))
+        })
+        .await
+        .expect("says it")
     }
 
     pub(super) fn assistant() -> Caller {
@@ -215,13 +258,26 @@ impl Desk {
 
     /// A document that this agent began.
     pub(super) async fn begin(&self, text: &str) -> Id {
+        self.begin_as(self.agent(), text).await
+    }
+
+    pub(super) async fn begin_as(&self, who: Caller, text: &str) -> Id {
         let new = CreatePlanDocument {
             session_id: self.session.to_string(),
             title: "The plan".to_owned(),
             text: text.to_owned(),
         };
-        let made = self.documents.create_for(self.agent(), new).await;
+        let made = self.documents.create_for(who, new).await;
         Id::parse(&made.expect("begins").document.value.id).expect("an id")
+    }
+
+    pub(super) async fn version(&self, id: &Id) -> u32 {
+        let of = GetPlanDocument {
+            id: id.to_string(),
+            version: None,
+        };
+        let is = self.documents.get(of).await.expect("reads");
+        is.value.document.version
     }
 
     /// Change it as the user, with what the app's methods come down to.

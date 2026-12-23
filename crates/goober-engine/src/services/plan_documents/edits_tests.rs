@@ -148,6 +148,10 @@ fn a_call_has_an_end() {
     assert!(edited("a", most.clone()).is_ok());
     let more = [most, vec![adding("x")]].concat();
     assert_eq!(code("a", more), "edits_too_long");
+    // It is as long as what is stored of it.
+    let hides = vec![adding(&"\0".repeat(Limits::EDITS_BYTES / 2))];
+    let refused = Edits::by_others(hides).expect_err("gets longer");
+    assert_eq!(refused.code(), "edits_too_long");
 }
 
 /// Whoever isn't the user finds a passage as they read it, and can't change what

@@ -93,6 +93,10 @@ rebuildable from the log.
 - A message that tells the agents what the user [decided](DECISIONS.md) has no text.
   It says which version of the decision and which answer it is about, and what the
   agents read is made from those each time.
+- A [plan document](PLAN-DOCUMENTS.md) has each version of its text whole, and beside it
+  which lines were written in which version. That is noted with the version and never
+  found by comparing. Whoever changes one, and whatever they change, goes through one
+  function, `change` in `services/plan_documents/change.rs`, that knows who asks.
 
 ## Workspaces
 

@@ -16,7 +16,7 @@ use plan_documents::{
 use serde_json::{Value, json};
 use workspace::App;
 
-/// AC1: everything that can be done to a document with its text left alone, and
+/// Everything that can be done to a document with its text left alone, and
 /// every version as it was written.
 #[test]
 fn document_lifecycle() {
@@ -106,8 +106,23 @@ fn document_lifecycle() {
     let before = app.number(events);
     app.value("docs.archive", of_it.clone());
     assert_eq!(app.number(events), before, "it was there already");
-    assert_eq!(app.value("docs.unarchive", of_it)["state"], "active");
+    assert_eq!(
+        app.value("docs.unarchive", of_it.clone())["state"],
+        "active"
+    );
     assert_eq!(app.save(&made, "New")["version"], 6);
+
+    // Back to an older one, out of the plan, and gone for good.
+    let back = app.restore(&made, 2);
+    assert_eq!(
+        (&back["version"], &back["title"]["text"]),
+        (&json!(7), &json!("The plan"))
+    );
+    assert_eq!(app.text(&made), "One\nTwo\nThree\n");
+    let out = json!({"id": made["id"], "from_session": session, "to_session": null});
+    assert_eq!(app.value("docs.move", out)["version"], 7);
+    assert_eq!(app.value("docs.purge", of_it)["finished"], true);
+    assert_eq!(app.titles(project, &all, "active"), ["Another"]);
 
     // What there is not.
     let other = app.begin(session, "One more", "");
@@ -142,7 +157,7 @@ fn document_lifecycle() {
     assert_eq!(app.call("test.rebuild", json!({})), true);
 }
 
-/// AC19, what of it is here: a list has what is in one plan, and a document of
+/// A list has what is in one plan, and a document of
 /// one project is not found by those who are in another.
 #[test]
 fn documents_belong_to_one_plan() {
@@ -263,7 +278,7 @@ fn a_save_keeps_the_writers() {
     assert_eq!(app.number(runs), 2);
 }
 
-/// AC3, what of it is here: whoever saves says what they had read.
+/// Whoever saves says what they had read.
 #[test]
 fn a_save_names_its_base() {
     let engine = start();
@@ -286,7 +301,7 @@ fn a_save_names_its_base() {
     assert_eq!(app.text(&made), "Two\n");
 }
 
-/// AC11: a title is part of a version. So it is known who gave it, and an older
+/// A title is part of a version. So it is known who gave it, and an older
 /// one is not lost.
 #[test]
 fn title_has_a_writer_and_a_mark() {
@@ -328,7 +343,7 @@ fn title_has_a_writer_and_a_mark() {
     assert_eq!(app.value("docs.rename", rename(&long[1..]))["version"], 3);
 }
 
-/// AC12: every line break is one, and what somebody else reads is what is
+/// Every line break is one, and what somebody else reads is what is
 /// stored. What the user typed is still there for their editor.
 #[test]
 fn one_form_of_the_text() {

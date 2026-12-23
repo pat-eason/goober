@@ -19,7 +19,7 @@ use workspace::App;
 const EVENTS: &str = "SELECT count(*) FROM events WHERE entity_type = 'plan_document'";
 const STATES: &str = "SELECT state FROM plan_document_proposal ORDER BY created_seq";
 
-/// AC4: nothing in the document is different until the user takes it.
+/// Nothing in the document is different until the user takes it.
 #[test]
 fn agent_change_to_user_text_is_a_proposal() {
     let engine = start();
@@ -118,7 +118,7 @@ fn agent_change_to_user_text_is_a_proposal() {
     assert_eq!(app.query(STATES).concat(), states);
 }
 
-/// DR-R10: of each writer one change waits in a document, and the next one takes
+/// Of each writer one change waits in a document, and the next one takes
 /// its place.
 #[test]
 fn one_of_each_writer_waits() {
@@ -183,7 +183,7 @@ fn one_of_each_writer_waits() {
     assert_eq!(app.document(&second)["waiting"], 1);
 }
 
-/// AC8: a yes to one change is no yes to the next.
+/// A yes to one change is no yes to the next.
 #[test]
 fn taken_text_needs_a_click_again() {
     let engine = start();
@@ -207,7 +207,7 @@ fn taken_text_needs_a_click_again() {
     assert_eq!(app.edit_by(&ana, &made, edits)["outcome"], "waits");
 }
 
-/// AC9: everything that changes a document, by everybody who can ask. What the
+/// Everything that changes a document, by everybody who can ask. What the
 /// user wrote is only ever changed by the app.
 #[test]
 fn only_the_app_writes_over_the_user() {
@@ -261,9 +261,13 @@ fn only_the_app_writes_over_the_user() {
         json!({"id": made["id"], "base_version": 2, "edits": [{"old": "User", "new": "Me"}]});
     app.value("docs.edit", params);
     assert_eq!(app.writers(&made), ["user 3"]);
+    // Going back takes the user's line away too, and only the app can do that.
+    app.restore(&made, 1);
+    assert_eq!(app.writers(&made), ["agent 1"]);
+    assert_eq!(app.history(&made)[0]["written_by"]["kind"], "user");
 }
 
-/// AC10 and DR-R5: what stands for a document comes from its versions and from
+/// What stands for a document comes from its versions and from
 /// what the user said they have read. It goes away only with those.
 #[test]
 fn marks_are_computed() {

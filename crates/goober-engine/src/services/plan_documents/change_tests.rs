@@ -13,7 +13,7 @@ fn code<T>(done: Result<T, DocumentError>) -> String {
     refused.unwrap_or_else(|| "nothing was refused".to_owned())
 }
 
-/// AC9: whoever is not the user is refused by what writes, whatever a later part
+/// Whoever is not the user is refused by what writes, whatever a later part
 /// of the engine lets them ask.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_user_writes_a_whole_text() {

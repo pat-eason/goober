@@ -19,13 +19,14 @@
 //! `words` which form a text has, and `keys` what is left out of it. `edits` finds
 //! passages in a text and changes them. `change` writes, `proposals` lets
 //! something wait, `seen` and `place` keep what is true of the document and not of
-//! its text, and `rows` reads.
+//! its text, `rows` reads, `compare` shows what is new, `purge` deletes, and
+//! `follow` is for when somebody deletes what was said.
 
 use goober_protocol::message::ErrorBody;
 use goober_protocol::plan_documents::{
-    CreatePlanDocument, EditPlanDocument, GetPlanDocument, ListPlanDocuments, PlanDocument,
-    PlanDocumentHistory, PlanDocumentProposalId, RenamePlanDocument, SavePlanDocument,
-    SeenPlanDocument,
+    CreatePlanDocument, EditPlanDocument, GetPlanDocument, ListPlanDocuments, MovePlanDocument,
+    PlanDocument, PlanDocumentHistory, PlanDocumentProposalId, RenamePlanDocument,
+    RestorePlanDocument, SavePlanDocument, SeenPlanDocument,
 };
 use goober_protocol::workspace::{ById, Versioned};
 use goober_store::{ContentKind, Id, Reader, StoreError, WriteTx};
@@ -40,14 +41,19 @@ use edits::Edits;
 use who::Who;
 
 mod change;
+mod compare;
 mod edits;
+mod follow;
 mod keys;
 mod lines;
 #[cfg(test)]
 mod model_tests;
 mod place;
 mod proposals;
+pub(super) mod purge;
 mod rows;
+#[cfg(test)]
+mod search_tests;
 mod seen;
 #[cfg(test)]
 mod testing;
@@ -55,6 +61,7 @@ mod who;
 mod words;
 
 pub use who::{Caller, HasRead, WroteIn};
+pub(super) use words::for_others;
 
 /// Why a command was not carried out.
 pub type DocumentError = WorkspaceError;
@@ -92,8 +99,8 @@ pub enum Outcome {
 
 /// The commands and queries of this service. Copies are the same service.
 ///
-/// Who is not the user can neither send a whole text nor change a title, nor take
-/// what waits for the user:
+/// Who is not the user can neither send a whole text nor go back to an older one,
+/// nor change a title, nor take what waits for the user:
 ///
 /// ```compile_fail
 /// use goober_engine::plan_documents::{Caller, PlanDocuments};
@@ -122,13 +129,25 @@ pub enum Outcome {
 /// }
 /// ```
 ///
+/// ```compile_fail
+/// use goober_engine::plan_documents::{Caller, PlanDocuments};
+/// use goober_protocol::plan_documents::RestorePlanDocument;
+///
+/// async fn restore(documents: &PlanDocuments, who: Caller, params: RestorePlanDocument) {
+///     let _ = documents.restore(&who, params).await;
+/// }
+/// ```
+///
 /// ```
 /// use goober_engine::AppOrigin;
 /// use goober_engine::plan_documents::PlanDocuments;
 /// use goober_protocol::plan_documents::{
-///     PlanDocumentProposalId, RenamePlanDocument, SavePlanDocument,
+///     PlanDocumentProposalId, RenamePlanDocument, RestorePlanDocument, SavePlanDocument,
 /// };
 ///
+/// async fn restore(documents: &PlanDocuments, origin: &AppOrigin, params: RestorePlanDocument) {
+///     let _ = documents.restore(origin, params).await;
+/// }
 /// async fn take(documents: &PlanDocuments, origin: &AppOrigin, params: PlanDocumentProposalId) {
 ///     let _ = documents.take(origin, params).await;
 /// }
@@ -276,6 +295,23 @@ impl PlanDocuments {
             .await
     }
 
+    /// The text and the title of an older version again, as a new one. Each line
+    /// has the writer that it had there.
+    pub async fn restore(
+        &self,
+        origin: &AppOrigin,
+        params: RestorePlanDocument,
+    ) -> Result<Versioned<PlanDocument>, DocumentError> {
+        let who = Who::user(origin);
+        let id = rows::parse(&params.id)?;
+        let new = Change::Restore {
+            base: params.base_version,
+            version: params.version,
+        };
+        self.command(move |tx| change(tx, &who, &id, new).map(|_| id))
+            .await
+    }
+
     /// Another title for the same text.
     pub async fn rename(
         &self,
@@ -298,16 +334,20 @@ pub(super) fn register(registry: &mut Registry, documents: &PlanDocuments) {
     on.add("docs.list", |it, _, p: ListPlanDocuments| async move { it.list(p).await });
     on.add("docs.get", |it, _, p: GetPlanDocument| async move { it.get(p).await });
     on.add("docs.history", |it, _, p: PlanDocumentHistory| async move { it.history(p).await });
+    on.add("docs.changes", |it, _, p: ById| async move { it.changes(p).await });
 
     on.add("docs.create", |it, app, p: CreatePlanDocument| async move { it.create(&app, p).await });
     on.add("docs.edit", |it, app, p: EditPlanDocument| async move { it.edit(&app, p).await });
     on.add("docs.save", |it, app, p: SavePlanDocument| async move { it.save(&app, p).await });
+    on.add("docs.restore", |it, app, p: RestorePlanDocument| async move { it.restore(&app, p).await });
     on.add("docs.rename", |it, app, p: RenamePlanDocument| async move { it.rename(&app, p).await });
     on.add("docs.take", |it, app, p: PlanDocumentProposalId| async move { it.take(&app, p).await });
     on.add("docs.leave", |it, app, p: PlanDocumentProposalId| async move { it.leave(&app, p).await });
     on.add("docs.seen", |it, app, p: SeenPlanDocument| async move { it.seen(&app, p).await });
     on.add("docs.archive", |it, app, p: ById| async move { it.archive(&app, p.id).await });
     on.add("docs.unarchive", |it, app, p: ById| async move { it.unarchive(&app, p.id).await });
+    on.add("docs.move", |it, app, p: MovePlanDocument| async move { it.move_to(&app, p).await });
+    on.add("docs.purge", |it, app, p: ById| async move { it.purge(&app, p.id).await });
 }
 
 struct Methods<'a> {

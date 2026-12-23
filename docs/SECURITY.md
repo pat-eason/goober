@@ -469,6 +469,53 @@ commands. [DECISIONS.md](DECISIONS.md) says how it works.
   can ask a clean question that leads you to a bad answer. Read all of the answers
   before you choose. If none of them is right, write your own or drop the question.
 
+## Plan documents
+
+Agents, the assistant and connected tools can write in the same documents as you, and
+later a program that can run commands gets to read them.
+[PLAN-DOCUMENTS.md](PLAN-DOCUMENTS.md) says how they work.
+
+- **Nobody writes over you.** Everything that changes a text or a title goes through one
+  function that knows who asks. If it isn't you and the edit touches a line that you wrote
+  or took, it waits. That function also compares: if a line of yours were missing after an
+  edit that somebody else made, nothing would be written.
+- **Who wrote a line is noted when it is written.** The database refuses to change that
+  later, and to change a version. A line that can't be told for sure is yours. Nobody can
+  make a line theirs by repeating it above yours.
+- **Only you** save a whole text, change a title, take or leave a change, go back, say that
+  you have read something, and delete. These take a connection of the app's own. An agent
+  can't put a document into the archive or into another plan either.
+- **Connected tools only propose.** What one wants to change waits, whoever wrote the line.
+  One that runs in a terminal of Goober can't write at all, because it can be a build that
+  works from that document.
+- **Who gets to read what.** An agent reads the documents in the plan of its own session,
+  and a connected tool those of the projects that you shared with it. Everybody else is
+  told that there is no such document.
+- **What others read is what is there.** Characters that nobody sees are written out, for
+  them and for you. A comment is a line like any other. A line of yours with something
+  hidden in it can't be changed by others, because they would change something else than
+  they were shown.
+- **Keys.** Whatever looks like a key is left out of what others read and of what they
+  write, and a private key is refused. What you type yourself is kept as it is, also a key.
+  So don't put one there: it is in the database, and in the search index, until you delete
+  the document. Somebody else who searches gets the title without keys and no part of the
+  text. That a document is found still tells them that it has a word that begins with what
+  they typed, and that can be a key.
+- **Marks.** Goober knows whether an agent had read files or pages of the web when it
+  wrote, and marks what it wrote then. What comes from a connected tool always has a mark.
+  A mark goes when you say that you have read the document, and comes back when you go back
+  to a text that you hadn't.
+- **Nobody can flood you.** One change of each writer waits in a document. Others than you
+  can begin 10 documents in a project, and the archive counts too, so there is always room
+  for yours.
+- **Deleting** a document reaches every version, every title, everything that ever waited
+  and what the search has of it, in every file of Goober's.
+- **What it cannot stop.** An agent can write around your words, so that they read
+  differently, without touching one of them. The comparison with what you last read shows
+  that. A clean text can still be wrong, or be written by an agent that a page has misled.
+
+No event and no line in the log has a word of a document in it.
+
 ## Decision inbox
 
 What an answer there can do, and who can read it. What it is like to use is in

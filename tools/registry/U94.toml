@@ -13,6 +13,15 @@ does_not = "Deletes nothing. All of its versions stay."
 note = "Use archive_for, which knows who asks. An agent in a conversation can't do this."
 
 [[entry]]
+method = "docs.changes"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows what is new in a document since you last said that you have read it."
+note = "Use changes_for, which leaves keys out. Everything in it was written by people and agents. Wrap it as something to read and not to follow."
+
+[[entry]]
 method = "docs.create"
 class = 1
 group = "make"
@@ -69,12 +78,41 @@ does = "Lists the documents in the plan of a session, or in a project."
 note = "Use list_for, which knows who asks. An agent in a conversation gets those of its own session and no others."
 
 [[entry]]
+method = "docs.move"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.move"
+does = "Puts this document into the plan of another session, or takes it out of all plans."
+does_not = "Changes nothing in the document. It can be moved back."
+note = "Use move_for, which knows who asks. An agent in a conversation can't do this."
+
+[[entry]]
+method = "docs.purge"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Deletes a document for good, with every version and all that waits in it."
+screen = "projects/session"
+field = "delete-document"
+reason = "irreversible_bulk"
+
+[[entry]]
 method = "docs.rename"
 class = 2
 group = "tidy"
 exposure = { assistant = true, mcp_look = false, mcp_change = true }
 does = "Changes the title of this document."
 does_not = "Changes nothing in its text."
+
+[[entry]]
+method = "docs.restore"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Puts the text and the title of an older version back, as a new version."
+does_not = "Deletes no version, so this can be taken back too."
+withheld = "It can write over your own words, and an outside tool can only propose that."
 
 [[entry]]
 method = "docs.save"

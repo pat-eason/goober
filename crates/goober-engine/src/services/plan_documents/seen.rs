@@ -39,7 +39,7 @@ fn seen(
         ("read_version", read.map(i64::from).into()),
     ];
     let row = RowChange::upsert("plan_document_seen", [("document_id", id.into())], set);
-    let event = event(&who.by(), "document.seen", &now.project_id, id)?
+    let event = event(who.by().actor(), "document.seen", &now.project_id, id)?
         .data("version", i64::from(version))
         .data("read", read_it);
     tx.append(event.row(row))?;

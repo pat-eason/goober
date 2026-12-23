@@ -202,6 +202,53 @@ pub struct PlanDocumentProposedEdit {
     pub lines: Option<PlanDocumentLines>,
 }
 
+/// The answer of `docs.changes`: what is different in the newest version from the
+/// one that the user said they have read, line by line.
+///
+/// It compares two texts to show something, and says nothing about who wrote what
+/// that isn't stored with the lines. A line break at the very end is no
+/// difference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct PlanDocumentChanges {
+    pub document: PlanDocument,
+    /// The version that it is compared with. Null when the user hasn't read any.
+    /// Then the whole text is new.
+    pub since: Option<u32>,
+    /// The title of that version, if it has another one now.
+    pub title_before: Option<StoredText>,
+    /// How many lines of that version aren't there any more, and how many are
+    /// there that it didn't have. A line that was changed is one of each.
+    pub lines_gone: u32,
+    pub lines_new: u32,
+    /// From the beginning of the text to its end. Everything in between is as it
+    /// was.
+    pub changes: Vec<PlanDocumentChange>,
+}
+
+/// A place where two versions differ.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct PlanDocumentChange {
+    /// The line of the newest text that it comes after. 0 for its beginning.
+    pub after_line: u32,
+    /// The lines that aren't there any more, with who wrote them. Their numbers
+    /// are those of the older text.
+    pub gone: Vec<PlanDocumentPart>,
+    /// The lines that are there now and were not.
+    pub new: Vec<PlanDocumentPart>,
+}
+
+/// Lines with what they say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct PlanDocumentPart {
+    pub passage: PlanDocumentPassage,
+    /// With the line breaks. A character that nobody sees is written out, as in
+    /// [`PlanDocumentText::text`].
+    pub text: String,
+}
+
 /// Lines beside each other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
@@ -347,6 +394,39 @@ pub struct PlanDocumentProposalId {
     pub proposal_id: String,
 }
 
+/// Parameters of `docs.restore`: the text and the title of an older version again,
+/// as a new one. Nothing is deleted, so there is a way back from this too. If
+/// both are as they are now, there is no new version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct RestorePlanDocument {
+    pub id: String,
+    /// The one to go back to.
+    pub version: u32,
+    /// The newest one that was on the screen. If there is a newer one by now,
+    /// nothing is changed, and the error is `document_changed`.
+    pub base_version: u32,
+}
+
+/// Parameters of `docs.move`: the plan of another session, or none. Nothing else
+/// about the document changes. The same call the other way round takes it back.
+///
+/// Neither end can be left out, so that nothing moves by an omission.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct MovePlanDocument {
+    pub id: String,
+    /// The plan that the user has seen it in. Null for none. If it is in another
+    /// one by now, the error is `document_moved`.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub from_session: Option<String>,
+    /// An open session of the same project. Null for none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub to_session: Option<String>,
+}
+
 /// Parameters of `docs.seen`. What was seen and read never becomes less.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -390,6 +470,20 @@ mod tests {
             serde_json::json!({}),
         ] {
             assert_eq!(read(neither.clone()), None, "{neither}");
+        }
+    }
+
+    #[test]
+    fn a_move_says_where_from_and_where_to() {
+        let read = |it: serde_json::Value| serde_json::from_value::<MovePlanDocument>(it).is_ok();
+        assert!(read(
+            serde_json::json!({ "id": "d", "from_session": null, "to_session": "s" })
+        ));
+        for less in [
+            serde_json::json!({ "id": "d", "from_session": "s" }),
+            serde_json::json!({ "id": "d", "to_session": null }),
+        ] {
+            assert!(!read(less.clone()), "{less}");
         }
     }
 

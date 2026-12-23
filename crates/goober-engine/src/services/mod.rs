@@ -103,11 +103,13 @@ impl Context {
         let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
         let previews = Previews::default();
         let terminals = Terminals::new(database.clone(), subscriptions.clone(), data_dir);
+        let plan_documents = PlanDocuments::new(database.clone());
         let search = Search::new(
             database.clone(),
             workspace.clone(),
             chat.clone(),
             threads.clone(),
+            plan_documents.clone(),
         );
         let changes = Changes::new(database.clone(), project_workspaces.clone(), search.clone());
         let files = Files::new(database.clone(), subscriptions.clone());
@@ -158,7 +160,7 @@ impl Context {
             thread_merges: ThreadMerges::new(database.clone(), chat.clone()),
             tasks: Tasks::new(database.clone(), chat.clone(), previews.clone()),
             previews,
-            plan_documents: PlanDocuments::new(database.clone()),
+            plan_documents,
             litellm: LiteLlmSettings::new(database.clone(), secrets.clone(), chat.clone()),
             chatgpt: ChatGptTokens::new(database.clone(), secrets.clone()),
             chat,

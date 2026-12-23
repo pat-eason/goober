@@ -22,6 +22,9 @@ use crate::services::decisions::writer;
 use crate::services::tasks::check_scope;
 use crate::services::workspace::{Rows, Window, some_text, versioned};
 
+/// How much of a text is shown beside the result of a search, in code points.
+const BEGINNING: usize = 4_000;
+
 pub(super) fn parse(id: &str) -> Result<Id, DocumentError> {
     Id::parse(id).map_err(|_| no_document())
 }
@@ -130,7 +133,7 @@ fn version(row: &Row<'_>) -> rusqlite::Result<(i64, PlanDocumentVersion)> {
 }
 
 /// Who wrote what in one version, from its first line to its last.
-fn passages(
+pub(super) fn passages(
     db: &impl Rows,
     document: &Id,
     version: u32,
@@ -374,6 +377,33 @@ impl PlanDocuments {
         .await
     }
 
+    /// A document, how its newest text begins, and whether there is more of it.
+    /// That is what a search shows beside it. For anybody but the app it is
+    /// without what looks like a key.
+    pub(in crate::services) async fn beginning(
+        &self,
+        id: String,
+        for_app: bool,
+    ) -> Result<Versioned<(PlanDocument, String, bool)>, DocumentError> {
+        let id = parse(&id)?;
+        self.read(move |r| {
+            let mut document = find(r, &id)?;
+            let text = stored(r, &id, document.version)?.ok_or_else(no_version)?;
+            // All of it first, so that no half of a key is left at the end.
+            let shown = match for_app {
+                true => written_out(&text.text),
+                false => for_others(&text.text),
+            };
+            if !for_app {
+                title_for_others(&mut document.title);
+            }
+            let end = shown.char_indices().nth(BEGINNING).map(|(end, _)| end);
+            let begins = shown[..end.unwrap_or(shown.len())].to_owned();
+            versioned(r, (document, begins, end.is_some()))
+        })
+        .await
+    }
+
     /// Every version there ever was, the newest first.
     pub async fn history(
         &self,
@@ -415,7 +445,7 @@ impl PlanDocuments {
 }
 
 /// That whoever this is may read it. None is the app.
-fn check_may_read(
+pub(super) fn check_may_read(
     db: &impl Rows,
     who: Option<&Who>,
     now: &PlanDocument,
@@ -426,7 +456,7 @@ fn check_may_read(
 }
 
 /// Also a title that the user typed can have a key in it.
-fn title_for_others(title: &mut StoredText) {
+pub(super) fn title_for_others(title: &mut StoredText) {
     if let StoredText::Text(title) = title {
         *title = for_others(title).into_owned();
     }
