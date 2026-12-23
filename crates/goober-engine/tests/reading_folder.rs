@@ -645,6 +645,28 @@ fn builds_are_not_read() {
     assert!(!built.is_in(requests.as_bytes()));
 }
 
+/// A drive that doesn't answer costs an agent one look, and nobody their reply.
+#[test]
+fn a_look_that_takes_too_long() {
+    let mut desk = Desk::new(&["sage"]);
+    let waits = |desk: &mut Desk, call_ms: u64| {
+        let params = json!({"live": true, "call_ms": call_ms});
+        desk.app().run("fake.reading", params);
+    };
+    waits(&mut desk, 0);
+    let calls = [read("src/main.txt"), list(""), read("src/main.txt")];
+    let answers = desk.round(&calls);
+    assert_eq!(answers, ["This took too long, so it was given up."; 3]);
+    let page = desk.scene.app.page(&desk.session);
+    let reply = page["messages"].as_array().and_then(|all| all.last());
+    let reply = reply.expect("a reply");
+    assert_eq!(reply["state"], "complete", "{reply}");
+    assert_eq!(reply["reading"], Value::Null, "nothing was given");
+    // More of them than there are places, so each gave its place back.
+    waits(&mut desk, 120_000);
+    assert_eq!(body(&desk.file("src/main.txt")), ["1: hello"]);
+}
+
 /// The folder can go while an agent works in it.
 #[test]
 fn a_folder_that_is_gone() {
