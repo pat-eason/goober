@@ -279,8 +279,9 @@ directory, never by name.
 
 ## Purging a project
 
-Purging a project removes what it is called and where it is, and its list of
-tasks with every version and every suggestion. It does not remove what was said in
+Purging a project removes what it is called and where it is, its list of
+tasks with every version and every suggestion, and its
+[plan documents](PLAN-DOCUMENTS.md) with every version. It does not remove what was said in
 its sessions, nor the instructions of coding runs. Both can repeat a task.
 
 ## The search index

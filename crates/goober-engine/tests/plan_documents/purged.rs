@@ -145,11 +145,11 @@ pub fn check_there(dir: &Path, canaries: &[&Canary]) {
 /// That none of these is anywhere: in no column, no byte of the index, no file of
 /// the engine's, and no result.
 pub fn check_gone(app: &mut Follower, dir: &Path, canaries: &[&Canary]) {
-    let index = index_bytes(dir);
+    let all = Canary::any_of(canaries.iter().copied());
+    assert_eq!(columns_with(dir, &all), [""; 0]);
+    assert_eq!(all.pieces_in(&index_bytes(dir)), 0);
+    assert_eq!(files_with_letters(dir, &all), [""; 0]);
     for canary in canaries {
-        assert_eq!(columns_with(dir, canary), [""; 0]);
-        assert_eq!(canary.pieces_in(&index), 0);
-        assert_eq!(files_with_letters(dir, canary), [""; 0]);
         assert_eq!(app.finds(first_word(canary)), [""; 0]);
     }
 }

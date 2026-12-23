@@ -174,4 +174,5 @@ it to, a message or a brief that repeats it, what was already sent to the provid
 model, and backups that Goober didn't make.
 
 A document stays when you delete the message or the session that it was written in. If you
-want it gone too, delete the document itself.
+want it gone too, delete the document itself. When you delete the name and the folder of a
+closed project, all of its documents go with them.

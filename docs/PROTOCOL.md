@@ -482,7 +482,8 @@ of its workspace and build worktrees, the folders its terminals and coding runs
 worked in, the names of its terminals, the paths of files that had a tab, the
 review comments on its files, and the titles of threads that a review opened. Its
 list of tasks goes too, with every version and suggestion, and so do its decisions and
-the messages that told agents of them. That includes texts that have been replaced
+the messages that told agents of them, and its [plan documents](#plan-documents) with
+every version and every change that waited. That includes texts that have been replaced
 since. A setup that still runs in its worktree is ended
 first, and the log of it deleted.
 

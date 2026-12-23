@@ -22,6 +22,16 @@ use super::{DocumentError, PlanDocuments, no_document};
 use crate::connection::AppOrigin;
 use crate::services::workspace::{Rows, purge_outcome, versioned};
 
+/// Every document that a project ever had.
+pub(in crate::services) fn of_project(db: &impl Rows, project: &Id) -> Result<Vec<Id>, StoreError> {
+    let ids = db.rows(
+        "SELECT id FROM plan_document WHERE project_id = ?1 ORDER BY created_seq",
+        [project.as_str()],
+        |row| row.get::<_, String>(0),
+    )?;
+    ids.iter().map(|id| Id::parse(id)).collect()
+}
+
 /// Add to `texts` everything that these documents say and ever said, to be
 /// deleted. Nothing waits in them any more.
 pub(in crate::services) fn forget(
