@@ -79,7 +79,7 @@ pub(in crate::services) fn forget(
 }
 
 /// Wherever it is: also in the archive, and in a project that is closed.
-fn purge(tx: &mut WriteTx<'_>, who: &Who, id: &Id) -> Result<(), DocumentError> {
+pub(super) fn purge(tx: &mut WriteTx<'_>, who: &Who, id: &Id) -> Result<(), DocumentError> {
     check_is_user(who)?;
     let sql = "SELECT 1 FROM plan_document WHERE id = ?1";
     let known = tx.one(sql, [id.as_str()], |_| Ok(()))?;

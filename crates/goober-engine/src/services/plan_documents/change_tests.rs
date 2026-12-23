@@ -6,6 +6,7 @@ use goober_protocol::plan_documents::{EditPlanDocument, PlanDocumentEdit, Replac
 use super::*;
 use crate::services::plan_documents::Outcome;
 use crate::services::plan_documents::proposals::{find_waiting, leave, take};
+use crate::services::plan_documents::purge::purge;
 use crate::services::plan_documents::testing::Desk;
 
 fn code<T>(done: Result<T, DocumentError>) -> String {
@@ -58,11 +59,12 @@ async fn only_the_user_writes_a_whole_text() {
                 code(change(tx, &who, &id, Change::Take(waiting))),
                 code(take(tx, &who, &proposal)),
                 code(leave(tx, &who, &proposal)),
+                code(purge(tx, &who, &id)),
             ];
             Ok((refused, find(tx, &id)?.version))
         });
         let (refused, version) = refused.await.expect("asks");
-        assert_eq!(refused, ["only_the_user"; 7]);
+        assert_eq!(refused, ["only_the_user"; 8]);
         assert_eq!(version, 2);
     }
     assert_eq!(desk.take(&proposal_id).await.expect("takes"), Done::Changed);
