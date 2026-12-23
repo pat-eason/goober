@@ -44,8 +44,13 @@ async fn only_the_user_writes_a_whole_text() {
                 base: 2,
                 text: text.to_owned(),
             };
+            let back = Change::Restore {
+                base: 2,
+                version: 1,
+            };
             let waiting = find_waiting(tx, &proposal)?;
             let refused = [
+                code(change(tx, &who, &id, back)),
                 code(change(tx, &who, &id, text("Theirs\n"))),
                 // Also when nothing would be different.
                 code(change(tx, &who, &id, text("Mine\n"))),
@@ -57,7 +62,7 @@ async fn only_the_user_writes_a_whole_text() {
             Ok((refused, find(tx, &id)?.version))
         });
         let (refused, version) = refused.await.expect("asks");
-        assert_eq!(refused, ["only_the_user"; 6]);
+        assert_eq!(refused, ["only_the_user"; 7]);
         assert_eq!(version, 2);
     }
     assert_eq!(desk.take(&proposal_id).await.expect("takes"), Done::Changed);
