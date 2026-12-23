@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use chat::Talk;
 use delivery::Follower;
 use plan_documents::{Write, agent, crash_and_restart, room, start};
-use purged::{Canary, Full, check_gone, check_there, first_word};
+use purged::{Canary, Full, GoneAtLast, check_gone, check_there, first_word};
 use search::Finds;
 use serde_json::{Value, json};
 use workspace::App;
@@ -187,7 +187,10 @@ fn what_arrives_after_a_purge_writes_nothing() {
             })
             .collect();
         // Once both have something to lose.
-        while app.document(&made)["version"].as_u64() < Some(12) {}
+        let _at_last = GoneAtLast(&gone);
+        common::wait_for("versions of both", || {
+            (app.document(&made)["version"].as_u64() >= Some(12)).then_some(())
+        });
         let purged = app.value("docs.purge", json!({"id": made["id"]}));
         gone.store(true, Ordering::SeqCst);
         assert_eq!(purged["finished"], true);

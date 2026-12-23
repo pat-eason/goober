@@ -2,6 +2,7 @@
 //! anything, and a look for that everywhere.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 
@@ -82,6 +83,16 @@ impl Full {
             let expected: &[String] = if is_now { &[self.found()] } else { &[] };
             assert_eq!(app.finds(first_word(canary)), expected, "{name}");
         }
+    }
+}
+
+/// Tells the threads of a test that the text is gone, also when the test fails
+/// before that. Otherwise they would write for ever.
+pub struct GoneAtLast<'a>(pub &'a AtomicBool);
+
+impl Drop for GoneAtLast<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
     }
 }
 

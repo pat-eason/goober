@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use chat::Talk;
 use delivery::Follower;
 use plan_documents::{Write, another_project, assistant, crash_and_restart, room, start};
-use purged::{Canary, Full, check_gone, check_there, columns_with};
+use purged::{Canary, Full, GoneAtLast, check_gone, check_there, columns_with};
 use serde_json::{Value, json};
 use workspace::App;
 
@@ -210,7 +210,11 @@ fn nothing_comes_back_after_a_project_purge() {
             .collect();
         // Once there is something to lose of all of them.
         let waits = "SELECT count(*) FROM plan_document_proposal WHERE state = 'waiting'";
-        while app.document(&made)["version"].as_u64() < Some(6) || app.number(waits) == 0 {}
+        let _at_last = GoneAtLast(&gone);
+        common::wait_for("versions and a change that waits", || {
+            let versions = app.document(&made)["version"].as_u64();
+            (versions >= Some(6) && app.number(waits) > 0).then_some(())
+        });
         app.value("project.close", json!({"id": project}));
         let purged = purge(&mut app, project);
         gone.store(true, Ordering::SeqCst);
