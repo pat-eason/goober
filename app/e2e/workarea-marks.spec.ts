@@ -392,8 +392,10 @@ test("keep_waiting_still: the ring stays and does not move, by choice or as the 
           getComputedStyle(mark, "::after");
         return { borderTopWidth, opacity, transform, animationName };
       });
+  // A line has only whole points of the screen.
+  const points = await page.evaluate(() => devicePixelRatio);
   const still = {
-    borderTopWidth: "1.5px",
+    borderTopWidth: `${Math.floor(1.5 * points) / points}px`,
     opacity: "1",
     transform: "none",
     animationName: "none",
