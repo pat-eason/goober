@@ -41,8 +41,9 @@ enforced by:
   the client that talks to the providers;
 - chat agents having no tools that start a program or change anything. All tools
   that there are stand in one closed list, `goober-chat/src/tools.rs`, and only
-  look at files of the project. So far no agent is given any of them. An agent asks
-  for one in a field that its provider has for that, never in the text of a reply;
+  look at files of the project. See [Agents reading files](#agents-reading-files).
+  An agent asks for one in a field that its provider has for that, never in the text
+  of a reply;
 - no chat agent having a tool that sends anything to anybody but the agent's own
   provider. A change of that needs a security review first, because an agent that
   has read the user's files could send them away;
@@ -790,7 +791,8 @@ while you look at it. So showing its files follows these rules:
   entries of a folder, and 10 seconds for a drive that does not answer. A file
   that iCloud keeps online is not fetched.
 - **Nobody else learns of it.** Text, names and paths go to the connection that
-  asked. They are in no log and no event, and no agent gets them. The database has
+  asked. They are in no log and no event, and no agent gets them because you look at
+  them. What agents read themselves has [rules of its own](#agents-reading-files). The database has
   the paths of files that git does not ignore, for [the search](#the-search-index),
   and nothing of what is in them.
 - **Secrets.** Files such as `.env`, private keys and `.npmrc` are your own, so
@@ -809,6 +811,70 @@ What stays open:
   them. One that leads to a file outside of the workspace is read. Whoever made
   it could read that file before.
 - A folder in which another drive is mounted is a part of the workspace.
+
+## Agents reading files
+
+Chat agents can look at the files of their project with two tools: `list_files` for
+what is in a folder, and `read_file` for the text of a file. They can change nothing.
+
+This is built and not turned on yet. Until the app shows what an agent has read, no
+agent is given a tool, whatever a project says.
+
+- **You decide, for each project.** A project says `not_told`, `on` or `off`. One that
+  is older than this, or that was not made in the app, says `not_told`, and its agents
+  get no tool until you have seen who gets what they read and said yes. Only your own
+  click says it: no agent, no assistant, no connected tool and no file can. After a no
+  nothing more of a file is sent, also not for a reply that is being written.
+- **Who gets it.** What an agent reads goes to the provider of that agent, as a part
+  of the request for its reply, and to nobody else. With LiteLLM that is your proxy,
+  which passes it on to a company that Goober doesn't know. When the agent gets another
+  provider, model or address in the middle of a reply, that reply ends and the new one
+  gets nothing of what was read. A provider keeps what it got for as long as its own
+  terms say, and nothing in Goober can take it back.
+- **The folder is a wall.** An agent names a path in the project. It can't name another
+  folder, a command or an address. The engine looks up where the folder is and goes
+  from there as in [Reading files](#reading-files), so no `..`, no link and no swap in
+  between leads out of it. Submodules and other repositories in the folder are not
+  entered, and the folders of builds are not read at all.
+- **What is left out.** Everything that git ignores. Git itself is asked, by the name
+  that the drive has for the file that is open, and when git can't answer, nothing is
+  given. Files and folders that usually hold secrets, such as `.env`, private keys and
+  `.npmrc`, going by a list of names in `crates/goober-files`. A file with a private key
+  in it. In every other file, a text that looks like a key is replaced by a note. The
+  agent is told how many entries are left out and never which.
+- **That is a best effort, and no promise.** Goober can't find every secret. It misses a
+  password in source code or in a sentence, a key that is split over lines, a short
+  password, one of letters only in a settings file, encoded text, and data about your
+  customers. In a folder without git nothing is ignored, so there the names and the look
+  of a text are all there is to go by.
+- **A file is information (I3).** Its text comes as the result of a tool, with a number
+  of ours before each line and hidden characters written out. So it can't pass for a
+  message of yours, of another agent or of Goober, and it is never read for tasks,
+  decisions or names. A model can believe it all the same. So whatever agents write
+  after one of them has read files in the same burst says so: messages, suggested tasks
+  and decisions. No later change of the text takes that away, and such a decision takes
+  a click and no key.
+- **One place decides.** Before every request one function says which tools may go with
+  it (`allows` in `chat/reading/access.rs`). It would refuse a tool that sends something
+  out in any conversation, and one that both sends and writes in Goober.
+- **Nothing of a file is kept.** Its text is in memory while the reply is written, and
+  for 30 minutes at most while a question to you is open. It is in no database, log,
+  event, draft, thread or handoff, and not in the agent's next request. What stays is how
+  much was read, and for you the names and the lines, which are a text of the message
+  and go when you delete that for good. What an agent quotes in its answer is a part of
+  the conversation, and is kept and sent like the rest of it.
+- **It has an end.** An agent looks at most 10 times for a reply, at up to 4 things each
+  time, and all agents together 24 times in a burst. A reply gets at most 128 KiB of text
+  from files, or 64 KiB when nobody knows how much its model can read, and one look at
+  most 16 KiB, 300 lines or 200 names, within 5 seconds. Then the agent answers with what
+  it has. Each request is held against your limits. You are asked once for all the rest
+  of a reply, with the most that it can cost, and again only before it would cost more.
+
+What stays open:
+
+- A hard link that leads to a file outside of the project is read, like any file.
+- An agent that believed a file can repeat it in a later burst, in which nobody reads
+  anything. What is written there is not marked.
 
 ## Looking at changes
 
@@ -1325,6 +1391,21 @@ What stays open:
 - After the window closed, another program can listen on the same port and get
   a late callback. Its code is useless without the verifier.
 - A program running as the user can do what the user can, as anywhere else.
+
+## What leaves the Mac
+
+Goober has no server of its own and reports nothing about you to anybody. It sends:
+
+- **To the provider of an agent, or to your LiteLLM proxy:** the conversation that the
+  agent is in, its persona, what you say about yourself, tasks and decisions, and the
+  text of the files that it reads. See [Chat and spending](#chat-and-spending),
+  [LiteLLM](#litellm) and [Agents reading files](#agents-reading-files).
+- **To OpenAI:** a sign-in, when you [sign in with ChatGPT](#signing-in-with-chatgpt).
+- **To GitHub, through `gh`:** questions about [pull requests](#pull-request-status), when
+  you have turned that on.
+
+What a coding tool or another program in a terminal sends is between you and that
+program. Goober neither sees nor stops it.
 
 ## Known limits
 

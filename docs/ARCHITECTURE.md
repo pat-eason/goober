@@ -207,15 +207,20 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   and text comes out; nothing parses agent output into commands. Each agent is told
   so in a fixed text (`goober-chat/src/abilities.rs`), so that it promises nothing
   it can't do.
-- **Tools that only look** are a closed list (`goober-chat/src/tools.rs`). So far
-  the engine offers none of them to anybody. A reply with tools takes several
-  requests, its rounds: the agent asks, the caller answers, and the agent goes on.
+- **Tools that only look** are a closed list (`goober-chat/src/tools.rs`), with which
+  agents read the files of their project. A reply with tools takes several
+  requests, its rounds: the agent asks, the engine answers, and the agent goes on.
   Each request is one of its own for the spending limits, and one function
   (`reply_ceiling`) says what all of them can cost together. In the last one the
   agent can't ask any more, so a reply always ends with an answer. Rounds are in
   memory only.
-  Which models can use tools stands beside the prices, in `prices.toml`; a model
-  that refuses them gets the same request once more without.
+  In the engine, `chat/reply.rs` goes from one request to the next, and
+  `chat/reading` has the rest: who may, how a file is looked at, and what is written
+  down of it. It is not turned on yet: `AGENT_READING_LIVE` there is false. The rules
+  are in [SECURITY.md](SECURITY.md#agents-reading-files).
+  Which models can use tools stands beside the prices, in `prices.toml`. A model
+  that refuses them gets the same request once more without, and that is remembered
+  for the place where it is, so that not every reply begins with a refusal.
 - **Context assembly.** The transcript is append-only and each agent has a seen
   cursor. The view for one agent is a pure function of the events up to a
   sequence number: its persona in `system`, its own turns as assistant turns,

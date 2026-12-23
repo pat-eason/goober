@@ -63,6 +63,7 @@ came up. That is written down beside it and never changes.
 | `replaces_task_id`, `replaces_revision` | The task that a suggestion is about, and the version of it that the agent was shown |
 | `named_number` | The number of a task that the agent wanted to change and could not |
 | `accepted_seq`, `set_aside_seq`, `done_seq` | When that happened, as the number of the event |
+| `after_reading` | An agent suggested it after files of the project were read in the same burst, so it can repeat what is in one. An edit doesn't change that. See [SECURITY.md](SECURITY.md#agents-reading-files) |
 
 What it says is in its versions. One is never changed: an edit is a new one.
 

@@ -252,6 +252,11 @@ fn of_agent(db: &impl Rows, agent: &str) -> Result<AgentFiles, ChatError> {
 
 #[cfg(test)]
 mod tests {
+    use goober_chat::tools::{
+        CALLS_PER_ROUND, ROUNDS_PER_BURST, ROUNDS_PER_REPLY, TEXT_PER_CALL, TEXT_PER_REPLY,
+        TEXT_PER_REPLY_OF_UNKNOWN_SIZE,
+    };
+
     use super::*;
 
     /// Whoever changes this has to have the screens first: the user has to see
@@ -261,5 +266,82 @@ mod tests {
     fn off_in_effect_until_the_screens() {
         assert!(!Reading::default().is_live(), "see AGENT_READING_LIVE");
         assert_eq!(Reading::default().holds_for(), Duration::from_secs(1_800));
+    }
+
+    fn words(document: &str) -> String {
+        document.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// What the user can read about this is what it does, once and in one place.
+    #[test]
+    fn docs_and_roadmap() {
+        let security = words(include_str!("../../../../../../docs/SECURITY.md"));
+        let roadmap = words(include_str!("../../../../../../docs/ROADMAP.md"));
+        let kib = |bytes: usize| bytes / 1024;
+        for (document, phrase) in [
+            (&security, "## Agents reading files"),
+            (
+                &security,
+                "What an agent reads goes to the provider of that agent",
+            ),
+            (
+                &security,
+                "A provider keeps what it got for as long as its own terms say",
+            ),
+            (
+                &security,
+                "Submodules and other repositories in the folder are not entered",
+            ),
+            (&security, "That is a best effort, and no promise."),
+            (
+                &security,
+                "It misses a password in source code or in a sentence",
+            ),
+            (&security, "In a folder without git nothing is ignored"),
+            (&security, "Nothing of a file is kept."),
+            (
+                &security,
+                "What an agent quotes in its answer is a part of the conversation",
+            ),
+            (
+                &security,
+                "no chat agent having a tool that sends anything to anybody but",
+            ),
+            (&security, "A change of that needs a security review first"),
+            (
+                &security,
+                "A hard link that leads to a file outside of the project is read",
+            ),
+            (&security, "What is written there is not marked."),
+            (&security, "## What leaves the Mac"),
+            (&security, "and the text of the files that it reads"),
+            (&roadmap, "they can only look at files of their project"),
+        ] {
+            assert_eq!(document.matches(phrase).count(), 1, "{phrase}");
+        }
+        assert!(!roadmap.contains("tools for chat agents in channels"));
+        for limit in [
+            format!("at most {ROUNDS_PER_REPLY} times for a reply"),
+            format!("at up to {CALLS_PER_ROUND} things each time"),
+            format!("all agents together {ROUNDS_PER_BURST} times in a burst"),
+            format!("at most {} KiB of text from files", kib(TEXT_PER_REPLY)),
+            format!("or {} KiB when nobody", kib(TEXT_PER_REPLY_OF_UNKNOWN_SIZE)),
+            format!("one look at most {} KiB", kib(TEXT_PER_CALL)),
+            format!("for {} minutes at most", HOLDS_FOR.as_secs() / 60),
+        ] {
+            assert!(security.contains(&limit), "{limit}");
+        }
+
+        // That it is off is said for as long as it is.
+        let documents = [
+            security,
+            words(include_str!("../../../../../../docs/ARCHITECTURE.md")),
+            words(include_str!("../../../../../../docs/LITELLM.md")),
+            words(include_str!("../../../../../../docs/PROTOCOL.md")),
+        ];
+        for document in documents {
+            let says_off = document.contains("not turned on yet");
+            assert_eq!(says_off, !AGENT_READING_LIVE, "{document:.60}");
+        }
     }
 }

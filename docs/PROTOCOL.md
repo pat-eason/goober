@@ -1166,7 +1166,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `message.list` | `ListMessages` | `MessagePage` |
 | `message.get` | `ById` | `Versioned<Message>` |
 | `burst.get`, `burst.stop` | `ById` | `Versioned<Burst>` |
-| `burst.continue` | `ContinueBurst` | `Versioned<Burst>` |
+| `burst.continue`, `burst.answer_now` | `ContinueBurst` | `Versioned<Burst>` |
 | `message.purge`, `session.purge` | `PurgeText` | `Versioned<ChatPurge>` |
 | `limits.get` | | `SpendLimits` |
 | `limits.set` | `SetLimits` | `SpendLimits` |
@@ -1198,9 +1198,13 @@ wait for each other, and neither do threads.
 | `message.noted` | message | The app says something: the user changed the text about themselves, or an agent was not asked again |
 | `turn.started` | message | An agent was asked. Its reply is `streaming` |
 | `message.part_saved` | message | Part of a reply was stored in case the engine dies. Nothing to do |
+| `message.went_on` | message | A request of the reply is over and there will be another one. See [Agents that read files](#agents-that-read-files). Nothing to do |
+| `agent.read` | message | What its agent has read goes out with the next request. `data` has the numbers so far, as in `reading` |
 | `message.completed`, `message.interrupted` | message | The reply has ended, and how is in `end` |
 | `burst.waiting` | burst | A request was held back. See [Questions](#questions) |
 | `burst.continued` | burst | The question was answered |
+| `burst.answering_now` | burst | It was answered with `burst.answer_now` |
+| `burst.let_go` | burst | Nobody has answered for 30 minutes, and what the agent had read is gone. The question is still open, without `answer_micro_usd` |
 | `burst.stopping` | burst | It was answered with a no, in the [inbox](#the-decision-inbox). The burst is `running` until `burst.stopped`, and sends nothing any more |
 | `burst.finished`, `burst.stopped`, `burst.interrupted` | burst | It is over: by itself, by `burst.stop`, or because the engine ended |
 | `message.purged`, `session.purged` | message, session | Text was deleted |
@@ -1387,20 +1391,29 @@ subscribed:
 
 ```json
 { "push": "live", "kind": "message.delta", "payload": {
-  "session_id": "...", "thread_id": null, "message_id": "...", "at": 12,
-  "text": "and so on" } }
+  "session_id": "...", "thread_id": null, "message_id": "...", "round": 0,
+  "at": 12, "text": "and so on" } }
 ```
 
 `at` is how much text of this reply comes before the piece, counted as JavaScript
 counts the `length` of a string. A `streaming` message from `message.list` and
 `message.get` has the whole text so far as its `body`.
 
+`round` is 0 for every agent that reads no files. One that does can say something
+before it looks, such as "Let me read that", and what it says afterwards is a new text
+with a higher `round`, which begins at 0 again. The new text takes the place of the
+one before, and only the last one is kept. So leave the text where it is until the
+first piece of the next one comes, and nothing jumps while the agent reads. A
+`streaming` message has the `round` of its `body`, or none for the first.
+
 To join in the middle of a reply:
 
 1. Subscribe, and wait for the answer.
 2. Ask for the messages.
-3. For each piece, compare `at` with the length of the text you have. If they are
-   equal, append it. If `at` is smaller, you have the piece already.
+3. For each piece, compare its `round` with that of the text you have. A higher one
+   begins a new text, and a lower one is over. In the same round compare `at` with the
+   length of the text you have. If they are equal, append it. If `at` is smaller, you
+   have the piece already.
 
 Nothing is missed this way: the text so far and the pieces are kept together, so
 every piece is either in the answer to 2 or arrives. If `at` is ever larger, step
@@ -1439,6 +1452,11 @@ The answer comes from the very request that the agent would be sent next.
 
 Agents who are archived, and coding tools, are not in the list.
 
+An agent that can read files has the list of its tools in every request, and that is
+in what it can do. What it reads is in none of these numbers, because the next request
+begins without it. In a message that read files, `message.context` is about its first
+request.
+
 No event says that these numbers have changed. Ask again after a `turn.*`,
 `burst.*` or `message.*` event of the line, but not after `message.part_saved`,
 and after one about an agent, a profile, a project, a session, a thread or a
@@ -1456,6 +1474,9 @@ price. Leave lines alone that nobody looks at.
 | `engine_stopped` | interrupted | The engine ended first |
 | `too_long` | interrupted | Over 400,000 bytes |
 | `context_full` | interrupted | The conversation is longer than the model can read. Start a new session |
+| `reading_off` | interrupted | The user turned off reading files while the agent was at it, so nothing more was sent |
+| `agent_changed` | interrupted | The agent got another provider, model or address after it had read files, so nothing more was sent |
+| `no_answer` | interrupted | The agent read files and then ended without a word, also when it was asked for the answer alone |
 | `auth` | interrupted | The provider refused the key |
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
@@ -1470,7 +1491,7 @@ turn.
 While a reply is being written, what is new of it is stored every two seconds. So
 if the engine dies, two seconds of text are lost at most, and the next engine
 marks the reply `interrupted`. If the engine is asked to stop, it stores all of
-it first.
+it first. What an agent said before it looked at a file is never taken for its reply.
 
 Messages that were waiting go on waiting, because Goober does not spend money by
 itself when it starts. They have their turn when the user says something new in
@@ -1537,6 +1558,80 @@ question, one of them gets `question_answered`, and the request is sent once.
 The request can be held back again, which is a new question with a new `id`.
 `burst.stop` is the no.
 
+**A reply that can take several requests**, because its agent reads files, is asked
+about once. The question has `reply` then, `reserve_micro_usd` is the most that all the
+rest of the reply can cost, and a yes is for all of that. It never lifts the daily
+stop. There are three answers:
+
+| | |
+|---|---|
+| `burst.continue` | It goes on where it was, for up to `reserve_micro_usd` more |
+| `burst.answer_now` | It answers with what it has, for up to `reply.answer_micro_usd`. Offer it only when that is not null: otherwise the answer is `answer_not_offered` |
+| `burst.stop` | The burst ends |
+
+Say it like this: "@sage has read 5 files for $1.70. Go on for up to $4.00 more for this
+reply, answer with what it has, or stop?" The amount is the most and no estimate. A
+reply that would need more asks again before it goes on.
+
+What the agent has read is kept for 30 minutes while the question is open. Then comes
+`burst.let_go`, and a yes begins the reply again, in the same message.
+
+### Agents that read files
+
+An agent can look at the files of its project: it is given two tools, and one reply can
+take several requests. [SECURITY.md](SECURITY.md#agents-reading-files) says what the
+rules are. It is not turned on yet, except in [an engine for tests](#an-engine-for-tests).
+The types are in `reading.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `project.agent_reading` | `ById` | `Versioned<ProjectReading>` |
+| `project.set_agent_reading` | `SetAgentReading` | `Versioned<Project>` |
+| `agent.file_access` | `ById` | `Versioned<AgentFiles>` |
+| `agent.try_files_again` | `ById` | `Versioned<AgentFiles>` |
+| `message.files_read` | `ById`, the message | `Versioned<FilesRead>` |
+
+**Before the first time.** `agent_reading` of a `Project` is `not_told` until the user
+was asked. Agents answer without files as long as it is, so a message can be sent all the
+same. Show the `places` of `project.agent_reading`, which are all that would get what is
+read, and send the user's yes or no with `project.set_agent_reading`. Only the app's own
+connection can call that. `project.create` takes the answer as `agent_reading`, if the
+user has seen this before the project is made.
+
+> Agents in this project can read its files, but not change them. What they read is sent
+> to Anthropic. Goober leaves out files that git ignores and files that usually hold
+> secrets, and hides what looks like a key. It can't find every secret.
+
+For a proxy name its address, "which passes it on".
+
+**Whether an agent can.** `can_read` is `yes`, `no` or `unknown`. Nobody knows that of
+every model, least of all behind a proxy. An agent of whom it is not known is given the
+tools, and when they are refused it goes on without them, in the same reply and without an
+error. From then on it is `no`, with `why_not` as `refused`. `agent.try_files_again` makes
+that `unknown` again and sends nothing. A `no` with `route` comes with the app: the company
+has no tools for this model on the way that Goober takes. What is known counts for one
+model at one address.
+
+**While it reads.** The message has `reading`, with how often the agent has looked and at
+how many files and folders. It is there from the first `agent.read` on. Get the message
+again when that comes.
+
+**Afterwards.** `message.files_read` has the names, and which lines of each. They are gone
+when the message is purged, and then `purged` is true. The numbers stay.
+
+**What was written after that.** `after_reading` is true for every message that an agent
+wrote after files were read in the same burst, by itself or by another agent, and for the
+[tasks](#tasks) and [decisions](#decisions) in it. Somebody can have put a text into a file
+to be repeated there. So open no link in such a message without asking, say it beside such a
+task or decision, and let nobody choose an answer of such a decision with a key alone.
+
+**The cost** of a message is that of all requests for its reply together.
+
+| Event | About | When |
+|---|---|---|
+| `project.agent_reading_set` | project | The user said yes or no |
+| `model.tools_seen`, `model.tools_forgotten` | model_tools | It is known now whether the model `data.model` takes tools, or not any more. Read `agent.file_access` again |
+
 ### Names
 
 Agents see each message under the name its author had when it was written. A
@@ -1548,7 +1643,8 @@ If nothing is left, or an agent in the session has that handle, it is `user`, or
 
 ### Deleting text
 
-`message.purge` deletes what one message says, for good. `session.purge` does it
+`message.purge` deletes what one message says, for good, with the names of the files that
+its agent has read for it. `session.purge` does it
 for everything that was said in a session and its threads, with their titles. It
 also takes away how the tabs of the session were arranged, with the paths of the
 files among them. Programs that run there go on, without a tab. Messages stay in
@@ -1621,6 +1717,7 @@ to a provider.
 | `nobody_to_answer` | Every agent that could is archived |
 | `limits_not_set` | The user has to choose both limits first |
 | `question_answered` | The question is not open any more |
+| `answer_not_offered` | This question has no `reply.answer_micro_usd`, so there is only yes or no |
 | `session_busy`, `profile_text` | See [Deleting text](#deleting-text) |
 | `amount_too_large` | A limit or price above a million dollars |
 | `provider_unknown`, `model_invalid` | |
@@ -1646,7 +1743,8 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 |---|---|
 | `fake.script` `{provider, replies}` | Each reply is for one request, in order. A request without one fails with `bad_response` |
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
-| `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply |
+| `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply, the names of the `tools`, whether it is the `last` one of a reply, and in `rounds` each call so far with its `answer` |
+| `fake.reading` `{live, holds_for_ms, call_ms}` | With `live` agents are given tools, which no other engine does yet. The other two are how long a reply keeps what was read while a question is open, and how long one look can take |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
 | `fake.decisions` `{fault, read}` | The same for a question to the user |
@@ -1658,14 +1756,16 @@ optional:
 {
   "text": ["Piece by ", "piece"],
   "usage": { "input": 100, "output": 10, "cache_read": 0, "cache_write": 0 },
+  "asks": [{ "tool": "read_file", "arguments": { "path": "README.md" } }],
   "stop": "max_tokens",
   "open": true,
   "error": { "code": "rate_limited", "retry_after_ms": 30000 }
 }
 ```
 
-With `open` the reply does not end, and `fake.more` with the same fields goes on
-with it. With an `error` and no text the request is refused; with text, the reply
+With `asks` the model wants to look at something after its text, and what comes of it is
+in the next request. With `open` the reply does not end, and `fake.more` with the same
+fields goes on with it. With an `error` and no text the request is refused; with text, the reply
 breaks off after it. An error's `code` is one from [the table](#how-a-reply-ends),
 and `rejected` and `provider_failed` take a `status`. The user still has to choose limits and store a key, which
 can be anything.
