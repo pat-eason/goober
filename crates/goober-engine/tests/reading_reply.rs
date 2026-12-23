@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use chat::{Talk, line};
 use common::wait_for;
+use delivery::Follower;
 use goober_chat::abilities::{WITH_FILES, WITH_FILES_IF_GIVEN, WITHOUT_FILES};
 use goober_chat::tools::{
     CALLS_PER_ROUND, ROUNDS_PER_BURST, ROUNDS_PER_REPLY, TEXT_PER_CALL,
@@ -217,17 +218,23 @@ fn a_crash_between_looks() {
     let mut desk = Desk::new(&["sage"]);
     let canary = Canary::new();
     desk.write("src/canary.txt", &canary.0);
-    let look = asks_after("I will look at it first.", &[read("src/canary.txt")]);
+    let first = json!({"text": ["I will look at it first."], "open": true});
+    let look = asks_after("And once more.", &[read("src/canary.txt")]);
     let half = json!({"text": ["This is the answer"], "open": true});
     let app = &mut desk.scene.app;
-    app.script("openai", json!([look, look, look, half]));
+    app.script("openai", json!([first, look, look, half]));
     app.say(&desk.session, "What does it say?");
+    // It takes so long that what it says before it looks is stored as well.
+    let is_stored = |app: &mut Follower, parts: u64| {
+        let saved = "SELECT count(*) FROM events WHERE kind = 'message.part_saved'";
+        wait_for("the part to be stored", || {
+            (app.number(saved) >= parts).then_some(())
+        });
+    };
+    is_stored(app, 1);
+    app.more("openai", json!({"asks": [read("src/canary.txt")]}));
     app.until_text("This is the answer");
-    // Until the part is stored.
-    let saved = "SELECT count(*) FROM events WHERE kind = 'message.part_saved'";
-    wait_for("the part to be stored", || {
-        (app.number(saved) > 0).then_some(())
-    });
+    is_stored(app, 2);
 
     let Desk { scene, session, .. } = desk;
     let mut scene = scene.after_a_crash(|_| {});
