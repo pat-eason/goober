@@ -44,36 +44,50 @@ export class Turns {
 
 const never = (): boolean => false;
 
+/** All of an answer, or only what `askPart` asks for. */
+type Old = "all" | "part";
+
 export class Look<T> {
   readonly #ask: () => Promise<T>;
   readonly #isOpen: (answer: T) => boolean;
+  readonly #askPart: ((answer: T) => Promise<T>) | undefined;
   readonly #listeners = new Set<() => void>();
   #seen: Seen<T> = { answer: undefined, problem: undefined, isSlow: false };
-  /** Something has changed since the last question. */
-  #isOld = true;
+  /** What has changed since the last question. */
+  #old: Old | undefined = "all";
   #isAsking = false;
+  /** What was changed while it asks. */
+  readonly #since: ((answer: T) => T)[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
   #later: ReturnType<typeof setTimeout> | undefined;
   /** How often it was asked for again because the answer left something open. */
   #tries = 0;
   /** What a folder needs for one answer it gets as a rest before the next. */
-  #took = 0;
+  readonly #took = { all: 0, part: 0 };
 
   /**
    * `isOpen` is whether an answer leaves out what the engine could not find out
    * in time. Nothing in the folder has to change for the next one to have it, so
    * nobody would ask again.
+   *
+   * `askPart` makes a new answer from the last one, with less work for the engine.
    */
-  constructor(ask: () => Promise<T>, isOpen: (answer: T) => boolean = never) {
+  constructor(
+    ask: () => Promise<T>,
+    isOpen: (answer: T) => boolean = never,
+    askPart?: (answer: T) => Promise<T>,
+  ) {
     this.#ask = ask;
     this.#isOpen = isOpen;
+    this.#askPart = askPart;
   }
 
   readonly seen = (): Seen<T> => this.#seen;
   readonly watch = (changed: () => void): (() => void) => {
     this.#listeners.add(changed);
     // Whoever comes back to one that had no answer hopes for one.
-    if (this.#isOld || this.#isLacking()) void this.#look();
+    if (this.#isLacking()) this.#old = "all";
+    if (this.#old !== undefined) void this.#look();
     return () => {
       this.#listeners.delete(changed);
       if (this.#listeners.size > 0) return;
@@ -84,24 +98,33 @@ export class Look<T> {
   };
 
   /** The answer can be old. While nobody looks nothing is asked. */
-  refresh(): void {
-    this.#isOld = true;
+  refresh(old: Old = "all"): void {
+    if (this.#old === "part" && old === "all") {
+      // It needs a longer rest than a part.
+      clearTimeout(this.#timer);
+      this.#timer = undefined;
+    }
+    if (this.#old !== "all") this.#old = old;
     this.#tries = 0;
     if (this.#listeners.size === 0 || this.#isAsking) return;
     const [least, most] = PAUSE;
-    const pause = Math.max(least, Math.min(most, this.#took));
+    const pause = Math.max(least, Math.min(most, this.#took[this.#old]));
     this.#timer ??= setTimeout(() => void this.#look(), pause);
   }
 
   /** The user doesn't want to wait for that. */
   again(): void {
-    this.#isOld = true;
+    this.#old = "all";
     this.#tries = 0;
     void this.#look();
   }
 
-  /** Something in the answer is known to be another now. */
+  /**
+   * Something in the answer is known to be another now. An answer that is on its
+   * way can be from before, so it is told the same.
+   */
   change(by: (answer: T) => T): void {
+    if (this.#isAsking) this.#since.push(by);
     const { answer } = this.#seen;
     if (answer !== undefined) this.#set({ answer: by(answer) });
   }
@@ -118,7 +141,10 @@ export class Look<T> {
     const pause = LATER[this.#tries];
     if (pause === undefined || this.#listeners.size === 0) return;
     this.#tries++;
-    this.#later = setTimeout(() => void this.#look(), pause * 1_000);
+    this.#later = setTimeout(() => {
+      this.#old = "all";
+      void this.#look();
+    }, pause * 1_000);
   }
 
   async #look(): Promise<void> {
@@ -127,20 +153,28 @@ export class Look<T> {
     this.#timer = undefined;
     if (this.#isAsking) return;
     this.#isAsking = true;
-    this.#isOld = false;
+    const { answer } = this.#seen;
+    const part =
+      this.#old === "part" && answer !== undefined && this.#askPart?.(answer);
+    this.#old = undefined;
     const slow = setTimeout(() => this.#set({ isSlow: true }), SLOW);
     const began = performance.now();
     let next: Partial<Seen<T>>;
     try {
-      next = { answer: await this.#ask(), problem: undefined };
+      // With only a part of it new, the problem with the rest is still there.
+      next = part
+        ? { answer: await part }
+        : { answer: await this.#ask(), problem: undefined };
     } catch (problem) {
       next = { problem };
     }
     clearTimeout(slow);
-    this.#took = performance.now() - began;
+    this.#took[part ? "part" : "all"] = performance.now() - began;
     this.#isAsking = false;
+    for (const by of this.#since.splice(0))
+      if (next.answer !== undefined) next.answer = by(next.answer);
     this.#set({ ...next, isSlow: false });
-    if (this.#isOld) this.refresh();
+    if (this.#old !== undefined) this.refresh(this.#old);
     else if (next.answer !== undefined && this.#isOpen(next.answer))
       this.#lookLater();
     else this.#tries = 0;

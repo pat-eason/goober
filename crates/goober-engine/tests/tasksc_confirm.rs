@@ -391,7 +391,7 @@ fn no_tasks_recorded() {
     let begun = app.begin(project, None).expect("starts");
     let text = begun["got"].as_str().expect("a text");
     assert!(
-        text.ends_with("\n\nThe user started this without a task list.\n"),
+        text.ends_with("\n\nThere is no separate task list.\n"),
         "{text}"
     );
     let kickoff = app.of_run(&begun["run"]);

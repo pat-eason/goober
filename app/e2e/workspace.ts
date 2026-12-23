@@ -238,8 +238,13 @@ export class Workspace {
   async begun(): Promise<string> {
     const hash = () => this.page.evaluate(() => location.hash);
     await expect.poll(hash).toMatch(/^#\/projects\/session\/./);
+    const session_id = (await hash()).split("/").at(-1) as string;
+    // The address is there before the page is, and that before the message.
+    const said = async () =>
+      (await this.call("message.list", { session_id })).messages.length;
+    await expect.poll(said).toBeGreaterThan(0);
     await expect(this.page.locator("[data-unsent]")).toHaveCount(0);
-    return (await hash()).split("/").at(-1) as string;
+    return session_id;
   }
 
   /** What the dialog of the system answers from now on, and what it was asked. */

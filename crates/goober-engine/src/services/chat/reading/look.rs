@@ -33,7 +33,7 @@ use super::kept::{Seen, What};
 use crate::database::Database;
 use crate::services::chat::{lock, look_up};
 use crate::services::files::{IgnoreProvider, find_ready};
-use crate::services::work_layout::project_folders;
+use crate::services::work_layout::folders_of;
 
 /// How long one call can take. The agent goes on without it then.
 const LONGEST: Duration = Duration::from_secs(5);
@@ -294,7 +294,7 @@ impl Folder {
 /// None is taken because it comes first.
 async fn choose(database: &Database, project: &Id, named: Option<&str>) -> Result<Folder, No> {
     let of = project.clone();
-    let all = look_up(database, move |r| project_folders(r, of.as_str())).await;
+    let all = look_up(database, move |r| folders_of(r, of.as_str())).await;
     let mut all: Vec<ProjectFolder> = all.map_err(|_| FAILED.to_owned())?;
     all.retain(|it| it.kind == FolderKind::Project);
     let name = |it: &ProjectFolder| match &it.name {

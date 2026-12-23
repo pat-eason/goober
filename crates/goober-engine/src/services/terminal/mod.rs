@@ -723,7 +723,7 @@ fn check(start: &Start) -> Result<(), WorkspaceError> {
     Ok(())
 }
 
-fn check_size(cols: u16, rows: u16) -> Result<(), WorkspaceError> {
+pub(super) fn check_size(cols: u16, rows: u16) -> Result<(), WorkspaceError> {
     // The emulator needs two columns to hold a wide character.
     if (2..=TerminalLimits::COLS).contains(&cols) && (1..=TerminalLimits::ROWS).contains(&rows) {
         return Ok(());

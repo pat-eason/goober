@@ -98,6 +98,18 @@ export function amount({ kind, checked, count }: ReportGroup): string {
     : `Could not check all of it, at least ${known}`;
 }
 
+/**
+ * Whether a file can be among the changed ones only because no filter ran. Git
+ * LFS puts its filter into the settings of the user, so many have one for every
+ * repository. Without a changed file there is nothing to explain.
+ */
+export const listsFiltered = ({
+  filters_off,
+  groups,
+}: WorkspaceReport): boolean =>
+  filters_off &&
+  groups.some(({ kind, count }) => kind === "changed" && count > 0);
+
 export interface Line {
   /** The top folder, when there is more than one thing in it. */
   folder?: string;

@@ -1,6 +1,12 @@
 import type { ReportGroup, ReportKind } from "@goober/protocol";
 import { expect, test } from "vitest";
-import { amount, changes, ignoredLines, inOrder } from "./report.ts";
+import {
+  amount,
+  changes,
+  ignoredLines,
+  inOrder,
+  listsFiltered,
+} from "./report.ts";
 
 const group = (
   kind: ReportKind,
@@ -17,7 +23,20 @@ const group = (
 const report = (...groups: ReportGroup[]) => ({
   seen: "x",
   files_stay: false,
+  filters_off: false,
   groups,
+});
+
+test("filters are only spoken of when a file can be listed because of them", () => {
+  const changed = report(group("changed", ["a.png"]));
+  expect(listsFiltered(changed)).toBe(false);
+  expect(listsFiltered({ ...changed, filters_off: true })).toBe(true);
+  const other = report(group("untracked", ["a.png"]));
+  expect(listsFiltered({ ...other, filters_off: true })).toBe(false);
+  expect(listsFiltered({ ...report(), filters_off: true })).toBe(false);
+  // Nobody could look at the files, so none is listed.
+  const unknown = report(group("changed", [], { checked: false }));
+  expect(listsFiltered({ ...unknown, filters_off: true })).toBe(false);
 });
 
 test("what could not be checked never looks like nothing", () => {

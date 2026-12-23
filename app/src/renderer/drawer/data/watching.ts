@@ -18,6 +18,13 @@ export interface WatchEngine {
   unwatch(): Promise<unknown>;
 }
 
+export interface WatchListener {
+  /** What was read can be old. */
+  changed(): void;
+  /** A file was marked as viewed, or lost its mark, in any window. */
+  viewed(): void;
+}
+
 /** Without a connection the whole app says so, and `subscribed` comes after it. */
 const OFFLINE = ["not_connected", "connection_lost"];
 const codeOf = (error: unknown): string | undefined =>
@@ -26,7 +33,7 @@ const codeOf = (error: unknown): string | undefined =>
 export class FolderWatch {
   readonly #id: string;
   readonly #engine: WatchEngine;
-  readonly #changed: () => void;
+  readonly #tell: WatchListener;
   readonly #listeners = new Set<() => void>();
   #isRunning = false;
   #isLate = false;
@@ -36,11 +43,10 @@ export class FolderWatch {
   #next: ReturnType<typeof setTimeout> | undefined;
   #late: ReturnType<typeof setTimeout> | undefined;
 
-  /** `changed` is called when what was read can be old. */
-  constructor(id: string, engine: WatchEngine, changed: () => void) {
+  constructor(id: string, engine: WatchEngine, tell: WatchListener) {
     this.#id = id;
     this.#engine = engine;
-    this.#changed = changed;
+    this.#tell = tell;
   }
 
   /** It should follow the folder by now, and doesn't. */
@@ -76,16 +82,17 @@ export class FolderWatch {
     if (message.push === "subscribed") {
       // This is another connection, which nobody has told to watch, and what
       // happened before it is not known.
-      this.#changed();
+      this.#tell.changed();
       this.#begin();
     }
     if (message.push !== "live") return;
     const { workspace_id } = message.payload as Partial<FilesChanged>;
     if (workspace_id !== this.#id) return;
-    if (message.kind === "files.changed") this.#changed();
+    if (message.kind === "files.changed") this.#tell.changed();
+    if (message.kind === "files.viewed_changed") this.#tell.viewed();
     if (message.kind === "files.watch_ended") {
       // The folder is gone, or on its way. Looking at it says which.
-      this.#changed();
+      this.#tell.changed();
       this.#begin(1);
     }
   }
@@ -114,7 +121,7 @@ export class FolderWatch {
       if (number !== this.#try) return;
       this.#setOn();
       // What changed between the first look and this was told to nobody.
-      this.#changed();
+      this.#tell.changed();
     } catch (error) {
       if (number !== this.#try) return;
       if (OFFLINE.includes(codeOf(error) ?? "")) this.#setOn();

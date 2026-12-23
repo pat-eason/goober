@@ -201,6 +201,8 @@ pub struct RunKickoff {
     pub start: KickoffStart,
     /// The user wanted it without a task list.
     pub skipped: bool,
+    /// How many open tasks of the plan the user left out of it. They stayed open.
+    pub left_out: u32,
     /// What it was given, to the letter, with a placeholder for what was deleted
     /// since. Only the fixed first line is missing that stands before every text
     /// of Goober's. Null when it cannot be told to the letter: a later Goober has

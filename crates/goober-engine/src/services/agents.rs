@@ -53,8 +53,8 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 use super::terminal::{Owner, Place, Start, Terminals};
-use super::workspace::WorkspaceError;
 use super::workspace::folders::Folder;
+use super::workspace::{Rows, WorkspaceError};
 
 mod errand;
 mod files;
@@ -65,9 +65,9 @@ mod run;
 mod tool;
 mod unseen;
 
-pub use errand::{Entered, Errand};
+pub use errand::{Entered, Errand, Looking};
 use rows::NewRun;
-pub(super) use rows::{GOES_ON, began};
+pub(super) use rows::{GOES_ON, began, not_ready};
 use run::{Live, Message};
 pub use tool::Found;
 pub(super) use unseen::{Left, unseen};
@@ -135,6 +135,9 @@ pub struct StartRun {
     pub brief: Option<String>,
     /// What it is started for. Gives the text for the tool.
     pub errand: Option<Box<dyn Errand>>,
+    /// The name of the coding tool, such as `codex`. None for the project's own, or
+    /// the one in the settings.
+    pub tool: Option<String>,
     /// A folder inside of the project's workspace or of one of its build
     /// worktrees. None for the workspace.
     pub folder: Option<String>,
@@ -149,6 +152,30 @@ pub(super) struct Asks {
     pub(super) number: u64,
     pub(super) question: CodingQuestion,
     pub(super) last_step: Option<CodingStep>,
+}
+
+/// What a run would be started with.
+pub(super) struct Before {
+    pub(super) tool: Found,
+    /// Whether the tool will tell Goober what it does, as far as anybody knows.
+    pub(super) reports: bool,
+}
+
+/// The name of the coding tool that a run of this project would have. See
+/// [`StartRun::tool`].
+pub(super) fn tool_of(
+    db: &impl Rows,
+    project: &str,
+    asked: Option<&str>,
+) -> Result<&'static str, WorkspaceError> {
+    Ok(tool::chosen(db, project, asked)?.name())
+}
+
+/// Whether a coding tool takes `@` in the middle of a text for something to read.
+/// None when Goober does not know the tool.
+pub(super) fn mentions_are_read(tool: &str) -> Option<bool> {
+    let adapter = goober_agents::registry::named(tool)?;
+    Some(adapter.guard().anywhere.contains(&'@'))
 }
 
 /// The right to do something with a run. It ends when this is dropped.
@@ -322,6 +349,44 @@ impl Agents {
         })
     }
 
+    // Before a start ----------------------------------------------------------
+
+    /// What a run would be started with now, for whoever shows it to the user
+    /// first. Everything that would refuse a start here refuses this too, except
+    /// that another run is at work there.
+    pub(super) async fn before(
+        &self,
+        project: String,
+        tool: Option<String>,
+        folder: String,
+    ) -> Result<Before, WorkspaceError> {
+        let folder = real_folder(folder).await?;
+        let adapter = self.read(move |r| {
+            rows::place(r, &project, Some(&folder))?;
+            tool::chosen(r, &project, tool.as_deref())
+        });
+        let tool = self.find_tool(adapter.await?).await?;
+        Ok(Before {
+            reports: self.reports_of(&tool).await?,
+            tool,
+        })
+    }
+
+    /// The run that is at work in this folder of a workspace or build worktree.
+    pub(super) async fn at_work(
+        &self,
+        project: String,
+        root: String,
+    ) -> Result<Option<CodingRun>, WorkspaceError> {
+        let found = self.read(move |r| {
+            let run = rows::at_work(r, &project, &root, None)?;
+            run.map(|run| rows::get(r, &run)).transpose()
+        });
+        let mut run = found.await?.map(|it| it.value);
+        run.iter_mut().for_each(|it| self.add_live(it));
+        Ok(run)
+    }
+
     // Starting ----------------------------------------------------------------
 
     /// Start a coding tool in a project. Takes the origin over, because this
@@ -342,8 +407,9 @@ impl Agents {
         start: StartRun,
     ) -> Result<Versioned<CodingRun>, WorkspaceError> {
         let errand: Option<Arc<dyn Errand>> = start.errand.map(Arc::from);
-        let project = start.project.clone();
-        let adapter = self.read(move |r| tool::chosen(r, &project)).await?;
+        let (project, asked) = (start.project.clone(), start.tool);
+        let adapter = self.read(move |r| tool::chosen(r, &project, asked.as_deref()));
+        let adapter = adapter.await?;
         let guard = adapter.guard();
         // That of an errand is made later, in the transaction.
         let given = match errand {
@@ -381,6 +447,9 @@ impl Agents {
             tool: adapter.name(),
             brief: start.brief,
         };
+        if let Some(errand) = &errand {
+            errand.look().await?;
+        }
         let project = start.project.clone();
         let (id, for_it) = (run.clone(), errand.clone());
         let entered = self.write(move |tx| {
@@ -666,7 +735,7 @@ async fn to_its_end<T: Send + 'static>(
 
 /// The text for the tool, written out as its guard says. The card that asks the
 /// user shows what this makes, from the same text.
-fn argument(
+pub(super) fn argument(
     field: &'static str,
     text: Option<&str>,
     guard: prompt::Guard,
@@ -756,6 +825,7 @@ impl From<StartCodingRun> for StartRun {
             session: params.session_id,
             brief: params.brief,
             errand: None,
+            tool: None,
             folder: params.folder,
             cols: params.cols,
             rows: params.rows,

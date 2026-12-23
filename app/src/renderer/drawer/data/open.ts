@@ -7,7 +7,12 @@ import type { CompareWith, FileList } from "@goober/protocol";
 import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
-import { type ChangesSeen, isOpen, lookAtChanges } from "./changes.ts";
+import {
+  type ChangesSeen,
+  isOpen,
+  lookAtChanges,
+  lookAtMarks,
+} from "./changes.ts";
 import { Look, type Seen, Turns } from "./look.ts";
 import { FolderWatch } from "./watching.ts";
 
@@ -33,13 +38,22 @@ export class OpenFolder {
       watch: () => call("files.watch", params),
       unwatch: () => call("files.unwatch", params),
     };
-    this.watch = new FolderWatch(id, engine, () => this.refresh());
+    this.watch = new FolderWatch(id, engine, {
+      changed: () => this.refresh(),
+      viewed: () => {
+        for (const look of this.#changes.values()) look.refresh("part");
+      },
+    });
   }
 
   changes(compare: CompareWith): Look<ChangesSeen> {
     const look =
       this.#changes.get(compare) ??
-      new Look(() => lookAtChanges(this.id, compare), isOpen);
+      new Look(
+        () => lookAtChanges(this.id, compare),
+        isOpen,
+        (seen) => lookAtMarks(this.id, seen),
+      );
     this.#changes.set(compare, look);
     return look;
   }

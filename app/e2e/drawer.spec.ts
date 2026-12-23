@@ -389,6 +389,41 @@ test("viewed_count: a tick is for the contents that were there", async ({
   await expect(drawer).toContainText("3 files changed");
 });
 
+test("viewed_follows: a tick from another window shows up by itself", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const { page, project } = desk;
+  for (const name of ["a.txt", "b.txt", "c.txt"]) await put(made, name, "1\n");
+  await toSize(ws, 1440, 900);
+  await toggle(desk);
+  const drawer = drawerOf(page);
+  await expect(drawer).toContainText("0 of 3 viewed");
+
+  const { workspace } = await ws.call("project.get", { id: project });
+  const file = (path: string) => ({ workspace_id: workspace.id, path });
+  const view = async (path: string) => {
+    const compare = "uncommitted";
+    const diff = await ws.call("files.diff", { ...file(path), compare });
+    const content_id = diff.content_id ?? "";
+    await ws.call("files.mark_viewed", { ...file(path), content_id });
+  };
+  await view("b.txt");
+  await expect(drawer).toContainText("1 of 3 viewed");
+  await expect(changeOf(page, "b.txt")).toHaveAccessibleName(/, viewed$/);
+
+  // Both at once, and one takes back what the other has viewed.
+  await changeOf(page, "a.txt").locator(".change-tick").click();
+  await Promise.all([
+    view("c.txt"),
+    ws.call("files.unmark_viewed", file("b.txt")),
+  ]);
+  await expect(changeOf(page, "b.txt")).toHaveAccessibleName(/, not viewed$/);
+  await expect(changeOf(page, "c.txt")).toHaveAccessibleName(/, viewed$/);
+  await expect(changeOf(page, "a.txt")).toHaveAccessibleName(/, viewed$/);
+  await expect(drawer).toContainText("2 of 3 viewed");
+});
+
 test("drawer_shared_folder: what changes shows up by itself, in every session", async ({
   ws,
 }) => {

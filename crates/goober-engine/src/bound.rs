@@ -63,6 +63,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    const ALL: [Self; 7] = [
+        Self::TaskReview,
+        Self::TaskConfirmation,
+        Self::Handoff,
+        Self::Review,
+        Self::Card,
+        Self::Item,
+        Self::Decision,
+    ];
+
     fn changed(self) -> WorkspaceError {
         let code = match self {
             Self::TaskReview | Self::TaskConfirmation => "tasks_changed",
@@ -87,6 +97,11 @@ pub fn same<T: PartialEq + ?Sized>(kind: Kind, shown: &T, now: &T) -> Result<(),
         true => Ok(()),
         false => Err(kind.changed()),
     }
+}
+
+/// Whether this error says that something is not what was shown any more.
+pub fn is_changed(err: &WorkspaceError) -> bool {
+    Kind::ALL.iter().any(|it| it.changed().code() == err.code())
 }
 
 fn over() -> WorkspaceError {
@@ -231,6 +246,15 @@ impl Previews {
         })
     }
 
+    /// How long this can still be agreed to. None when it cannot any more.
+    pub fn time_left(&self, id: &Id) -> Option<Duration> {
+        let mut inner = self.lock();
+        inner.forget_old();
+        let now = (Instant::now(), SystemTime::now());
+        let entry = inner.all.get(id)?;
+        LIFE.checked_sub(entry.age(now, inner.ahead))
+    }
+
     /// Forget it, so that nobody can agree to it any more.
     pub fn forget(&self, id: &Id) {
         self.lock().all.remove(id);
@@ -252,11 +276,15 @@ impl Inner {
     fn forget_old(&mut self) {
         let ahead = self.ahead;
         let now = (Instant::now(), SystemTime::now());
-        self.all.retain(|_, it| {
-            let awake = now.0.duration_since(it.began.0);
-            let passed = now.1.duration_since(it.began.1).unwrap_or_default();
-            awake.max(passed) + ahead.saturating_sub(it.ahead) < LIFE
-        });
+        self.all.retain(|_, it| it.age(now, ahead) < LIFE);
+    }
+}
+
+impl Entry {
+    fn age(&self, now: (Instant, SystemTime), ahead: Duration) -> Duration {
+        let awake = now.0.duration_since(self.began.0);
+        let passed = now.1.duration_since(self.began.1).unwrap_or_default();
+        awake.max(passed) + ahead.saturating_sub(self.ahead)
     }
 }
 
@@ -294,7 +322,9 @@ mod tests {
         ] {
             assert_eq!(code(same(kind, &Some("7"), &Some("7"))), "ok");
             for now in [Some("8"), Some("77"), None] {
-                assert_eq!(code(same(kind, &Some("7"), &now)), stale);
+                let changed = same(kind, &Some("7"), &now);
+                assert!(changed.as_ref().is_err_and(is_changed));
+                assert_eq!(code(changed), stale);
             }
             let id = shown(&previews, kind);
             let taken = previews.remove::<u32>(kind, id.as_str());
@@ -359,10 +389,14 @@ mod tests {
         // The computer slept.
         assert_eq!(changed(|it| it.began.1 -= LIFE), "preview_over");
         let first = shown(&previews, Kind::Card);
+        assert!(previews.time_left(&first).is_some_and(|it| it > MINUTE));
         previews.lock().ahead = LIFE - MINUTE;
         assert_eq!(look(&first), "ok");
+        assert!(previews.time_left(&first).is_some_and(|it| it <= MINUTE));
         previews.lock().ahead = LIFE;
         assert_eq!(look(&first), "preview_over");
+        assert_eq!(previews.time_left(&first), None);
+        assert!(!is_changed(&over()));
         // And there are not more than there is room for.
         previews.lock().ahead = Duration::ZERO;
         let first = shown(&previews, Kind::Card);

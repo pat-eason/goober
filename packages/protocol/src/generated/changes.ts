@@ -284,6 +284,13 @@ export type MarkViewed = {
 export type UnmarkViewed = { workspace_id: string; path: string };
 
 /**
+ * The live message `files.viewed_changed`: a file of this workspace was marked
+ * as viewed, or lost its mark. Everybody gets it who follows the events. It
+ * does not say which file.
+ */
+export type ViewedChanged = { workspace_id: string };
+
+/**
  * The answer of `files.viewed_list`.
  */
 export type ViewedFiles = {

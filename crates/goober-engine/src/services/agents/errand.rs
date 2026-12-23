@@ -3,6 +3,7 @@
 //! Such a service has rows of its own about the run. They have to say the same
 //! as the row of the run, so it writes them in the same transactions.
 
+use std::pin::Pin;
 use std::sync::Arc;
 
 use goober_store::{Id, WriteTx};
@@ -21,13 +22,24 @@ pub struct Entered<'a> {
     pub tool: &'a Found,
 }
 
+/// What [`Errand::look`] does.
+pub type Looking<'a> = Pin<Box<dyn Future<Output = Result<(), WorkspaceError>> + Send + 'a>>;
+
 /// What a run is started for. A run that the user starts by hand has none.
 ///
-/// [`enter`](Self::enter) comes first, and then one of the other two. Neither
-/// comes when the engine dies while it starts the program, because then nobody
-/// knows whether it ran: the run is `lost` and has a terminal. So what follows
-/// from the start may only be written by [`started`](Self::started).
+/// [`look`](Self::look) and [`enter`](Self::enter) come first, and then one of the
+/// other two. Neither of those comes when the engine dies while it starts the
+/// program, because then nobody knows whether it ran: the run is `lost` and has a
+/// terminal. So what follows from the start may only be written by
+/// [`started`](Self::started).
 pub trait Errand: Send + Sync + 'static {
+    /// Right before the transaction of [`enter`](Self::enter), for what cannot be
+    /// looked at in one, such as what git says. The tool was found by then, which
+    /// can take a while. An error starts nothing.
+    fn look(&self) -> Looking<'_> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// In the transaction that enters the run, right after its row is there.
     /// Gives the text for the tool, which [`goober_agents::prompt`] makes an
     /// argument of. An error, also about that text, undoes everything, and

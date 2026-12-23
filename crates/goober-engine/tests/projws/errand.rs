@@ -1,6 +1,7 @@
 //! A service that starts coding runs for something, and writes down what it is
 //! told as events.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use goober_engine::agents::{Entered, Errand, StartRun};
@@ -75,8 +76,15 @@ impl Errand for TestErrand {
     }
 }
 
+/// With this in its home folder, the engine tells its own service of the runs that
+/// the last one has left, and not the one here.
+pub const OWN_RECOVERY: &str = "own-recovery";
+
 pub fn add_methods(context: &Context, registry: &mut Registry) {
-    context.agents.set_recovery(Arc::new(TestErrand::default()));
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    if !Path::new(&home).join(OWN_RECOVERY).exists() {
+        context.agents.set_recovery(Arc::new(TestErrand::default()));
+    }
     let agents = context.agents.clone();
     registry.method("test.start_for", move |origin: AppOrigin, it: StartFor| {
         let agents = agents.clone();
@@ -86,6 +94,7 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 session: None,
                 brief: it.brief,
                 errand: Some(Box::new(it.errand)),
+                tool: None,
                 folder: None,
                 cols: it.cols,
                 rows: 24,

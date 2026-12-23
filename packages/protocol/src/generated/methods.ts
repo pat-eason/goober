@@ -65,6 +65,8 @@ export const METHODS = [
   "files.unwatch",
   "files.viewed_list",
   "files.watch",
+  "handoff.confirm",
+  "handoff.preview",
   "inbox.answer",
   "inbox.count",
   "inbox.items",

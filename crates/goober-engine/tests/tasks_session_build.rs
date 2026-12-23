@@ -327,7 +327,7 @@ fn start_without_tasks() {
     assert_eq!(app.begin_of(project, &it.two, None), refused("tasks_open"));
     let begun = app.begin_of(project, &empty, None).expect("starts");
     let got = begun["got"].as_str().expect("a text");
-    assert!(got.ends_with("The user started this without a task list.\n"));
+    assert!(got.ends_with("There is no separate task list.\n"));
     assert_eq!(app.of_run(&begun["run"])["skipped"], true);
     let before = runs(&mut app);
 
@@ -661,14 +661,17 @@ fn set_has_session() {
     // The one that the user reviews, and then always that of the review or of the
     // confirmation.
     assert_eq!(calls(&steps), ["&plan", "plan", "plan"]);
-    assert_eq!(calls(&kickoff), ["plan", "shown.from.plan()?"]);
+    // Without tasks, without those that the user leaves out, and what was confirmed.
+    assert_eq!(calls(&kickoff), ["plan", "plan", "shown.from.plan()?"]);
     assert_eq!(steps.matches("let plan = old.set.plan()?;").count(), 2);
     assert_eq!(calls(&set), [""; 0]);
+    assert_eq!(set.matches("Self::read(db, plan, ").count(), 1);
     // The one query of open tasks for a build.
     let all = [&*set, &steps, &kickoff].concat();
     assert_eq!(all.matches("t.state = 'open'\n").count(), 1);
     assert_eq!(set.matches("t.plan_session_id = ?2").count(), 1);
-    assert_eq!(all.matches("Plan::open(").count(), 2);
+    // For a review, for a start, and for what is open before one.
+    assert_eq!(all.matches("Plan::open(").count(), 3);
     assert_eq!(
         all.matches("Plan {").count(),
         2,
