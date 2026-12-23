@@ -6,7 +6,8 @@ use std::sync::LazyLock;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::context::render;
+use crate::abilities::FileAccess;
+use crate::context::{Viewer, render};
 use crate::provider::{
     Answer as Http, Anthropic, FakeProvider, Fireworks, LiteLlm, OpenAi, StopReason, Stub, Usage,
 };
@@ -192,6 +193,32 @@ async fn tools_refused_is_free() {
             (1, None),
             "{status}"
         );
+    }
+}
+
+/// An agent that has no tools after all is not told that it has some.
+#[tokio::test]
+async fn the_text_goes_with_the_tools() {
+    for files in [FileAccess::On, FileAccess::IfGiven] {
+        let told = Viewer {
+            files,
+            ..viewer("ana")
+        };
+        let request = |told: &Viewer| render(told, &[says(user(), "Beans?")]).request("a-model");
+        let offered = request(&told).offering(ToolSet::files(), Support::Yes);
+        assert!(offered.system.iter().any(|it| it == files.text()));
+        let refusal = Http::status(400, "", "{}");
+        let stub = Stub::start(vec![refusal, beans(ProviderId::LiteLlm)]).await;
+        let proxy = provider(ProviderId::LiteLlm, &stub);
+        let (_, settlement) = go(&*proxy, offered, &Ledger::default()).await;
+        let plain = request(&viewer("ana"));
+        assert!(plain.system.iter().any(|it| it == FileAccess::Off.text()));
+        let stub_of_plain = Stub::start(vec![beans(ProviderId::LiteLlm)]).await;
+        let proxy = provider(ProviderId::LiteLlm, &stub_of_plain);
+        let _ = go(&*proxy, plain.clone(), &Ledger::default()).await;
+        assert_eq!(stub.seen()[1].json(), stub_of_plain.seen()[0].json());
+        // So the next one, which begins without tools, goes on from there.
+        assert!(settlement.known.expect("counted").begins(&plain));
     }
 }
 

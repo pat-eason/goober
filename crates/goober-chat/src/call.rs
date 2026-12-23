@@ -381,10 +381,11 @@ impl Reply<'_> {
         !self.came && self.call.request.can_do_without_tools(error)
     }
 
-    /// The same once more without tools, on what was set aside for the first
-    /// try. That was refused, so it cost nothing.
+    /// The same once more without tools and without a word that there are any, on
+    /// what was set aside for the first try. That was refused, so it cost
+    /// nothing.
     fn leave_out_tools(&mut self) {
-        self.call.request.tools = None;
+        self.call.request.take_back_tools();
         self.refused_tools = true;
         self.stage = Stage::NotSent;
     }

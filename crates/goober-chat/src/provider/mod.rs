@@ -8,6 +8,7 @@ use std::time::Duration;
 use goober_secrets::Secret;
 use serde::Deserialize;
 
+use crate::abilities;
 use crate::context::{Block, DEFAULT_MAX_TOKENS};
 use crate::rounds::{Asked, Round};
 use crate::tools::{Offer, Support, ToolSet};
@@ -181,6 +182,13 @@ impl ProviderRequest {
             ProviderError::Rejected { status: 400 | 422 } | ProviderError::ModelNotFound
         );
         refused && self.tools.is_some() && self.rounds.is_empty()
+    }
+
+    /// Makes it one that never had tools. What the agent is told matches what it
+    /// has, also then.
+    pub(crate) fn take_back_tools(&mut self) {
+        self.tools = None;
+        abilities::take_back_files(&mut self.system);
     }
 
     /// Where Anthropic is to cache up to: the end of the last round, for the next

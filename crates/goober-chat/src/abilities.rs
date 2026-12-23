@@ -32,6 +32,15 @@ impl FileAccess {
     }
 }
 
+/// Take back what an agent was told, for a model that turns out to take no
+/// tools.
+pub(crate) fn take_back_files(system: &mut [String]) {
+    let told = |it: &&mut String| [WITH_FILES, WITH_FILES_IF_GIVEN].contains(&it.as_str());
+    for text in system.iter_mut().filter(told) {
+        WITHOUT_FILES.clone_into(text);
+    }
+}
+
 /// What is true of every agent that looks at files, after what it can do.
 macro_rules! with_files {
     ($can:literal) => {
