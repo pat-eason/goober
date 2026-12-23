@@ -459,6 +459,68 @@ fn keys_are_masked_on_write() {
     assert_eq!(app.code("test.docs_edit", params), "passage_fixed");
 }
 
+/// One line that is as long as a document can be, nothing but line ends, and
+/// letters that are two characters.
+#[test]
+fn odd_texts() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let (room, ana) = room(&mut app);
+    let session = room.session.as_str();
+    let long = format!("{}{}", "x".repeat(64 * 1024 - 3), "end");
+    let end = json!([{"old": "end", "new": "END"}]);
+    let theirs = app.begin_by(&ana, session, &long);
+    assert_eq!(
+        app.edit_by(&ana, &theirs, end.clone())["outcome"],
+        "applied"
+    );
+    assert_eq!(app.writers(&theirs), ["agent 2"]);
+    let mine = app.begin(session, "Mine", &long);
+    let waits = app.propose(&ana, &mine, end);
+    let lines = app.whole(&mine)["proposals"][0]["edits"][0]["lines"].clone();
+    assert_eq!(lines, json!({"from_line": 1, "lines": 1}));
+    app.value("docs.take", waits);
+    assert_eq!(app.text(&mine), long.replace("end", "END"));
+    let new = app.value("docs.changes", json!({"id": mine["id"]}));
+    assert_eq!(new["lines_new"], 1);
+
+    let ends = json!([{"old": "\n\n\n", "new": "\n"}]);
+    let one = json!([{"old": "\n", "new": ""}]);
+    let theirs = app.begin_by(&ana, session, "\n\n\n");
+    let params = app.edit_params(&ana, &theirs, one);
+    assert_eq!(app.code("test.docs_edit", params), "several_matches");
+    assert_eq!(
+        app.edit_by(&ana, &theirs, ends.clone())["outcome"],
+        "applied"
+    );
+    assert_eq!(app.writers(&theirs), ["agent 2"]);
+    let mine = app.begin(session, "Mine", "\n\n\n");
+    app.propose(&ana, &mine, ends);
+    assert_eq!(app.text(&mine), "\n\n\n");
+    // An end that the user takes away leaves the others what they were.
+    app.save(&theirs, "\n\n");
+    assert_eq!(
+        app.writers(&theirs),
+        ["user 3", "user 3"],
+        "nobody can tell"
+    );
+
+    // The same to look at, and not the same text.
+    let (two, whole) = ("Cafe\u{301}\n", "Caf\u{e9}\n");
+    let theirs = app.begin_by(&ana, session, two);
+    let params = app.edit_params(&ana, &theirs, json!([{"old": whole, "new": "Tea\n"}]));
+    assert_eq!(app.code("test.docs_edit", params), "no_match");
+    app.edit_by(&ana, &theirs, json!([{"old": "Cafe", "new": "The"}]));
+    assert_eq!(app.text(&theirs), "The\u{301}\n");
+    let theirs = app.begin_by(&ana, session, two);
+    app.save(&theirs, whole);
+    assert_eq!(
+        (app.text(&theirs), app.writers(&theirs)),
+        (whole.to_owned(), vec!["user 2".to_owned()])
+    );
+    assert_eq!(app.call("test.rebuild", json!({})), true);
+}
+
 /// A document and a project have room for so much, and nobody else can use
 /// up what the user needs.
 #[test]
