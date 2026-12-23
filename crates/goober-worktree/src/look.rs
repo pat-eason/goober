@@ -265,6 +265,8 @@ mod tests {
         stopped: &'static str,
         /// This command ends like this, and prints this error.
         ends: Option<(&'static str, End, &'static str)>,
+        /// Git is not there, or the system does not start it.
+        is_missing: bool,
         asked: Mutex<Vec<Job>>,
     }
 
@@ -283,6 +285,9 @@ mod tests {
 
     impl Runner for Pretend {
         fn run(&self, job: Job) -> Pending<'_, Result<Finished, NotStarted>> {
+            if self.is_missing {
+                return Box::pin(async { Err(NotStarted) });
+            }
             let output = match command(&job) {
                 "version" => "git version 2.50.1\n".to_owned(),
                 "rev-parse" | "merge-base" => format!("{ID}\n"),
@@ -428,6 +433,11 @@ mod tests {
                 assert!(found.is_err(), "{which}: {:?}", scene.pretend.ends);
             }
         }
+        let missing = Pretend {
+            is_missing: true,
+            ..Pretend::default()
+        };
+        assert!(Scene::with(missing).surely_ignored().await.is_err());
     }
 
     /// `git check-ignore` gives up when one path of many looks like a pattern.

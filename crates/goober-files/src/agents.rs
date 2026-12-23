@@ -111,11 +111,11 @@ impl Root {
             !kept_from_agents(&below(&path, &it.name)) && !is_repository()
         });
         let kept = all - listing.entries.len();
-        let left_out = kept + listing.unnamed + usize::from(is_repository(directory));
+        // Without a `.git`, which is not one of the files that anybody works on.
         Ok(AgentListing {
             path,
+            left_out: kept + listing.unnamed,
             listing,
-            left_out,
         })
     }
 
@@ -343,8 +343,8 @@ mod tests {
         let root = root(&real);
         let top = root.list_for_agents("").expect("lists");
         assert_eq!(names(&top), [".env.example", "link", "src"]);
-        // `.env`, `key.pem`, `my.key`, `.ssh`, `.git` and two repositories.
-        assert_eq!((top.left_out, top.listing.truncated), (7, false));
+        // `.env`, `key.pem`, `my.key`, `.ssh` and two repositories.
+        assert_eq!((top.left_out, top.listing.truncated), (6, false));
         let src = root.list_for_agents("src").expect("lists");
         assert_eq!((names(&src), src.left_out), (vec!["main.rs"], 0));
         for (path, why) in [
