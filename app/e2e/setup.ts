@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { build } from "rolldown";
+import { makeStandIns } from "./made-once.ts";
 
 const APP = join(import.meta.dirname, "..");
 
@@ -18,6 +19,7 @@ export default async function setup(): Promise<void> {
   cargo("goober-engine", "--features", "test-providers", ...apart);
   // What a coding tool reports with. An engine looks for it beside itself.
   cargo("goober-hook", ...apart);
+  await makeStandIns();
   await build({
     input: join(APP, "e2e/levels.ts"),
     platform: "node",

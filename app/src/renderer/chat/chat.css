@@ -796,6 +796,18 @@
   background: var(--color-meter);
 }
 
+/* Two agents with their numbers stay beside each other, and "Hand off" keeps its
+   word. Another agent is a rarer thing to want. */
+@container session (width < 760px) {
+  .session-header > .button > .word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 @container session (width < 640px) {
   .log-content,
   .thread-map,
@@ -808,17 +820,18 @@
     --log-end: var(--space-4);
   }
 
+  /* The buttons are icons here, and have room enough within themselves. */
   .session-header {
+    column-gap: var(--space-2);
     padding-inline: var(--space-4);
   }
 
-  /* The numbers of the plan and the threads are beside it. */
-  .session-header > .button > .word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+  .session-end {
+    gap: 0;
+  }
+
+  .session-cost {
+    margin-inline: var(--space-2);
   }
 
   .talk-end {

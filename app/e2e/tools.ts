@@ -3,23 +3,12 @@
 // started: the path of the shell has this one in it and none that is installed.
 
 import { existsSync } from "node:fs";
-import {
-  chmod,
-  copyFile,
-  mkdir,
-  open,
-  readFile,
-  writeFile,
-} from "node:fs/promises";
+import { open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CodingRun } from "@goober/protocol";
 import { expect } from "@playwright/test";
+import { placeStandIn } from "./made-once.ts";
 import type { Workspace } from "./workspace.ts";
-
-const FAKE = join(
-  import.meta.dirname,
-  "../../crates/goober-engine/tests/agents/fake-tool.pl",
-);
 
 /** What the app calls this tool. */
 export const TOOL = "Claude Code";
@@ -29,9 +18,7 @@ const homeOf = (ws: Workspace) => join(ws.goober.dir, "home");
 /** Put it where the shell of the user finds it. */
 export async function installTool(ws: Workspace): Promise<void> {
   const home = homeOf(ws);
-  await mkdir(join(home, "bin"), { recursive: true });
-  await copyFile(FAKE, join(home, "bin/claude"));
-  await chmod(join(home, "bin/claude"), 0o755);
+  await placeStandIn("claude", join(home, "bin/claude"));
   const path = `export PATH="$HOME/bin:/usr/bin:/bin"\n`;
   await writeFile(join(home, ".zprofile"), path);
 }
@@ -52,7 +39,7 @@ export class Run {
 
   /** Resolves once it takes orders. */
   async ready(): Promise<this> {
-    // macOS looks at a program that was just written before it runs it.
+    // While other things are being built that takes a while.
     await expect
       .poll(() => existsSync(join(this.#dir, "call")), { timeout: 40_000 })
       .toBe(true);
