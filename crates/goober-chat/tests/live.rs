@@ -24,7 +24,7 @@
 
 use std::hash::{BuildHasher, Hasher, RandomState};
 
-use goober_chat::abilities::FileAccess;
+use goober_chat::abilities::{DocumentAccess, FileAccess};
 use goober_chat::call::{Call, CostBasis, Settlement, Terms};
 use goober_chat::context::{Entry, Speaker, Viewer, render};
 use goober_chat::money::MicroUsd;
@@ -85,6 +85,7 @@ impl<'a> Session<'a> {
                 user: handle("pat"),
                 about_user: String::new(),
                 files: FileAccess::Off,
+                documents: DocumentAccess::Off,
                 suggest_tasks: false,
                 raise_decisions: false,
             },

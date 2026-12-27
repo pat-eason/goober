@@ -1,10 +1,11 @@
 //! Chat providers and context assembly.
 //!
 //! Text goes in, and text comes out. Beside its text an agent can ask for one of
-//! a [closed list of tools](tools::Tool), if the caller offers them. All of them
-//! only look at something, none of them starts a program, changes a file or
-//! sends anything to anybody but the agent's own provider, and none of them is
-//! done here: this crate says what was asked for, and the engine decides.
+//! a [closed list of tools](tools::Tool), if the caller offers them. They look at
+//! something or write a plan document in Goober, none of them starts a program,
+//! changes a file or sends anything to anybody but the agent's own provider, and
+//! none of them is done here: this crate says what was asked for, and the engine
+//! decides.
 //!
 //! So chat output can never become a command (see docs/SECURITY.md, I3). That is
 //! also why this crate must never depend on `goober-pty`, `goober-agents` or
@@ -83,6 +84,7 @@ pub mod burst;
 pub mod call;
 pub mod context;
 pub mod decision;
+pub mod documents;
 pub mod mentions;
 pub mod meter;
 pub mod money;

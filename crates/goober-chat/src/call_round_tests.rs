@@ -6,7 +6,10 @@ use std::sync::LazyLock;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::context::render;
+use crate::abilities::DocumentAccess;
+use crate::context::{Viewer, render};
+use crate::decision::Writer;
+use crate::documents::{After, Listed};
 use crate::provider::{
     Answer as Http, Anthropic, FakeProvider, Fireworks, LiteLlm, OpenAi, StopReason, Stub, Usage,
 };
@@ -184,6 +187,54 @@ async fn tools_refused_is_free() {
             (1, None),
             "{status}"
         );
+    }
+}
+
+/// The same for every set there is. An agent that has no tools after all is told
+/// nothing about plan documents, and not which ones there are.
+#[tokio::test]
+async fn documents_go_with_the_tools() {
+    let document = Listed {
+        id: "id-plan".to_owned(),
+        title: "The plan".to_owned(),
+        version: 1,
+        written_by: Writer::User,
+        after: After::default(),
+        bytes: 10,
+        waiting: 0,
+    };
+    let request = |documents: DocumentAccess| {
+        let told = Viewer {
+            documents,
+            ..viewer("ana")
+        };
+        render(&told, &[says(user(), "Which beans?")]).request("a-model")
+    };
+    let known = async |request: ProviderRequest, answers: Vec<Http>| {
+        let stub = Stub::start(answers).await;
+        let proxy = provider(ProviderId::LiteLlm, &stub);
+        let (chunks, settlement) = go(&*proxy, request, &Ledger::default()).await;
+        assert_eq!(text_of(&chunks), "Beans.");
+        (stub.seen(), settlement)
+    };
+    let beans = || beans(ProviderId::LiteLlm);
+    let plain = request(DocumentAccess::Off);
+    let (alone, _) = known(plain.clone(), vec![beans()]).await;
+    for documents in [DocumentAccess::On, DocumentAccess::IfGiven] {
+        for set in [ToolSet::plan(), ToolSet::files_and_plan()] {
+            let offered = request(documents).offering(set, Support::Unknown);
+            let offered = offered.listing(std::slice::from_ref(&document));
+            let answers = vec![Http::status(400, "", "{}"), beans()];
+            let (seen, settlement) = known(offered, answers).await;
+            assert_eq!(seen.len(), 2);
+            let names = seen[0].json()["tools"].as_array().map(Vec::len);
+            assert_eq!(names, Some(set.tools().len()));
+            assert!(seen[0].json().to_string().contains("The plan"));
+            assert_eq!(seen[1].json(), alone[0].json());
+            assert_eq!(settlement.takes_tools, Some(false));
+            // So the next one, which begins without tools, goes on from there.
+            assert!(settlement.known.expect("counted").begins(&plain));
+        }
     }
 }
 

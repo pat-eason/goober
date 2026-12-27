@@ -385,6 +385,7 @@ impl Reply<'_> {
     /// try. That was refused, so it cost nothing.
     fn leave_out_tools(&mut self) {
         self.call.request.tools = None;
+        self.call.request.take_back_documents();
         self.refused_tools = true;
         self.stage = Stage::NotSent;
     }
