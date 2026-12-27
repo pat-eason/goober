@@ -179,7 +179,17 @@ fn search_fixed_string_and_caps() {
     assert!(lines[0].starts_with("1: xy") && lines[0].ends_with(" (cut)"));
     let long = desk.given(search_in("e", "b"));
     assert_eq!(found(&long).len(), 50);
-    assert!(long.ends_with("Look for a longer text, or give a path, to see it."));
+    let is_more = "Look for a longer text, or give a path, to see it.";
+    assert!(long.ends_with(is_more));
+    // Fewer than fifty have no room if each of them is long.
+    desk.write("c/wide.txt", &format!("{}\n", "xy".repeat(200)).repeat(50));
+    let wide = desk.given(search_in("x", "c"));
+    assert!(
+        (7 * 1024..=8 * 1024).contains(&wide.len()),
+        "{}",
+        wide.len()
+    );
+    assert!(wide.ends_with(is_more), "{wide}");
 
     // More files than one search opens.
     for number in 0..5_000 {
