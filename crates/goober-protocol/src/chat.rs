@@ -19,6 +19,8 @@ impl ChatLimits {
     pub const MESSAGE: usize = 100_000;
     /// The largest spending limit: a million dollars.
     pub const MICRO_USD: u64 = 1_000_000 * 1_000_000;
+    /// The largest limit for requests to plans.
+    pub const PLAN_REQUESTS: u64 = 100_000;
     /// The highest price for a million tokens: a million dollars.
     pub const RATE: u64 = 1_000_000 * 1_000_000;
     /// Messages in one answer of `message.list`. There can be fewer, because
@@ -131,10 +133,11 @@ pub struct ContextSize {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct Cost {
-    /// Null when the model has no price.
+    /// Null when the model has no price or a plan pays.
     pub micro_usd: Option<u64>,
-    /// `measured`; `estimated`, when the amount is the most it can have been; or
-    /// `unknown`.
+    /// `measured`; `estimated`, when the amount is the most it can have been;
+    /// `unknown`; or `plan`, when a monthly plan of the user's pays, so that
+    /// there is no amount for one reply.
     pub basis: String,
 }
 
@@ -250,9 +253,11 @@ pub struct Burst {
 pub struct Question {
     /// Names this question in `burst.continue`.
     pub id: u64,
-    /// `ask_to_continue` asks for permission to spend. With the others
+    /// `ask_to_continue` asks for permission to spend, and
+    /// `plan_ask_to_continue` for more requests to a plan. With the others
     /// something has to change first: `daily_stop`, `price_unknown`,
-    /// `limits_not_set`, `no_key` or a code of the Keychain.
+    /// `limits_not_set`, `no_key`, `plan_daily_stop`, `plan_limits_not_set`,
+    /// `plan_used_up` or a code of the Keychain.
     pub code: String,
     /// For `ask_to_continue`: `limit`, or `overrun` when the last reply cost
     /// more than expected, or `unpriced` when an earlier cost is not known.
@@ -264,6 +269,27 @@ pub struct Question {
     /// Spent so far, in this burst or for `daily_stop` today.
     pub spent_micro_usd: Option<u64>,
     pub limit_micro_usd: Option<u64>,
+    /// For `plan_ask_to_continue`, `plan_daily_stop` and `plan_used_up`. There
+    /// is no amount of money then.
+    pub plan: Option<PlanQuestion>,
+}
+
+/// What a question about a plan is about. A plan is counted in requests: a reply
+/// is one, and one more for each time that the agent looks something up on the
+/// way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct PlanQuestion {
+    /// Requests so far, in this burst or for `plan_daily_stop` today.
+    pub used: Option<u64>,
+    /// The limit that the user has chosen.
+    pub limit: Option<u64>,
+    /// For `plan_ask_to_continue`: how many more a yes allows, in this burst and
+    /// for all of its agents.
+    pub more: Option<u64>,
+    /// For `plan_used_up`: when the plan can be used again, in milliseconds since
+    /// 1970, UTC. Null when the provider has not said so.
+    pub resets_at: Option<i64>,
 }
 
 /// Parameters of `burst.continue`.
@@ -273,7 +299,8 @@ pub struct Question {
 pub struct ContinueBurst {
     pub id: String,
     /// The `id` of the question the user was shown. A yes is good for one
-    /// request and up to the amount in that question.
+    /// request and up to the amount in that question, and with a plan for as
+    /// many requests as it says.
     pub question: u64,
 }
 
@@ -289,7 +316,8 @@ pub enum SpendLimit {
 }
 
 /// The answer of `limits.get` and `limits.set`. Null means that the user has
-/// never chosen, and nothing is sent until they have chosen both.
+/// never chosen, and nothing is sent that costs money until they have chosen
+/// both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct SpendLimits {
@@ -308,12 +336,43 @@ pub struct SetLimits {
     pub daily_stop: Option<SpendLimit>,
 }
 
+/// `"off"`, or a number of requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub enum PlanLimit {
+    Off,
+    Requests(u64),
+}
+
+/// The answer of `limits.get_plan` and `limits.set_plan`: the limits for what a
+/// monthly plan of the user's pays for. Null means that the user has never
+/// chosen, and nothing is sent to a plan until they have chosen both. They have
+/// nothing to do with the limits in dollars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct PlanLimits {
+    /// A burst that has sent this many asks before the next one.
+    pub burst_ask: Option<PlanLimit>,
+    /// Nothing is sent to a plan any more once the day has had this many.
+    pub daily_stop: Option<PlanLimit>,
+}
+
+/// Parameters of `limits.set_plan`. What is left out stays as it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts", optional_fields))]
+pub struct SetPlanLimits {
+    pub burst_ask: Option<PlanLimit>,
+    pub daily_stop: Option<PlanLimit>,
+}
+
 /// A model of a provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct ModelName {
-    /// `anthropic`, `openai` or `fireworks`.
+    /// `anthropic`, `openai`, `fireworks`, `litellm` or `claude_plan`.
     pub provider: String,
     pub model: String,
 }
@@ -372,6 +431,8 @@ pub struct UsageToday {
     pub reserved_micro_usd: u64,
     /// Requests to models without a price. What they cost is in neither amount.
     pub unpriced: u64,
+    /// Requests to plans, which are in none of the others.
+    pub plan_requests: u64,
 }
 
 /// The answer of `usage.session`.
@@ -382,6 +443,8 @@ pub struct UsageSession {
     pub cost_micro_usd: u64,
     /// Requests to models without a price, which are not in the amount.
     pub unpriced: u64,
+    /// Requests to plans, which are in none of the two. Their tokens are below.
+    pub plan_requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_read_tokens: u64,

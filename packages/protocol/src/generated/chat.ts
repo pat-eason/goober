@@ -78,7 +78,8 @@ export type ContinueBurst = {
   id: string;
   /**
    * The `id` of the question the user was shown. A yes is good for one
-   * request and up to the amount in that question.
+   * request and up to the amount in that question, and with a plan for as
+   * many requests as it says.
    */
   question: number;
 };
@@ -88,12 +89,13 @@ export type ContinueBurst = {
  */
 export type Cost = {
   /**
-   * Null when the model has no price.
+   * Null when the model has no price or a plan pays.
    */
   micro_usd: number | null;
   /**
-   * `measured`; `estimated`, when the amount is the most it can have been; or
-   * `unknown`.
+   * `measured`; `estimated`, when the amount is the most it can have been;
+   * `unknown`; or `plan`, when a monthly plan of the user's pays, so that
+   * there is no amount for one reply.
    */
   basis: string;
 };
@@ -251,7 +253,7 @@ export type MessagePage = {
  */
 export type ModelName = {
   /**
-   * `anthropic`, `openai` or `fireworks`.
+   * `anthropic`, `openai`, `fireworks`, `litellm` or `claude_plan`.
    */
   provider: string;
   model: string;
@@ -287,6 +289,54 @@ export type ModelRates = {
   cache_read: number;
   cache_write: number;
   output: number;
+};
+
+/**
+ * `"off"`, or a number of requests.
+ */
+export type PlanLimit = "off" | { requests: number };
+
+/**
+ * The answer of `limits.get_plan` and `limits.set_plan`: the limits for what a
+ * monthly plan of the user's pays for. Null means that the user has never
+ * chosen, and nothing is sent to a plan until they have chosen both. They have
+ * nothing to do with the limits in dollars.
+ */
+export type PlanLimits = {
+  /**
+   * A burst that has sent this many asks before the next one.
+   */
+  burst_ask: PlanLimit | null;
+  /**
+   * Nothing is sent to a plan any more once the day has had this many.
+   */
+  daily_stop: PlanLimit | null;
+};
+
+/**
+ * What a question about a plan is about. A plan is counted in requests: a reply
+ * is one, and one more for each time that the agent looks something up on the
+ * way.
+ */
+export type PlanQuestion = {
+  /**
+   * Requests so far, in this burst or for `plan_daily_stop` today.
+   */
+  used: number | null;
+  /**
+   * The limit that the user has chosen.
+   */
+  limit: number | null;
+  /**
+   * For `plan_ask_to_continue`: how many more a yes allows, in this burst and
+   * for all of its agents.
+   */
+  more: number | null;
+  /**
+   * For `plan_used_up`: when the plan can be used again, in milliseconds since
+   * 1970, UTC. Null when the provider has not said so.
+   */
+  resets_at: number | null;
 };
 
 /**
@@ -351,9 +401,11 @@ export type Question = {
    */
   id: number;
   /**
-   * `ask_to_continue` asks for permission to spend. With the others
+   * `ask_to_continue` asks for permission to spend, and
+   * `plan_ask_to_continue` for more requests to a plan. With the others
    * something has to change first: `daily_stop`, `price_unknown`,
-   * `limits_not_set`, `no_key` or a code of the Keychain.
+   * `limits_not_set`, `no_key`, `plan_daily_stop`, `plan_limits_not_set`,
+   * `plan_used_up` or a code of the Keychain.
    */
   code: string;
   /**
@@ -374,6 +426,11 @@ export type Question = {
    */
   spent_micro_usd: number | null;
   limit_micro_usd: number | null;
+  /**
+   * For `plan_ask_to_continue`, `plan_daily_stop` and `plan_used_up`. There
+   * is no amount of money then.
+   */
+  plan: PlanQuestion | null;
 };
 
 /**
@@ -440,6 +497,11 @@ export type SessionAgentAdded = {
 export type SetLimits = { burst_ask?: SpendLimit; daily_stop?: SpendLimit };
 
 /**
+ * Parameters of `limits.set_plan`. What is left out stays as it is.
+ */
+export type SetPlanLimits = { burst_ask?: PlanLimit; daily_stop?: PlanLimit };
+
+/**
  * Parameters of `price.set`. A cache price that is left out becomes the
  * dearest the provider has.
  */
@@ -459,7 +521,8 @@ export type SpendLimit = "off" | { micro_usd: number };
 
 /**
  * The answer of `limits.get` and `limits.set`. Null means that the user has
- * never chosen, and nothing is sent until they have chosen both.
+ * never chosen, and nothing is sent that costs money until they have chosen
+ * both.
  */
 export type SpendLimits = {
   /**
@@ -525,6 +588,10 @@ export type UsageSession = {
    * Requests to models without a price, which are not in the amount.
    */
   unpriced: number;
+  /**
+   * Requests to plans, which are in none of the two. Their tokens are below.
+   */
+  plan_requests: number;
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;
@@ -545,4 +612,8 @@ export type UsageToday = {
    * Requests to models without a price. What they cost is in neither amount.
    */
   unpriced: number;
+  /**
+   * Requests to plans, which are in none of the others.
+   */
+  plan_requests: number;
 };

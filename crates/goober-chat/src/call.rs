@@ -15,7 +15,7 @@ use crate::provider::{
     Billed, BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest,
     Usage,
 };
-use crate::spend::{Approval, Ask, Ledger, Limits, Over, Reservation};
+use crate::spend::{Approval, Ask, Ledger, Limits, Over, OverPlan, Pays, PlanAsk, Reservation};
 use crate::tokens::{KnownPrefix, estimate, most_of_any_round, most_of_the_end};
 use crate::tools::{Room, TEXT_PER_ROUND};
 
@@ -40,9 +40,23 @@ pub enum Refusal {
         spent: MicroUsd,
         limit: MicroUsd,
     },
+    /// A plan pays, and the user has not decided on both limits for that yet.
+    PlanLimitsNotSet,
+    /// The user has to say yes to more requests first. See [`PlanAsk::approve`].
+    PlanAsk(PlanAsk),
+    /// As many requests as there can be on one day went to plans.
+    PlanDailyStop { used: u64, limit: u64 },
 }
 
 impl Refusal {
+    /// That the limits are not chosen which hold for a request paid like this.
+    pub fn not_set(pays: Pays) -> Self {
+        match pays {
+            Pays::Money => Self::LimitsNotSet,
+            Pays::Plan => Self::PlanLimitsNotSet,
+        }
+    }
+
     /// Stable machine-readable code.
     pub fn code(&self) -> &'static str {
         match self {
@@ -51,6 +65,9 @@ impl Refusal {
             Self::ContextFull { .. } => "context_full",
             Self::Ask(_) => "ask_to_continue",
             Self::DailyStop { .. } => "daily_stop",
+            Self::PlanLimitsNotSet => "plan_limits_not_set",
+            Self::PlanAsk(_) => "plan_ask_to_continue",
+            Self::PlanDailyStop { .. } => "plan_daily_stop",
         }
     }
 }
@@ -59,10 +76,12 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.code())?;
         match self {
-            Self::LimitsNotSet | Self::PriceUnknown => Ok(()),
+            Self::LimitsNotSet | Self::PriceUnknown | Self::PlanLimitsNotSet => Ok(()),
             Self::ContextFull { tokens, window } => write!(f, ": {tokens} of {window} tokens"),
             Self::Ask(ask) => write!(f, ": up to {} more", ask.reserve),
             Self::DailyStop { spent, limit, .. } => write!(f, ": {spent} of {limit}"),
+            Self::PlanAsk(ask) => write!(f, ": up to {} more requests", ask.more),
+            Self::PlanDailyStop { used, limit } => write!(f, ": {used} of {limit} requests"),
         }
     }
 }
@@ -97,6 +116,8 @@ pub enum CostBasis {
     Estimated,
     /// The model has no price.
     Unknown,
+    /// A plan of the user's pays. There is no amount, and there never will be.
+    Plan,
 }
 
 impl CostBasis {
@@ -106,6 +127,7 @@ impl CostBasis {
             Self::Measured => "measured",
             Self::Estimated => "estimated",
             Self::Unknown => "unknown",
+            Self::Plan => "plan",
         }
     }
 }
@@ -118,7 +140,8 @@ pub struct Settlement {
     pub billed: bool,
     /// As far as the provider reported it.
     pub usage: Usage,
-    /// None when the model has no price. Never zero for not knowing.
+    /// None when the model has no price or a plan pays. Never zero for not
+    /// knowing.
     pub cost: Option<MicroUsd>,
     pub basis: CostBasis,
     /// Pass it with the agent's next request, for a closer estimate.
@@ -149,7 +172,7 @@ pub struct Terms<'a> {
 /// What a request is like before it is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Quote {
-    /// The most it can cost. None when the model has no price.
+    /// The most it can cost. None when the model has no price or a plan pays.
     pub reserve: Option<MicroUsd>,
     pub context: ContextUse,
 }
@@ -164,7 +187,7 @@ pub fn quote(
 ) -> Quote {
     let model = prices.model(provider, &request.model);
     let estimate = estimate(request, known);
-    let price = model.price;
+    let price = price_of(provider, model.price);
     Quote {
         reserve: price.map(|it| it.reserve(provider, estimate.at_most, request.max_tokens)),
         context: ContextUse {
@@ -172,6 +195,11 @@ pub fn quote(
             window: model.context,
         },
     }
+}
+
+/// A plan has no price for one request, whatever the table says.
+fn price_of(provider: ProviderId, price: Option<Price>) -> Option<Price> {
+    price.filter(|_| provider.pays() == Pays::Money)
 }
 
 /// The most that a reply can still cost, from this request on: each round is
@@ -188,7 +216,7 @@ pub fn reply_ceiling(
     known: Option<&KnownPrefix>,
     room: Room,
 ) -> Option<MicroUsd> {
-    let price = prices.model(provider, &request.model).price?;
+    let price = price_of(provider, prices.model(provider, &request.model).price)?;
     let mut prompt = estimate(request, known).at_most;
     let mut text = u64::try_from(room.text).unwrap_or(u64::MAX);
     let mut sum = MicroUsd::ZERO;
@@ -227,12 +255,14 @@ impl<'a> Call<'a> {
         request: ProviderRequest,
         terms: Terms<'_>,
     ) -> Result<Self, Refusal> {
-        if terms.limits.unset() {
-            return Err(Refusal::LimitsNotSet);
-        }
         let id = provider.id();
+        let pays = id.pays();
+        if terms.limits.unset(pays) {
+            return Err(Refusal::not_set(pays));
+        }
         let model = terms.prices.model(id, &request.model);
-        if model.price.is_none() && terms.limits.any() {
+        let price = price_of(id, model.price);
+        if pays == Pays::Money && price.is_none() && terms.limits.any() {
             return Err(Refusal::PriceUnknown);
         }
         let Quote { reserve, context } = quote(id, &request, terms.prices, terms.known);
@@ -244,31 +274,41 @@ impl<'a> Call<'a> {
                 window,
             });
         }
-        let reservation = Reservation::make(
-            terms.limits,
-            terms.day,
-            terms.burst,
-            reserve,
-            terms.approval,
-        )
-        .map_err(|over| match over {
-            Over::Burst(ask) => Refusal::Ask(ask),
-            Over::Day { spent, limit } => Refusal::DailyStop {
-                reserve: reserve.unwrap_or_default(),
-                spent,
-                limit,
-            },
-        })?;
+        let Terms {
+            limits,
+            day,
+            burst,
+            approval,
+            ..
+        } = terms;
+        let reservation = match pays {
+            Pays::Money => Reservation::make(limits, day, burst, reserve, approval).map_err(
+                |over| match over {
+                    Over::Burst(ask) => Refusal::Ask(ask),
+                    Over::Day { spent, limit } => Refusal::DailyStop {
+                        reserve: reserve.unwrap_or_default(),
+                        spent,
+                        limit,
+                    },
+                },
+            )?,
+            Pays::Plan => {
+                Reservation::on_a_plan(&limits.plan, day, burst).map_err(|over| match over {
+                    OverPlan::Burst(ask) => Refusal::PlanAsk(ask),
+                    OverPlan::Day { used, limit } => Refusal::PlanDailyStop { used, limit },
+                })?
+            }
+        };
         Ok(Self {
             provider,
             request,
-            price: model.price,
+            price,
             reservation,
             context,
         })
     }
 
-    /// The most it can cost. None when the model has no price.
+    /// The most it can cost. None when the model has no price or a plan pays.
     pub fn reserve(&self) -> Option<MicroUsd> {
         self.reservation.amount()
     }
@@ -393,8 +433,8 @@ impl Reply<'_> {
     /// Ends the reply, closing the connection if it is still open, and puts its
     /// cost into the ledgers.
     pub fn finish(self) -> Settlement {
-        let trusted = self.call.provider.id().counts_truly();
-        let believed = trusted || is_possible(&self.call.request, &self.usage);
+        let id = self.call.provider.id();
+        let believed = id.counts_truly() || is_possible(&self.call.request, &self.usage);
         let Call {
             request,
             price,
@@ -414,17 +454,22 @@ impl Reply<'_> {
                 basis: CostBasis::Measured,
                 known: None,
                 takes_tools: None,
-                approval: reservation.settle(Some(MicroUsd::ZERO)),
+                approval: reservation.give_back(),
             };
         }
         let usage = if believed {
             self.usage
         } else {
-            tracing::warn!("a proxy reported more tokens than the request can have used");
+            let provider = id.as_str();
+            tracing::warn!(
+                provider,
+                "a provider reported more tokens than the request can have used"
+            );
             Usage::default()
         };
         let measured = |price: &Price| price.of(&usage, usage.output_tokens?);
         let (cost, basis) = match &price {
+            None if id.pays() == Pays::Plan => (None, CostBasis::Plan),
             None => (None, CostBasis::Unknown),
             Some(price) => match measured(price) {
                 Some(cost) => (Some(cost), CostBasis::Measured),

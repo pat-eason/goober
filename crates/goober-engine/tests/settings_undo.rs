@@ -446,6 +446,8 @@ fn settings_replay() {
         "limits.set",
         json!({"burst_ask": "off", "daily_stop": {"micro_usd": 7}}),
     );
+    let for_plans = json!({"burst_ask": {"requests": 7}, "daily_stop": "off"});
+    app.call("limits.set_plan", for_plans.clone());
     app.value("links.allow_site", json!({"host": "example.com"}));
     let message = said(&mut app);
     tool(&mut app, &message, one("look.space", json!("roomy")));
@@ -454,10 +456,11 @@ fn settings_replay() {
     let before = app.value("settings.get", json!({}));
     let changes = "SELECT key, undone_seq IS NOT NULL FROM setting_change ORDER BY seq";
     let changes = app.query(changes);
-    assert_eq!(changes.len(), 13);
+    assert_eq!(changes.len(), 15);
     assert_eq!(changes.iter().filter(|it| it[1] == "1").count(), 3);
     assert_eq!(app.call("test.rebuild", json!({})), true);
     assert_eq!(app.value("settings.get", json!({})), before);
+    assert_eq!(app.call("limits.get_plan", json!({})), for_plans);
     assert_eq!(before["look.size"], 12);
     assert_eq!(before["look.strip"], "left");
     assert_eq!(before["look.space"], "compact");

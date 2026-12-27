@@ -14,13 +14,13 @@
 //! and the request leaves once.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use goober_chat::AgentId;
 use goober_chat::burst::Burst;
 use goober_chat::call::Refusal;
 use goober_chat::money::MicroUsd;
-use goober_chat::provider::StopReason;
+use goober_chat::provider::{ProviderError, StopReason};
 use goober_chat::spend::{Approval, AskReason, Ledger};
 use goober_protocol::chat::{Burst as WireBurst, ContinueBurst};
 use goober_protocol::workspace::Versioned;
@@ -29,7 +29,7 @@ use tokio::sync::{oneshot, watch};
 
 use super::history::{self, Place};
 use super::till::{Belongs, Held, How, Order, Stop, whole};
-use super::turn::{Turn, note};
+use super::turn::{Turn, believable, note};
 use super::{Chat, ChatError, lock, look_up, messages, told};
 use crate::services::workspace::{Rows, participants};
 use crate::services::{decisions, tasks, threads};
@@ -258,26 +258,33 @@ impl Chat {
                 approval: Option::take(&mut approval),
                 shown: None,
             };
-            let held = match self.inner.till.call(order, &mut turn, stop.clone()).await {
+            let (question, held) = match self.inner.till.call(order, &mut turn, stop.clone()).await
+            {
                 Ok(done) => {
                     if let Some(known) = done.known {
                         let mut all = lock(&self.inner.known);
                         let of = (place.session.clone(), agent.clone());
                         all.entry(of).or_default().add(known);
                     }
-                    return match done.how {
-                        How::Stopped(by) => Next::Stop(by),
+                    match done.how {
+                        // The others would only hear the same, and nobody but the
+                        // user may decide to go on with something else.
+                        How::Failed(ProviderError::PlanUsedUp { resets_at }) => {
+                            (Asking::used_up(resets_at), None)
+                        }
+                        How::Stopped(by) => return Next::Stop(by),
                         How::Done(StopReason::EndTurn) => {
                             // The message is stored by now, whatever comes of
                             // this.
                             tasks::collect(&self.inner.database, turn.message.clone()).await;
                             decisions::collect(&self.inner.database, turn.message.clone()).await;
-                            Next::GoOn
+                            return Next::GoOn;
                         }
-                        _ => Next::GoOn,
-                    };
+                        _ => return Next::GoOn,
+                    }
                 }
                 Err(Held::Store(err)) => return fault(err),
+                Err(Held::Stopped) => return Next::Stop(stop.by().unwrap_or(Actor::System)),
                 Err(Held::Refused(Refusal::ContextFull { tokens, window })) => {
                     // Nothing the user could change makes it shorter.
                     let event = turn.missing("context_full", Some((tokens, window)));
@@ -286,19 +293,12 @@ impl Chat {
                         Err(err) => fault(err),
                     };
                 }
-                Err(held) => held,
+                Err(held) => (Asking::about(&held), Some(held)),
             };
             drop(turn);
-            let asked = match &held {
-                Held::Stopped => Ok(Answer::Stopped(stop.by().unwrap_or(Actor::System))),
-                held => {
-                    let question = Asking::about(held);
-                    self.ask(place, burst_id, &agent, question, stop.clone())
-                        .await
-                }
-            };
-            match asked {
-                Ok(Answer::Yes) => approval = yes(held),
+            let asked = self.ask(place, burst_id, &agent, question, stop.clone());
+            match asked.await {
+                Ok(Answer::Yes) => approval = held.and_then(yes),
                 Ok(Answer::Stopped(by)) => return Next::Stop(by),
                 Err(err) => return fault(err),
             }
@@ -512,31 +512,48 @@ fn close(
     messages::one_burst(tx, burst)
 }
 
-/// What the request may cost, if that was the question.
+/// What the request may cost, if that was the question. How many more requests
+/// may go to a plan is a matter of the whole burst, which keeps it itself.
 fn yes(held: Held) -> Option<Approval> {
     match held {
         Held::Refused(Refusal::Ask(ask)) => Some(ask.approve()),
+        Held::Refused(Refusal::PlanAsk(ask)) => {
+            ask.approve();
+            None
+        }
         _ => None,
     }
 }
 
-/// A question, as it is stored.
+/// A question, as it is stored. It has amounts of money or numbers of requests,
+/// and never both.
+#[derive(Default)]
 struct Asking {
     code: &'static str,
     reason: Option<&'static str>,
     reserve: Option<MicroUsd>,
     spent: Option<MicroUsd>,
     limit: Option<MicroUsd>,
+    requests: Option<u64>,
+    requests_limit: Option<u64>,
+    requests_more: Option<u64>,
+    /// Milliseconds since 1970.
+    resets_at: Option<i64>,
 }
 
 impl Asking {
+    fn used_up(resets_at: Option<SystemTime>) -> Self {
+        Self {
+            code: "plan_used_up",
+            resets_at: resets_at.and_then(believable),
+            ..Self::default()
+        }
+    }
+
     fn about(held: &Held) -> Self {
         let plain = |code| Self {
             code,
-            reason: None,
-            reserve: None,
-            spent: None,
-            limit: None,
+            ..Self::default()
         };
         match held {
             Held::Refused(Refusal::Ask(ask)) => Self {
@@ -549,6 +566,7 @@ impl Asking {
                 reserve: Some(ask.reserve),
                 spent: Some(ask.spent),
                 limit: Some(ask.limit),
+                ..Self::default()
             },
             Held::Refused(Refusal::DailyStop {
                 reserve,
@@ -560,6 +578,17 @@ impl Asking {
                 limit: Some(*limit),
                 ..plain("daily_stop")
             },
+            Held::Refused(refusal @ Refusal::PlanAsk(ask)) => Self {
+                requests: Some(ask.used),
+                requests_limit: Some(ask.limit),
+                requests_more: Some(ask.more),
+                ..plain(refusal.code())
+            },
+            Held::Refused(refusal @ Refusal::PlanDailyStop { used, limit }) => Self {
+                requests: Some(*used),
+                requests_limit: Some(*limit),
+                ..plain(refusal.code())
+            },
             Held::Refused(refusal) => plain(refusal.code()),
             Held::NoKey => plain("no_key"),
             Held::NoAddress => plain("no_address"),
@@ -567,12 +596,13 @@ impl Asking {
             Held::Keys(code) => plain(code),
             Held::NoProvider => plain("provider_unavailable"),
             // These are not asked about.
-            Held::Dearer(_) | Held::Stopped | Held::Store(_) => plain("internal"),
+            Held::Dearer(..) | Held::Stopped | Held::Store(_) => plain("internal"),
         }
     }
 
     fn event(&self, burst: &Id, place: &Place, agent: &Id) -> NewEvent {
         let amount = |amount: Option<MicroUsd>| amount.map(|amount| whole(amount.get())).into();
+        let count = |count: Option<u64>| count.map(whole).into();
         NewEvent::new(Actor::System, "burst.waiting", "burst", burst)
             .data("session_id", &place.session)
             .data("thread_id", place.thread.as_ref())
@@ -590,6 +620,10 @@ impl Asking {
                     ("question_reserve", amount(self.reserve)),
                     ("question_spent", amount(self.spent)),
                     ("question_limit", amount(self.limit)),
+                    ("question_requests", count(self.requests)),
+                    ("question_requests_limit", count(self.requests_limit)),
+                    ("question_requests_more", count(self.requests_more)),
+                    ("question_resets_at", self.resets_at.into()),
                 ],
             ))
     }
@@ -604,6 +638,10 @@ fn no_question() -> impl Iterator<Item = (&'static str, Value)> {
         "question_reserve",
         "question_spent",
         "question_limit",
+        "question_requests",
+        "question_requests_limit",
+        "question_requests_more",
+        "question_resets_at",
     ]
     .into_iter()
     .map(|column| (column, Value::NULL))

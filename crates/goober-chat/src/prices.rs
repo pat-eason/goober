@@ -41,7 +41,8 @@ impl Rates {
         let write = match provider {
             ProviderId::Anthropic => input.times(2, 1),
             ProviderId::OpenAi => input.times(5, 4),
-            ProviderId::Fireworks => input,
+            // A plan has no prices, so nobody enters one.
+            ProviderId::Fireworks | ProviderId::ClaudePlan => input,
             // Any company can be behind it, so the dearest of them all.
             ProviderId::LiteLlm => input.times(2, 1),
         };
@@ -88,7 +89,10 @@ impl Price {
             let percent = match provider {
                 ProviderId::Anthropic => REGIONAL_PERCENT,
                 // What somebody enters for a model of a proxy is all there is.
-                ProviderId::OpenAi | ProviderId::Fireworks | ProviderId::LiteLlm => FULL_PERCENT,
+                ProviderId::OpenAi
+                | ProviderId::Fireworks
+                | ProviderId::LiteLlm
+                | ProviderId::ClaudePlan => FULL_PERCENT,
             };
             cost(&parts, percent)
         };
@@ -328,6 +332,7 @@ mod tests {
                 ProviderId::Fireworks => "https://docs.fireworks.ai/",
                 // What a proxy calls its models says nothing about a price.
                 ProviderId::LiteLlm => panic!("{id} can have no price of ours"),
+                ProviderId::ClaudePlan => panic!("{id} is paid for by the month"),
             };
             assert!(row.source.starts_with(official), "{id}: {}", row.source);
             let date = row.as_of.as_bytes();
@@ -374,6 +379,7 @@ mod tests {
                 ProviderId::Fireworks => "https://docs.fireworks.ai/",
                 // It can be any model at all.
                 ProviderId::LiteLlm => panic!("nobody knows"),
+                ProviderId::ClaudePlan => panic!("no tools go to it"),
             };
             assert!(row.source.starts_with(official), "{}", row.source);
             assert_eq!(row.as_of.len(), 10, "{}", row.as_of);

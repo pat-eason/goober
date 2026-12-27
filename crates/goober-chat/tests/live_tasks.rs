@@ -13,7 +13,7 @@ use goober_chat::context::{Entry, Speaker, Viewer, render};
 use goober_chat::money::MicroUsd;
 use goober_chat::prices::Prices;
 use goober_chat::provider::{Anthropic, Chunk, StopReason};
-use goober_chat::spend::{Ledger, Limit, Limits};
+use goober_chat::spend::{Ledger, Limit, Limits, PlanLimits};
 use goober_chat::{AgentId, Handle};
 use goober_secrets::Secret;
 use goober_tasks::block;
@@ -75,6 +75,7 @@ impl Agents {
         let limits = Limits {
             burst_ask: Limit::Off,
             daily_stop: Limit::Amount(MicroUsd::new(BUDGET)),
+            plan: PlanLimits::UNSET,
         };
         let prices = Prices::built_in();
         let terms = Terms {
