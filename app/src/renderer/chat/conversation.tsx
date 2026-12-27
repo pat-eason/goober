@@ -22,7 +22,7 @@ import { readingOf, useReadings } from "../context-meter/data.ts";
 import { plainName, written } from "../identifiers/names.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
-import { limitsChosen } from "../settings/limits-first.ts";
+import { limitsChosen, useUnits } from "../settings/limits-first.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Empty } from "../settings/parts/parts.tsx";
 import {
@@ -197,6 +197,7 @@ function Open({
   const shown = useShown(conversation);
   const unsent = useUnsent(line);
   const limits = useLimits();
+  const units = useUnits(session.agents);
   const { all, lead, others, handles } = useParticipants(session);
   const log = useRef<LogHandle>(null);
   const field = useRef<ComposerHandle>(null);
@@ -242,13 +243,13 @@ function Open({
   const send = useCallback(
     (text: string): boolean => {
       // The text stays in the field and is there again on the way back.
-      if (!limitsChosen(limits)) return false;
+      if (!limitsChosen(limits, units)) return false;
       void outbox.send(line, text, conversation.messages());
       log.current?.toEnd();
       announce("Sent.");
       return true;
     },
-    [limits, line, conversation],
+    [limits, units, line, conversation],
   );
   const say = isOpen ? send : undefined;
   const item = useCallback(

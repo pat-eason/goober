@@ -1,73 +1,81 @@
-import type { SetLimits, SpendLimit } from "@goober/protocol";
 import { useEffect, useRef, useState } from "react";
+import {
+  areChosen,
+  isUntouched,
+  type Limits,
+  pairOf,
+  type Unit,
+} from "../nav/data/limits.ts";
 import { Refusal } from "../nav/data/problems.ts";
 import { setLimits, useLimits } from "../nav/data/workspace.ts";
+import { useChosenPlans } from "../providers/place-facts.ts";
+import { EXTRA_USAGE } from "../providers/place-words.ts";
 import { addressOf } from "../shell/routes.ts";
-import { bothChosen, FIRST } from "./limits-first.ts";
-import { formatDollars, parseDollars, showDollars } from "./money.ts";
+import {
+  type LimitCard as Card,
+  COUNTED,
+  COUNTS_AS,
+  fieldName,
+  type Limit,
+} from "./limit-units.ts";
+import { FIRST } from "./limits-first.ts";
 import { announce, focusAfterOpening } from "./parts/messages.ts";
 import {
   About,
   Button,
   ButtonLink,
+  Section as Part,
   Problem,
   useSaving,
 } from "./parts/parts.tsx";
 import type { Section } from "./section.ts";
 
-export const ASK = {
-  id: "limits.burst_ask",
-  label: "Ask me first",
-  note: "When one message and its replies would pass this",
-} as const;
-export const DAY = {
-  id: "limits.daily_stop",
-  label: "Stop for the day",
-  note: "Nothing more is sent until you raise it",
-} as const;
-
-function Limits({ rest }: { rest: readonly string[] }) {
+function LimitsPage({ rest }: { rest: readonly string[] }) {
   const limits = useLimits();
-  const cards = useRef<HTMLDivElement>(null);
+  return limits && <Pairs limits={limits} rest={rest} />;
+}
+
+function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
+  const plans = useChosenPlans();
+  // What the user has comes first.
+  const units: readonly Unit[] =
+    plans.length > 0 ? ["replies", "dollars"] : ["dollars", "replies"];
   const first = rest[0] === FIRST;
-  const known = limits !== undefined;
+  /** Those that somebody was sent for: one of the two is there already. */
+  const [wanted] = useState(() => {
+    const open = units.filter((unit) => !areChosen(limits, [unit]));
+    const half = open.filter((unit) => !isUntouched(limits, [unit]));
+    return half.length > 0 ? half : open.slice(0, 1);
+  });
+  const isChosen = areChosen(limits, wanted);
+  const cards = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!first || !known) return;
+    if (!first) return;
     focusAfterOpening(
-      cards.current?.querySelector<HTMLElement>("[data-unchosen] input"),
+      cards.current?.querySelector<HTMLElement>(
+        "[data-wanted] [data-unchosen] input",
+      ),
     );
-  }, [first, known]);
-  if (limits === undefined) return null;
-  const chosen = bothChosen(limits);
-  const off = limits.burst_ask === "off" && limits.daily_stop === "off";
+  }, [first]);
   return (
     <>
-      {first && !chosen && (
+      {first && !isChosen && (
         <p className="card">
           Before Goober sends anything to a model, choose both limits. No limit
           is a choice too.
         </p>
       )}
-      <div className="stack limits" ref={cards}>
-        <LimitCard
-          {...ASK}
-          limit={limits.burst_ask}
-          save={(burst_ask) => setLimits({ burst_ask })}
-        />
-        <LimitCard
-          {...DAY}
-          limit={limits.daily_stop}
-          save={(daily_stop) => setLimits({ daily_stop })}
-        />
+      <div className="stack" ref={cards}>
+        {units.map((unit) => (
+          <div key={unit} data-wanted={wanted.includes(unit) || undefined}>
+            <Pair unit={unit} limits={limits} />
+            {unit === "replies" && plans.includes("claude_plan") && (
+              <p className="note">{EXTRA_USAGE}</p>
+            )}
+          </div>
+        ))}
       </div>
-      <p className="soft" role="status">
-        {!chosen
-          ? "Until both are chosen, agents can't answer and nothing is spent."
-          : off
-            ? "Both limits are off, so nothing stops spending."
-            : "A change applies from the next message."}
-      </p>
-      {first && chosen && rest[1] !== undefined && (
+      {first && isChosen && rest[1] !== undefined && (
         <div className="buttons">
           <ButtonLink weight="main" href={addressOf(rest[1], ...rest.slice(2))}>
             Go back to where you were
@@ -78,48 +86,92 @@ function Limits({ rest }: { rest: readonly string[] }) {
   );
 }
 
+const NOT_CHOSEN: Readonly<Record<Unit, string>> = {
+  replies: "Until both are chosen, agents on a plan can't answer.",
+  dollars:
+    "Until both are chosen, agents with a key can't answer and nothing is spent.",
+};
+
+function Pair({ unit, limits }: { unit: Unit; limits: Limits }) {
+  const { heading, cards, nothingStops } = COUNTED[unit];
+  const pair = pairOf(limits, unit);
+  return (
+    <Part
+      title={heading}
+      note={unit === "replies" ? COUNTS_AS : "Your API keys and your LiteLLM."}
+    >
+      <div className="stack limits">
+        {cards.map((card, at) => (
+          <LimitCard
+            key={card.id}
+            unit={unit}
+            card={card}
+            limit={pair[at] ?? null}
+            save={(limit) => setLimits(changeOf(unit, { [card.name]: limit }))}
+          />
+        ))}
+      </div>
+      <p className="soft" role="status">
+        {pair.includes(null)
+          ? NOT_CHOSEN[unit]
+          : pair.every((limit) => limit === "off")
+            ? nothingStops
+            : "A change applies from the next message."}
+      </p>
+    </Part>
+  );
+}
+
+/** A change of one of the pairs, for the engine. */
+export const changeOf = (
+  unit: Unit,
+  change: Partial<Record<Card["name"], Limit>>,
+): Parameters<typeof setLimits>[0] =>
+  (unit === "dollars" ? change : { plan: change }) as Parameters<
+    typeof setLimits
+  >[0];
+
 /**
  * An amount, off, or not chosen yet, which looks different from off. The app
  * never fills in an amount: turning a limit on waits until there is one.
  */
 function LimitCard({
-  id,
-  label,
-  note,
+  unit,
+  card,
   limit,
   save,
 }: {
-  id: string;
-  label: string;
-  note: string;
-  limit: SpendLimit | null;
-  save: (limit: NonNullable<SetLimits["burst_ask"]>) => Promise<void>;
+  unit: Unit;
+  card: Card;
+  limit: Limit | null;
+  save: (limit: Limit) => Promise<void>;
 }) {
-  const stored =
-    limit === null || limit === "off" ? "" : formatDollars(limit.micro_usd);
+  const { id, label, note, before, after } = card;
+  const { parse, format, show, wrong } = COUNTED[unit];
+  const stored = format(limit);
   const [typed, setTyped] = useState<string>();
   const [turningOn, setTurningOn] = useState(false);
   const { problem, run, forget } = useSaving("Not saved.");
   const amount = useRef<HTMLInputElement>(null);
   const on = limit !== "off" || turningOn;
 
-  const store = async (next: SpendLimit) => {
+  const store = async (next: Limit) => {
     const sent = typed;
     if (!(await run(() => save(next)))) return;
     // Unless the user has gone on typing.
     setTyped((now) => (now === sent ? undefined : now));
     setTurningOn(false);
-    const said = next === "off" ? "off" : showDollars(next.micro_usd);
-    announce(`${label}: ${said}.`);
+    const said = [show(next), next !== "off" && after].filter(Boolean);
+    announce(`${label}: ${said.join(" ")}.`);
   };
   const commit = () => {
     const text = typed ?? stored;
     if (text === stored && text !== "") return setTyped(undefined);
-    const micro_usd = parseDollars(text);
-    if (micro_usd !== undefined) return void store({ micro_usd });
+    const next = parse(text);
+    if (next !== undefined) return void store(next);
     void run(async () => {
       throw new Refusal(
-        `Enter an amount such as 2.50, up to a million dollars, or ${limit === null ? "choose no limit" : "turn the limit off"}.`,
+        `${wrong}, or ${limit === null ? "choose no limit" : "turn the limit off"}.`,
       );
     });
   };
@@ -130,6 +182,11 @@ function LimitCard({
     if (!on && limit !== "off") void store("off");
     if (on) requestAnimationFrame(() => amount.current?.focus());
   };
+  const about = turningOn
+    ? "Enter an amount. Until then it stays off."
+    : on
+      ? note
+      : "Off";
 
   return (
     <div
@@ -138,7 +195,10 @@ function LimitCard({
       data-unchosen={limit === null || undefined}
     >
       {limit === null ? (
-        <About name={label} note={`${note}. Not chosen yet.`} />
+        <About
+          name={label}
+          note={note ? `${note}. Not chosen yet.` : "Not chosen yet."}
+        />
       ) : (
         <label className="limit">
           <input
@@ -146,16 +206,7 @@ function LimitCard({
             checked={on}
             onChange={({ target }) => turn(target.checked)}
           />
-          <About
-            name={label}
-            note={
-              turningOn
-                ? "Enter an amount. Until then it stays off."
-                : on
-                  ? note
-                  : "Off"
-            }
-          />
+          <About name={label} {...(about && { note: about })} />
         </label>
       )}
       <form
@@ -165,15 +216,17 @@ function LimitCard({
           commit();
         }}
       >
-        <span className="soft" aria-hidden="true">
-          $
-        </span>
+        {before && (
+          <span className="soft" aria-hidden="true">
+            {before}
+          </span>
+        )}
         <input
           ref={amount}
           className="input amount"
-          inputMode="decimal"
+          inputMode={unit === "dollars" ? "decimal" : "numeric"}
           autoComplete="off"
-          aria-label={`${label}, dollars`}
+          aria-label={fieldName(card)}
           aria-invalid={problem !== undefined || undefined}
           disabled={!on}
           value={typed ?? stored}
@@ -186,6 +239,7 @@ function LimitCard({
             if (limit !== null && typed !== undefined) commit();
           }}
         />
+        {after && <span aria-hidden="true">{after}</span>}
         {limit === null && (
           <>
             <Button type="submit">Set</Button>
@@ -203,33 +257,40 @@ function LimitCard({
 /** How much a day, in the list of sections. */
 function Hint() {
   const limits = useLimits();
+  const plans = useChosenPlans();
   if (limits === undefined) return null;
-  if (!bothChosen(limits)) return "Not chosen";
-  const { daily_stop } = limits;
-  if (daily_stop === null || daily_stop === "off") return "No daily limit";
-  return `${showDollars(daily_stop.micro_usd)} a day`;
+  const units: Unit[] = plans.length > 0 ? ["replies"] : [];
+  if (plans.length === 0 || areChosen(limits, ["dollars"]))
+    units.push("dollars");
+  if (!areChosen(limits, units)) return "Not chosen";
+  const said = units.flatMap((unit) => {
+    const [, stops] = pairOf(limits, unit);
+    if (stops === null || stops === "off") return [];
+    const amount = COUNTED[unit].show(stops);
+    return [unit === "replies" ? `${amount} replies` : amount];
+  });
+  return said.length === 0 ? "No daily limit" : `${said.join(", ")} a day`;
 }
+
+const OTHER_WORDS = {
+  replies: ["plan", "subscription", "replies", "requests", "usage"],
+  dollars: ["spending", "money", "cost", "budget", "dollars", "daily"],
+} as const;
 
 export const limits: Section = {
   id: "limits",
-  label: "Spending limits",
-  title: "Spending limits",
-  lead: "For chat agents that use your API keys or your LiteLLM.",
-  synonyms: ["budget", "stop spending", "how much it costs"],
-  controls: [
-    {
-      id: ASK.id,
-      label: ASK.label,
-      kind: "amount",
-      synonyms: ["spending", "money", "cost", "budget", "dollars", "message"],
-    },
-    {
-      id: DAY.id,
-      label: DAY.label,
-      kind: "amount",
-      synonyms: ["spending", "money", "cost", "budget", "dollars", "daily"],
-    },
-  ],
-  Component: Limits,
+  label: "Limits",
+  title: "Limits",
+  lead: "For chat agents: when Goober asks you first, and when it stops for the day.",
+  synonyms: ["spending limits", "budget", "stop spending", "how much it costs"],
+  controls: (["dollars", "replies"] as const).flatMap((unit) =>
+    COUNTED[unit].cards.map(({ id, label, after }) => ({
+      id,
+      label: after ? `${label} so many ${after}` : label,
+      kind: "amount" as const,
+      synonyms: OTHER_WORDS[unit],
+    })),
+  ),
+  Component: LimitsPage,
   Hint,
 };
