@@ -197,10 +197,14 @@ impl Reading {
     /// Whether the reply is complete, now that the program has ended.
     pub(super) fn ended(&mut self, how: Ending) -> Result<(), ProviderError> {
         match (how, self.answer) {
-            (Ending::Silent { organization }, _) => Err(ProviderError::Plan(match organization {
-                true => PlanFault::NotAllowed,
-                false => PlanFault::Unfit,
-            })),
+            // Whatever it has said about itself. With a part of an answer it cannot be
+            // true.
+            (Ending::Unread { organization }, Answer::NotBegun) => {
+                Err(ProviderError::Plan(match organization {
+                    true => PlanFault::NotAllowed,
+                    false => PlanFault::Unfit,
+                }))
+            }
             (Ending::Good, Answer::Done(reason)) if self.has_result => {
                 self.chunks.push_back(Chunk::Done(reason));
                 Ok(())

@@ -82,10 +82,10 @@ pub enum Heard {
 pub enum Ending {
     Good,
     Bad,
-    /// It has said nothing, and has not read what it was given. `organization`:
-    /// this Mac has settings of an organization that do not go together with how
-    /// it was started.
-    Silent {
+    /// It has not read anything of what it was given, or was given nothing yet.
+    /// `organization`: this Mac has settings of an organization that do not go
+    /// together with how it was started.
+    Unread {
         organization: bool,
     },
 }
