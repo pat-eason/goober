@@ -468,8 +468,20 @@ const SENTENCES: Record<string, string> = {
   secret_not_text:
     "What the Keychain has under this name isn't a key. Add the key again.",
 
+  // Agents on a ChatGPT plan, in the words of docs/CHATGPT.md.
+  chatgpt_off:
+    "Agents on a ChatGPT plan are switched off in Goober's settings. Switch them on there to use them.",
+  chatgpt_signed_out:
+    "You aren't signed in with ChatGPT. Sign in to use agents on your ChatGPT plan.",
+  chatgpt_unreachable:
+    "Goober couldn't reach OpenAI to renew your sign-in with ChatGPT. You are still signed in. Check your internet connection and try again.",
+  chatgpt_keychain:
+    "The Mac Keychain didn't let Goober use your sign-in with ChatGPT. Unlock it, or allow Goober when macOS asks, and try again.",
+  chatgpt_setting_unread:
+    "Goober couldn't read its own settings, so it didn't use your sign-in with ChatGPT. You are still signed in. Try again, and restart Goober if that doesn't help.",
+
   // Money.
-  limits_not_set: "Choose both spending limits first. Either can be off.",
+  limits_not_set: "Choose both limits in dollars first. Either can be off.",
   amount_too_large: "That's too much. The most is a million dollars.",
   price_unknown:
     "Goober doesn't know what this model costs, and can't keep to your limits without that.",
