@@ -6,6 +6,7 @@
 // terminal is never taken off the page and connected again, wherever its tab goes.
 
 import type {
+  CodingRun,
   LayoutNode,
   LayoutStack,
   LayoutTab,
@@ -25,6 +26,8 @@ import { useSetting } from "../nav/data/workspace.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { call } from "../shell/engine.ts";
 import { SlotGate } from "../shell/slots.tsx";
+import type { Runnable } from "../tools/names.ts";
+import { useUsualTool } from "../tools/usual.ts";
 import type { Area } from "./data/area.ts";
 import { useArea, useOnDisplay } from "./data/areas.ts";
 import { newIds } from "./data/ids.ts";
@@ -44,6 +47,7 @@ import {
   kindOf,
   useFacts,
 } from "./kinds/kinds.ts";
+import { goOnWith, startRun, tellWhyNot } from "./kinds/start-run.ts";
 import { startTerminal } from "./kinds/terminal.tsx";
 import { keepFile } from "./layout/open.ts";
 import {
@@ -267,6 +271,19 @@ function Panes({
     starting.current = starting.current.then(next);
   };
 
+  const usualTool = useUsualTool(project);
+  const startTool = (tool: Runnable) => {
+    if (project === undefined) {
+      toast({ text: "A coding tool works in a project. Open one first." });
+      return;
+    }
+    startRun(area, project, tool, "pane_in_use").catch((error) =>
+      tellWhyNot(tool, error),
+    );
+  };
+  const goOn = (run: CodingRun) =>
+    void goOnWith(area, run.id).catch((error) => tellWhyNot(run.tool, error));
+
   const remove = (tab: LayoutTab) =>
     area.change((now) => withoutTab(now, tab.id), { again: true });
   // The engine takes a moment to find out. Who presses the key twice in it means
@@ -484,6 +501,7 @@ function Panes({
 
   const act: Record<AreaAction, () => void> = {
     new_terminal: () => start("pane_in_use"),
+    new_run: () => startTool(usualTool),
     split_right: () => start("split_right"),
     split_below: () => start("split_below"),
     close_tab: () => front && close(front),
@@ -700,7 +718,14 @@ function Panes({
           at={overlay.at}
           project={project}
           isNarrow={isNarrow}
+          layout={layout}
+          session={
+            place !== "home" && "session" in place ? place.session : undefined
+          }
           open={() => start("pane_in_use")}
+          usualTool={usualTool}
+          startTool={startTool}
+          goOn={goOn}
           plan={
             place !== "home" && "session" in place
               ? () => openPlan(place.session)

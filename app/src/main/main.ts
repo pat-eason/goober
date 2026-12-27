@@ -27,6 +27,9 @@ import {
 import { Pages } from "./ipc.ts";
 import { LookNote } from "./look.ts";
 import { setMenu } from "./menu.ts";
+import { Mac } from "./notifications/mac.ts";
+import { Notifier } from "./notifications/notifier.ts";
+import { WaitingWatch } from "./notifications/watch.ts";
 // A packaged app has another file of that directory here. See bundle.ts.
 import { variant } from "./variant/development.ts";
 import { createWindow } from "./window.ts";
@@ -132,6 +135,7 @@ async function run(): Promise<void> {
   const bundle = loadBundle(join(__dirname, "renderer"));
   session.protocol.handle(SCHEME, (request) => respond(bundle, request));
 
+  const mac = new Mac(variant.notifies);
   let window: BrowserWindow | undefined;
   const show = () => {
     if (window !== undefined) {
@@ -147,6 +151,9 @@ async function run(): Promise<void> {
       ground: look.ground,
     });
     pages.admit(window.webContents);
+    // Its name is the app's and never that of a page.
+    window.on("page-title-updated", (event) => event.preventDefault());
+    mac.name(window);
     window.once("closed", () => {
       window = undefined;
     });
@@ -162,6 +169,21 @@ async function run(): Promise<void> {
     look.flush();
     void link.close().finally(() => app.exit(0));
   });
+
+  const notifier = new Notifier({
+    desktop: mac,
+    invoke: (method, params) => link.invoke(method, params),
+    goTo(id) {
+      show();
+      // The app that was in front stays there otherwise.
+      if (appears === "shown") app.focus({ steal: true });
+      pages.notified({ show: id });
+    },
+    failed: () => pages.notified({ failed: true }),
+    log,
+  });
+  app.on("browser-window-focus", () => notifier.inFront());
+  new WaitingWatch(link, (all) => notifier.take(all)).start();
 
   link.open();
   show();

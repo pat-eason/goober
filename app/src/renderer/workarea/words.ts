@@ -66,7 +66,11 @@ export function spokenName(
   mark: WaitingMark | undefined,
 ): string {
   const name = fullName(facts);
-  return inOne(name, kindWord(kind, name), stateWords(facts, mark));
+  const [what, state] = [kindWord(kind, name), stateWords(facts, mark)];
+  // How it ended is written behind its name. So it is said in that order, for
+  // whoever says to the Mac what to click.
+  const isWritten = facts.over && mark === undefined;
+  return isWritten ? inOne(name, state, what) : inOne(name, what, state);
 }
 
 /**

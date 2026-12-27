@@ -124,7 +124,7 @@ function Row({
     <li>
       <a href={placeOf.session(session.id)}>
         <span className="home-track">
-          {state !== undefined && <Mark state={state.mark} />}
+          {state?.mark !== undefined && <Mark state={state.mark} />}
         </span>
         <span className="home-what">
           <SessionName of={session} />{" "}

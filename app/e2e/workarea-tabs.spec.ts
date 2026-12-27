@@ -1188,7 +1188,7 @@ test("terminals_home_layout: the screen of terminals is one place, for terminals
   const { desk, project, session } = await talkIn(ws);
   const { page } = desk;
   await page.getByRole("link", { name: "Terminals" }).click();
-  await expect(page.getByText("No terminal is open here")).toBeVisible();
+  await expect(page.getByText("No terminal in your home folder")).toBeVisible();
   expect(await hash(page)).toBe("#/terminals");
   await desk.terminalBy("Meta+t");
   await desk.shows("[Terminal 1]");

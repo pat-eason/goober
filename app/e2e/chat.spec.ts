@@ -750,7 +750,7 @@ test("purge_message: it asks, the text is gone everywhere, and its place stays",
   await expect(messages(page).first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
   // Those that change nothing come first.
-  for (const name of ["Copy", "Branch from", "Delete"]) {
+  for (const name of ["Copy", "Hand off from", "Branch from", "Delete"]) {
     await page.keyboard.press("Tab");
     await expect(
       reply.getByRole("button", { name: `${name} this message` }),

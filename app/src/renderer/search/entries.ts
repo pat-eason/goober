@@ -207,8 +207,8 @@ const places: readonly Own[] = [
   action(
     "terminals",
     "Terminals",
-    ["shell", "command line", "console"],
-    "The terminals that you have open.",
+    ["shell", "command line", "console", "running", "everything that runs"],
+    "Everything that runs in your projects, and the terminals in your home folder.",
     () => go("terminals"),
   ),
   action(

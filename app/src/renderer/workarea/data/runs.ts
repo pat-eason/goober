@@ -1,7 +1,8 @@
 // The coding runs that the engine has, kept as everything else of the engine is:
 // see nav/data/mirror.ts.
 
-import type { CodingRun, CodingRunState } from "@goober/protocol";
+import type { CodingRun, CodingRunState, Versioned } from "@goober/protocol";
+import { useSyncExternalStore } from "react";
 import { type Kind, Mirror } from "../../nav/data/mirror.ts";
 import { pages, unlessGone } from "../../nav/data/workspace.ts";
 import { call, follow } from "../../shell/engine.ts";
@@ -30,6 +31,13 @@ export function watchRuns(changed: () => void): () => void {
 
 export const readRuns = (): ReadonlyMap<string, CodingRun> =>
   mirror.state().things.runs;
+
+export const useRuns = (): ReadonlyMap<string, CodingRun> =>
+  useSyncExternalStore(watchRuns, readRuns, readRuns);
+
+/** What the engine has just said about one, before the event for it comes. */
+export const learnRun = (answer: Versioned<CodingRun>): void =>
+  mirror.put("runs", answer.value.id, answer);
 
 /** Whether the app knows yet which there are. */
 export const areRunsKnown = (): boolean => mirror.state().phase === "ready";

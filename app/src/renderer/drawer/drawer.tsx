@@ -28,6 +28,7 @@ import {
 } from "react";
 import { explain } from "../nav/data/problems.ts";
 import { toast } from "../settings/parts/messages.ts";
+import { Edge } from "../shell/edge.tsx";
 import { Icon } from "../shell/icons.tsx";
 import { Slot } from "../shell/slots.tsx";
 import type { Area } from "../workarea/data/area.ts";
@@ -38,7 +39,6 @@ import { frontOf, stackOf } from "../workarea/layout/tree.ts";
 import { LEAST_WIDTH, useRoom } from "../workarea/room.ts";
 import { shownOf, useFolders } from "./data/folders.ts";
 import { FIRST_VIEW, isUnused } from "./data/view.ts";
-import { Edge } from "./edge.tsx";
 import { useFit } from "./fit.ts";
 import { Header } from "./header.tsx";
 import {
@@ -251,6 +251,8 @@ export function WithDrawer({
           }}
         >
           <Edge
+            label={DRAWER.width}
+            side="right"
             width={within(sizes.now ?? drawer.width)}
             least={LEAST}
             most={most}

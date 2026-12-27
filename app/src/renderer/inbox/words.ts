@@ -44,6 +44,10 @@ export const inProject = (items: readonly InboxItem[]): string =>
 /** Command and U where there is nowhere to go. */
 export const NOTHING = "Nothing is waiting for you.";
 export const NOTHING_ELSE = "Nothing else is waiting for you.";
+/** For whoever clicked on a notification. */
+export const IS_OVER = "This doesn't wait for you any more.";
+export const NOT_SHOWN =
+  "macOS doesn't show Goober's notifications. You can allow them in System Settings, under Notifications.";
 export const NEXT_LATER = "Goober takes you to what waits once this is closed.";
 
 /** Above the items of each class. */

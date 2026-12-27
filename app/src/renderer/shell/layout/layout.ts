@@ -12,6 +12,14 @@ export interface Layout {
   space: "compact" | "roomy";
 }
 
+/** In pixels. For the look, and while the user is still choosing. */
+export function applySidebarWidth(width: number): void {
+  document.documentElement.style.setProperty("--size-sidebar", `${width}px`);
+}
+
+/** Of the width of the window, as in tokens.css. */
+export const MOST_SIDEBAR = 0.4;
+
 export function applyLayout(layout: Layout): void {
   Object.assign(document.documentElement.dataset, layout);
 }

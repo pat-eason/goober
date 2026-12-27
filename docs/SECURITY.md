@@ -155,9 +155,11 @@ break, because pasted into a terminal that would run its last line. A text of se
 lines still has the breaks between them.
 
 **What the user is still writing** is kept in the memory of the app and in no
-file: drafts, messages that the engine has not confirmed, and the recap or note of a
-thread that has not come back yet. It is there again
-when the window was closed or has crashed, for as long as the app runs. A draft is
+file: drafts, messages that the engine has not confirmed, the recap or note of a
+thread that has not come back yet, and the text that a session is handed off with. It
+is there again when the window was closed or has crashed, for as long as the app runs.
+The text of a handoff is deleted when a build was started with it, and with the message
+or the session that it came from. A draft is
 deleted when it is sent, when the field is emptied, when the text of its session
 is deleted, and when the app quits. A message whose answer was lost is looked for
 in the conversation and is not sent again unless the user says so.
@@ -391,6 +393,15 @@ build that starts from a plan:
   after 30 minutes and with the engine. Of two windows at the same moment one starts it.
 - **Only you.** Both steps take a connection of the app's own. No agent, no text and no
   outside tool can do either, and the assistant can only say where to go.
+- **It takes your click.** The app's main process passes the start on only right after you
+  clicked or pressed a key in that window, which counts once. So a script in a page can't
+  start anything by itself. The button counts only when it has been in its place for half
+  a second with what it is about on the page. So a click that was meant for something
+  else, the second half of a double click and a key that is held start nothing.
+- **You have had all of it on the screen.** In the place of the button is "Read on" until
+  every part of the text was in view once. When something changes, only the parts that say
+  something else have to be. This is remembered by the window, and is gone when it is
+  loaded again. Whether you read it, the app does not know.
 - **Characters that do something.** Those that nobody can see are written out, and so are
   those that the coding tool would take for a file to read or a command to run. Each tool
   has its own. You see them as they are sent, with a word on why.
@@ -538,6 +549,17 @@ What an answer there can do, and who can read it. What it is like to use is in
   kind, ids, times and counts. They get no question, command, name or output, and no
   amount, also not hidden in a version.
 - **What it doesn't stop.** Somebody at your keyboard can answer like you.
+
+## Notifications
+
+- macOS keeps notifications and can show them on a locked screen. So one has
+  Goober's own title for the kind, and the names of the project and the session. A
+  question, a command, a path and the words of an agent are never in it.
+- The app's main process picks those names out of the list of what waits and
+  passes nothing else on. It stores none of it.
+- A click leads to the item. It answers nothing.
+- Only the released app and a development build with a window show notifications.
+  Tests don't.
 
 ## Settings
 
