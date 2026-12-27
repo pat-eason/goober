@@ -15,10 +15,6 @@ const ask = async (): Promise<ClaudePlanState> =>
     {},
   )) as unknown as ClaudePlanState;
 
-/** Whether agents may use it. Only a click of the user's changes that. */
-export const allowClaudePlan = (enabled: boolean): Promise<unknown> =>
-  call("claude_plan.set_enabled" as KnownMethod, { enabled } as never);
-
 interface Look {
   /**
    * What was found last. It stays until there is another answer. `absent` is an

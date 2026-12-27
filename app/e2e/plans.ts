@@ -182,9 +182,11 @@ export class Plans {
           return error ? { error } : { result: told(result) as Thing };
         };
         switch (method) {
-          case "claude_plan.set_enabled": {
+          case "claude_plan.set_enabled":
+          case "chatgpt.set_enabled": {
             const { enabled } = params;
-            said.settings["providers.claude_plan.enabled"] = enabled;
+            const plan = method.split(".")[0];
+            said.settings[`providers.${plan}.enabled`] = enabled;
             return { result: { enabled } };
           }
           case "settings.set":

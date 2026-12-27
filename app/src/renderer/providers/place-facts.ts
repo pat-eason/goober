@@ -2,14 +2,11 @@
 
 import type { LiteLlmSetup, SignInState } from "@goober/protocol";
 import { useCallback } from "react";
+import type { KnownMethod } from "../../preload/calls.ts";
 import { useSignIn } from "../chatgpt/state.ts";
 import { useAnswer } from "../nav/data/answer.ts";
 import { useKeyChanges } from "../nav/data/keys.ts";
-import {
-  changeSetting,
-  setSetting,
-  useSetting,
-} from "../nav/data/workspace.ts";
+import { changeSetting, useSetting } from "../nav/data/workspace.ts";
 import {
   type Company,
   companyOptions,
@@ -17,11 +14,7 @@ import {
   type PlanId,
 } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
-import {
-  allowClaudePlan,
-  useClaudePlan,
-  useClaudePlanNow,
-} from "./claude-plan.ts";
+import { useClaudePlan, useClaudePlanNow } from "./claude-plan.ts";
 import { short, useModels } from "./data.ts";
 import { useOffered } from "./offered.ts";
 import { claudeFact, type Facts } from "./places.ts";
@@ -49,12 +42,14 @@ export function useChosenPlans(): PlanId[] {
   return PLANS.filter((plan) => offered[plan] && chosen[plan]);
 }
 
-/** Only after a click on it. Agents that have its models can answer then. */
-export const choosePlan = (plan: PlanId, on: boolean): Promise<void> =>
-  plan === "claude_plan"
-    ? // No other way changes this one, so that no agent of another tool does.
-      changeSetting(SWITCHES[plan], on, () => allowClaudePlan(on))
-    : setSetting(SWITCHES[plan], on);
+/**
+ * Only after a click on it. Agents that have its models can answer then. Each has
+ * a method of its own, and no other way changes these, so that no agent does.
+ */
+export const choosePlan = (plan: PlanId, enabled: boolean): Promise<void> =>
+  changeSetting(SWITCHES[plan], enabled, () =>
+    call(`${plan}.set_enabled` as KnownMethod, { enabled } as never),
+  );
 
 /**
  * Whether agents can use this plan again, for a line that says they couldn't. It
