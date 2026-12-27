@@ -2,16 +2,14 @@
 // made, set up, failed, gone, or in the Trash. First what is safe, and then only
 // what can work from there. Nothing at all when the folder is ready.
 
-import type { Project, WorkspaceState } from "@goober/protocol";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { marked, plainName, written } from "../identifiers/names.tsx";
-import { Confirm } from "../settings/parts/confirm.tsx";
+import type { Project } from "@goober/protocol";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { plainName, written } from "../identifiers/names.tsx";
 import { keepFocus } from "../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import {
   cancelSetup,
   checkSetup,
-  forgetWorkspace,
   noteAttempt,
   restoreFromTrash,
   retrySetup,
@@ -20,11 +18,14 @@ import {
 } from "./data.ts";
 import { explainFailure } from "./failure.ts";
 import { useFolder } from "./folder-line.tsx";
+import { ForgetButton } from "./forget-button.tsx";
 import { OutcomeNote, tell } from "./outcomes.tsx";
+import { Panel } from "./panel.tsx";
 import { SetupProgress } from "./progress.tsx";
 import { RecoverDialog } from "./recover-dialog.tsx";
 import { SetupEditor } from "./setup-editor.tsx";
 import { useSetupLog } from "./setup-log.tsx";
+import { HalfMade, Unmade } from "./unmade-panel.tsx";
 import { CAN_TALK, FOLDER, SETUP, WAYS_OUT } from "./words.ts";
 import "./workspaces.css";
 
@@ -44,7 +45,12 @@ export function WorkspacePanel({ project }: { project: Project }) {
         (state === "ready" && attempt !== undefined)) && (
         <SettingUp project={project} line={line} />
       )}
-      {state === "missing" && <Missing project={project} look={look} />}
+      {state === "missing" &&
+        (workspace.kind === "worktree" ? (
+          <NotThere project={project} look={look} />
+        ) : (
+          <Missing project={project} look={look} />
+        ))}
       {state === "trashed" && <InTrash project={project} />}
       {(state === "removing" || state === "forgotten") && (
         <Panel state={state} line={line} />
@@ -75,37 +81,6 @@ function useForgottenWhenLeft({ id, workspace: { state } }: Project): void {
       });
     };
   }, [id]);
-}
-
-function Panel({
-  state,
-  title,
-  line,
-  alert = false,
-  children,
-}: {
-  state: WorkspaceState;
-  title?: string;
-  line: string | undefined;
-  /** It stops the user from working here. */
-  alert?: boolean;
-  children?: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section
-      className="workspace-panel"
-      data-workspace={state}
-      data-alert={alert || undefined}
-      {...(title === undefined
-        ? { "aria-label": "Workspace" }
-        : { "aria-labelledby": id })}
-    >
-      {title !== undefined && <h2 id={id}>{title}</h2>}
-      {line !== undefined && <p role="status">{line}</p>}
-      {children}
-    </section>
-  );
 }
 
 function SettingUp({
@@ -141,7 +116,9 @@ function SettingUp({
       </Panel>
     );
   if (state === "setup_failed")
-    return (
+    return output.unmade ? (
+      <HalfMade project={project} output={output} />
+    ) : (
       <Failed project={project} output={output}>
         {progress}
       </Failed>
@@ -251,13 +228,21 @@ function Failed({
   );
 }
 
-function Missing({
-  project,
-  look,
-}: {
+interface Gone {
   project: Project;
   look: () => Promise<void>;
-}) {
+}
+
+/** It was never made, or it was there and has gone. */
+function NotThere({ project, look }: Gone) {
+  const output = useSetupLog(project.workspace);
+  if (output.unmade) return <Unmade project={project} output={output} />;
+  // Neither is said before the engine has answered.
+  if (output.text === undefined && output.problem === undefined) return null;
+  return <Missing project={project} look={look} />;
+}
+
+function Missing({ project, look }: Gone) {
   const { busy, problem, run } = useAction();
   const { kind } = project.workspace;
   // Only what has a branch can be made again.
@@ -361,48 +346,6 @@ function RebuildButton({
       </Button>
       {asking && (
         <RecoverDialog project={project} closed={() => setAsking(false)} />
-      )}
-    </>
-  );
-}
-
-export function ForgetButton({ project }: { project: Project }) {
-  const { id, name, workspace } = project;
-  const [asking, setAsking] = useState(false);
-  const worktree = workspace.kind === "worktree";
-  return (
-    <>
-      <Button weight="quiet" onClick={() => setAsking(true)}>
-        {FOLDER.forget}
-      </Button>
-      {asking && (
-        <Confirm
-          title={`Forget the folder of ${plainName(name)}?`}
-          action={FOLDER.forget}
-          run={async () => {
-            const rescued = await forgetWorkspace(workspace.id);
-            tell(id, { did: "forgotten", rescued });
-          }}
-          close={() => setAsking(false)}
-        >
-          <p>
-            Goober lets go of the folder and closes the project. Nothing can
-            start in it again, and there is no way back, except a new project.
-          </p>
-          <p>
-            What stays: the project's sessions to read
-            {worktree && (
-              <>
-                , and the branch{" "}
-                <bdi className="path">{marked(written(workspace.branch))}</bdi>{" "}
-                in your repository
-              </>
-            )}
-            .
-            {workspace.state === "trashed" &&
-              " The folder stays in the Trash until you empty it, but Goober can't put it back any more."}
-          </p>
-        </Confirm>
       )}
     </>
   );

@@ -5,6 +5,7 @@
 
 import type { ChatChannel, NewWorkspace, Setup } from "@goober/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { outbox } from "../chat/data/talk.ts";
 import {
   FolderPath,
   marked,
@@ -13,11 +14,17 @@ import {
 } from "../identifiers/names.tsx";
 import { useAnswer } from "../nav/data/answer.ts";
 import { explain, explainCode, Refusal } from "../nav/data/problems.ts";
-import { createChannel, createProject, useAll } from "../nav/data/workspace.ts";
+import {
+  createChannel,
+  createProject,
+  readAll,
+  useAll,
+} from "../nav/data/workspace.ts";
 import { FolderIcon } from "../nav/icons.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { BackLink, useWayBack } from "../nav/way-back.tsx";
+import { draftOfNew } from "../session/begin.ts";
 import { CreateForm, type Problems } from "../settings/parts/form.tsx";
 import {
   announce,
@@ -593,7 +600,7 @@ function FromRepository({
       // Whoever has gone somewhere else stays there.
       const isHere = there.current;
       if (isHere) common.done(project, its, then);
-      const draft: Draft = {
+      const asked: Draft = {
         name: common.name,
         channel: channel_id,
         repository: id,
@@ -601,12 +608,14 @@ function FromRepository({
         branch: ownBranch,
         existing: way === "existing" ? typedExisting : undefined,
         opens: chosenThen,
+        message: "",
       };
+      if (draft?.message) outbox.addToDraft(draftOfNew(project), draft.message);
       made.then(
         () => {
-          if (!isHere) toast({ text: `Goober has made ${its}.` });
+          if (!isHere) tellMade(project, its);
         },
-        (error) => takeBack(project, its, draft, error),
+        (error) => takeBack(project, its, asked, error),
       );
     } catch (error) {
       if (!there.current)
@@ -662,6 +671,12 @@ function FromRepository({
             />
             {!common.isSent && (
               <ThenOpen value={then} offered={offered} onChoose={setThen} />
+            )}
+            {draft !== undefined && draft.message.trim() !== "" && (
+              <p className="note">
+                The message you had begun is kept. It is in the message box
+                again once the project is there.
+              </p>
             )}
             {now === undefined ? (
               <p className="note">Asking the engine for the setup.</p>
@@ -733,9 +748,22 @@ function FromRepository({
   );
 }
 
+/** For somebody who is somewhere else by then. */
+function tellMade(project: string, name: string): void {
+  const { state } = readAll("projects").get(project)?.workspace ?? {};
+  // A session has begun in it, so it stays although git could not do its part.
+  if (state === "missing" || state === "setup_failed")
+    toast({
+      text: `${name} is there, but its workspace isn't.`,
+      link: { label: "See why", href: placeOf.projectPage(project) },
+    });
+  else toast({ text: `Goober has made ${name}.` });
+}
+
 /**
  * Git could not make the folder after all, and the engine has taken the project
  * back. Whoever is on its screen comes back to the form, with what they typed.
+ * Everybody else finds that in the form when they open it.
  */
 function takeBack(
   project: string,
@@ -745,10 +773,16 @@ function takeBack(
 ): void {
   forgetWork(project);
   noteAttempt(project, undefined);
-  if (location.hash === placeOf.newIn(project)) {
-    keepUnmade(draft, error);
-    location.replace(placeOf.newProject(draft.channel));
-  } else toast({ text: `${name} was not made. ${explain(error)}` });
+  const line = draftOfNew(project);
+  keepUnmade({ ...draft, message: outbox.draft(line) }, error);
+  outbox.forget(line.session);
+  const form = placeOf.newProject(draft.channel);
+  if (location.hash === placeOf.newIn(project)) location.replace(form);
+  else
+    toast({
+      text: `${name} was not made. ${explain(error)}`,
+      link: { label: "Back to the form", href: form },
+    });
 }
 
 /** So much of a command can be read in the line that it is folded into. */

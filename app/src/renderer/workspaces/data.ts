@@ -268,22 +268,36 @@ async function intoPlace<T>(asked: Promise<T>, words: string): Promise<T> {
   }
 }
 
-/** `setup` is for a new folder, if it comes to that. */
+const NEW_FOLDER: readonly WorkspaceRecovery["outcome"][] = [
+  "recreated",
+  "made",
+];
+
+/**
+ * `setup` is for a new folder, if it comes to that. `branch` is another name for
+ * the branch of one that git could never make.
+ */
 export async function recoverWorkspace(
   { id, workspace }: Project,
   setup: Setup,
+  branch?: string,
 ): Promise<WorkspaceRecovery> {
   noteAttempt(id, setup);
   let how: WorkspaceRecovery | undefined;
   try {
     how = await intoPlace(
-      call("workspace.recover", { id: workspace.id, setup }),
-      "Something else is where the folder was. Move that away, and try again.",
+      call("workspace.recover", {
+        id: workspace.id,
+        setup,
+        ...(branch === undefined ? {} : { branch }),
+      }),
+      "Something else is where the folder belongs. Move that away, and try again.",
     );
     return how;
   } finally {
     // A folder that was there is not set up again.
-    if (how?.outcome !== "recreated") noteAttempt(id, undefined);
+    if (how === undefined || !NEW_FOLDER.includes(how.outcome))
+      noteAttempt(id, undefined);
   }
 }
 

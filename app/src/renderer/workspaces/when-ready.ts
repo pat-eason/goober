@@ -148,15 +148,16 @@ function look(id: string, project: Project | undefined): void {
   const wishes = useWishes.getState()[id] ?? NONE;
   if (wishes.length === 0) return;
   const { state } = project?.workspace ?? {};
-  // Who takes the folder as it is after a setup that failed still wants them.
+  // Who takes the folder as it is after a setup that failed still wants them, and
+  // so does who has it made again. They start in this project or nowhere.
   const waits =
     project?.state === "open" &&
     state !== undefined &&
-    (isComing(state) || state === "setup_failed");
+    (isComing(state) || state === "setup_failed" || state === "missing");
   if (waits) return;
   forgetWork(id);
   if (project?.state === "open" && state === "ready") void carryOutAll(wishes);
-  // When it was not made at all, whoever has asked for it hears that.
+  // When it has gone for good, whoever has asked for it hears that.
   else if (project !== undefined)
     toast({
       text: `${upper(named(wishes))} didn't start, because the folder of ${plainName(project.name)} isn't there.`,

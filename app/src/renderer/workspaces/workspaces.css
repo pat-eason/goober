@@ -236,11 +236,19 @@ details.setup-box {
   color: var(--color-ink);
 }
 
-.copy-line[data-workspace="setup_failed"] .copy-line-now {
+.copy-line[data-halted] .copy-line-now {
   color: var(--color-error);
   font-weight: var(--weight-medium);
 }
 
+.git-said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.git-said h3,
 .setup-facts h3 {
   font-size: var(--text-body);
   font-weight: var(--weight-strong);

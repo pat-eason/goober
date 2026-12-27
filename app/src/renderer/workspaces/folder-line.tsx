@@ -2,13 +2,14 @@
 // is going on, and what is safe. The page of the project has more below it, and
 // other pages lead there.
 
-import type { Project, WorkspaceState } from "@goober/protocol";
+import type { Project, ProjectFolder, WorkspaceState } from "@goober/protocol";
 import { useEffect } from "react";
 import { Refusal } from "../nav/data/problems.ts";
 import { findWorkspace } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
 import { announce } from "../settings/parts/messages.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
+import { useUnmade } from "./unmade.ts";
 import { CAN_TALK, FOLDER } from "./words.ts";
 
 /** Nothing for `ready`. */
@@ -22,23 +23,46 @@ const LINES: Partial<Record<WorkspaceState, string>> = {
   forgotten: "Goober doesn't know this project's folder any more.",
 };
 
-/** The same with what stays as it is. Undefined for `ready`. */
-export const lineFor = (
-  state: WorkspaceState,
-  project: Project["state"],
-): string | undefined =>
-  LINES[state] &&
-  `${LINES[state]} ${project === "open" ? CAN_TALK : "Its sessions stay."}`;
+/** The same for one that git could never make, or never finished. */
+const UNMADE_LINES: typeof LINES = {
+  missing: "Goober couldn't make this project's folder.",
+  setup_failed: "Git didn't finish this project's folder.",
+};
 
 /**
- * The state of a project's folder in words. The engine only looks for it when
+ * The same with what stays as it is. Undefined for `ready`, and as long as
+ * nobody knows whether a folder that isn't there has ever been.
+ */
+function lineOf(
+  state: WorkspaceState,
+  project: Project["state"],
+  unmade: boolean | undefined,
+): string | undefined {
+  if (unmade === undefined) return undefined;
+  const line = (unmade ? UNMADE_LINES : LINES)[state];
+  return (
+    line && `${line} ${project === "open" ? CAN_TALK : "Its sessions stay."}`
+  );
+}
+
+/** The line about any folder that belongs to a project. */
+export function useLineFor(
+  { state: project, workspace }: Project,
+  { id, state }: ProjectFolder,
+): string | undefined {
+  const { unmade } = useUnmade(workspace);
+  // Every other one has a log of its own.
+  return lineOf(state, project, id === workspace.id ? unmade : false);
+}
+
+/**
+ * The state of a project's folder in words.The engine only looks for it when
  * somebody asks, so whoever shows this asks. What it finds comes as an event.
  */
-export function useFolder({
-  state: project,
-  workspace: { id, kind, path, state },
-}: Project) {
+export function useFolder(project: Project) {
+  const { id, kind, path, state } = project.workspace;
   const known = path !== "purged";
+  const { unmade } = useUnmade(project.workspace);
   useEffect(() => {
     // When it can't look, there is nothing new to say.
     if (known) findWorkspace(id).catch(() => {});
@@ -46,7 +70,7 @@ export function useFolder({
   return {
     /** Whether Goober still has where the folder is. */
     known,
-    line: known ? lineFor(state, project) : undefined,
+    line: known ? lineOf(state, project.state, unmade) : undefined,
     /** Look again, because the user says that it is back. */
     async look(): Promise<void> {
       const found = await findWorkspace(id);

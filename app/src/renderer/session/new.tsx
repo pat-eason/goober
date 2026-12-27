@@ -15,7 +15,7 @@ import { plainName } from "../identifiers/names.tsx";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
 import { goTo, here, placeOf } from "../nav/places.ts";
 import { Problem, useAction } from "../settings/parts/parts.tsx";
-import { hasCopyLine } from "../workspaces/copy-line.tsx";
+import { useHasCopyLine } from "../workspaces/copy-line.tsx";
 import { beginIn, draftOfNew, useWho } from "./begin.ts";
 import { StartWith } from "./start-with.tsx";
 
@@ -55,6 +55,7 @@ export function NewSession({
   });
   // Whoever has everything else is one step away from their session.
   const limitsMissing = need?.code === "limits_not_set";
+  const hasCopyLine = useHasCopyLine(project);
 
   const panel = useRef<HTMLDivElement>(null);
   const field = useRef<ComposerHandle>(null);
@@ -105,10 +106,8 @@ export function NewSession({
               weight={agents.length === 0 ? "second" : "main"}
             />
           ) : (
-            // What passes by itself is said above the tabs.
-            !hasCopyLine(project.workspace.state) && (
-              <Folder project={project} />
-            )
+            // What is said above the tabs isn't said twice.
+            !hasCopyLine && <Folder project={project} />
           )}
         </div>
         <Composer

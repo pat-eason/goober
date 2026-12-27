@@ -6,33 +6,74 @@ import type { Project, WorkspaceState } from "@goober/protocol";
 import { placeOf } from "../nav/places.ts";
 import { announce } from "../settings/parts/messages.ts";
 import { Button } from "../settings/parts/parts.tsx";
+import { explainFailure } from "./failure.ts";
+import { useUnmade } from "./unmade.ts";
 import { forgetWork, useWaitingWork } from "./when-ready.ts";
 import { SETUP } from "./words.ts";
 
-const LINES: Partial<Record<WorkspaceState, { now: string; way: string }>> = {
+interface Line {
+  now: string;
+  /** Why it is so, when that is short enough to stand here. */
+  why?: string;
+  /** The words of the link to the page of the project. */
+  way: string;
+  /** Nothing goes on before the user has done something. */
+  halted?: boolean;
+}
+
+const LINES: Partial<Record<WorkspaceState, Line>> = {
   creating: { now: "Making the copy.", way: "Details" },
   setup_running: { now: "Setup is running.", way: "See the log" },
-  setup_failed: { now: `${SETUP.failed}.`, way: "See what happened" },
+  setup_failed: {
+    now: `${SETUP.failed}.`,
+    way: "See what happened",
+    halted: true,
+  },
 };
 
-/** Whether the line says something about a folder in this state. */
-export const hasCopyLine = (state: WorkspaceState): boolean =>
-  LINES[state] !== undefined;
+const WAY_OUT = "See what you can do";
+
+/** What it says about the folder of this project, if there is something. */
+function useLine({ id, workspace }: Project): Line | undefined {
+  const { unmade, failure } = useUnmade(workspace);
+  const isWaitedFor = useWaitingWork(id) !== undefined;
+  const isGone = workspace.state === "missing";
+  if (unmade === undefined) return undefined;
+  if (unmade)
+    return {
+      now: isGone ? "The copy couldn't be made." : "The copy isn't finished.",
+      ...(failure && { why: explainFailure(failure) }),
+      way: WAY_OUT,
+      halted: true,
+    };
+  // It was there, and has gone while something waited for it.
+  if (isGone && isWaitedFor)
+    return { now: "The folder is gone.", way: WAY_OUT, halted: true };
+  return LINES[workspace.state];
+}
+
+/** Whether the line above the tabs says something about this project. */
+export const useHasCopyLine = (project: Project): boolean =>
+  useLine(project) !== undefined;
 
 export function CopyLine({ project }: { project: Project }) {
   const { id, workspace } = project;
   const waiting = useWaitingWork(id);
-  const line = LINES[workspace.state];
+  const line = useLine(project);
   if (line === undefined) return null;
-  const isHalted = workspace.state === "setup_failed";
   return (
-    <div className="copy-line" data-workspace={workspace.state}>
+    <div
+      className="copy-line"
+      data-workspace={workspace.state}
+      data-halted={line.halted}
+    >
       <p role="status">
         <span className="copy-line-now">{line.now}</span>
+        {line.why !== undefined && ` ${line.why}`}
         {waiting && (
           <>
             {" "}
-            {isHalted
+            {line.halted
               ? `${waiting.name} ${waiting.many ? "haven't" : "hasn't"} started.`
               : `${waiting.name} ${waiting.many ? "start" : "starts"} when it's done.`}
           </>
