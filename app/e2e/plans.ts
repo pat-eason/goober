@@ -1,0 +1,324 @@
+// What the engine says about the plans that agents can use, for tests of what the
+// app makes of it. No test signs in anywhere, and none asks a real coding tool:
+// the answers are put in front of those of the engine, in the main process.
+//
+// Behind it the engine works as always. An agent on a plan is one with a key to
+// it, the key is one that the tests' provider takes, and the page is told of
+// neither. So a message goes all the way, and an answer comes back.
+
+import type { SignInState } from "@goober/protocol";
+import { CHANNEL } from "../src/preload/api.ts";
+import type { PlanLimits } from "../src/renderer/nav/data/limits.ts";
+import type { ClaudePlanState } from "../src/renderer/providers/claude-plan.ts";
+import type { PlanId } from "../src/renderer/settings/providers.ts";
+import type { Goober } from "./goober.ts";
+
+type Answer = { result?: unknown; error?: unknown };
+type Handler = (
+  event: unknown,
+  method: string,
+  params?: Record<string, unknown>,
+) => Promise<Answer>;
+
+/** Nobody has the tool. */
+export const NO_TOOL: ClaudePlanState = {
+  tool: "missing",
+  version: null,
+  oldest: null,
+  sign_in: null,
+  plan: null,
+};
+const TOOL = { ...NO_TOOL, tool: "ready", version: "2.1.320" } as const;
+export const SIGNED_OUT: ClaudePlanState = { ...TOOL, sign_in: "none" };
+export const ON_MAX: ClaudePlanState = {
+  ...TOOL,
+  sign_in: "plan",
+  plan: "max",
+};
+
+export const NOBODY: SignInState = {
+  phase: "signed_out",
+  account: null,
+  again: null,
+  notice: null,
+  signed_out: null,
+  error: null,
+  provider_code: null,
+};
+
+interface Said {
+  /** What a method answers from now on. Undefined goes to the engine. */
+  answers: Record<string, unknown>;
+  /** Those that don't answer yet. */
+  silent: string[];
+  /** Settings that the engine doesn't have yet. */
+  settings: Record<string, unknown>;
+  plan: PlanLimits;
+  dollars: { burst_ask: unknown; daily_stop: unknown };
+  /** The keys that the page has been told of. */
+  keys: string[];
+  /** The agents on a plan, by their ids. */
+  agents: Record<string, string>;
+  /** Somebody else answers with a key, so there are real amounts as well. */
+  pays: boolean;
+  /** Requests to plans in each session, and all of them on this day. */
+  sessions: Record<string, number>;
+  used: number;
+  /** What the page has asked for, without the answers. */
+  asked: [method: string, params: unknown][];
+}
+
+/** In front of the engine's own answers. One for each app. */
+export class Plans {
+  readonly #goober: Goober;
+
+  private constructor(goober: Goober) {
+    this.#goober = goober;
+  }
+
+  /** The page has nothing of the engine's by then, and loads it once more. */
+  static async begin(goober: Goober): Promise<Plans> {
+    const channels = [CHANNEL.invoke, CHANNEL.chatgptSignIn, NOBODY] as const;
+    await goober.app.evaluate(async ({ ipcMain }, channels) => {
+      const [channel, signIn, nobody] = channels;
+      // Electron offers no way to put something in front of a handler.
+      const { _invokeHandlers: all } = ipcMain as unknown as {
+        _invokeHandlers: Map<string, Handler>;
+      };
+      // No browser opens, and nobody at OpenAI hears of it.
+      all.set(signIn, async () => {
+        said.answers["chatgpt.sign_in_state"] = { ...nobody, phase: "waiting" };
+        return { state: "waiting" } as Answer;
+      });
+      const real = all.get(channel);
+      if (real === undefined) throw new Error("nobody answers the page");
+      const BEHIND: Record<string, string> = {
+        claude_plan: "anthropic",
+        chatgpt: "openai",
+      };
+      const said: Said = {
+        answers: {},
+        silent: [],
+        settings: { "providers.claude_plan.enabled": false },
+        plan: { burst_ask: null, daily_stop: null },
+        dollars: { burst_ask: null, daily_stop: null },
+        keys: [],
+        agents: {},
+        pays: false,
+        sessions: {},
+        used: 0,
+        asked: [],
+      };
+      Object.assign(globalThis, { said });
+      type Thing = Record<string, unknown>;
+      /** Those of the agents on a plan say so, wherever they are. */
+      const told = (it: unknown): unknown => {
+        if (Array.isArray(it)) return it.map(told);
+        if (it === null || typeof it !== "object") return it;
+        const thing = Object.fromEntries(
+          Object.entries(it).map(([key, value]) => [key, told(value)]),
+        ) as Thing;
+        const plan = said.agents[`${thing["id"]}`];
+        if (plan && "provider" in thing) thing["provider"] = plan;
+        const isTheirs = said.agents[`${thing["agent_id"]}`] !== undefined;
+        if (isTheirs && thing["cost"])
+          thing["cost"] = { micro_usd: null, basis: "plan" };
+        return thing;
+      };
+      const ready = new Set<string>();
+      all.set(channel, async (event, method, params = {}) => {
+        said.asked.push([method, params]);
+        while (said.silent.includes(method))
+          await new Promise((later) => setTimeout(later, 20));
+        const given = said.answers[method];
+        if (given !== undefined) return { result: given };
+        const provider = `${params["provider"]}`;
+        const behind = BEHIND[provider];
+        const ask = async (more: Thing = {}) => {
+          const { result, error } = await real(event, method, {
+            ...params,
+            ...more,
+          });
+          return error ? { error } : { result: told(result) as Thing };
+        };
+        switch (method) {
+          case "settings.set": {
+            const { key, value } = params as { key: string; value: unknown };
+            if (!(key in said.settings)) return ask();
+            said.settings[key] = value;
+            return {
+              result: {
+                seq: Number.MAX_SAFE_INTEGER - 1,
+                value: { values: { [key]: value }, change_ids: [] },
+              },
+            };
+          }
+          case "settings.get": {
+            const { result, error } = await ask();
+            if (error) return { error };
+            Object.assign(result?.["value"] as Thing, said.settings);
+            return { result };
+          }
+          case "limits.get_plan":
+            return { result: said.plan };
+          case "limits.set_plan":
+            said.plan = { ...said.plan, ...params };
+            return { result: said.plan };
+          case "limits.get":
+            return { result: said.dollars };
+          case "limits.set":
+            said.dollars = { ...said.dollars, ...params };
+            await ask();
+            return { result: said.dollars };
+          case "secrets.exists":
+            return { result: { exists: said.keys.includes(provider) } };
+          case "secrets.set":
+            said.keys.push(provider);
+            return ask();
+          case "secrets.delete":
+            said.keys = said.keys.filter((key) => key !== provider);
+            return ask();
+          case "usage.today":
+          case "usage.session": {
+            const { result, error } = await ask();
+            if (error) return { error };
+            const isToday = method === "usage.today";
+            const spent = isToday ? "spent_micro_usd" : "cost_micro_usd";
+            const requests = isToday
+              ? said.used
+              : (said.sessions[`${params["id"]}`] ?? 0);
+            // Behind it a key pays for those as well.
+            const hasPlans = Object.keys(said.agents).length > 0;
+            const nothing = hasPlans &&
+              !said.pays && {
+                [spent]: 0,
+                reserved_micro_usd: 0,
+                unpriced: 0,
+              };
+            return {
+              result: { ...result, ...nothing, plan_requests: requests },
+            };
+          }
+          case "models.list": {
+            if (behind === undefined) return ask();
+            const { result, error } = await ask({ provider: behind });
+            if (error) return { error };
+            const models = result?.["models"] as Thing[];
+            return {
+              result: { models: models.map((it) => ({ ...it, rates: null })) },
+            };
+          }
+          case "agent.create":
+          case "agent.update": {
+            const changes = "provider" in params;
+            if (behind !== undefined && !ready.has(behind)) {
+              ready.add(behind);
+              // What the engine wants before it asks anybody.
+              const limits = { burst_ask: "off", daily_stop: "off" };
+              await real(event, "limits.set", limits);
+              const key = { provider: behind, key: "x" };
+              await real(event, "secrets.set", key);
+            }
+            const { result, error } = await ask(
+              behind === undefined ? {} : { provider: behind },
+            );
+            if (error) return { error };
+            const { value } = result as { value: { agent: Thing } };
+            const id = `${value.agent["id"]}`;
+            if (behind !== undefined) said.agents[id] = provider;
+            else if (changes) {
+              said.pays = true;
+              delete said.agents[id];
+            }
+            return { result: told(result) };
+          }
+          case "session.send_message":
+            if (Object.keys(said.agents).length > 0) {
+              const id = `${params["session_id"]}`;
+              said.sessions[id] = (said.sessions[id] ?? 0) + 1;
+              said.used += 1;
+            }
+            return ask();
+          default:
+            return ask();
+        }
+      });
+    }, channels);
+    const plans = new Plans(goober);
+    await plans.claude(NO_TOOL);
+    await plans.chatgpt({});
+    await goober.page.reload();
+    return plans;
+  }
+
+  async #set(change: Partial<Said>): Promise<void> {
+    await this.#goober.app.evaluate((_, { answers, ...change }) => {
+      const { said } = globalThis as unknown as { said: Said };
+      Object.assign(said, change);
+      Object.assign(said.answers, answers);
+    }, change);
+  }
+
+  #say(method: string, answer: unknown): Promise<void> {
+    return this.#set({ answers: { [method]: answer } });
+  }
+
+  claude(state: ClaudePlanState): Promise<void> {
+    return this.#say("claude_plan.state", state);
+  }
+
+  chatgpt(state: Partial<SignInState>): Promise<void> {
+    return this.#say("chatgpt.sign_in_state", { ...NOBODY, ...state });
+  }
+
+  /** What the engine says to this from now on. */
+  says(method: string, answer: object): Promise<void> {
+    return this.#say(method, answer);
+  }
+
+  /** Until the next call, these say nothing. */
+  silence(...methods: string[]): Promise<void> {
+    return this.#set({ silent: methods });
+  }
+
+  /** So many requests have gone to plans today. */
+  used(requests: number): Promise<void> {
+    return this.#set({ used: requests });
+  }
+
+  /** What there is now of what the engine doesn't have yet. */
+  async kept(): Promise<Pick<Said, "plan" | "settings" | "agents" | "asked">> {
+    return this.#goober.app.evaluate(() => {
+      const { said } = globalThis as unknown as { said: Said };
+      const { plan, settings, agents, asked } = said;
+      return { plan, settings, agents, asked };
+    });
+  }
+
+  /** The user has chosen it, and the limits for it. */
+  async use(plan: PlanId): Promise<void> {
+    if (plan === "claude_plan") await this.claude(ON_MAX);
+    else await this.chatgpt({ phase: "signed_in", account: "Sam Rivera" });
+    await this.#goober.page.evaluate(
+      async ([setting, limits]) => {
+        const { goober } = window;
+        const set = (method: string, params: object) =>
+          goober.invoke(method as "settings.set", params);
+        await set("settings.set", { key: setting, value: true });
+        await set("limits.set_plan", limits);
+      },
+      [
+        `providers.${plan}.enabled`,
+        { burst_ask: { requests: 10 }, daily_stop: { requests: 100 } },
+      ] as const,
+    );
+    await this.#goober.page.reload();
+  }
+
+  /** As when the user comes back from another program. */
+  async back(): Promise<void> {
+    await this.#goober.page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+  }
+}
