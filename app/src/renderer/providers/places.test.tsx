@@ -6,9 +6,8 @@ import type { Facts, Way } from "./places.ts";
 
 // Nothing here asks the engine. What it is asked through is there all the same.
 vi.stubGlobal("window", { goober: { onStatus() {} } });
-const { choicesOf, claudeFact, inUse, mainOf, placeOfProvider } = await import(
-  "./places.ts"
-);
+const { choicesOf, claudeFact, inUse, isSettled, mainOf, placeOfProvider } =
+  await import("./places.ts");
 const words = await import("./place-words.ts");
 const { chatGptFact } = await import("./place-facts.ts");
 const { groupsOf, wrongModel } = await import("./offer.ts");
@@ -276,16 +275,45 @@ describe("what is said about them", () => {
       provider_code: null,
     };
     const fact = (change: Partial<SignInState>, isOn = true) =>
-      chatGptFact({ ...state, ...change }, isOn);
+      chatGptFact({ ...state, ...change }, isOn, true);
     expect(fact({})).toMatchObject({ is: "ready", chosen: true });
     expect(fact({}, false)).toMatchObject({ is: "ready", chosen: false });
     // The setting is on from the beginning, and that is nobody's choice.
     expect(fact({ phase: "signed_out", account: null }).chosen).toBe(false);
     expect(fact({ phase: "waiting", account: null }).chosen).toBe(false);
-    expect(chatGptFact(undefined, true)).toEqual({
-      is: "looking",
+    const looking = { is: "looking", chosen: false };
+    expect(chatGptFact(undefined, true, true)).toEqual(looking);
+    expect(chatGptFact(state, true, undefined)).toEqual(looking);
+    // Somebody can be signed in, and the engine has no use for it yet.
+    expect(chatGptFact(state, true, false)).toEqual({
+      is: "absent",
       chosen: false,
     });
+  });
+
+  test("a plan that the engine can't use is nowhere, whatever is chosen", () => {
+    const { whereFrom, foundWords, planAway } = words;
+    const absent = { is: "absent", chosen: false } as const;
+    expect(claudeFact("absent", true)).toEqual(absent);
+    const without = { ...NOTHING, chatgpt: absent };
+    const ids = (facts: Facts) => choicesOf(facts).map(({ id }) => id);
+    expect(ids(NOTHING)).toEqual(["claude_plan", "chatgpt", "keys", "litellm"]);
+    expect(ids(without)).toEqual(["claude_plan", "keys", "litellm"]);
+    expect(ids({ ...without, claude_plan: absent })).toEqual([
+      "keys",
+      "litellm",
+    ]);
+    // The button that stands out is at one that is there.
+    expect(mainOf(choicesOf(without))).toBe("keys");
+    expect(inUse(without)).toEqual([]);
+    expect(isSettled({ ...without, keys: A_KEY })).toBe(true);
+    expect(foundWords(without).chatgpt).toBeUndefined();
+    expect(planAway(without, "chatgpt")).toBeUndefined();
+    expect(whereFrom(NOTHING)).toContain("for Claude or ChatGPT, an API key");
+    expect(whereFrom(without)).toContain("for Claude, an API key");
+    expect(whereFrom({ ...without, claude_plan: absent })).toBe(
+      "An API key, or a LiteLLM of your own.",
+    );
   });
 
   test("those in use are named in a sentence", () => {

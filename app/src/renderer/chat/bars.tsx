@@ -25,7 +25,6 @@ import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
-import { counted } from "../workspaces/words.ts";
 import type { Participant } from "./composer.tsx";
 import type { Conversation, Line } from "./data/conversation.ts";
 import {

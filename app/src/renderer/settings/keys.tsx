@@ -72,6 +72,16 @@ function Keys({ rest: [wanted, ...from] }: { rest: readonly string[] }) {
       else toEnd(id);
     },
   });
+  // A plan in use that was only signed out is all there again without a click.
+  const plan = PLANS.find((plan) => SWITCHES[plan] === wanted);
+  const { is, chosen } = facts[plan ?? "keys"];
+  const wasAway = useRef(false);
+  const hasWay = way !== undefined;
+  useEffect(() => {
+    if (plan === undefined || !hasWay) return;
+    if (is === "away") wasAway.current = true;
+    else if (is === "ready" && chosen && wasAway.current) setDone(true);
+  }, [plan, hasWay, is, chosen]);
   const { litellm } = facts;
   return (
     <>

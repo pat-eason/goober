@@ -23,6 +23,7 @@ import {
   useClaudePlanNow,
 } from "./claude-plan.ts";
 import { short, useModels } from "./data.ts";
+import { useOffered } from "./offered.ts";
 import { claudeFact, type Facts } from "./places.ts";
 
 /**
@@ -40,11 +41,12 @@ export function useChosenPlans(): PlanId[] {
   const claude = useSetting(SWITCHES.claude_plan) ?? false;
   const isOn = useSetting(SWITCHES.chatgpt) ?? false;
   const signIn = useSignIn(true);
+  const offered = useOffered();
   const chosen = {
     claude_plan: claude,
-    chatgpt: chatGptFact(signIn, isOn).chosen,
+    chatgpt: chatGptFact(signIn, isOn, offered.chatgpt).chosen,
   };
-  return PLANS.filter((plan) => chosen[plan]);
+  return PLANS.filter((plan) => offered[plan] && chosen[plan]);
 }
 
 /** Only after a click on it. Agents that have its models can answer then. */
@@ -63,11 +65,12 @@ export function usePlanIsBack(plan: PlanId | undefined): boolean {
   const chatgpt = useSetting(SWITCHES.chatgpt) ?? false;
   const found = useClaudePlanNow(plan === "claude_plan");
   const signIn = useSignIn(plan === "chatgpt");
+  const offered = useOffered();
   if (plan === undefined) return false;
   const { is, chosen } =
     plan === "claude_plan"
       ? claudeFact(found, claude)
-      : chatGptFact(signIn, chatgpt);
+      : chatGptFact(signIn, chatgpt, offered.chatgpt);
   return is === "ready" && chosen;
 }
 
@@ -101,8 +104,11 @@ async function askForKeys(): Promise<{
 export function chatGptFact(
   state: SignInState | "failed" | undefined,
   isOn: boolean,
+  isOffered: boolean | undefined,
 ): Facts["chatgpt"] {
-  if (state === undefined) return { is: "looking", chosen: false };
+  if (isOffered === false) return { is: "absent", chosen: false };
+  if (state === undefined || isOffered === undefined)
+    return { is: "looking", chosen: false };
   if (state === "failed") return { is: "away", why: "unclear", chosen: isOn };
   const { phase, account, again } = state;
   // Waiting is a second sign-in, or the first. Who is signed in is said after it.
@@ -135,8 +141,9 @@ export function useFacts({ look }: { look: boolean }): Facts {
   const claude = useSetting(SWITCHES.claude_plan) ?? false;
   const chatgpt = useSetting(SWITCHES.chatgpt) ?? false;
   const plan = useClaudePlan(look);
-  // The engine knows this by itself.
+  // The engine knows these by itself.
   const signIn = useSignIn(true);
+  const offered = useOffered();
   const models = useModels().length;
   const ask = useCallback(askForKeys, []);
   const { answer, again } = useAnswer(ask);
@@ -145,7 +152,7 @@ export function useFacts({ look }: { look: boolean }): Facts {
   const looking = { is: "looking", chosen: false } as const;
   return {
     claude_plan: claudeFact(plan, claude),
-    chatgpt: chatGptFact(signIn, chatgpt),
+    chatgpt: chatGptFact(signIn, chatgpt, offered.chatgpt),
     keys:
       known === undefined
         ? looking

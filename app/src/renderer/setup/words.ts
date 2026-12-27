@@ -7,11 +7,9 @@ import { useAll } from "../nav/data/workspace.ts";
 import { HOME, placeOf } from "../nav/places.ts";
 import { modelName } from "../providers/model-names.ts";
 import { useKnownModels } from "../providers/offer.ts";
-import { sayPlaces } from "../providers/place-words.ts";
+import { sayPlaces, whereFrom } from "../providers/place-words.ts";
 import { COUNTED } from "../settings/limit-units.ts";
-import { PROVIDERS } from "../settings/providers.ts";
 import { addressOf } from "../shell/routes.ts";
-import { PLAN_NAMES } from "../tools/names.ts";
 import type { Setup } from "./data.ts";
 import type { StepId } from "./steps.ts";
 
@@ -77,7 +75,7 @@ export function useWords({ there, facts }: Open): Record<StepId, Said> {
     model: {
       done: `${sayPlaces(facts, there.places)}.`,
       change: placeOf.addKey(undefined, BACK),
-      why: `A plan that you have, for ${PLAN_NAMES.claude_plan} or ${PLAN_NAMES.chatgpt}, an API key, or a ${PROVIDERS.litellm} of your own.`,
+      why: whereFrom(facts),
       action: "Choose models",
       href: placeOf.firstModels(),
     },

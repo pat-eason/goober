@@ -25,8 +25,11 @@ type Fact<There, Why> = { chosen: boolean } & (
   | ({ is: "away" } & Why)
 );
 
+/** `absent` is one that the engine can't use, see offered.ts. It isn't shown. */
+type PlanFact<There, Why> = Fact<There, Why> | { is: "absent"; chosen: false };
+
 export interface Facts {
-  claude_plan: Fact<
+  claude_plan: PlanFact<
     // Used up, it is still there: it has usage again before long.
     Pick<ClaudePlanState, "plan" | "used_up">,
     {
@@ -41,7 +44,7 @@ export interface Facts {
         | "other_sign_in";
     }
   >;
-  chatgpt: Fact<
+  chatgpt: PlanFact<
     { account: string | null },
     { why: "signed_out" } | { why: "again"; text: string } | { why: "unclear" }
   >;
@@ -97,7 +100,7 @@ const CLAUDE_WAYS: Record<ClaudeWhy, Way> = {
 
 function wayOf(facts: Facts, id: PlaceId): Way | undefined {
   const { is } = facts[id];
-  if (is === "looking") return undefined;
+  if (is === "looking" || is === "absent") return undefined;
   if (is === "ready") return "use";
   switch (id) {
     case "claude_plan": {
@@ -114,12 +117,10 @@ function wayOf(facts: Facts, id: PlaceId): Way | undefined {
 }
 
 export const choicesOf = (facts: Facts): Choice[] =>
-  PLACES.map((id) => ({
-    id,
-    is: facts[id].is,
-    chosen: facts[id].chosen,
-    way: wayOf(facts, id),
-  }));
+  PLACES.flatMap((id) => {
+    const { is, chosen } = facts[id];
+    return is === "absent" ? [] : [{ id, is, chosen, way: wayOf(facts, id) }];
+  });
 
 /** Those that lead out of the app, or that only ask once more. */
 const isElsewhere = (way: Way): boolean =>
@@ -156,10 +157,11 @@ export const isSettled = ({ keys, chatgpt }: Facts): boolean =>
 
 /** What the engine says about the tool, as a fact. */
 export function claudeFact(
-  state: ClaudePlanState | "failed" | undefined,
+  state: ClaudePlanState | "failed" | "absent" | undefined,
   chosen: boolean,
 ): Facts["claude_plan"] {
   if (state === undefined) return { is: "looking", chosen };
+  if (state === "absent") return { is: "absent", chosen: false };
   const away = (why: ClaudeWhy) => ({ is: "away", why, chosen }) as const;
   if (state === "failed") return away("unclear");
   switch (state.tool) {

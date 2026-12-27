@@ -41,7 +41,7 @@ import {
   rowsOf,
 } from "./data/results.ts";
 import { hasTooManyWords, MOST_WORDS, typedWords } from "./data/words.ts";
-import { BEGINNINGS, OWN, ownOf } from "./entries.ts";
+import { BEGINNINGS, ownOf, useOwn } from "./entries.ts";
 import {
   addressOfThing,
   doesOf,
@@ -125,6 +125,7 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
     [sessions, projects, channels, agents],
   );
   const used = useLastUsed(sessions);
+  const own = useOwn();
 
   const [text, setText] = useState("");
   const [only, setOnly] = useState<Kind>();
@@ -137,18 +138,18 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             recent: used.order,
             here: here.session,
             beginnings: BEGINNINGS,
-            entries: OWN,
+            entries: own,
             known,
           })
         : arrange({
             text: found.text,
             only: found.only,
             results: found.results,
-            entries: OWN,
+            entries: own,
             known,
             asked: assistant,
           }),
-    [found, used.order, here.session, known, assistant],
+    [found, used.order, here.session, known, assistant, own],
   );
   /** Whether the list is about what the field says. */
   const isCurrent = found.text === text && found.only === only;

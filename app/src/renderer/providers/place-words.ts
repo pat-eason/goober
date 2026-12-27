@@ -9,6 +9,7 @@ import {
   BEHIND,
   COMPANIES,
   LITELLM,
+  PLANS,
   type PlanId,
   PROVIDERS,
   yourPlan,
@@ -29,6 +30,17 @@ export const PLACE_NAMES: Readonly<Record<PlaceId, string>> = {
   keys: "An API key",
   litellm: PROVIDERS[LITELLM],
 };
+
+/** All of them in one sentence, for somebody who has none yet. */
+export function whereFrom(facts: Facts): string {
+  const plans = PLANS.filter((plan) => facts[plan].is !== "absent").map(
+    (plan) => PLAN_NAMES[plan],
+  );
+  const own = `an API key, or a ${PROVIDERS[LITELLM]} of your own.`;
+  return plans.length === 0
+    ? upper(own)
+    : `A plan that you have, for ${plans.join(" or ")}, ${own}`;
+}
 
 /** Which plans there are. */
 export const PLAN_KINDS = {
@@ -100,7 +112,8 @@ export const usedUpWords = (at: number | null, now = Date.now()): string =>
 const usedUp = (used: PlanUsedUp | null): string | undefined =>
   used !== null && isUsedUp(used) ? usedUpWords(used.resets_at) : undefined;
 
-function claudeWords(fact: Facts["claude_plan"]): Found {
+function claudeWords(fact: Facts["claude_plan"]): Found | undefined {
+  if (fact.is === "absent") return undefined;
   if (fact.is === "looking")
     return { text: `Looking for ${TOOL}`, isSoft: true };
   if (fact.is === "ready") {
@@ -141,7 +154,7 @@ function claudeWords(fact: Facts["claude_plan"]): Found {
 }
 
 function chatGptWords(fact: Facts["chatgpt"]): Found | undefined {
-  if (fact.is === "looking") return undefined;
+  if (fact.is === "looking" || fact.is === "absent") return undefined;
   if (fact.is === "ready")
     return {
       text: fact.account
@@ -207,6 +220,8 @@ export interface PlanAway {
 
 export function planAway(facts: Facts, plan: PlanId): PlanAway | undefined {
   const { is, chosen } = facts[plan];
+  // The engine says why, and there is no row to send somebody to.
+  if (is === "absent") return undefined;
   // Whoever isn't signed in with ChatGPT hasn't turned it off.
   if (!chosen && (plan === "claude_plan" || is === "ready"))
     return { code: "plan_off", text: "You don't use that plan here now." };

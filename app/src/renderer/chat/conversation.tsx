@@ -464,7 +464,7 @@ function Notices({
   project: string;
   toField: () => void;
 }) {
-  useShown(conversation);
+  const { burst } = useShown(conversation);
   const text = useDraft(line);
   const joined = useJoined(line);
   const blind = useCantRead(line.session, participants);
@@ -502,7 +502,8 @@ function Notices({
       />
     );
   if (joined) return <JoinedNotice joined={joined} />;
-  if (blind.length > 0 && line.thread === undefined)
+  // A question comes first, and there is less to read beside it.
+  if (blind.length > 0 && line.thread === undefined && !burst?.question)
     return <CantReadNotice session={line.session} who={blind} />;
   if (use?.nearly_full && lastOne)
     return (

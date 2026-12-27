@@ -195,7 +195,9 @@ function LimitCard({
       data-unchosen={limit === null || undefined}
     >
       {limit === null ? (
-        <About name={label} note="Not chosen yet." />
+        <div className="limit">
+          <About name={label} />
+        </div>
       ) : (
         <label className="limit">
           <input
@@ -220,6 +222,7 @@ function LimitCard({
           inputMode={unit === "dollars" ? "decimal" : "numeric"}
           autoComplete="off"
           aria-label={fieldName(card)}
+          aria-description={limit === null ? "Not chosen yet" : undefined}
           aria-invalid={problem !== undefined || undefined}
           disabled={!on}
           value={typed ?? stored}

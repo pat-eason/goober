@@ -37,7 +37,8 @@ export function planInstead(
   if (plan === undefined) return undefined;
   const fact = facts[plan];
   const { is, chosen } = fact;
-  if (is === "away" || (is === "looking" && !chosen)) return undefined;
+  if (is === "away" || is === "absent") return undefined;
+  if (is === "looking" && !chosen) return undefined;
   if ("used_up" in fact && fact.used_up && isUsedUp(fact.used_up))
     return undefined;
   // The tool takes every model of its company by its full id. ChatGPT has only
