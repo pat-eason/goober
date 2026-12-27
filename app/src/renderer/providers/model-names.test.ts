@@ -39,7 +39,8 @@ const known = {
     model("accounts/fireworks/models/glm-5p3-flash", "GLM 5.3 Flash"),
   ],
 } satisfies KnownModels;
-const meant = (typed: string) => meantModel(typed, known)?.model.id;
+const COMPANIES = ["anthropic", "openai", "fireworks"] as const;
+const meant = (typed: string) => meantModel(typed, known, COMPANIES)?.model.id;
 
 test("what a model is called leads to its id", () => {
   for (const [typed, id] of [
@@ -73,6 +74,24 @@ test("nothing is guessed at where nothing fits", () => {
   // An id is what is asked for, so there is nothing to say about one.
   expect(meant("claude-opus-5-5")).toBeUndefined();
   expect(meant(" claude-opus-5 ")).toBeUndefined();
+});
+
+test("a name leads to the first place that has it, and to none that isn't used", () => {
+  const all = { ...known, claude_plan: [model("opus", "Newest Claude Opus")] };
+  const from = (...sources: Parameters<typeof meantModel>[2]) => {
+    const found = meantModel("Claude Opus", all, sources);
+    return found && [found.provider, found.model.id];
+  };
+  expect(from(...COMPANIES)).toEqual(["anthropic", "claude-opus-5-5"]);
+  expect(from("claude_plan", ...COMPANIES)).toEqual(["claude_plan", "opus"]);
+  expect(from("anthropic", "claude_plan")).toEqual([
+    "anthropic",
+    "claude-opus-5-5",
+  ]);
+  expect(from("openai")).toBeUndefined();
+  // What is an id only in a plan that isn't used is a name.
+  expect(meantModel("opus", all, COMPANIES)?.model.id).toBe("claude-opus-5-5");
+  expect(meantModel("opus", all, ["claude_plan"])).toBeUndefined();
 });
 
 test("a model that Goober doesn't know is called by its id", () => {

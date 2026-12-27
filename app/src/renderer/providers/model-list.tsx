@@ -66,7 +66,18 @@ export function ModelList({
   const day = newestDay(priced);
   const age = day === undefined ? 0 : daysSince(day, opened);
   const meant =
-    there && chosen.other ? meantModel(chosen.model, there.known) : undefined;
+    there && chosen.other
+      ? meantModel(
+          chosen.model,
+          there.known,
+          // The one that is chosen beside it comes first.
+          sourcesOf(there)
+            .map(([id]) => id)
+            .sort(
+              (a, b) => +(b === chosen.provider) - +(a === chosen.provider),
+            ),
+        )
+      : undefined;
   const refused = problem("model");
   const take = useCallback(
     (provider: Source, model: KnownModel) => {

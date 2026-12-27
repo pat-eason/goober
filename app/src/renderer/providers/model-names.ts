@@ -28,11 +28,6 @@ export interface Found {
   model: KnownModel;
 }
 
-const all = (known: KnownModels): Found[] =>
-  (Object.entries(known) as [Source, readonly KnownModel[]][]).flatMap(
-    ([provider, models]) => models.map((model) => ({ provider, model })),
-  );
-
 /** "GPT-6.2 Sol" is `["gpt", "6", "2", "sol"]`. */
 const partsOf = (text: string): string[] =>
   text.toLowerCase().match(/[a-z]+|\d+/g) ?? [];
@@ -49,26 +44,36 @@ const SHORTEST = 3;
 
 /**
  * Which model somebody means who has typed what it is called and not its id.
- * Undefined where nothing fits, and for an id that is in the list.
+ * Undefined where nothing fits, and for an id that is in the list. It is one from
+ * `sources`, and the first of these that has one: nobody is led to a plan that
+ * they don't use.
  */
 export function meantModel(
   typed: string,
   known: KnownModels,
+  sources: readonly Source[],
 ): Found | undefined {
   const text = typed.trim();
   const parts = partsOf(text);
   if (text.length < SHORTEST || parts.length === 0) return undefined;
-  const models = all(known);
-  if (models.some(({ model }) => model.id === text)) return undefined;
-  const fitting = models.filter(({ model }) =>
-    isIn(parts, partsOf(model.name)),
+  const lists = sources.map((provider) =>
+    (known[provider] ?? []).map((model): Found => ({ provider, model })),
   );
-  return (
-    // "Claude Opus 5" is one of its own, and in the name of "Claude Opus 5.5".
-    fitting.find(({ model }) => partsOf(model.name).length === parts.length) ??
-    fitting.find(({ model }) => model.usual) ??
-    fitting[0]
-  );
+  if (lists.flat().some(({ model }) => model.id === text)) return undefined;
+  for (const list of lists) {
+    const fitting = list.filter(({ model }) =>
+      isIn(parts, partsOf(model.name)),
+    );
+    const found =
+      // "Claude Opus 5" is one of its own, and in the name of "Claude Opus 5.5".
+      fitting.find(
+        ({ model }) => partsOf(model.name).length === parts.length,
+      ) ??
+      fitting.find(({ model }) => model.usual) ??
+      fitting[0];
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** What a model is called, or its id for one that Goober doesn't know. */
