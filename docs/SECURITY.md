@@ -1297,8 +1297,8 @@ apps sends the browser back to `http://127.0.0.1:<port>/auth/callback` and to
 nothing else: no `localhost`, no address of the app's own, no code to type.
 [CHATGPT.md](CHATGPT.md) has what OpenAI's pages say.
 
-**Before it begins.** The user reads this, with links to ChatGPT's data
-controls and to `https://chatgpt.com/settings/usage`:
+**Before it begins.** The user reads this, with links to OpenAI's page about
+ChatGPT's data controls and to `https://chatgpt.com/settings/usage`:
 
 > With a ChatGPT plan, OpenAI's settings for your ChatGPT account apply. Unless you opted out there, OpenAI may train on what your agents read, unlike with an API key.
 >
@@ -1328,8 +1328,9 @@ cannot see.
   one `Host`, `127.0.0.1:<port>`. A page that rebinds a name of its own to
   127.0.0.1 sends another `Host`. Everything else gets the same empty 404, without
   CORS headers, and nothing of a request is ever written back. The right request
-  gets one fixed page that loads nothing, with `default-src 'none'`,
-  `no-referrer` and `no-store`.
+  gets one of three fixed pages: a code came, the user said no, or there was
+  another error. They load and run nothing, with `default-src 'none'`, the hash
+  of their one style element, `no-referrer` and `no-store`.
 - It is closed before the code is traded for tokens.
 
 **What crosses the socket.** The engine alone has the code, the PKCE verifier and
