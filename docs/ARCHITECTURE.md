@@ -129,8 +129,9 @@ workspace is isolated from, and what not, is in
 
 ### Looking at the files
 
-- `goober-files` lists a folder, reads a file and watches a folder. It goes from
-  an open folder to one name at a time, so no link and no swap leads it outside.
+- `goober-files` lists a folder, reads a file, looks for a text in files and
+  watches a folder. It goes from an open folder to one name at a time, so no link
+  and no swap leads it outside. What an agent gets has a door of its own there.
   `goober-worktree` opens what it copies with the same code. It knows nothing of
   git, and nothing in it writes or starts anything.
 - `services/files` says which folder belongs to a workspace and whether it can be
@@ -372,7 +373,7 @@ How long it takes from a key to the list on the screen is in
 | `crates/goober-agents` | Coding-agent adapters |
 | `crates/goober-worktree` | Git repositories, worktrees and copied files |
 | `crates/goober-trash` | Moving a folder to the Trash |
-| `crates/goober-files` | Reading and watching the files of a folder |
+| `crates/goober-files` | Reading, searching and watching the files of a folder |
 | `crates/goober-pr` | What `gh` is asked about a pull request, and what its answers say |
 | `crates/goober-text` | Characters that nobody sees, and letters that look alike |
 | `crates/goober-tasks` | Reading suggestions of tasks and questions to the user out of text, and the text for a coding tool |
