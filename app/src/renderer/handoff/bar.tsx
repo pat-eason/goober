@@ -355,7 +355,11 @@ function Confirming({ state, check, choice, doing }: BarProps) {
 function AlreadyRunning({ run, here }: { run: CodingRun; here: string }) {
   const { session_id: id } = run;
   const session = useOne("sessions", id ?? "");
-  const from = id === here ? undefined : plainSession(session, RUNNING.gone);
+  // Most are started from no session: from the project, or in one of its tabs.
+  const from =
+    id === null || id === here
+      ? undefined
+      : plainSession(session, RUNNING.gone);
   return (
     <>
       <Says title={RUNNING.title(run.tool)} isNews>

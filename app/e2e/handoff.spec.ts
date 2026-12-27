@@ -7,6 +7,7 @@ import { Desk } from "./desk.ts";
 import { ANSWER, Handoff, LONG } from "./handoff.ts";
 import { holdBack } from "./held.ts";
 import { addTask } from "./plan.ts";
+import { installTool, startRun } from "./tools.ts";
 import {
   expect,
   expectReachable,
@@ -531,6 +532,28 @@ test("handoff_one_at_a_time: another build is named, and when it ends the page k
   await other.start.click();
   await other.is("started");
   expect(await other.runs()).toHaveLength(2);
+});
+
+test("handoff_one_at_a_time: one that waits for its user is in nobody's way", async ({
+  ws,
+}) => {
+  const it = await Handoff.open(ws);
+  await installTool(ws);
+  const run = await startRun(ws, it.project);
+  await run.works();
+  await it.fromTop.click();
+  // Nobody started it from a session, so none is named.
+  await expect(it.news).toContainText(
+    /It was started [^,]*\. Only one can at a time/,
+  );
+  await expect(it.start).toHaveCount(0);
+
+  // Its turn is over, and the user can go on in it whenever they like.
+  await run.fire("Stop", { background_tasks: [], session_crons: [] });
+  await it.isReady();
+  await it.start.click();
+  await it.is("started");
+  expect(await run.state()).toBe("done");
 });
 
 test("handoff_two_windows: of two at the same moment one starts it", async ({
