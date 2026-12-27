@@ -11,6 +11,7 @@
 //! - `turn` is one reply, from the request to the stored text.
 //! - `till` is the only way to a provider, and keeps the books.
 //! - `drafts` asks an agent for a text that is not part of the conversation.
+//! - `documents` is what an agent can do with plan documents. No reply uses it yet.
 //! - `messages` reads all of it back, and `purge` deletes it.
 //! - `context_meter` says how much each agent has to read by now.
 //! - `merges` reads what came out of threads. Ending a thread is the business of
@@ -53,6 +54,8 @@ use super::workspace::WorkspaceError;
 
 mod clock;
 mod context_meter;
+#[cfg_attr(not(test), expect(dead_code, reason = "for replies with tools"))]
+mod documents;
 mod drafts;
 #[cfg(feature = "test-providers")]
 mod fake;

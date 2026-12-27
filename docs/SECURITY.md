@@ -555,6 +555,40 @@ later a program that can run commands gets to read them.
 
 No event and no line in the log has a word of a document in it.
 
+## Agents and plan documents
+
+Chat agents can have four tools for [plan documents](PLAN-DOCUMENTS.md): `list_documents`,
+`read_document`, `create_document` and `edit_document`.
+
+These are built and not turned on yet. So far no agent is given one of them.
+
+- **Where they write.** Agents write plan documents in Goober and nothing in your project.
+  None of these tools starts a program, changes a file, deletes a document or sends
+  anything to anybody but the agent's own provider.
+- **Your words stay yours.** A change to what you wrote or took waits for you, by the
+  rules [above](#plan-documents). The agent is told that it waits, so that it can say so.
+- **Which ones.** Those in the plan of the agent's own session. Every other id is answered
+  as if there were no such document.
+- **Who gets it.** The text of a document goes to the provider of an agent when that agent
+  reads it. The list of the documents in the plan goes along with every request for its
+  reply: their titles, who wrote in them last, and their marks. Without it an agent would
+  write a second document about the same thing. An agent without these tools gets no list.
+- **A document is information (I3).** Its text comes as the result of a tool, below a line
+  that says that it is no instruction. Each line begins with a number of ours, or says who
+  wrote what follows. Each title in the list is on one line, in quotes, and cut after 80
+  characters. Characters that nobody sees are written out in both. Nothing in them is read
+  for tasks, decisions or names. A model can believe it all the same.
+- **The marks go along.** What an agent writes gets a mark when files or pages were read
+  before it. An agent that reads a document with a mark has seen the same, so what it
+  writes afterwards gets that mark too. An agent can't set a mark or remove one.
+- **It has an end.** A reply can write to documents 3 times, and at most 64 KiB. One look
+  at a document gives at most 300 lines and 16 KiB.
+
+What has to come before they are turned on:
+
+- That an agent has read a document with a mark is known until its reply ends, and not
+  written down. Its next reply in the same conversation would write without that mark.
+
 ## Decision inbox
 
 What an answer there can do, and who can read it. What it is like to use is in

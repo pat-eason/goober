@@ -74,6 +74,14 @@ enum By {
     },
 }
 
+fn has_read(files: bool, web: bool) -> HasRead {
+    HasRead {
+        files,
+        web,
+        ..HasRead::default()
+    }
+}
+
 impl By {
     fn caller(self) -> Caller {
         let parse = |id: String| Id::parse(&id).expect("an id");
@@ -92,7 +100,7 @@ impl By {
                     (Some(message), _) => WroteIn::Message(parse(message)),
                     (None, burst) => WroteIn::Burst(parse(burst.expect("one of the two"))),
                 },
-                has_read: HasRead { files, web },
+                has_read: has_read(files, web),
             },
             Self::Assistant {
                 message,
@@ -100,7 +108,7 @@ impl By {
                 web,
             } => Caller::Assistant {
                 wrote_in: message.map(|it| WroteIn::Message(parse(it))),
-                has_read: HasRead { files, web },
+                has_read: has_read(files, web),
             },
             Self::Outside {
                 pairing,

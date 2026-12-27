@@ -10,8 +10,9 @@ take a change that somebody else wants.
 How a client works with documents is in [PROTOCOL.md](PROTOCOL.md#plan-documents), and
 what keeps them safe in [SECURITY.md](SECURITY.md#plan-documents).
 
-The engine can do everything on this page. The screens for it, and the tools with which
-agents, the assistant and connected tools reach a document, are not there yet.
+The engine can do everything on this page. The screens for it are not there yet, and
+neither is a way for the assistant and connected tools to reach a document. The
+[tools of agents](SECURITY.md#agents-and-plan-documents) are built and not turned on.
 
 ## Versions
 
@@ -93,10 +94,11 @@ A version can have marks that say what its writer had seen before:
 |---|---|
 | `read_files` | Files of the project |
 | `read_web` | Pages of the web |
-| `outside` | It is from a connected tool, and Goober doesn't know what that has seen |
+| `outside` | What a connected tool wrote, or it is from such a tool. Goober doesn't know what that has seen |
 
 Such a text can repeat something that was meant to mislead. Goober sets the marks itself,
-and nothing that is written in a document can set or remove one.
+and nothing that is written in a document can set or remove one. They are passed on: what
+an agent writes after it has read a document with a mark gets that mark too.
 
 The document has all marks of the versions that you haven't read yet. **A mark goes when
 you say that you have read the document**, and not when it was on the screen. Those of

@@ -10,14 +10,16 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::change::{Change, Done, change};
+use super::change::{Change, Done, change, create};
 use super::proposals::{leave, take};
+use super::seen::seen;
 use super::who::{Caller, HasRead, Who, WroteIn};
 use super::{DocumentError, PlanDocuments};
 use crate::database::Database;
 use crate::services::Context;
 use crate::services::chat::{NewMessage, Place, store_message};
 use crate::services::search::Search;
+use crate::services::workspace::Workspace;
 
 /// The seed of a test. Another one each time, unless `GOOBER_TEST_SEED` names
 /// one. A test that fails has it in its output.
@@ -113,12 +115,15 @@ fn params<T: DeserializeOwned>(params: Value) -> T {
 }
 
 /// A database with an agent in a session, and nothing around it that runs.
-pub(super) struct Desk {
+pub(in crate::services) struct Desk {
     pub documents: PlanDocuments,
     /// As somebody else than the app has it.
     pub search: Search,
+    pub database: Database,
+    workspace: Workspace,
+    pub project: Id,
     pub session: Id,
-    agent: Id,
+    pub agent: Id,
     /// Where the agent writes, unless a test says otherwise.
     pub message: Id,
     pairing: Id,
@@ -143,8 +148,14 @@ fn pair(tx: &mut WriteTx<'_>) -> Result<Id, StoreError> {
     Ok(id)
 }
 
+async fn begin_session(workspace: &Workspace, project: &Id) -> Id {
+    let new = params(json!({ "project_id": project.as_str() }));
+    let session = workspace.create_session(Actor::User, new).await;
+    Id::parse(&session.expect("made").value.id).expect("an id")
+}
+
 impl Desk {
-    pub(super) async fn new() -> Self {
+    pub(in crate::services) async fn new() -> Self {
         let dir = || {
             let mut dir = tempfile::Builder::new();
             dir.prefix("gb-").tempdir_in("/tmp").expect("a directory")
@@ -168,9 +179,8 @@ impl Desk {
             "workspace": {"kind": "folder", "path": path},
         }));
         let project = workspace.create_project(user, project).await.expect("made");
-        let new = params(json!({"project_id": project.value.id}));
-        let session = workspace.create_session(user, new).await.expect("made");
-        let session = Id::parse(&session.value.id).expect("an id");
+        let project = Id::parse(&project.value.id).expect("an id");
+        let session = begin_session(workspace, &project).await;
         let limits = params(json!({"burst_ask": "off", "daily_stop": "off"}));
         context.chat.set_limits(user, limits).await.expect("set");
         let message = NewMessage {
@@ -187,12 +197,29 @@ impl Desk {
         Self {
             documents: context.plan_documents.clone(),
             search: context.search.clone(),
+            database: context.database.clone(),
+            workspace: context.workspace.clone(),
             pairing: paired.expect("paired").value,
+            project,
             session,
             agent: Id::parse(&agent).expect("an id"),
             message: Id::parse(&message).expect("an id"),
             _dirs: dirs,
         }
+    }
+
+    /// An agent that is not in the session, and can be named as if it were.
+    pub(in crate::services) async fn another_agent(&self, handle: &str) -> Id {
+        let agent = params(json!({
+            "handle": handle, "name": handle, "provider": "openai", "model": "m",
+        }));
+        let agent = self.workspace.create_agent(Actor::User, agent).await;
+        Id::parse(&agent.expect("an agent").value.agent.id).expect("an id")
+    }
+
+    /// Of the same project.
+    pub(in crate::services) async fn another_session(&self) -> Id {
+        begin_session(&self.workspace, &self.project).await
     }
 
     pub(super) fn agent(&self) -> Caller {
@@ -242,14 +269,14 @@ impl Desk {
         .expect("says it")
     }
 
-    pub(super) fn assistant() -> Caller {
+    pub(in crate::services) fn assistant() -> Caller {
         Caller::Assistant {
             wrote_in: None,
             has_read: HasRead::default(),
         }
     }
 
-    pub(super) fn outside(&self) -> Caller {
+    pub(in crate::services) fn outside(&self) -> Caller {
         Caller::Outside {
             pairing: self.pairing.clone(),
             from_own_terminal: false,
@@ -261,7 +288,7 @@ impl Desk {
         self.begin_as(self.agent(), text).await
     }
 
-    pub(super) async fn begin_as(&self, who: Caller, text: &str) -> Id {
+    pub(in crate::services) async fn begin_as(&self, who: Caller, text: &str) -> Id {
         let new = CreatePlanDocument {
             session_id: self.session.to_string(),
             title: "The plan".to_owned(),
@@ -269,6 +296,41 @@ impl Desk {
         };
         let made = self.documents.create_for(who, new).await;
         Id::parse(&made.expect("begins").document.value.id).expect("an id")
+    }
+
+    /// The user begins one in the session, with the title to the letter.
+    pub(in crate::services) async fn user_creates(&self, title: &str, text: &str) -> Id {
+        let (session, title, text) = (self.session.clone(), title.to_owned(), text.to_owned());
+        self.write(move |tx| create(tx, &Who::user_in_a_test(), session.as_str(), title, text))
+            .await
+            .expect("begins")
+    }
+
+    /// The user saves the whole text, on top of what there is.
+    pub(in crate::services) async fn user_saves(&self, id: &Id, text: &str) {
+        let (base, text) = (self.version(id).await, text.to_owned());
+        let done = self.as_user(id, Change::Text { base, text }).await;
+        assert_eq!(done.expect("saves"), Done::Changed);
+    }
+
+    /// The user says that they have read this version.
+    pub(in crate::services) async fn user_has_read(&self, id: &Id, version: u32) {
+        let id = id.clone();
+        self.write(move |tx| seen(tx, &Who::user_in_a_test(), &id, version, true))
+            .await
+            .expect("says so");
+    }
+
+    /// The user takes the one change that waits.
+    pub(in crate::services) async fn user_takes(&self, id: &Id) {
+        let of = GetPlanDocument {
+            id: id.to_string(),
+            version: None,
+        };
+        let is = self.documents.get(of).await.expect("reads").value;
+        assert_eq!(is.proposals.len(), 1);
+        let done = self.take(&is.proposals[0].id).await;
+        assert_eq!(done.expect("takes"), Done::Changed);
     }
 
     pub(super) async fn version(&self, id: &Id) -> u32 {

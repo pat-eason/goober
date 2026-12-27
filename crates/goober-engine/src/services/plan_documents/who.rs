@@ -53,6 +53,9 @@ pub enum WroteIn {
 pub struct HasRead {
     pub files: bool,
     pub web: bool,
+    /// A document with something in it from a connected tool. Nobody knows what
+    /// that had read.
+    pub outside: bool,
 }
 
 /// Who asks for a change.
@@ -206,11 +209,32 @@ impl Who {
 }
 
 impl HasRead {
+    /// This and then something more. What was read once stays read.
+    #[must_use]
+    pub fn and(self, more: Self) -> Self {
+        Self {
+            files: self.files || more.files,
+            web: self.web || more.web,
+            outside: self.outside || more.outside,
+        }
+    }
+
     fn marks(self) -> Marks {
         Marks {
             read_files: self.files,
             read_web: self.web,
-            outside: false,
+            outside: self.outside,
+        }
+    }
+}
+
+/// Whoever reads a document has seen what its writers had seen.
+impl From<Marks> for HasRead {
+    fn from(marks: Marks) -> Self {
+        Self {
+            files: marks.read_files,
+            web: marks.read_web,
+            outside: marks.outside,
         }
     }
 }

@@ -14,7 +14,7 @@ use super::who::Who;
 use super::{DocumentError, PlanDocuments};
 use crate::connection::AppOrigin;
 
-fn seen(
+pub(super) fn seen(
     tx: &mut WriteTx<'_>,
     who: &Who,
     id: &Id,

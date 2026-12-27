@@ -56,7 +56,7 @@ mod rows;
 mod search_tests;
 mod seen;
 #[cfg(test)]
-mod testing;
+pub(super) mod testing;
 mod who;
 mod words;
 

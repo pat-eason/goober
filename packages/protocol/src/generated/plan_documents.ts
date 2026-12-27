@@ -238,7 +238,8 @@ export type PlanDocumentMarks = {
    */
   read_web: boolean;
   /**
-   * It comes from a connected tool. Goober doesn't know what that has seen.
+   * It comes from a connected tool, or from an agent that had read what one
+   * wrote. Goober doesn't know what such a tool has seen.
    */
   outside: boolean;
 };
