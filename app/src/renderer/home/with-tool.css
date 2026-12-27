@@ -1,0 +1,19 @@
+/* The second way to begin, below the first and as wide. */
+.home .with-tool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: var(--space-3);
+  padding-block: var(--space-4);
+}
+
+.with-tool-about {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.with-tool h2 {
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+}

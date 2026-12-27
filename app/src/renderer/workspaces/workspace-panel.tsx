@@ -61,7 +61,8 @@ export function WorkspacePanel({ project }: { project: Project }) {
 
 /**
  * A setup that was followed here stays on the screen after its end, so that a
- * fast one can be read as well. When the user comes back later, it is over.
+ * fast one can be read as well. For somebody who comes back later, or only once
+ * it has ended, it is over.
  */
 function useForgottenWhenLeft({ id, workspace: { state } }: Project): void {
   const ready = useRef(false);
@@ -73,6 +74,7 @@ function useForgottenWhenLeft({ id, workspace: { state } }: Project): void {
   }, [id, state]);
   useEffect(() => {
     there.current = true;
+    if (ready.current) noteAttempt(id, undefined);
     return () => {
       there.current = false;
       // React can take it away and put it back at once.

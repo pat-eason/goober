@@ -24,6 +24,7 @@ import { NEW } from "./new-session.ts";
 import { HomePicture } from "./picture.tsx";
 import { RecentSessions } from "./recent.tsx";
 import { Start } from "./start.tsx";
+import { WithTool } from "./with-tool.tsx";
 
 export function StartScreen({
   name,
@@ -119,6 +120,7 @@ function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
           isAside={isAside}
         />
       )}
+      {isLeft && <WithTool />}
       {setup.state !== "over" && <SetupNote setup={setup} />}
       <Below>
         <NotCounted />

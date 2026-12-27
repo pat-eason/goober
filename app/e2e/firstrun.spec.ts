@@ -6,6 +6,9 @@ import { join } from "node:path";
 import type { ListedModel } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import { TEST_ENGINE } from "./goober.ts";
+import { SlowGit } from "./slow-git.ts";
+import { Installed } from "./stand-ins.ts";
+import { TOOL } from "./tools.ts";
 import {
   checkout,
   expect,
@@ -395,6 +398,59 @@ test("setup_left: one thing at a time, and it is gone with the first answer", as
   await expect(box(page)).toBeVisible();
   await expect(page.getByRole("region", { name: /Pick up/ })).toBeVisible();
   await expect(page.locator("[data-step]")).toHaveCount(0);
+});
+
+test("first_run_coding_tool: a coding tool runs without an agent, a key or a limit", async ({
+  ws,
+}) => {
+  await new Installed(ws).install("claude");
+  const { page } = ws;
+  await ws.folderDialog(await checkout(ws, "shop"));
+  await expect(heading(page)).toContainText("Four steps");
+  const other = page.getByRole("region", { name: `Work with ${TOOL}` });
+  await expect(other).toBeInViewport({ ratio: 1 });
+  expect(await violations(page)).toEqual([]);
+
+  await other.getByRole("link", { name: "Choose a repository" }).click();
+  await expect(heading(page)).toHaveText("New project");
+  await button(page, "Add a repository").click();
+  await expect(page.getByRole("radio", { name: TOOL })).toBeChecked();
+  await expect(field(page, "Project name")).toHaveValue("shop");
+  await field(page, "Project name").fill("Gift cards");
+  await page.keyboard.press("Enter");
+  const runs = async () => (await ws.call("coding_run.list", {})).items;
+  await expect.poll(async () => (await runs()).length).toBe(1);
+  await expect(heading(page)).toHaveText("Gift cards");
+  await expect(
+    page.locator(".tab-bar").getByRole("tab", { name: new RegExp(TOOL) }),
+  ).toHaveAttribute("aria-selected", "true");
+  expect(await agentsIn(ws)).toEqual([]);
+  expect(await ws.requests()).toEqual([]);
+  expect(await ws.call("limits.get", {})).toMatchObject(NOT_CHOSEN);
+
+  // Nobody can be asked about it yet, and the page says who is missing.
+  await page.locator(".tab-bar [role=tab]").first().click();
+  await expect(link(page, "New agent")).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});
+
+test("first_run_coding_tool: without one the form says so, and leads to them", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  await ws.folderDialog(await checkout(ws, "shop"));
+  await page
+    .getByRole("region", { name: "Work with Claude Code or Codex" })
+    .getByRole("link", { name: "Choose a repository" })
+    .click();
+  await button(page, "Add a repository").click();
+  const then = page.getByRole("group", { name: "Then open" });
+  await expect(then).toContainText("No coding tool was found on this Mac.");
+  await expect(then.getByRole("radio", { checked: true })).toHaveAccessibleName(
+    "Terminal",
+  );
+  await link(page, "Set one up").click();
+  await expect(heading(page)).toHaveText("Coding tools");
 });
 
 test("limits_first: two suggestions, and nothing is chosen before the click", async ({
@@ -810,20 +866,24 @@ test("place_kept: the app opens where the user was, or on Home when that is gone
   expect(await hash(ws.page)).toBe("");
 });
 
-/** A project with a branch of its own. */
-async function inRepository(ws: Workspace) {
+/** A project with a branch of its own, and the page of it if it is `watched`. */
+async function inRepository(ws: Workspace, watched = false) {
   const { id: channel } = await ws.call("channel.create", {
     name: "Side",
     agents: [],
   });
   const { page } = ws;
-  await ws.folderDialog(await checkout(ws, "store"));
+  const store = await checkout(ws, "store");
+  const slow = await SlowGit.hold(ws, store);
+  await ws.folderDialog(store);
   await ws.open("projects", "new-project", channel);
   await button(page, "Add a repository").click();
   await button(page, "Create project").click();
-  await expect(heading(page)).toContainText("store");
-  // The page shows how it is made: #/projects/project/<id>/page.
+  // It leads to where the first session begins: #/projects/project/<id>/new.
+  await expect(heading(page)).toHaveText("New session");
   const repo = (await hash(page)).split("/")[3] as string;
+  if (watched) await link(page, "Details").click();
+  await slow.works();
   const state = async () =>
     (await ws.call("project.get", { id: repo })).workspace.state;
   await expect.poll(state).toBe("ready");
@@ -927,7 +987,7 @@ test("polish: one way to a session, and nothing about what there is not", async 
   const { page } = ws;
   const { margo } = await ws.onboard();
   await addKey(ws, "anthropic");
-  const { repo } = await inRepository(ws);
+  const { repo } = await inRepository(ws, true);
 
   // A new project with nothing to copy and nothing to run.
   await expect(page.getByText("New session", { exact: true })).toHaveCount(1);
