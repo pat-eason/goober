@@ -55,7 +55,7 @@ fn caps_hold() {
     assert_eq!(requests.len(), 11);
     for (at, request) in requests.iter().enumerate() {
         // The list stays, because what was asked before refers to it.
-        assert_eq!(tools(request), ["list_files", "read_file"]);
+        assert_eq!(tools(request), ["list_files", "read_file", "search_files"]);
         assert_eq!(request["last"], at == ROUNDS_PER_REPLY, "{at}");
         assert_eq!(answers(request).len(), at);
         // Everything before it is as it was, so that a provider can go on from
