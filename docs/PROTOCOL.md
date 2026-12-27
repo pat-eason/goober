@@ -2736,7 +2736,7 @@ session are gone. Neither has a path.
 `work.overview` answers with `WorkOverview`: every open project of a channel that is
 not archived, with the facts that say how its work is doing. The types are in
 `work_overview.ts`. What runs in a project and what waits in it is not in there. Take
-that from [`coding_run.list`](#the-work-area) and `work_layout.marks`, which every tab
+that from [`coding_run.list`](#coding-runs) and `work_layout.marks`, which every tab
 and the sidebar show too.
 
 - The answer comes at once and has what is known. `not_read` says that nobody has

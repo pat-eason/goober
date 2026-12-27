@@ -32,14 +32,6 @@ export function WorkspaceDetails({ project }: { project: Project }) {
         <dd>
           <FolderPath of={path} />
         </dd>
-        {branch !== null && (
-          <>
-            <dt>Branch</dt>
-            <dd>
-              <FolderPath of={branch} />
-            </dd>
-          </>
-        )}
         {repository && (
           <>
             <dt>Repository</dt>

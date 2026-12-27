@@ -20,8 +20,9 @@ const CANARY = "canary-last-words-3e90";
 
 const inSidebar = (page: Page, name: string) =>
   page.locator(".tree-session", { hasText: name });
+/** The line of a project. */
 const onHome = (page: Page, name: string) =>
-  page.locator(".home-recent li > a", { hasText: name });
+  page.locator(".home-work .work-line", { hasText: name });
 
 /** From here on an agent asks before it answers. */
 const askFirst = (ws: Workspace) =>
@@ -64,7 +65,7 @@ const stateOf = (row: Locator, words: string): Promise<string | undefined> =>
 const stateIn = (page: Page, name: string) =>
   stateOf(inSidebar(page, name), ".row-state .unseen");
 const stateOnHome = (page: Page, name: string) =>
-  stateOf(onHome(page, name), ".home-state");
+  stateOf(onHome(page, name), ".work-words");
 
 test("sidebar_marks: what runs in a session and what waits there is on its row, unopened", async ({
   ws,
@@ -253,7 +254,7 @@ test("sidebar_marks: a session without a row of its own waits on the row for the
   await expect(more.locator("[data-waiting]")).toHaveCount(1);
 });
 
-test("home_rows_state: Home and the sidebar say the same, and nothing of what was said", async ({
+test("home_rows_state: Home and the sidebar tell of the same, and nothing of what was said", async ({
   ws,
 }) => {
   await installTool(ws);
@@ -271,14 +272,14 @@ test("home_rows_state: Home and the sidebar say the same, and nothing of what wa
   }
   await ws.open("home");
   const name = "Is the receipt right?";
-  await expect(onHome(page, name)).toBeVisible();
+  await expect(onHome(page, "checkout")).toBeVisible();
   const both = async () => [
     await stateIn(page, name),
-    await stateOnHome(page, name),
+    await stateOnHome(page, "checkout"),
   ];
-  const say = (words: string | undefined) =>
-    expect.poll(both).toEqual([words, words]);
-  await say(undefined);
+  const say = (inSidebar?: string, onHome?: string) =>
+    expect.poll(both).toEqual([inSidebar, onHome]);
+  await say();
 
   // An agent writes, and doesn't come to an end by itself.
   await ws.script([{ text: ["One"], open: true }]);
@@ -286,35 +287,38 @@ test("home_rows_state: Home and the sidebar say the same, and nothing of what wa
     session_id: session,
     text: CANARY,
   });
-  await say("works, an agent is writing");
+  await say("works, an agent is writing", "worksAn agent is writing");
   const { burst } = await ws.call("message.list", { session_id: session });
   await ws.call("burst.stop", { id: burst?.id as string });
-  await say(undefined);
+  await say();
 
   const desk = new Desk(ws, project, session);
   const run = await startRun(ws, project);
   await bring(desk, "coding_run", run.id);
   await run.works();
-  await say("works, a coding agent is at work");
+  await say("works, a coding agent is at work", "worksClaude Code: at work");
   await run.asks(CANARY);
-  await say("waits, waits for your answer");
+  await say(
+    "waits, waits for your answer",
+    "waitsClaude Code: asking you something",
+  );
   await askFirst(ws);
   await ws.call("session.send_message", {
     session_id: session,
     text: CANARY,
   });
-  await say("waits, 2 things wait for your answer");
+  await say(
+    "waits, 2 things wait for your answer",
+    "waitsTwo things are waiting for you",
+  );
   // It is one mark in each, and the other session has none. Home has one more
-  // beside the number of all that waits, which isn't about a session.
-  await expect(page.locator(".home-recent [data-waiting]")).toHaveCount(1);
+  // beside the number of all that waits, which isn't about a project.
+  await expect(page.locator(".home-work [data-waiting]")).toHaveCount(1);
   await expect(page.locator(".waiting-came [data-waiting]")).toHaveCount(1);
   await expect(page.locator(".sidebar [data-waiting]")).toHaveCount(1);
   expect(await violations(page)).toEqual([]);
 
-  for (const place of [page.locator(".sidebar"), page.locator("main")]) {
-    await expect(place).toContainText(name);
-    await expect(place).not.toContainText(CANARY);
-  }
+  await expect(page.locator(".sidebar")).toContainText(name);
   const all = await page.evaluate(() => document.body.outerHTML);
   expect(all).not.toContain(CANARY);
 });

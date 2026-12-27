@@ -20,6 +20,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   useRef,
@@ -50,6 +51,7 @@ import {
 } from "./parts.ts";
 import { PullRequestButton } from "./pull-request/button.tsx";
 import { FolderState } from "./state.tsx";
+import { takeWanted } from "./wanted.ts";
 import { DRAWER } from "./words.ts";
 import "./all.ts";
 import "./drawer.css";
@@ -176,6 +178,14 @@ export function WithDrawer({
     if (liesOver) setOpenOver(true);
     choose(liesOver ? { part } : { part, open: true });
   };
+  const showWanted = useEffectEvent(() => {
+    const part = takeWanted(id);
+    if (part === undefined) return;
+    showPart(part);
+    // It was open here already, and the user has just come to it.
+    if (isOpen) document.getElementById(`${uid}${part}`)?.focus();
+  });
+  useEffect(() => showWanted(), []);
   const instead = (part: PartId) => {
     if (isOver) setGuess({ view: { ...guess?.view, part } });
     else choose({ part });

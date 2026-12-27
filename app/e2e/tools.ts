@@ -52,7 +52,10 @@ export class Run {
 
   /** Resolves once it takes orders. */
   async ready(): Promise<this> {
-    await expect.poll(() => existsSync(join(this.#dir, "call"))).toBe(true);
+    // macOS looks at a program that was just written before it runs it.
+    await expect
+      .poll(() => existsSync(join(this.#dir, "call")), { timeout: 40_000 })
+      .toBe(true);
     return this;
   }
 

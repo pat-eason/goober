@@ -226,11 +226,12 @@ test("inbox_later_no_mark: agents that are put off wait nowhere, and can go on i
   await ws.open("agents");
   await askToSpend(ws, session);
   const inSidebar = page.locator(".tree-session", { hasText: "Payment step" });
-  const onHome = page.locator(".home-recent li", { hasText: "Payment step" });
+  const onHome = page.locator(".home-work .work-line", { hasText: "checkout" });
+  const spends = "Agents wait for your yes to spend";
   const words = "waits for your answer";
   await expect(inSidebar).toContainText(words);
   await goHome(ws);
-  await expect(onHome).toContainText(words);
+  await expect(onHome).toContainText(spends);
   await expect(page.locator(".home [data-waiting]")).not.toHaveCount(0);
 
   await laterButton(page).click();
@@ -239,7 +240,7 @@ test("inbox_later_no_mark: agents that are put off wait nowhere, and can go on i
   await expect(inSidebar).toBeVisible();
   await expect(inSidebar).not.toContainText(words);
   await expect(onHome).toBeVisible();
-  await expect(onHome).not.toContainText(words);
+  await expect(onHome).not.toContainText(spends);
   await expect(countOn(page)).toHaveCount(0);
   await expect(listOn(page)).toHaveAccessibleName("Nothing is waiting for you");
   await expect(page.locator("[data-waiting]")).toHaveCount(0);
@@ -264,7 +265,7 @@ test("inbox_news:it is good to know, leads there, and doesn't count", async ({
   const { page } = ws;
   const { session, project } = await talkAway(ws);
   await ws.open("home");
-  await expect(page.locator(".home-recent")).toBeVisible();
+  await expect(page.locator(".home-work")).toBeVisible();
   await expect(news(page)).toHaveCount(0);
   const id = await mergeThread(ws, session, "Refunds");
   await expect(news(page).getByRole("listitem")).toHaveText([

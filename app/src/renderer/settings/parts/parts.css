@@ -49,6 +49,10 @@
   margin-inline: auto;
 }
 
+.page[data-wide] {
+  max-width: 1040px;
+}
+
 .page-title {
   min-width: 0;
   overflow-wrap: anywhere;

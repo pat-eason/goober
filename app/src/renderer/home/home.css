@@ -37,8 +37,8 @@
   image-rendering: pixelated;
 }
 
-:is(.home-card, .home-recent, .home-kept) {
-  width: min(720px, 100% - 2 * var(--space-4));
+:is(.home-card, .home-work, .home-kept) {
+  width: min(760px, 100% - 2 * var(--space-4));
   margin-inline: auto;
 }
 
@@ -126,6 +126,11 @@
 .home-card:has(textarea:focus-visible) {
   outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: calc(-1 * var(--edge));
+}
+
+/* There is work to go on with below it, and that is worth more than air. */
+.home:has(.home-work) > .home-card:first-child {
+  margin-block-start: max(var(--space-5), 5cqh);
 }
 
 .home-greeting {
@@ -346,75 +351,18 @@
   flex: 1 0 var(--pad-screen);
 }
 
-.home-below:has(.home-recent) {
+.home-below:has(.home-work) {
   flex-basis: calc(26px + 7 * var(--text-body));
 }
 
-.home-recent {
+.home-work {
   padding-block: 26px var(--pad-screen);
 }
 
-.home-recent h2 {
+.home-work h2 {
   padding-block-end: var(--space-2);
   font-size: var(--text-body);
   font-weight: var(--weight-strong);
-}
-
-.home-recent ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* The words begin where the box does, and the ground of a row goes further. */
-.home-recent li > a {
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-columns: 22px minmax(0, 1fr);
-  gap: 11px;
-  align-items: center;
-  min-height: 44px;
-  margin-inline: calc(-1 * var(--space-3));
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-control);
-  text-decoration: none;
-  transition: background-color var(--time-hover);
-}
-
-.home-recent li > a:hover {
-  background: var(--color-raised);
-}
-
-.home-recent li > a:focus-visible {
-  outline-offset: calc(-1 * var(--edge-focus));
-}
-
-.home-track {
-  display: flex;
-  justify-content: center;
-}
-
-/* A track on which nothing runs. Otherwise the mark of what does is there. */
-.home-track:empty {
-  border-block-start: 3px solid var(--color-branch);
-}
-
-.home-what {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.home-what .name {
-  font-weight: var(--weight-medium);
-}
-
-.home-state {
-  color: var(--color-ink-soft);
-}
-
-.home-track:has([data-waiting]) ~ .home-state {
-  color: var(--color-ink);
 }
 
 .home-more {
