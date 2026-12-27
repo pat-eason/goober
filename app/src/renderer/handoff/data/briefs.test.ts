@@ -1,0 +1,84 @@
+import { expect, test, vi } from "vitest";
+import { type Brief, Briefs, isWritten } from "./briefs.ts";
+import { Shelves } from "./for-tests.ts";
+
+const said = (text: string, message = "m"): Brief => ({
+  text,
+  from: { message, agent: "a" },
+  isChanged: false,
+});
+
+test("what somebody wrote is there after the page was loaded again", () => {
+  const shelf = new Shelves();
+  const before = new Briefs(shelf);
+  before.change("one", { writing: "Half a sent" });
+  before.change("two", { brief: said("Build it."), tool: "codex" });
+
+  const after = new Briefs(shelf);
+  expect(after.of("one")).toEqual({ writing: "Half a sent" });
+  expect(after.of("two")).toEqual({ brief: said("Build it."), tool: "codex" });
+  expect(after.of("three")).toEqual({});
+});
+
+test("a change of one thing leaves the rest, and tells who watches", () => {
+  const briefs = new Briefs(new Shelves());
+  const told = vi.fn();
+  const stop = briefs.watch(told);
+  briefs.change("s", { brief: said("Build it.") });
+  briefs.change("s", { tool: "codex" });
+  expect(briefs.of("s")).toEqual({ brief: said("Build it."), tool: "codex" });
+  // The same object until something changes, or a screen would draw forever.
+  expect(briefs.of("s")).toBe(briefs.of("s"));
+  expect(told).toHaveBeenCalledTimes(2);
+  stop();
+  briefs.forget("s");
+  expect(told).toHaveBeenCalledTimes(2);
+});
+
+test("two windows have the same text", () => {
+  const shelf = new Shelves();
+  const [one, two] = [new Briefs(shelf), new Briefs(shelf)];
+  one.change("s", { writing: "From here" });
+  two.changed("goober.brief/s");
+  expect(two.of("s")).toEqual({ writing: "From here" });
+
+  one.forget("s");
+  two.changed("goober.brief/s");
+  expect(two.of("s")).toEqual({});
+  // The drafts of the chat are on the same shelf.
+  const told = vi.fn();
+  two.watch(told);
+  two.changed("goober.draft/s");
+  expect(told).not.toHaveBeenCalled();
+  two.changed(null);
+  expect(told).toHaveBeenCalledOnce();
+});
+
+test("a message that was deleted for good takes its copies along", () => {
+  const shelf = new Shelves();
+  const briefs = new Briefs(shelf);
+  briefs.change("one", { brief: said("secret", "gone") });
+  briefs.change("two", {
+    brief: { text: "My own", isChanged: true },
+    offered: said("secret", "gone"),
+  });
+  briefs.change("three", { brief: said("other", "stays") });
+  briefs.forgetMessage("gone");
+  expect(briefs.of("one")).toEqual({});
+  expect(briefs.of("two").brief?.text).toBe("My own");
+  expect(briefs.of("three").brief?.text).toBe("other");
+  expect([...shelf.all.values()].join()).not.toContain("secret");
+});
+
+test("only what the user has typed is something to lose", () => {
+  expect(isWritten({})).toBe(false);
+  expect(isWritten({ brief: said("Build it.") })).toBe(false);
+  // They have pressed Edit and typed nothing.
+  expect(isWritten({ brief: said("Build it."), writing: "Build it." })).toBe(
+    false,
+  );
+  expect(isWritten({ writing: "" })).toBe(false);
+  expect(isWritten({ brief: said("Build it."), writing: "Build" })).toBe(true);
+  expect(isWritten({ writing: "x" })).toBe(true);
+  expect(isWritten({ brief: { text: "Mine", isChanged: true } })).toBe(true);
+});

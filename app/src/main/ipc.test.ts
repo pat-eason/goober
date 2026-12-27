@@ -510,6 +510,27 @@ test("to stop asking GitHub takes no click, and uses none up", async () => {
   expect(opened).toHaveLength(1);
 });
 
+test("a coding tool is started only after a click, and one click starts one", async () => {
+  const START = { preview_id: "p", cols: 80, rows: 24 };
+  const start = () => send(CHANNEL.invoke, ["handoff.confirm", START]);
+  const refused = { error: { code: "no_click" } };
+  expect(await start()).toMatchObject(refused);
+  // What somebody does in another window counts there.
+  click(admit());
+  expect(await start()).toMatchObject(refused);
+  expect(asked).toEqual([]);
+
+  click(page);
+  // Looking at what it would get takes none, and uses none up.
+  await send(CHANNEL.invoke, ["handoff.preview", { session_id: "s" }]);
+  expect(await start()).toEqual({ result: "done" });
+  expect(await start()).toMatchObject(refused);
+  expect(asked).toEqual([
+    ["handoff.preview", { session_id: "s" }],
+    ["handoff.confirm", START],
+  ]);
+});
+
 test("only an address that is for the browser gets there", () => {
   for (const address of [
     "http://example.com/",

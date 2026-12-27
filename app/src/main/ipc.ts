@@ -74,12 +74,18 @@ const TOLD_TO_WHO_ASKED = new Set<string>([
 ] satisfies Method[]);
 
 /**
- * After these Goober asks somebody outside of this Mac, with the user's own sign-in
- * there. So the user has to have clicked, as for a link. To end that again takes no
- * click, and whatever is not plainly an end does.
+ * What takes a click or a key of the user's, as a link does:
+ *
+ * - After `project.set_pr_status` Goober asks somebody outside of this Mac, with
+ *   the user's own sign-in there. To end that again takes no click, and whatever is
+ *   not plainly an end does.
+ * - `handoff.confirm` starts a coding tool with a text that anybody can have
+ *   written some of.
  */
 const needsClick = (method: string, params: Record<string, unknown>): boolean =>
-  method === ("project.set_pr_status" satisfies Method) && params.on !== false;
+  method === ("handoff.confirm" satisfies Method) ||
+  (method === ("project.set_pr_status" satisfies Method) &&
+    params.on !== false);
 
 type Kind = "subscription" | "terminal";
 

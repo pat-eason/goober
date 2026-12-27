@@ -43,6 +43,7 @@ import type {
   CreateSession,
   Decision,
   DecisionBlock,
+  DecisionList,
   DraftMerge,
   EditDecision,
   EditTask,
@@ -68,6 +69,7 @@ import type {
   ListChannels,
   ListCodingRuns,
   ListDecisionBlocks,
+  ListDecisions,
   ListElsewhere,
   ListFiles,
   ListMessages,
@@ -325,6 +327,7 @@ export interface Calls {
   "handoff.preview": Call<PreviewHandoff, Versioned<HandoffPreviewed>>;
   // Only for a button that the user pressed below that preview.
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
+  "decisions.list": Call<ListDecisions, Versioned<DecisionList>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
   "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
   "decisions.add": Call<AddDecision, Versioned<Decision>>;

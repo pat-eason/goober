@@ -13,19 +13,7 @@ const { EngineError } = await import("../../shell/engine.ts");
 const LATER = [
   // Opening a thread again that was let go.
   "thread_not_discarded",
-  // Confirming tasks, and starting a build with them.
-  "confirmation_not_found",
-  "handoff_too_large",
-  "no_tasks",
-  "preview_over",
-  "task_text_deleted",
-  "tasks_changed",
-  "tasks_not_seen",
-  "tasks_open",
-  "too_many_tasks",
-  "tool_unknown",
-  // Starting a coding tool, parking its run and going on with it.
-  "folder_not_in_project",
+  // Parking the run of a coding tool and going on with it.
   "prompt_empty",
   "prompt_too_long",
   "run_background_unknown",
@@ -33,7 +21,6 @@ const LATER = [
   "run_has_background_work",
   "run_not_running",
   "session_id_unverified",
-  "workspace_has_run",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",
@@ -79,6 +66,7 @@ test("every error that the protocol lists has words of its own", () => {
     codesUnder("### Errors of the tasks"),
     codesUnder("### Errors of the search"),
     codesUnder("### Errors", /./, "## Coding runs"),
+    codesUnder("### Errors of a handoff"),
     codesUnder("### Errors of the work area"),
     // What `provider.test` answers with. The others are ends of a reply.
     codesUnder("### How a reply ends", /provider|request|^\| `billing`/),
