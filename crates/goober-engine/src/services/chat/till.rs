@@ -403,6 +403,8 @@ impl Till {
                     }
                 }
                 Some(Chunk::Usage(_)) => {}
+                // No agent is given a tool, so none can ask for one.
+                Some(Chunk::Asks(_)) => break How::Failed(ProviderError::BadResponse),
                 Some(Chunk::Done(reason)) => break How::Done(reason),
                 Some(Chunk::Error(err)) => break How::Failed(err),
                 None => break How::Failed(ProviderError::Interrupted),

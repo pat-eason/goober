@@ -16,7 +16,8 @@ use crate::provider::{
     Usage,
 };
 use crate::spend::{Approval, Ask, Ledger, Limits, Over, Reservation};
-use crate::tokens::{KnownPrefix, estimate};
+use crate::tokens::{KnownPrefix, estimate, most_of_any_round, most_of_the_end};
+use crate::tools::{Room, TEXT_PER_ROUND};
 
 /// From this share of what a model can read on, the conversation is getting too
 /// long for it.
@@ -110,7 +111,7 @@ impl CostBasis {
 }
 
 /// How a request ended, for the books.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Settlement {
     /// False when the provider refused the request or never got it. Then it was
     /// free, and there is no usage to write down.
@@ -122,6 +123,13 @@ pub struct Settlement {
     pub basis: CostBasis,
     /// Pass it with the agent's next request, for a closer estimate.
     pub known: Option<KnownPrefix>,
+    /// Whether the model can use tools, if this has shown it: it asked for
+    /// something, or it answered only once there were none. See
+    /// [`Support::of`](crate::tools::Support::of).
+    pub takes_tools: Option<bool>,
+    /// What is left of a yes to the rest of the reply. It belongs to the next
+    /// request of the same reply.
+    pub approval: Option<Approval>,
 }
 
 /// What [`Call::admit`] goes by.
@@ -164,6 +172,42 @@ pub fn quote(
             window: model.context,
         },
     }
+}
+
+/// The most that a reply can still cost, from this request on: each round is
+/// longer than the one before by what the agent wrote and by what its tools
+/// brought, and at the end comes one more that allows no calls. None when the
+/// model has no price.
+///
+/// This is the one place where that is worked out. What is set aside for the
+/// requests of a reply is together never more.
+pub fn reply_ceiling(
+    provider: ProviderId,
+    request: &ProviderRequest,
+    prices: &Prices,
+    known: Option<&KnownPrefix>,
+    room: Room,
+) -> Option<MicroUsd> {
+    let price = prices.model(provider, &request.model).price?;
+    let mut prompt = estimate(request, known).at_most;
+    let mut text = u64::try_from(room.text).unwrap_or(u64::MAX);
+    let mut sum = MicroUsd::ZERO;
+    let mut add = |prompt| {
+        let most = price.reserve(provider, prompt, request.max_tokens);
+        sum = sum.plus(most);
+    };
+    if request.has_tools() {
+        for _ in 0..room.rounds {
+            add(prompt);
+            let brought = text.min(TEXT_PER_ROUND as u64);
+            text -= brought;
+            let more = most_of_any_round(request.max_tokens) + brought;
+            prompt = prompt.saturating_add(more);
+        }
+        prompt = prompt.saturating_add(most_of_the_end());
+    }
+    add(prompt);
+    Some(sum)
 }
 
 /// A request that may be sent. Dropping it gives back what was set aside.
@@ -240,6 +284,9 @@ impl<'a> Call<'a> {
             key,
             stage: Stage::NotSent,
             usage: Usage::default(),
+            came: false,
+            refused_tools: false,
+            takes_tools: None,
         }
     }
 }
@@ -253,6 +300,11 @@ pub struct Reply<'a> {
     key: &'a Secret,
     stage: Stage<'a>,
     usage: Usage,
+    /// Something of the reply was there.
+    came: bool,
+    /// It was sent once more without tools.
+    refused_tools: bool,
+    takes_tools: Option<bool>,
 }
 
 enum Stage<'a> {
@@ -276,18 +328,36 @@ impl Reply<'_> {
                 }
                 Stage::Waiting(sending) => match sending.await {
                     Ok(stream) => self.stage = Stage::Streaming(stream),
+                    Err(error) if self.can_do_without_tools(error) => self.leave_out_tools(),
                     Err(error) => {
                         self.stage = Stage::Ended(error.billed());
                         return Some(Chunk::Error(error));
                     }
                 },
                 Stage::Streaming(stream) => {
-                    let chunk = stream.next().await;
-                    match &chunk {
-                        Some(Chunk::Usage(usage)) => self.usage = *usage,
-                        Some(Chunk::Text(_)) => {}
+                    let mut chunk = stream.next().await;
+                    match &mut chunk {
+                        Some(Chunk::Usage(usage)) => {
+                            self.usage = *usage;
+                            self.came = true;
+                        }
+                        Some(Chunk::Text(_)) => self.works(),
+                        Some(Chunk::Asks(asked)) => {
+                            asked.wrote = self.usage.output_tokens;
+                            self.takes_tools = Some(true);
+                            self.came = true;
+                        }
+                        // A proxy can have said that all is well before it knew.
+                        Some(Chunk::Error(error)) if self.can_do_without_tools(*error) => {
+                            self.leave_out_tools();
+                            continue;
+                        }
                         // Whatever the error, the model had begun to work.
-                        Some(Chunk::Done(_) | Chunk::Error(_)) | None => {
+                        Some(Chunk::Error(_)) | None => {
+                            self.stage = Stage::Ended(Billed::Maybe);
+                        }
+                        Some(Chunk::Done(_)) => {
+                            self.works();
                             self.stage = Stage::Ended(Billed::Maybe);
                         }
                     }
@@ -296,6 +366,27 @@ impl Reply<'_> {
                 Stage::Ended(_) => return None,
             }
         }
+    }
+
+    fn works(&mut self) {
+        self.came = true;
+        if self.refused_tools {
+            self.takes_tools = Some(false);
+        }
+    }
+
+    /// Only as long as nothing came. What came was paid for, and the user may
+    /// have read it.
+    fn can_do_without_tools(&self, error: ProviderError) -> bool {
+        !self.came && self.call.request.can_do_without_tools(error)
+    }
+
+    /// The same once more without tools, on what was set aside for the first
+    /// try. That was refused, so it cost nothing.
+    fn leave_out_tools(&mut self) {
+        self.call.request.tools = None;
+        self.refused_tools = true;
+        self.stage = Stage::NotSent;
     }
 
     /// Ends the reply, closing the connection if it is still open, and puts its
@@ -315,13 +406,14 @@ impl Reply<'_> {
             Stage::Ended(billed) => billed,
         };
         if billed == Billed::No {
-            reservation.settle(Some(MicroUsd::ZERO));
             return Settlement {
                 billed: false,
                 usage: Usage::default(),
                 cost: Some(MicroUsd::ZERO),
                 basis: CostBasis::Measured,
                 known: None,
+                takes_tools: None,
+                approval: reservation.settle(Some(MicroUsd::ZERO)),
             };
         }
         let usage = if believed {
@@ -345,15 +437,16 @@ impl Reply<'_> {
                 ),
             },
         };
-        reservation.settle(cost);
+        // The end of the last request is in its count and in no other request.
+        let known = usage.prompt_tokens().filter(|_| !request.is_last());
         Settlement {
             billed: true,
             usage,
             cost,
             basis,
-            known: usage
-                .prompt_tokens()
-                .map(|tokens| KnownPrefix::new(&request, tokens)),
+            known: known.map(|tokens| KnownPrefix::new(&request, tokens)),
+            takes_tools: self.takes_tools,
+            approval: reservation.settle(cost),
         }
     }
 }
@@ -368,6 +461,9 @@ fn is_possible(request: &ProviderRequest, usage: &Usage) -> bool {
     prompt <= estimate(request, None).at_most && reply <= u64::from(request.max_tokens)
 }
 
+#[cfg(test)]
+#[path = "call_round_tests.rs"]
+mod round_tests;
 #[cfg(test)]
 #[path = "call_tests.rs"]
 mod tests;

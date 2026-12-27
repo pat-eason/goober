@@ -116,6 +116,7 @@ impl<'a> Session<'a> {
             match chunk {
                 Chunk::Text(part) => text.push_str(&part),
                 Chunk::Usage(_) => {}
+                Chunk::Asks(asked) => panic!("nothing was offered: {asked:?}"),
                 Chunk::Done(reason) => assert_eq!(reason, StopReason::EndTurn),
                 Chunk::Error(error) => panic!("{error}"),
             }
@@ -194,6 +195,7 @@ async fn litellm_live() {
                 pieces += 1;
             }
             Chunk::Usage(said) => usage = Some(said),
+            Chunk::Asks(asked) => panic!("nothing was offered: {asked:?}"),
             Chunk::Done(reason) => println!("{reason:?}"),
             Chunk::Error(error) => panic!("{error}"),
         }

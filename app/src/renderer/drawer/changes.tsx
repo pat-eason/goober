@@ -43,6 +43,8 @@ const TickIcon = () => (
 
 /** As many characters as git shows of a commit. */
 const SHORT_ID = 7;
+/** What was changed for one thing often begins alike and ends the same way. */
+const NAME_TAIL = 18;
 
 const keyOf = ({ path }: ChangedFile): string => path;
 
@@ -472,7 +474,7 @@ function Change({
           </span>
         )}
         <span className="change-name code">
-          <Cut of={name} />
+          <Cut of={name} tail={NAME_TAIL} />
         </span>
         {binary && <span className="soft">binary</span>}
         {lines && <Lines {...lines} />}

@@ -3,17 +3,13 @@ use std::sync::LazyLock;
 use super::*;
 use crate::context::{Body, Entry, Render, Speaker, Viewer, render};
 use crate::decision::{Decision, Said, Writer};
+use crate::rounds::{Answer, Asked};
 use crate::testing::{AGENTS, Numbers, agent, conversation, handle, says, user, viewer};
 use crate::thread_merge::{Content, Line, Merge};
 use crate::tokens::KnownPrefixes;
+use crate::tools::{self, Support, ToolSet};
 
-const ALL: [Part; 5] = [
-    Part::Instructions,
-    Part::Profile,
-    Part::Conversation,
-    Part::Threads,
-    Part::Plan,
-];
+const ALL: [Part; 6] = Part::ALL;
 const ANTHROPIC: ProviderId = ProviderId::Anthropic;
 const MODEL: &str = "claude-opus-5-5";
 
@@ -94,7 +90,7 @@ fn each_part_is_what_the_render_writes_for_it() {
                 viewer.suggest_tasks = false;
                 viewer.raise_decisions = false;
             }
-            Part::Conversation | Part::Threads => {}
+            Part::Conversation | Part::Threads | Part::Files => {}
         }
         entries.retain(|entry| {
             part != match entry {
@@ -123,7 +119,8 @@ fn each_part_is_what_the_render_writes_for_it() {
         if part == Part::Instructions {
             bytes += always;
         }
-        assert!(bytes > 0, "{part:?} is in it");
+        // Only while a reply is written, and not in what the render writes.
+        assert_eq!(bytes == 0, part == Part::Files, "{part:?} is in it");
         let share = reading.shares.of(part);
         let estimated = [bytes / 3, bytes.div_ceil(3)];
         assert!(estimated.contains(&share), "{part:?}: {share} of {bytes}");
@@ -170,13 +167,67 @@ fn the_parts_are_always_the_total() {
         }
     }
     assert!(counted > 0);
-    let huge = [u64::MAX, 1, 0, u64::MAX, 7];
+    let huge = [u64::MAX, 1, 0, u64::MAX, 7, 3];
     let shares = Shares::split(u64::MAX, huge).0;
     assert_eq!(
         shares.iter().map(|it| u128::from(*it)).sum::<u128>(),
         u128::from(u64::MAX)
     );
-    assert_eq!(Shares::split(5, [0; 5]).of(Part::Instructions), 5);
+    assert_eq!(Shares::split(5, [0; 6]).of(Part::Instructions), 5);
+}
+
+/// While a reply takes several requests, the tools count as instructions and
+/// what they bring has a part of its own.
+#[test]
+fn meter_counts_tools_and_what_they_bring() {
+    let view = render(&ana(), &everything());
+    let read = |request: &ProviderRequest, known: Option<&KnownPrefix>| {
+        let reading = read(ANTHROPIC, request, &view.parts(), prices(), known);
+        assert_eq!(sum(&reading), reading.context.tokens);
+        reading
+    };
+    let plain = view.clone().request(MODEL);
+    let without = read(&plain, None);
+    let offered = plain.offering(ToolSet::files(), Support::Yes);
+    let with = read(&offered, None);
+    let grew = |part| with.shares.of(part) - without.shares.of(part);
+    let tools = bytes_of_tools(&offered) / 3;
+    assert!(tools > 500, "with what the provider says about them");
+    assert!(grew(Part::Instructions).abs_diff(tools) <= 1);
+    assert_eq!(with.shares.of(Part::Files), 0);
+
+    let asked = Asked::scripted("Let me look.", &[("read_file", r#"{"path":"beans.md"}"#)]);
+    let file = "Beans need sun.\n".repeat(200);
+    let round = asked.expect("a call").answered(vec![Answer::new(&file)]);
+    let second = offered.clone().after(round);
+    let reading = read(&second, None);
+    let brought = file.len() as u64 / 3;
+    assert!(reading.shares.of(Part::Files) >= brought);
+    assert!(reading.shares.of(Part::Files) < brought + 100);
+    // The rest is where it was, as far as rounding goes.
+    for part in ALL.into_iter().filter(|it| *it != Part::Files) {
+        let moved = reading.shares.of(part).abs_diff(with.shares.of(part));
+        assert!(moved <= 1, "{part:?}");
+    }
+
+    // With the first one counted, only the round is guessed.
+    let known = KnownPrefix::new(&offered, 9_000);
+    assert_eq!(read(&offered, Some(&known)).context.tokens, 9_000);
+    let after = read(&second, Some(&known));
+    assert!(!after.counted);
+    assert!((9_000 + brought..9_100 + brought).contains(&after.context.tokens));
+    // Once the provider counted that one as well, it is no guess, and what it
+    // said is of no use for the conversation without the round.
+    let known = KnownPrefix::new(&second, 9_876);
+    let counted = read(&second, Some(&known));
+    assert_eq!((counted.counted, counted.context.tokens), (true, 9_876));
+    assert!(!known.begins(&offered));
+
+    // The last request has one sentence more, and that is an instruction.
+    let last = read(&second.last(), Some(&known));
+    assert!(!last.counted);
+    let end = tools::last().len() as u64;
+    assert_eq!(last.context.tokens, 9_876 + end.div_ceil(3));
 }
 
 /// Only what the provider counted is called that, and only until anything else

@@ -12,6 +12,7 @@ use super::{
     StopReason, Usage,
 };
 use crate::context::Role;
+use crate::rounds::Asked;
 
 enum Script {
     Stream(FakeStream),
@@ -35,6 +36,12 @@ pub struct Seen {
     /// Indexes of the blocks to cache up to.
     pub breakpoints: Vec<usize>,
     pub max_tokens: u32,
+    /// The names of the tools that it came with.
+    pub tools: Vec<&'static str>,
+    /// Whether it said that none of them may be used any more.
+    pub last: bool,
+    /// For each round so far, what was asked for and what came of it.
+    pub rounds: Vec<Vec<(&'static str, String)>>,
 }
 
 /// A reply that goes on when the test says so.
@@ -88,6 +95,22 @@ impl FakeProvider {
         ]);
     }
 
+    /// The next request gets this text and then calls, each by the name of its
+    /// tool and its arguments as JSON. False if no model could ask for that.
+    pub fn asks(&self, text: &str, calls: &[(&str, &str)]) -> bool {
+        let Some(asked) = Asked::scripted(text, calls) else {
+            return false;
+        };
+        let text = (!text.is_empty()).then(|| Chunk::Text(text.to_owned()));
+        let rest = [
+            Chunk::Usage(Self::USAGE),
+            Chunk::Asks(asked),
+            Chunk::Done(StopReason::ToolUse),
+        ];
+        self.chunks(text.into_iter().chain(rest).collect());
+        true
+    }
+
     /// The next request gets exactly these. Without a last chunk the reply
     /// stays open, as if the model were still thinking.
     pub fn chunks(&self, chunks: Vec<Chunk>) {
@@ -125,6 +148,21 @@ impl FakeProvider {
                 .collect(),
             breakpoints: request.breakpoints.clone(),
             max_tokens: request.max_tokens,
+            tools: request
+                .tools
+                .map(|offer| offer.set.tools().iter().map(|it| it.name()).collect())
+                .unwrap_or_default(),
+            last: request.is_last(),
+            rounds: request
+                .rounds
+                .iter()
+                .map(|round| {
+                    let calls = round.calls();
+                    calls
+                        .map(|(call, answer)| (call.tool.name(), answer.text.clone()))
+                        .collect()
+                })
+                .collect(),
         });
         seen.collect()
     }

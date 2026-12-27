@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use goober_engine::workspace::{Rows, WorkspaceError};
 use goober_engine::{AppOrigin, Context, Registry};
@@ -66,9 +67,7 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
         store.read(|r| Ok(json!(table(r, &params.sql)?)))
     });
     on_store(context, registry, "test.rebuild", |store, _: Value| {
-        let before = dump(store)?;
-        store.rebuild_projections()?;
-        Ok(json!(before == dump(store)?))
+        Ok(json!(is_in_the_log(store)?))
     });
     on_store(context, registry, "test.purge", |store, params: Ids| {
         let ids: Result<Vec<_>, _> = params.ids.iter().map(|id| ContentId::parse(id)).collect();
@@ -148,6 +147,28 @@ fn table(db: &impl Rows, sql: &str) -> Result<Vec<Vec<String>>, StoreError> {
             })
             .collect()
     })
+}
+
+/// Whether a rebuild from the log makes the tables as they were.
+///
+/// What is written while they are compared would look like a difference: when a
+/// program ends, its run and its terminal say so one after the other. So this waits
+/// until nothing is written, and looks again if something was anyway.
+pub fn is_in_the_log(store: &Store) -> Result<bool, StoreError> {
+    let last = |store: &Store| store.read(|r| table(r, "SELECT max(seq) FROM events"));
+    loop {
+        let until = last(store)?;
+        std::thread::sleep(Duration::from_millis(20));
+        let before = dump(store)?;
+        if last(store)? != until {
+            continue;
+        }
+        store.rebuild_projections()?;
+        let after = dump(store)?;
+        if last(store)? == until {
+            return Ok(before == after);
+        }
+    }
 }
 
 /// Everything that a rebuild has to bring back.

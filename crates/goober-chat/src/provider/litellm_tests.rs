@@ -259,6 +259,55 @@ async fn litellm_models() {
 }
 
 #[tokio::test]
+async fn litellm_says_which_models_can_use_tools() {
+    let model = |name: Value, can: Value| {
+        json!({"model_name": name, "litellm_params": {"model": "x"},
+               "model_info": {"id": "1", "supports_function_calling": can}})
+    };
+    let body = json!({"data": [
+        model(json!("can"), json!(true)),
+        model(json!("can-not"), json!(false)),
+        // Nobody told the proxy.
+        model(json!("unknown"), json!(null)),
+        {"model_name": "nothing"},
+        // Two behind one name, and one of them can.
+        model(json!("both"), json!(false)),
+        model(json!("both"), json!(true)),
+        model(json!("both"), json!(false)),
+        model(json!(7), json!(true)),
+        model(json!("words"), json!("true")),
+    ]});
+    let stub = Stub::start(vec![Answer::status(200, "", &body.to_string())]).await;
+    let found = LiteLlm::stub(stub.address).can_use_tools(&key()).await;
+    let found: Vec<_> = found.expect("a list").into_iter().collect();
+    let found: Vec<_> = found.iter().map(|(it, can)| (it.as_str(), *can)).collect();
+    assert_eq!(found, [("both", true), ("can", true), ("can-not", false)]);
+    let seen = &stub.seen()[0];
+    assert!(seen.head.starts_with("GET /v1/model/info HTTP"));
+    assert!(seen.header("authorization").is_some());
+
+    // Most keys may not ask, and then nothing is known.
+    for (status, body, expected) in [
+        (403, "{}", ProviderError::Auth),
+        (404, "", ProviderError::ModelNotFound),
+        (200, "[]", ProviderError::BadResponse),
+        (200, r#"{"data":7}"#, ProviderError::BadResponse),
+    ] {
+        let stub = Stub::start(vec![Answer::status(status, "", body)]).await;
+        let found = LiteLlm::stub(stub.address).can_use_tools(&key()).await;
+        assert_eq!(found, Err(expected));
+        assert_eq!(stub.count(), 1, "asked once");
+    }
+    let many: Vec<_> = (0..5_000)
+        .map(|n| model(json!(format!("m{n}")), json!(true)))
+        .collect();
+    let body = json!({"data": many}).to_string();
+    let stub = Stub::start(vec![Answer::status(200, "", &body)]).await;
+    let found = LiteLlm::stub(stub.address).can_use_tools(&key()).await;
+    assert_eq!(found.map(|it| it.len()), Ok(LiteLlm::MOST_MODELS));
+}
+
+#[tokio::test]
 async fn provider_hostile_answer_in_a_list() {
     let many: Vec<_> = (0..5_000).map(|n| json!({"id": format!("m{n}")})).collect();
     let body = json!({"data": many}).to_string();

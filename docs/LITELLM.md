@@ -62,6 +62,24 @@ company has: the full price for reading it, and twice that for storing it.
 What an agent reads goes to your LiteLLM, and from there to whichever company it
 asks. Goober doesn't know which one that is.
 
+## Agents that look things up
+
+No agent can use tools yet. Goober can already ask for it, and this is how it does:
+
+- The request also has `tools`, a list of functions that Goober runs itself. After a
+  call come `tool_calls` and messages with the role `tool`, and with them what the
+  model thought (`reasoning_content` or `thinking_blocks`), if LiteLLM gave it. The
+  last request of a reply has `tool_choice: "none"`.
+- If LiteLLM refuses the first request of a reply with 400 or 422, Goober sends it
+  once more without tools. A refused request costs nothing.
+- `GET /v1/model/info` says which models support tools. Many keys may not ask that.
+  It is only a hint: what really happened goes first.
+
+Models that OpenAI made for its Responses API can't use tools with an OpenAI key in
+Goober, because Goober talks to OpenAI through Chat Completions, but the same model
+behind a LiteLLM proxy may be able to. `crates/goober-chat/prices.toml` lists them,
+with the page that says so and the day it was read.
+
 ## Where these facts come from
 
 Read on 2026-12-20 in LiteLLM's documentation, and not tried with a real one:
@@ -74,3 +92,8 @@ Read on 2026-12-20 in LiteLLM's documentation, and not tried with a real one:
 | What cached tokens are called | [Prompt caching](https://docs.litellm.ai/docs/completion/prompt_caching) |
 | Errors, and that one in the middle of a reply has its status in `error.code` | [Error reference](https://docs.litellm.ai/docs/proxy/error_reference), [Exception mapping](https://docs.litellm.ai/docs/exception_mapping) |
 | It listens on `0.0.0.0`, port 4000 | [CLI](https://docs.litellm.ai/docs/proxy/cli), [Quick start](https://docs.litellm.ai/docs/proxy/quick_start) |
+
+What it does with tools was read on 2026-12-22 in [its source](https://github.com/BerriAI/litellm),
+and not tried with a real one either: that it refuses `tools` with 400 for a model
+that takes none, or leaves them out without a word when `drop_params` is on, where a
+model's thinking is, and what `/v1/model/info` says.

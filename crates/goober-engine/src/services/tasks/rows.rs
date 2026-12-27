@@ -279,7 +279,7 @@ pub(super) fn list(
 }
 
 /// The open tasks of a project that are not in the scope.
-pub(super) fn outside(
+pub(in crate::services) fn outside(
     db: &impl Rows,
     project: &str,
     scope: &PlanScope,

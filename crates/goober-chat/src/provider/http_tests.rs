@@ -13,7 +13,7 @@ use crate::context::render;
 use crate::provider::{
     Answer, Anthropic, ChatProvider, Fireworks, LiteLlm, OpenAi, ProviderRequest, StopReason, Stub,
 };
-use crate::testing::{agent, conversation, says, user, viewer};
+use crate::testing::{agent, says, user, viewer};
 
 const KEY: &str = "sk-canary-0123456789-not-a-real-key";
 const PROMPT: &str = "canary prompt about beans";
@@ -305,46 +305,6 @@ fn sources(dir: &Path) -> Vec<(String, String)> {
     found
 }
 
-#[tokio::test]
-async fn no_tools() {
-    let stub = Stub::start(vec![Answer::status(400, "", "")]).await;
-    for provider in all(stub.address) {
-        for seed in 0..20 {
-            let view = render(&viewer("a"), &conversation(seed));
-            for request in [
-                view.clone().request("a-model"),
-                view.draft("a-model", "Go."),
-            ] {
-                let refused = provider.stream(&request, &key()).await.map(|_| ());
-                assert_eq!(refused, Err(ProviderError::Rejected { status: 400 }));
-            }
-        }
-    }
-    let seen = stub.seen();
-    assert_eq!(seen.len(), ProviderId::ALL.len() * 20 * 2);
-    let allowed = [
-        "max_completion_tokens",
-        "max_tokens",
-        "messages",
-        "model",
-        "service_tier",
-        "store",
-        "stream",
-        "stream_options",
-        "system",
-    ];
-    for request in seen {
-        let body = request.json();
-        for field in body.as_object().expect("an object").keys() {
-            assert!(allowed.contains(&field.as_str()), "{field}");
-        }
-        for message in body["messages"].as_array().expect("messages") {
-            let fields: Vec<_> = message.as_object().expect("an object").keys().collect();
-            assert_eq!(fields, ["content", "role"]);
-        }
-    }
-}
-
 /// Everything that anyone logs while this test binary runs.
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<u8>>>);
@@ -380,6 +340,11 @@ fn log() -> &'static Log {
         tracing_log::LogTracer::init().expect("the only one");
         log
     })
+}
+
+/// All of it so far. From the first call on, everything is kept.
+pub(in crate::provider) fn logged() -> String {
+    String::from_utf8_lossy(&log().0.lock().expect("no panic")).into_owned()
 }
 
 #[tokio::test]

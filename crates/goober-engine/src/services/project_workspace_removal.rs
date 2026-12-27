@@ -124,6 +124,7 @@ impl Removal {
             return Ok(WorkspaceReport {
                 seen: String::new(),
                 files_stay: true,
+                filters_off: false,
                 groups: Vec::new(),
             });
         }
@@ -752,6 +753,7 @@ fn wire(report: &Report, tree: &Tree, parked: Vec<String>) -> WorkspaceReport {
     WorkspaceReport {
         seen,
         files_stay: false,
+        filters_off: report.filters_off,
         groups,
     }
 }

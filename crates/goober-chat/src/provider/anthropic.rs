@@ -13,6 +13,8 @@ use super::{
     StopReason, Usage,
 };
 use crate::context::Role;
+use crate::rounds::{Gathering, Refused, Step, Thinking};
+use crate::tools;
 
 /// Talks to Anthropic, at an address that cannot be changed. The constructor
 /// that this crate's own tests use for a server on the same machine does not
@@ -46,9 +48,9 @@ impl ChatProvider for Anthropic {
         key: &'a Secret,
     ) -> BoxFuture<'a, Result<ChatStream, ProviderError>> {
         let body = body(request);
+        let decoder = Box::new(Events::new(request));
         Box::pin(async move {
             let response = self.0.send(body, key).await?;
-            let decoder = Box::new(Events::default());
             let stream = HttpStream::new(response, decoder);
             Ok(ChatStream(Source::Http(Box::new(stream))))
         })
@@ -63,14 +65,64 @@ struct Body<'a> {
     /// Prices are for the standard tier. Left to itself, an account can be
     /// served from another.
     service_tier: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<Vec<Definition>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_choice: Option<ToolChoice>,
     system: Vec<Text<'a>>,
     messages: Vec<Message<'a>>,
+}
+
+/// A tool of Goober's own. One that the provider would run has a `type`, and
+/// there is no place for it.
+#[derive(Serialize)]
+struct Definition {
+    name: &'static str,
+    description: &'static str,
+    input_schema: Value,
+}
+
+/// Only sent to forbid them. The provider's own choice is to leave it to the
+/// model.
+#[derive(Serialize)]
+struct ToolChoice {
+    r#type: &'static str,
 }
 
 #[derive(Serialize)]
 struct Message<'a> {
     role: &'static str,
-    content: Vec<Text<'a>>,
+    content: Vec<Content<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Content<'a> {
+    Text(Text<'a>),
+    Thinking {
+        r#type: &'static str,
+        thinking: &'a str,
+        signature: &'a str,
+    },
+    HiddenThinking {
+        r#type: &'static str,
+        data: &'a str,
+    },
+    ToolUse {
+        r#type: &'static str,
+        id: &'a str,
+        name: &'static str,
+        input: Value,
+    },
+    ToolResult {
+        r#type: &'static str,
+        tool_use_id: &'a str,
+        content: &'a str,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        is_error: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<CacheControl>,
+    },
 }
 
 #[derive(Serialize)]
@@ -100,26 +152,51 @@ pub(super) fn body(request: &ProviderRequest) -> Vec<u8> {
         text,
         cache_control: cached.then_some(ONE_HOUR),
     };
-    let mut messages: Vec<Message<'_>> = Vec::new();
+    let marks = request.marks();
+    let last = request.is_last().then(tools::last);
+    let mut messages = Messages(Vec::new());
     for (index, block) in request.blocks.iter().enumerate() {
-        let role = match block.role {
-            Role::User => "user",
-            Role::Assistant => "assistant",
-        };
-        let content = text(&block.text, request.breakpoints.contains(&index));
-        match messages.last_mut() {
-            Some(message) if message.role == role => message.content.push(content),
-            _ => messages.push(Message {
-                role,
-                content: vec![content],
-            }),
+        let content = text(&block.text, marks.blocks.contains(&index));
+        messages.add(block.role, Content::Text(content));
+    }
+    for (index, round) in request.rounds.iter().enumerate() {
+        for content in round.steps().iter().filter_map(goes_back) {
+            messages.add(Role::Assistant, content);
+        }
+        // All of them in the message right after the calls, and before any text.
+        let mut answers = round.calls().peekable();
+        while let Some((call, answer)) = answers.next() {
+            let cached = answers.peek().is_none() && marks.rounds.contains(&index);
+            let result = Content::ToolResult {
+                r#type: "tool_result",
+                tool_use_id: &call.id,
+                content: &answer.text,
+                is_error: answer.failed,
+                cache_control: cached.then_some(ONE_HOUR),
+            };
+            messages.add(Role::User, result);
         }
     }
+    if let Some(last) = &last {
+        messages.add(Role::User, Content::Text(text(last, false)));
+    }
+    let messages = messages.0;
     let body = Body {
         model: &request.model,
         max_tokens: request.max_tokens,
         stream: true,
         service_tier: "standard_only",
+        tools: request.tools.map(|offer| {
+            let tools = offer.set.definitions();
+            tools
+                .map(|(name, description, input_schema)| Definition {
+                    name,
+                    description,
+                    input_schema,
+                })
+                .collect()
+        }),
+        tool_choice: last.is_some().then_some(ToolChoice { r#type: "none" }),
         system: request
             .system
             .iter()
@@ -131,14 +208,119 @@ pub(super) fn body(request: &ProviderRequest) -> Vec<u8> {
     serde_json::to_vec(&body).unwrap_or_default()
 }
 
+/// What follows from the same side is part of the same message.
+struct Messages<'a>(Vec<Message<'a>>);
+
+impl<'a> Messages<'a> {
+    fn add(&mut self, role: Role, content: Content<'a>) {
+        let role = match role {
+            Role::User => "user",
+            Role::Assistant => "assistant",
+        };
+        match self.0.last_mut() {
+            Some(message) if message.role == role => message.content.push(content),
+            _ => self.0.push(Message {
+                role,
+                content: vec![content],
+            }),
+        }
+    }
+}
+
+/// What the model wrote, block for block and in its order. A model that thinks
+/// can only go on if its thinking comes back as it was.
+fn goes_back(step: &Step) -> Option<Content<'_>> {
+    Some(match step {
+        Step::Text(text) => Content::Text(Text {
+            r#type: "text",
+            text,
+            cache_control: None,
+        }),
+        Step::Thinking(Thinking::Signed { text, signature }) => Content::Thinking {
+            r#type: "thinking",
+            thinking: text,
+            signature,
+        },
+        Step::Thinking(Thinking::Hidden(data)) => Content::HiddenThinking {
+            r#type: "redacted_thinking",
+            data,
+        },
+        // Of the other format, and never read here.
+        Step::Thinking(Thinking::Plain(_)) => return None,
+        Step::Call(call) => Content::ToolUse {
+            r#type: "tool_use",
+            id: &call.id,
+            name: call.tool.name(),
+            input: call.arguments(),
+        },
+    })
+}
+
 /// The state of one reply.
-#[derive(Default)]
 struct Events {
     usage: Usage,
     stop: Option<StopReason>,
+    gathering: Gathering,
+    /// The call that is being written: which block it is, and which call.
+    call: Option<(Option<u64>, usize)>,
 }
 
 impl Events {
+    fn new(request: &ProviderRequest) -> Self {
+        Self {
+            usage: Usage::default(),
+            stop: None,
+            gathering: Gathering::for_request(request, true),
+            call: None,
+        }
+    }
+
+    fn begins(&mut self, event: &Value) -> Result<(), Refused> {
+        self.gathering.close();
+        let block = |name| event.pointer(&format!("/content_block/{name}"));
+        let text = |name| block(name).and_then(Value::as_str).unwrap_or_default();
+        match text("type") {
+            "thinking" => self.gathering.signed(text("thinking"), text("signature")),
+            "redacted_thinking" => self.gathering.hidden(text("data")),
+            // It had said why it ended.
+            "tool_use" if self.stop.is_some() => Err(Refused),
+            "tool_use" => {
+                let at = self.gathering.call(text("name"))?;
+                self.gathering.id(at, text("id"))?;
+                self.call = Some((event.get("index").and_then(Value::as_u64), at));
+                // Always empty: what it asks for comes in pieces.
+                let input = block("input").and_then(Value::as_object);
+                match input.is_none_or(serde_json::Map::is_empty) {
+                    true => Ok(()),
+                    false => Err(Refused),
+                }
+            }
+            // Something that ran at the provider, or came back from it. Goober
+            // asks for none of that.
+            other if other.contains("tool") => Err(Refused),
+            _ => Ok(()),
+        }
+    }
+
+    fn goes_on(&mut self, event: &Value) -> Result<(), Refused> {
+        let delta = |name| event.pointer(&format!("/delta/{name}"));
+        let text = |name| delta(name).and_then(Value::as_str).unwrap_or_default();
+        match text("type") {
+            "thinking_delta" => self.gathering.signed(text("thinking"), ""),
+            "signature_delta" => self.gathering.signed("", text("signature")),
+            "input_json_delta" => {
+                let index = event.get("index").and_then(Value::as_u64);
+                match self.call {
+                    Some((of, at)) if of == index => {
+                        self.gathering.arguments(at, text("partial_json"))
+                    }
+                    _ => Err(Refused),
+                }
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Counts are totals so far, and one that is left out has not changed.
     fn count(&mut self, usage: Option<&Value>, out: &mut VecDeque<Chunk>) {
         let Some(usage) = usage.filter(|usage| usage.is_object()) else {
@@ -174,19 +356,22 @@ impl Events {
 
 impl Decoder for Events {
     fn event(&mut self, event: &Value, out: &mut VecDeque<Chunk>) {
-        let mut text = |pointer: &str| {
-            if let Some(text) = event.pointer(pointer).and_then(Value::as_str)
-                && !text.is_empty()
-            {
-                out.push_back(Chunk::Text(text.to_owned()));
+        // Thinking comes in blocks and deltas of other types. It is not shown,
+        // and kept only until the next request of the same reply.
+        let (gathered, text) = match event.get("type").and_then(Value::as_str) {
+            Some("message_start") => {
+                self.count(event.pointer("/message/usage"), out);
+                return;
             }
-        };
-        match event.get("type").and_then(Value::as_str) {
-            Some("message_start") => self.count(event.pointer("/message/usage"), out),
-            // Thinking comes in blocks and deltas of other types. It is neither
-            // shown nor kept.
-            Some("content_block_start") => text("/content_block/text"),
-            Some("content_block_delta") => text("/delta/text"),
+            Some("content_block_start") => (self.begins(event), "/content_block/text"),
+            Some("content_block_delta") => (self.goes_on(event), "/delta/text"),
+            Some("content_block_stop") => {
+                self.gathering.close();
+                if let Some((_, at)) = self.call.take() {
+                    self.gathering.complete(at);
+                }
+                return;
+            }
             Some("message_delta") => {
                 let reason = event.pointer("/delta/stop_reason").and_then(Value::as_str);
                 if let Some(reason) = reason {
@@ -195,23 +380,39 @@ impl Decoder for Events {
                         "max_tokens" => StopReason::MaxTokens,
                         "model_context_window_exceeded" => StopReason::ContextWindow,
                         "refusal" => StopReason::Refusal,
+                        "tool_use" => StopReason::ToolUse,
                         _ => StopReason::Other,
                     });
                 }
                 self.count(event.get("usage"), out);
+                return;
             }
             Some("message_stop") => {
-                out.push_back(Chunk::Done(self.stop.unwrap_or(StopReason::Other)));
+                out.extend(self.gathering.end(self.stop.unwrap_or(StopReason::Other)));
+                return;
             }
-            Some("error") => out.push_back(Chunk::Error(in_stream(event))),
-            // Pings, the ends of blocks, and what may be added later.
-            _ => {}
+            Some("error") => {
+                out.push_back(Chunk::Error(in_stream(event)));
+                return;
+            }
+            // Pings, and what may be added later.
+            _ => return,
+        };
+        let text = event.pointer(text).and_then(Value::as_str);
+        let text = text.unwrap_or_default();
+        let gathered = gathered.and_then(|()| self.gathering.text(text));
+        if let Err(refused) = gathered {
+            out.push_back(refused.into());
+        } else if !text.is_empty() {
+            out.push_back(Chunk::Text(text.to_owned()));
         }
     }
 
-    fn end(&mut self) -> Chunk {
-        self.stop
-            .map_or(Chunk::Error(ProviderError::Interrupted), Chunk::Done)
+    fn end(&mut self, out: &mut VecDeque<Chunk>) {
+        match self.stop {
+            Some(stop) => out.extend(self.gathering.end(stop)),
+            None => out.push_back(Chunk::Error(ProviderError::Interrupted)),
+        }
     }
 }
 

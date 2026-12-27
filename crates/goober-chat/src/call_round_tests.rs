@@ -1,0 +1,633 @@
+//! What a reply that uses tools costs, what the user is asked about it, and what
+//! happens with models that take no tools.
+
+use std::sync::LazyLock;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::context::render;
+use crate::provider::{
+    Answer as Http, Anthropic, FakeProvider, Fireworks, LiteLlm, OpenAi, StopReason, Stub, Usage,
+};
+use crate::rounds::{Answer, Asked};
+use crate::spend::{Ask, Limit};
+use crate::testing::{Numbers, agent, says, user, viewer};
+use crate::tools::{Support, TEXT_PER_CALL, TEXT_PER_REPLY, ToolSet};
+
+const FILE: (&str, &str) = ("read_file", r#"{"path":"beans.md"}"#);
+
+const OFF: Limits = Limits {
+    burst_ask: Limit::Off,
+    daily_stop: Limit::Off,
+};
+
+fn prices() -> &'static Prices {
+    static PRICES: LazyLock<Prices> = LazyLock::new(Prices::built_in);
+    &PRICES
+}
+
+fn key() -> Secret {
+    Secret::new("not a real key".to_owned())
+}
+
+fn question(text: &str, model: &str) -> ProviderRequest {
+    render(&viewer("ana"), &[says(user(), text)])
+        .request(model)
+        .offering(ToolSet::files(), Support::Unknown)
+}
+
+async fn read(mut reply: Reply<'_>) -> (Vec<Chunk>, Settlement) {
+    let mut chunks = Vec::new();
+    while let Some(chunk) = reply.next().await {
+        chunks.push(chunk);
+    }
+    (chunks, reply.finish())
+}
+
+/// Sends it without any limit.
+async fn go(
+    provider: &dyn ChatProvider,
+    request: ProviderRequest,
+    day: &Ledger,
+) -> (Vec<Chunk>, Settlement) {
+    let (key, burst) = (key(), Ledger::default());
+    let terms = Terms {
+        prices: prices(),
+        limits: &OFF,
+        day,
+        burst: Some(&burst),
+        known: None,
+        approval: None,
+    };
+    let call = Call::admit(provider, request, terms).expect("no limits");
+    read(call.start(&key)).await
+}
+
+fn text_of(chunks: &[Chunk]) -> String {
+    let texts = chunks.iter().filter_map(|chunk| match chunk {
+        Chunk::Text(text) => Some(text.as_str()),
+        _ => None,
+    });
+    texts.collect()
+}
+
+fn provider(id: ProviderId, stub: &Stub) -> Box<dyn ChatProvider> {
+    match id {
+        ProviderId::Anthropic => Box::new(Anthropic::stub(stub.address)),
+        ProviderId::OpenAi => Box::new(OpenAi::stub(stub.address)),
+        ProviderId::Fireworks => Box::new(Fireworks::stub(stub.address)),
+        ProviderId::LiteLlm => Box::new(LiteLlm::stub(stub.address)),
+    }
+}
+
+/// A complete answer: "Beans." for 100 tokens in and 10 out.
+fn beans(id: ProviderId) -> Http {
+    let events = match id {
+        ProviderId::Anthropic => vec![
+            json!({"type": "message_start", "message": {"usage": {"input_tokens": 100}}}),
+            json!({"type": "content_block_delta", "index": 0,
+                "delta": {"type": "text_delta", "text": "Beans."}}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"},
+                "usage": {"output_tokens": 10}}),
+            json!({"type": "message_stop"}),
+        ],
+        _ => vec![
+            json!({"choices": [{"delta": {"content": "Beans."}, "finish_reason": "stop"}]}),
+            json!({"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 10}}),
+        ],
+    };
+    sse(&events)
+}
+
+fn sse(events: &[Value]) -> Http {
+    let events = events.iter().map(|event| format!("data: {event}\n\n"));
+    Http::events(&(events.collect::<String>() + "data: [DONE]\n\n"))
+}
+
+/// A model of the table, so that it has a price. A proxy's has none.
+fn model_of(id: ProviderId) -> &'static str {
+    match id {
+        ProviderId::Anthropic => "claude-opus-5-6",
+        ProviderId::OpenAi => "gpt-5.4",
+        ProviderId::Fireworks => "accounts/fireworks/models/glm-5p3",
+        ProviderId::LiteLlm => "a-model",
+    }
+}
+
+/// The model takes no tools. The user gets an answer all the same, sees no
+/// error, and pays for one request.
+#[tokio::test]
+async fn tools_refused_is_free() {
+    for id in ProviderId::ALL {
+        for status in [400, 422] {
+            let words = r#"{"error":{"message":"nobody knows these words","code":"x"}}"#;
+            let refusal = Http::status(status, "", words);
+            let stub = Stub::start(vec![refusal, beans(id)]).await;
+            let day = Ledger::default();
+            let request = question("Which beans?", model_of(id));
+            let once = quote(id, &request, prices(), None).reserve;
+            let (chunks, settlement) = go(&*provider(id, &stub), request, &day).await;
+            assert_eq!(text_of(&chunks), "Beans.");
+            assert_eq!(chunks.last(), Some(&Chunk::Done(StopReason::EndTurn)));
+            assert_eq!(settlement.takes_tools, Some(false), "{id:?}");
+            assert!(settlement.billed);
+
+            // The same request less the tools, once.
+            let seen = stub.seen();
+            assert_eq!(seen.len(), 2);
+            let (mut first, second) = (seen[0].json(), seen[1].json());
+            let tools = first.as_object_mut().expect("an object").remove("tools");
+            assert!(tools.is_some());
+            assert_eq!(first, second);
+
+            // Paid like one that was sent without tools, on one reservation.
+            let cost = settlement.cost;
+            let plain = render(&viewer("ana"), &[says(user(), "Which beans?")]);
+            let stub = Stub::start(vec![beans(id)]).await;
+            let plain = plain.request(model_of(id));
+            let (_, alone) = go(&*provider(id, &stub), plain, &Ledger::default()).await;
+            assert_eq!((cost, settlement.usage), (alone.cost, alone.usage));
+            assert!(cost <= once);
+            assert_eq!(day.spent(), cost.unwrap_or_default());
+            assert_eq!(day.reserved(), MicroUsd::ZERO);
+        }
+    }
+
+    // Both are refused, so it was not the tools. One error, and nothing to pay.
+    let stub = Stub::start(vec![Http::status(400, "", "{}")]).await;
+    let day = Ledger::default();
+    let proxy = provider(ProviderId::LiteLlm, &stub);
+    let (chunks, settlement) = go(&*proxy, question("Which beans?", "a-model"), &day).await;
+    let refused = ProviderError::Rejected { status: 400 };
+    assert_eq!(chunks, [Chunk::Error(refused)]);
+    assert!(!settlement.billed);
+    assert_eq!((stub.count(), settlement.takes_tools), (2, None));
+
+    // Nothing else is a reason to try again without them, and neither is a
+    // refusal of a request that has none.
+    let plain = render(&viewer("ana"), &[says(user(), "Which beans?")]).request("a-model");
+    let offered = question("Which beans?", "a-model");
+    for (status, request) in [
+        (401, offered.clone()),
+        (404, offered.clone()),
+        (413, offered.clone()),
+        (500, offered.clone()),
+        (400, plain.clone()),
+        (422, plain),
+    ] {
+        let stub = Stub::start(vec![Http::status(status, "", "{}")]).await;
+        let proxy = provider(ProviderId::LiteLlm, &stub);
+        let (_, settlement) = go(&*proxy, request, &day).await;
+        assert_eq!(
+            (stub.count(), settlement.takes_tools),
+            (1, None),
+            "{status}"
+        );
+    }
+}
+
+/// Later requests refer to calls, so there is no way back to one without tools.
+/// A refusal costs nothing, and a yes of the user is still good.
+#[tokio::test]
+async fn only_the_first_request_goes_without_tools() {
+    let asked = Asked::scripted("", &[FILE]).expect("a call");
+    let round = asked.answered(vec![Answer::new("Beans.")]);
+    let later = question("Which beans?", "claude-opus-5-6").after(round);
+    let (day, burst) = (Ledger::default(), Ledger::default());
+    let limits = Limits {
+        burst_ask: Limit::Amount(MicroUsd::ZERO),
+        daily_stop: Limit::Off,
+    };
+    for request in [later.clone(), later.last()] {
+        let stub = Stub::start(vec![Http::status(400, "", "{}")]).await;
+        let provider = provider(ProviderId::Anthropic, &stub);
+        let admit = |approval| {
+            let terms = Terms {
+                prices: prices(),
+                limits: &limits,
+                day: &day,
+                burst: Some(&burst),
+                known: None,
+                approval,
+            };
+            Call::admit(&*provider, request.clone(), terms)
+        };
+        let Err(Refusal::Ask(ask)) = admit(None).map(drop) else {
+            panic!("asks")
+        };
+        let shown = MicroUsd::new(5_000_000);
+        let call = admit(Some(ask.approve_rest(shown))).expect("a yes");
+        let key = key();
+        let (chunks, settlement) = read(call.start(&key)).await;
+        let refused = ProviderError::Rejected { status: 400 };
+        assert_eq!(chunks, [Chunk::Error(refused)]);
+        assert_eq!(stub.count(), 1);
+        assert_eq!(settlement.cost, Some(MicroUsd::ZERO));
+        assert_eq!(settlement.takes_tools, None);
+        assert_eq!(settlement.approval.expect("all of it").left(), shown);
+    }
+}
+
+/// What a proxy can do with tools when nobody knows the model behind it.
+#[tokio::test]
+async fn unknown_model_rules() {
+    let id = ProviderId::LiteLlm;
+    let request = || question("Which beans?", "a-model");
+    let ask = |answers: Vec<Http>, request: ProviderRequest| async move {
+        let stub = Stub::start(answers).await;
+        let said = go(&*provider(id, &stub), request, &Ledger::default()).await;
+        (said, stub.seen())
+    };
+
+    // It leaves them out and says nothing. So nothing is known afterwards.
+    let ((chunks, settlement), seen) = ask(vec![beans(id)], request()).await;
+    assert_eq!(text_of(&chunks), "Beans.");
+    assert_eq!((seen.len(), settlement.takes_tools), (1, None));
+
+    // It says that all is well before it has asked, and then it is not.
+    let error = json!({"error": {"message": "x", "type": "None", "code": "400"}});
+    let late = sse(std::slice::from_ref(&error));
+    let ((chunks, settlement), seen) = ask(vec![late, beans(id)], request()).await;
+    assert_eq!(text_of(&chunks), "Beans.");
+    assert_eq!(chunks.last(), Some(&Chunk::Done(StopReason::EndTurn)));
+    assert_eq!((seen.len(), settlement.takes_tools), (2, Some(false)));
+    // Not once there was something of a reply: that was paid for, and read.
+    let text = json!({"choices": [{"delta": {"content": "Be"}}]});
+    let late = sse(&[text, error]);
+    let ((chunks, settlement), seen) = ask(vec![late, beans(id)], request()).await;
+    assert_eq!(text_of(&chunks), "Be");
+    assert!(matches!(chunks.last(), Some(Chunk::Error(_))));
+    assert_eq!((seen.len(), settlement.takes_tools), (1, None));
+
+    // A call, whatever the reason says and without an id.
+    for reason in ["stop", "tool_calls", "eos_token"] {
+        let call = json!({"function": {"name": "read_file", "arguments": FILE.1}});
+        let events = [
+            json!({"choices": [{"delta": {"content": null, "tool_calls": [call]}}]}),
+            json!({"choices": [{"delta": {}, "finish_reason": reason}]}),
+        ];
+        let ((chunks, settlement), _) = ask(vec![sse(&events)], request()).await;
+        assert_eq!(settlement.takes_tools, Some(true), "{reason}");
+        assert_eq!(chunks.last(), Some(&Chunk::Done(StopReason::ToolUse)));
+    }
+
+    // Nobody knows how much it can read. What it has read is the user's guess
+    // no more than Goober's, so it is half as much at most, and a round that was
+    // too much is left out again.
+    assert_eq!(Room::new(None).text, TEXT_PER_REPLY / 2);
+    let full = r#"{"error":{"message":"x","code":"context_length_exceeded"}}"#;
+    let asked = Asked::scripted("", &[FILE]).expect("a call");
+    let round = asked.answered(vec![Answer::new("Beans. ".repeat(1_000))]);
+    let answers = vec![Http::status(400, "", full), beans(id)];
+    let stub = Stub::start(answers).await;
+    let proxy = provider(id, &stub);
+    let day = Ledger::default();
+    let (chunks, settlement) = go(&*proxy, request().after(round), &day).await;
+    assert_eq!(chunks, [Chunk::Error(ProviderError::ContextFull)]);
+    assert!(!settlement.billed);
+    let (chunks, _) = go(&*proxy, request().last(), &day).await;
+    assert_eq!(text_of(&chunks), "Beans.");
+    assert_eq!(stub.seen()[1].json()["tool_choice"], "none");
+}
+
+/// Some models refuse a conversation with tools in which their earlier thinking
+/// is missing. Goober keeps no thinking, so from the second message on they have
+/// to do without tools. They do, and the user gets an answer.
+#[tokio::test]
+async fn models_that_want_their_thinking_back() {
+    fn strict(body: &Value) -> Http {
+        let messages = body["messages"].as_array().expect("messages");
+        let forgets = messages.iter().any(|message| {
+            message["role"] == "assistant" && message.get("reasoning_content").is_none()
+        });
+        let answered = messages.iter().any(|message| message["role"] == "tool");
+        if body.get("tools").is_some() && forgets {
+            let words = "The `reasoning_content` in the thinking mode must be passed back.";
+            return Http::status(400, "", &json!({"error": {"message": words}}).to_string());
+        }
+        if body.get("tools").is_none() || answered {
+            return beans(ProviderId::LiteLlm);
+        }
+        sse(&[
+            json!({"choices": [{"delta": {"reasoning_content": "Let me look."}}]}),
+            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1",
+                "function": {"name": "read_file", "arguments": FILE.1}}]}}]}),
+            json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+        ])
+    }
+    let stub = Stub::start(vec![Http::Depends(strict)]).await;
+    let proxy = LiteLlm::stub(stub.address);
+    let day = Ledger::default();
+    let mut entries = vec![says(user(), "Which beans?")];
+    let request = |entries: &[_], support| {
+        let request = render(&viewer("ana"), entries).request("a-model");
+        request.offering(ToolSet::files(), support)
+    };
+
+    let first = request(&entries, Support::Unknown);
+    let (chunks, settlement) = go(&proxy, first.clone(), &day).await;
+    assert_eq!(settlement.takes_tools, Some(true));
+    let [.., Chunk::Asks(asked), Chunk::Done(_)] = &chunks[..] else {
+        panic!("it asks: {chunks:?}")
+    };
+    let round = asked.clone().answered(vec![Answer::new("Runner beans.")]);
+    let (chunks, _) = go(&proxy, first.after(round), &day).await;
+    assert_eq!(text_of(&chunks), "Beans.", "its thinking went back");
+    entries.push(says(agent("ana"), "Beans."));
+    entries.push(says(user(), "Why?"));
+
+    // It has used them, so it is known that it can.
+    let known = Support::of(Some(true), Support::Unknown, None);
+    let (chunks, settlement) = go(&proxy, request(&entries, known), &day).await;
+    assert_eq!(text_of(&chunks), "Beans.");
+    assert_eq!(chunks.last(), Some(&Chunk::Done(StopReason::EndTurn)));
+    assert_eq!(settlement.takes_tools, Some(false), "and now that it can't");
+    let known = Support::of(settlement.takes_tools, Support::Unknown, None);
+    let before = stub.count();
+    let (chunks, _) = go(&proxy, request(&entries, known), &day).await;
+    assert_eq!(text_of(&chunks), "Beans.");
+    assert_eq!(stub.count(), before + 1, "it is not tried each time");
+}
+
+/// How the agent behaves in a reply, and how the provider counts.
+struct Habits {
+    calls: usize,
+    /// How much of what a call may bring it brings.
+    percent: usize,
+    /// Tokens of what it writes in each round.
+    writes: u64,
+    /// How many bytes a token has.
+    per_token: u64,
+    /// The conversation is in the provider's cache already.
+    warm: bool,
+}
+
+struct Bill {
+    /// Spent when the user was asked, and what they were shown.
+    asked: Vec<(MicroUsd, MicroUsd)>,
+    /// What was set aside for all requests together.
+    reserved: u64,
+    requests: usize,
+    ceiling: MicroUsd,
+    spent: MicroUsd,
+}
+
+/// One reply from the first request to the last, the way a caller goes through
+/// it. The user says yes to the rest of it whenever they are asked.
+async fn reply(model: &str, prompt: u64, limits: &Limits, habits: &Habits) -> Bill {
+    let provider = FakeProvider::new();
+    let id = ChatProvider::id(&provider);
+    let (day, burst, key) = (Ledger::default(), Ledger::default(), key());
+    // As long as the provider said the last time.
+    let text = "Beans. ".repeat(usize::try_from(prompt / 2).expect("small"));
+    let mut request = question(&text, model);
+    let counted = prompt - 100;
+    let mut known = Some(KnownPrefix::new(&request, counted));
+    let mut room = Room::new(prices().model(id, model).context);
+    let ceiling = reply_ceiling(id, &request, prices(), known.as_ref(), room);
+    let mut bill = Bill {
+        asked: Vec::new(),
+        reserved: 0,
+        requests: 0,
+        ceiling: ceiling.expect("priced"),
+        spent: MicroUsd::ZERO,
+    };
+    let (mut tokens, mut cached) = (prompt, if habits.warm { counted } else { 0 });
+    let mut approval = None;
+    loop {
+        let usage = Usage {
+            input_tokens: Some(0),
+            cache_read_tokens: Some(cached),
+            cache_write_tokens: Some(tokens - cached),
+            output_tokens: Some(habits.writes),
+            regional: false,
+        };
+        let calls = vec![FILE; habits.calls];
+        let asked = Asked::scripted("Let me look.", &calls).expect("calls");
+        let is_last = request.is_last();
+        // Nothing before the last request is found by it.
+        let usage = Usage {
+            input_tokens: Some(if is_last { tokens } else { 0 }),
+            cache_read_tokens: usage.cache_read_tokens.filter(|_| !is_last).or(Some(0)),
+            cache_write_tokens: usage.cache_write_tokens.filter(|_| !is_last).or(Some(0)),
+            ..usage
+        };
+        provider.chunks(if is_last {
+            vec![
+                Chunk::Text("Beans.".to_owned()),
+                Chunk::Usage(usage),
+                Chunk::Done(StopReason::EndTurn),
+            ]
+        } else {
+            vec![
+                Chunk::Usage(usage),
+                Chunk::Asks(asked),
+                Chunk::Done(StopReason::ToolUse),
+            ]
+        });
+        let call = loop {
+            let terms = Terms {
+                prices: prices(),
+                limits,
+                day: &day,
+                burst: Some(&burst),
+                known: known.as_ref(),
+                approval: approval.take(),
+            };
+            match Call::admit(&provider, request.clone(), terms) {
+                Ok(call) => break call,
+                Err(Refusal::Ask(ask)) => {
+                    let rest = reply_ceiling(id, &request, prices(), known.as_ref(), room);
+                    let shown = Ask::up_to(&ask, rest.expect("priced"));
+                    bill.asked.push((ask.spent, shown));
+                    approval = Some(ask.approve_rest(shown));
+                }
+                Err(other) => panic!("{other}"),
+            }
+        };
+        bill.reserved += call.reserve().expect("priced").get();
+        bill.requests += 1;
+        let (chunks, settlement) = read(call.start(&key)).await;
+        assert_eq!(settlement.basis, CostBasis::Measured);
+        approval = settlement.approval;
+        if is_last {
+            break;
+        }
+        known = settlement.known;
+        let Some(Chunk::Asks(asked)) = chunks.get(1) else {
+            panic!("it asks: {chunks:?}")
+        };
+        let Some(each) = room.per_call(asked) else {
+            panic!("there was room")
+        };
+        let brings = Answer::new("a".repeat(each * habits.percent / 100));
+        let round = asked.clone().answered(vec![brings; habits.calls]);
+        let left = room.after(&round).expect("it fits");
+        cached = tokens;
+        let bytes = round.answers() + 200;
+        tokens += habits.writes + bytes.div_ceil(habits.per_token);
+        request = request.after(round);
+        room = left;
+        // The same calls once more would be too much.
+        let next = Asked::scripted("", &calls).expect("calls");
+        if room.per_call(&next).is_none() {
+            request = request.last();
+        }
+    }
+    bill.spent = burst.spent();
+    bill
+}
+
+/// With a limit of two dollars and a long conversation the user is asked once,
+/// and what they were shown is never passed.
+#[tokio::test]
+async fn one_question_per_reply() {
+    let limits = Limits {
+        burst_ask: Limit::Amount(MicroUsd::new(2_000_000)),
+        daily_stop: Limit::Off,
+    };
+    for (calls, percent) in [(1, 25), (1, 100), (2, 50), (3, 70), (4, 100)] {
+        for (warm, questions) in [(false, 1), (true, 0)] {
+            let habits = Habits {
+                calls,
+                percent,
+                writes: 500,
+                per_token: 4,
+                warm,
+            };
+            let bill = reply("claude-opus-5-6", 150_000, &limits, &habits).await;
+            let what = format!("{calls} calls, {percent} %, warm: {warm}");
+            println!(
+                "{what}: {} requests for {}, asked {:?}, at most {}",
+                bill.requests, bill.spent, bill.asked, bill.ceiling
+            );
+            assert!(bill.asked.len() <= 1, "{what}: {:?}", bill.asked);
+            assert!(bill.asked.len() >= questions, "{what}");
+            if let Some((spent, shown)) = bill.asked.first() {
+                assert!(bill.spent <= spent.plus(*shown), "{what}");
+                assert!(*shown < MicroUsd::new(4_000_000), "{what}: {shown}");
+            }
+        }
+    }
+}
+
+/// The price of a reply that is shown is one that no reply can pass: what is set
+/// aside for its requests is together never more, whatever the agent does.
+#[tokio::test]
+async fn reply_price_covers_all_rounds() {
+    let mut numbers = Numbers(7);
+    for prompt in [30_000, 150_000] {
+        for model in ["claude-opus-5-6", "claude-haiku-5-5", "claude-haiku-4-5"] {
+            for at in 0..12 {
+                let habits = Habits {
+                    calls: 1 + at % 4,
+                    percent: [100, 100, 1 + numbers.below(100)][at % 3],
+                    // As much as it may, in some of them.
+                    writes: [4_096, 10, 1 + numbers.next() % 4_096][at % 3],
+                    // One byte for each token is the most there can be.
+                    per_token: [1, 4, 2][at % 3],
+                    warm: at % 2 == 0,
+                };
+                // Haiku 4.5 has no room for that much.
+                if prompt == 150_000 && model == "claude-haiku-4-5" {
+                    continue;
+                }
+                let bill = reply(model, prompt, &OFF, &habits).await;
+                let ceiling = bill.ceiling.get();
+                assert!(bill.reserved <= ceiling, "{model}, {prompt}, {at}");
+                assert!(bill.spent.get() <= bill.reserved);
+                assert!(bill.requests >= 2);
+            }
+        }
+    }
+}
+
+/// What the provider counted is worth something for the request that goes on from
+/// there, and for no other.
+#[tokio::test]
+async fn what_a_round_teaches() {
+    let provider = FakeProvider::new();
+    let request = question("Which beans?", "a-model");
+    let usage = |output| Usage {
+        input_tokens: Some(700),
+        cache_read_tokens: Some(0),
+        cache_write_tokens: Some(0),
+        output_tokens: Some(output),
+        regional: false,
+    };
+    let ask = |thought| {
+        let asked = Asked::scripted("", &[FILE]).expect("a call");
+        provider.chunks(vec![
+            Chunk::Usage(usage(thought)),
+            Chunk::Asks(asked),
+            Chunk::Done(StopReason::ToolUse),
+        ]);
+    };
+    let day = Ledger::default();
+    let mut most = Vec::new();
+    for thought in [40, 3_000] {
+        ask(thought);
+        let (chunks, settlement) = go(&provider, request.clone(), &day).await;
+        let Some(Chunk::Asks(asked)) = chunks.get(1) else {
+            panic!("it asks: {chunks:?}")
+        };
+        let known = settlement.known.expect("counted");
+        let round = asked.clone().answered(vec![Answer::new("Beans.")]);
+        let next = request.clone().after(round);
+        assert!(known.begins(&next) && known.begins(&next.clone().last()));
+        // With other tools it is another prompt.
+        let plain = render(&viewer("ana"), &[says(user(), "Which beans?")]);
+        assert!(!known.begins(&plain.request("a-model")));
+        most.push(estimate(&next, Some(&known)).at_most);
+    }
+    // It wrote two words, and thought a lot that nobody was shown. All of that is
+    // read again.
+    assert!(most[0] > 740);
+    assert_eq!(most[1] - most[0], 3_000 - 40);
+
+    // The last request ends with a sentence that no other one has.
+    provider.chunks(vec![
+        Chunk::Text("Beans.".to_owned()),
+        Chunk::Usage(usage(3)),
+        Chunk::Done(StopReason::EndTurn),
+    ]);
+    let (_, settlement) = go(&provider, request.last(), &day).await;
+    assert_eq!((settlement.billed, settlement.known), (true, None));
+}
+
+/// The parts of a ceiling, by hand.
+#[test]
+fn a_ceiling_adds_up() {
+    let id = ProviderId::Anthropic;
+    let request = question("Which beans?", "claude-opus-5-6");
+    let of = |request: &ProviderRequest, room| {
+        reply_ceiling(id, request, prices(), None, room).expect("priced")
+    };
+    let one = quote(id, &request, prices(), None).reserve.expect("priced");
+    let room = |rounds, text| Room { rounds, text };
+    // The one with calls that nobody may answer is still one.
+    let last = request.clone().last();
+    let end = quote(id, &last, prices(), None).reserve.expect("priced");
+    assert_eq!(of(&last, room(10, 1_000)), end);
+    assert_eq!(of(&request, room(0, 1_000)), end);
+    let two = of(&request, room(1, 0));
+    assert!(two > one.plus(end));
+    // Text that comes in the first round is read again in each later one, at
+    // the dearest rate: 8 dollars for a million, and a tenth more.
+    let bytes = TEXT_PER_CALL as u64;
+    let more = |rounds| {
+        let with = of(&request, room(rounds, TEXT_PER_CALL)).get();
+        with - of(&request, room(rounds, 0)).get()
+    };
+    assert!(more(1).abs_diff(bytes * 88 / 10) <= 2);
+    assert!(more(3).abs_diff(3 * bytes * 88 / 10) <= 4);
+    // Without tools there are no rounds.
+    let plain = render(&viewer("ana"), &[says(user(), "Which beans?")]);
+    let plain = plain.request("claude-opus-5-6");
+    let alone = quote(id, &plain, prices(), None).reserve.expect("priced");
+    assert_eq!(of(&plain, Room::new(None)), alone);
+    let unpriced = question("Which beans?", "a-model");
+    let none = reply_ceiling(id, &unpriced, prices(), None, Room::new(None));
+    assert_eq!(none, None);
+}

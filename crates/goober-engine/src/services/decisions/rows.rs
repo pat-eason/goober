@@ -19,7 +19,7 @@ use super::tell::STILL_TRUE;
 use super::words::below;
 use super::{DecisionError, Decisions, no_decision};
 use crate::services::chat::now_ms;
-use crate::services::tasks::check_scope;
+use crate::services::tasks::{check_scope, start_of};
 use crate::services::threads::session_state;
 use crate::services::waiting::still_put_off;
 use crate::services::workspace::{Rows, Window, some_text, text, versioned};
@@ -63,6 +63,10 @@ type Answer = (
 /// its session and thread, whether it waits, and the agents there.
 type Told = (String, String, Option<String>, u32, Vec<String>);
 
+/// A build that was given a decision: the run and its session, when its program is
+/// known to have begun, and the state of the run.
+type Build = (String, Option<String>, Option<i64>, String);
+
 /// How many builds a decision is shown with.
 const BUILDS: u32 = 20;
 
@@ -85,10 +89,11 @@ fn decision_sql(rest: &str) -> String {
             FROM decision_told AS t JOIN message AS m ON m.id = t.message_id AND m.purged = 0
             WHERE t.decision_id = d.id ORDER BY t.created_seq DESC LIMIT 1),
            l.version, l.put_off_ts, l.until_ts,
-           (SELECT json_group_array(json_array(b.coding_run_id, b.session_id)
-              ORDER BY b.created_seq DESC, b.coding_run_id)
-            FROM (SELECT g.coding_run_id, r.session_id, g.created_seq
+           (SELECT json_group_array(json_array(b.coding_run_id, b.session_id, b.started_seq,
+                b.state) ORDER BY b.created_seq DESC, b.coding_run_id)
+            FROM (SELECT g.coding_run_id, r.session_id, g.created_seq, k.started_seq, r.state
               FROM decision_asked AS g JOIN coding_run AS r ON r.id = g.coding_run_id
+                LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id
               WHERE g.decision_id = d.id
               ORDER BY g.created_seq DESC, g.coding_run_id LIMIT {BUILDS}) AS b),
            made.ts, d.updated_seq
@@ -141,7 +146,7 @@ fn decision(row: &Row<'_>) -> rusqlite::Result<(i64, Decision)> {
     let told = told.and_then(|it| serde_json::from_str::<Told>(&it).ok());
     let version = row.get::<_, Option<String>>(23)?;
     let builds: String = row.get(26)?;
-    let builds: Vec<(String, Option<String>)> = serde_json::from_str(&builds).unwrap_or_default();
+    let builds: Vec<Build> = serde_json::from_str(&builds).unwrap_or_default();
     let decision = Decision {
         project_id: row.get(1)?,
         number: row.get(2)?,
@@ -183,7 +188,11 @@ fn decision(row: &Row<'_>) -> rusqlite::Result<(i64, Decision)> {
         },
         builds: builds
             .into_iter()
-            .map(|(run_id, session_id)| DecisionBuild { run_id, session_id })
+            .map(|(run_id, session_id, started, state)| DecisionBuild {
+                run_id,
+                session_id,
+                start: start_of(started.is_some(), &state),
+            })
             .collect(),
         created_at: row.get(27)?,
         id,

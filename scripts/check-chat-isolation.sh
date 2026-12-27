@@ -2,6 +2,11 @@
 # Chat output can never become a command (I3), so goober-chat must not be able
 # to reach the crates that start processes and type into terminals: not
 # directly, not through another crate, and not behind a feature or a platform.
+#
+# An agent can ask for a tool, and goober-chat only says what it asked for. So
+# neither can it reach the crate that reads the user's files, and it has no way
+# of its own to files, programs or the network, but for the client that talks to
+# the providers.
 # Usage: check-chat-isolation.sh [repo-root]
 set -euo pipefail
 . "$(dirname "$0")/lib/gate.sh"
@@ -23,7 +28,12 @@ if ! printf '%s\n' "$tree" | grep -q '^goober-chat v'; then
 fi
 
 # The name and the version, because each line also has the folder it is in.
-gate_fail_if_output "goober-chat depends on a crate that runs commands" \
-  "$(printf '%s\n' "$tree" | grep -E '(^|[^A-Za-z0-9_-])goober-(pty|agents) v[0-9]' || true)"
+gate_fail_if_output "goober-chat depends on a crate that runs commands or reads files" \
+  "$(printf '%s\n' "$tree" | grep -E '(^|[^A-Za-z0-9_-])goober-(pty|agents|files) v[0-9]' || true)"
+
+# The stub is a provider on this machine, and only compiled for tests.
+gate_fail_if_output "goober-chat has its own way to files, programs or the network" \
+  "$(gate_rust '^crates/goober-chat/src/' '/provider/stub\.rs$' |
+    grep -E '(^|[^A-Za-z0-9_])(fs|process|os|env)::|(std|tokio)::(\{.*[^A-Za-z0-9_])?(fs|process|os|env)([^A-Za-z0-9_!]|$)|Command::new|File::|(Tcp|Udp|Unix)(Listener|Stream|Socket|Datagram)|libc::|extern "C"' || true)"
 
 gate_done

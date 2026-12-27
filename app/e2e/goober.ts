@@ -62,6 +62,14 @@ export interface Launch {
   switches?: string[];
 }
 
+/**
+ * CI has a screen with one point to a pixel, and most Macs have two. With
+ * GOOBER_E2E_SCALE=1 the tests see here what they see there.
+ */
+const SCREEN = process.env.GOOBER_E2E_SCALE
+  ? [`--force-device-scale-factor=${process.env.GOOBER_E2E_SCALE}`]
+  : [];
+
 export class Goober {
   readonly dir: string;
   readonly #apps = new Set<ElectronApplication>();
@@ -88,7 +96,7 @@ export class Goober {
   async launch(options: Launch = {}): Promise<Page> {
     this.app = await electron.launch({
       executablePath: options.executable ?? ELECTRON,
-      args: [options.app ?? APP, ...(options.switches ?? [])],
+      args: [options.app ?? APP, ...SCREEN, ...(options.switches ?? [])],
       env: this.env(options),
       timeout: 60_000,
     });

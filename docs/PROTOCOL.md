@@ -672,7 +672,9 @@ of a separate build worktree.
 | `workspace.delete_merged_branch` | `ById` | `Empty` |
 
 1. Ask for `workspace.report` and show all of it. A group with `checked: false`
-   is one that could not be looked at, or not completely.
+   is one that could not be looked at, or not completely. Say with every report
+   that [git can have missed something](SECURITY.md#removing-a-workspace). With
+   `filters_off`, a file can be in `changed` that nobody has changed.
 2. When the user agrees, send `workspace.remove` with the `seen` of that report.
    Never send one that the user has not seen.
 3. Look at `outcome`:
@@ -739,7 +741,7 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `repository_not_found`, `workspace_not_found` | There is none with this id, or it was removed |
 | `repository_exists`, `repository_in_use`, `repository_has_trashed_workspaces` | See [Repositories](#repositories) |
 | `not_a_work_tree` | The folder is not the top of a checkout |
-| `repository_unreadable`, `repository_too_large`, `repository_incomplete` | Git cannot read it, it has more refs or files than Goober reads, or a partial clone lacks files |
+| `repository_unreadable`, `repository_too_large`, `repository_incomplete` | Git cannot read it, or its record of a workspace leads to another repository. It has more refs or files than Goober reads. A partial clone lacks files |
 | `repository_has_config_hooks`, `submodules_unsupported` | Goober does not make worktrees of these |
 | `repository_missing`, `repository_changed` | The main checkout is gone, or another repository is in its place |
 | `repository_busy` | Another worktree is being made from it |
@@ -747,7 +749,7 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `branch_invalid`, `branch_exists`, `branch_blocked`, `branch_not_made` | `branch_blocked`: a branch with a similar name is in the way, such as `goober` for `goober/x` |
 | `workspace_name_invalid`, `path_exists` | No folder can be named after it, or there is one |
 | `workspace_root_invalid`, `workspace_root_outside`, `workspace_root_unsafe`, `workspace_root_changed`, `workspace_root_not_writable`, `workspace_root_in_repository`, `workspace_root_in_project`, `workspace_folder_failed` | About the folder that worktrees are made in |
-| `worktree_not_made`, `checkout_filter_failed`, `folder_changed`, `disk_full` | Git could not make the worktree |
+| `worktree_not_made`, `checkout_filter_failed`, `folder_changed`, `disk_full` | Git could not make the worktree. `checkout_filter_failed`: a filter for its files failed, or its program is missing, for example Git LFS |
 | `git_missing`, `git_too_old`, `git_not_started`, `git_timed_out` | |
 | `command_characters` | A setup command with characters that hide or reorder text |
 | `copy_path_outside`, `copy_symlink`, `copy_not_regular`, `copy_not_found`, `copy_not_ignored`, `copy_too_large`, `copy_too_many`, `copy_twice`, `copy_failed` | The message says which entry by its number |
@@ -931,7 +933,19 @@ same order:
 | `unknown` | It has a mark, and nobody could say in time what is in it. It may have become a pipe, or too large. Never show it as viewed |
 
 A mark stays while a workspace is in the Trash, and goes when it is given up or its
-project is purged. No event tells of marks, so ask again after setting one.
+project is purged. Asking for marks takes none away, also when a file is not in the
+list any more: another branch can bring it back. A workspace has 5,000 marks at most.
+When it has as many, a new one takes the place of the oldest, and nothing is refused.
+
+No event tells of marks. When a file was marked, or lost its mark, a live message
+goes to every connection that [follows the events](#following-the-event-log). It does
+not say which file, so ask again for what is on screen, and also after a new
+connection:
+
+```json
+{ "push": "live", "kind": "files.viewed_changed",
+  "payload": { "workspace_id": "..." } }
+```
 
 Git gets 10 seconds for an answer. The engine looks at a workspace once at a time.
 Whoever asks for the same list meanwhile gets the next look, together with
@@ -958,6 +972,7 @@ too.
 | `repository_missing`, `repository_removed` | It is not where it was, or it was removed from Goober |
 | `repository_has_config_hooks` | The settings of git define hooks, and a hook could run |
 | `repository_unreadable`, `repository_too_large` | Git cannot read it, or has more to say than Goober reads |
+| `checkout_filter_failed` | A filter of the user's own failed, or its program is missing, for example Git LFS |
 | `git_missing`, `git_too_old`, `git_not_started` | |
 
 ## The settings
@@ -1767,9 +1782,12 @@ it, whether it is turned on or off. `micro_usd` is null when a model has no pric
    another review whose `changes` say what is different. Tasks that are `seen` have
    the text that the user has read already.
 
+With the `confirmation_id` a build is started: see [Handoff](#handoff).
+
 `tasks.of_run` has what a run was started with. `kickoff` is null for one that was
 not started from the list. `start` is `unknown` when the engine ended at the moment
-of the start. `text` is null when it cannot be told to the letter.
+of the start. `left_out` is how many open tasks the user started without. `text` is null
+when it cannot be told to the letter.
 
 | Event | About | When |
 |---|---|---|
@@ -1928,8 +1946,10 @@ given it. `decisions.restore` gives it to builds again, and leaves the thread as
 
 **For a build.** `decisions.for_handoff` is what a build from the plan of a session would
 be told now. It has no answer that was not chosen. `left_out` counts what is over the
-limit. `decisions.of_run` has what a run was given, with `says` for what has changed
-since: "It was open then and is decided now" or "It has changed since". It compares the
+limit. `handoff.preview` gives the same with everything else that a build starts with.
+`decisions.of_run` has what a run was given. Its `start`, and that of each of the `builds`
+of a decision, is `unknown` when the engine ended at the moment of the start: say "may
+have been given". `says` is what has changed since: "It was open then and is decided now" or "It has changed since". It compares the
 words of the question and of the answer. An edit that leaves the question as it was is
 no change for a run that got it as open, and an answer that the user came back to is
 none either.
@@ -2553,6 +2573,111 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `session_id_unverified` | `can_resume` is false, or `session_changed` is true and there is a `prompt` |
 
 Starting a terminal can fail as well, with the codes of [terminals](#terminals).
+
+## Handoff
+
+From the plan of a session to a coding tool at work. The user is shown everything that
+a build starts with, and then starts exactly that. The types are in `handoff.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `handoff.preview` | `PreviewHandoff` | `Versioned<HandoffPreviewed>`. Changes nothing |
+| `handoff.confirm` | `StartHandoff` | `Versioned<HandoffConfirmed>`, once the program was started |
+
+Some types there are for what this engine does not do yet: having an agent draft the
+brief, and giving a second build a folder of its own.
+
+### The preview
+
+A brief is enough. It goes with `brief_source`, as `{"kind": "text", "text": …}`, and it
+makes no difference whether the user typed it or picked a message. More kinds can come
+later, so an engine answers `brief_source_unknown` to one that it does not know.
+
+`tasks` cannot be left out, because a build never leaves out open tasks without somebody
+having said so:
+
+| `tasks` | For |
+|---|---|
+| `{"kind": "none"}` | A brief alone. When there are open tasks in the plan, the answer is `tasks_open` |
+| `{"kind": "confirmed", "confirmation_id": id}` | The tasks that were [confirmed](#tasks). The brief is their background then, and can be left out |
+| `{"kind": "without_open", "task_ids": [ids]}` | "Start without them". The ids have to be every open task of the plan, as in the answer `tasks_open`, or else it is `tasks_changed` |
+
+The answer has an `outcome`:
+
+- `tasks_open`, with the tasks in `open`. Say "2 tasks are open: check them, or start
+  without them". Only a click of the user's leads to `without_open`. The tasks stay open,
+  and `kickoff.left_out` of `tasks.of_run` says how many they were: "Started without 2
+  open tasks".
+- `preview`. Show `text` as plain text: it is what the coding tool gets, to the letter.
+  Show the tool, the folder with its branch, the tasks and the decisions as well.
+
+`written_out` has the characters that are not sent as they were written. For a `hidden`
+one say that nobody could have seen it, and for a `tool_command` that this coding tool would
+take it for something to do. Show it when the list is not empty.
+
+`running` is the build that works in this folder now. While it does, `handoff.confirm`
+starts none. `placements` says where another one can work meanwhile, and is empty when it
+has to wait.
+
+`leave_out_decisions` keeps decisions from this build. They are in
+`decisions_left_out`, and stay as they are in the plan. `notes` say what the user should
+know and what does not stop a build. With `hooks_not_trusted`, Goober will only know that
+the tool is running.
+
+It asks the coding tool for its version, as every start does, so it can take some seconds.
+
+### The start
+
+`handoff.confirm` takes the `preview_id` and the size of the terminal, and nothing that
+could say something else than the preview. A preview can be used once, whatever comes of
+it. It ends after 30 minutes, or with the confirmation of its tasks if that is sooner,
+and with the engine. `expires_in_ms` says when. The answer has an `outcome`:
+
+| `outcome` | What it means |
+|---|---|
+| `started` | The program runs, with exactly the `text` of the preview. `decisions_since` are decisions that came into the plan after the preview. The build was not told of them, so name them |
+| `changed` | Nothing was started. `what` says what is different from the preview: `tasks`, `decisions`, `thread`, `tool`, `folder` or `branch`. It can be empty when nobody can say. Show another preview |
+| `build_in_progress` | Nothing was started, because `run` works in this folder |
+
+The `code` of `changed` is `tasks_changed` when it is the tasks and nothing else, and they
+have to be confirmed again. Otherwise it is `preview_stale`.
+
+Everything is compared again in the transaction that stores the run. The tool, its version
+and the branch are looked at right before that. A change of a decision that was shown takes
+the preview back, also when it was left out. One that is new does not.
+
+The run is a [coding run](#coding-runs) like any other. `tasks.of_run` and
+`decisions.of_run` say what it was started with, each with a `start`: `started`, or
+`unknown` when the engine ended at that very moment and nobody knows. Tasks are `asked`
+once the program runs. If the program did not start, there is no run, the tasks are still
+open, and no decision counts as given. A program that ends at once did start.
+
+Nothing is done to the folder or to the repository: no commit, no push, no other branch.
+
+### Errors of a handoff
+
+| Code | When |
+|---|---|
+| `brief_source_unknown` | This engine knows no such kind of brief |
+| `handoff_empty` | There is neither a brief nor a confirmed task |
+| `handoff_too_large` | With everything written out it is longer than `limit` |
+| `placement_not_available` | This engine starts builds in the project's own folder only |
+| `session_not_found`, `session_not_open`, `project_closed` | |
+| `thread_not_found`, `thread_parked`, `thread_closed` | About `thread_id` |
+| `confirmation_not_found`, `confirmation_other_session` | As for [tasks](#errors-of-the-tasks) |
+| `tasks_changed` | From `handoff.preview`: the tasks are not what was confirmed, or `task_ids` is not every open task |
+| `project_has_no_folder` | A coding tool needs a folder to work in |
+| `folder_needed` | The project has several, so `repository_id` has to say which one |
+| `repository_not_in_project` | The project has no folder of this repository |
+| `workspace_not_ready`, `folder_…` | The folder cannot be used now |
+| `workspace_git_changed`, `workspace_git_unknown` | Git's own files of this folder are not as they were, so git is not asked for the branch |
+| `coding_tool_…`, `codex_version_unsupported` | As for [coding runs](#coding-runs) |
+| `preview_stale` | From `handoff.preview`: something was changed while the coding tool was looked for. Ask again |
+| `preview_over` | The preview or the confirmation was used, took too long, or is from before the engine started. Show it again |
+| `size_out_of_range` | The preview was not used and is still good |
+
+`handoff.confirm` can also fail in the ways that `coding_run.start` can. The preview is
+used then.
 
 ## The work area
 

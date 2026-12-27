@@ -9,6 +9,8 @@ use goober_secrets::Secret;
 use serde::Deserialize;
 
 use crate::context::{Block, DEFAULT_MAX_TOKENS};
+use crate::rounds::{Asked, Round};
+use crate::tools::{Offer, Support, ToolSet};
 
 mod address;
 mod anthropic;
@@ -17,6 +19,8 @@ mod compatible;
 mod fake;
 mod http;
 mod litellm;
+#[cfg(test)]
+mod round_tests;
 mod sse;
 #[cfg(test)]
 mod stub;
@@ -76,8 +80,9 @@ impl ProviderId {
 
 /// What to ask a model.
 ///
-/// Made from a [`Render`](crate::context::Render). It has no place for tools:
-/// chat agents take text and give text.
+/// Made from a [`Render`](crate::context::Render). Without
+/// [`offering`](Self::offering) it has no tools: the agent takes text and gives
+/// text.
 #[derive(Debug, Clone)]
 pub struct ProviderRequest {
     pub(crate) model: String,
@@ -86,6 +91,20 @@ pub struct ProviderRequest {
     /// Indexes of the blocks to cache up to, in order.
     pub(crate) breakpoints: Vec<usize>,
     pub(crate) max_tokens: u32,
+    pub(crate) tools: Option<Offer>,
+    /// What the agent did for this reply so far. It comes after the
+    /// conversation.
+    pub(crate) rounds: Vec<Round>,
+}
+
+/// The most places that Anthropic takes to cache up to.
+const MOST_BREAKPOINTS: usize = 4;
+
+/// Up to where a request is cached: indexes of its blocks and of its rounds.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Marks {
+    pub(crate) blocks: Vec<usize>,
+    pub(crate) rounds: Vec<usize>,
 }
 
 impl ProviderRequest {
@@ -101,6 +120,83 @@ impl ProviderRequest {
             blocks,
             breakpoints,
             max_tokens: DEFAULT_MAX_TOKENS,
+            tools: None,
+            rounds: Vec::new(),
+        }
+    }
+
+    /// Lets the agent use tools, unless it is known that its model can't. If the
+    /// first request of a reply is refused, it goes out once more without them.
+    ///
+    /// The tools stay the same for the whole reply, like the system text.
+    #[must_use]
+    pub fn offering(mut self, set: ToolSet, support: Support) -> Self {
+        self.tools = match support {
+            Support::No => None,
+            Support::Yes | Support::Unknown => Some(Offer { set, closed: false }),
+        };
+        self
+    }
+
+    /// The request that goes on after a round.
+    #[must_use]
+    pub fn after(mut self, round: Round) -> Self {
+        self.rounds.push(round);
+        self
+    }
+
+    /// Asks for the answer now: the agent has the same tools, may use none of
+    /// them and is told so. For the last request of a reply. Without tools
+    /// nothing changes.
+    #[must_use]
+    pub fn last(mut self) -> Self {
+        if let Some(offer) = &mut self.tools {
+            offer.closed = true;
+        }
+        self
+    }
+
+    /// Whether the agent can ask for something.
+    pub fn has_tools(&self) -> bool {
+        self.tools.is_some_and(|offer| !offer.closed)
+    }
+
+    pub(crate) fn is_last(&self) -> bool {
+        self.tools.is_some_and(|offer| offer.closed)
+    }
+
+    /// Whether it is worth sending once more without tools after this error. The
+    /// words of the refusal don't matter: each proxy has others. Only for the
+    /// first request of a reply, because a later one refers to calls.
+    ///
+    /// Also for a model that has used tools before. Some want something back
+    /// with every later message that Goober does not keep, and refuse only then.
+    pub(crate) fn can_do_without_tools(&self, error: ProviderError) -> bool {
+        let refused = matches!(error, ProviderError::Rejected { status: 400 | 422 });
+        refused && self.tools.is_some() && self.rounds.is_empty()
+    }
+
+    /// Where Anthropic is to cache up to: the end of the last round, for the next
+    /// request, and the end of what the last request had, to find it. The rest
+    /// is for what the conversation has by itself, and its end before the others.
+    ///
+    /// None in the last request. Nothing cached before fits it, because it
+    /// allows no calls, and nobody reads what it would leave behind. Writing
+    /// that costs twice as much as reading it once.
+    pub(crate) fn marks(&self) -> Marks {
+        if self.is_last() {
+            return Marks {
+                blocks: Vec::new(),
+                rounds: Vec::new(),
+            };
+        }
+        let rounds = self.rounds.len();
+        let of_rounds = rounds.saturating_sub(2)..rounds;
+        let left = MOST_BREAKPOINTS - of_rounds.len();
+        let skipped = self.breakpoints.len().saturating_sub(left);
+        Marks {
+            blocks: self.breakpoints[skipped..].to_vec(),
+            rounds: of_rounds.collect(),
         }
     }
 
@@ -154,6 +250,8 @@ pub enum StopReason {
     ContextWindow,
     /// The model or the provider declined.
     Refusal,
+    /// It waits for what it asked for. See [`Chunk::Asks`].
+    ToolUse,
     Other,
 }
 
@@ -164,6 +262,10 @@ pub enum Chunk {
     Text(String),
     /// What is known of the usage so far. A later one replaces it.
     Usage(Usage),
+    /// What the model wants before it goes on. Comes once and only when the
+    /// answer is complete, right before it is done with
+    /// [`StopReason::ToolUse`]. The text before it was for the way there.
+    Asks(Asked),
     Done(StopReason),
     Error(ProviderError),
 }

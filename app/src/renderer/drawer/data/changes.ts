@@ -38,6 +38,14 @@ export async function lookAtChanges(
   compare: CompareWith,
 ): Promise<ChangesSeen> {
   const list = await call("workspace.changes", { workspace_id, compare });
+  return lookAtMarks(workspace_id, { list });
+}
+
+/** The same files, and which of them are viewed now. Git isn't asked for it. */
+export async function lookAtMarks(
+  workspace_id: string,
+  { list }: Pick<ChangesSeen, "list">,
+): Promise<ChangesSeen> {
   const paths = list.files.map(({ path }) => path);
   return { list, marks: await marksOf(workspace_id, paths) };
 }

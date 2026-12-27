@@ -103,6 +103,7 @@ impl Agents {
             match chunk {
                 Chunk::Text(part) => text.push_str(&part),
                 Chunk::Usage(_) => {}
+                Chunk::Asks(asked) => panic!("nothing was offered: {asked:?}"),
                 Chunk::Done(reason) => ended = reason == StopReason::EndTurn,
                 Chunk::Error(error) => panic!("{error}"),
             }

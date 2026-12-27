@@ -12,6 +12,8 @@ use super::{
     StopReason, Usage,
 };
 use crate::context::Role;
+use crate::rounds::{Gathering, Refused, Round, Step, Thinking};
+use crate::tools::{self, Tool};
 
 /// Talks to OpenAI, at an address that cannot be changed.
 ///
@@ -61,7 +63,7 @@ impl ChatProvider for OpenAi {
         request: &ProviderRequest,
         key: &'a Secret,
     ) -> BoxFuture<'a, Result<ChatStream, ProviderError>> {
-        Box::pin(stream(&self.0, body(self.id(), request), key))
+        stream(&self.0, request, key)
     }
 }
 
@@ -75,22 +77,22 @@ impl ChatProvider for Fireworks {
         request: &ProviderRequest,
         key: &'a Secret,
     ) -> BoxFuture<'a, Result<ChatStream, ProviderError>> {
-        Box::pin(stream(&self.0, body(self.id(), request), key))
+        stream(&self.0, request, key)
     }
 }
 
-pub(super) async fn stream(
-    http: &Http,
-    body: Vec<u8>,
-    key: &Secret,
-) -> Result<ChatStream, ProviderError> {
-    let begun = http.send(body, key).await?;
-    let events = Events {
-        proxy: http.id() == ProviderId::LiteLlm,
-        ..Events::default()
-    };
-    let stream = HttpStream::new(begun, Box::new(events));
-    Ok(ChatStream(Source::Http(Box::new(stream))))
+pub(super) fn stream<'a>(
+    http: &'a Http,
+    request: &ProviderRequest,
+    key: &'a Secret,
+) -> BoxFuture<'a, Result<ChatStream, ProviderError>> {
+    let body = body(http.id(), request);
+    let events = Box::new(Events::new(http.id(), request));
+    Box::pin(async move {
+        let begun = http.send(body, key).await?;
+        let stream = HttpStream::new(begun, events);
+        Ok(ChatStream(Source::Http(Box::new(stream))))
+    })
 }
 
 #[derive(Serialize)]
@@ -106,6 +108,8 @@ struct Body<'a> {
     /// OpenAI keeps conversations for later use if a project is set that way.
     #[serde(skip_serializing_if = "Option::is_none")]
     store: Option<bool>,
+    #[serde(flatten)]
+    tools: Tools,
     messages: Vec<Message<'a>>,
 }
 
@@ -114,23 +118,158 @@ struct StreamOptions {
     include_usage: bool,
 }
 
+/// Nothing at all for an agent without tools.
 #[derive(Serialize)]
-struct Message<'a> {
-    role: &'static str,
-    content: &'a str,
+struct Tools {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<Vec<Definition>>,
+    /// Only sent to forbid them. Otherwise the model decides.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_choice: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct Definition {
+    /// The only kind that runs here and not at the provider.
+    r#type: &'static str,
+    function: Function,
+}
+
+#[derive(Serialize)]
+struct Function {
+    name: &'static str,
+    description: &'static str,
+    parameters: Value,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Message<'a> {
+    Text {
+        role: &'static str,
+        content: &'a str,
+    },
+    /// What an agent wrote before it waited for a tool.
+    Asks {
+        role: &'static str,
+        content: Option<String>,
+        /// What it thought, for models that want it back.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reasoning_content: Option<&'a str>,
+        /// The same in Anthropic's form, which only a proxy has here.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        thinking_blocks: Vec<ThinkingBlock<'a>>,
+        tool_calls: Vec<ToolCall<'a>>,
+    },
+    Answer {
+        role: &'static str,
+        tool_call_id: &'a str,
+        content: &'a str,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ThinkingBlock<'a> {
+    Signed {
+        r#type: &'static str,
+        thinking: &'a str,
+        signature: &'a str,
+    },
+    Hidden {
+        r#type: &'static str,
+        data: &'a str,
+    },
+}
+
+#[derive(Serialize)]
+struct ToolCall<'a> {
+    id: &'a str,
+    r#type: &'static str,
+    function: Called,
+}
+
+#[derive(Serialize)]
+struct Called {
+    name: &'static str,
+    /// JSON in a text.
+    arguments: String,
 }
 
 /// What a proxy gets. Only fields that LiteLLM takes for every model: it refuses
 /// a request with one that the company behind the model does not know. So the
 /// longest reply has its old name, and there is nothing about tiers or storing.
-/// `docs.litellm.ai/docs/completion/input` has the list.
+/// `docs.litellm.ai/docs/completion/input` has the list. Tools are the exception,
+/// and a request that is refused for them goes out once more without.
 #[derive(Serialize)]
 struct ProxyBody<'a> {
     model: &'a str,
     max_tokens: u32,
     stream: bool,
     stream_options: StreamOptions,
+    #[serde(flatten)]
+    tools: Tools,
     messages: Vec<Message<'a>>,
+}
+
+impl Tools {
+    fn of(request: &ProviderRequest) -> Self {
+        let definition = |(name, description, parameters)| Definition {
+            r#type: "function",
+            function: Function {
+                name,
+                description,
+                parameters,
+            },
+        };
+        let tools = request.tools;
+        Self {
+            tools: tools.map(|offer| offer.set.definitions().map(definition).collect()),
+            tool_choice: request.is_last().then_some("none"),
+        }
+    }
+}
+
+impl<'a> Message<'a> {
+    fn asks(round: &'a Round) -> Self {
+        let mut text = String::new();
+        let (mut reasoning_content, mut thinking_blocks) = (None, Vec::new());
+        for step in round.steps() {
+            match step {
+                Step::Text(piece) => text.push_str(piece),
+                Step::Thinking(Thinking::Plain(text)) => reasoning_content = Some(text.as_str()),
+                Step::Thinking(Thinking::Signed { text, signature }) => {
+                    thinking_blocks.push(ThinkingBlock::Signed {
+                        r#type: "thinking",
+                        thinking: text,
+                        signature,
+                    });
+                }
+                Step::Thinking(Thinking::Hidden(data)) => {
+                    thinking_blocks.push(ThinkingBlock::Hidden {
+                        r#type: "redacted_thinking",
+                        data,
+                    });
+                }
+                Step::Call(_) => {}
+            }
+        }
+        let tool_calls = round.calls().map(|(call, _)| ToolCall {
+            id: &call.id,
+            r#type: "function",
+            function: Called {
+                name: call.tool.name(),
+                arguments: call.arguments().to_string(),
+            },
+        });
+        Self::Asks {
+            role: "assistant",
+            content: (!text.is_empty()).then_some(text),
+            reasoning_content,
+            thinking_blocks,
+            tool_calls: tool_calls.collect(),
+        }
+    }
 }
 
 pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
@@ -138,19 +277,32 @@ pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
     let system = request.system.join("\n\n");
     let mut messages = Vec::with_capacity(request.blocks.len() + 1);
     if !system.is_empty() {
-        messages.push(Message {
+        messages.push(Message::Text {
             role: if openai { "developer" } else { "system" },
             content: &system,
         });
     }
     // Both cache by the longest common beginning without being told where, so
     // the breakpoints are not used.
-    messages.extend(request.blocks.iter().map(|block| Message {
+    messages.extend(request.blocks.iter().map(|block| Message::Text {
         role: match block.role {
             Role::User => "user",
             Role::Assistant => "assistant",
         },
         content: &block.text,
+    }));
+    for round in &request.rounds {
+        messages.push(Message::asks(round));
+        messages.extend(round.calls().map(|(call, answer)| Message::Answer {
+            role: "tool",
+            tool_call_id: &call.id,
+            content: &answer.text,
+        }));
+    }
+    let last = request.is_last().then(tools::last);
+    messages.extend(last.as_deref().map(|content| Message::Text {
+        role: "user",
+        content,
     }));
     if id == ProviderId::LiteLlm {
         let body = ProxyBody {
@@ -160,6 +312,7 @@ pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
             stream_options: StreamOptions {
                 include_usage: true,
             },
+            tools: Tools::of(request),
             messages,
         };
         return serde_json::to_vec(&body).unwrap_or_default();
@@ -173,6 +326,7 @@ pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
         },
         service_tier: "default",
         store: openai.then_some(false),
+        tools: Tools::of(request),
         messages,
     };
     // Text and numbers in plain structs always have a JSON form.
@@ -180,11 +334,124 @@ pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
 }
 
 /// The state of one reply.
-#[derive(Default)]
 struct Events {
     proxy: bool,
     stop: Option<StopReason>,
     refused: bool,
+    gathering: Gathering,
+    /// The calls so far, by the number that each has in the stream. Of two with
+    /// the same number the later one goes on.
+    calls: Vec<(u64, usize)>,
+}
+
+impl Events {
+    fn new(id: ProviderId, request: &ProviderRequest) -> Self {
+        let proxy = id == ProviderId::LiteLlm;
+        Self {
+            proxy,
+            stop: None,
+            refused: false,
+            gathering: Gathering::for_request(request, !proxy),
+            calls: Vec::new(),
+        }
+    }
+
+    /// Everything of a piece that is not text.
+    fn gather(&mut self, delta: &Value) -> Result<(), Refused> {
+        let text = |name| delta.get(name).and_then(Value::as_str).unwrap_or_default();
+        self.gathering.plain(text("reasoning_content"))?;
+        // LiteLLM can have them in either place, or in both.
+        let blocks = delta
+            .get("thinking_blocks")
+            .filter(|blocks| blocks.is_array())
+            .or_else(|| delta.pointer("/provider_specific_fields/thinking_blocks"))
+            .and_then(Value::as_array);
+        for block in blocks.into_iter().flatten() {
+            let text = |name| block.get(name).and_then(Value::as_str).unwrap_or_default();
+            if text("type") == "redacted_thinking" {
+                self.gathering.hidden(text("data"))?;
+                continue;
+            }
+            self.gathering.signed(text("thinking"), text("signature"))?;
+            // It comes last, so what follows is another one.
+            if !text("signature").is_empty() {
+                self.gathering.close();
+            }
+        }
+        if delta.get("function_call").is_some_and(|it| !it.is_null()) {
+            // How it was done before there could be several, for tools that were
+            // offered in another way. So it is a call of none of these.
+            self.gathering.call("")?;
+        }
+        let calls = delta.get("tool_calls").and_then(Value::as_array);
+        calls.into_iter().flatten().try_for_each(|it| self.call(it))
+    }
+
+    /// A piece of a call. The first one has its name, and usually its id.
+    fn call(&mut self, piece: &Value) -> Result<(), Refused> {
+        let text = |pointer: &str| match piece.pointer(pointer) {
+            None | Some(Value::Null) => Ok(""),
+            Some(Value::String(text)) => Ok(text.as_str()),
+            Some(_) => Err(Refused),
+        };
+        let (id, name) = (text("/id")?, text("/function/name")?);
+        let arguments = text("/function/arguments")?;
+        // Others run at the provider. And nothing can come after it said why it
+        // ended.
+        if !["", "function"].contains(&text("/type")?) || self.stop.is_some() {
+            return Err(Refused);
+        }
+        let number = match (piece.get("index").and_then(Value::as_u64), self.proxy) {
+            (Some(number), _) => number,
+            (None, false) => return Err(Refused),
+            // Without a number it is a new call if it has a name, and more of the
+            // last one if not.
+            (None, true) => match self.calls.last().copied() {
+                None => 0,
+                Some((last, at)) => {
+                    let same = !id.is_empty() && self.gathering.id_of(at) == Some(id);
+                    last.saturating_add(u64::from(!name.is_empty() && !same))
+                }
+            },
+        };
+        let known = self.calls.iter().rev().find(|(of, _)| *of == number);
+        let at = match known.map(|(_, at)| *at) {
+            Some(at) if !self.is_another(at, id, name)? => at,
+            _ => {
+                let at = self.gathering.call(name)?;
+                self.calls.push((number, at));
+                at
+            }
+        };
+        if self.gathering.id_of(at).is_some_and(str::is_empty) && !id.is_empty() {
+            self.gathering.id(at, id)?;
+        }
+        self.gathering.arguments(at, arguments)
+    }
+
+    /// Whether this begins a call although there is one with the same number. A
+    /// piece can repeat the id and the name. Behind some proxies all calls have
+    /// the number of the first one, and behind others each piece has a new id.
+    fn is_another(&mut self, at: usize, id: &str, name: &str) -> Result<bool, Refused> {
+        let differs = |new: &str, old: &str| !new.is_empty() && !old.is_empty() && new != old;
+        let other_name = self.gathering.tool_of(at).map(Tool::name);
+        let other_name = other_name.is_some_and(|old| differs(name, old));
+        let other_id = differs(id, self.gathering.id_of(at).unwrap_or_default());
+        match (other_name, other_id) {
+            (false, false) => Ok(false),
+            _ if !self.proxy => Err(Refused),
+            (false, true) => Ok(!name.is_empty()),
+            (true, true) => Ok(true),
+            // Only without an id can it be one that was not numbered.
+            (true, false) if id.is_empty() => Ok(true),
+            (true, false) => Err(Refused),
+        }
+    }
+
+    fn done(&mut self, reason: StopReason) -> Vec<Chunk> {
+        self.gathering.complete_all();
+        self.gathering.end(reason)
+    }
 }
 
 impl Decoder for Events {
@@ -204,8 +471,17 @@ impl Decoder for Events {
                     && !text.is_empty()
                 {
                     self.refused |= field == "/delta/refusal";
+                    if let Err(refused) = self.gathering.text(text) {
+                        out.push_back(refused.into());
+                        return;
+                    }
                     out.push_back(Chunk::Text(text.to_owned()));
                 }
+            }
+            let delta = choice.get("delta").unwrap_or(&Value::Null);
+            if let Err(refused) = self.gather(delta) {
+                out.push_back(refused.into());
+                return;
             }
             if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
                 self.stop = Some(match reason {
@@ -213,6 +489,7 @@ impl Decoder for Events {
                     "stop" => StopReason::EndTurn,
                     "length" => StopReason::MaxTokens,
                     "content_filter" => StopReason::Refusal,
+                    "tool_calls" => StopReason::ToolUse,
                     _ => StopReason::Other,
                 });
             }
@@ -226,13 +503,16 @@ impl Decoder for Events {
         if event.trim() != "[DONE]" {
             return false;
         }
-        out.push_back(Chunk::Done(self.stop.unwrap_or(StopReason::Other)));
+        let stop = self.stop.unwrap_or(StopReason::Other);
+        out.extend(self.done(stop));
         true
     }
 
-    fn end(&mut self) -> Chunk {
-        self.stop
-            .map_or(Chunk::Error(ProviderError::Interrupted), Chunk::Done)
+    fn end(&mut self, out: &mut VecDeque<Chunk>) {
+        match self.stop {
+            Some(stop) => out.extend(self.done(stop)),
+            None => out.push_back(Chunk::Error(ProviderError::Interrupted)),
+        }
     }
 }
 

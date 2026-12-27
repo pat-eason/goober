@@ -155,8 +155,9 @@ is a wish to come after something further down.
 
 ## From the list to a build
 
-A build starts with exactly what the user has confirmed, and that is the plan of one
-session.
+A build starts with exactly what the user has seen and agreed to, and that is the plan of
+one session. A few words on what to do are enough. With tasks there are three steps
+before it, and one more in which the user sees everything together.
 
 1. **Review.** The user sees every `open` task of the plan in full, in its order, and
    the text that the coding tool will get of them. "Not this time" leaves one out of
@@ -166,8 +167,12 @@ session.
 2. **Confirm.** The app says which tasks were on screen to their last line. It has
    to be all of them. If anything is not what was shown, nothing is confirmed, and
    the user sees what is different. What is still the same need not be read again.
-3. **Start.** The tasks are compared once more, in the transaction that stores the
-   run. A confirmation is good for the plan of one session, for one start, for 30
+3. **Look at all of it.** The user sees the whole text as the coding tool gets it, with
+   the background and the decisions, and also which tool it is, the folder and its
+   branch. That can be started once, within 30 minutes and before the engine ends.
+4. **Start.** All of that is compared once more, in the transaction that stores the
+   run. If anything is different, nothing starts, and Goober says what has changed. A
+   confirmation is good for the plan of one session, for one start, for 30
    minutes, and until the engine ends. A start that fails uses it up. What was
    confirmed in one session starts nothing in another, and is not lost when somebody
    tries.
@@ -193,15 +198,17 @@ nobody knows whether it did: then they are `open`, and the run says that it is n
 known. A task that got another text while the tool was starting is not `asked`.
 
 With nothing in the plan the user can start without tasks, and the run says so. It
-does not matter what other plans have. With open tasks in the plan it takes a
-confirmation that leaves all of them out.
+does not matter what other plans have. With open tasks in the plan Goober says which
+ones they are, and the user checks them or says that they want to start without them.
+Then the tasks stay open, and the run says how many there were. If the plan has other
+open tasks by the time of the start, or one of them has another text, nothing starts.
 
 ### What the coding tool gets
 
 One text, as one argument of the program. No shell reads it.
 
 ```
-Brief, drafted by a chat agent and checked by the user. It is background, not the task list.
+Background. The user has read it. It is not the task list.
 (the background, in a block)
 
 Goober added this from this session's plan. The user chose the answers under Decided. ...
@@ -225,6 +232,15 @@ Task 2 of 2 (id TVWXYZ02, after 1)
 (the same)
 ```
 
+Without tasks the brief is what there is to do, and the text says that:
+
+```
+This is what the user wants done. The user has read it and started you with it.
+(the brief, in a block)
+
+There is no separate task list.
+```
+
 Before it comes one fixed line that stands before every text from Goober. Blocks
 begin and end with a row of backticks that is longer than any inside. So no text of
 a person, an agent or a model is outside of a block. Characters that nobody sees are
@@ -232,9 +248,10 @@ written out, as `<U+202E>`, in the review and in what is sent. The background an
 decisions are left out when there are none.
 
 The tasks are confirmed for one coding tool. For another one they have to be
-confirmed again. Some tools take `@path` for a file to read. Where that cannot be
-turned off, or nobody knows, each `@` is written out as `<U+0040>`, and the user sees
-it like that too.
+confirmed again. Some tools take `@path` for a file to read, `$name` for a skill to use,
+or a line that begins with `/` or `!` for a command. Where that cannot be turned off, or
+nobody knows, each of these is written out, as `<U+0040>` for an `@`, and the user sees
+it like that too. Goober says which ones it has written out, and why.
 
 A run can show what it was given to the letter, whatever the tasks say by then. The
 text is not stored twice: it is put together again from the versions of the tasks,

@@ -91,7 +91,7 @@ fn envelope_decisions_section() {
     assert!(!fences.is_open());
     let label = review["tasks"][0]["label"].as_str().expect("a label");
     let from_the_plan = "Goober added this from this session's plan. ";
-    assert!(outside[0].starts_with("Brief, ") && outside[1].starts_with(from_the_plan));
+    assert!(outside[0].starts_with("Background. ") && outside[1].starts_with(from_the_plan));
     assert_eq!(
         outside[2..],
         [
@@ -209,25 +209,27 @@ fn asked_not_done() {
         engine = crash_and_restart(engine);
         app = Follower::enter(&engine);
         nothing(&mut app);
+        let refused = app.begin(project, Some(&confirmation));
+        assert_eq!(refused, Err("preview_over".to_owned()));
+        let review = app.review(project);
+        assert_eq!(review["tasks"][1]["seen"], true);
+        if fails == "entered" {
+            // It had no terminal yet, so it certainly did not. The next engine has
+            // taken it back by itself.
+            let params = json!({"id": begun["run"]});
+            assert_eq!(app.code("tasks.of_run", params), "coding_run_not_found");
+            assert_eq!(app.number("SELECT count(*) FROM task_kickoff"), 0);
+            continue;
+        }
         let kickoff = app.of_run(&begun["run"]);
         assert_eq!(
             (&kickoff["start"], &kickoff["text"]),
             (&json!("unknown"), &begun["shown"])
         );
-        let refused = app.begin(project, Some(&confirmation));
-        assert_eq!(refused, Err("preview_over".to_owned()));
-        let review = app.review(project);
-        assert_eq!(review["tasks"][1]["seen"], true);
-        // Too late to say anything about it, except that it did not start.
+        // Too late to say anything about it.
         app.call("test.started", json!({"run": begun["run"]}));
         nothing(&mut app);
         assert_eq!(app.of_run(&begun["run"])["start"], "unknown");
-        if fails == "entered" {
-            app.call("test.take_back", json!({"run": begun["run"]}));
-            let params = json!({"id": begun["run"]});
-            assert_eq!(app.code("tasks.of_run", params), "coding_run_not_found");
-            nothing(&mut app);
-        }
     }
 
     // Asked for, whatever the coding tool says then.
@@ -279,6 +281,50 @@ fn purge_lists_what_may_have_begun() {
     let briefs: Vec<_> = copies.filter(|it| it["kind"] == "brief").collect();
     assert_eq!(briefs.len(), 1, "{purged}");
     assert_eq!(briefs[0]["id"], run);
+}
+
+/// The transaction of the start looks for itself at which tasks are open. It does
+/// not count on anybody having looked before.
+#[test]
+fn left_out_are_all_that_are_open() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana"]);
+    let project = room.project.as_str();
+    let [one, two] = ["One", "Two"].map(|it| id(&app.add(project, it)));
+    let edit = json!({
+        "task_id": two, "revision": 1, "title": "Two", "details": "More.", "done_when": "",
+    });
+    app.value("tasks.edit", edit);
+    let without = |tasks: Value| {
+        json!({
+            "project": project, "session": room.session, "brief": "Do it.",
+            "without": tasks, "was_shown": true,
+        })
+    };
+    let nobody = "01J00000000000000000000000";
+    for wrong in [
+        json!({}),
+        json!({ &one: 1 }),
+        json!({ &one: 1, &two: 1 }),
+        json!({ &one: 1, &two: 2, nobody: 1 }),
+    ] {
+        let refused = app.try_run("test.start", without(wrong.clone()));
+        assert_eq!(refused.expect_err("is refused"), "tasks_changed", "{wrong}");
+    }
+    for table in ["coding_run", "task_kickoff", "task_confirmation"] {
+        let rows = app.query(&format!("SELECT 1 FROM {table}"));
+        assert!(rows.is_empty(), "nothing is left in {table}");
+    }
+
+    let begun = app.call("test.start", without(json!({ &one: 1, &two: 2 })));
+    let kickoff = app.of_run(&begun["run"]);
+    assert_eq!(
+        (&kickoff["left_out"], &kickoff["tasks"]),
+        (&json!(2), &json!([]))
+    );
+    assert_eq!(app.listed(project), ["#1 One (open)", "#2 Two (open)"]);
+    assert!(app.query("SELECT 1 FROM task_asked").is_empty());
 }
 
 /// An edit that arrives after the run was stored, and before its program runs. The

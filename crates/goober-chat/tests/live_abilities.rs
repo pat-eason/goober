@@ -58,6 +58,7 @@ async fn ask(provider: &dyn ChatProvider, model: &str, key: &Secret) {
             match chunk {
                 Chunk::Text(part) => text.push_str(&part),
                 Chunk::Usage(_) | Chunk::Done(_) => {}
+                Chunk::Asks(asked) => panic!("nothing was offered: {asked:?}"),
                 Chunk::Error(error) => panic!("{error}"),
             }
         }

@@ -109,6 +109,10 @@ export type RunKickoff = {
    */
   skipped: boolean;
   /**
+   * How many open tasks of the plan the user left out of it. They stayed open.
+   */
+  left_out: number;
+  /**
    * What it was given, to the letter, with a placeholder for what was deleted
    * since. Only the fixed first line is missing that stands before every text
    * of Goober's. Null when it cannot be told to the letter: a later Goober has

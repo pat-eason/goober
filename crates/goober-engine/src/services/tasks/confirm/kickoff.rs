@@ -17,16 +17,19 @@
 //! the tasks stay open, the confirmation is void, and the run says that it is not
 //! known.
 
+use std::collections::BTreeMap;
+
+use goober_protocol::handoff::HandoffTask;
 use goober_protocol::tasks::TaskState;
 use goober_protocol::tasks_confirm::{AskedTask, KickoffStart, RunKickoff, RunTasks};
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use goober_tasks::envelope::{self, Decision, Form, Mentions, Part};
 
-use super::set::{Plan, Set};
+use super::set::{Entry, Plan, Set};
 use super::tools::{Tool, Tools};
-use super::{refuse, void};
-use crate::bound::{Kind, Previews};
+use super::{record, refuse, void};
+use crate::bound::{Kind, Previews, same};
 use crate::connection::AppOrigin;
 use crate::services::tasks::edit::{change, event};
 use crate::services::tasks::{TaskError, Tasks};
@@ -39,6 +42,20 @@ pub enum Asks {
     Confirmed(Id),
     /// None, because the user wants that. Only when there are none in the plan.
     Nothing,
+    /// None, and the user was shown these open ones of the plan, each with its
+    /// revision, and wants to start without them. It has to be all there are, just
+    /// as they were. Empty, it is a plan without any.
+    Without(BTreeMap<String, u32>),
+}
+
+/// What a build would be given, for the user to look at.
+pub struct Given {
+    /// The same as [`Kickoffs::text`].
+    pub text: String,
+    /// The tasks in it, in their order.
+    pub tasks: Vec<HandoffTask>,
+    /// The open tasks of the plan that are left out of it.
+    pub left_out: Vec<HandoffTask>,
 }
 
 /// A build that is about to start.
@@ -100,14 +117,28 @@ impl Kickoffs {
     /// No characters are hidden in what comes back, so writing them out again
     /// changes nothing.
     pub fn text(&self, db: &impl Rows, handoff: &Handoff<'_>) -> Result<String, TaskError> {
-        Ok(self.text_and_form(db, handoff)?.0)
+        Ok(self.text_of(db, handoff)?.0)
     }
 
-    fn text_and_form(
+    /// The same, with the names of the tasks that are in it and of those that are
+    /// not.
+    pub fn given(&self, db: &impl Rows, handoff: &Handoff<'_>) -> Result<Given, TaskError> {
+        let (text, _, set) = self.text_of(db, handoff)?;
+        let open = open_tasks(db, handoff.project, handoff.session)?;
+        let left_out = open.into_iter();
+        let left_out = left_out.filter(|it| set.left_out.contains(&it.task_id));
+        Ok(Given {
+            text,
+            tasks: set.items.iter().map(Entry::named).collect(),
+            left_out: left_out.collect(),
+        })
+    }
+
+    fn text_of(
         &self,
         db: &impl Rows,
         handoff: &Handoff<'_>,
-    ) -> Result<(String, Form), TaskError> {
+    ) -> Result<(String, Form, Set), TaskError> {
         let (project, session) = (handoff.project.as_str(), handoff.session.as_str());
         let plan = &Plan::open(db, project, session)?;
         let tool = &self.tools.find(handoff.tool)?;
@@ -128,6 +159,14 @@ impl Kickoffs {
                 }
                 set
             }
+            Asks::Without(shown) => {
+                let set = Set::read(db, plan, tool, &shown.keys().cloned().collect())?;
+                let new = set.items.iter().map(|it| (it.id.clone(), it.revision));
+                let mut now = set.left_out_now.clone();
+                now.extend(new);
+                same(Kind::TaskConfirmation, shown, &now)?;
+                set
+            }
         };
         let brief = handoff.brief.filter(|brief| !brief.trim().is_empty());
         // Written out, a text only grows.
@@ -143,7 +182,8 @@ impl Kickoffs {
         };
         let text = text.filter(|text| text.len() <= envelope::BYTES);
         let text = text.ok_or_else(|| refuse("handoff_too_large"))?;
-        Ok((text, form))
+        drop(items);
+        Ok((text, form, set))
     }
 
     /// The tasks of a confirmation, if it can be used and they are what they were.
@@ -185,15 +225,22 @@ impl Kickoffs {
         handoff: &Handoff<'_>,
     ) -> Result<String, TaskError> {
         check_run(tx, run, handoff)?;
-        let (text, form) = self.text_and_form(tx, handoff)?;
-        let confirmation = match handoff.asks {
-            Asks::Confirmed(id) => Some(id),
-            Asks::Nothing => None,
+        let (text, form, set) = self.text_of(tx, handoff)?;
+        let confirmation = &match handoff.asks {
+            Asks::Confirmed(id) => Some(id.clone()),
+            Asks::Without(shown) if !shown.is_empty() => {
+                // The click that starts it is the yes to leaving them out, so it is
+                // written down as one and used at once.
+                let id = Id::new();
+                record(tx, &id, set.plan()?, &set)?;
+                Some(id)
+            }
+            Asks::Without(_) | Asks::Nothing => None,
         };
         let mut event = NewEvent::new(Actor::User, "tasks.kickoff", "coding_run", run)
             .data("project_id", handoff.project)
             .data("session_id", handoff.session)
-            .data("confirmation_id", confirmation)
+            .data("confirmation_id", confirmation.as_ref())
             .data("skipped", confirmation.is_none());
         if let Some(id) = confirmation {
             let set = [("state", "used".into()), ("updated_seq", Value::SEQ)];
@@ -204,7 +251,7 @@ impl Kickoffs {
             "task_kickoff",
             [("coding_run_id", run.into())],
             [
-                ("confirmation_id", confirmation.into()),
+                ("confirmation_id", confirmation.as_ref().into()),
                 ("skipped", confirmation.is_none().into()),
                 ("template", i64::from(form.template).into()),
                 (
@@ -321,6 +368,28 @@ impl Kickoffs {
             void(tx, id, handoff.project, "not_started")?;
         }
         Ok(())
+    }
+}
+
+/// The open tasks in the plan of a session, in their order. One whose thread was let
+/// go is none of them.
+pub fn open_tasks(
+    db: &impl Rows,
+    project: &Id,
+    session: &Id,
+) -> Result<Vec<HandoffTask>, TaskError> {
+    let plan = &Plan::open(db, project.as_str(), session.as_str())?;
+    let all = Set::of_no_tool(db, plan)?;
+    Ok(all.items.iter().map(Entry::named).collect())
+}
+
+/// What is known of the start of a run: whether it was said to have begun, and the
+/// state of the run.
+pub(in crate::services) fn start_of(has_begun: bool, state: &str) -> KickoffStart {
+    match (has_begun, state) {
+        (true, _) => KickoffStart::Started,
+        (false, "starting") => KickoffStart::Starting,
+        (false, _) => KickoffStart::Unknown,
     }
 }
 
@@ -442,7 +511,9 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
     let found = db.one(
         "SELECT r.state, r.brief_content_id, c.body, k.confirmation_id, k.skipped,
            k.template, k.started_seq IS NOT NULL, k.coding_run_id IS NOT NULL, k.decisions,
-           k.mentions_written_out
+           k.mentions_written_out,
+           (SELECT count(*) FROM task_confirmation_left_out AS o
+            WHERE o.confirmation_id = k.confirmation_id)
          FROM coding_run AS r
            LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id
            LEFT JOIN content AS c ON c.id = r.brief_content_id
@@ -464,13 +535,14 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
                     },
                     row.get::<_, bool>(6)?,
                     row.get::<_, u32>(8)?,
+                    row.get::<_, u32>(10)?,
                 )),
             };
             Ok((row.get::<_, String>(0)?, text(row, 1, 2)?, facts))
         },
     )?;
     let (state, brief, facts) = found.ok_or_else(no_run)?;
-    let Some((confirmation, skipped, form, started, decisions)) = facts else {
+    let Some((confirmation, skipped, form, started, decisions, left_out)) = facts else {
         return Ok(None);
     };
     let set = match &confirmation {
@@ -509,12 +581,9 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
         _ => None,
     };
     Ok(Some(RunKickoff {
-        start: match (started, state.as_str()) {
-            (true, _) => KickoffStart::Started,
-            (false, "starting") => KickoffStart::Starting,
-            (false, _) => KickoffStart::Unknown,
-        },
+        start: start_of(started, &state),
         skipped,
+        left_out,
         text,
         decisions,
         purged: set.is_purged() || brief == Some(Part::Purged),
