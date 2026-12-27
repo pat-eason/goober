@@ -2,19 +2,34 @@
 // old, and this says how old it is. Nobody is asked for a newer one.
 
 import type { ListedModel } from "@goober/protocol";
-import type { Company } from "../settings/providers.ts";
+import {
+  BEHIND,
+  type Company,
+  isPlan,
+  type PlanId,
+} from "../settings/providers.ts";
 
-/** By the company that runs them, in the order in which people see them. */
-export type KnownModels = Readonly<Record<Company, readonly ListedModel[]>>;
+/** Whoever has a list of ours: a company, or a plan of one. */
+export type Source = Company | PlanId;
 
-/** One of them, with whoever runs it. */
+/** What a plan pays for has no price. */
+export type KnownModel = Omit<ListedModel, "rates"> & {
+  rates: ListedModel["rates"] | null;
+};
+
+/** By where they come from, in the order in which people see them. */
+export type KnownModels = Readonly<
+  Partial<Record<Source, readonly KnownModel[]>>
+>;
+
+/** One of them, with where it comes from. */
 export interface Found {
-  provider: Company;
-  model: ListedModel;
+  provider: Source;
+  model: KnownModel;
 }
 
 const all = (known: KnownModels): Found[] =>
-  (Object.entries(known) as [Company, readonly ListedModel[]][]).flatMap(
+  (Object.entries(known) as [Source, readonly KnownModel[]][]).flatMap(
     ([provider, models]) => models.map((model) => ({ provider, model })),
   );
 
@@ -57,21 +72,28 @@ export function meantModel(
 }
 
 /** What a model is called, or its id for one that Goober doesn't know. */
-export const modelName = (
+export function modelName(
   known: KnownModels | undefined,
   provider: string,
   id: string,
-): string =>
-  known?.[provider as Company]?.find((model) => model.id === id)?.name ?? id;
+): string {
+  // A plan takes the ids of its company as well, and lists only the newest.
+  const lists = [provider, ...(isPlan(provider) ? [BEHIND[provider]] : [])];
+  for (const list of lists) {
+    const model = known?.[list as Source]?.find((model) => model.id === id);
+    if (model) return model.name;
+  }
+  return id;
+}
 
-/** Rows of a company at first. More of them would only have to be read. */
+/** Rows of a group at first. More of them would only have to be read. */
 const FEW = 4;
 
 /**
  * The usual one, and the newest of each line such as Opus or Haiku. The rest is
  * one click away.
  */
-export function firstModels(models: readonly ListedModel[]): ListedModel[] {
+export function firstModels(models: readonly KnownModel[]): KnownModel[] {
   const usualFirst = models.toSorted((a, b) => +b.usual - +a.usual);
   const lines = new Set<string>();
   const first = usualFirst.filter(({ name }) => {
@@ -82,7 +104,7 @@ export function firstModels(models: readonly ListedModel[]): ListedModel[] {
 }
 
 /** The day of the newest price among them, such as `2026-12-15`. */
-export const newestDay = (models: readonly ListedModel[]): string | undefined =>
+export const newestDay = (models: readonly KnownModel[]): string | undefined =>
   models
     .map(({ as_of }) => as_of)
     .toSorted()

@@ -8,14 +8,21 @@ export type Problems = Readonly<Partial<Record<string, string>>>;
 
 const NONE: Problems = {};
 
-/** The first field that somebody has to type in, or the first one there is. */
+/**
+ * The first field that somebody has to type in, or the first one there is. One
+ * that can stay empty has `data-optional`.
+ */
 export function firstEmpty(within: HTMLElement | null) {
   const fields = [
     ...(within?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
       "input:not([type=radio], [type=checkbox]), textarea",
     ) ?? []),
   ].filter((field) => field.checkVisibility() && !field.disabled);
-  return fields.find(({ value }) => value === "") ?? fields[0];
+  return (
+    fields.find(
+      (field) => field.value === "" && !field.hasAttribute("data-optional"),
+    ) ?? fields[0]
+  );
 }
 
 /**
@@ -58,7 +65,12 @@ export function CreateForm({
   const field = fieldOf(failed?.error);
 
   useEffect(() => {
-    focusAfterOpening(firstEmpty(form.current));
+    const first = firstEmpty(form.current);
+    focusAfterOpening(first);
+    // What is in it is a suggestion, so typing takes its place.
+    queueMicrotask(() => {
+      if (document.activeElement === first) first?.select();
+    });
   }, []);
   useEffect(() => {
     // A button cannot be invalid in ARIA, so it says so in another way.
