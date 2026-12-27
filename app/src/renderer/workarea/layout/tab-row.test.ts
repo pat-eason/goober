@@ -33,7 +33,7 @@ const drawn = ({ tabs, hidden }: TabRow): string =>
 
 const fourteen = [..."abcdefghijklmn"].map((id) => tab(id));
 
-test("tab_row_overflow: names come back one by one, those used last first", () => {
+test("tab_row_overflow: names come back one by one, and then they all grow", () => {
   const used = ["h", "b", "m"];
   const at = (width: number) =>
     drawn(fitTabs(fourteen, used, "d", width, SIZES));
@@ -43,10 +43,12 @@ test("tab_row_overflow: names come back one by one, those used last first", () =
   expect(at(least + 63)).toBe("a b c d+ e f g h i j k l m n");
   expect(at(least + 64)).toBe("a b c d+ e f g h~ i j k l m n");
   expect(at(least + 88)).toBe("a b c d+ e f g h+ i j k l m n");
-  expect(at(least + 88 + 70)).toBe("a b~ c d+ e f g h+ i j k l m n");
-  expect(at(least + 3 * 88)).toBe("a b+ c d+ e f g h+ i j k l m+ n");
+  expect(at(least + 2 * 64)).toBe("a b~ c d+ e f g h~ i j k l m n");
+  expect(at(least + 2 * 88)).toBe("a b+ c d+ e f g h+ i j k l m n");
+  expect(at(least + 3 * 64)).toBe("a b~ c d+ e f g h~ i j k l m~ n");
   // Then in the order of the row.
-  expect(at(least + 5 * 88)).toBe("a+ b+ c+ d+ e f g h+ i j k l m+ n");
+  expect(at(least + 5 * 64)).toBe("a~ b~ c~ d+ e f g h~ i j k l m~ n");
+  expect(at(least + 13 * 64)).toBe("a~ b~ c~ d+ e~ f~ g~ h~ i~ j~ k~ l~ m~ n~");
   expect(at(least + 13 * 88)).toBe("a+ b+ c+ d+ e+ f+ g+ h+ i+ j+ k+ l+ m+ n+");
   // The icons, and as much of the name in front as says something.
   expect(at(least - 1)).toBe("a b c d~ e f g h i j k l m n");
@@ -70,6 +72,19 @@ test("tab_row_overflow: what was used longest ago leaves first, and what waits l
   expect(seen(room(1))).toBe("dn");
   expect(seen(room(0))).toBe("d");
   expect(at(room(0)).hidden).toHaveLength(13);
+});
+
+test("a long name gives way to the others", () => {
+  const tabs = [tab("a"), tab("b", 190), tab("c", 60), tab("d", 150)];
+  const at = (width: number) =>
+    fitTabs(tabs, [], "a", width, SIZES).tabs.map(({ width }) => width - 44);
+  const all = 4 * 44 + 80;
+  expect(at(all + 190 + 60 + 150)).toEqual([80, 190, 60, 150]);
+  expect(at(all + 170 + 60 + 150)).toEqual([80, 170, 60, 150]);
+  expect(at(all + 100 + 60 + 100)).toEqual([80, 100, 60, 100]);
+  expect(at(all + 58 + 58 + 58)).toEqual([80, 58, 58, 58]);
+  // What cannot be shared is left over.
+  expect(at(all + 101 + 60 + 100)).toEqual([80, 100, 60, 100]);
 });
 
 test("the tab in front keeps the beginning of its name, however long it is", () => {
@@ -167,6 +182,17 @@ test("tab_row_overflow: any tabs at any width, and the same again", () => {
     expect(row.tabs.length + row.hidden.length).toBe(count);
 
     const left = width - more - sum;
+    // Nobody has a longer name than one that was cut, beside the one in front.
+    const behind = row.tabs.filter(({ id }) => id !== front);
+    const nameIn = ({ id, width }: (typeof behind)[number]) => {
+      const { after, closes } = by.get(id) as RowTab;
+      const beside = SIZES.icon + (closes ? SIZES.close : 0) + SIZES.gap;
+      return width - beside - after;
+    };
+    const cut = behind.filter(({ name }) => name === "cut").map(nameIn);
+    for (const each of behind)
+      if (each.name !== "none" && cut.length > 0)
+        expect(nameIn(each)).toBeLessThanOrEqual(Math.min(...cut));
     for (const { id, name } of row.tabs) {
       if (name !== "none") continue;
       // Not even a short name would have fitted.

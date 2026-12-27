@@ -70,6 +70,7 @@ fn export_bindings_constants() {
         ("variables", TerminalLimits::VARIABLES),
         ("variablesBytes", TerminalLimits::VARIABLES_BYTES),
         ("inputBytes", TerminalLimits::INPUT_BYTES),
+        ("title", TerminalLimits::TITLE),
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");

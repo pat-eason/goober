@@ -83,8 +83,8 @@ export type ViewState =
 
 /**
  * Not the title that a program gives itself, and not its bell. Whatever is
- * printed can have them in it, also a file that somebody else wrote, so nobody
- * hears of them.
+ * printed can have them in it, also a file that somebody else wrote. The title of
+ * a coding tool comes from the engine, which has cleaned it.
  */
 export interface ViewEvents {
   state(state: ViewState): void;

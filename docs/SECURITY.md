@@ -79,7 +79,8 @@ fails the build if source or scripts mention those files.
 ### I7. Terminal escape sequences are restricted
 
 Escape sequences that read or write the clipboard, or that alter window state,
-are off by default.
+are off by default. The one exception is the [title](#terminal-titles) of a coding
+tool, which is shown and does nothing.
 
 ### I8. The hook reporter is silent and powerless
 
@@ -1185,6 +1186,23 @@ How the invariants hold for programs in terminals. The details are in
 - **Escape sequences (I7).** The engine's own screen drops requests for the
   clipboard and the window, and what it draws for a new view holds none. Live
   output is passed on unchanged, so a view has to ignore them too.
+
+## Terminal titles
+
+A coding tool can say what it works on in the title of its terminal (`ESC ] 0` and
+`ESC ] 2`), and Goober shows that as the name of its tab. Anything that gets into the
+output of the tool can set it, so it is treated as text from anybody:
+
+- It is only shown. It is never reported back to the program, never stored, never
+  written to a log or an event, never given to an agent and never used as a command.
+- Characters that are not seen are written out, it is one line, and it is cut.
+- The user's own name for the terminal comes first, and the tooltip says which tool
+  has said it. No question and no button gets its meaning from it.
+- Only coding tools have one. The title that a shell or any other program sets is
+  dropped, and so are the name of the icon, the folder and every other sequence about
+  the window.
+- It is in memory and ends with the terminal. A thousand of them in a second change
+  the tab five times at most.
 
 ## Coding runs
 

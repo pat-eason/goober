@@ -2207,11 +2207,23 @@ that did not start the terminal can wait for it instead of trying to attach too
 early. One that attaches without waiting, such as the one that started it, has
 lost nothing: the snapshot has everything from the start.
 
+A coding tool says what it works on in the title that it asks for, with `ESC ] 0` or
+`ESC ] 2`. `title` in the `TerminalScreen` has that: one line of at most 200
+characters, without the sign that some tools have at its beginning, and with signs
+that are not seen written out. It is null for every other program, when a tool says
+nothing, and when it says only what its folder is called. It is in no event. When it
+changes a live message says so, at most five times in a second for each terminal, and
+it has the id and nothing else:
+
+```json
+{ "push": "live", "kind": "terminal.titled", "payload": { "id": "..." } }
+```
+
 While the connection that last used a terminal is open, every other connection
 gets `terminal_in_use` for everything but `get`, `list` and `rename`.
 
 `name` is what the user calls a terminal, and null until they do. A title that a
-program asks for never gets there. A name follows the rules of
+program asks for never gets there; that of a coding tool is in `title`. A name follows the rules of
 [other names](#names-and-other-text), but signs that are not seen are written out
 in it, as in `<U+202E>`, and an empty name takes the name away. So the name that
 was there before, or an empty one, can always be sent back to undo it. The

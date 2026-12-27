@@ -21,7 +21,7 @@ const terminal = (change: Partial<Terminal> = {}): Terminal => ({
   state: "running",
   exit_code: null,
   created_at: 0,
-  screen: { cols: 80, rows: 24, finishing: false, activity: null },
+  screen: { cols: 80, rows: 24, finishing: false, activity: null, title: null },
   ...change,
 });
 

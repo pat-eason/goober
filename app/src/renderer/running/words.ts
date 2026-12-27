@@ -34,6 +34,13 @@ export function runWords(
   return since === "now" ? does : `${does}, ${since}`;
 }
 
+/**
+ * "At work, 6 min, Claude Code", for one whose name doesn't say which it is. The
+ * end can be cut, so what it does is first.
+ */
+export const withTool = (words: string, tool: string | undefined): string =>
+  tool === undefined ? words : `${words}, ${tool}`;
+
 /** "Claude Code, yesterday". */
 export function stoppedWords(tool: string, at: number, now: number): string {
   const since = ago(at, now);

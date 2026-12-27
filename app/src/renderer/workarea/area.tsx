@@ -86,7 +86,7 @@ import { openPlan } from "./plan/open.ts";
 import { useIsNarrow, useRoom, useRoomIn } from "./room.ts";
 import { canClose, type DrawnTab, focusTab, TabRow } from "./tab-row.tsx";
 import { Tip, useTips } from "./tooltip.tsx";
-import { endedWords, sentenceOn, spokenName } from "./words.ts";
+import { endedWords, saidBy, sentenceOn, spokenName } from "./words.ts";
 import "./workarea.css";
 
 /** Give it the `key` of its place, so that another place starts anew. */
@@ -708,7 +708,7 @@ function Panes({
 
       {tipTab && tips.open && (
         <Tip at={tips.open.element} id={tipId} stay={tips.stay} out={tips.out}>
-          <bdi>{fullName(tipTab.facts)}</bdi>
+          <bdi>{tipTab.facts.given?.all ?? fullName(tipTab.facts)}</bdi>
           <TipLine each={tipTab} />
         </Tip>
       )}
@@ -815,5 +815,12 @@ const rowBox = ({ x, y, width }: Rect) => ({
 function TipLine({ each: { mark, facts } }: { each: DrawnTab }) {
   const text =
     sentenceOn(mark) ?? (facts.over ? `It ${endedWords(facts)}.` : undefined);
-  return text === undefined ? null : <span className="soft">{text}</span>;
+  const lines = [facts.given && saidBy(facts.given.by), text];
+  return lines
+    .filter((line) => line !== undefined)
+    .map((line) => (
+      <span key={line} className="soft">
+        {line}
+      </span>
+    ));
 }

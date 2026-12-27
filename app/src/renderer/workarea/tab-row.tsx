@@ -365,8 +365,9 @@ function Tab({
 }) {
   const isHeld = row.held && "tab" in row.held && row.held.tab === tab.id;
   const closes = canClose(facts) && shown.width >= ICON + CLOSE;
-  // What its name leaves out, or what its mark means.
-  const hasMore = shown.name !== "whole" || mark !== undefined;
+  // What its name leaves out, or what its mark means, or who has said it.
+  const hasMore =
+    shown.name !== "whole" || mark !== undefined || facts.given !== undefined;
   const inside = (
     <>
       <span className="tab-icon">

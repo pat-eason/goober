@@ -23,7 +23,7 @@ import {
   useEverything,
 } from "./data.ts";
 import "./running.css";
-import { runWords, stoppedWords, sumWords } from "./words.ts";
+import { runWords, stoppedWords, sumWords, withTool } from "./words.ts";
 
 /** "6 min" is another one by then. */
 const A_WHILE = 30_000;
@@ -174,7 +174,7 @@ function Row({
     <Line
       kind={kind}
       name={fullName(facts)}
-      words={run && runWords(run, mark, now)}
+      words={run && withTool(runWords(run, mark, now), facts.given?.by)}
       asks={asks}
       mark={<StateMark mark={mark} works={facts.works} />}
       go={() => wayToProgram(kind, id, project)}
