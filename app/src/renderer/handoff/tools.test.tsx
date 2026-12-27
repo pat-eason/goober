@@ -100,3 +100,10 @@ test("there is none only when Goober has looked for all of them", () => {
     other: undefined,
   });
 });
+
+test("one that can't be started is no reason to say that there is none", () => {
+  for (const is of ["silent", "shell", "too_old", "unsupported", "failed"])
+    expect(
+      chooseTool(looks({ is } as Found, MISSING), FRESH, undefined),
+    ).toMatchObject({ isNone: false, tool: "claude", offered: [] });
+});

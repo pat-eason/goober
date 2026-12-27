@@ -16,7 +16,10 @@ export interface ToolChoice {
   offered: readonly Runnable[];
   /** Another one than `tool` that Goober can start. */
   other: Runnable | undefined;
-  /** Goober has looked for all of them, and can start none. */
+  /**
+   * Goober has looked for all of them, and there is none. One that is too old, or
+   * that gave no answer, is there.
+   */
   isNone: boolean;
   /**
    * There is a reason for `tool`: it is on this Mac, it has built here, or
@@ -69,7 +72,7 @@ export function chooseTool(
     tool,
     offered,
     other: offered.find((it) => it !== tool),
-    isNone: offered.length === 0 && RUNNABLE.every(isKnown),
+    isNone: RUNNABLE.every((it) => looks[it].found?.is === "missing"),
     isMeant: tool === chosen || isReady(tool) || !isUntouched,
   };
 }

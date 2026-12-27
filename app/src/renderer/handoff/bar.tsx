@@ -407,7 +407,7 @@ function WayOn({
   way,
   session,
   project,
-  choice: { other },
+  choice: { other, isNone },
   doing,
 }: BarProps & { way: Way }) {
   const { busy, run } = useAction();
@@ -422,7 +422,11 @@ function WayOn({
         <Button onClick={() => doing.takeTool(other)}>{take(other)}</Button>
       );
     case "tools":
-      return <ButtonLink href={placeOf.tools}>{BAR.tools}</ButtonLink>;
+      return (
+        <ButtonLink href={placeOf.tools}>
+          {isNone ? BAR.getTool : BAR.tools}
+        </ButtonLink>
+      );
     case "project":
       return (
         <ButtonLink href={placeOf.projectPage(project.id)}>

@@ -11,7 +11,7 @@ import { nameOf } from "../tools/names.ts";
  * - `edit`: write in the text.
  * - `look`: ask once more.
  * - `other_tool`: use the other tool, which is there.
- * - `tools`: the page of the settings that says how to get one.
+ * - `tools`: the page of the settings that says how to get or update one.
  * - `project`, `project_settings`: the pages of the project.
  * - `open_session`: open the session again.
  * - `without_thread`: the same text, handed off from the session itself.
@@ -120,11 +120,14 @@ const NO_WORDS =
 
 export function refusalOf(code: string, { tool, other }: About): Refusal {
   const about = own(ABOUT_TOOL, code);
-  if (about !== undefined)
+  if (about !== undefined) {
+    // It is there and gave no answer, so there is nothing to get or to update.
+    const alone = code === "coding_tool_silent" ? "look" : "tools";
     return {
       words: about(tool === undefined ? "the coding tool" : nameOf(tool)),
-      way: other === undefined ? "tools" : "other_tool",
+      way: other === undefined ? alone : "other_tool",
     };
+  }
   return {
     words: own(HERE, code) ?? (isKnown(code) ? explainCode(code) : NO_WORDS),
     way: own(WAYS, code) ?? "look",

@@ -480,6 +480,27 @@ test("handoff_tools: with none it says how to get one, and with two there is a c
   await expect(it.start).toHaveText("Start Claude Code");
 });
 
+test("handoff_tools: one that is too old is there all the same, and it says so", async ({
+  ws,
+}) => {
+  const it = await Handoff.open(ws, { tools: [] });
+  await it.installed.install("claude", { version: "0.1.0 (Claude Code)" });
+  await it.fromTop.click();
+  await it.is("refused");
+  await expect(it.heading).toHaveText("Check what Claude Code gets");
+  await expect(it.news).toContainText(
+    "This version of Claude Code is too old for Goober.",
+  );
+  await expect(it.at).not.toContainText("None on this Mac");
+  await expect(
+    it.bar.getByRole("link", { name: "Go to the coding tools" }),
+  ).toHaveAttribute("href", /settings/);
+  // It is updated, and that is all it takes.
+  await it.installed.install("claude", { version: "2.1.348 (Claude Code)" });
+  await it.button("Look again").click();
+  await it.isReady();
+});
+
 // Another build -----------------------------------------------------------------------------------
 
 test("handoff_one_at_a_time: another build is named, and when it ends the page knows", async ({

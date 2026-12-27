@@ -138,7 +138,9 @@ export const BAR = {
   cannot: "Nothing can start yet.",
   edit: "Edit the text",
   look: "Look again",
-  tools: "Get a coding tool",
+  getTool: "Get a coding tool",
+  /** One is there, and it can't be used as it is. */
+  tools: "Go to the coding tools",
   project: "Go to the project",
   projectSettings: "Project settings",
   openSession: "Open the session",

@@ -88,7 +88,7 @@ test("with another tool there it is the way on, and without one the settings", (
     });
     expect(refusalOf(code, { tool: "codex", other: undefined })).toMatchObject({
       words: expect.stringContaining("Codex"),
-      way: "tools",
+      way: code === "coding_tool_silent" ? "look" : "tools",
     });
   }
   expect(NO_TOOL.way).toBe("tools");

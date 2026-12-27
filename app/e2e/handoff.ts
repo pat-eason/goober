@@ -224,10 +224,16 @@ export class Handoff {
     });
     return items;
   }
-  /** The only build there is. */
+  /** The only build there is, once it has its terminal. The engine lists it before. */
   async run(): Promise<CodingRun> {
-    await expect.poll(async () => (await this.runs()).length).toBe(1);
-    return (await this.runs())[0] as CodingRun;
+    let runs: CodingRun[] = [];
+    await expect
+      .poll(async () => {
+        runs = await this.runs();
+        return runs.map(({ terminal_id }) => typeof terminal_id);
+      })
+      .toEqual(["string"]);
+    return runs[0] as CodingRun;
   }
   /** What the program of a build was started with. */
   async given(run: CodingRun): Promise<{ text: string; folder: string }> {
