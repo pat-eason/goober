@@ -486,11 +486,14 @@ test("close_rules: the tab of a coding run asks for as long as it is at work", a
   await openMenu();
   await expect(entry).toBeVisible();
   await desk.press("Escape");
+  await expect(entry).toBeHidden();
   await desk.tabs.last().focus();
   for (const key of ["Meta+w", "Delete"]) {
     await desk.press(key);
     await expect(desk.dialog).toContainText("Something still goes on in it");
     await desk.dialog.getByRole("button", { name: "Cancel" }).click();
+    // For as long as it asks, no key goes past it.
+    await expect(desk.dialog).toHaveCount(0);
     await desk.tabs.last().focus();
   }
   expect(await run.state()).toBe("working");
