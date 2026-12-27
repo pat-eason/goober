@@ -166,6 +166,10 @@ test("tool_goes_on: after the engine ended, in the same tab and the same convers
   await desk.shows(`${SESSION} [${TOOL}, Coding agent]`);
   await expect(button).toHaveCount(0);
 
+  // The tab is there before the engine has a terminal for it.
+  await expect
+    .poll(async () => (await runs(ws))[0]?.terminal_id ?? null)
+    .not.toBeNull();
   const [now] = await runs(ws);
   expect(await runs(ws)).toHaveLength(1);
   expect(now?.id).toBe(run.id);

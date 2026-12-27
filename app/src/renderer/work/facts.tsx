@@ -11,7 +11,7 @@ import { Mark as PrMark } from "../drawer/pull-request/marks.tsx";
 import "../drawer/pull-request/pull-request.css";
 import { Mark } from "../workarea/state-mark.tsx";
 import type { WorkState } from "./state.ts";
-import { agedWords, changeWords, files } from "./words.ts";
+import { agedWords, changeWords, files, NONE } from "./words.ts";
 
 /** Beside its words. News has the ring of the list on Home. */
 export function GoesOnMark({ mark }: { mark: WorkState["mark"] }) {
@@ -40,6 +40,10 @@ export function changesSay(
   const aged = agedOf(item, now);
   return (aged === undefined ? said : `${said} Checked ${aged}.`) || undefined;
 }
+
+/** Goober has looked, and nothing has changed. */
+export const hasNone = ({ changes }: WorkItem, project: Project): boolean =>
+  changeWords(changes, project).word === NONE;
 
 export function Changes({
   item,
