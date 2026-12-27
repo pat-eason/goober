@@ -504,7 +504,8 @@ const SENTENCES: Record<string, string> = {
   plan_ask_to_continue:
     "This takes more requests than the number you want to be asked about, so nothing was sent.",
   plan_used_up:
-    "Your plan is used up for now, so nothing was written. Try again once it has usage again.",
+    // Also when something was written before that.
+    "Your plan is used up for now. Try again once it has usage again.",
   paid_by_plan: "Your plan pays for this model, so it has no price.",
 
   // The program that answers for a Claude plan, and how it is signed in.
@@ -595,10 +596,14 @@ export function fieldOf(error: unknown): string | undefined {
  * The same, after the words for what has not happened, such as "Not saved.".
  * When the connection was lost nobody knows whether it has.
  */
-export const explainUndone = (undone: string, error: unknown): string =>
+export const explainUndone = (
+  undone: string,
+  error: unknown,
+  why: (error: unknown) => string = explain,
+): string =>
   undone === "" || hasCode(error, "connection_lost")
-    ? explain(error)
-    : `${undone} ${explain(error)}`;
+    ? why(error)
+    : `${undone} ${why(error)}`;
 
 /** One or two sentences about an error of `call`. Never empty. */
 export function explain(error: unknown): string {
@@ -618,6 +623,20 @@ export function explainCode(code: string): string {
     `That didn't work, and Goober can't explain why. The reason is called "${code.slice(0, 64)}".`
   );
 }
+
+/**
+ * About what an agent was to write in a session beside its replies. Nobody is asked
+ * about usage credits there, but a yes to a message in that session is good for it.
+ * `orElse` is the other way that the screen offers.
+ */
+export const explainAside = (
+  error: unknown,
+  agent: string,
+  orElse: string,
+): string =>
+  hasCode(error, "plan_usage_credits")
+    ? `Your plan is used up, so nothing was sent. Send ${agent} a message in this session to use your usage credits, which cost money, or ${orElse}.`
+    : explain(error);
 
 /** The end of "Not finished yet, because ...". */
 export const explainBlock = (code: string | null): string =>

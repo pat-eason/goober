@@ -4,9 +4,8 @@ import { beforeAll, expect, test, vi } from "vitest";
 
 // The module of the engine looks for the preload as soon as it is loaded.
 vi.stubGlobal("window", { goober: { onStatus: () => {} } });
-const { explain, explainBlock, explainCode, explainUndone } = await import(
-  "./problems.ts"
-);
+const { explain, explainAside, explainBlock, explainCode, explainUndone } =
+  await import("./problems.ts");
 const { EngineError } = await import("../../shell/engine.ts");
 
 /** Codes of methods that no screen calls yet. Whoever does takes them off. */
@@ -113,6 +112,15 @@ test("it says what was not done, unless nobody knows", () => {
     /^The connection was lost/,
   );
   expect(explainUndone("", error("name_empty"))).toBe("It needs a name.");
+});
+
+test("nobody can say yes to a draft, so it says where they can", () => {
+  const why = (code: string) =>
+    explainAside(new EngineError(code, ""), "Margo", "write it yourself");
+  expect(why("plan_usage_credits")).toBe(
+    "Your plan is used up, so nothing was sent. Send Margo a message in this session to use your usage credits, which cost money, or write it yourself.",
+  );
+  expect(why("plan_used_up")).toBe(explainCode("plan_used_up"));
 });
 
 test("an unknown code still reads like a sentence", () => {

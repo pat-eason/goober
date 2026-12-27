@@ -274,6 +274,7 @@ export const CHECK = {
   brokeOff: (agent: string) =>
     `${agent} didn't get to the end, so nothing was taken from it.`,
   notDone: "Not compared.",
+  orLater: "compare again once your plan has usage again",
   dearer:
     "By now this can cost more than you were shown, so nothing was sent. This is the new price.",
   close: "Close",

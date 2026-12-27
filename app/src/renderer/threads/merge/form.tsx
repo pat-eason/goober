@@ -20,8 +20,8 @@ import { Amount } from "../../chat/cost.tsx";
 import { put as putMessage } from "../../chat/data/talk.ts";
 import { Skeleton } from "../../chat/thinking.tsx";
 import { beginning, plainName } from "../../identifiers/names.tsx";
-import { explain, explainCode } from "../../nav/data/problems.ts";
-import { useAll } from "../../nav/data/workspace.ts";
+import { explainAside, explainCode } from "../../nav/data/problems.ts";
+import { useAll, useOne } from "../../nav/data/workspace.ts";
 import { goTo, placeOf } from "../../nav/places.ts";
 import { announce } from "../../settings/parts/messages.ts";
 import { Button, Problem, TextField } from "../../settings/parts/parts.tsx";
@@ -80,6 +80,7 @@ export function MergeForm({
   }, [look?.seq, isOutdated]);
 
   const preview = look?.preview;
+  const writer = useOne("agents", preview?.draft?.agent_id ?? "");
   const to = nameOfLine(session, threads, known(threads, preview?.into));
   const kind = mode === "full" ? undefined : mode;
   const written = kind && state[kind];
@@ -178,7 +179,9 @@ export function MergeForm({
         </>
       )}
       {!preview && !error && <p className="soft">Looking where this goes.</p>}
-      {error !== undefined && <Problem>{said(error)}</Problem>}
+      {error !== undefined && (
+        <Problem>{said(error, plainName(writer?.name, "An agent"))}</Problem>
+      )}
       <div className="buttons">
         {isOutdated || !preview ? (
           <Button
@@ -215,11 +218,11 @@ export function MergeForm({
 const known = (threads: Threads, thread: Thread | null | undefined) =>
   thread ? (threads.get(thread.id) ?? thread) : undefined;
 
-/** An error, or the problem that a provider had. */
-const said = (error: unknown): string =>
+/** An error, or the problem that a provider had. `agent` was to write it. */
+const said = (error: unknown, agent: string): string =>
   typeof error === "object" && error !== null && !(error instanceof Error)
     ? explainCode(String((error as { code?: string }).code))
-    : explain(error);
+    : explainAside(error, agent, "write it yourself");
 
 function about(mode: MergeMode, preview: MergePreview, to: string): string {
   const { messages, tokens } = preview;

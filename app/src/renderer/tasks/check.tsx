@@ -6,7 +6,12 @@ import { type ReactNode, useRef, useSyncExternalStore } from "react";
 import { Amount } from "../chat/cost.tsx";
 import { Skeleton } from "../chat/thinking.tsx";
 import { plainName } from "../identifiers/names.tsx";
-import { explainCode, explainUndone, hasCode } from "../nav/data/problems.ts";
+import {
+  explainAside,
+  explainCode,
+  explainUndone,
+  hasCode,
+} from "../nav/data/problems.ts";
 import { sessionsSettled, useAll } from "../nav/data/workspace.ts";
 import { Button, Problem } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
@@ -111,7 +116,13 @@ export function Compare({ session: { id } }: { session: Session }) {
       );
       break;
     case "failed":
-      text = <Problem>{explainUndone(CHECK.notDone, now.error)}</Problem>;
+      text = (
+        <Problem>
+          {explainUndone(CHECK.notDone, now.error, (error) =>
+            explainAside(error, nameOf(now.agent), CHECK.orLater),
+          )}
+        </Problem>
+      );
       break;
   }
   return (
