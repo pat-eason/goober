@@ -1,0 +1,401 @@
+/* From a plan to a coding tool at work. It is a state of the plan tab, so it goes
+   by the room of its pane, as the plan does. */
+
+/* The page of a plan is as wide as a text. This one can have facts beside it, and
+   its end is the bar, which goes from edge to edge. */
+.plan-page:has(> .handoff) {
+  min-height: 100%;
+  max-width: none;
+  padding-block-end: 0;
+}
+
+.handoff {
+  --handoff-wide: calc(1020px * var(--text-scale));
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.handoff > .plan-header,
+.handoff-sides {
+  width: 100%;
+  max-width: var(--handoff-wide);
+}
+
+.handoff .plan-header {
+  padding-block-end: var(--space-3);
+}
+
+/* What it gets, and what starts --------------------------------------------- */
+
+.handoff-sides {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block-end: var(--space-5);
+}
+
+.handoff-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.handoff-tool {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.handoff-tool .modes {
+  flex: 0 1 calc(272px * var(--text-scale));
+}
+
+/* With less room the facts come after the text: what it gets is what there is to
+   read, and the bar says where it starts. */
+@container plan (width >= 820px) {
+  .handoff-sides {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) calc(272px * var(--text-scale));
+    gap: var(--space-3) var(--space-5);
+    align-items: start;
+  }
+
+  .handoff-tool,
+  .handoff-facts {
+    grid-column: 2;
+  }
+
+  .handoff-tool {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .handoff-tool .modes {
+    flex: none;
+  }
+
+  .handoff-main {
+    grid-row: 1 / span 2;
+    grid-column: 1;
+  }
+}
+
+/* As high with one tool as with the choice between two. */
+.handoff-only-tool {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--size-control) + 2px);
+  font-weight: var(--weight-medium);
+}
+
+.handoff-tool .modes label {
+  white-space: nowrap;
+}
+
+.handoff-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-interface);
+}
+
+.handoff-facts dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+
+.handoff-facts dt {
+  color: var(--color-ink-soft);
+}
+
+.handoff-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* What nobody has decided ------------------------------------------------------- */
+
+.handoff-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.handoff-open b {
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+}
+
+.handoff-open ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.handoff-open .plan-link {
+  text-align: start;
+}
+
+/* The text ---------------------------------------------------------------------- */
+
+.handoff .plan-covers {
+  /* It has nothing to say for a moment, and what is below stays there. */
+  min-height: calc(var(--line-body) * 1em);
+}
+
+.handoff-what > .plan-part-head {
+  justify-content: space-between;
+  min-height: var(--size-control);
+  margin-block-end: var(--space-1);
+}
+
+.handoff :is(h3, h4) {
+  margin: 0;
+}
+
+.handoff h3:focus-visible {
+  outline: none;
+}
+
+.handoff-from {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.handoff-what > .handoff-from {
+  margin-block-end: var(--space-3);
+}
+
+.handoff-offered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+  font-size: var(--text-interface);
+}
+
+.handoff-offered > p {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* Every line break is where the tool gets one. A long line goes on in the next
+   row, so nothing is hidden at the side. */
+.handoff-text pre {
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+  color: var(--color-ink-soft);
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+  /* Each character is drawn as what it is, and "->" as no arrow. */
+  font-variant-ligatures: none;
+  line-height: var(--line-body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.handoff-said {
+  color: var(--color-ink);
+}
+
+/* Until there is something to say, it keeps the place. */
+.handoff-place {
+  visibility: hidden;
+}
+
+/* The lower end of the line that a part of the text ends in. It takes no room, and
+   whether it is in view says whether the part was. */
+.handoff-end {
+  display: inline-block;
+  height: 0;
+  vertical-align: bottom;
+}
+
+.handoff .handoff-field {
+  field-sizing: content;
+  min-height: calc(14 * var(--text-code) * var(--line-body));
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+  font-variant-ligatures: none;
+  resize: none;
+}
+
+/* The tasks ------------------------------------------------------------------------ */
+
+.handoff-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.handoff-task {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.handoff-task[data-out] {
+  padding-block: var(--space-2);
+  background: none;
+}
+
+.handoff-task-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.handoff-task-head > h4 {
+  flex: 1;
+  min-width: 0;
+  padding-block: 7px;
+}
+
+.handoff-task-head > .button {
+  flex: none;
+}
+
+.handoff-task[data-out] .task-title {
+  color: var(--color-ink-soft);
+}
+
+.handoff-mark {
+  margin-inline-start: var(--space-2);
+  padding: 1px var(--space-2);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+}
+
+/* The bar -------------------------------------------------------------------------- */
+
+/* It is over the end of the page, always in the same place, and as high with one
+   line as with two, so that the button doesn't move while somebody reads. */
+.handoff-bar {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  min-height: calc(
+    2 *
+    var(--line-body) *
+    var(--text-body) +
+    2 *
+    var(--space-4)
+  );
+  --side: var(--space-5);
+
+  margin-inline: calc(-1 * var(--side));
+  padding-block: var(--space-3);
+  /* The button stays where the page ends, also in a pane with more room. */
+  padding-inline: var(--side)
+    max(var(--side), 100% - var(--side) - var(--handoff-wide));
+  background: var(--color-panel);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+@container plan (width < 480px) {
+  .handoff-bar {
+    --side: var(--space-4);
+  }
+}
+
+.handoff-says {
+  flex: 1 1 calc(300px * var(--text-scale));
+  min-width: 0;
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+/* The keyboard goes on there, and it is nothing to press. */
+.handoff-says:focus-visible {
+  outline: none;
+}
+
+.handoff-title {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+}
+
+.handoff-says[data-news] > p {
+  color: var(--color-ink);
+}
+
+.handoff-does {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+/* The ways here --------------------------------------------------------------------- */
+
+.handoff-way {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding-block-start: var(--space-2);
+}
+
+.handoff-from-top .icon {
+  flex: none;
+}
+
+.handoff-from-top .button {
+  white-space: nowrap;
+}
+
+/* In less room than this the header has the name of the session and its icons, and
+   "Hand off" says enough. */
+@container session (width < 900px) {
+  .handoff-to {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

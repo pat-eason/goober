@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { SessionScreen } from "../chat/session.tsx";
+import { FromConversation, FromMessage } from "../handoff/ways.tsx";
 import { placeOf } from "../nav/places.ts";
 import { useLimitsFirst } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
@@ -28,7 +29,12 @@ import { noteShown, openThreads, toLine } from "./open.ts";
 import { Path, ThreadView } from "./thread.tsx";
 import "./threads.css";
 
-const actions = (message: Message) => <BranchHere message={message} />;
+const actions = (message: Message) => (
+  <>
+    <FromMessage message={message} />
+    <BranchHere message={message} />
+  </>
+);
 const says = (message: Message, text: string, whole: ReactNode) => (
   <MessageWithTasks message={message} text={text}>
     {whole}
@@ -63,6 +69,9 @@ export function MainLine(props: TabProps) {
         <>
           <ToPlan session={props.session} />
           {threads.size > 0 && <ToThreads session={id} threads={threads} />}
+          {isOpenIn(props) && (
+            <FromConversation session={props.session} project={props.project} />
+          )}
         </>
       }
     />

@@ -68,6 +68,13 @@ export function PlanTab({ session, project }: PlanProps) {
             </h2>
             <Coverage session={id} covers={covers} />
             {!isOpen && <Closed session={session} project={project} />}
+            {step && isOpen && (
+              <step.Action
+                session={session}
+                project={project}
+                go={() => showView(id, "handoff")}
+              />
+            )}
           </header>
           {parts.map((part, at) => (
             <Part
@@ -79,13 +86,6 @@ export function PlanTab({ session, project }: PlanProps) {
               isOpen={isOpen}
             />
           ))}
-          {step && isOpen && (
-            <step.Action
-              session={session}
-              project={project}
-              go={() => showView(id, "handoff")}
-            />
-          )}
         </>
       )}
     </Sheet>

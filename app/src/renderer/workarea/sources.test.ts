@@ -53,6 +53,9 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   expect(using(/\bopenTab\(/)).toEqual([
     // A click on a file in the drawer, or Return.
     "files/open.ts",
+    // A click on "Start Claude Code", below what it gets. The engine has started
+    // it by then, and the tab is the way to it.
+    "handoff/start.ts",
     // Somebody followed a link, or typed an address.
     "session/address.ts",
     // A click on a thread: on the map, below a message, or "Start a thread".
@@ -63,6 +66,8 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     "workarea/plan/open.ts",
   ]);
   expect(using(/\bopenPlan\(/)).toEqual([
+    // A click on "Hand off", above a conversation or below one of its messages.
+    "handoff/ways.tsx",
     "tasks/to-plan.tsx",
     // A click on "Open the plan", below a message that suggests tasks.
     "tasks/under.tsx",
