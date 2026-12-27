@@ -186,16 +186,23 @@ impl Workspace {
             .await?;
         if let Err(failed) = planned.create().await {
             let (id, code) = (project.clone(), failed.code().to_owned());
+            let its = workspace.clone();
             let taken_back = self.write(move |tx| {
                 if is_talked_in(tx, &id)? {
-                    stay_without_folder(tx, &workspace, &code)?;
+                    stay_without_folder(tx, &its, &code)?;
                     return Ok(false);
                 }
                 take_back(tx, actor, &id)?;
                 Ok(true)
             });
             match taken_back.await {
-                Ok(done) if done.value => purge::report(done.purge),
+                Ok(done) if done.value => {
+                    purge::report(done.purge);
+                    // What is kept about it outside of the database.
+                    if let Err(err) = provisioner.let_go(workspace).await {
+                        tracing::error!(%err, "could not let go of a project taken back");
+                    }
+                }
                 Ok(_) => return self.project(project.to_string()).await,
                 // The project stays in the state `creating`, and can be closed
                 // and purged like any other.

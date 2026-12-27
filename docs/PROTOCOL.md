@@ -628,7 +628,13 @@ branch. The one exception is `workspace.create_failed`: git could not finish, an
 what it made cannot be removed safely. Then there is an answer without an error,
 and the project stays so that the user can find the folder. It is the same when a
 session has begun in the project by then: what was said stays, and the workspace
-is `missing`.
+is `missing`. An engine that ends in the middle leaves the same state for the next
+one, whether there is a session or not.
+
+Such a workspace is `unmade` in its `SetupLog`. `failure` says why, and `text` has
+what git printed, with `~` for the home folder. `workspace.recover` makes it with
+the same start and branch, or with another `branch`. What git left behind with
+something in it has to go to the Trash first.
 
 After `setup_failed` the folder and the branch are there.
 `workspace.setup_retry` tries again. `setup_command_id` is that of the command
@@ -644,7 +650,8 @@ words are the same again. If the repository has another one by now, the answer i
 |---|---|
 | `setup_command_failed` | It ended with `exit_code`, or by a signal when that is null |
 | `setup_cancelled`, `setup_timed_out` | The setting `workspaces.setup_minutes` has the time |
-| `engine_stopped` | The engine ended first |
+| `engine_stopped`, `engine_stopping` | The engine ended first |
+| those of [worktrees](#errors-of-repositories-and-worktrees), such as `checkout_filter_failed` | The workspace is `unmade` |
 | `workspace_missing`, `workspace_incomplete` | The folder is gone, or git did not finish it |
 | `copy_not_ignored_in_workspace` | The branch has no rule that ignores the file, so a commit could include it |
 | other `copy_` codes | As below. `file` is the number of the file in the list, from 1 |
@@ -716,6 +723,7 @@ gone.
 | `returned` | The folder was there, and worked |
 | `reattached` | The folder was there, and git knows it again. Its files are as they were. `branch_moved`: the branch has other commits than when it went |
 | `recreated` | There was no folder. A new one has the last commit of the branch, and lacks `recovered_lost`. With `setup`, wait for the setup as for a new project |
+| `made` | It was `unmade`, and now it is there. Wait for the setup in the same way |
 
 `workspace.restore_from_trash` puts the folder back first and then does the same.
 It knows the place from when the folder went, and does not look for it elsewhere.

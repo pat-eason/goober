@@ -79,6 +79,9 @@ const SETTINGS: [&str; 9] = [
     "worktree.useRelativePaths=false",
 ];
 
+/// So much of what git printed is kept when something failed.
+const SAID_BYTES: usize = 16 * 1024;
+
 pub(crate) const TOO_LARGE: Refused = Refused::new(
     "repository_too_large",
     "this repository has more in it than Goober can read",
@@ -216,6 +219,15 @@ impl Answer {
         } else {
             otherwise
         }
+    }
+
+    /// The same, and what git printed, for the user to read. See
+    /// [`crate::Failure`] for where that may go.
+    pub(crate) fn failed(&self, otherwise: Refused) -> (Refused, String) {
+        // Git comes to the point at the end, after what a filter has printed.
+        let from = self.errors.len().saturating_sub(SAID_BYTES);
+        let said = String::from_utf8_lossy(&self.errors[from..]).into_owned();
+        (self.failure(otherwise), said)
     }
 }
 

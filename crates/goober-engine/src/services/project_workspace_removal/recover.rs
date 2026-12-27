@@ -9,6 +9,12 @@
 //! | Nothing | A new worktree is made from the branch |
 //! | Anything else | It is refused |
 //!
+//! One that was never made has no branch either, unless Goober was stopped right
+//! after making that. It is made as it was asked for the first time: from the
+//! same start, with the same branch or another one that the user names. An empty
+//! directory that is left of the first time is removed before, and nothing that
+//! has anything in it.
+//!
 //! A folder in the Trash can be put back first, by hand or by
 //! `restore_from_trash`. Nothing is ever replaced by it.
 //!
@@ -24,11 +30,11 @@ use goober_protocol::project_workspace_removal::{
     RecoverWorkspace, RecoveredLost, WorkspaceForgotten, WorkspaceRecovery,
 };
 use goober_protocol::workspace::{ProjectState, Setup, WorkspaceState};
-use goober_store::{Actor, NewEvent, RowChange, Value};
-use goober_worktree::{Cleared, Head, Loose, Place, Seen, put_back};
+use goober_store::{Actor, ContentKind, NewEvent, RowChange, Value};
+use goober_worktree::{Cleared, Head, Loose, Place, Rescued, Seen, put_back};
 
 use crate::connection::AppOrigin;
-use crate::services::project_workspace::{Slot, blocking, refused};
+use crate::services::project_workspace::{Asked, Begins, Slot, Unmade, blocking, refused, unmade};
 use crate::services::workspace::WorkspaceError;
 
 use super::tree::{Did, Table, Tree};
@@ -36,6 +42,13 @@ use super::{Ground, Removal, finish, rescue_name};
 
 /// The states that a workspace can be recovered from.
 const GONE: [WorkspaceState; 2] = [WorkspaceState::Trashed, WorkspaceState::Missing];
+
+/// What the first folder of a workspace that never was made comes from.
+enum First {
+    /// Goober had made its branch when it was stopped.
+    OnItsBranch,
+    Begins(Box<Begins>),
+}
 
 impl Removal {
     /// Make a workspace usable again, from its folder if that is back, or else
@@ -47,6 +60,24 @@ impl Removal {
         let service = self.clone();
         finish(async move {
             let (slot, ground) = service.to_recover(params.id).await?;
+            let id = ground.tree.id.clone();
+            let unmade = service
+                .workspaces
+                .read(move |r| Ok(unmade(r, &id)?))
+                .await?;
+            if let Some(unmade) = unmade {
+                let (setup, branch) = (params.setup, params.branch);
+                return service
+                    .make_at_last(slot, ground, unmade, setup, branch)
+                    .await;
+            }
+            if params.branch.is_some() {
+                return Err(refused(
+                    "branch_invalid",
+                    "branch: this workspace has its branch; only one that was never made can get \
+                     another",
+                ));
+            }
             service.recover_now(slot, ground, params.setup).await
         })
         .await
@@ -131,8 +162,70 @@ impl Removal {
                 "path_exists",
                 "something else is where this workspace was; move that away first",
             )),
-            Seen::Nothing => self.recreate(slot, ground, setup).await,
+            Seen::Nothing => {
+                let rescued = self.recreate(slot, ground, setup, None).await?;
+                Ok(WorkspaceRecovery::Recreated {
+                    recovered_lost: vec![
+                        RecoveredLost::UncommittedChanges,
+                        RecoveredLost::UntrackedFiles,
+                        RecoveredLost::IgnoredFiles,
+                    ],
+                    rescued: rescued.map(|it| it.branch),
+                })
+            }
         }
+    }
+
+    /// The same for a workspace that never was made as a whole.
+    async fn make_at_last(
+        &self,
+        slot: Slot,
+        ground: Ground,
+        unmade: Unmade,
+        setup: Option<Setup>,
+        branch: Option<String>,
+    ) -> Result<WorkspaceRecovery, WorkspaceError> {
+        let seen = self.seen(&ground.repository.common_dir, &ground.path);
+        let is_free = match seen.await? {
+            Seen::Nothing => true,
+            Seen::Other => {
+                let path = ground.path.clone();
+                blocking(move || Ok(Place::clear_unused(&path))).await?
+            }
+            Seen::Linked(_) | Seen::Loose(_) => false,
+        };
+        if !is_free {
+            // There is something after all, so it is like any other.
+            return self.recover_now(slot, ground, setup).await;
+        }
+        let first = self.first(&ground, unmade, branch).await?;
+        self.recreate(slot, ground, setup, Some(first)).await?;
+        Ok(WorkspaceRecovery::Made)
+    }
+
+    /// What to make for a workspace that never was made.
+    async fn first(
+        &self,
+        ground: &Ground,
+        unmade: Unmade,
+        branch: Option<String>,
+    ) -> Result<First, WorkspaceError> {
+        let (tree, git) = (&ground.tree, self.workspaces.git());
+        if let (Some(was), None, true) = (&tree.branch, &branch, unmade.may_have_branch) {
+            let there = git.commit_of(&ground.repository, was).await?;
+            if there.is_some() {
+                return Ok(First::OnItsBranch);
+            }
+        }
+        let asked = Asked {
+            branch: tree.branch.clone().unwrap_or_default(),
+            base_ref: tree.base_ref.clone().unwrap_or_default(),
+            instead: branch,
+        };
+        let begins = self
+            .workspaces
+            .begins(&ground.known, &ground.repository, asked);
+        Ok(First::Begins(Box::new(begins.await?)))
     }
 
     async fn reattach(
@@ -181,13 +274,15 @@ impl Removal {
         Ok(())
     }
 
-    /// Make a new folder from the branch.
+    /// Make a new folder from the branch, or the `first` one. Returns the branch
+    /// that was made for commits on none.
     async fn recreate(
         &self,
         slot: Slot,
         ground: Ground,
         setup: Option<Setup>,
-    ) -> Result<WorkspaceRecovery, WorkspaceError> {
+        first: Option<First>,
+    ) -> Result<Option<Rescued>, WorkspaceError> {
         let tree = &ground.tree;
         let git = self.workspaces.git();
         let branch = tree.branch.clone().unwrap_or_default();
@@ -205,11 +300,30 @@ impl Removal {
             ));
         }
 
+        if first.is_some() {
+            // What git said the last time.
+            self.workspaces.delete_log(&tree.id).await?;
+        }
+
         let was = tree.state;
-        let first = tree.clone();
+        let begins = match &first {
+            Some(First::Begins(begins)) => Some(begins.clone()),
+            _ => None,
+        };
+        let (it, now) = (tree.clone(), begins.clone());
         let begun = self.workspaces.write(move |tx| {
-            let event = first.table.event(Actor::User, Did::Recovering, &first.id);
-            first.step(tx, &[was], WorkspaceState::Creating, vec![], event)
+            let event = it.table.event(Actor::User, Did::Recovering, &it.id);
+            let mut set = vec![];
+            // Before it is made, so that a crash leaves a row that says what was
+            // being made.
+            if let Some(now) = now {
+                set.push(("base_commit", Value::commit(&now.base_commit)?));
+                if it.branch.as_ref() != Some(&now.branch) {
+                    let branch = tx.text(ContentKind::BRANCH, &now.branch);
+                    set.push(("branch_content_id", (&branch).into()));
+                }
+            }
+            it.step(tx, &[was], WorkspaceState::Creating, set, event)
         });
         if !begun.await?.value {
             return Err(refused(
@@ -217,9 +331,24 @@ impl Removal {
                 "the workspace has changed just now; try again",
             ));
         }
-        let made = git.remake_worktree(&ground.repository, place, &branch);
-        let path = match made.await {
+        let made = match begins {
+            Some(begins) => {
+                git.make_worktree(&begins.at(&ground.repository, place))
+                    .await
+            }
+            None => {
+                let made = git.remake_worktree(&ground.repository, place, &branch);
+                made.await
+            }
+        };
+        let path = match made {
             Ok(made) => made.path(),
+            Err(mut failure) if first.is_some() => {
+                // It was there before this, and can be tried again.
+                failure.left.branch |= matches!(first, Some(First::OnItsBranch));
+                self.workspaces.keep_rest(&tree.id, &failure).await;
+                return Err(failure.why.into());
+            }
             Err(failure) if failure.left.directory => {
                 self.workspaces.keep_rest(&tree.id, &failure).await;
                 return Err(failure.why.into());
@@ -242,14 +371,7 @@ impl Removal {
             }
         };
         self.is_made(slot, &ground, path, setup).await?;
-        Ok(WorkspaceRecovery::Recreated {
-            recovered_lost: vec![
-                RecoveredLost::UncommittedChanges,
-                RecoveredLost::UntrackedFiles,
-                RecoveredLost::IgnoredFiles,
-            ],
-            rescued: rescued.map(|it| it.branch),
-        })
+        Ok(rescued)
     }
 
     /// The new folder is there. Go on with the setup, if there is to be one.

@@ -187,6 +187,9 @@ pub struct SetupLog {
     pub state: String,
     /// Why the last attempt did not work. Null while it runs and when it did.
     pub failure: Option<SetupFailure>,
+    /// Git could not make the folder, and `failure` says why. `text` is what git
+    /// printed then. `workspace.recover` tries it again, as it was asked for.
+    pub unmade: bool,
     /// What the setup command printed, as it came: it can hold secrets, and
     /// sequences that mean something to a terminal. Show it as text.
     pub text: String,
