@@ -57,6 +57,7 @@ import {
 import { JoinedNotice, join } from "./join.tsx";
 import { Log, type LogHandle } from "./log.tsx";
 import { type Extras, MessageItem, UnsentItem, Waiting } from "./message.tsx";
+import { CantReadNotice, UsingPlans, useCantRead } from "./plans.tsx";
 import { LinkQuestion } from "./text/link.tsx";
 import { Members } from "./text/text.tsx";
 
@@ -372,6 +373,7 @@ function Open({
                 send={send}
                 busy={burst !== undefined || waiting.length > 0}
                 buttons={buttons}
+                after={<UsingPlans participants={all} />}
               />
             ) : (
               closed
@@ -464,6 +466,7 @@ function Notices({
   useShown(conversation);
   const text = useDraft(line);
   const joined = useJoined(line);
+  const blind = useCantRead(line.session, participants);
   const answered = new Set(before);
   let last: Message | undefined;
   for (const message of conversation.messages()) {
@@ -498,6 +501,8 @@ function Notices({
       />
     );
   if (joined) return <JoinedNotice joined={joined} />;
+  if (blind.length > 0 && line.thread === undefined)
+    return <CantReadNotice session={line.session} who={blind} />;
   if (use?.nearly_full && lastOne)
     return (
       <NearlyFull

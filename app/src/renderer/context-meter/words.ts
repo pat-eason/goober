@@ -2,7 +2,7 @@
 // window is to read this, and an estimate never looks like a count.
 
 import type { ContextParts, ContextReading } from "@goober/protocol";
-import { providerName } from "../settings/providers.ts";
+import { BEHIND, isPlan, providerName } from "../settings/providers.ts";
 
 /** What there is to read, out of what fits. Null when nobody knows that. */
 export interface Use {
@@ -103,7 +103,7 @@ export function source(
   { provider, basis, count, last_reply: last }: ContextReading,
   now: number,
 ): string {
-  const who = providerName(provider);
+  const who = providerName(isPlan(provider) ? BEHIND[provider] : provider);
   if (basis === "counted" && count)
     return `${who} counted this for ${name}'s last reply, ${when(count.at, now)}. How it splits up is Goober's estimate.`;
   if (!last)

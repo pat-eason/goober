@@ -4,6 +4,7 @@
 
 import { plainName } from "../identifiers/names.tsx";
 import {
+  BEHIND,
   COMPANIES,
   LITELLM,
   type PlanId,
@@ -35,6 +36,12 @@ export const PLAN_KINDS = {
 
 export const COUNTS = "Replies count toward its limits.";
 
+/** Where a plan says how much of it is left. */
+export const USAGE_PAGES: Readonly<Record<PlanId, string>> = {
+  claude_plan: "https://claude.ai/settings/usage",
+  chatgpt: "https://chatgpt.com/settings/usage",
+};
+
 /** Who pays, in one line. */
 export const paysWords = (facts: Facts): Record<PlaceId, string> => ({
   claude_plan: `${PLAN_KINDS.claude_plan}. ${COUNTS}`,
@@ -56,6 +63,10 @@ export const EXTRA_USAGE = `If extra usage is on for your ${PLAN_NAMES.claude_pl
 /** So far only what is said in the session goes to a plan. */
 export const CANT_READ = (name: string): string =>
   `${name} can't read files yet. On a plan an agent only knows what is said in the session.`;
+
+/** What holds for all that is sent to a plan. */
+export const theirSettings = (plan: PlanId): string =>
+  `${COMPANIES[BEHIND[plan]]}'s settings for your ${PLAN_NAMES[plan]} account apply there.`;
 
 /** What is kept elsewhere of what agents on that plan read and say. */
 export const STORES = `Goober asks ${TOOL} to keep no transcript. What it stores itself is up to ${TOOL}, and ${COMPANIES.anthropic}'s settings for your account apply.`;

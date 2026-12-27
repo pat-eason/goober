@@ -21,6 +21,7 @@ import { isWanted } from "../inbox/view.ts";
 import { explainCode } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
 import { goTo, here, placeOf } from "../nav/places.ts";
+import { PlanInstead } from "../providers/plan-instead.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -214,7 +215,7 @@ export function Start({
 
 /** What has to come first, and the way there. */
 export function Missing({
-  need: { title, text, label, href, code },
+  need: { title, text, label, href, code, keyless },
 }: {
   need: Need;
 }) {
@@ -225,9 +226,12 @@ export function Missing({
         <p className="home-need-title">{title}</p>
         <p className="soft">{text}</p>
       </div>
-      <ButtonLink weight="main" href={href}>
-        {label}
-      </ButtonLink>
+      <div className="buttons">
+        <ButtonLink weight="main" href={href}>
+          {label}
+        </ButtonLink>
+        {keyless && <PlanInstead agent={keyless} />}
+      </div>
     </div>
   );
 }

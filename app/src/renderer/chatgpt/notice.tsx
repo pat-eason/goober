@@ -3,7 +3,8 @@
 // are the same before the sign-in and in the settings.
 
 import type { SignInNotice } from "@goober/protocol";
-import { DATA_CONTROLS, USAGE_PAGE } from "./words.ts";
+import { USAGE_PAGES } from "../providers/place-words.ts";
+import { DATA_CONTROLS } from "./words.ts";
 
 export function Notice({
   notice: { training, credits },
@@ -20,7 +21,7 @@ export function Notice({
       </p>
       <p>
         {credits}{" "}
-        <a href={USAGE_PAGE} title={USAGE_PAGE}>
+        <a href={USAGE_PAGES.chatgpt} title={USAGE_PAGES.chatgpt}>
           Your usage at ChatGPT
         </a>
       </p>

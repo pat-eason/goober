@@ -9,6 +9,8 @@ import { useHasKey } from "../nav/data/keys.ts";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
+import { theirSettings } from "../providers/place-words.ts";
+import { PlanInstead } from "../providers/plan-instead.tsx";
 import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
@@ -17,7 +19,7 @@ import {
   Problem,
   useAction,
 } from "../settings/parts/parts.tsx";
-import { LITELLM, providerName } from "../settings/providers.ts";
+import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
@@ -144,7 +146,7 @@ function wordsFor(
   ];
   const limits = {
     href: addressOf("settings", "limits"),
-    label: "Spending limits",
+    label: "Open limits",
   };
   switch (code) {
     case "ask_to_continue": {
@@ -200,6 +202,12 @@ function wordsFor(
         link: LITELLM_LINK,
       };
     case "no_key":
+      if (who && isPlan(who.agent.provider))
+        return {
+          title: `${name} answers with ${providerName(who.agent.provider)} now.`,
+          text: "It needs no key for that. Try again, and the answer comes.",
+          yes: "Try again",
+        };
       if (hasKey && who)
         return {
           title: `${name} has a key now.`,
@@ -285,6 +293,7 @@ export function Asking({
             {link.label}
           </ButtonLink>
         )}
+        {question.code === "no_key" && who && <PlanInstead agent={who.agent} />}
         <Button
           weight={link ? "second" : "main"}
           busy={busy}
@@ -447,6 +456,10 @@ export function ProviderNotice({ who }: { who: readonly Participant[] }) {
         {providers.includes(LITELLM)
           ? ", and from LiteLLM to whichever company it asks."
           : "."}
+        {providers
+          .filter(isPlan)
+          .map((plan) => ` ${theirSettings(plan)}`)
+          .join("")}
       </p>
     </div>
   );

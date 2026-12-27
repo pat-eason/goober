@@ -9,7 +9,6 @@ const NOT_FINISHED = `Something in OpenAI's answer wasn't right, ${NOBODY}. Try 
 
 /** Where the user sees what their account does with what is sent to it. */
 export const DATA_CONTROLS = "https://chatgpt.com/#settings/DataControls";
-export const USAGE_PAGE = "https://chatgpt.com/settings/usage";
 
 const FAILED: Readonly<Record<string, string>> = {
   chatgpt_listener:

@@ -51,6 +51,7 @@ export function Composer({
   buttons,
   action,
   nobody = "Nobody here can answer.",
+  after,
   ref,
 }: {
   line: Line;
@@ -74,6 +75,8 @@ export function Composer({
   action?: { name: string; busy: boolean; ready: boolean };
   /** Said when there is nobody to answer. */
   nobody?: string;
+  /** More about the answers, after who gives them. */
+  after?: ReactNode;
   ref?: Ref<ComposerHandle>;
 }) {
   const text = useDraft(line);
@@ -175,6 +178,7 @@ export function Composer({
               />
               {/* Elsewhere the empty field says it. */}
               {!named && isLeadAlone && " Type @ to ask others."}
+              {after}
             </p>
             <Button
               type="submit"
