@@ -42,9 +42,9 @@ it waits from then on, like a new one. When you close a session, what was asked 
 leaves the list until you open the session again. You can still find it with the
 project's decisions.
 
-Suggested tasks are one item for each session, however many there are. A build that
-stopped, ended or finished leaves the list when you open it. A thread that you parked
-isn't in the inbox. It stays in the parking lot.
+Suggested tasks are one item for each session, however many there are. A coding
+agent that stopped, ended or finished leaves the list when you open it. A thread that you
+parked isn't in the inbox. It stays in the parking lot.
 
 ## What you can answer there
 
@@ -66,7 +66,7 @@ the thread that did.
 
 Everything else opens the place where you can see all of it:
 
-- Goober never answers a build for you. A build waits in its terminal, and so does its
+- Goober never answers a coding agent for you. It waits in its terminal, and so does its
   question.
 - Tasks, a handoff, a merge and moving something to the Trash each have a screen of
   their own.
@@ -97,7 +97,7 @@ the order of the list, and after the last one comes the first.
 
 It leads to where you answer:
 
-- a build that waits: its terminal, with the keyboard in it. Nothing is typed there.
+- a coding agent that waits: its terminal, with the keyboard in it. Nothing is typed there.
 - agents that wait for your yes to spend: their chat.
 - suggested tasks: the plan of their session.
 - everything else: Home, with that item open.
@@ -112,8 +112,8 @@ What waits in a tab has a mark on that tab and on the row of its session. What h
 such row, for example a setup that failed, is marked on the row of its project. A click
 on that mark opens it on Home. Nothing is marked in both places.
 
-The mark is amber when somebody waits for you. Nobody waits for you to look at a build
-that is over or at suggested tasks, so their mark is an empty ring.
+The mark is amber when somebody waits for you. Nobody waits for you to look at
+one that has ended or at suggested tasks, so their mark is an empty ring.
 
 ## Later
 
@@ -124,23 +124,24 @@ that is over or at suggested tasks, so their mark is an empty ring.
 - It comes back at the time you chose. If your Mac was asleep then, it is back soon
   after it wakes up. Restarting Goober changes nothing about it.
 - It comes back at once when there is something new, such as another question from the
-  same build, or a decision that you have edited or opened again.
+  same coding agent, or a decision that you have edited or opened again.
 - If the reason ends while it is put off, it is gone and doesn't come back.
-- A build that waits for an answer and suggested tasks can also wait until something
+- A coding agent that waits for an answer and suggested tasks can also wait until something
   about them changes. For everything else only you can change something, so you choose a
   time.
 - A request from a tool can't be put off, because it ends by itself after a few minutes.
 
 ## After a restart
 
-Goober makes the list again from what it has stored. It never stores what a build
-asked. So if a build was waiting for an answer when Goober ended, the item says: "The
-question was not kept. Open the terminal."
+Goober makes the list again from what it has stored. It never stores what a
+coding agent asked. So if one was waiting for an answer when Goober ended, the item
+says: "The question was not kept. Open the terminal."
 
 ## News
 
-News is what you may want to know and don't have to answer: a build that finished and
-that you have looked at, a thread that was merged, and a request that ended unanswered.
+News is what you may want to know and don't have to answer: a coding agent that
+finished and that you have looked at, a thread that was merged, and a request that ended
+unanswered.
 It is kept apart from the list and never counted.
 
 ## Who can read the inbox

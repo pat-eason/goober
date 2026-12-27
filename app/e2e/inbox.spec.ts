@@ -110,7 +110,7 @@ test("inbox_decision: it is answered on Home, and says that nobody goes on", asy
   );
   await expect(all).toContainText(/Margo says it is .Finch.'s idea/);
   await expect(all).toContainText("Margo would take answer 2, because:");
-  await expect(all).toContainText("write to them there");
+  await expect(all).toContainText("They go on when you write to them.");
   // No answer looks better, also not the one that Margo would take.
   await expect(all.locator("[data-answer]")).toHaveCount(2);
   await expect(all.locator(".button-main")).toHaveCount(0);
