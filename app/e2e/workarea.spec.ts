@@ -100,7 +100,7 @@ test("new_terminal_placement: to the right, below, and as a tab", async ({
   );
 });
 
-test("new_terminal_placement: no key of the work area is in the menu bar", async ({
+test("new_terminal_placement: no key is for two things, in the menu bar and the work area", async ({
   ws,
 }) => {
   const inMenus = await ws.goober.app.evaluate(({ Menu, MenuItem }) => {
@@ -126,11 +126,15 @@ test("new_terminal_placement: no key of the work area is in the menu bar", async
       .split("+")
       .sort()
       .join("+");
-  const all = [
-    ...inMenus,
-    ...(Object.keys(KEYS) as Action[]).map(shortcutOf),
-  ].map(sorted);
-  expect(all.filter((key, at) => all.indexOf(key) !== at)).toEqual([]);
+  const actions = Object.keys(KEYS) as Action[];
+  const all = [...inMenus, ...actions.map(shortcutOf)].map(sorted);
+  // Those that lead to a session or a tab are in both, for the same thing.
+  expect(all.filter((key, at) => all.indexOf(key) !== at).sort()).toEqual(
+    actions
+      .filter((action) => KEYS[action].inMenu)
+      .map((action) => sorted(shortcutOf(action)))
+      .sort(),
+  );
 });
 
 test("tab_rename: by a double click, the menu and a key, and back to Goober's name", async ({

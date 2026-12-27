@@ -67,7 +67,7 @@ const INHERITED: [&str; 5] = ["HOME", "LOGNAME", "TMPDIR", "USER", "XDG_CONFIG_H
 
 /// Goes before every command. These win over the settings of the repository and
 /// of the user, and reach the git commands that git starts.
-const SETTINGS: [&str; 9] = [
+const SETTINGS: [&str; 10] = [
     "core.hooksPath=/dev/null",
     "core.fsmonitor=false",
     "core.protectHFS=true",
@@ -77,6 +77,9 @@ const SETTINGS: [&str; 9] = [
     "submodule.recurse=false",
     "worktree.guessRemote=false",
     "worktree.useRelativePaths=false",
+    // The empty file of grafts is from here. What git advises about it would hide
+    // what it has to say.
+    "advice.graftFileDeprecated=false",
 ];
 
 /// So much of what git printed is kept when something failed.

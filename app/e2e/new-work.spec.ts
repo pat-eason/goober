@@ -15,6 +15,7 @@ import {
   expect,
   git,
   test,
+  toSize,
   violations,
   type Workspace,
 } from "./workspace.ts";
@@ -317,6 +318,16 @@ test("branch_name: it follows the project, takes the team's own, and says what g
   await expect(alert.first()).toHaveText(
     "A name can have 100 characters, and this one has 211.",
   );
+
+  // The button is in sight in the smallest window, and nothing with the keyboard
+  // is behind it.
+  await toSize(ws, 860, 600);
+  const create = button(page, "Create project");
+  await expect(create).toBeInViewport({ ratio: 1 });
+  const setup = page.locator("details.setup-box summary");
+  await setup.focus();
+  const [over, under] = [await setup.boundingBox(), await create.boundingBox()];
+  expect((over?.y ?? 0) + (over?.height ?? 0)).toBeLessThan(under?.y ?? 0);
 });
 
 test("existing_branch: one that is there opens as it is, and one that is in use says where", async ({
@@ -430,6 +441,8 @@ test("unmade: git fails while somebody is at work, and one button makes it after
   );
   const said = panel(page).getByRole("region", { name: "What git said" });
   await expect(said).toContainText("~/bin/odd is missing");
+  await expect(said).not.toContainText("hint:");
+  await expect(button(page, "Try again")).toBeInViewport({ ratio: 1 });
   await expect(said).not.toContainText(ws.goober.dir);
   await expect(panel(page)).toContainText("on the branch goober/gift-cards");
   // The name was not the reason, so nobody is asked for another one.

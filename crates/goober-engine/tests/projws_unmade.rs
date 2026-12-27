@@ -171,6 +171,7 @@ fn unmade_is_told_and_made_with_the_same_choices() {
         let text = log["text"].as_str().expect("text");
         assert!(text.contains(&format!("{WORDS} in ~/shop")), "{text}");
         assert!(text.contains("filter"), "{text}");
+        assert!(!text.contains("hint:"), "{text}");
         assert!(!text.contains(&home), "{text}");
         // It is in that file, and in nothing that is kept for longer.
         for table in ["SELECT payload FROM events", "SELECT body FROM content"] {
