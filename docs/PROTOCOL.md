@@ -1593,7 +1593,7 @@ What the agent has read is kept for 30 minutes while the question is open. Then 
 
 ### Agents that read files
 
-An agent can look at the files of its project: it is given two tools, and one reply can
+An agent can look at the files of its project: it is given three tools, and one reply can
 take several requests. [SECURITY.md](SECURITY.md#agents-reading-files) says what the
 rules are. It is not turned on yet, except in [an engine for tests](#an-engine-for-tests).
 The types are in `reading.ts`.
@@ -1759,7 +1759,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.script` `{provider, replies}` | Each reply is for one request, in order. A request without one fails with `bad_response` |
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
 | `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply, the names of the `tools`, whether it is the `last` one of a reply, and in `rounds` each call so far with its `answer` |
-| `fake.reading` `{live, holds_for_ms, call_ms}` | With `live` agents are given tools, which no other engine does yet. The other two are how long a reply keeps what was read while a question is open, and how long one look can take |
+| `fake.reading` `{live, holds_for_ms, call_ms, search_ms}` | With `live` agents are given tools, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
 | `fake.decisions` `{fault, read}` | The same for a question to the user |

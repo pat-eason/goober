@@ -859,8 +859,9 @@ What stays open:
 
 ## Agents reading files
 
-Chat agents can look at the files of their project with two tools: `list_files` for
-what is in a folder, and `read_file` for the text of a file. They can change nothing.
+Chat agents can look at the files of their project with three tools: `list_files` for
+what is in a folder, `read_file` for the text of a file, and `search_files` for the lines
+that have a text in them. They can change nothing.
 
 This is built and not turned on yet. Until the app shows what an agent has read, no
 agent is given a tool, whatever a project says.
@@ -891,8 +892,16 @@ agent is given a tool, whatever a project says.
 - **That is a best effort, and no promise.** Goober can't find every secret. It misses a
   password in source code or in a sentence, a key that is split over lines, a short
   password, one of letters only or with a blank in it in a settings file, encoded text,
-  and data about your customers. In a folder without git nothing is ignored, so there the names and the look
-  of a text are all there is to go by.
+  and data about your customers. In a folder without git nothing is ignored, so there the
+  names and the look of a text are all there is to go by.
+- **A search has the same rules, for every file.** Git gives one list of the files that
+  it doesn't ignore, and without that list there is no answer. What is left out is not
+  searched, and of a file with a key in it only the text that the agent could read is,
+  with the note in the place of the key. So nobody finds a key by looking for pieces of
+  it. How many entries are left out doesn't depend on what is looked for. A search takes
+  a fixed text and no pattern. One that looks like a key is refused. What an agent looks
+  for goes to its own provider with the rest of its reply, and is written down nowhere.
+  Searches never take the places in which files are read for you.
 - **A file is information (I3).** Its text comes as the result of a tool, with a number
   of ours before each line and hidden characters written out. So it can't pass for a
   message of yours, of another agent or of Goober, and it is never read for tasks,
@@ -912,9 +921,11 @@ agent is given a tool, whatever a project says.
 - **It has an end.** An agent looks at most 10 times for a reply, at up to 4 things each
   time, and all agents together 24 times in a burst. A reply gets at most 128 KiB of text
   from files, or 64 KiB when nobody knows how much its model can read, and one look at
-  most 16 KiB, 300 lines or 200 names, within 5 seconds. Then the agent answers with what
-  it has. Each request is held against your limits. You are asked once for all the rest
-  of a reply, with the most that it can cost, and again only before it would cost more.
+  most 16 KiB, 300 lines or 200 names, within 5 seconds. A search goes through at most
+  2,000 files or 16 MiB of text for at most 3 seconds, and gives at most 50 lines, 200
+  characters of each and 8 KiB together. Then the agent answers with what it has. Each
+  request is held against your limits. You are asked once for all the rest of a reply,
+  with the most that it can cost, and again only before it would cost more.
 
 What stays open:
 

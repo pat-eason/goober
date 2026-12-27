@@ -312,6 +312,11 @@ mod tests {
                 "It misses a password in source code or in a sentence",
             ),
             (&security, "In a folder without git nothing is ignored"),
+            (&security, "A search has the same rules, for every file."),
+            (
+                &security,
+                "How many entries are left out doesn't depend on what is looked for.",
+            ),
             (&security, "Nothing of a file is kept."),
             (
                 &security,

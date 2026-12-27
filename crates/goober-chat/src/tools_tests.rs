@@ -148,6 +148,24 @@ fn arguments_are_what_the_description_says() {
         assert_eq!(read(text), None, "{text}");
     }
 
+    let search = |text: &str| Tool::SearchFiles.arguments(text);
+    let found = SearchFiles {
+        repository: None,
+        query: "a.*b".to_owned(),
+        path: None,
+    };
+    let null = r#"{"query":"a.*b","path":null,"repository":null}"#;
+    assert_eq!(search(null), Some(Arguments::SearchFiles(found)));
+    for text in [
+        "",
+        "{}",
+        r#"{"path":"a"}"#,
+        r#"{"query":7}"#,
+        r#"{"query":"a","regex":true}"#,
+    ] {
+        assert_eq!(search(text), None, "{text}");
+    }
+
     // The same names, the same that is needed, and nothing else.
     for tool in ToolSet::files().tools() {
         let takes = tool.parameters();

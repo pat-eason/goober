@@ -136,6 +136,17 @@ fn words_have_the_numbers() {
     let seconds = LONGEST.as_secs();
     assert!(ended(Ended::Stopped).contains(&format!("{seconds} seconds")));
     assert!(not_for(NoQuery::TooLong).contains(&format!("{QUERY} characters")));
+    let security = include_str!("../../../../../../docs/SECURITY.md");
+    let security = security.split_whitespace().collect::<Vec<_>>().join(" ");
+    let limits = format!(
+        "A search goes through at most {} or {mebibytes} MiB of text for at most {seconds} \
+         seconds, and gives at most {} lines, {} characters of each and {} KiB together.",
+        many(SEARCHED_FILES, "file"),
+        MOST.matches,
+        MOST.line,
+        BYTES / 1024
+    );
+    assert!(security.contains(&limits), "{limits}");
     let about = goober_chat::tools::Tool::SearchFiles.description();
     assert!(about.contains(&format!("At most {} lines", MOST.matches)));
     assert!(about.contains(&many(SEARCHED_FILES, "file")));
