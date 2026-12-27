@@ -324,8 +324,13 @@ fn a_new_list_does_not_make_the_count_useless() {
     let same = known.longest(&second).expect("known");
     assert_eq!(same.count(), (2, counted));
     assert!(same.is_exact());
-    // That it was counted with a round is of no use for the next reply.
-    known.add(KnownPrefix::new(&second, 90_000));
+    // A count with a round is of more than what was there before the round, so it
+    // says nothing about that, or about the next reply.
+    let with_a_round = KnownPrefix::new(&second, 90_000);
+    let mut only_that = KnownPrefixes::default();
+    only_that.add(with_a_round.clone());
+    assert!(only_that.longest(&first).is_none());
+    known.add(with_a_round);
 
     entries.push(says(agent("ana"), "It is in the plan."));
     entries.push(says(user(), "And peas?"));
