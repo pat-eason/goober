@@ -65,6 +65,9 @@ fn look(asked: &Asked) -> Vec<Answer> {
             "1\t# Plan\n2\tGrow {WORD} beans along the fence.\n"
         )),
         Arguments::ReadFile(_) => Answer::failed("There is no such file."),
+        Arguments::SearchFiles(_) => Answer::new(format!(
+            "file: plan.md\n2: Grow {WORD} beans along the fence.\n"
+        )),
     });
     answers.collect()
 }
