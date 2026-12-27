@@ -76,7 +76,7 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     "threads/open.ts",
     "workarea/open-tab.ts",
   ]);
-  // A session that begins with a message takes its tabs along, and none other.
+  // A session that begins takes the tabs along that were there before it.
   expect(using(/"work_layout\.adopt"/)).toEqual(["session/begin.ts"]);
   expect(using(/\bstartTerminal\(/)).toEqual([
     "workarea/kinds/terminal.tsx",
@@ -84,17 +84,30 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     "workspaces/when-ready.ts",
   ]);
   expect(using(/\bstartWork\(/)).toEqual([
-    // A button below "Start with".
-    "session/start-with.tsx",
     // An entry of the "+" menu, or its key.
     "workarea/area.tsx",
-    // "Create project", and an entry in the menu of a project or a session.
     "workspaces/making.ts",
     "workspaces/when-ready.ts",
   ]);
   expect(using(/\bgoAndStart\(/)).toEqual([
-    "nav/row-menu.tsx",
+    "session/start-in.ts",
     "workspaces/making.ts",
+    // "Create project".
+    "workspaces/new-project.tsx",
+  ]);
+  expect(using(/\b(startIn|startHere|startThere)\(/)).toEqual([
+    // An entry in the menu of a project or a session.
+    "nav/row-menu.tsx",
+    "session/start-in.ts",
+    // A button below "Start with".
+    "session/start-with.tsx",
+    // "Create project".
+    "workspaces/new-project.tsx",
+  ]);
+  // A session without agents comes with what the user starts in it.
+  expect(using(/\bbeginWith\(/)).toEqual([
+    "session/begin.ts",
+    "session/start-in.ts",
     "workspaces/new-project.tsx",
   ]);
   expect(using(/\bopenShell\(/)).toEqual([

@@ -13,7 +13,12 @@ import {
   written,
 } from "../identifiers/names.tsx";
 import { useAnswer } from "../nav/data/answer.ts";
-import { explain, explainCode, Refusal } from "../nav/data/problems.ts";
+import {
+  explain,
+  explainCode,
+  hasCode,
+  Refusal,
+} from "../nav/data/problems.ts";
 import {
   createChannel,
   createProject,
@@ -24,7 +29,8 @@ import { FolderIcon } from "../nav/icons.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { BackLink, useWayBack } from "../nav/way-back.tsx";
-import { draftOfNew } from "../session/begin.ts";
+import { beginWith, draftOfNew } from "../session/begin.ts";
+import { startThere } from "../session/start-in.ts";
 import { CreateForm, type Problems } from "../settings/parts/form.tsx";
 import {
   announce,
@@ -108,7 +114,7 @@ export function NewProject({
           channel={wanted}
           cancel={way?.href ?? placeOf.home}
           isSent={way !== undefined}
-          done={(id, name, then) => {
+          done={({ project: id, name, then, session }) => {
             if (way !== undefined) {
               // The screen that they go back to shows it to everybody else.
               announce(`${name} is made.`);
@@ -119,6 +125,7 @@ export function NewProject({
             // it there, and the screen says how that goes on.
             const address = placeOf.newIn(id);
             if (then === "talk") goTo(address);
+            else if (session) void startThere(session, id, then);
             else void goAndStart(address, areaOf({ new: id }), id, then);
           }}
         />
@@ -137,7 +144,17 @@ const KINDS = [
 /** For the first channel of somebody who has none. They can change it. */
 const FIRST_CHANNEL = "Work";
 
-/** The form without a page around it. `done` gets the id of the project. */
+interface Made {
+  /** Its id. */
+  project: string;
+  name: string;
+  /** What should be open in it. */
+  then: Then;
+  /** The one for that, if it needs one. */
+  session: string | undefined;
+}
+
+/** The form without a page around it. */
 export function ProjectForm({
   channel: wanted,
   cancel,
@@ -150,8 +167,7 @@ export function ProjectForm({
   cancel: string;
   /** Somebody goes back to where they came from after this. */
   isSent?: boolean;
-  /** `then` is what should be open in it. */
-  done: (project: string, name: string, then: Then) => void;
+  done: (made: Made) => void;
 }) {
   /** What could not be made a moment ago. */
   const [unmade] = useState(takeUnmade);
@@ -270,7 +286,7 @@ interface Common {
   channelId: () => Promise<string>;
   cancel: string;
   isSent: boolean;
-  done: (project: string, name: string, then: Then) => void;
+  done: (made: Made) => void;
 }
 
 type ProblemOf = (field: string) => string | undefined;
@@ -356,7 +372,8 @@ function InFolder(common: Common) {
       channel_id: await common.channelId(),
       workspace: { kind: "folder", path },
     });
-    common.done(project, name.trim(), then);
+    const session = common.isSent ? undefined : await sessionFor(project, then);
+    common.done({ project, name: name.trim(), then, session });
   };
   return (
     <div className="making" ref={place}>
@@ -599,7 +616,12 @@ function FromRepository({
       noteAttempt(project, setup);
       // Whoever has gone somewhere else stays there.
       const isHere = there.current;
-      if (isHere) common.done(project, its, then);
+      if (draft?.message) outbox.addToDraft(draftOfNew(project), draft.message);
+      const session =
+        isHere && !common.isSent
+          ? await sessionFor(project, then, made)
+          : undefined;
+      if (isHere) common.done({ project, name: its, then, session });
       const asked: Draft = {
         name: common.name,
         channel: channel_id,
@@ -610,12 +632,11 @@ function FromRepository({
         opens: chosenThen,
         message: "",
       };
-      if (draft?.message) outbox.addToDraft(draftOfNew(project), draft.message);
       made.then(
         () => {
           if (!isHere) tellMade(project, its);
         },
-        (error) => takeBack(project, its, asked, error),
+        (error) => takeBack({ project, name: its, session }, asked, error),
       );
     } catch (error) {
       if (!there.current)
@@ -761,23 +782,49 @@ function tellMade(project: string, name: string): void {
 }
 
 /**
+ * A coding tool or a terminal gets a session at once. Undefined when there is
+ * none: for a conversation it comes with the first message.
+ */
+async function sessionFor(
+  project: string,
+  then: Then,
+  made?: Promise<unknown>,
+): Promise<string | undefined> {
+  if (then === "talk") return undefined;
+  try {
+    return await beginWith(project, then);
+  } catch (error) {
+    // Git was faster, and has failed. What it says is said in the form.
+    if (hasCode(error, "project_not_found")) await made;
+    // The project is there all the same, and the work can start in it.
+    return undefined;
+  }
+}
+
+/**
  * Git could not make the folder after all, and the engine has taken the project
- * back. Whoever is on its screen comes back to the form, with what they typed.
- * Everybody else finds that in the form when they open it.
+ * back, with its session. Whoever is on their screen comes back to the form, with
+ * what they typed. Everybody else finds that in the form when they open it.
  */
 function takeBack(
-  project: string,
-  name: string,
+  { project, name, session }: Omit<Made, "then">,
   draft: Draft,
   error: unknown,
 ): void {
   forgetWork(project);
   noteAttempt(project, undefined);
-  const line = draftOfNew(project);
-  keepUnmade({ ...draft, message: outbox.draft(line) }, error);
-  outbox.forget(line.session);
+  const lines = [draftOfNew(project), ...(session ? [{ session }] : [])];
+  const written = lines.map((line) => outbox.draft(line)).filter(Boolean);
+  keepUnmade({ ...draft, message: written.join("\n\n") }, error);
+  for (const line of lines) outbox.forget(line.session);
   const form = placeOf.newProject(draft.channel);
-  if (location.hash === placeOf.newIn(project)) location.replace(form);
+  const here = location.hash;
+  const itself = session && placeOf.session(session);
+  if (
+    here === placeOf.newIn(project) ||
+    (itself && (here === itself || here.startsWith(`${itself}/`)))
+  )
+    location.replace(form);
   else
     toast({
       text: `${name} was not made. ${explain(error)}`,

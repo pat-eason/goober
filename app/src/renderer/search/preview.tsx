@@ -28,6 +28,7 @@ import { ago, onDay } from "../home/when.ts";
 import { Avatar } from "../identifiers/marks.tsx";
 import {
   FolderPath,
+  isNamesake,
   marked,
   Name,
   plainName,
@@ -266,7 +267,7 @@ function Thing({
           </h2>
           <p className="note">
             Thread in {plainSession(session)}
-            <InProject id={session.project_id} known={known} />
+            <InProject session={session} known={known} />
           </p>
           <Doing burst={burst} />
           {last_message ? (
@@ -287,7 +288,7 @@ function Thing({
           <p className="note">
             {thread && <>{plainSession(thread, "A thread")}, in this session</>}
             {!thread && "Session"}
-            <InProject id={session.project_id} known={known} />
+            <InProject session={session} known={known} />
           </p>
           <Said message={message} known={known} now={now} words={words} />
         </>
@@ -409,15 +410,19 @@ function Thing({
   }
 }
 
-const InProject = ({ id, known }: { id: string; known: Known }) => {
-  const project = known.projects.get(id);
-  return project && <> in {plainName(project.name)}</>;
+/** Not when that has the same name, which is there already. */
+const InProject = ({ session, known }: { session: Session; known: Known }) => {
+  const project = known.projects.get(session.project_id);
+  return (
+    project &&
+    !isNamesake(session, project) && <> in {plainName(project.name)}</>
+  );
 };
 
 const Where = ({ session, known }: { session: Session; known: Known }) => (
   <p className="note">
     {session.state === "open" ? "Session" : `Session, ${session.state},`}
-    <InProject id={session.project_id} known={known} />
+    <InProject session={session} known={known} />
   </p>
 );
 

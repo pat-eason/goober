@@ -3,7 +3,7 @@
 // or closed.
 
 import { StartScreen } from "../home/home.tsx";
-import { Name, SessionName } from "../identifiers/names.tsx";
+import { isNamesake, Name, SessionName } from "../identifiers/names.tsx";
 import { GoOn } from "../session/go-on.tsx";
 import { NewWork, SessionWork } from "../session/screen.tsx";
 import { ChannelSettings } from "../settings/channel.tsx";
@@ -107,10 +107,14 @@ function OfSession({ id, settings }: { id: string; settings: boolean }) {
     <>
       <Trail
         parts={[
-          {
-            name: <Name of={project.name} />,
-            href: placeOf.projectPage(project.id),
-          },
+          ...(isNamesake(session, project)
+            ? []
+            : [
+                {
+                  name: <Name of={project.name} />,
+                  href: placeOf.projectPage(project.id),
+                },
+              ]),
           { name: <SessionName of={session} />, href: placeOf.session(id) },
           SETTINGS_PAGE,
         ]}

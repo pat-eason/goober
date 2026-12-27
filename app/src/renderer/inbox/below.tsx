@@ -126,9 +126,11 @@ function NewsLine({ news, time }: { news: InboxNews; time: number }) {
   const { busy, problem, run } = useAction();
   const go = wayToNews(news);
   const tool = about.tool === null ? "" : nameOf(about.tool);
+  // Often a project has the name of its only session, and that comes behind it.
+  const session = names.session === names.project ? null : names.session;
   const what = (
     <>
-      <What title={title} about={names.thread ?? names.session ?? tool} />
+      <What title={title} about={names.thread ?? session ?? tool} />
       <ProjectOf id={project_id} />
       <Since since={at} time={time} />
     </>

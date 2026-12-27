@@ -192,7 +192,16 @@ test("sidebar_menu: it starts a terminal and a coding tool in the row it belongs
   await expect(desk.tab(TOOL)).toBeVisible();
   const [run] = (await ws.call("coding_run.list", {})).items;
   expect(run?.project_id).toBe(id);
-  expect(await hash(ws)).toBe(`#/projects/project/${id}/new`);
+  // It had no session yet, and has one with its own name now.
+  expect(await hash(ws)).toContain(
+    `#/projects/session/${run?.session_id}/run/`,
+  );
+  const begun = await ws.call("session.get", { id: run?.session_id as string });
+  expect(begun).toMatchObject({
+    project_id: id,
+    title: { text: "Gift cards" },
+    agents: [],
+  });
 });
 
 test("session_and_tab_keys: from one session to the next, also out of a terminal", async ({

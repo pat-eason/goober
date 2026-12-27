@@ -3,7 +3,7 @@
 // its button does elsewhere, and is called the same. What moves a folder away is
 // the last one, by itself, and asks first.
 
-import type { Place, Project, Session } from "@goober/protocol";
+import type { Project, Session } from "@goober/protocol";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -20,12 +20,11 @@ import {
   SessionName,
   written,
 } from "../identifiers/names.tsx";
-import { lastSessionOf } from "../session/last.ts";
+import { startIn, startThere } from "../session/start-in.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { Icon } from "../shell/icons.tsx";
 import { lookIfOld, lookOnce, useLooks } from "../tools/found.ts";
 import { RUNNABLE, TOOL_NAMES } from "../tools/names.ts";
-import { areaOf } from "../workarea/data/areas.ts";
 import {
   type Anchor,
   anchorOf,
@@ -33,7 +32,6 @@ import {
   type MenuGroup,
   type MenuItem,
 } from "../workarea/menu.tsx";
-import { goAndStart } from "../workspaces/making.ts";
 import { canGo, goWords, RemoveDialog } from "../workspaces/remove-dialog.tsx";
 import { installed } from "../workspaces/then-open.tsx";
 import type { Work } from "../workspaces/when-ready.ts";
@@ -200,18 +198,14 @@ function NameField({
 
 // What can be started in both ----------------------------------------------------
 
-/** Go to where the user was last in the project, and start it there. */
-async function startIn(project: string, work: Work, session?: string) {
-  const last = session ?? (await lastSessionOf(project));
-  const place: Place =
-    last === undefined ? { new: project } : { session: last };
-  const address =
-    last === undefined ? placeOf.newIn(project) : placeOf.session(last);
-  await goAndStart(address, areaOf(place), project, work);
-}
-
 function startsIn(project: string, session?: string): MenuItem[] {
   const tools = installed(useLooks.getState());
+  const start = (work: Work) =>
+    tell(
+      session === undefined
+        ? startIn(project, work)
+        : startThere(session, project, work),
+    );
   return [
     {
       id: "new-session",
@@ -221,13 +215,13 @@ function startsIn(project: string, session?: string): MenuItem[] {
     {
       id: "terminal",
       name: "New terminal",
-      run: () => tell(startIn(project, "terminal", session)),
+      run: () => start("terminal"),
     },
     ...tools.map(
       (tool): MenuItem => ({
         id: tool,
         name: `Start ${TOOL_NAMES[tool]}`,
-        run: () => tell(startIn(project, tool, session)),
+        run: () => start(tool),
       }),
     ),
   ];

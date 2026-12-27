@@ -78,10 +78,6 @@
   margin-block-start: var(--space-3);
 }
 
-.start-with-keys {
-  color: var(--color-ink-soft);
-}
-
 /* What goes on in a session, at the end of its row in the sidebar. It stands
    still there: what moves is the tab that the row leads to. */
 .row-state {

@@ -2,10 +2,11 @@
 // repositories, an engine of its own and stand-ins for the tools.
 
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { CodingRun, Project } from "@goober/protocol";
+import type { CodingRun, Project, Session } from "@goober/protocol";
 import type { Page } from "@playwright/test";
+import { drawerOf } from "./drawer.ts";
 import { SlowGit } from "./slow-git.ts";
 import { Installed } from "./stand-ins.ts";
 import { Run, TOOL } from "./tools.ts";
@@ -24,6 +25,9 @@ const line = (page: Page) => page.locator(".copy-line");
 const panel = (page: Page) => page.locator(".workspace-panel");
 const tabs = (page: Page) => page.locator(".tab-bar [role=tab]");
 const message = (page: Page) => page.getByLabel("Message for a new session");
+/** In a session that began with a tool, before anybody takes part. */
+const question = (page: Page) => page.getByLabel("Message for your agents");
+const trail = (page: Page) => page.locator(".trail");
 const projectName = (page: Page) => page.getByLabel("Project name");
 const branchField = (page: Page) => page.getByLabel("Branch", { exact: true });
 const hash = (page: Page) => page.evaluate(() => location.hash);
@@ -62,6 +66,17 @@ async function projectCalled(ws: Workspace, name: string): Promise<Project> {
     })
     .toBe(true);
   return found as Project;
+}
+
+const sessionsOf = async (ws: Workspace, project: string): Promise<Session[]> =>
+  (await ws.call("session.list", {})).items.filter(
+    ({ project_id }) => project_id === project,
+  );
+
+/** The one that a project begins with. */
+async function sessionOf(ws: Workspace, project: string): Promise<Session> {
+  await expect.poll(async () => (await sessionsOf(ws, project)).length).toBe(1);
+  return (await sessionsOf(ws, project))[0] as Session;
 }
 
 const runs = async (ws: Workspace): Promise<CodingRun[]> =>
@@ -105,26 +120,31 @@ test("create_lands_in_work_area: a name and Enter, and the coding tool runs in i
 
   // At work at once, while git is still at it. The line says what goes on.
   const project = await projectCalled(ws, "ABC-123 Gift cards");
-  await expect(page.locator("main h1")).toHaveText("New session");
-  expect(await hash(page)).toBe(`#/projects/project/${project.id}/new`);
+  const session = await sessionOf(ws, project.id);
+  await expect.poll(() => hash(page)).toBe(`#/projects/session/${session.id}`);
   await expect(line(page)).toContainText("Making the copy.");
   await expect(line(page)).toContainText(`${TOOL} starts when it's done.`);
+  // It is called like the project, and that is said once.
+  expect(session.title).toEqual({ text: "ABC-123 Gift cards" });
+  await expect(page.locator("main h1")).toHaveText("ABC-123 Gift cards");
+  await expect(trail(page)).toHaveText("ABC-123 Gift cards");
   await slow.begun();
   expect(await runs(ws)).toEqual([]);
   expect(await violations(page)).toEqual([]);
   // What is written meanwhile stays, and nothing takes the keyboard from it.
-  await message(page).fill("Half a thought");
+  await question(page).fill("Half a thought");
   // The page about the copy is one click away, and so is the way back.
   await line(page).getByRole("link", { name: "Details" }).click();
   await expect(panel(page)).toContainText("Setting up the workspace");
   await page.goBack();
-  await expect(message(page)).toHaveValue("Half a thought");
+  await expect(question(page)).toHaveValue("Half a thought");
 
   await slow.works();
   const run = await onlyRun(ws);
   await expect(line(page)).toHaveCount(0);
   await expect(tabs(page)).toHaveCount(2);
-  await expect(message(page)).toHaveValue("Half a thought");
+  await expect(question(page)).toHaveValue("Half a thought");
+  expect((await runs(ws))[0]?.session_id).toBe(session.id);
   const { argv, cwd } = await callOf(ws, run);
   expect(cwd).toBe(pathOf(project));
   // An option for its hooks and the id of its conversation. No text.
@@ -133,11 +153,103 @@ test("create_lands_in_work_area: a name and Enter, and the coding tool runs in i
   expect(await git(cwd, "branch", "--show-current")).toBe(
     "goober/abc-123-gift-cards",
   );
+  // Nobody has joined by themselves, and nobody was asked anything.
+  expect((await sessionOf(ws, project.id)).agents).toEqual([]);
   expect(await ws.requests()).toEqual([]);
 
   // The next one from here begins the same way.
   await openForm(ws, made);
   await expect(page.getByRole("radio", { name: TOOL })).toBeChecked();
+});
+
+test("create_lands_in_work_area: what a tool changes, and the agents to ask about it, are in one place", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const { page } = ws;
+  await openForm(ws, made);
+  await page.getByRole("radio", { name: TOOL }).check();
+  await projectName(page).fill("Gift cards");
+  await projectName(page).press("Enter");
+  const run = await onlyRun(ws);
+  const project = await projectCalled(ws, "Gift cards");
+  const { id } = await sessionOf(ws, project.id);
+  await expect(tabs(page).nth(1)).toHaveAttribute("aria-selected", "true");
+  const { cwd } = await callOf(ws, run);
+  await writeFile(join(cwd, "gift.txt"), "Ten dollars\n");
+  await page.keyboard.press("Meta+Alt+b");
+  await expect(drawerOf(page)).toContainText("gift.txt");
+
+  // The tab in use is behind the one name that both have.
+  await expect(trail(page)).toHaveText(`Gift cards/${TOOL}`);
+  await tabs(page).first().click();
+  await expect(trail(page)).toHaveText("Gift cards");
+  await expect(page.locator(".session")).toContainText(
+    "Ask your agents about this work",
+  );
+  await expect(page.locator(".session")).toContainText(
+    "joins and answers when you send something.",
+  );
+  expect(await violations(page)).toEqual([]);
+
+  // They join with the first message and not before.
+  await question(page).fill("Is the amount right?");
+  expect((await sessionOf(ws, project.id)).agents).toEqual([]);
+  await ws.script([{ text: ["Ten is what you wanted."] }]);
+  await question(page).press("Enter");
+  await expect(page.locator(".session")).toContainText(
+    "Ten is what you wanted.",
+  );
+  await ws.quiet(id);
+  expect((await sessionOf(ws, project.id)).agents).toHaveLength(1);
+  const next = page.locator(".session .composer textarea");
+  await expect(next).toHaveValue("");
+  await expect(next).toBeFocused();
+  expect(await ws.requests()).toHaveLength(1);
+});
+
+test("new_session_tools: a session begins with a tool or a terminal, once and with its own name", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const { page } = ws;
+  await openForm(ws, made);
+  await page.getByRole("radio", { name: "Your agents" }).check();
+  await projectName(page).fill("Gift cards");
+  await projectName(page).press("Enter");
+  const { id } = await projectCalled(ws, "Gift cards");
+  await expect.poll(() => stateOf(ws, id)).toBe("ready");
+  const start = page.getByRole("group", { name: "Start with" });
+  await message(page).fill("Half a thought");
+
+  // The first one is the project itself. Two clicks are one session.
+  await button(page, TOOL).dblclick();
+  await onlyRun(ws);
+  const [first, ...more] = await sessionsOf(ws, id);
+  expect(more).toEqual([]);
+  expect(first).toMatchObject({ title: { text: "Gift cards" }, agents: [] });
+  await expect
+    .poll(() => hash(page))
+    .toContain(`#/projects/session/${first?.id}/run/`);
+  await tabs(page).first().click();
+  await expect(question(page)).toHaveValue("Half a thought");
+
+  // Those after it are called what they began with.
+  for (const name of ["Terminal", "Terminal 2"]) {
+    await ws.open("projects", "project", id, "new");
+    await expect(start).toBeVisible();
+    await start.getByRole("button", { name: "Terminal" }).click();
+    await expect(page.locator("main h1")).toHaveText(name);
+    await expect(trail(page)).toHaveText(/^Gift cards\/Terminal( 2)?\/./);
+  }
+  expect(await sessionsOf(ws, id)).toHaveLength(3);
+  expect(await ws.requests()).toEqual([]);
+  // Going back leads through its tabs to what was before, and not to another new
+  // session.
+  await page.goBack();
+  await expect(tabs(page).first()).toHaveAttribute("aria-selected", "true");
+  await page.goBack();
+  await expect(page.locator("main h1")).toHaveText("Terminal");
 });
 
 test("unmade: git fails while somebody is at work, and one button makes it after all", async ({
@@ -154,8 +266,8 @@ test("unmade: git fails while somebody is at work, and one button makes it after
   const { id } = await projectCalled(ws, "Gift cards");
   await slow.begun();
   await ws.script([{ text: ["With the total."] }]);
-  await message(page).fill("Where do we start?");
-  await button(page, "Start").click();
+  await question(page).fill("Where do we start?");
+  await button(page, "Send").click();
   const session = await ws.begun();
   await ws.quiet(session);
   const next = page.locator(".session .composer textarea");
@@ -262,9 +374,11 @@ test("unmade: nothing was begun in it, so the form comes back with all that was 
   await projectName(page).fill("Gift cards");
   await branchField(page).fill("feature/gift");
   await branchField(page).press("Enter");
-  const { workspace } = await projectCalled(ws, "Gift cards");
+  const { id, workspace } = await projectCalled(ws, "Gift cards");
   await slow.begun();
-  await message(page).fill("Half a thought");
+  // Its session is there already, and has nothing in it that anybody would miss.
+  await sessionOf(ws, id);
+  await question(page).fill("Half a thought");
   await slow.fails();
 
   await expect(page.locator(".page h1")).toHaveText("New project");
@@ -279,6 +393,7 @@ test("unmade: nothing was begun in it, so the form comes back with all that was 
     "The message you had begun is kept.",
   );
   expect(await projects(ws)).toEqual([]);
+  expect(await sessionsOf(ws, id)).toEqual([]);
   expect(await slow.branches()).toEqual(["main", "release"]);
   expect(existsSync((workspace.path as { text: string }).text)).toBe(false);
   expect((await ws.call("terminal.list", {})).items).toEqual([]);
@@ -289,5 +404,5 @@ test("unmade: nothing was begun in it, so the form comes back with all that was 
   await expect.poll(() => stateOf(ws, again.id)).toBe("ready");
   await expect(tabs(page)).toHaveCount(2);
   await tabs(page).first().click();
-  await expect(message(page)).toHaveValue("Half a thought");
+  await expect(question(page)).toHaveValue("Half a thought");
 });

@@ -5,7 +5,7 @@
 import type { Project, Session } from "@goober/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { WithDrawer } from "../drawer/drawer.tsx";
-import { Name, SessionName } from "../identifiers/names.tsx";
+import { isNamesake, Name, SessionName } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { call } from "../shell/engine.ts";
@@ -51,12 +51,14 @@ export function SessionWork({
         <Trail
           parts={[
             nameOf(project),
-            tab === undefined
-              ? { name: <SessionName of={session} /> }
-              : {
-                  name: <SessionName of={session} />,
-                  href: placeOf.thread(id),
-                },
+            ...(isNamesake(session, project)
+              ? []
+              : [
+                  {
+                    name: <SessionName of={session} />,
+                    ...(tab !== undefined && { href: placeOf.thread(id) }),
+                  },
+                ]),
             ...(tab === undefined ? [] : [{ name: tab }]),
           ]}
         />
