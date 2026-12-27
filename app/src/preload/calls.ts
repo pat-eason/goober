@@ -136,6 +136,7 @@ import type {
   ResetSettings,
   ResizeTerminal,
   RestoredThread,
+  ResumeCodingRun,
   RetrySetup,
   ReviewTasks,
   RunTasks,
@@ -173,6 +174,7 @@ import type {
   ShownDecision,
   SpawnTerminal,
   SpendLimits,
+  StartCodingRun,
   StartHandoff,
   TakeBackInboxItem,
   TakeProgram,
@@ -363,6 +365,15 @@ export interface Calls {
   "terminal.rename": Call<RenameTerminal, Versioned<Terminal>>;
   "coding_run.get": Call<ById, Versioned<CodingRun>>;
   "coding_run.list": Call<ListCodingRuns, Page<CodingRun>>;
+  // Only for what the user does. From here neither has a text for the tool: what it
+  // should do is typed into its terminal, or is handed off.
+  "coding_run.start": Call<Omit<StartCodingRun, "brief">, Versioned<CodingRun>>;
+  // It keeps the conversation, and is refused while anything goes on.
+  "coding_run.park": Call<ById, Versioned<CodingRun>>;
+  "coding_run.resume": Call<
+    Omit<ResumeCodingRun, "prompt">,
+    Versioned<CodingRun>
+  >;
   // Whenever its terminal is in front of the user, and only then.
   "coding_run.seen": Call<ById, Empty>;
   "coding_tool.check": Call<CheckCodingTool, CodingToolChecked>;

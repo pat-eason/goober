@@ -24,15 +24,9 @@ const LATER = [
   "tasks_open",
   "too_many_tasks",
   "tool_unknown",
-  // Starting a coding tool, parking its run and going on with it.
-  "folder_not_in_project",
+  // Starting a coding tool with a text.
   "prompt_empty",
   "prompt_too_long",
-  "run_background_unknown",
-  "run_busy",
-  "run_has_background_work",
-  "run_not_running",
-  "session_id_unverified",
   "workspace_has_run",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",

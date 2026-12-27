@@ -303,6 +303,11 @@ export type StartCodingRun = {
    */
   brief?: string;
   /**
+   * Which tool, such as `codex`. Left out, it is the project's own, or else
+   * that of the settings.
+   */
+  tool?: string;
+  /**
    * The folder to work in: one inside of the project's workspace or of one of
    * its build worktrees. Left out, it is the workspace.
    */

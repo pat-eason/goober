@@ -88,6 +88,9 @@ export const activityOf = ({
   };
 };
 
+const keyOf = (place: Place | null): string =>
+  place === null ? "nowhere" : placeKey(place);
+
 class ProjectMarks {
   readonly #asked: Asked<ReadonlyMap<string, PlaceState>>;
   /** As the engine said it, to tell whether a place has changed. */
@@ -109,8 +112,9 @@ class ProjectMarks {
 
   readonly watch: Asked<unknown>["watch"];
 
-  readonly of = (place: Place): PlaceState =>
-    this.#asked.now()?.get(placeKey(place)) ?? NOTHING;
+  /** Null for what has no tab anywhere. */
+  readonly of = (place: Place | null): PlaceState =>
+    this.#asked.now()?.get(keyOf(place)) ?? NOTHING;
 
   /** Where nothing is new it stays the same object, and nobody draws again. */
   #keep(found: readonly PlaceMarks[]): ReadonlyMap<string, PlaceState> {
@@ -118,8 +122,7 @@ class ProjectMarks {
     const said = new Map<string, string>();
     const places = new Map<string, PlaceState>();
     for (const each of found) {
-      if (each.place === null) continue;
-      const key = placeKey(each.place);
+      const key = keyOf(each.place);
       const words = JSON.stringify(each);
       const old = this.#said.get(key) === words ? before?.get(key) : undefined;
       said.set(key, words);
@@ -164,6 +167,24 @@ export const useActivity = (
   place: Place,
   project: string | undefined,
 ): Activity => usePlace(place, project, ({ activity }) => activity);
+
+/**
+ * What goes on in a project and in none of its sessions: beside the page of a new
+ * one, or without a tab. What waits there is left out: the row of the project has a
+ * button for whatever waits in it.
+ */
+export function useOutsideSessions(project: string): Activity {
+  const marks = marksOf(project);
+  const read = () => {
+    const [beside, nowhere] = [marks.of({ new: project }), marks.of(null)];
+    const sum = (part: "unsure" | "runs" | "terminals") =>
+      beside.activity[part] + nowhere.activity[part];
+    return `${sum("unsure")} ${sum("runs")} ${sum("terminals")}`;
+  };
+  const found = useSyncExternalStore(marks.watch, read, read);
+  const [unsure = 0, runs = 0, terminals = 0] = found.split(" ").map(Number);
+  return { waiting: 0, unsure, runs, terminals };
+}
 
 /**
  * What waits in the tabs of these sessions, as `thingOf` writes it. It is the same

@@ -154,6 +154,11 @@
   padding-inline-end: 68px;
 }
 
+/* One dot is enough, and what waits is more important. */
+.tree-line:has(> .tree-waiting) .row-state {
+  display: none;
+}
+
 .tree-session {
   padding-inline-start: 33px;
 }

@@ -125,7 +125,9 @@ pub(super) fn list(
     })
 }
 
-/// Settle where a run works, and make sure that it is alone there.
+/// Settle where a run works, and make sure that it is alone there if it `has_text`.
+/// Then it changes files at once. Without one it does nothing until the user types
+/// something, and how many of these they have in one folder is theirs to say.
 ///
 /// In the transaction that enters the run or says that it goes on. What removes
 /// a workspace looks at the rows of runs in a transaction of its own, and so
@@ -137,9 +139,10 @@ pub(super) fn settle(
     project: &str,
     folder: Option<&str>,
     itself: Option<&str>,
+    has_text: bool,
 ) -> Result<(Id, String), WorkspaceError> {
     let at = place(db, project, folder)?;
-    if at_work(db, project, &at.root, itself)?.is_some() {
+    if has_text && at_work(db, project, &at.root, itself)?.is_some() {
         return Err(refused(
             "workspace_has_run",
             "a coding run is at work in this workspace already; park or end it first",

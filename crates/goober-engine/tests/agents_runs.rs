@@ -1,6 +1,7 @@
 //! Starting, parking and resuming a coding tool, with a stand-in for it.
 
 mod agents;
+mod codex;
 mod common;
 mod delivery;
 mod projws;
@@ -9,7 +10,7 @@ mod workspace;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use agents::Yard;
+use agents::{Tool, Yard};
 use common::wait_for;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -117,9 +118,9 @@ fn coding_cwd_not_ready() {
 
 /// Also when many ask at the same moment.
 #[test]
-fn one_run_for_each_workspace() {
+fn one_run_with_a_text_for_each_workspace() {
     let mut yard = Yard::new();
-    let params = yard.params(json!({}));
+    let params = yard.params(json!({"brief": "Fix the tests"}));
     let mut client = yard.scene.engine.enter();
     for number in 1..=6 {
         client.send(&json!({"id": number, "method": "coding_run.start", "params": params}));
@@ -138,7 +139,9 @@ fn one_run_for_each_workspace() {
     let runs = yard.scene.app.query("SELECT id, state FROM coding_run");
     assert_eq!(runs.len(), 1);
     let run = runs[0][0].clone();
-    yard.until(&run, "idle");
+    let found = yard.get(&run);
+    Tool::of(&yard, &found).done();
+    yard.until(&run, "done");
 
     // Another project has a workspace of its own.
     let (other, _) = yard.another("shed");
@@ -151,7 +154,8 @@ fn one_run_for_each_workspace() {
         answer["error"].is_null().then_some(())
     });
     let (third, _tool) = yard.start(json!({}));
-    assert_eq!(yard.resume_refused(&run, json!({})), "workspace_has_run");
+    let go_on = json!({"prompt": "Go on"});
+    assert_eq!(yard.resume_refused(&run, go_on), "workspace_has_run");
     assert_eq!(yard.get(&run)["state"], "parked");
     yard.until(&third, "idle");
     let list = yard.scene.app.call(
@@ -163,6 +167,33 @@ fn one_run_for_each_workspace() {
     let rest = yard.scene.app.call("coding_run.list", rest);
     assert_eq!(rest["items"][0]["id"], json!(run));
     assert_eq!(rest["items"].as_array().map(Vec::len), Some(1));
+}
+
+/// The user types what each of them does, so they can have several in one folder.
+#[test]
+fn runs_without_a_text_beside_each_other() {
+    let mut yard = Yard::new();
+    let codex = yard.home().join("bin/codex");
+    codex::install(&codex);
+    let (first, mut tool) = yard.start(json!({}));
+    tool.prompted();
+    yard.until(&first, "working");
+    // Another tool than that of the project, and the same one once more.
+    let (second, _codex) = yard.start(json!({"tool": "codex"}));
+    assert_eq!(yard.get(&second)["tool"], "codex");
+    let (third, _tool) = yard.start(json!({}));
+    assert_eq!(yard.get(&third)["tool"], "claude");
+    yard.until(&third, "idle");
+    assert_eq!(yard.get(&first)["state"], "working");
+    // One that ended comes back beside them as well.
+    yard.park(&third);
+    yard.resume(&third, json!({}));
+    yard.until(&third, "idle");
+    // What starts to change files at once does not.
+    let text = json!({"brief": "Fix the tests"});
+    assert_eq!(yard.start_refused(text), "workspace_has_run");
+    let unknown = json!({"tool": "vim"});
+    assert_eq!(yard.start_refused(unknown), "coding_tool_unknown");
 }
 
 /// A workspace that a run is in cannot be taken away.

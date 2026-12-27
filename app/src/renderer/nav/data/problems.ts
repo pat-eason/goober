@@ -152,6 +152,15 @@ const SENTENCES: Record<string, string> = {
     "This version of the coding tool doesn't take what Goober passes to it. Update it, and try again.",
   login_shell_silent:
     "Your login shell didn't finish starting, so Goober couldn't look for anything. Open a new terminal window to see what it waits for.",
+  folder_not_in_project:
+    "The folder that this coding tool worked in isn't there any more, or doesn't belong to the project now.",
+  run_busy: "This coding tool is at work.",
+  run_has_background_work: "Something still goes on in this coding tool.",
+  run_background_unknown:
+    "Goober can't tell whether something still goes on in this coding tool.",
+  run_not_running: "This coding tool has ended already.",
+  session_id_unverified:
+    "Goober doesn't know which conversation this coding tool was in, so it can't go on with it. In a new one you can choose from the older ones yourself.",
   coding_tool_path_invalid:
     "Enter the full path. It begins with / or ~/, and has no quotes around it.",
   coding_tool_path_missing:

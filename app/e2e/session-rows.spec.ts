@@ -56,9 +56,9 @@ const cat = async (ws: Workspace, project_id: string): Promise<string> => {
 const stateOf = (row: Locator, words: string): Promise<string | undefined> =>
   row.evaluateAll((rows, words) => {
     const mark = rows[0]?.querySelector(".tab-mark");
-    if (!mark) return undefined;
     const said = rows[0]?.querySelector(words)?.textContent;
-    return `${mark.getAttribute("data-state")}${said}`;
+    if (!mark && !said) return undefined;
+    return `${mark?.getAttribute("data-state") ?? "no mark"}${said}`;
   }, words);
 /** With what a screen reader says. */
 const stateIn = (page: Page, name: string) =>
@@ -78,7 +78,7 @@ test("sidebar_marks: what runs in a session and what waits there is on its row, 
     expect.poll(() => stateIn(page, "Receipts")).toBe(words);
 
   await bring(other, "terminal", await cat(ws, desk.project));
-  await says("works, a terminal is running");
+  await says("no mark, a terminal is running");
   const run = await startRun(ws, desk.project);
   await bring(other, "coding_run", run.id);
   await run.works();
@@ -116,7 +116,7 @@ test("sidebar_marks: what runs in a session and what waits there is on its row, 
   await run.answered();
   await says("works, a coding agent is at work");
   await run.ends();
-  await says("works, a terminal is running");
+  await says("no mark, a terminal is running");
 });
 
 test("sidebar_waiting_same_rule: the row counts the tabs that wait, and no others", async ({

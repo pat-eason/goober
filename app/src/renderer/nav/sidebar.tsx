@@ -12,7 +12,12 @@ import { Name, plainName, SessionName } from "../identifiers/names.tsx";
 import { WaitingCount } from "../inbox/count.tsx";
 import { WaitingInProject } from "../inbox/on-project.tsx";
 import { SearchButton, SmallSearchButton } from "../search/button.tsx";
-import { RowState, stateOfMore, useSessionState } from "../session/state.tsx";
+import {
+  RowState,
+  stateOfMore,
+  useProjectState,
+  useSessionState,
+} from "../session/state.tsx";
 import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
 import { SettingsNav } from "../settings/settings.tsx";
 import { useRoute } from "../shell/routes.ts";
@@ -182,6 +187,7 @@ function ProjectItem({
     ({ id }, at) => at < MOST_SESSIONS || id === session,
   );
   const { id, name, color, icon } = project;
+  const state = useProjectState(id);
   return (
     <li>
       <div className="tree-line">
@@ -192,6 +198,7 @@ function ProjectItem({
         >
           <ProjectMark color={color} icon={icon} />
           <Name of={name} />
+          {state !== undefined && <RowState state={state} />}
         </a>
         <WaitingInProject project={project} sessions={sessions} />
         <a
