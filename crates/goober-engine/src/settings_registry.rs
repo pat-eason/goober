@@ -274,6 +274,9 @@ pub const SETTINGS: &[Spec] = &[
     // the chat reads or writes them.
     Spec::new(chat::BURST_ASK, Spending, SettingType::Limit).user_only(),
     Spec::new(chat::DAILY_STOP, Spending, SettingType::Limit).user_only(),
+    // In requests: what a monthly plan of the user's pays for has no amount.
+    Spec::new(chat::PLAN_BURST, Spending, SettingType::Limit).user_only(),
+    Spec::new(chat::PLAN_DAILY, Spending, SettingType::Limit).user_only(),
 
     Spec::new("onboarding.done", Onboarding, switch(false)).for_good(),
     Spec::new("onboarding.tour_seen", Onboarding, switch(false)).for_good(),
@@ -497,7 +500,7 @@ impl Spec {
                 })?;
                 Ok(Checked::Plain(json!(text), stored))
             }
-            SettingType::Limit => Err(wrong_type("set with limits.set")),
+            SettingType::Limit => Err(wrong_type("set with limits.set or limits.set_plan")),
         }
     }
 }

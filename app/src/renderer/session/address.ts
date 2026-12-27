@@ -11,6 +11,7 @@
 
 import type { TabKind } from "@goober/protocol";
 import { useEffect } from "react";
+import { takeKeys } from "../drawer/wanted.ts";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import {
   goTo,
@@ -206,7 +207,8 @@ function follow(area: Area, from: Element | null): () => void {
   const asLeft = (start: Element | null) =>
     quietly(() => {
       const tab = front();
-      if (tab && isFree(start)) area.turnTo(tab);
+      const isForDrawer = takeKeys(session);
+      if (tab && !isForDrawer && isFree(start)) area.turnTo(tab);
     });
   const show = (id: string, start: Element | null) =>
     quietly(() => void area.goTo(id, isFree(start)).catch(say));

@@ -429,7 +429,7 @@ method = "project.purge"
 class = 3
 group = "go"
 exposure = { assistant = true, mcp_look = false, mcp_change = true }
-does = "Deletes the names, the places, and the tasks of a closed project for good."
+does = "Deletes the names, the places, the tasks, and the plan documents of a closed project for good."
 screen = "projects/project"
 field = "delete-project"
 reason = "irreversible_bulk"
@@ -624,8 +624,8 @@ class = 1
 group = "find"
 exposure = { assistant = true, mcp_look = true, mcp_change = true }
 reads = true
-does = "Finds sessions, messages, projects, channels, agents, and files by their words."
-note = "For an outside tool without files, and with parts of messages that are as short as those of message.list."
+does = "Finds sessions, messages, projects, channels, agents, files, and plan documents by their words."
+note = "For an outside tool without files, and with parts of messages that are as short as those of message.list. Of a plan document it gets the title without keys, and no part of the text."
 
 [[entry]]
 method = "search.rebuild"

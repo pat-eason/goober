@@ -69,13 +69,16 @@ export function choicesFor(wait: InboxWait, now: number): readonly Choice[] {
 }
 
 /** "Back tomorrow at 9:00 AM". */
-export function backAt(until: number | null, now: number): string {
-  if (until === null) return "Back when it changes";
-  const days = dayOf(until) - dayOf(now);
-  const time = clock.format(until);
-  if (days <= 0) return `Back at ${time}`;
-  if (days === 1) return `Back tomorrow at ${time}`;
+export const backAt = (until: number | null, now: number): string =>
+  until === null ? "Back when it changes" : `Back ${comingAt(until, now)}`;
+
+/** "tomorrow at 9:00 AM", for a time that is still to come. */
+export function comingAt(then: number, now: number): string {
+  const days = dayOf(then) - dayOf(now);
+  const time = clock.format(then);
+  if (days <= 0) return `at ${time}`;
+  if (days === 1) return `tomorrow at ${time}`;
   // In a week it is the same day of the week as today.
-  const day = days < 7 ? weekday.format(until) : date.format(until);
-  return `Back on ${day} at ${time}`;
+  const day = days < 7 ? weekday.format(then) : date.format(then);
+  return `on ${day} at ${time}`;
 }

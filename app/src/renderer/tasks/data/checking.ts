@@ -75,13 +75,14 @@ export class Checks {
   async go(session: string): Promise<void> {
     const now = this.of(session);
     if (now?.step !== "asking" || now.preview.agent_id === null) return;
-    const { agent_id: agent, micro_usd } = now.preview;
+    const { agent_id: agent, micro_usd, on_plan } = now.preview;
     this.#set(session, { step: "comparing", agent });
     try {
       const { value } = await this.#source.check({
         session_id: session,
         thread_id: null,
         shown_micro_usd: micro_usd,
+        shown_on_plan: on_plan,
       });
       this.#set(session, { step: "over", result: value });
     } catch (error) {

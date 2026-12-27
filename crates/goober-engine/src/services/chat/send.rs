@@ -1,14 +1,18 @@
 //! Storing what the user says.
 
+use goober_chat::AgentId;
+use goober_chat::burst::Burst;
+use goober_chat::provider::ProviderId;
+use goober_chat::spend::Pays;
 use goober_protocol::chat::{ChatLimits, Message, SendMessage};
 use goober_protocol::message::Empty;
 use goober_protocol::workspace::{SessionState, Versioned};
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 
-use super::history::{Place, can_reply, lead};
+use super::history::{Place, can_reply, lead, members};
 use super::{Chat, ChatError, messages, settings};
 use crate::services::threads;
-use crate::services::workspace::{Participants, Rows, participants};
+use crate::services::workspace::{Participant, Participants, Rows, participants};
 
 /// A message of the user's.
 pub struct NewMessage {
@@ -178,7 +182,17 @@ impl Chat {
         let places = self
             .read(move |r| {
                 let all = participants(r, &session)?.ok_or_else(no_session)?;
-                ready(r, &all)?;
+                check_session_open(&all)?;
+                // Only if there is nobody who could be asked. The till holds
+                // back the others.
+                let mut paid = all.agents.iter().filter(|it| can_reply(it));
+                let mut paid = paid.by_ref().filter_map(pays).peekable();
+                if let Some(first) = paid.peek().copied() {
+                    let limits = settings::limits(r)?;
+                    if paid.all(|pays| limits.unset(pays)) {
+                        return Err(settings::not_chosen(first));
+                    }
+                }
                 let threads = r.rows(
                     "SELECT DISTINCT m.thread_id
                      FROM message AS m LEFT JOIN thread AS t ON t.id = m.thread_id
@@ -200,18 +214,44 @@ impl Chat {
     }
 }
 
-/// Whether anything can be sent in this session at all.
-fn ready(db: &impl Rows, all: &Participants) -> Result<(), ChatError> {
+fn check_session_open(all: &Participants) -> Result<(), ChatError> {
     if all.state != SessionState::Open {
         return Err(ChatError::refused(
             "session_closed",
             "the session is closed",
         ));
     }
-    if !settings::chosen(&settings::limits(db)?) {
-        return Err(settings::not_chosen());
+    Ok(())
+}
+
+/// How the replies of this agent are paid for.
+fn pays(agent: &Participant) -> Option<Pays> {
+    ProviderId::from_name(&agent.provider).map(ProviderId::pays)
+}
+
+/// Whether the user has chosen the limits that each of these agents needs. An
+/// agent on a plan needs others than one with a key. Those who are asked only
+/// later, by another agent, do not count here: the till holds their request, and
+/// then the user is asked in the conversation.
+fn check_limits(db: &impl Rows, all: &Participants, asked: &[Id]) -> Result<(), ChatError> {
+    let asked = all.agents.iter().filter(|agent| asked.contains(&agent.id));
+    for pays in asked.filter_map(pays) {
+        settings::check_chosen(db, pays)?;
     }
     Ok(())
+}
+
+/// Who is asked first about a message that names nobody but in its text.
+fn asked_in(
+    db: &impl Rows,
+    all: &Participants,
+    text: &str,
+    lead: &Id,
+) -> Result<Vec<Id>, StoreError> {
+    let mut burst = Burst::new(text, members(db, all)?, &AgentId::new(lead.as_str()));
+    std::iter::from_fn(|| burst.next_turn())
+        .map(|agent| Id::parse(agent.as_str()))
+        .collect()
 }
 
 fn nobody() -> ChatError {
@@ -229,7 +269,8 @@ pub(in crate::services) fn can_go_on(
     agent: &Id,
 ) -> Result<(), ChatError> {
     let all = participants(db, &place.session)?.ok_or_else(no_session)?;
-    ready(db, &all)?;
+    check_session_open(&all)?;
+    check_limits(db, &all, std::slice::from_ref(agent))?;
     threads::check_open(db, place)?;
     let here = all.agents.iter().any(|it| it.id == *agent && can_reply(it));
     here.then_some(()).ok_or_else(nobody)
@@ -271,16 +312,16 @@ fn store(
         ));
     }
     let all = participants(tx, &place.session)?.ok_or_else(no_session)?;
-    ready(tx, &all)?;
+    check_session_open(&all)?;
     threads::check_open(tx, &place)?;
-    lead(&all).ok_or_else(nobody)?;
+    let lead = lead(&all).ok_or_else(nobody)?;
     let here = |id: &Id| all.agents.iter().any(|it| it.id == *id && can_reply(it));
-    if to
-        .as_ref()
-        .is_some_and(|to| to.is_empty() || !to.iter().all(here))
-    {
-        return Err(nobody());
-    }
+    let asked = match &to {
+        Some(to) if to.is_empty() || !to.iter().all(here) => return Err(nobody()),
+        Some(to) => to.clone(),
+        None => asked_in(tx, &all, &text, &lead)?,
+    };
+    check_limits(tx, &all, &asked)?;
 
     let id = Id::new();
     let body = tx.text(ContentKind::MESSAGE, text);

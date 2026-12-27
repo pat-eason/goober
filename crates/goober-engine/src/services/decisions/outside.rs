@@ -175,7 +175,7 @@ fn own_terminal() -> DecisionError {
 
 /// That this tool may see the project. A project that is not shared with it is
 /// answered like one that is not there.
-fn check_shared(
+pub(in crate::services) fn check_shared(
     db: &impl Rows,
     pairing: &Id,
     project: &str,

@@ -115,7 +115,12 @@ pub(super) fn all(db: &impl Rows, agents: &Agents, now: Now) -> Result<Vec<Found
     }
     setups(db, &mut found)?;
     folders(db, &mut found)?;
-    if !found.iter().any(|it| it.kind == InboxKind::BurstDayLimit) {
+    // One that waits because of the limit for plans says nothing about this one.
+    let says_so = |it: &Found| {
+        matches!(&it.matter, Matter::Burst(burst)
+            if burst.question.as_ref().is_some_and(|it| it.code == "daily_stop"))
+    };
+    if !found.iter().any(says_so) {
         found.extend(day_limit(db, now.day)?);
     }
     decisions(db, now.at, &mut found)?;

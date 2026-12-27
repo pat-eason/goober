@@ -121,8 +121,8 @@ impl Http {
             ProviderId::Anthropic => ANTHROPIC,
             ProviderId::OpenAi => OPENAI,
             ProviderId::Fireworks => FIREWORKS,
-            // Has none that is the same for everybody.
-            ProviderId::LiteLlm => return Err(SetupError),
+            // Has none that is the same for everybody, or is not asked like this.
+            ProviderId::LiteLlm | ProviderId::ClaudePlan => return Err(SetupError),
         };
         Ok(Self {
             id,
@@ -333,6 +333,8 @@ fn client(names: Names, https_only: bool, read_timeout: Duration) -> Result<Clie
 fn auth(id: ProviderId, key: &Secret) -> Result<Option<(HeaderName, HeaderValue)>, ProviderError> {
     let bad = |_| ProviderError::BadKey;
     let (name, mut value) = match id {
+        // No key belongs to it, and it is never asked like this.
+        ProviderId::ClaudePlan => return Err(ProviderError::BadKey),
         ProviderId::LiteLlm if key.expose().is_empty() => return Ok(None),
         ProviderId::Anthropic => (
             HeaderName::from_static("x-api-key"),

@@ -43,6 +43,11 @@ export interface OpenOptions {
    * be typing somewhere else.
    */
   keyboard?: boolean;
+  /**
+   * Leave what is shown where it is, also where there is room for one pane only.
+   * For whoever says in words that the tab is there.
+   */
+  behind?: boolean;
   /** Which folder a file is in and how it is shown. Only a file has them. */
   flags?: LayoutTab["flags"];
 }
@@ -56,6 +61,7 @@ export async function openTab(
     area = areaOnDisplay(),
     keyboard = where !== "behind" &&
       !(typeof where === "object" && "beside" in where),
+    behind = where === "behind",
     flags = null,
   }: OpenOptions = {},
 ): Promise<void> {
@@ -70,8 +76,8 @@ export async function openTab(
     const { layout } = area.state();
     const shown = layout && tabFor(layout, tab);
     // In a narrow window there is one pane, and what was asked for is seen.
-    const isSeen = where !== "behind" && area.state().isNarrow;
-    if (shown === undefined || !(keyboard || isSeen)) return done;
+    const isSeen = keyboard || (area.state().isNarrow && !behind);
+    if (shown === undefined || !isSeen) return done;
     return Promise.all([done, area.goTo(shown.id, keyboard)]);
   });
 }

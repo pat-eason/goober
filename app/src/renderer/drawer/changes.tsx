@@ -23,6 +23,7 @@ import {
 } from "./data/changes.ts";
 import { useLook, useOpenFolder } from "./data/open.ts";
 import { changeTree, compareIn, hasStart } from "./data/view.ts";
+import { Lines } from "./lines.tsx";
 import { goodIn, Nothing, NotWatching, Trouble } from "./notes.tsx";
 import { type Opening, openingIn, selectedIn, useInFront } from "./opening.ts";
 import { type MarkProps, type PartProps, registerDrawerPart } from "./parts.ts";
@@ -375,27 +376,6 @@ function List({
         />
       )}
     </>
-  );
-}
-
-function Lines({
-  added,
-  removed,
-  title,
-}: {
-  added: number;
-  removed: number;
-  title?: string | undefined;
-}) {
-  return (
-    <span className="lines code" title={title}>
-      {added > 0 && (
-        <span className="lines-added">+{added.toLocaleString("en")}</span>
-      )}
-      {removed > 0 && (
-        <span className="lines-removed">−{removed.toLocaleString("en")}</span>
-      )}
-    </span>
   );
 }
 

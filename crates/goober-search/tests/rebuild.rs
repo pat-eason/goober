@@ -399,6 +399,15 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             ALTER TABLE burst DROP COLUMN question_requests;
+             ALTER TABLE burst DROP COLUMN question_requests_limit;
+             ALTER TABLE burst DROP COLUMN question_requests_more;
+             ALTER TABLE burst DROP COLUMN question_resets_at;
+             DROP TABLE plan_document_seen;
+             DROP TABLE plan_document_run;
+             DROP TABLE plan_document_proposal;
+             DROP TABLE plan_document_version;
+             DROP TABLE plan_document;
              DROP TABLE decision_asked;
              DROP TABLE decision_told;
              DROP TABLE decision_block;

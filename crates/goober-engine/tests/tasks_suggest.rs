@@ -269,7 +269,8 @@ fn tasks_prompt_line() {
     let last = |app: &mut Follower| app.requests("openai").pop().expect("a request");
     let has_line = |request: &Value| request["system"].to_string().contains("TASKS:");
     let price = app.value("project.tasks_suggest_price", json!({"id": project}));
-    assert_eq!(price, json!({"sessions": 0, "micro_usd": 0}));
+    let none = json!({"sessions": 0, "micro_usd": 0, "on_plan": false});
+    assert_eq!(price, none);
 
     app.says(session, None, &with_list(&[&line("One")]));
     let first_seen = last(&mut app);
@@ -302,7 +303,8 @@ fn tasks_prompt_line() {
     let sql = "SELECT context_tokens FROM message WHERE author = 'agent'
                ORDER BY placed_seq DESC LIMIT 1";
     let tokens = app.number(sql);
-    assert_eq!(price, json!({"sessions": 1, "micro_usd": tokens}));
+    let all = json!({"sessions": 1, "micro_usd": tokens, "on_plan": false});
+    assert_eq!(price, all);
     let set = |app: &mut Follower, on: bool| {
         let params = json!({"id": project, "tasks_suggest": on});
         app.value("project.set_tasks_suggest", params)["tasks_suggest"].clone()
@@ -332,4 +334,10 @@ fn tasks_prompt_line() {
     app.value("agent.update", change);
     let price = app.value("project.tasks_suggest_price", json!({"id": project}));
     assert_eq!(price["micro_usd"], Value::Null);
+    // A plan has no amount, which is not the same as one that nobody knows.
+    let change = json!({"id": room.agents[0], "provider": "claude_plan", "model": "sonnet"});
+    app.value("agent.update", change);
+    let price = app.value("project.tasks_suggest_price", json!({"id": project}));
+    let on_plan = json!({"sessions": 1, "micro_usd": 0, "on_plan": true});
+    assert_eq!(price, on_plan);
 }

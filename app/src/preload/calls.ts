@@ -43,6 +43,7 @@ import type {
   CreateSession,
   Decision,
   DecisionBlock,
+  DecisionList,
   DraftMerge,
   EditDecision,
   EditTask,
@@ -53,6 +54,7 @@ import type {
   FindProgram,
   ForkThread,
   GetDiff,
+  GetOverview,
   GetSettings,
   GetSetupLog,
   HandoffConfirmed,
@@ -68,6 +70,7 @@ import type {
   ListChannels,
   ListCodingRuns,
   ListDecisionBlocks,
+  ListDecisions,
   ListElsewhere,
   ListFiles,
   ListMessages,
@@ -102,6 +105,7 @@ import type {
   Page,
   PaletteCheck,
   PlaceMarks,
+  PlanLimits,
   PreviewHandoff,
   PreviewOf,
   PreviewTaskCheck,
@@ -157,6 +161,7 @@ import type {
   SetLiteLlm,
   SetLiteLlmModels,
   SetLook,
+  SetPlanLimits,
   SetPrice,
   SetProjectAgents,
   SetPrStatus,
@@ -208,6 +213,7 @@ import type {
   WatchFiles,
   WatchPr,
   WorkLayout,
+  WorkOverview,
   WorkspaceForgotten,
   WorkspaceRecovery,
   WorkspaceRemoval,
@@ -329,6 +335,7 @@ export interface Calls {
   "handoff.preview": Call<PreviewHandoff, Versioned<HandoffPreviewed>>;
   // Only for a button that the user pressed below that preview.
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
+  "decisions.list": Call<ListDecisions, Versioned<DecisionList>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
   "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
   "decisions.add": Call<AddDecision, Versioned<Decision>>;
@@ -340,6 +347,8 @@ export interface Calls {
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;
   "limits.set": Call<SetLimits, SpendLimits>;
+  "limits.get_plan": Call<Empty, PlanLimits>;
+  "limits.set_plan": Call<SetPlanLimits, PlanLimits>;
   "models.list": Call<ListModels, ModelList>;
   "price.get": Call<ModelName, ModelPrice>;
   "price.set": Call<SetPrice, ModelPrice>;
@@ -436,6 +445,7 @@ export interface Calls {
   "workspace.restore_from_trash": Call<ById, WorkspaceRecovery>;
   "workspace.forget": Call<ById, WorkspaceForgotten>;
   "workspace.delete_merged_branch": Call<ById, Empty>;
+  "work.overview": Call<GetOverview, WorkOverview>;
   // The id is that of a build worktree.
   "worktree.report": Call<ById, WorkspaceReport>;
   "worktree.remove": Call<RemoveWorkspace, WorkspaceRemoval>;

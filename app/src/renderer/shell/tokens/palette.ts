@@ -17,6 +17,9 @@ export const COLORS = [
   // Where something is typed or printed: inputs, terminals, code.
   "well",
   "well-edge",
+  // What the user has said in a chat, apart from what the agents say.
+  "own",
+  "own-edge",
   // Text. Nothing that must be read is fainter than `ink-soft`.
   "ink",
   "ink-soft",

@@ -18,6 +18,7 @@ import {
 } from "react";
 import { Amount } from "../../chat/cost.tsx";
 import { put as putMessage } from "../../chat/data/talk.ts";
+import { Skeleton } from "../../chat/thinking.tsx";
 import { beginning, plainName } from "../../identifiers/names.tsx";
 import { explain, explainCode } from "../../nav/data/problems.ts";
 import { useAll } from "../../nav/data/workspace.ts";
@@ -259,7 +260,7 @@ function Writing({
     !isOutdated && (
       <Button
         // At another price it is another question.
-        key={price}
+        key={preview.draft.on_plan ? "plan" : price}
         busy={isBusy}
         onClick={({ detail }) => {
           if (detail <= 1) void ending.draft(kind).then(hold);
@@ -269,7 +270,9 @@ function Writing({
       </Button>
     );
   const cost =
-    price === undefined ? null : price === null ? (
+    price === undefined ? null : preview.draft?.on_plan ? (
+      " (one request to your plan)"
+    ) : price === null ? (
       ". Goober doesn't know what it costs"
     ) : (
       <>
@@ -299,19 +302,22 @@ function Writing({
           </div>
         </div>
       )}
-      <TextField
-        label={
-          draft
-            ? `${nameOf(draft.agent)} wrote this. Change what you want before it goes.`
-            : kind === "recap"
-              ? "What comes back"
-              : "What the new session starts with"
-        }
-        value={text}
-        lines={5}
-        aria-busy={isBusy || undefined}
-        onText={(text) => ending.write(kind, text)}
-      />
+      <div className="draft-field">
+        <TextField
+          label={
+            draft
+              ? `${nameOf(draft.agent)} wrote this. Change what you want before it goes.`
+              : kind === "recap"
+                ? "What comes back"
+                : "What the new session starts with"
+          }
+          value={text}
+          lines={5}
+          aria-busy={isBusy || undefined}
+          onText={(text) => ending.write(kind, text)}
+        />
+        {isBusy && text.trim() === "" && <Skeleton />}
+      </div>
       {hidden.length > 0 && (
         <div className="notice">
           <p>

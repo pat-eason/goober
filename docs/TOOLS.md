@@ -58,7 +58,8 @@ it to the app alone.
 An outside tool gets less, and what it does not get has a reason in the registry.
 
 - It only gets what belongs to the projects that you shared with it.
-- To look things up it gets names, titles, states, the list of tasks, and the last
+- To look things up it gets names, titles, states, the list of tasks, the
+  [plan documents](PLAN-DOCUMENTS.md) without what looks like a key, and the last
   messages cut short.
 - It never reads files or their names, output of terminals, logs, keys or whether
   there are any, amounts of money, personas, what you say about yourself, or places

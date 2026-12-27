@@ -36,7 +36,6 @@ import {
   Problem,
   useAction,
 } from "../settings/parts/parts.tsx";
-import { nameOf } from "../tools/names.ts";
 import { type Answering, Answers } from "./answers.tsx";
 import { Body, useWho } from "./bodies.tsx";
 import { answerItem, putOff, takeBack } from "./data/inbox.ts";
@@ -48,7 +47,14 @@ import { wayTo, wayToQuestion } from "./places.ts";
 import { Words } from "./quote.tsx";
 import { Since, State } from "./state.tsx";
 import { type List, showAgain } from "./view.ts";
-import { CHANGED, done, OVER, TOO_EARLY, UNDER_LATER } from "./words.ts";
+import {
+  CHANGED,
+  done,
+  OVER,
+  TOO_EARLY,
+  titleOf,
+  UNDER_LATER,
+} from "./words.ts";
 
 export function OpenItem({
   item,
@@ -224,7 +230,8 @@ function Heading({
   isOver: boolean;
   time: number;
 }) {
-  const { detail, title } = item;
+  const { detail } = item;
+  const title = titleOf(item);
   const held = useHeld(item);
   // What there is to answer says more than what kind of thing it is.
   const question =
@@ -284,10 +291,9 @@ function From({ item }: { item: InboxItem }) {
         )}
         <span>
           {isDecision && <AskedBy decision={detail.decision} />}
-          {tool !== null && nameOf(tool)}
           {place && wayThere ? (
             <>
-              {(isDecision || tool !== null) && " in "}
+              {isDecision ? " in " : tool !== null && "In "}
               <a {...wayThere}>{place}</a>
             </>
           ) : (

@@ -67,6 +67,12 @@ test("every home counts, because HOME can be set to anything", () => {
   expect(() => resolveDataDir({ ...from, homes: [] })).toThrow("home_unset");
 });
 
+test("an engine that takes too long is not called broken", async () => {
+  const engine = join(dir, "engine");
+  await writeFile(engine, "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+  expect(() => askEngine(engine, HOME, 300)).toThrow("Open Goober again");
+});
+
 test("an engine that cannot say where the data is gets a clear answer", async () => {
   const engine = join(dir, "engine");
   const ask = async (body: string) => {

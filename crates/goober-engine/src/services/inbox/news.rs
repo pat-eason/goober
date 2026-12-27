@@ -2,7 +2,7 @@
 //! time, like the list of what waits, and is counted nowhere.
 
 use goober_protocol::inbox::{
-    InboxAbout, InboxLimits, InboxNames, InboxNews, InboxNewsKind, InboxNewsList,
+    InboxAbout, InboxKind, InboxLimits, InboxNames, InboxNews, InboxNewsKind, InboxNewsList,
 };
 use goober_store::StoreError;
 
@@ -10,6 +10,7 @@ use crate::services::workspace::Rows;
 
 use super::found::REQUESTS;
 use super::shown::{line, names, run_about};
+use super::words;
 
 /// Something that has happened, with the words for it.
 struct Happened {
@@ -72,7 +73,7 @@ fn runs(db: &impl Rows) -> Result<Vec<Happened>, StoreError> {
         Ok(Happened {
             id: format!("run_finished:{run}.{seq}"),
             kind: InboxNewsKind::RunFinished,
-            title: "A build is finished".to_owned(),
+            title: words::of(InboxKind::RunFinished).title.to_owned(),
             at,
             project: Some(project),
             about: run_about(db, Some(&run))?,

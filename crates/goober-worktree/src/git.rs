@@ -211,7 +211,7 @@ impl Answer {
         // by that. No command here reaches another computer, so nobody else can be
         // meant. Later ones name the filter, and which way the file went.
         } else if has(b"smudge filter")
-            || has(b"clean filter")
+            || has(b" clean filter")
             || has(b"external filter")
             || has(b"the remote end hung up unexpectedly")
         {

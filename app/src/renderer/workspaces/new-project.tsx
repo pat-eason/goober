@@ -34,7 +34,7 @@ import { FolderIcon } from "../nav/icons.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { BackLink, useWayBack } from "../nav/way-back.tsx";
-import { beginWith, draftOfNew } from "../session/begin.ts";
+import { beginSessionFor, draftOfNew } from "../session/begin.ts";
 import { startThere } from "../session/start-in.ts";
 import { CreateForm, type Problems } from "../settings/parts/form.tsx";
 import {
@@ -853,7 +853,7 @@ async function sessionFor(
 ): Promise<string | undefined> {
   if (then === "talk") return undefined;
   try {
-    return await beginWith(project, then);
+    return await beginSessionFor(project, then);
   } catch (error) {
     // Git was faster, and has failed. What it says is said in the form.
     if (hasCode(error, "project_not_found")) await made;

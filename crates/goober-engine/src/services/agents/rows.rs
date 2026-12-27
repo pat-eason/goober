@@ -125,9 +125,10 @@ pub(super) fn list(
     })
 }
 
-/// Settle where a run works, and make sure that it is alone there if it `has_text`.
-/// Then it changes files at once. Without one it does nothing until the user types
-/// something, and how many of these they have in one folder is theirs to say.
+/// Settle where a run works, and make sure that no other one works there if it
+/// `has_text`. Then it changes files at once. Without one it does nothing until the
+/// user types something, and how many of these they have in one folder is theirs to
+/// say.
 ///
 /// In the transaction that enters the run or says that it goes on. What removes
 /// a workspace looks at the rows of runs in a transaction of its own, and so
@@ -218,6 +219,10 @@ pub(super) fn place(
 
 /// The run that is at work in the folder of a workspace or build worktree, of
 /// whatever project it is. `itself` is one that does not count.
+///
+/// One that waits for the user to type changes no file, so it is not at work: they
+/// can have a tool open in the folder all day. One that was started with a text is,
+/// from the moment that it starts.
 pub(super) fn at_work(
     db: &impl Rows,
     project: &str,
@@ -225,15 +230,19 @@ pub(super) fn at_work(
     itself: Option<&str>,
 ) -> Result<Option<String>, StoreError> {
     // Where a purge has deleted the folder, the project has to do.
-    db.one(
-        "SELECT id FROM coding_run
-         WHERE state NOT IN ('parked', 'ended', 'lost') AND id IS NOT ?2
-           AND (cwd = ?1 OR substr(cwd, 1, length(?1) + 1) = ?1 || '/'
-                OR (cwd IS NULL AND project_id = ?3))
-         ORDER BY created_seq DESC LIMIT 1",
-        (root, itself, project),
-        |row| row.get(0),
-    )
+    let sql = format!(
+        "SELECT r.id FROM coding_run AS r
+         WHERE (r.state IN ('working', 'needs_you', 'working_background', 'unknown')
+                OR (r.brief_content_id IS NOT NULL
+                    AND (r.state = 'starting'
+                         OR (r.state = 'idle' AND NOT EXISTS (SELECT 1 FROM events AS e
+                             WHERE {TURNS} AND e.kind = 'coding_run.working')))))
+           AND r.id IS NOT ?2
+           AND (r.cwd = ?1 OR substr(r.cwd, 1, length(?1) + 1) = ?1 || '/'
+                OR (r.cwd IS NULL AND r.project_id = ?3))
+         ORDER BY r.created_seq DESC LIMIT 1"
+    );
+    db.one(&sql, (root, itself, project), |row| row.get(0))
 }
 
 /// Why nothing can start in a folder that is in this state. The same code as for

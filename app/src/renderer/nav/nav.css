@@ -293,6 +293,18 @@
   border-block-start: 3px solid var(--color-branch);
 }
 
+/* The mark of what goes on is there instead. */
+.session-track:has(.tab-mark) {
+  display: flex;
+  justify-content: center;
+  border: 0;
+}
+
+.session-track > .tab-mark {
+  position: relative;
+  inset: auto;
+}
+
 .session-track:not([data-state="open"]) {
   border-block-start: 3px dotted var(--color-branch);
 }

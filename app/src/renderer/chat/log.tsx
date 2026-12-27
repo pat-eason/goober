@@ -98,6 +98,7 @@ export function Log({
   /** Whether the view goes along with the end. */
   const follows = useRef(conversation.position === undefined);
   const last = useRef(0);
+  const width = useRef(0);
   const [away, setAway] = useState(!follows.current);
   const down = useRef<HTMLButtonElement>(null);
   const [nearness, setNearness] = useState<Nearness>();
@@ -119,6 +120,11 @@ export function Log({
       const left = box.scrollHeight - box.clientHeight - box.scrollTop;
       const by = box.scrollTop - last.current;
       last.current = box.scrollTop;
+      // In a wider or narrower window the text gets shorter and longer, and the
+      // browser goes up in between. That is no step of the user.
+      const isAsWide = box.clientWidth === width.current;
+      width.current = box.clientWidth;
+      if (!isAsWide && follows.current) return;
       // An event can be late, and tell of a move that is known already. And when
       // it only got longer the user has gone nowhere.
       if (by === 0) return;

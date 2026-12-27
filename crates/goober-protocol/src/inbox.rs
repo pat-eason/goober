@@ -44,10 +44,13 @@ impl InboxLimits {
 pub enum InboxKind {
     /// A coding run wants a permission or an answer.
     RunAsks,
-    /// Agents want to spend more than the user is asked for.
+    /// Agents want to spend more than the user is asked for, or to send more
+    /// requests to a plan.
     BurstAsks,
-    /// Agents have come to the limit of the day.
+    /// Agents have come to the limit of the day, in dollars or in requests.
     BurstDayLimit,
+    /// The plan that agents answer on is used up.
+    PlanUsedUp,
     /// Agents miss something, such as a key.
     BurstHeld,
     SetupFailed,
@@ -69,10 +72,11 @@ pub enum InboxKind {
 }
 
 impl InboxKind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::RunAsks,
         Self::BurstAsks,
         Self::BurstDayLimit,
+        Self::PlanUsedUp,
         Self::BurstHeld,
         Self::SetupFailed,
         Self::FolderMissing,
@@ -91,6 +95,7 @@ impl InboxKind {
             Self::RunAsks => "run_asks",
             Self::BurstAsks => "burst_asks",
             Self::BurstDayLimit => "burst_day_limit",
+            Self::PlanUsedUp => "plan_used_up",
             Self::BurstHeld => "burst_held",
             Self::SetupFailed => "setup_failed",
             Self::FolderMissing => "folder_missing",
@@ -265,6 +270,19 @@ pub struct InboxSpending {
     /// The limit of the day. Null when the user has turned it off or has not
     /// chosen one.
     pub day_limit_micro_usd: Option<u64>,
+    /// The same in requests, when the question is about a plan. The two amounts
+    /// above have nothing to do with it then.
+    pub plan_today: Option<InboxPlanToday>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "inbox.ts"))]
+pub struct InboxPlanToday {
+    /// What all conversations have sent to plans today.
+    pub requests: u64,
+    /// The limit of the day. Null when the user has turned it off or has not
+    /// chosen one.
+    pub limit: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

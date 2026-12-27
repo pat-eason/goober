@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::agents::{Tool, Yard};
-use crate::chat::{MODEL, Room, Talk};
+use crate::chat::{MODEL, PLAN, Room, Talk};
 use crate::delivery::Follower;
 use crate::layout::Shop;
 use crate::projws::inbox::{Decide, MINUTE, later_than_before, now};
@@ -93,6 +93,18 @@ impl Desk {
         let agent = self.room.agents[0].clone();
         let (code, session) = self.held(&agent);
         assert_eq!(code, "daily_stop");
+        session
+    }
+
+    /// Agents on a plan that has nothing left.
+    pub fn plan_is_used_up(&mut self) -> String {
+        let agent = json!({"handle": "piet", "name": "piet", "provider": PLAN, "model": MODEL});
+        let agent = id(&self.app().value("agent.create", agent)["agent"]);
+        self.app().plan_limits(json!("off"), json!("off"));
+        let used_up = json!([{"error": {"code": "plan_used_up"}}]);
+        self.app().script(PLAN, used_up);
+        let (code, session) = self.held(&agent);
+        assert_eq!(code, "plan_used_up");
         session
     }
 

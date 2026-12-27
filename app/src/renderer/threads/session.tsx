@@ -22,6 +22,7 @@ import { ToPlan } from "../tasks/to-plan.tsx";
 import { MessageWithTasks } from "../tasks/under.tsx";
 import { MAIN, useThreads } from "./data/threads.ts";
 import { countOf, type Threads } from "./data/tree.ts";
+import { useLeadsTo } from "./leads-to.ts";
 import { Asking, ThreadMap } from "./map.tsx";
 import { Branches, BranchHere, StartThread } from "./marks.tsx";
 import { BranchIcon } from "./names.tsx";
@@ -29,7 +30,17 @@ import { noteShown, openThreads, toLine } from "./open.ts";
 import { Path, ThreadView } from "./thread.tsx";
 import "./threads.css";
 
-const actions = (message: Message) => <BranchHere message={message} />;
+function LeadsOn({ message }: { message: Message }) {
+  const way = useLeadsTo();
+  return way && <way.FromMessage message={message} />;
+}
+
+const actions = (message: Message) => (
+  <>
+    <LeadsOn message={message} />
+    <BranchHere message={message} />
+  </>
+);
 const says = (message: Message, text: string, whole: ReactNode) => (
   <MessageWithTasks message={message} text={text}>
     {whole}
@@ -53,6 +64,7 @@ export function MainLine(props: TabProps) {
   const { id } = props.session;
   const threads = useThreads(id)?.threads ?? NONE;
   const line = useMemo(() => ({ session: id }), [id]);
+  const way = useLeadsTo();
   return (
     <SessionScreen
       {...props}
@@ -65,6 +77,9 @@ export function MainLine(props: TabProps) {
         <>
           <ToPlan session={props.session} />
           {threads.size > 0 && <ToThreads session={id} threads={threads} />}
+          {way && isOpenIn(props) && (
+            <way.FromTop session={props.session} project={props.project} />
+          )}
         </>
       }
     />

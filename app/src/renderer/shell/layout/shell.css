@@ -278,7 +278,7 @@ a {
   content: "";
 }
 
-.side-edge:is(:hover, :focus-visible, :active) {
+.side-edge:not(:focus-visible) {
   outline: none;
 }
 
@@ -302,11 +302,14 @@ a {
   font-size: var(--text-interface);
 }
 
+/* There is always room for its bar. A page that gets longer while somebody is
+   about to press something must not move that aside. */
 .screen {
   flex: 1;
   min-width: 0;
   padding: var(--pad-screen);
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 main {

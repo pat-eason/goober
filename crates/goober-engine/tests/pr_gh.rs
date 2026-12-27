@@ -430,20 +430,24 @@ fn the_engine_is_killed_in_the_middle() {
     let file = stand.says().join("pid");
     let pid = wait_for("the look", || lines(&file).pop());
     let mut stand = stand.after_a_crash();
-    let folders = || {
-        let all = fs::read_dir(stand.scene.engine.data_dir().join("gh"));
-        all.expect("lists").count()
-    };
-    assert_eq!(folders(), 1);
+    let work = stand.scene.engine.data_dir().join("gh");
+    // Late word of a change in the repository ends a look, for another one. When
+    // the engine was killed between the two it has left nothing.
+    let goes_on = !has_ended(&pid);
+    if !goes_on {
+        fs::create_dir(work.join("left")).expect("creates");
+    }
+    assert_eq!(fs::read_dir(&work).expect("lists").count(), 1);
     stand.forget("list");
     stand.say("list", &stand.list(json!({})));
     stand.watch(false);
     stand.until_told();
     assert_eq!(stand.status()["state"], json!("read"));
-    let left = fs::read_dir(stand.scene.engine.data_dir().join("gh"));
-    assert_eq!(left.expect("lists").count(), 0);
-    let pid = Pid::from_raw(pid.parse().expect("a number"));
-    kill(pid, Signal::SIGKILL).expect("it is still there, and it is this test's");
+    assert_eq!(fs::read_dir(&work).expect("lists").count(), 0);
+    if goes_on {
+        let pid = Pid::from_raw(pid.parse().expect("a number"));
+        kill(pid, Signal::SIGKILL).expect("it is still there, and it is this test's");
+    }
 }
 
 /// The start-up files of a shell can wait for something that never comes.

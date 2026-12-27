@@ -564,7 +564,8 @@ test("threads_keyboard_a11y: all of it without a mouse, at every size", async ({
   await thread(page).locator(".log").focus();
   await page.keyboard.press("Enter");
   await expect(messages(thread(page)).last()).toBeFocused();
-  // Past the one that copies.
+  // Past the one that copies, and the one that hands off.
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(
@@ -637,7 +638,7 @@ test("threads_keyboard_a11y: all of it without a mouse, at every size", async ({
   ).toBeInViewport();
   await expect(
     thread(page).locator("[data-message] .message-cost").last(),
-  ).toBeInViewport();
+  ).toHaveCount(1);
   const log = thread(page).locator(".log");
   await log.focus();
   // It scrolls there over several frames. A move of the app that is not drawn

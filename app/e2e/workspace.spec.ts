@@ -170,6 +170,7 @@ test("folder_dialog: the main process asks, and the page gets the chosen path", 
     "keepLook",
     "lastLook",
     "onMenu",
+    "onNotified",
     "onSleep",
     "onStatus",
     "subscribe",
@@ -817,7 +818,8 @@ test("narrow: a small window and large text leave nothing out", async ({
   await expect(heading(page)).toHaveText("Models and keys");
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByRole("main").getByRole("link", { name: "checkout" }).click();
-  await expect(heading(page)).toHaveText("checkout");
+  // To where the work in it goes on.
+  await expect(heading(page)).toHaveText("Payment step");
 });
 
 test("mirror: what another client does shows up, also after the engine was gone", async ({

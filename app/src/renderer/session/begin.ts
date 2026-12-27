@@ -104,7 +104,10 @@ function titleFor(project: string, work: Work): string {
  * its changes and what the user asks their agents about all that are beside it.
  * Nobody takes part yet, and nothing is sent to anybody.
  */
-export async function beginWith(project: string, work: Work): Promise<string> {
+export async function beginSessionFor(
+  project: string,
+  work: Work,
+): Promise<string> {
   const session = await createSession({
     project_id: project,
     title: titleFor(project, work),

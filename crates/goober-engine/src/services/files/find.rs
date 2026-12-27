@@ -33,7 +33,7 @@ impl Found {
 
 /// The folder is there and nobody is making or removing it. While its setup runs
 /// and after that failed, what is in it matters most.
-fn can_be_read(state: &str) -> bool {
+pub(in crate::services) fn can_be_read(state: &str) -> bool {
     matches!(
         WorkspaceState::from_name(state),
         Some(WorkspaceState::Ready | WorkspaceState::SetupRunning | WorkspaceState::SetupFailed)

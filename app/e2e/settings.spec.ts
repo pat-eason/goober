@@ -361,7 +361,7 @@ test("notifications_settings: each switch is a setting that stays", async ({
   const { page } = ws;
   const names = {
     "notify.need": "A session needs you",
-    "notify.done": "A build finishes",
+    "notify.done": "A coding agent finishes",
     "notify.limit": "A spending limit is reached",
     "notify.sound": "Play a sound",
   } as const;

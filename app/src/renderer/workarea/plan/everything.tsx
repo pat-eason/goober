@@ -12,7 +12,7 @@ import { Icon } from "../../shell/icons.tsx";
 import { NO_SESSION, type PlanPart } from "./parts.ts";
 import { together } from "./together.ts";
 
-const BackIcon = () => (
+export const BackIcon = () => (
   <Icon>
     <path d="M9.500 4.500 6 8l3.500 3.500" />
   </Icon>

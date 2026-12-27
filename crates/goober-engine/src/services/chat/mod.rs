@@ -11,6 +11,7 @@
 //! - `turn` is one reply, from the request to the stored text.
 //! - `till` is the only way to a provider, and keeps the books.
 //! - `drafts` asks an agent for a text that is not part of the conversation.
+//! - `documents` is what an agent can do with plan documents. No reply uses it yet.
 //! - `messages` reads all of it back, and `purge` deletes it.
 //! - `context_meter` says how much each agent has to read by now.
 //! - `merges` reads what came out of threads. Ending a thread is the business of
@@ -36,7 +37,8 @@ use std::time::Duration;
 use goober_chat::provider::ProviderRequest;
 use goober_chat::tokens::{KnownPrefix, KnownPrefixes};
 use goober_protocol::chat::{
-    ContinueBurst, ListMessages, ModelName, PurgeText, SendMessage, SetLimits, SetPrice,
+    ContinueBurst, ListMessages, ModelName, PurgeText, SendMessage, SetLimits, SetPlanLimits,
+    SetPrice,
 };
 use goober_protocol::context_meter::ReadContext;
 use goober_protocol::message::{Empty, ErrorBody};
@@ -53,6 +55,8 @@ use super::workspace::WorkspaceError;
 
 mod clock;
 mod context_meter;
+#[cfg_attr(not(test), expect(dead_code, reason = "for replies with tools"))]
+mod documents;
 mod drafts;
 #[cfg(feature = "test-providers")]
 mod fake;
@@ -73,15 +77,15 @@ pub(super) mod told;
 mod turn;
 
 pub(super) use clock::now_ms;
-pub use drafts::{Draft, DraftPurpose, Drafted, Shown};
+pub use drafts::{Draft, DraftCosts, DraftPurpose, Drafted, Shown};
 pub use history::Place;
 pub(super) use history::changed_since;
 pub(super) use messages::{one_burst as stored_burst, stored as stored_message};
 pub(super) use purge::purge_told;
 pub(super) use send::can_go_on;
 pub use send::{NewMessage, store_message};
-pub(crate) use settings::{BURST_ASK, DAILY_STOP};
-pub(super) use settings::{day_limit, day_limit_since, prices as model_prices};
+pub(crate) use settings::{BURST_ASK, DAILY_STOP, PLAN_BURST, PLAN_DAILY};
+pub(super) use settings::{day_limit, day_limit_since, plan_day_limit, prices as model_prices};
 pub(super) use till::{Today, reached};
 
 use history::Recorded;
@@ -217,6 +221,8 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
 
     on.add("limits.get", |it, _: Empty| async move { it.limits().await });
     on.add("limits.set", |it, p: SetLimits| async move { it.set_limits(USER, p).await });
+    on.add("limits.get_plan", |it, _: Empty| async move { it.plan_limits().await });
+    on.add("limits.set_plan", |it, p: SetPlanLimits| async move { it.set_plan_limits(USER, p).await });
     on.add("price.get", |it, p: ModelName| async move { it.price(p).await });
     on.add("price.set", |it, p: SetPrice| async move { it.set_price(USER, p).await });
     on.add("usage.today", |it, _: Empty| async move { it.usage_today().await });

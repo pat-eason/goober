@@ -72,10 +72,12 @@ export function Answers({
 }) {
   const id = useId();
   const { answers, detail } = item;
-  const most =
+  const asked =
     "spending" in detail && item.kind === "burst_asks"
-      ? detail.spending.question.reserve_micro_usd
+      ? detail.spending.question
       : undefined;
+  // What a plan pays for has no amount. The text beside it has the number.
+  const most = asked?.plan ? undefined : asked?.reserve_micro_usd;
   return (
     <>
       {answers.length > 0 && (

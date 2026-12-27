@@ -72,11 +72,11 @@ fn auth_right_token() {
             // `fake` says that this engine was built for tests.
             "capabilities": [
                 "agent", "burst", "channel", "chatgpt", "coding_run", "coding_tool", "context",
-                "decisions", "engine", "events", "fake", "fake_chatgpt", "files", "handoff",
+                "decisions", "docs", "engine", "events", "fake", "fake_chatgpt", "files", "handoff",
                 "inbox", "limits", "links", "litellm", "message", "models", "pr", "price",
                 "profile", "project", "provider",
                 "repository", "search", "secrets", "session", "settings", "tasks", "terminal",
-                "thread", "usage", "work_layout", "workspace", "worktree",
+                "thread", "usage", "work", "work_layout", "workspace", "worktree",
             ],
             "scopes": ["all"],
         }

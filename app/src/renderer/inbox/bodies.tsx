@@ -82,11 +82,10 @@ function Spending({
   spending: InboxSpending;
   context: readonly InboxQuote[];
 }) {
-  const { question, replies, today_micro_usd, day_limit_micro_usd } = spending;
+  const { question, replies } = spending;
   const who = useWho(question.agent_id);
   const { text } = useWordsFor(question, who);
   const exact = exactly(question);
-  const today = showDollars(today_micro_usd);
   return (
     <>
       <p>{text}</p>
@@ -94,13 +93,26 @@ function Spending({
         {exact !== undefined && `${exact} `}
         {replies > 0 &&
           `${counted(replies, "reply", "replies")} so far in this round. `}
-        {day_limit_micro_usd === null
-          ? `Today has cost ${today}.`
-          : `Today has cost ${today} of the ${showDollars(day_limit_micro_usd)} that you allow.`}
+        {todayOf(spending)}
       </p>
       {context.length > 0 && <Context of={context} />}
     </>
   );
+}
+
+/** In dollars, or in requests if a plan pays. */
+function todayOf(spending: InboxSpending): string {
+  const { plan_today, today_micro_usd, day_limit_micro_usd: most } = spending;
+  if (plan_today) {
+    const { requests, limit } = plan_today;
+    return limit === null
+      ? `Your plans have had ${counted(requests, "request", "requests")} today.`
+      : `Your plans have had ${requests.toLocaleString("en")} of the ${counted(limit, "request", "requests")} that you allow today.`;
+  }
+  const today = `Today has cost ${showDollars(today_micro_usd)}`;
+  return most === null
+    ? `${today}.`
+    : `${today} of the ${showDollars(most)} that you allow.`;
 }
 
 /** What the others said last. It isn't part of what is asked. */

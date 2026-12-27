@@ -396,7 +396,7 @@ test("setup_left: one thing at a time, and it is gone with the first answer", as
   await ws.quiet(session);
   await ws.open("home");
   await expect(box(page)).toBeVisible();
-  await expect(page.getByRole("region", { name: /Pick up/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your work" })).toBeVisible();
   await expect(page.locator("[data-step]")).toHaveCount(0);
 });
 

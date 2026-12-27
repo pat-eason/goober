@@ -1,7 +1,8 @@
 // Where the app opens, and where "New session" leads. If something waits for the
 // user, Home begins with that. Otherwise it is a picture and a greeting for this
-// time of day. The message box that begins a session is always in view. Below it
-// are the sessions to go on with, and then what asks for nothing now.
+// time of day, and the picture stays away while something runs. The message box that
+// begins a session is always in view. Below it is the work in every project, and
+// then what asks for nothing now.
 
 import { type ReactNode, useState } from "react";
 import { useLook } from "../appearance/look.tsx";
@@ -18,11 +19,11 @@ import { SetupLeft, SetupNote } from "../setup/left.tsx";
 import { FirstLimits } from "../setup/limits.tsx";
 import { HomeIcon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
+import { useIsBusy, YourWork } from "../work/your-work.tsx";
 import { greetingFor, pictureFor } from "./day.ts";
 import "./home.css";
 import { NEW } from "./new-session.ts";
 import { HomePicture } from "./picture.tsx";
-import { RecentSessions } from "./recent.tsx";
 import { Start } from "./start.tsx";
 import { WithTool } from "./with-tool.tsx";
 
@@ -39,6 +40,7 @@ export function StartScreen({
   const [opened] = useState(() => new Date());
   const { "look.home_scene": scene, "look.home_animate": animate } = useLook();
   const picture = pictureFor(opened, scene);
+  const isBusy = useIsBusy();
   const { call_me, name: full } = useProfile();
   const who = written(call_me) || written(full);
   const [before, after] = greetingFor(opened);
@@ -57,8 +59,10 @@ export function StartScreen({
     <>
       <Trail parts={[{ name }]} />
       <div className="home">
-        {/* Not to be seen beside a list of what waits. */}
-        {picture && <HomePicture picture={picture} animate={animate} />}
+        {/* Not to be seen beside a list of what waits, or of what runs. */}
+        {isBusy === false && picture && (
+          <HomePicture picture={picture} animate={animate} />
+        )}
         {usePhase() !== "ready" ? (
           // The app opens here, also when its engine doesn't.
           <section className="home-card">
@@ -131,7 +135,7 @@ function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
 
 const Below = ({ children }: { children?: ReactNode }) => (
   <div className="home-below">
-    <RecentSessions />
+    <YourWork />
     {children}
   </div>
 );

@@ -153,11 +153,12 @@ fn one_run_with_a_text_for_each_workspace() {
         let answer = yard.scene.app.ask("coding_run.park", json!({"id": run}));
         answer["error"].is_null().then_some(())
     });
-    let (third, _tool) = yard.start(json!({}));
+    let (third, mut tool) = yard.start(json!({}));
+    tool.prompted();
+    yard.until(&third, "working");
     let go_on = json!({"prompt": "Go on"});
     assert_eq!(yard.resume_refused(&run, go_on), "workspace_has_run");
     assert_eq!(yard.get(&run)["state"], "parked");
-    yard.until(&third, "idle");
     let list = yard.scene.app.call(
         "coding_run.list",
         json!({"project_id": yard.project, "limit": 1}),
@@ -194,6 +195,24 @@ fn runs_without_a_text_beside_each_other() {
     assert_eq!(yard.start_refused(text), "workspace_has_run");
     let unknown = json!({"tool": "vim"});
     assert_eq!(yard.start_refused(unknown), "coding_tool_unknown");
+
+    // All of them wait for the user now, so nobody is in its way.
+    tool.done();
+    yard.until(&first, "done");
+    let (fourth, mut tool) = yard.start(json!({"brief": "Fix the tests"}));
+    let text = json!({"brief": "Fix the docs"});
+    assert_eq!(yard.start_refused(text.clone()), "workspace_has_run");
+    tool.prompted();
+    yard.until(&fourth, "working");
+    assert_eq!(yard.start_refused(text.clone()), "workspace_has_run");
+    // It was started with a text once, and that doesn't count for ever.
+    tool.done();
+    yard.until(&fourth, "done");
+    yard.scene
+        .app
+        .call("coding_run.seen", json!({"id": fourth}));
+    yard.until(&fourth, "idle");
+    let (_fifth, _tool) = yard.start(text);
 }
 
 /// A workspace that a run is in cannot be taken away.

@@ -1,0 +1,26 @@
+# What a tool may do with the limits for monthly plans. schema.md explains the
+# fields. The texts in `does` are shown to people. A plan that is used up has no
+# method of its own: it is a question in the conversation.
+
+[[entry]]
+method = "limits.get_plan"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows how many requests Goober may send to your plans before it asks or stops."
+screen = "settings/limits"
+field = "limits.plan.burst_requests"
+reason = "spend_lever"
+withheld = "The limits are for all of Goober and not for a project."
+note = "The numbers never reach a model, so this is a place to go and not an answer."
+
+[[entry]]
+method = "limits.set_plan"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Changes how many requests Goober may send to your plans before it asks or stops."
+screen = "settings/limits"
+field = "limits.plan.burst_requests"
+reason = "spend_lever"
+withheld = "The limits are for all of Goober and not for a project."

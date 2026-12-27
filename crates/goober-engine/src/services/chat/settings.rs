@@ -2,12 +2,14 @@
 
 use std::sync::LazyLock;
 
+use goober_chat::call::Refusal;
 use goober_chat::money::{MicroUsd, Rate};
 use goober_chat::prices::{Prices, Rates};
 use goober_chat::provider::ProviderId;
-use goober_chat::spend::{Limit, Limits};
+use goober_chat::spend::{Limit, Limits, Pays, PlanLimits};
 use goober_protocol::chat::{
-    ChatLimits, ModelName, ModelPrice, ModelRates, SetLimits, SetPrice, SpendLimit, SpendLimits,
+    ChatLimits, ModelName, ModelPrice, ModelRates, PlanLimit, PlanLimits as WirePlanLimits,
+    SetLimits, SetPlanLimits, SetPrice, SpendLimit, SpendLimits,
 };
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use rusqlite::types::ValueRef;
@@ -18,6 +20,9 @@ use crate::services::workspace::Rows;
 // Also in the list of all settings, which says that only this file uses them.
 pub(crate) const BURST_ASK: &str = "limits.burst_ask";
 pub(crate) const DAILY_STOP: &str = "limits.daily_stop";
+// The same two for what a plan pays for, in requests.
+pub(crate) const PLAN_BURST: &str = "limits.plan.burst_requests";
+pub(crate) const PLAN_DAILY: &str = "limits.plan.daily_requests";
 const OFF: &str = "off";
 
 impl Chat {
@@ -48,10 +53,53 @@ impl Chat {
                 ] {
                     let new = new.map(from_wire);
                     if let Some(new) = new.filter(|new| *new != now) {
+                        let [now, new] = [now, new].map(|it| it.map(MicroUsd::get));
                         set_limit(tx, actor, key, now, new)?;
                     }
                 }
                 Ok(to_wire(&limits(tx)?))
+            })
+            .await?;
+        Ok(done.value)
+    }
+
+    pub async fn plan_limits(&self) -> Result<WirePlanLimits, ChatError> {
+        self.read(|r| Ok(plan_to_wire(&limits(r)?.plan))).await
+    }
+
+    /// Takes effect on the next request, like those in dollars.
+    pub async fn set_plan_limits(
+        &self,
+        actor: Actor,
+        params: SetPlanLimits,
+    ) -> Result<WirePlanLimits, ChatError> {
+        for limit in [params.burst_ask, params.daily_stop].into_iter().flatten() {
+            if matches!(limit, PlanLimit::Requests(most) if most > ChatLimits::PLAN_REQUESTS) {
+                return Err(ChatError::refused(
+                    "number_too_large",
+                    format!(
+                        "the limit: at most {} requests; turn it off for no limit",
+                        ChatLimits::PLAN_REQUESTS
+                    ),
+                ));
+            }
+        }
+        let done = self
+            .write(move |tx| {
+                let now = limits(tx)?.plan;
+                for (key, now, new) in [
+                    (PLAN_BURST, now.burst_ask, params.burst_ask),
+                    (PLAN_DAILY, now.daily_stop, params.daily_stop),
+                ] {
+                    let new = new.map(|new| match new {
+                        PlanLimit::Off => Limit::Off,
+                        PlanLimit::Requests(most) => Limit::Amount(most),
+                    });
+                    if let Some(new) = new.filter(|new| *new != now) {
+                        set_limit(tx, actor, key, now, new)?;
+                    }
+                }
+                Ok(plan_to_wire(&limits(tx)?.plan))
             })
             .await?;
         Ok(done.value)
@@ -68,6 +116,12 @@ impl Chat {
     /// Goes before the price that Goober came with, from the next request on.
     pub async fn set_price(&self, actor: Actor, params: SetPrice) -> Result<ModelPrice, ChatError> {
         let provider = provider(&params.provider)?;
+        if provider.pays() == Pays::Plan {
+            return Err(ChatError::refused(
+                "paid_by_plan",
+                "a monthly plan pays for this one, so it has no price",
+            ));
+        }
         let token = model(&params.model)?;
         let rate = |rate: u64| {
             if rate > ChatLimits::RATE {
@@ -122,13 +176,14 @@ pub(super) fn limits(db: &impl Rows) -> Result<Limits, StoreError> {
     let mut limits = Limits {
         burst_ask: Limit::Unset,
         daily_stop: Limit::Unset,
+        plan: PlanLimits::UNSET,
     };
     let found = db.rows(
-        "SELECT key, value FROM setting WHERE key IN (?1, ?2)",
-        [BURST_ASK, DAILY_STOP],
+        "SELECT key, value FROM setting WHERE key IN (?1, ?2, ?3, ?4)",
+        [BURST_ASK, DAILY_STOP, PLAN_BURST, PLAN_DAILY],
         |row| {
             let limit = match row.get_ref(1)? {
-                ValueRef::Integer(amount) => Limit::Amount(MicroUsd::new(amount.unsigned_abs())),
+                ValueRef::Integer(amount) => Limit::Amount(amount.unsigned_abs()),
                 ValueRef::Text(name) if name == OFF.as_bytes() => Limit::Off,
                 // Nothing writes this. Asking the user again is the safe way.
                 _ => Limit::Unset,
@@ -138,11 +193,21 @@ pub(super) fn limits(db: &impl Rows) -> Result<Limits, StoreError> {
     )?;
     for (key, limit) in found {
         match key.as_str() {
-            BURST_ASK => limits.burst_ask = limit,
-            _ => limits.daily_stop = limit,
+            BURST_ASK => limits.burst_ask = limit.map(MicroUsd::new),
+            DAILY_STOP => limits.daily_stop = limit.map(MicroUsd::new),
+            PLAN_BURST => limits.plan.burst_ask = limit,
+            _ => limits.plan.daily_stop = limit,
         }
     }
     Ok(limits)
+}
+
+/// The limit of the day for plans, in requests. None without one.
+pub(in crate::services) fn plan_day_limit(db: &impl Rows) -> Result<Option<u64>, StoreError> {
+    Ok(match limits(db)?.plan.daily_stop {
+        Limit::Amount(most) => Some(most),
+        Limit::Off | Limit::Unset => None,
+    })
 }
 
 /// The limit of the day in millionths of a dollar. None without one.
@@ -160,29 +225,34 @@ pub(in crate::services) fn day_limit_since(db: &impl Rows) -> Result<Option<i64>
     db.one(since, [DAILY_STOP], |row| row.get(0))
 }
 
-/// Whether the user has chosen both, "off" being a choice.
-pub(super) fn chosen(limits: &Limits) -> bool {
-    ![limits.burst_ask, limits.daily_stop].contains(&Limit::Unset)
+/// An error unless the user has chosen both limits for what is paid like this,
+/// "off" being a choice. Those for the other kind do not matter to it.
+pub(super) fn check_chosen(db: &impl Rows, pays: Pays) -> Result<(), ChatError> {
+    match limits(db)?.unset(pays) {
+        true => Err(not_chosen(pays)),
+        false => Ok(()),
+    }
 }
 
-pub(super) fn not_chosen() -> ChatError {
-    ChatError::refused(
-        "limits_not_set",
-        "choose both spending limits first; either can be off",
-    )
+pub(super) fn not_chosen(pays: Pays) -> ChatError {
+    let message = match pays {
+        Pays::Money => "choose both spending limits first; either can be off",
+        Pays::Plan => "choose both limits for your plans first; either can be off",
+    };
+    ChatError::refused(Refusal::not_set(pays).code(), message)
 }
 
 fn set_limit(
     tx: &mut WriteTx<'_>,
     actor: Actor,
     key: &'static str,
-    old: Limit,
-    new: Limit,
+    old: Limit<u64>,
+    new: Limit<u64>,
 ) -> Result<(), StoreError> {
     let value = |limit| match limit {
         Limit::Unset => Value::NULL,
         Limit::Off => OFF.into(),
-        Limit::Amount(amount) => i64::try_from(amount.get()).unwrap_or(i64::MAX).into(),
+        Limit::Amount(amount) => i64::try_from(amount).unwrap_or(i64::MAX).into(),
     };
     let change = RowChange::insert(
         "setting_change",
@@ -216,12 +286,24 @@ fn from_wire(limit: SpendLimit) -> Limit {
 }
 
 fn to_wire(limits: &Limits) -> SpendLimits {
-    let wire = |limit| match limit {
+    let wire = |limit: Limit| match limit {
         Limit::Unset => None,
         Limit::Off => Some(SpendLimit::Off),
         Limit::Amount(amount) => Some(SpendLimit::MicroUsd(amount.get())),
     };
     SpendLimits {
+        burst_ask: wire(limits.burst_ask),
+        daily_stop: wire(limits.daily_stop),
+    }
+}
+
+fn plan_to_wire(limits: &PlanLimits) -> WirePlanLimits {
+    let wire = |limit| match limit {
+        Limit::Unset => None,
+        Limit::Off => Some(PlanLimit::Off),
+        Limit::Amount(most) => Some(PlanLimit::Requests(most)),
+    };
+    WirePlanLimits {
         burst_ask: wire(limits.burst_ask),
         daily_stop: wire(limits.daily_stop),
     }

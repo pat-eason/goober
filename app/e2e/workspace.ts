@@ -361,11 +361,14 @@ async function unreachable(page: Page): Promise<string[]> {
       const at = document.activeElement as HTMLElement;
       if (at.id === "top" || at === document.body) return undefined;
       const { outlineStyle } = getComputedStyle(at);
+      // A link whose line leads there as a whole has its outline around that.
+      const ofAll = getComputedStyle(at, "::after").outlineStyle;
       const around = at.closest(
         ".swatch, .icon-choice, .talk-end, .home-card, .palette, .modes label",
       );
       const seen =
         outlineStyle !== "none" ||
+        ofAll !== "none" ||
         (around !== null && getComputedStyle(around).outlineStyle !== "none");
       at.dataset.reached = String(seen);
       const crumb = at.closest(".top-bar") && at.getAttribute("href");

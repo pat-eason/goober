@@ -1,0 +1,323 @@
+// What Goober says between a conversation and a coding tool at work. Each sentence
+// takes the name of the tool from tools/names.ts.
+//
+// Goober knows what it gave to a tool, and whether the program runs. It never
+// says that something is done, understood or safe.
+
+import type {
+  CodingRun,
+  HandoffFolder,
+  HandoffPreview,
+  NotInBuild,
+  OutsideScope,
+  WhyNotInBuild,
+  WrittenOut,
+} from "@goober/protocol";
+import { marked, written } from "../identifiers/names.tsx";
+import { momentOf } from "../tasks/when.ts";
+import { numberOf, suggestionsOf, tasksOf } from "../tasks/words.ts";
+import { nameOf } from "../tools/names.ts";
+
+const and = new Intl.ListFormat("en");
+
+/** "is" or "are". */
+const be = (of: number): string => (of === 1 ? "is" : "are");
+/** "it" or "them". */
+const it = (of: number): string => (of === 1 ? "it" : "them");
+
+// The ways to the page -----------------------------------------------------------
+
+export const FROM_MESSAGE = "Hand off from this message";
+
+/** What is left of the button in a narrow header. */
+export const HAND_OFF = "Hand off";
+/** The rest of it. Undefined for when Goober doesn't know of a tool yet. */
+export const toTool = (tool: string | undefined): string =>
+  tool === undefined ? "to a coding tool" : `to ${nameOf(tool)}`;
+/** On a button that leads to the page. */
+export const handOffTo = (tool: string | undefined): string =>
+  `${HAND_OFF} ${toTool(tool)}`;
+/** Beside it, for the other tool. */
+export const instead = (tool: string): string => `${nameOf(tool)} instead`;
+export const BEFORE = "You read what it gets before it starts.";
+
+// The page -----------------------------------------------------------------------
+
+export const PAGE = {
+  back: "Back to the plan",
+  lead: "This is all of it, word for word. Goober wrote the gray lines.",
+  /** While there is only the user's part of it. */
+  leadSoFar:
+    "Goober adds a few lines to this. You see them before anything starts.",
+  leadOfTasks: "First the tasks. After that you see all of it, word for word.",
+  text: "What it gets",
+  edit: "Edit",
+  editBackground: "Edit the background",
+  retry: "Try again",
+  field: "What should be done",
+  empty: "Say what should be done, as you would to a colleague.",
+  undo: "Undo my changes",
+} as const;
+
+/** Undefined for when there is none on this Mac. */
+export const pageTitle = (tool: string | undefined): string =>
+  `Check what ${tool === undefined ? "your coding tool" : nameOf(tool)} gets`;
+
+/** Who wrote which lines of the text, for somebody who has it read out. */
+export const TEXT = {
+  ours: "From Goober",
+  said: "From you or an agent",
+} as const;
+
+/** Where the text was taken from, above it. */
+export const FROM = {
+  said: (name: string) => `This is what ${name} said.`,
+  you: "This is what you said.",
+  isChanged: "You have changed it.",
+  own: "You wrote this yourself.",
+  /** The user came from another message, and has a text of their own here. */
+  offered:
+    "You came from another message. This is still the text that you wrote.",
+  take: "Use the message instead",
+  keep: "Keep my text",
+} as const;
+
+export const FACTS = {
+  title: "What starts",
+  tool: "Coding tool",
+  noTool: "None on this Mac",
+  folder: "Folder",
+  branch: "Branch",
+  noBranch: "None",
+  version: "Version",
+  size: "Length",
+  tasks: "Tasks",
+  /** Beside one that says something else than a moment ago. */
+  isChanged: "Changed",
+  reports: "Turn on reporting",
+} as const;
+
+/** What the engine notes, for people. One that is not here says it itself. */
+export const NOTES: Readonly<Record<string, (tool: string) => string>> = {
+  hooks_not_trusted: (tool) =>
+    `${nameOf(tool)} doesn't report to Goober yet. It works all the same, but Goober can't tell you when it needs you.`,
+};
+
+// The bar at the end ---------------------------------------------------------------
+
+export const start = (tool: string): string => `Start ${nameOf(tool)}`;
+export const show = (tool: string): string => `Show ${nameOf(tool)}`;
+export const take = (tool: string): string => `Use ${nameOf(tool)}`;
+
+/** The end of a path, for a sentence. All of the path goes with it: see bar.tsx. */
+export const nameOfFolder = ({ name }: HandoffFolder): string =>
+  marked(written(name));
+
+/** Beside the button, once it can be pressed. The folder is between the two. */
+export const STARTS_IN = "It starts in the folder";
+export const onBranch = ({ branch }: HandoffFolder): string =>
+  branch === null ? "." : `, on the branch ${marked(branch)}.`;
+
+/** Leads on, while some of it was not on the screen yet. */
+export const READ_ON = "Read on";
+
+export const BAR = {
+  label: "Next step",
+  waits: "Nothing has started yet.",
+  below: "The text goes on below.",
+  early: "That was too soon to count, so nothing was started. Press it again.",
+  noEngine: "Goober is waiting for its engine. You can go on once it is there.",
+  lost: "The connection to Goober's engine was lost right after your click. Goober is finding out whether it started.",
+
+  // While the user writes.
+  writing: "Write what should be done.",
+  written: "After that you see all of what it gets.",
+  done: "Done writing",
+
+  // When there can be no start.
+  cannot: "Nothing can start yet.",
+  edit: "Edit the text",
+  look: "Look again",
+  getTool: "Get a coding tool",
+  /** One is there, and it can't be used as it is. */
+  tools: "Go to the coding tools",
+  project: "Go to the project",
+  projectSettings: "Project settings",
+  openSession: "Open the session",
+  withoutThread: "Go on without the thread",
+  check: "Look at the tasks",
+} as const;
+
+export const asking = (tool: string, isSlow: boolean): string =>
+  isSlow
+    ? `Still asking ${nameOf(tool)} for its version. The first time can take a while.`
+    : `Asking ${nameOf(tool)} for its version.`;
+
+export const starting = (tool: string): string => `Starting ${nameOf(tool)}.`;
+
+/** Above what is different, or what went wrong. */
+export const NEWS = {
+  /** After a click on Start. */
+  nothing: "Nothing was started.",
+  /** Before one. */
+  different: "Something is different now.",
+  /** Only when the text is another one. What was read of it still counts. */
+  again: "Read what is new in the text before you start.",
+  added: (of: number) =>
+    of === 1
+      ? "A task was added since you looked."
+      : `${tasksOf(of)} were added since you looked.`,
+  lost: "The connection to Goober's engine was lost, and nothing runs because of that click.",
+} as const;
+
+/** Decisions that came after what the user read. The tool doesn't know of them. */
+export const notTold = (tool: string, questions: readonly string[]): string =>
+  `${nameOf(tool)} wasn't told of ${and.format(questions.map((each) => `"${each}"`))}, which came up while it started.`;
+
+// Another build in the folder --------------------------------------------------------
+
+export const RUNNING = {
+  title: (tool: string) => `${nameOf(tool)} already works in this folder.`,
+  one: "Only one can at a time, so that they don't write over each other.",
+  /** In the place of the name of a session. */
+  gone: "a session that isn't there any more",
+} as const;
+
+/** `from` is the session, as a sentence has it. Undefined for the one here. */
+export const workingSince = (
+  { created_at: then }: Pick<CodingRun, "created_at">,
+  from: string | undefined,
+  now: number,
+): string =>
+  `It was started ${momentOf(then, now)}${from === undefined ? "" : `, from ${from}`}.`;
+
+// Open tasks ---------------------------------------------------------------------------
+
+export const TASKS = {
+  title: (of: number) => `${tasksOf(of)} ${be(of)} open.`,
+  words: (of: number) =>
+    `Check ${it(of)}, or go on without ${it(of)} and ${of === 1 ? "it stays" : "they stay"} on the list.`,
+  looking: "Looking for the tasks.",
+  confirm: (of: number) => `Confirm ${tasksOf(of)}`,
+  without: (of: number) => `Go on without ${it(of)}`,
+  allOut: "You have left out all of them, so there is nothing to confirm.",
+  tooLarge:
+    "These are more words than a coding tool can be started with. Leave some of the tasks out.",
+  again: "See them",
+
+  // Each of them.
+  heading: (of: number) => (of === 1 ? "This task" : `These ${of} tasks`),
+  inOrder: (of: number) =>
+    of === 1
+      ? "With every word that is here."
+      : "In this order, with every word that is here.",
+  isNew: "New",
+  isChanged: "Changed",
+  notNow: "Not this time",
+  notNowOf: (number: number) => `Not this time: ${numberOf(number)}`,
+  putBack: "Include it",
+  putBackOf: (number: number) => `Include it: ${numberOf(number)}`,
+  leftOut: "Not this time",
+  staysOpen: "These stay on the list.",
+
+  // What isn't in it.
+  setAside: (of: number) =>
+    `${tasksOf(of)} from a thread that was let go ${be(of)} not in it.`,
+  waiting: (of: number) =>
+    `${suggestionsOf(of)} in the plan ${of === 1 ? "waits" : "wait"} for you, and ${be(of)} not in it.`,
+
+  // The text beside them.
+  background: "Background",
+  noBackground: "None. The tasks are all that it gets, unless you add some.",
+  addBackground: "Add background",
+} as const;
+
+/** Among the facts. */
+export function tasksIn(tasks: number, left: number): string {
+  if (tasks > 0)
+    return left === 0 ? tasksOf(tasks) : `${tasksOf(tasks)}. ${left} left out.`;
+  return `None. ${tasksOf(left)} left out.`;
+}
+
+const PLACES: Readonly<Record<WhyNotInBuild, string>> = {
+  left_out: "is left out",
+  set_aside: "is from a thread that was let go",
+  other_plan: "is in another plan",
+  no_plan: "is in no plan",
+  asked: "was asked for before, and nobody has marked it done",
+};
+
+/** A task that this one builds on. The tool isn't told of it. */
+export const comesAfter = ({ number, why }: NotInBuild): string =>
+  `It comes after ${numberOf(number)}, which ${PLACES[why]}.`;
+
+export function outside({ other_sessions, no_session }: OutsideScope): string {
+  const places = [
+    other_sessions > 0 && `${tasksOf(other_sessions)} in other sessions`,
+    no_session > 0 && `${tasksOf(no_session)} in no session`,
+  ].filter((it) => it !== false);
+  return places.length === 0
+    ? ""
+    : `The project also has ${and.format(places)}. They are not in it.`;
+}
+
+/** Those that nobody has answered. */
+export const DECISIONS = {
+  title: (of: number) =>
+    `${of.toLocaleString("en")} ${of === 1 ? "decision is" : "decisions are"} still open.`,
+  told: (tool: string | undefined) =>
+    `${tool === undefined ? "Your coding tool" : nameOf(tool)} is told to ask you and not to choose.`,
+} as const;
+
+// About the text --------------------------------------------------------------------------
+
+const KB = 1024;
+const inKb = (bytes: number): string =>
+  Math.max(1, Math.ceil(bytes / KB)).toLocaleString("en");
+
+/** How much of the room it takes. */
+export const sizeOf = ({
+  size,
+  limit,
+}: Pick<HandoffPreview, "size" | "limit">): string =>
+  `${inKb(size)} KB of ${inKb(limit)} KB`;
+
+/** The character that `<U+0040>` stands for. */
+const characterOf = ({ shown }: WrittenOut): string =>
+  String.fromCodePoint(Number.parseInt(shown.slice(3, -1), 16));
+
+/** Why some of the text looks as it does. One sentence for each reason. */
+export function writtenOutWords(
+  tool: string,
+  all: readonly WrittenOut[],
+): string[] {
+  const commands = all.filter(({ why }) => why === "tool_command");
+  const hidden = all.filter(({ why }) => why === "hidden");
+  const words: string[] = [];
+  if (commands.length > 0)
+    words.push(
+      `${nameOf(tool)} treats ${and.format(commands.map(characterOf))} as ${commands.length === 1 ? "a command" : "commands"}. Goober sends ${it(commands.length)} written out, so ${commands.length === 1 ? "it stays" : "they stay"} plain text.`,
+    );
+  if (hidden.length > 0)
+    words.push(
+      `There ${hidden.length === 1 ? "is a character" : "are characters"} in this text that nobody can see. Goober sends ${it(hidden.length)} written out, as ${and.format(hidden.map(({ shown }) => shown))}.`,
+    );
+  return words;
+}
+
+// After the start --------------------------------------------------------------------------
+
+export const handedOff = (tool: string): string =>
+  `Handed off to ${nameOf(tool)}`;
+
+export const startedAt = (run: CodingRun, now: number): string =>
+  `Started ${momentOf(run.created_at, now)}.`;
+
+export const AFTER = {
+  lead: "This is what it was started with, word for word.",
+  text: "What it was asked for",
+  works: "It runs in a tab of its own.",
+  ended: "Its program has ended since.",
+  /** After why there is none. */
+  noTab: 'What was started is under "+", with what runs elsewhere.',
+} as const;
