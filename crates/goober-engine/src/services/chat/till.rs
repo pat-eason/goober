@@ -141,10 +141,10 @@ impl From<StoreError> for Held {
 
 /// Ends something when it is asked to.
 #[derive(Clone)]
-pub(super) struct Stop(watch::Receiver<Option<Actor>>);
+pub(in crate::services) struct Stop(watch::Receiver<Option<Actor>>);
 
 impl Stop {
-    pub(super) fn new() -> (watch::Sender<Option<Actor>>, Self) {
+    pub(in crate::services) fn new() -> (watch::Sender<Option<Actor>>, Self) {
         let (ask, asked) = watch::channel(None);
         (ask, Self(asked))
     }
@@ -178,7 +178,7 @@ pub(super) struct Belongs {
 pub(super) struct Order<'a> {
     pub provider: ProviderId,
     pub request: ProviderRequest,
-    /// `reply`, `recap`, `handoff` or `test`.
+    /// `reply`, `recap`, `handoff`, `brief`, `tasks` or `test`.
     pub purpose: &'static str,
     pub belongs: Belongs,
     pub burst: Option<&'a Ledger>,
@@ -192,6 +192,8 @@ pub(super) struct Order<'a> {
 pub(super) struct Done {
     pub how: How,
     pub known: Option<KnownPrefix>,
+    /// As it is in the books. None when the model has no price.
+    pub cost: Option<MicroUsd>,
 }
 
 /// Where one request goes, and what it brings along. Made once and never looked
@@ -413,14 +415,14 @@ impl Till {
         // Before the text is written, so that a slow disk does not keep the
         // connection open.
         let settlement = reply.finish();
-        let known = settlement.known.clone();
+        let (known, cost) = (settlement.known.clone(), settlement.cost);
         let ended = errand.ended(how);
         self.write(move |tx| {
             ended(tx)?;
             tx.append(settled(&row, &settlement)).map(drop)
         })
         .await?;
-        Ok(Done { how, known })
+        Ok(Done { how, known, cost })
     }
 
     async fn write(

@@ -38,12 +38,12 @@ export type DraftHandoff = {
   session_id: string;
   thread_id?: string;
   /**
-   * Who writes it. Left out, it is the agent that spoke last.
+   * Who writes it: the agent of the offer that the user has seen. No other one
+   * takes its place.
    */
-  agent_id?: string;
+  agent_id: string;
   /**
-   * The amount the user was shown, or null if the price was not known. If it
-   * could cost more by now, nothing is sent.
+   * The amount of that offer. If it could cost more by now, nothing is sent.
    */
   shown_micro_usd: number | null;
 };
@@ -58,20 +58,46 @@ export type HandoffConfirmed =
   | ({ outcome: "preparing" } & SeparateBuild);
 
 /**
- * A brief that an agent has proposed. It is stored nowhere. The user can change it
- * and pass it to `handoff.preview` as text.
+ * A brief that an agent proposes. It is stored nowhere and starts nothing. The user
+ * can change it and pass it to `handoff.preview` as text.
  */
 export type HandoffDraft = {
   agent_id: string;
   /**
-   * What there is of it, also when the provider broke off.
+   * Never empty. An agent has written it from what others said, so show it as
+   * text.
    */
   text: string;
   /**
-   * The model came to its end by itself.
+   * As in [`HandoffDraftOffer`].
    */
-  complete: boolean;
-  problem: ProviderProblem | null;
+  messages: number;
+  left_out: number;
+  /**
+   * What it has cost. Null when the price is not known.
+   */
+  cost_micro_usd: number | null;
+};
+
+export type HandoffDraftOffer = {
+  /**
+   * Who would write it.
+   */
+  agent_id: string;
+  /**
+   * The most it can cost. Null when the price is not known.
+   */
+  micro_usd: number | null;
+  /**
+   * So many messages it would be made from: what people and agents have said and
+   * what came back from threads. What was deleted does not count.
+   */
+  messages: number;
+  /**
+   * So many more are there that it would not be made from, because they are not
+   * what somebody said but what somebody looked up.
+   */
+  left_out: number;
 };
 
 /**
@@ -79,13 +105,50 @@ export type HandoffDraft = {
  */
 export type HandoffDraftPrice = {
   /**
-   * Who would write it: the agent that spoke last. Null when nobody has.
+   * Null when there is nothing to offer: nobody has said anything here yet, or
+   * no agent of the session can write.
    */
-  agent_id: string | null;
+  offer: HandoffDraftOffer | null;
   /**
-   * The most it can cost. Null when the price is not known.
+   * The draft that is being written from this conversation at the moment,
+   * whoever has asked for it.
    */
-  micro_usd: number | null;
+  running: HandoffDraftRunning | null;
+};
+
+/**
+ * A draft that is being written.
+ */
+export type HandoffDraftRunning = {
+  agent_id: string;
+  /**
+   * The most it can cost, as the user was shown it.
+   */
+  shown_micro_usd: number | null;
+};
+
+/**
+ * The answer of `handoff.draft`, once it is over. Half a brief is never given
+ * out: what is missing could be what must not be done.
+ */
+export type HandoffDrafted =
+  | ({ outcome: "draft" } & HandoffDraft)
+  | ({ outcome: "unfinished" } & UnfinishedHandoffDraft);
+
+/**
+ * The payload of the live message `handoff.drafting`. It is sent when a draft
+ * begins and when it is over, and never again.
+ */
+export type HandoffDrafting = {
+  session_id: string;
+  /**
+   * Null for the main line.
+   */
+  thread_id: string | null;
+  /**
+   * Null when it is over.
+   */
+  running: HandoffDraftRunning | null;
 };
 
 export type HandoffFolder = {
@@ -296,9 +359,14 @@ export type PreviewHandoff = {
 export type PriceHandoffDraft = {
   session_id: string;
   /**
-   * Left out, the brief is about the main line of the session.
+   * Left out, the brief is made from the main line of the session.
    */
   thread_id?: string;
+  /**
+   * Who should write it: the agent that the handoff begins with. When it cannot,
+   * or when this is left out, it is the lead of the session.
+   */
+  agent_id?: string;
 };
 
 /**
@@ -410,6 +478,33 @@ export type StartedBuild = {
    */
   decisions_since: HandoffDecisions;
 };
+
+/**
+ * Parameters of `handoff.draft_stop`. There is one draft at a time of a
+ * conversation.
+ */
+export type StopHandoffDraft = { session_id: string; thread_id?: string };
+
+/**
+ * There is no brief. What the user had stays as it was.
+ */
+export type UnfinishedHandoffDraft = {
+  agent_id: string;
+  why: WhyUnfinished;
+  /**
+   * Only with `failed`, and null there too when nobody can say.
+   */
+  problem: ProviderProblem | null;
+  /**
+   * What it counts as all the same. When the provider has not said how much it
+   * was, which is so after most stops, that is the most it can have cost. So
+   * call it "up to". Null when the price is not known.
+   */
+  cost_micro_usd: number | null;
+};
+
+export type WhyUnfinished =
+  "stopped" | "too_long" | "declined" | "empty" | "failed";
 
 export type WhyWrittenOut = "hidden" | "tool_command";
 

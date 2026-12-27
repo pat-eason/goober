@@ -55,6 +55,7 @@ impl Chat {
             provider,
             model,
             render,
+            counts: _,
             last_reply,
             recorded,
         } = view;

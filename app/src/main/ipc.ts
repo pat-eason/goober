@@ -82,9 +82,11 @@ const TOLD_TO_WHO_ASKED = new Set<string>([
  *   not plainly an end does.
  * - `handoff.confirm` starts a coding tool with a text that anybody can have
  *   written some of.
+ * - `handoff.draft` spends the user's money on that text.
  */
 const needsClick = (method: string, params: Record<string, unknown>): boolean =>
   method === ("handoff.confirm" satisfies Method) ||
+  method === ("handoff.draft" satisfies Method) ||
   (method === ("project.set_pr_status" satisfies Method) &&
     params.on !== false);
 

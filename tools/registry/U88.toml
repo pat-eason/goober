@@ -1,6 +1,33 @@
 # From a plan to a build.
 
 [[entry]]
+method = "handoff.draft_price"
+class = 1
+group = "build"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows which agent would write a brief from a conversation, and what that costs."
+withheld = "It belongs to a button on the page where you hand work off. It is not decided whether a tool may ask for a brief."
+
+[[entry]]
+method = "handoff.draft"
+class = 2
+group = "build"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Lets an agent write a brief from this conversation, for up to the amount shown."
+does_not = "Starts nothing and stores nothing. You can change the text or throw it away."
+withheld = "The text is made to be given to an agent on this Mac, so for now only the user asks for it, on the page that shows it. It is not decided whether a tool may."
+
+[[entry]]
+method = "handoff.draft_stop"
+class = 2
+group = "build"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Ends the brief that an agent is writing from this conversation."
+does_not = "Keeps nothing of what it wrote. What that cost is spent."
+withheld = "Whoever can ask for a brief can stop it, and no tool can ask for one."
+
+[[entry]]
 method = "handoff.preview"
 class = 3
 group = "go"

@@ -1,5 +1,5 @@
-//! Requests that are no part of a conversation: a draft of a recap or a note
-//! for a handoff, and trying out a key. They keep to the limits like any other.
+//! Requests that are no part of a conversation: a draft of a recap, a note or a
+//! brief, and trying out a key. They keep to the limits like any other.
 //!
 //! The text of a draft is given to whoever asked and stored nowhere. It becomes
 //! part of something only when the user confirms it.
@@ -15,9 +15,9 @@ use goober_protocol::chat::{ModelName, ProviderProblem, ProviderTest};
 use goober_protocol::litellm::LiteLlmModels;
 use goober_store::Id;
 
-use super::history::{self, Place, View};
+use super::history::{self, Counts, Place, View};
 use super::messages::newest;
-use super::till::{Belongs, Errand, Held, How, Job, Order, Stop};
+use super::till::{Belongs, Done, Errand, Held, How, Job, Order, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
 use crate::services::threads;
@@ -27,7 +27,10 @@ use crate::services::workspace::{Rows, participants, words};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DraftPurpose {
     Recap,
+    /// A note that another session starts with.
     Handoff,
+    /// What a coding tool is to do.
+    Brief,
     /// Comparing the list of tasks with the conversation.
     Tasks,
 }
@@ -37,7 +40,19 @@ impl DraftPurpose {
         match self {
             Self::Recap => "recap",
             Self::Handoff => "handoff",
+            Self::Brief => "brief",
             Self::Tasks => "tasks",
+        }
+    }
+
+    /// The kinds of messages that it is not made from. A brief leaves the
+    /// conversation for a tool that works on the user's files. So it has only what
+    /// somebody has said, and nothing that was looked up. A new kind of message
+    /// with the text of a file or a web page in it belongs in here.
+    fn leaves_out(self) -> &'static [&'static str] {
+        match self {
+            Self::Brief => &["assistant_tool", "assistant_card"],
+            Self::Recap | Self::Handoff | Self::Tasks => &[],
         }
     }
 }
@@ -80,7 +95,30 @@ pub struct Drafted {
     pub text: String,
     /// The model came to its end by itself.
     pub complete: bool,
+    /// Why it did not. Also None when nobody can say.
+    pub why: Option<Why>,
     pub problem: Option<ProviderProblem>,
+    /// What it was made from.
+    pub counts: Counts,
+    /// Millionths of a dollar. None when the price is not known.
+    pub cost: Option<u64>,
+}
+
+/// Why the text of a draft is not all of it, where that is no
+/// [`Drafted::problem`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    Stopped,
+    TooLong,
+    Declined,
+}
+
+/// Who would write a draft, from what, and what it can cost.
+pub(in crate::services) struct Offer<const N: usize> {
+    pub agent: Id,
+    pub counts: Counts,
+    /// The most, for each of the instructions. None when the price is not known.
+    pub most: [Option<u64>; N],
 }
 
 /// Only collects the text.
@@ -181,6 +219,15 @@ impl Chat {
     /// asked about: a draft belongs to no burst, so only the limit of the day
     /// can refuse it.
     pub async fn draft(&self, draft: Draft) -> Result<Drafted, ChatError> {
+        self.draft_until(draft, None).await
+    }
+
+    /// The same, for somebody who can stop it. What it cost until then is known.
+    pub(in crate::services) async fn draft_until(
+        &self,
+        draft: Draft,
+        stop: Option<Stop>,
+    ) -> Result<Drafted, ChatError> {
         let Draft {
             place,
             purpose,
@@ -192,7 +239,7 @@ impl Chat {
         let here = place.clone();
         let (seq, found) = self
             .read(move |r| {
-                let found = drafter(r, &here, agent)?;
+                let found = drafter(r, &here, purpose, agent)?;
                 if !settings::chosen(&settings::limits(r)?) {
                     return Err(settings::not_chosen());
                 }
@@ -205,6 +252,12 @@ impl Chat {
                 "the agent is archived or not in this session",
             )
         })?;
+        if view.counts.messages == 0 {
+            return Err(ChatError::refused(
+                "nothing_said",
+                "nobody has said anything here yet that this could be written from",
+            ));
+        }
         let request = view.render.draft(view.model, &instruction);
         let known = self.known(&place.session, &agent, &request, view.recorded.as_ref());
         let order = Order {
@@ -221,16 +274,26 @@ impl Chat {
             approval: None,
             shown: Some(shown),
         };
-        let (text, how) = self.collect(order).await?;
+        let (text, Done { how, cost, .. }) = self.collect(order, stop).await?;
         Ok(Drafted {
             seq,
             agent,
             text,
             complete: how == How::Done(StopReason::EndTurn),
+            why: match how {
+                How::Stopped(_) => Some(Why::Stopped),
+                How::TooLong | How::Done(StopReason::MaxTokens | StopReason::ContextWindow) => {
+                    Some(Why::TooLong)
+                }
+                How::Done(StopReason::Refusal) => Some(Why::Declined),
+                How::Done(_) | How::Failed(_) => None,
+            },
             problem: match how {
                 How::Failed(err) => Some(problem(err)),
                 _ => None,
             },
+            counts: view.counts,
+            cost: cost.map(MicroUsd::get),
         })
     }
 
@@ -242,10 +305,23 @@ impl Chat {
         place: Place,
         instructions: [T; N],
     ) -> Result<Option<(Id, [Option<u64>; N])>, ChatError> {
+        // Of all purposes only a brief leaves something out.
+        let offer = self.offer(place, DraftPurpose::Recap, None, instructions);
+        Ok(offer.await?.map(|offer| (offer.agent, offer.most)))
+    }
+
+    /// The same for this purpose and this agent, and with what it is made from.
+    pub(in crate::services) async fn offer<T: AsRef<str>, const N: usize>(
+        &self,
+        place: Place,
+        purpose: DraftPurpose,
+        agent: Option<Id>,
+        instructions: [T; N],
+    ) -> Result<Option<Offer<N>>, ChatError> {
         let session = place.session.clone();
         let found = self
             .read(move |r| {
-                let Some((agent, view)) = drafter(r, &place, None)? else {
+                let Some((agent, view)) = drafter(r, &place, purpose, agent)? else {
                     return Ok(None);
                 };
                 let prices = settings::prices(r, view.provider, &view.model)?;
@@ -255,14 +331,18 @@ impl Chat {
         let Some((agent, view, prices)) = found else {
             return Ok(None);
         };
-        let amounts = instructions.map(|instruction| {
+        let most = instructions.map(|instruction| {
             let render = view.render.clone();
             let request = render.draft(view.model.clone(), instruction.as_ref());
             let known = self.known(&session, &agent, &request, view.recorded.as_ref());
             let quote = quote(view.provider, &request, &prices, known.as_ref());
             quote.reserve.map(MicroUsd::get)
         });
-        Ok(Some((agent, amounts)))
+        Ok(Some(Offer {
+            agent,
+            counts: view.counts,
+            most,
+        }))
     }
 
     /// Ask a model for one token, to find out whether the key and the model are
@@ -283,9 +363,9 @@ impl Chat {
             approval: None,
             shown: None,
         };
-        let (_, how) = self.collect(order).await?;
+        let (_, done) = self.collect(order, None).await?;
         Ok(ProviderTest {
-            problem: match how {
+            problem: match done.how {
                 How::Failed(err) => Some(problem(err)),
                 _ => None,
             },
@@ -317,19 +397,38 @@ impl Chat {
         })
     }
 
-    async fn collect(&self, order: Order<'_>) -> Result<(String, How), ChatError> {
+    /// None when nobody can stop it.
+    async fn collect(
+        &self,
+        order: Order<'_>,
+        stop: Option<Stop>,
+    ) -> Result<(String, Done), ChatError> {
         let mut text = Collect::default();
-        // Nobody stops it: kept so that it is not taken for an abandoned one.
-        let (_keep, stop) = Stop::new();
+        let stop = stop.unwrap_or_else(|| Stop::new().1);
         let done = self.inner.till.call(order, &mut text, stop).await;
-        Ok((text.0, done.map_err(refused)?.how))
+        Ok((text.0, done.map_err(refused)?))
     }
+}
+
+/// This agent of a session, or its lead when that one cannot write or when it is
+/// None. None when nobody can.
+pub(in crate::services) fn writer(
+    db: &impl Rows,
+    session: &Id,
+    wanted: Option<&str>,
+) -> Result<Option<Id>, ChatError> {
+    let all = participants(db, session)?.ok_or_else(send::no_session)?;
+    let mut here = all.agents.iter().filter(|it| history::can_reply(it));
+    let wanted = here.find(|it| Some(it.id.as_str()) == wanted);
+    let wanted = wanted.map(|it| it.id.clone());
+    Ok(wanted.or_else(|| history::lead(&all)))
 }
 
 /// The agent that writes a draft and what it sees. None when it cannot.
 fn drafter(
     db: &impl Rows,
     place: &Place,
+    purpose: DraftPurpose,
     agent: Option<Id>,
 ) -> Result<Option<(Id, View)>, ChatError> {
     let all = participants(db, &place.session)?.ok_or_else(send::no_session)?;
@@ -341,7 +440,7 @@ fn drafter(
     let Some(agent) = agent else {
         return Ok(None);
     };
-    let view = history::view(db, place, &agent)?;
+    let view = history::view_without(db, place, &agent, purpose.leaves_out())?;
     Ok(view.map(|view| (agent, view)))
 }
 

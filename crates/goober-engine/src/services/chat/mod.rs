@@ -73,16 +73,17 @@ pub(super) mod told;
 mod turn;
 
 pub(super) use clock::now_ms;
-pub use drafts::{Draft, DraftPurpose, Drafted, Shown};
-pub use history::Place;
+pub(super) use drafts::writer;
+pub use drafts::{Draft, DraftPurpose, Drafted, Shown, Why};
 pub(super) use history::changed_since;
+pub use history::{Counts, Place};
 pub(super) use messages::{one_burst as stored_burst, stored as stored_message};
 pub(super) use purge::purge_told;
 pub(super) use send::can_go_on;
 pub use send::{NewMessage, store_message};
 pub(crate) use settings::{BURST_ASK, DAILY_STOP};
 pub(super) use settings::{day_limit, day_limit_since, prices as model_prices};
-pub(super) use till::{Today, reached};
+pub(super) use till::{Stop, Today, reached};
 
 use history::Recorded;
 use runner::Traffic;

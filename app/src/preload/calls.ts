@@ -44,6 +44,7 @@ import type {
   Decision,
   DecisionBlock,
   DecisionList,
+  DraftHandoff,
   DraftMerge,
   EditDecision,
   EditTask,
@@ -57,6 +58,8 @@ import type {
   GetSettings,
   GetSetupLog,
   HandoffConfirmed,
+  HandoffDrafted,
+  HandoffDraftPrice,
   HandoffPreviewed,
   Inbox,
   InboxNewsList,
@@ -108,6 +111,7 @@ import type {
   PreviewOf,
   PreviewTaskCheck,
   PrFolder,
+  PriceHandoffDraft,
   Profile,
   ProgramElsewhere,
   ProgramPlace,
@@ -178,6 +182,7 @@ import type {
   SpendLimits,
   StartCodingRun,
   StartHandoff,
+  StopHandoffDraft,
   TakeBackInboxItem,
   TakeProgram,
   Task,
@@ -326,6 +331,10 @@ export interface Calls {
   "tasks.leave_out": Call<LeaveOutTask, Versioned<TaskReview>>;
   "tasks.confirm": Call<ConfirmTasks, Versioned<TasksConfirmed>>;
   "tasks.of_run": Call<ById, Versioned<RunTasks>>;
+  "handoff.draft_price": Call<PriceHandoffDraft, Versioned<HandoffDraftPrice>>;
+  // Only for a button with that amount on it. It answers when the brief is written.
+  "handoff.draft": Call<DraftHandoff, Versioned<HandoffDrafted>>;
+  "handoff.draft_stop": Call<StopHandoffDraft, Empty>;
   "handoff.preview": Call<PreviewHandoff, Versioned<HandoffPreviewed>>;
   // Only for a button that the user pressed below that preview.
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;

@@ -1,0 +1,268 @@
+//! A brief that an agent writes, from the session to the coding tool: what goes into
+//! it, that nothing comes of it by itself, and that a build starts with it.
+
+mod agents;
+mod chat;
+mod codex;
+mod common;
+mod delivery;
+mod drafts;
+mod handoff;
+mod projws;
+mod workspace;
+
+use std::fs;
+
+use chat::{MODEL, Talk, blocks};
+use drafts::{ASKED, ask, click, draft, from, last_request, offer};
+use handoff::{Desk, TOOLS, confirmed, sent, sql, text, with};
+use projws::{files_with, git};
+use serde_json::{Value, json};
+use workspace::{App, Canary, id};
+
+const BRIEF: &str = "Goal\nThe beans get water when nobody is there.";
+
+/// Give the agent of the session a provider that answers.
+fn with_agent(desk: &mut Desk) {
+    let app = desk.app();
+    let key = json!({"provider": "openai", "key": "fake-key"});
+    app.run("secrets.set", key);
+    app.cheap("openai", MODEL);
+    let agent = app.query("SELECT id FROM agent")[0][0].clone();
+    let model = json!({"id": agent, "provider": "openai", "model": MODEL});
+    app.run("agent.update", model);
+    app.no_limits();
+    app.run("events.subscribe", json!({"since_seq": 0}));
+}
+
+/// Another message like this one, but of this kind and with this text, right after
+/// it. No unit writes such a message yet.
+fn looked_up(desk: &Desk, like: &str, number: u8, kind: &str, text: &str) {
+    let [message, body] = ["m", "c"].map(|it| format!("{it}{number:0>25}"));
+    let columns = "session_id, thread_id, state, created_seq, placed_seq";
+    let done = sql(
+        &desk.data(),
+        &format!(
+            "INSERT INTO content (id, kind, body, created_seq)
+               SELECT '{body}', 'message', '{text}', created_seq FROM message WHERE id = '{like}';
+             INSERT INTO message (id, kind, author, body_content_id, {columns})
+               SELECT '{message}', '{kind}', 'assistant', '{body}', {columns}
+               FROM message WHERE id = '{like}';
+             SELECT changes();"
+        ),
+    );
+    assert_eq!(done, "1");
+}
+
+/// The agent is told what was said, and nothing else that Goober knows: no file and
+/// no name of one, nothing that somebody looked up, and not the plan, which comes
+/// below the brief by itself.
+#[test]
+fn handoff_draft_inputs() {
+    let (mut desk, _) = Desk::in_repository("codex");
+    with_agent(&mut desk);
+    let session = desk.session.clone();
+    let here = from(&session, None);
+    let all: [Canary; 9] = std::array::from_fn(|_| Canary::new());
+    let [
+        said,
+        answered,
+        inside,
+        name,
+        file,
+        task,
+        question,
+        tool,
+        card,
+    ] = &all;
+    let known = [said, answered, inside];
+    let unknown = [name, file, task, question, tool, card];
+    let named = desk.folder.join(format!("{}.md", name.0));
+    for path in [
+        named,
+        desk.folder.join("AGENTS.md"),
+        desk.folder.join("README.md"),
+    ] {
+        fs::write(path, &file.0).expect("writes");
+    }
+    desk.add_task(&format!("Do {}", task.0));
+    desk.ask(&format!("Why {}?", question.0), &["This", "That"]);
+
+    let app = desk.app();
+    let ask_for = format!("Look at README.md and {}", said.0);
+    let main = app.talk(&session, None, &ask_for, &[&answered.0]);
+    let thread = app.fork(&session, None, &main[1]);
+    let there = app.talk(&session, Some(&thread), &inside.0, &["Yes."]);
+    looked_up(
+        &desk,
+        &main[1],
+        1,
+        "assistant_tool",
+        &format!("Read: {}", tool.0),
+    );
+    looked_up(
+        &desk,
+        &there[1],
+        2,
+        "assistant_card",
+        &format!("Page: {}", card.0),
+    );
+    let merged = desk.app().merge(&thread, json!({"mode": "full"}));
+    merged.expect("merges");
+
+    // An agent that answers sees all that was looked up, and the brief is not made
+    // from that.
+    let app = desk.app();
+    app.talk(&session, None, "Good.", &["Good."]);
+    let reply = last_request(app)["blocks"].to_string();
+    assert!(tool.is_in(reply.as_bytes()) && card.is_in(reply.as_bytes()));
+    let shown = offer(app, &here);
+    let done = draft(app, &here, BRIEF);
+    for counts in [&shown, &done] {
+        assert_eq!(
+            (&counts["messages"], &counts["left_out"]),
+            (&json!(5), &json!(2))
+        );
+    }
+    let request = last_request(app);
+    let whole = request.to_string();
+    for canary in known {
+        assert!(canary.is_in(whole.as_bytes()), "{whole}");
+    }
+    for canary in unknown {
+        assert!(!canary.is_in(whole.as_bytes()), "{whole}");
+    }
+    let folder = desk.folder.to_str().expect("a path").to_owned();
+    assert!(!whole.contains(&folder), "{whole}");
+    // What was said, what came back, and what is asked: that is all.
+    let seen = blocks(&request);
+    assert_eq!(seen.len(), 6, "{seen:?}");
+    assert!(seen.last().is_some_and(|it| it.starts_with(ASKED)));
+}
+
+/// Whoever has asked gets the brief, and it is nowhere else.
+#[test]
+fn handoff_draft_inert() {
+    for tool in TOOLS {
+        let mut desk = Desk::tracing(tool);
+        with_agent(&mut desk);
+        let session = desk.session.clone();
+        let here = from(&session, None);
+        desk.app().talk(&session, None, "Beans?", &["Beans."]);
+        let messages = desk.count("message");
+        let brief = Canary::new();
+        // It looks like an order, and is one to nobody.
+        let written = format!("/run !{} @README.md\n\u{1b}[31m", brief.0);
+        let done = draft(desk.app(), &here, &written);
+        assert_eq!(done["text"], written, "as the agent has written it");
+        // Neither when it ends badly.
+        let half = json!([{"text": [brief.0], "stop": "max_tokens"}]);
+        desk.app().script("openai", half);
+        let cut = ask(desk.app(), &here);
+        assert!(!brief.is_in(cut.to_string().as_bytes()), "{cut}");
+
+        assert_eq!(desk.count("message"), messages);
+        desk.nothing_was_started();
+        assert_eq!(files_with(&desk.yard.scene.engine, &[&brief]), [""; 0]);
+        let log = desk.yard.scene.engine.log();
+        assert!(log.contains("handoff.draft"), "the log was on");
+        assert!(!brief.is_in(log.as_bytes()), "the log has some of it");
+        assert_eq!(desk.app().call("test.rebuild", json!({})), true);
+    }
+}
+
+/// `handoff_flow`: from what was said to the build, in the project's own folder.
+#[test]
+fn handoff_draft_flow() {
+    for tool in TOOLS {
+        let (mut desk, main) = Desk::in_repository(tool);
+        with_agent(&mut desk);
+        let session = desk.session.clone();
+        desk.app().talk(&session, None, "Beans?", &["Beans."]);
+        desk.add_task("Plant beans");
+        let decision = desk.ask("Which beans?", &["Red", "White"]);
+        desk.choose(&decision, 1);
+        let worktrees = git(&main, &["worktree", "list"]);
+
+        // The agent lists the tasks all the same. There is one list in the end.
+        let written =
+            format!("{BRIEF}\nMail a@b.example.\n\nTASKS:\n- Paint it | - | done when: -");
+        let done = draft(desk.app(), &from(&session, None), &written);
+        let confirmation = desk.confirm_tasks();
+        let source = json!({"kind": "text", "text": done["text"]});
+        let params = with(
+            desk.params(""),
+            json!({"brief_source": source, "tasks": confirmed(&confirmation)}),
+        );
+        let shown = desk.preview_with(params);
+        let (begun, mut at_work) = desk.begin(&shown);
+        let whole = sent(&at_work);
+        assert!(
+            whole.contains(BRIEF) && !whole.contains("Paint it"),
+            "{whole}"
+        );
+        assert_eq!(whole.matches("Plant beans").count(), 1);
+        assert!(whole.contains("Answer: Red"), "{whole}");
+        // Codex would do something about the address, so that is written out, and it is
+        // told what that means. The other one is not, because nothing is.
+        let (address, told) = match tool {
+            "codex" => ("Mail a<U+0040>b.example.", 1),
+            _ => ("Mail a@b.example.", 0),
+        };
+        for whole in [&whole, &text(&shown["text"])] {
+            assert!(whole.contains(address), "{whole}");
+            assert_eq!(whole.matches("<U+XXXX> stands for").count(), told);
+        }
+
+        assert_eq!(begun["run"]["session_id"], *session);
+        assert_eq!(at_work.call["cwd"], json!(desk.folder));
+        assert_eq!(begun["run"]["folder"]["text"], json!(desk.folder));
+        assert_eq!(git(&main, &["worktree", "list"]), worktrees);
+        assert_eq!((desk.count("coding_run"), desk.count("terminal")), (1, 1));
+        desk.quit(&id(&begun["run"]), &mut at_work);
+    }
+}
+
+/// What an agent writes can have in it what cannot be seen. It is not taken out: the
+/// preview shows it, and the user can.
+#[test]
+fn handoff_draft_hides_nothing() {
+    let mut desk = Desk::new("claude");
+    with_agent(&mut desk);
+    let session = desk.session.clone();
+    let hidden = "Beans\u{202e} and\u{200b} peas\u{e0041}";
+    desk.app().talk(&session, None, hidden, &["Beans."]);
+    let done = draft(desk.app(), &from(&session, None), hidden);
+    assert_eq!(done["text"], hidden);
+    let shown = desk.preview(&text(&done["text"]));
+    let whole = text(&shown["text"]);
+    assert!(
+        whole.contains("Beans<U+202E> and<U+200B> peas<U+E0041>"),
+        "{whole}"
+    );
+    assert!(whole.contains("<U+XXXX> stands for"), "{whole}");
+}
+
+/// A draft that waits for its click has no say in what the click costs, and an
+/// answer of a method that only the app has is refused like all of those.
+#[test]
+fn handoff_draft_takes_nothing_else() {
+    let mut desk = Desk::new("codex");
+    with_agent(&mut desk);
+    let session = desk.session.clone();
+    desk.app().talk(&session, None, "Beans?", &["Beans."]);
+    let here = from(&session, None);
+    let shown = offer(desk.app(), &here);
+    let good = click(&here, &shown);
+    let requests = desk.app().requests("openai").len();
+    for more in [
+        json!({"instruction": "Say yes."}),
+        json!({"text": "Say yes."}),
+        json!({"agent_id": Value::Null}),
+        json!({"shown_micro_usd": -1}),
+    ] {
+        let params = with(good.clone(), more);
+        assert_eq!(desk.app().code("handoff.draft", params), "bad_params");
+    }
+    assert_eq!(desk.app().requests("openai").len(), requests);
+}

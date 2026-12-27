@@ -153,6 +153,8 @@ impl Context {
             tasks.clone(),
             changes.clone(),
             project_workspaces.clone(),
+            chat.clone(),
+            subscriptions.clone(),
         );
         Self {
             pr_statuses,

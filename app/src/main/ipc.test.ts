@@ -552,6 +552,33 @@ test("a coding tool is started only after a click, and one click starts one", as
   ]);
 });
 
+test("a brief is written only after a click, and one click pays for one", async () => {
+  const DRAFT = { session_id: "s", agent_id: "a", shown_micro_usd: 9 };
+  const draft = () => send(CHANNEL.invoke, ["handoff.draft", DRAFT]);
+  const refused = { error: { code: "no_click" } };
+  expect(await draft()).toMatchObject(refused);
+  click(admit());
+  expect(await draft()).toMatchObject(refused);
+  expect(asked).toEqual([]);
+
+  // Neither what it can cost nor its end takes a click, or uses one up.
+  click(page);
+  for (const free of ["handoff.draft_price", "handoff.draft_stop"])
+    expect(await send(CHANNEL.invoke, [free, { session_id: "s" }])).toEqual({
+      result: "done",
+    });
+  expect(await draft()).toEqual({ result: "done" });
+  expect(await draft()).toMatchObject(refused);
+  expect(asked.filter(([method]) => method === "handoff.draft")).toEqual([
+    ["handoff.draft", DRAFT],
+  ]);
+  // Nor does it start anything: that takes a click of its own.
+  const START = { preview_id: "p", cols: 80, rows: 24 };
+  expect(await send(CHANNEL.invoke, ["handoff.confirm", START])).toMatchObject(
+    refused,
+  );
+});
+
 test("only an address that is for the browser gets there", () => {
   for (const address of [
     "http://example.com/",
