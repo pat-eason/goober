@@ -29,6 +29,7 @@ use thread_merge::ThreadMerges;
 use threads::Threads;
 use waiting::Clock;
 use work_layout::WorkLayouts;
+use work_overview::WorkOverviews;
 use workspace::Workspace;
 
 pub mod agents;
@@ -57,6 +58,7 @@ mod thread_restore;
 pub mod threads;
 mod waiting;
 pub mod work_layout;
+pub mod work_overview;
 pub mod workspace;
 
 /// What services are made of.
@@ -87,6 +89,7 @@ pub struct Context {
     pub work_layouts: WorkLayouts,
     pub inbox: Inbox,
     pub pr_statuses: PrStatuses,
+    pub work_overviews: WorkOverviews,
 }
 
 impl Context {
@@ -145,6 +148,12 @@ impl Context {
             changes.clone(),
             data_dir,
         );
+        let work_overviews = WorkOverviews::new(
+            database.clone(),
+            subscriptions.clone(),
+            changes.clone(),
+            pr_statuses.clone(),
+        );
         let tasks = Tasks::new(database.clone(), chat.clone(), previews.clone());
         let handoffs = Handoffs::new(
             database.clone(),
@@ -155,6 +164,7 @@ impl Context {
             project_workspaces.clone(),
         );
         Self {
+            work_overviews,
             pr_statuses,
             decisions,
             agents,
@@ -211,5 +221,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     work_layout::register(&mut registry, context);
     inbox::register(&mut registry, context);
     pr_status::register(&mut registry, &context.pr_statuses);
+    work_overview::register(&mut registry, &context.work_overviews);
     registry
 }

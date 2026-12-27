@@ -2731,6 +2731,39 @@ session are gone. Neither has a path.
 
 `work_layout.file_ref` also has the codes of [files](#errors-of-files).
 
+## All work in one list
+
+`work.overview` answers with `WorkOverview`: every open project of a channel that is
+not archived, with the facts that say how its work is doing. The types are in
+`work_overview.ts`. What runs in a project and what waits in it is not in there. Take
+that from [`coding_run.list`](#the-work-area) and `work_layout.marks`, which every tab
+and the sidebar show too.
+
+- The answer comes at once and has what is known. `not_read` says that nobody has
+  looked at the folder yet, so never show it as no changes.
+- Asking makes the engine look at the folders behind it: two at a time, and each once
+  in half a minute at the most. When it has looked at one, everybody who follows the
+  events gets a live message, and asks again:
+
+```json
+{ "push": "live", "kind": "work.changed", "payload": { "project_id": "..." } }
+```
+
+- `look_at` says which projects to look at again. While a page stays open, name those
+  where something is at work, and leave the others alone. Without it, it is all of
+  them, which is right when the page opens and when the user comes back to the window.
+- The numbers are those of [`workspace.changes`](#changes-in-a-workspace) with
+  `since_base`, or with `uncommitted` for a folder that was not made from a branch.
+  Files that git was told not to look at are not counted. When a look took too long,
+  the numbers of the one before stay, with their time in `read_at`.
+- `unknown` has a code of `workspace.changes`, such as `diff_unavailable` for a folder
+  that is in no repository, and `workspace_not_ready` for one that is missing or being
+  made.
+- `pull_request` is what `pr.status` remembers, so somebody has to have watched the
+  folder with `pr.watch`. `work.overview` never asks GitHub. It has no title, no link,
+  no name of a check and no note in it. Whether it is about the last commit in the
+  folder is said only when that is the same one; otherwise `commit` is `unknown`.
+
 ## The pull request of a folder
 
 The pull request of the branch in a folder, and its checks, as the user's own `gh`

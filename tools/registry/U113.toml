@@ -1,0 +1,11 @@
+# The list of all work. See schema.md.
+
+[[entry]]
+method = "work.overview"
+class = 1
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists every open project with its branch, how much has changed in it, and how its pull request is doing."
+withheld = "It says what goes on in every project at once, with the names of branches, so an outside tool gets nothing of it."
+note = "The first answer can say not_read. Then ask again after a few seconds, and never take it for no changes. It never starts gh. What was read about a pull request has its age in freshness."
