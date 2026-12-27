@@ -883,14 +883,15 @@ agent is given a tool, whatever a project says.
   entered, and the folders of builds are not read at all.
 - **What is left out.** Everything that git ignores. Git itself is asked, by the name
   that the drive has for the file that is open, and when git can't answer, nothing is
-  given. Files and folders that usually hold secrets, such as `.env`, private keys and
-  `.npmrc`, going by a list of names in `crates/goober-files`. A file with a private key
+  given. Files and folders that usually hold secrets, such as `.env`, `prod.env`, private
+  keys and `.npmrc`, and copies such as `.npmrc.bak`, going by a list of names in
+  `crates/goober-files`. An `.env.example` is there to be read. A file with a private key
   in it. In every other file, a text that looks like a key is replaced by a note. The
   agent is told how many entries are left out and never which.
 - **That is a best effort, and no promise.** Goober can't find every secret. It misses a
   password in source code or in a sentence, a key that is split over lines, a short
-  password, one of letters only in a settings file, encoded text, and data about your
-  customers. In a folder without git nothing is ignored, so there the names and the look
+  password, one of letters only or with a blank in it in a settings file, encoded text,
+  and data about your customers. In a folder without git nothing is ignored, so there the names and the look
   of a text are all there is to go by.
 - **A file is information (I3).** Its text comes as the result of a tool, with a number
   of ours before each line and hidden characters written out. So it can't pass for a

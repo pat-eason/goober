@@ -107,7 +107,10 @@ impl Ground {
             "channel_id": channel.value.id, "name": "Pond",
             "workspace": {"kind": "folder", "path": path},
         }));
-        let project = workspace.create_project(user, project).await.expect("made");
+        let project = workspace
+            .create_project(None, user, project)
+            .await
+            .expect("made");
         let limits = params(json!({"burst_ask": "off", "daily_stop": "off"}));
         context.chat.set_limits(user, limits).await.expect("set");
         Self {

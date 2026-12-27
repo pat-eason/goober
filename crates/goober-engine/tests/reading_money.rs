@@ -268,6 +268,55 @@ fn a_question_that_nobody_answers() {
     assert_eq!(costs.len(), requests.len());
 }
 
+/// FR-R13. What was looked at last before the question never left. So the user is
+/// not told that it did.
+#[test]
+fn a_look_that_was_let_go_of_was_not_sent() {
+    let mut desk = Desk::new(&["sage"]);
+    let words: Vec<_> = (0..8).map(|_| Canary::new()).collect();
+    let path = |at: usize| format!("src/{at}.txt");
+    for (at, word) in words.iter().enumerate() {
+        let line = format!("{} {}\n", word.0, "0123456789".repeat(17));
+        desk.write(&path(at), &line.repeat(30));
+    }
+    desk.app().limits(json!(LIMIT), json!("off"));
+    let live = |holds: u64| json!({"live": true, "holds_for_ms": holds});
+    desk.app().call("fake.reading", live(1));
+    let looks = (0..8).zip(looks(8, MORE, &[]).as_array().expect("a list").clone());
+    let looks = looks.map(|(at, mut look)| {
+        look["asks"] = json!([read(&path(at))]);
+        look
+    });
+    let looks: Vec<_> = looks.collect();
+    say(&mut desk, "Read them.", json!(looks));
+    let (asked, yes) = question(&mut desk);
+    desk.app().until("burst.let_go");
+    desk.app().call("fake.reading", live(600_000));
+    desk.app().script("openai", json!([says("I know enough.")]));
+    desk.app().value("burst.continue", yes);
+    desk.app().until("burst.finished");
+
+    let sent = json!(desk.requests()).to_string();
+    let was_sent = |at: &usize| words[*at].is_in(sent.as_bytes());
+    let were_sent: Vec<_> = (0..8).filter(was_sent).map(path).collect();
+    assert!(!were_sent.is_empty());
+    let asks = desk.requests().len() - 1;
+    assert_eq!(were_sent.len(), asks - 1, "the last one was not");
+    let reply = last(&mut desk);
+    let id = asked["reply"]["message_id"].clone();
+    assert_eq!(
+        (&reply["id"], line(&reply)),
+        (&id, "agent: I know enough.".into())
+    );
+    assert_eq!(reply["reading"]["files"], were_sent.len());
+    let read = desk.app().value("message.files_read", json!({"id": id}));
+    let read = read["read"].as_array().expect("a list").iter();
+    let read: Vec<_> = read
+        .map(|it| it["path"].as_str().expect("a path"))
+        .collect();
+    assert_eq!(read, were_sent);
+}
+
 /// FR-R7. A yes to a reply never lifts the stop for the day.
 #[test]
 fn the_day_still_has_an_end() {

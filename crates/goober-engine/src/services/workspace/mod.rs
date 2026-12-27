@@ -169,7 +169,7 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
     on.add("channel.restore", |it, p: ById| async move { it.restore_channel(USER, p.id).await });
     on.add("channel.purge", |it, p: ById| async move { it.purge_channel(USER, p.id).await });
 
-    on.add("project.create", |it, p: CreateProject| async move { it.create_project(USER, p).await });
+    on.add_with_origin("project.create", |it, origin, p: CreateProject| async move { it.create_project(Some(&origin), USER, p).await });
     on.add("project.get", |it, p: ById| async move { it.project(p.id).await });
     on.add("project.list", |it, p: ListProjects| async move { it.projects(p).await });
     on.add("project.rename", |it, p: RenameProject| async move { it.rename_project(USER, p).await });

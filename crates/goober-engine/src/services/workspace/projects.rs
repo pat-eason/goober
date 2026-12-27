@@ -15,6 +15,7 @@ use super::provision::{NewProject, Worktree};
 use super::rows::{Window, content_id, id, ids, same, some_text, text, versioned};
 use super::words::{self, Look};
 use super::{Rows, Workspace, WorkspaceError, channels, purge};
+use crate::connection::AppOrigin;
 
 /// The event that made it comes last.
 const PROJECT: &str = "
@@ -68,13 +69,17 @@ struct Draft {
 }
 
 impl Draft {
-    fn check(actor: Actor, params: &CreateProject) -> Result<Self, WorkspaceError> {
+    fn check(
+        origin: Option<&AppOrigin>,
+        actor: Actor,
+        params: &CreateProject,
+    ) -> Result<Self, WorkspaceError> {
         let purpose = params.purpose.clone().unwrap_or_default();
         Ok(Self {
             agent_reading: match params.agent_reading {
                 None => AgentReading::NotTold,
                 // It says what the user has answered, so nobody says it for them.
-                Some(_) if actor != Actor::User => {
+                Some(_) if origin.is_none() || actor != Actor::User => {
                     return Err(WorkspaceError::refused(
                         "only_the_user",
                         "whether agents may read files is for the user to say",
@@ -131,12 +136,15 @@ impl Workspace {
         .await
     }
 
+    /// Without the proof that the app asked for it, nobody can say in there that
+    /// agents may read the files.
     pub async fn create_project(
         &self,
+        origin: Option<&AppOrigin>,
         actor: Actor,
         params: CreateProject,
     ) -> Result<Versioned<Project>, WorkspaceError> {
-        let draft = Draft::check(actor, &params)?;
+        let draft = Draft::check(origin, actor, &params)?;
         match params.workspace {
             NewWorkspace::Folder { path } => self.create_in_folder(actor, draft, path).await,
             NewWorkspace::Worktree(worktree) => {
@@ -505,6 +513,33 @@ pub(super) fn rename(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whoever makes a project without the app, the assistant for one, can't say
+    /// that agents may read its files.
+    #[test]
+    fn nobody_says_yes_to_reading_for_the_user() {
+        let check = |agent_reading: Option<bool>| {
+            let params = CreateProject {
+                channel_id: String::new(),
+                name: "Pond".to_owned(),
+                purpose: None,
+                color: None,
+                icon: None,
+                agent_reading,
+                workspace: NewWorkspace::Folder {
+                    path: "/x".to_owned(),
+                },
+            };
+            let draft = Draft::check(None, Actor::User, &params);
+            draft
+                .map(|it| it.agent_reading)
+                .map_err(|err| err.code().to_owned())
+        };
+        assert_eq!(check(None), Ok(AgentReading::NotTold));
+        for says in [true, false] {
+            assert_eq!(check(Some(says)), Err("only_the_user".to_owned()));
+        }
+    }
 
     /// States that only other services bring about.
     #[test]

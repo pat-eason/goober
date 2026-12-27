@@ -262,6 +262,16 @@ fn secrets_by_content() {
     assert!(filler.len() > 64 * 1024);
     desk.write("notes.txt", &format!("{filler}{}", private_key()));
     assert_eq!(desk.file("notes.txt"), NOT_GIVEN);
+    // A patch that takes it away, and a string that is in another one.
+    let away = private_key().replace('\n', "\n-");
+    desk.write("away.patch", &format!("@@ -1,3 +0,0 @@\n-{away}\n"));
+    assert_eq!(desk.file("away.patch"), NOT_GIVEN);
+    let twice = private_key().replace('\n', "\\\\n");
+    desk.write(
+        "account.yaml",
+        &format!("it: \"{{\\\"key\\\": \\\"{twice}\\\"}}\"\n"),
+    );
+    assert_eq!(desk.file("account.yaml"), NOT_GIVEN);
 
     let (hub, cloud) = (key_of("gh", 0) + &key_of("p_", 36), key_of("AK", 0) + "IA");
     let cloud = format!("{cloud}Q3R7Z2K5M4N6P7Q2");
@@ -287,6 +297,46 @@ fn secrets_by_content() {
     for key in [&hub, &cloud, &key_of("", 64)] {
         assert!(!requests.contains(key.as_str()));
     }
+}
+
+/// AC2. Settings that a program is started with have passwords in them, whatever
+/// they are called and whether git ignores them or not. Of an example only the
+/// passwords are left out.
+#[test]
+fn settings_of_an_environment_are_not_given() {
+    let mut desk = Desk::new(&["sage"]);
+    desk.write(".gitignore", ".env\n.env.*\n!.env.example\n");
+    let word = Canary::new();
+    let line = format!("DB_PASSWORD={}4battery\nPORT=80\n", word.0);
+    let names = [
+        "config/prod.env",
+        "config/.env-prod",
+        "config/.env~",
+        "config/.envrc.work",
+        "config/.dev.vars",
+        "config/.flaskenv",
+        "config/prod.tfvars",
+        "config/prod.env.bak",
+    ];
+    for name in names {
+        desk.write(name, &line);
+    }
+    for name in ["config/.env.example", "config/example.env"] {
+        desk.write(name, &line);
+    }
+    // It is in the repository, so that git has nothing against it.
+    commit(&desk.top, "settings");
+    for name in names {
+        assert_eq!(desk.file(name), NOT_GIVEN, "{name}");
+    }
+    for name in ["config/.env.example", "config/example.env"] {
+        let wanted = ["1: DB_PASSWORD=<left out: looks like a key>", "2: PORT=80"];
+        assert_eq!(body(&desk.file(name))[..2], wanted, "{name}");
+    }
+    let folder = desk.folder("config");
+    assert!(folder.contains("8 entries are left out."), "{folder}");
+    let requests = json!(desk.requests()).to_string();
+    assert!(requests.contains("PORT=80") && !word.is_in(requests.as_bytes()));
 }
 
 /// AC3 and AC19. The rules are of use only if they leave almost everything of a

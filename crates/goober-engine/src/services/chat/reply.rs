@@ -106,6 +106,8 @@ impl Chat {
         // Read again each time: while the user thought about a question they may
         // have changed the agent.
         'anew: loop {
+            // What was looked at for a request that never left was not sent.
+            turn.new.clear();
             let Some(mut ahead) = self.ahead(within.place, agent, *rounds).await? else {
                 return self.no_more(turn, Changed::Agent.code(), None).await;
             };

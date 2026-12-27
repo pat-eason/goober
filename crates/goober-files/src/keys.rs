@@ -8,6 +8,8 @@
 //! This is a help and no promise. It does not find a password in code or in a
 //! sentence, a key in several pieces, a short password, or anything encoded.
 
+use crate::secrets::{is_environment, of_example, without_copy};
+
 /// Stands where a key was. It has no line break in it, so the lines of a file
 /// keep their numbers.
 pub const MASK: &str = "<left out: looks like a key>";
@@ -236,26 +238,63 @@ fn is_key(mut rest: &str) -> bool {
     }
 }
 
-/// Up to the next line break, real or written as `\n`.
+/// Up to the next line break, real or written as `\n` or `&#10;`.
 fn end_of_line(text: &str) -> usize {
-    let ends = [text.find('\n'), text.find("\\n"), text.find('\r')];
+    let mut entities = text.match_indices("&#").map(|it| it.0);
+    let ends = [
+        text.find('\n'),
+        text.find("\\n"),
+        text.find('\r'),
+        entities.find(|at| after_entity(&text[*at..]).is_some()),
+    ];
     ends.into_iter().flatten().min().unwrap_or(text.len())
 }
 
 /// Leave out line breaks and what can stand around a line in a file: blanks,
-/// quotes, and the signs that put strings together or begin a comment.
-fn after_break(mut text: &str) -> &str {
+/// quotes, and the signs that put strings together or begin a comment. Those of
+/// a patch too, that adds the line or takes it away.
+fn after_break(from: &str) -> &str {
     let around = |it: char| it.is_whitespace() || "\"'`,|>#*".contains(it);
+    let mut text = from;
     loop {
         let before = text.len();
         text = text.trim_start_matches(around);
-        for written in ["\\n", "\\r", "\\t", "\\\n", "+ ", "+\n", "//", ". "] {
+        text = after_escape(text)
+            .or_else(|| after_entity(text))
+            .unwrap_or(text);
+        for written in ["\\\n", "+ ", "+\n", "//", ". "] {
             text = text.strip_prefix(written).unwrap_or(text);
+        }
+        // Not in the middle of a line, and not the dashes around the last one.
+        if text.len() < from.len()
+            && let Some(rest) = text.strip_prefix('-')
+            && !rest.starts_with('-')
+        {
+            text = rest;
         }
         if text.len() == before {
             return text;
         }
     }
+}
+
+/// What follows a line break or a tab that is written as `\n`. In a string that
+/// is in another string it has two backslashes, and so on.
+fn after_escape(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix('\\')?.trim_start_matches('\\');
+    rest.strip_prefix(['n', 'r', 't'])
+}
+
+/// And for one that is written as in a page: `&#10;`, or `&#xA;`.
+fn after_entity(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix("&#")?;
+    let end = rest.bytes().take(8).position(|it| it == b';')?;
+    let number = &rest[..end];
+    let number = match number.strip_prefix(['x', 'X']) {
+        Some(number) => u32::from_str_radix(number, 16),
+        None => number.parse(),
+    };
+    matches!(number, Ok(9 | 10 | 13)).then(|| &rest[end + 1..])
 }
 
 /// A password in an address: `scheme://name:password@host`.
@@ -287,7 +326,9 @@ fn in_addresses(text: &str, found: &mut Vec<Span>) {
 
 /// Files that hold settings, by their endings. In code, a name like `password`
 /// mostly stands before something that is none.
-const SETTINGS: [&str; 16] = [
+const SETTINGS: [&str; 18] = [
+    "vars",
+    "tfvars",
     "json",
     "jsonc",
     "json5",
@@ -308,10 +349,13 @@ const SETTINGS: [&str; 16] = [
 
 fn is_settings(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or_default();
-    let name = name.to_ascii_lowercase();
+    let name = name.to_lowercase();
+    let name = without_copy(&name);
+    // An example of settings has the ending of an example.
+    let of = of_example(name).unwrap_or(name);
     // The dot at the start of a name is not that of an ending.
-    match name.get(1..).and_then(|it| it.rsplit_once('.')) {
-        Some((_, ending)) => SETTINGS.contains(&ending) || name.starts_with(".env."),
+    match of.get(1..).and_then(|it| it.rsplit_once('.')) {
+        Some((_, ending)) => SETTINGS.contains(&ending) || is_environment(name),
         None => true,
     }
 }
@@ -512,6 +556,13 @@ mod tests {
             ("a.xml", "<db password=\"", "\"/>"),
             ("run.sh", "export AWS_SECRET_ACCESS_KEY=", "\n"),
             (".env.example", "SERVICE_AUTH_TOKEN=", "\n"),
+            ("example.env", "DB_PASSWORD=", "\n"),
+            ("prod.env.example", "DB_PASSWORD=", "\n"),
+            (".dev.vars.example", "API_KEY = ", "\n"),
+            ("prod.tfvars.example", "db_password = \"", "\"\n"),
+            ("settings.yml.dist", "password: ", "\n"),
+            ("run.sh.bak", "export DB_PASSWORD=", "\n"),
+            ("config.yaml~", "password: ", "\n"),
             ("Procfile", "ENCRYPTION_KEY=", " run"),
             (".profile", "export REFRESH_TOKEN='", "'"),
         ] {
@@ -521,6 +572,8 @@ mod tests {
         for (path, text) in [
             // In code this is mostly something else.
             ("a.ts", format!("const password = \"{value}\"")),
+            ("vite.env.ts", format!("const password = \"{value}\"")),
+            ("a.ts.template", format!("const password = \"{value}\"")),
             ("a.json", format!("{{\"name\": \"{value}\"}}")),
             ("a.json", "{\"password\": \"short1\"}".to_owned()),
             (
@@ -571,6 +624,21 @@ mod tests {
                 format!("{first}\n{}\n{}\n{}\n", &key[..20], &key[..20], &key[..20]),
                 format!("{}{first}\n{key}", "a line\n".repeat(20_000)),
                 format!("{first}, as they say. {first}\n{key}"),
+                // A patch that takes it away, adds it, or shows what is around.
+                format!("@@ -1,3 +0,0 @@\n-{first}\n-{key}\n"),
+                format!("-{first}\n-{}\n-{}\n", &key[..32], &key[32..]),
+                format!("-key: |\n-    {first}\n-    {key}\n"),
+                format!("-{first}\n-Proc-Type: 4,ENCRYPTED\n-DEK-Info: A,00\n-\n-{key}"),
+                format!("+{first}\n+{key}\n"),
+                format!(" {first}\n {key}\n"),
+                format!("-{first}\r\n-{key}\r\n"),
+                // In a string that is in another one, and in a page.
+                format!("key: \"{{\\\"it\\\": \\\"{first}\\\\n{key}\\\\n\\\"}}\""),
+                format!("{first}\\\\\\\\n{key}"),
+                format!("{first}\\\\r\\\\n{}\\\\n{}", &key[..32], &key[32..]),
+                format!("<key it=\"{first}&#10;{key}&#10;\"/>"),
+                format!("<key it=\"{first}&#xD;&#xA;{key}\"/>"),
+                format!("{first}&#x0a;Proc-Type: 4,ENCRYPTED&#x0a;&#x0a;{key}"),
             ] {
                 assert_eq!(given("notes.txt", &text), None, "{text:.200}");
             }
@@ -590,6 +658,7 @@ mod tests {
                 first_line("PRIVATE KEY")
             ),
             format!("{}\n...\n", first_line("RSA PRIVATE KEY")),
+            format!("-{}\n-...\n-----END", first_line("RSA PRIVATE KEY")),
             first_line("PRIVATE KEY"),
             BEGIN.to_owned(),
         ] {
