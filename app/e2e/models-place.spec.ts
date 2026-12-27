@@ -765,6 +765,26 @@ test("plan_usage_credits: the user says yes, once, and only by a click", async (
   expect(await asked("settings.set")).toBe(0);
 });
 
+test("plan_reply_ended: a reply that a key may have paid for leads to the sign-in", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session, plans } = await onPlan(ws);
+  await ws.open("projects", "session", session);
+  await ws.script([{ text: ["Then "], open: true }]);
+  await field(page).fill("And then?");
+  await page.keyboard.press("Enter");
+  await expect(main(page)).toContainText("Then");
+  await plans.round({ end: "plan_paid_by_key" });
+  await ws.more({ error: { code: "interrupted" } });
+  const end = page.locator('.end[data-end="plan_paid_by_key"]');
+  await expect(end).toContainText("may have been paid with that key");
+  await expect(end.getByRole("button", { name: /again/ })).toBeVisible();
+  await end.getByRole("link", { name: "Sign in with a plan" }).click();
+  await expect(heading(page)).toHaveText("Models and keys");
+  await expect(place(page, "claude_plan")).toBeInViewport();
+});
+
 // An engine that can't use any -------------------------------------------------------
 
 test("without_plans: nothing is there of them, and nothing promises them", async ({

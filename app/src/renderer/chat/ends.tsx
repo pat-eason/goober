@@ -9,6 +9,8 @@ import { explainLiteLlm } from "../providers/data.ts";
 import { Button, ButtonLink } from "../settings/parts/parts.tsx";
 import { LITELLM } from "../settings/providers.ts";
 import { StoppedIcon } from "../shell/icons.tsx";
+import { Out } from "./bars.tsx";
+import { usePlanWay } from "./plan-questions.ts";
 
 /** What can be done about it, as far as the app can do something. */
 type Way = "go on" | "again" | "key" | "agent" | "new session";
@@ -117,6 +119,10 @@ export function EndNote({
   const agent = useOne("agents", message.agent_id ?? "");
   const proxied = agent?.provider === LITELLM;
   const words = wordsFor(message, name, some, proxied);
+  const way = usePlanWay(
+    message.end?.code,
+    agent && { id: agent.id, name, provider: agent.provider },
+  );
   if (words === undefined) return null;
   // A plan can take days, and nobody counts those in seconds.
   const isPlan = message.end?.code === "plan_used_up";
@@ -180,7 +186,10 @@ export function EndNote({
           {retryAt !== null && <Countdown to={retryAt} />}
         </span>
       </p>
-      <div className="buttons">{shown}</div>
+      <div className="buttons">
+        {way && <Out way={way} weight="second" />}
+        {shown}
+      </div>
     </div>
   );
 }

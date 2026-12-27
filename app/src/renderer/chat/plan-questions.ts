@@ -217,6 +217,20 @@ function wayOut(
   return { href: placeOf.aPlan(plan, here()), label: first.row };
 }
 
+/**
+ * The same way out at the end of a reply that broke off for one of these reasons.
+ * Undefined for any other, and for an agent that isn't on a plan any more.
+ */
+export function usePlanWay(
+  code: string | undefined,
+  held: Held | undefined,
+): WayOut | undefined {
+  const first = code === undefined ? undefined : TROUBLES[code]?.[2];
+  const plan = held && isPlan(held.provider) ? held.provider : undefined;
+  const isOnly = useIsOnlyPlace(first === "model" ? plan : undefined);
+  return held && plan && wayOut(first, held, isOnly);
+}
+
 /** `held` is undefined for an agent that isn't there any more. */
 export function askAboutPlan(
   { code, plan }: Question,
