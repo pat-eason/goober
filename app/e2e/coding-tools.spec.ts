@@ -209,6 +209,8 @@ test("tool_closes: at rest without a question, at work after one, and both can g
   await expect(desk.dialog).toContainText("Something still goes on in it");
   expect(await violations(desk.page)).toEqual([]);
   await desk.dialog.getByRole("button", { name: "Cancel" }).click();
+  // For as long as it asks, no key goes past it.
+  await expect(desk.dialog).toHaveCount(0);
   expect(await second.state()).toBe("working");
   await desk.press("Meta+w");
   await desk.dialog.getByRole("button", { name: "End it" }).click();
