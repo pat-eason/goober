@@ -13,7 +13,6 @@ import {
   useState,
 } from "react";
 import { SessionScreen } from "../chat/session.tsx";
-import { FromConversation, FromMessage } from "../handoff/ways.tsx";
 import { placeOf } from "../nav/places.ts";
 import { useLimitsFirst } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
@@ -22,6 +21,7 @@ import { ToPlan } from "../tasks/to-plan.tsx";
 import { MessageWithTasks } from "../tasks/under.tsx";
 import { MAIN, useThreads } from "./data/threads.ts";
 import { countOf, type Threads } from "./data/tree.ts";
+import { useLeadsTo } from "./leads-to.ts";
 import { Asking, ThreadMap } from "./map.tsx";
 import { Branches, BranchHere, StartThread } from "./marks.tsx";
 import { BranchIcon } from "./names.tsx";
@@ -29,9 +29,14 @@ import { noteShown, openThreads, toLine } from "./open.ts";
 import { Path, ThreadView } from "./thread.tsx";
 import "./threads.css";
 
+function LeadsOn({ message }: { message: Message }) {
+  const way = useLeadsTo();
+  return way && <way.FromMessage message={message} />;
+}
+
 const actions = (message: Message) => (
   <>
-    <FromMessage message={message} />
+    <LeadsOn message={message} />
     <BranchHere message={message} />
   </>
 );
@@ -58,6 +63,7 @@ export function MainLine(props: TabProps) {
   const { id } = props.session;
   const threads = useThreads(id)?.threads ?? NONE;
   const line = useMemo(() => ({ session: id }), [id]);
+  const way = useLeadsTo();
   return (
     <SessionScreen
       {...props}
@@ -69,8 +75,8 @@ export function MainLine(props: TabProps) {
         <>
           <ToPlan session={props.session} />
           {threads.size > 0 && <ToThreads session={id} threads={threads} />}
-          {isOpenIn(props) && (
-            <FromConversation session={props.session} project={props.project} />
+          {way && isOpenIn(props) && (
+            <way.FromTop session={props.session} project={props.project} />
           )}
         </>
       }
