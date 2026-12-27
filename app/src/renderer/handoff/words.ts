@@ -212,9 +212,9 @@ export const TASKS = {
   isNew: "New",
   isChanged: "Changed",
   notNow: "Not this time",
-  notNowOf: (number: number) => `Leave out ${numberOf(number)} this time`,
+  notNowOf: (number: number) => `Not this time: ${numberOf(number)}`,
   putBack: "Include it",
-  putBackOf: (number: number) => `Include ${numberOf(number)}`,
+  putBackOf: (number: number) => `Include it: ${numberOf(number)}`,
   leftOut: "Not this time",
   staysOpen: "These stay on the list.",
 

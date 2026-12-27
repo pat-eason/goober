@@ -6,7 +6,7 @@ import type { HandoffPreview, Session } from "@goober/protocol";
 import { type ComponentProps, useEffect, useMemo, useRef } from "react";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { planIn, useTasks } from "../tasks/data/lists.ts";
-import { lookIfOld } from "../tools/found.ts";
+import { lookNow } from "../tools/found.ts";
 import { RUNNABLE } from "../tools/names.ts";
 import { BackIcon } from "../workarea/plan/everything.tsx";
 import type { HandoffStep } from "../workarea/plan/parts.ts";
@@ -100,7 +100,7 @@ export function HandoffPage({ session, project, back }: PanelProps) {
     edit,
     look: () => {
       // What there is to choose from can be different as well.
-      for (const tool of RUNNABLE) lookIfOld(tool);
+      for (const tool of RUNNABLE) lookNow(tool);
       handoffOf(id).look();
     },
     takeTool: (tool) => change({ tool }),
@@ -218,16 +218,11 @@ export function HandoffPage({ session, project, back }: PanelProps) {
                   pieces={pieces}
                   read={read}
                   noteRead={(parts) => reads.note(id, parts)}
-                  label={PAGE.text}
                 />
               ) : isChecking && text === undefined ? (
                 <p className="task-soft">{TASKS.noBackground}</p>
               ) : (
-                <TextSoFar
-                  text={text ?? ""}
-                  isComing={isComing}
-                  label={PAGE.text}
-                />
+                <TextSoFar text={text ?? ""} isComing={isComing} />
               )}
             </Reading>
           )}

@@ -201,7 +201,7 @@
 
 /* Every line break is where the tool gets one. A long line goes on in the next
    row, so nothing is hidden at the side. */
-.handoff-text pre {
+.handoff-text {
   margin: 0;
   padding: var(--space-4);
   background: var(--color-well);
