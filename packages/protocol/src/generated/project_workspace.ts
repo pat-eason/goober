@@ -38,6 +38,20 @@ export type CheckWorkspaces = {
 };
 
 /**
+ * A branch, and the folder of the worktree that it is checked out in.
+ */
+export type CheckedOut = {
+  /**
+   * The full name.
+   */
+  name: string;
+  /**
+   * As git has it. The folder can be gone.
+   */
+  path: string;
+};
+
+/**
  * The answer of `repository.check_copy_files`.
  */
 export type CopyFilesChecked = {
@@ -133,6 +147,15 @@ export type RepositoryRefs = {
    * What to offer first.
    */
   suggested: string | null;
+  /**
+   * The names of the remotes. One can have a slash in it, so these tell where
+   * the name of a branch begins in `refs/remotes/`.
+   */
+  remotes: Array<string>;
+  /**
+   * The branches in `names` that have a folder. Git gives each only one.
+   */
+  checked_out: Array<CheckedOut>;
 };
 
 /**

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use goober_protocol::workspace::{NewWorktree, WorkspaceState};
 use goober_store::{Actor, Id};
-use goober_worktree::{self as tree, Place, find_record, folder_name};
+use goober_worktree::{self as tree, Place, Start, find_record, folder_name};
 use tokio::sync::OwnedMutexGuard;
 
 use crate::services::workspace::{
@@ -35,6 +35,9 @@ use super::{ProjectWorkspaces, blocking, refused};
 
 /// Branches that Goober makes are named `goober/<project>`.
 const PREFIX: &str = "goober/";
+
+/// The most that is read of the name of a branch that is there.
+const REF_BYTES: usize = 1000;
 
 impl Provisioner for ProjectWorkspaces {
     fn root(&self) -> Pending<'_, PathBuf> {
@@ -77,6 +80,17 @@ impl ProjectWorkspaces {
     async fn settle(&self, new: NewProject) -> Result<Planned, WorkspaceError> {
         let request = new.worktree;
         let name = folder(&new.name, "project", &new.project)?;
+        let existing = match &request.existing_branch {
+            Some(_) if request.branch.is_some() || request.base_ref.is_some() => {
+                return Err(refused(
+                    "branch_invalid",
+                    "existing_branch: a branch that is there has a name and a place to start \
+                     from already, so leave out branch and base_ref",
+                ));
+            }
+            Some(branch) => words::short("existing_branch", branch, REF_BYTES)?,
+            None => None,
+        };
         let branch = match &request.branch {
             Some(branch) => {
                 let most = tree::BRANCH_BYTES;
@@ -93,9 +107,28 @@ impl ProjectWorkspaces {
         let known = self.known(request.repository_id.clone()).await?;
         let found = self.at_hand(&known).await?;
         let git = self.git();
-        let base = request.base_ref.as_deref().or(known.default_base_ref());
-        let base = git.base(&found, base).await?;
-        git.check_branch(&found, &branch).await?;
+        let usual = known.default_base_ref();
+        let (start, branch, base) = if request.existing_branch.is_some() {
+            let name = existing.unwrap_or_default();
+            let it = git.existing(&found, &name).await?;
+            let start = if it.is_fetched {
+                Start::Fetched
+            } else {
+                Start::Existing
+            };
+            (start, it.branch, it.from)
+        } else {
+            let base = request.base_ref.as_deref().or(usual);
+            let base = git.base(&found, base).await?;
+            git.check_branch(&found, &branch).await?;
+            (Start::New, branch, base)
+        };
+        // What has changed on it began where it left the others, and not where
+        // it is now.
+        let base_commit = match start {
+            Start::New => base.commit.clone(),
+            _ => git.left_at(&found, &base.commit, usual).await?,
+        };
 
         let root = self.root_to_use().await?;
         let group = folder(known.name(), "repository", &known.id)?;
@@ -133,13 +166,14 @@ impl ProjectWorkspaces {
                 path,
                 branch: branch.clone(),
                 base_ref: base.name.clone(),
-                base_commit: base.commit.clone(),
+                base_commit,
             },
             new: tree::NewWorktree {
                 repository: found,
                 place,
                 branch,
                 base,
+                start,
             },
             request,
             repository: known,

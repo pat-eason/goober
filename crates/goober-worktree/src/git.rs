@@ -11,7 +11,7 @@
 //! | Fetching what a partial clone lacks, with `core.sshCommand`, `credential.helper`, `core.gitProxy` and other helpers | `GIT_NO_LAZY_FETCH`, and no protocol is allowed at all. A clone that lacks something is refused first |
 //! | Submodules, with commands and addresses of their own | Refused, and `submodule.recurse` is off |
 //! | `gc.auto` and `maintenance.auto` | Off |
-//! | Settings that a command writes: `branch.*` for a branch made from a remote one, `extensions.relativeWorktrees` | The branch is made from the id of a commit. `worktree.useRelativePaths` is off |
+//! | Settings that a command writes: `branch.*` for a branch made from a remote one, `extensions.relativeWorktrees` | The branch is made from the id of a commit. `worktree.useRelativePaths` is off. Only for a branch of a remote that the user wants to open does git write what the new branch follows |
 //! | The index of the user's checkout, which even `status` rewrites | `GIT_OPTIONAL_LOCKS=0`, and no command here writes it |
 //! | Names in a commit that macOS takes for `.git` | `core.protectHFS` and `core.protectNTFS` are on |
 //! | A ref that looks like an option | Refused by its shape. Git gets full names and ids |

@@ -144,6 +144,21 @@ pub struct RepositoryRefs {
     pub current: Option<String>,
     /// What to offer first.
     pub suggested: Option<String>,
+    /// The names of the remotes. One can have a slash in it, so these tell where
+    /// the name of a branch begins in `refs/remotes/`.
+    pub remotes: Vec<String>,
+    /// The branches in `names` that have a folder. Git gives each only one.
+    pub checked_out: Vec<CheckedOut>,
+}
+
+/// A branch, and the folder of the worktree that it is checked out in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "project_workspace.ts"))]
+pub struct CheckedOut {
+    /// The full name.
+    pub name: String,
+    /// As git has it. The folder can be gone.
+    pub path: String,
 }
 
 // Workspaces ------------------------------------------------------------------

@@ -510,6 +510,13 @@ pub struct NewWorktree {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub branch: Option<String>,
+    /// Instead of a new branch, one that is there: the name of a branch or of a
+    /// branch of a remote, short or in full. For the second kind git makes a
+    /// branch of the same name that follows it. Neither `base_ref` nor `branch`
+    /// may be there with it.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub existing_branch: Option<String>,
     pub setup: Setup,
 }
 

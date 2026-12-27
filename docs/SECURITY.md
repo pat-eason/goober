@@ -671,6 +671,10 @@ branch. That keeps the work of two projects apart.
   your main checkout. Making a workspace adds a branch and git's record of the
   worktree to the repository, and nothing else. Removing one clears that record.
   The branch stays, until you ask for it to be deleted.
+- When you open a branch that is there already, no branch is added. Goober never
+  deletes that one. When you open one that was only fetched, git makes a branch
+  of your own that follows it, and writes in the repository's settings what it
+  follows (`branch.<name>`). That is the only setting that Goober has git write.
 
 ### Git in a repository that came from somebody else
 

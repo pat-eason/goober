@@ -6,7 +6,7 @@ use goober_protocol::workspace::{
     self as wire, CreateProject, Limits, ListProjects, NewWorkspace, NewWorktree, Page, Project,
     RenameProject, StoredText, Versioned,
 };
-use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
+use goober_store::{Actor, ContentKind, Id, LayoutPlace, NewEvent, Row, RowChange, Value, WriteTx};
 
 use super::error::not_found;
 use super::folders::{Folder, clear_of, overlap};
@@ -181,13 +181,22 @@ impl Workspace {
             })
             .await?;
         let site = Site::Worktree(planned.worktree().clone());
-        let id = project.clone();
-        self.write(move |tx| record(tx, actor, &id, &workspace, draft, &site))
+        let (id, its) = (project.clone(), workspace.clone());
+        self.write(move |tx| record(tx, actor, &id, &its, draft, &site))
             .await?;
         if let Err(failed) = planned.create().await {
-            let taken_back = self.write(move |tx| take_back(tx, actor, &project)).await;
-            match taken_back.map(|done| done.purge) {
-                Ok(purged) => purge::report(purged),
+            let (id, code) = (project.clone(), failed.code().to_owned());
+            let taken_back = self.write(move |tx| {
+                if is_talked_in(tx, &id)? {
+                    stay_without_folder(tx, &workspace, &code)?;
+                    return Ok(false);
+                }
+                take_back(tx, actor, &id)?;
+                Ok(true)
+            });
+            match taken_back.await {
+                Ok(done) if done.value => purge::report(done.purge),
+                Ok(_) => return self.project(project.to_string()).await,
                 // The project stays in the state `creating`, and can be closed
                 // and purged like any other.
                 Err(err) => tracing::error!(%err, "could not take a project back"),
@@ -432,9 +441,49 @@ fn record(
     Ok(())
 }
 
+/// Whether a session has begun in it. Talking needs no folder, so nobody has to
+/// wait for that.
+fn is_talked_in(db: &impl Rows, project: &Id) -> Result<bool, WorkspaceError> {
+    let session = db.one(
+        "SELECT 1 FROM session WHERE project_id = ?1 LIMIT 1",
+        [project.as_str()],
+        |_| Ok(()),
+    )?;
+    Ok(session.is_some())
+}
+
+/// For a worktree that could not be made while somebody was writing in the
+/// project already. What was said stays, and the folder is missing.
+fn stay_without_folder(
+    tx: &mut WriteTx<'_>,
+    workspace: &Id,
+    code: &str,
+) -> Result<(), WorkspaceError> {
+    let state = wire::WorkspaceState::Missing.as_str();
+    let row = RowChange::update(
+        "workspace",
+        [("id", workspace.into())],
+        [("state", state.into()), ("updated_seq", Value::SEQ)],
+    );
+    let event = NewEvent::new(
+        Actor::System,
+        "workspace.create_failed",
+        "workspace",
+        workspace,
+    );
+    let event = event
+        .data("code", Value::token(code)?)
+        .data("directory_left", false)
+        .data("branch_left", false);
+    tx.append(event.row(row))?;
+    Ok(())
+}
+
 /// Undo [`record`] for a worktree that could not be made.
 fn take_back(tx: &mut WriteTx<'_>, actor: Actor, project: &Id) -> Result<(), WorkspaceError> {
     let texts = purge::own_texts(tx, project)?;
+    // What a window has arranged for the session that it does not have yet.
+    tx.forget_work_layout(&LayoutPlace::New(project.clone()))?;
     tx.append(
         NewEvent::new(actor, "project.taken_back", "project", project)
             .row(RowChange::delete(

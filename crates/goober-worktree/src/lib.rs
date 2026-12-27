@@ -54,6 +54,6 @@ pub use place::{Place, open_stored, real_path};
 pub use record::{Record, find_record};
 pub use recover::put_back;
 pub use report::{Head, Report};
-pub use repository::{Base, Refs, Repository};
+pub use repository::{Base, Existing, ORIGINS_OWN, Refs, Repository};
 pub use runner::{End, Finished, Job, NotStarted, Pending, Runner};
-pub use worktree::{Failure, Left, Made, NewWorktree};
+pub use worktree::{Failure, Left, Made, NewWorktree, Start};

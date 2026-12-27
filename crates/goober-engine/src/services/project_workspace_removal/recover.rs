@@ -388,6 +388,13 @@ impl Removal {
             let git = service.workspaces.git();
             let branch = tree.branch.as_deref().unwrap_or_default();
             let base = tree.base_ref.as_deref().unwrap_or_default();
+            // One that was opened is what it was made from.
+            if base.strip_prefix("refs/heads/") == Some(branch) {
+                return Err(refused(
+                    "workspace_not_ours",
+                    "this branch was there before the workspace, so it stays",
+                ));
+            }
             git.delete_merged_branch(&ground.repository, branch, base)
                 .await?;
             let done = service.workspaces.write(move |tx| {

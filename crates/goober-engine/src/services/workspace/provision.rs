@@ -12,7 +12,8 @@
 //! 3. [`PlannedWorktree::create`] makes it and moves the workspace on to its
 //!    next state with events of its own.
 //! 4. If that fails, the project is taken back and its text is purged, so the
-//!    client finds nothing but the error.
+//!    client finds nothing but the error. One with a session by then stays, with
+//!    a workspace that is `missing`.
 //!
 //! Before a project is purged, [`Provisioner::let_go`] is asked.
 
