@@ -2,6 +2,7 @@
 // something out of an answer, telling who has said what, finding a thread again.
 
 import type { Locator, Page } from "@playwright/test";
+import { watchCopies } from "./copies.ts";
 import { headingOn, itemOn } from "./waiting.ts";
 import {
   expect,
@@ -35,25 +36,6 @@ async function ask(
   );
   await ws.call("session.send_message", { session_id: session, text });
   await ws.quiet(session);
-}
-
-/**
- * What would go to the clipboard from now on. The one of whoever runs this stays
- * as it is, so call it before anything that copies.
- */
-async function watchCopies(page: Page): Promise<() => Promise<string[]>> {
-  await page.evaluate(() => {
-    const copies: string[] = [];
-    Object.assign(window, { copies, canCopy: true });
-    document.execCommand = (command) => {
-      const { canCopy } = window as unknown as { canCopy: boolean };
-      if (command === "copy" && canCopy)
-        copies.push(getSelection()?.toString() ?? "");
-      return canCopy;
-    };
-  });
-  return () =>
-    page.evaluate(() => (window as unknown as { copies: string[] }).copies);
 }
 
 /** Begins a thread at a message, and goes there. */

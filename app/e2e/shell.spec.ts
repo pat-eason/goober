@@ -1079,7 +1079,7 @@ test("keyboard: Tab follows what is seen, and the focus can be seen", async ({
   // By then the stored look is there, and won't undo what is set below.
   await expect(page.locator(".setup-steps")).toBeVisible();
   await page.evaluate(() => {
-    for (const place of [".sidebar", ".screen"]) {
+    for (const place of [".sidebar-inside", ".screen"]) {
       const link = document.createElement("a");
       link.href = "#/home";
       link.textContent = place;

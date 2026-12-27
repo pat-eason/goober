@@ -69,6 +69,7 @@ function Appearance({ rest }: { rest: readonly string[] }) {
           {LAYOUT.map((row) => (
             <Segments key={row.id} {...row} look={look} />
           ))}
+          <Size {...SIDEBAR} look={look} />
         </div>
         <p className="note when-narrow">
           This window is too narrow for the icon strip at a side, or for the
@@ -247,7 +248,7 @@ function FontChoice({ id, label, families, look }: FontRow & { look: Look }) {
 }
 
 interface SizeRow {
-  id: "look.size" | "look.mono_size";
+  id: "look.size" | "look.mono_size" | "look.sidebar_width";
   label: string;
 }
 
@@ -256,6 +257,8 @@ const CODE_SIZE: SizeRow = {
   id: "look.mono_size",
   label: "Code and terminal size",
 };
+
+const SIDEBAR: SizeRow = { id: "look.sidebar_width", label: "Sidebar width" };
 
 function Size({ id, label, look }: SizeRow & { look: Look }) {
   const { problem, run } = useSaving(UNCHANGED);
@@ -573,6 +576,13 @@ const CONTROLS: readonly Control[] = [
     label: "Session list",
     synonyms: ["sidebar", "side", "swap sides"],
     kind: "choice",
+  },
+  {
+    id: "look.sidebar_width",
+    itself: here((look) => <Size {...SIDEBAR} look={look} />),
+    label: "Sidebar width",
+    synonyms: ["wider sidebar", "narrower sidebar", "long names", "cut names"],
+    kind: "number",
   },
   {
     id: "look.space",

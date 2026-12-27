@@ -1015,6 +1015,7 @@ about one setting, whose key is the `entity_id`.
 | `look.strip` | left, right, top, bottom | `"left"` | at once | no | yes |
 | `look.names` | icons, icons_and_names | `"icons"` | at once | no | yes |
 | `look.session_side` | left, right | `"left"` | at once | no | yes |
+| `look.sidebar_width` | 200 to 480 | `264` | at once | no | yes |
 | `look.home_scene` | rotate, valley, coast, lake, none | `"rotate"` | at once | no | yes |
 | `look.home_animate` | on or off | `true` | at once | no | yes |
 | `look.waiting_still` | on or off | `false` | at once | no | yes |

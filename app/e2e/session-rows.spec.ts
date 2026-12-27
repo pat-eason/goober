@@ -150,13 +150,13 @@ test("sidebar_marks_in_one_column: what works, what waits, and with the pointer 
       ),
     );
   await expect(line.locator('.tab-mark[data-state="works"]')).toBeVisible();
-  await expect.poll(places).toEqual([43, 43]);
+  await expect.poll(places).toEqual([13, 13]);
   // The button that comes in has a place of its own.
   await line.hover();
-  expect(await places()).toEqual([43, 43]);
+  expect(await places()).toEqual([13, 13]);
   await waits.asks();
   await expect(line.locator(".tree-waiting")).toBeVisible();
-  expect(await places()).toEqual([43, 43]);
+  expect(await places()).toEqual([13, 13]);
 });
 
 test("sidebar_waiting_same_rule: the row counts the tabs that wait, and no others", async ({

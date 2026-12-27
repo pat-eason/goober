@@ -54,6 +54,7 @@ export function WaitingInProject({
       type="button"
       className="tree-waiting"
       title={says}
+      data-many={items.length > 1 || undefined}
       onClick={() => showWaiting(first.id)}
     >
       {items.length > 1 && (

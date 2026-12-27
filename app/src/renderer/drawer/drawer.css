@@ -36,32 +36,6 @@
   border-inline-start-width: 2px;
 }
 
-/* On its edge, and wider than what is seen of it. */
-.drawer-edge {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: -5px;
-  z-index: 1;
-  width: 9px;
-  cursor: col-resize;
-}
-
-.drawer-edge::before {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 3px;
-  width: 3px;
-  content: "";
-}
-
-.drawer-edge:is(:hover, :focus-visible, :active) {
-  outline: none;
-}
-
-.drawer-edge:is(:hover, :focus-visible, :active)::before {
-  background: var(--color-focus);
-}
-
 /* As high as the row of tabs beside it, so that the lines below them meet. */
 .drawer-head {
   display: flex;
@@ -177,43 +151,36 @@
 .drawer-about {
   display: flex;
   flex: none;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--space-3);
-  border-block-end: var(--edge) solid var(--color-panel-edge);
-}
-
-.drawer-line {
-  display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  min-height: calc(var(--size-control) + 4px);
+  padding: 2px var(--space-3);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
 }
 
-.drawer-line .icon {
+.drawer-about > .icon {
   width: var(--size-icon-small);
   height: var(--size-icon-small);
   color: var(--color-ink-soft);
 }
 
+/* It is beside what it copies, and what else there is comes after a gap. */
+.drawer-about > .button {
+  min-height: 28px;
+  padding-inline: 7px;
+}
+
 .drawer-main {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
 .drawer-shared {
   flex: none;
+  margin-inline-start: auto;
   color: var(--color-ink-soft);
   font-size: var(--text-small);
-}
-
-/* The folder is what nobody finds anywhere else, so the name gives way. */
-.drawer-project {
-  flex: 0 1 auto;
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .drawer-part {

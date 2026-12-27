@@ -112,7 +112,11 @@ export function RowState({
   state: SessionState;
 }) {
   return (
-    <span className="row-state" title={sentence(words)}>
+    <span
+      className="row-state"
+      title={sentence(words)}
+      data-many={count > 1 || undefined}
+    >
       {count > 1 && <span aria-hidden="true">{count}</span>}
       {mark !== undefined && <Mark state={mark} />}
       <span className="unseen">, {words}</span>

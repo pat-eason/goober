@@ -48,8 +48,12 @@
   --size-status-bar: 36px;
   /* The same at every text size, so that the slider for the size does not move
      away from under the pointer. */
-  --size-sidebar: 232px;
+  /* As the user has it, and never so much that the screen has no room. */
+  --size-sidebar: 264px;
+  --most-sidebar: 40vw;
   --size-text-column: 62ch;
+  /* What was said and the field below it, with the track. */
+  --size-talk: calc(760px * var(--text-scale));
   /* Where the window's own buttons are, at the start of the top bar. */
   --size-window-buttons: 84px;
 
