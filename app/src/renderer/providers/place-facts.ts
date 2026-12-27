@@ -1,0 +1,129 @@
+// Asks what is known about each place where agents can get their models.
+
+import type { LiteLlmSetup, SignInState } from "@goober/protocol";
+import { useCallback } from "react";
+import { useSignIn } from "../chatgpt/state.ts";
+import { useAnswer } from "../nav/data/answer.ts";
+import { useKeyChanges } from "../nav/data/keys.ts";
+import { setSetting, useSetting } from "../nav/data/workspace.ts";
+import {
+  type Company,
+  companyOptions,
+  PLANS,
+  type PlanId,
+} from "../settings/providers.ts";
+import { call } from "../shell/engine.ts";
+import { useClaudePlan } from "./claude-plan.ts";
+import { short, useModels } from "./data.ts";
+import { claudeFact, type Facts } from "./places.ts";
+
+/**
+ * A key or a proxy is chosen by setting it up. The sign-in of a coding tool was
+ * there before Goober, so to use that plan is a setting that begins as off. The
+ * one with ChatGPT was made for Goober, so its setting begins as on.
+ */
+export const SWITCHES = {
+  claude_plan: "providers.claude_plan.enabled" as "providers.chatgpt.enabled",
+  chatgpt: "providers.chatgpt.enabled",
+} as const satisfies Record<PlanId, string>;
+
+/** Those that the user has chosen, whether or not they are there now. */
+export function useChosenPlans(): PlanId[] {
+  const claude = useSetting(SWITCHES.claude_plan) ?? false;
+  const isOn = useSetting(SWITCHES.chatgpt) ?? false;
+  const signIn = useSignIn(true);
+  const chosen = {
+    claude_plan: claude,
+    chatgpt: chatGptFact(signIn, isOn).chosen,
+  };
+  return PLANS.filter((plan) => chosen[plan]);
+}
+
+/** Only after a click on it. Agents that have its models can answer then. */
+export const choosePlan = (plan: PlanId, on: boolean): Promise<void> =>
+  setSetting(SWITCHES[plan], on);
+
+async function hasKey(provider: Company): Promise<boolean> {
+  try {
+    return (await call("secrets.exists", { provider })).exists;
+  } catch {
+    // The Keychain is locked. The page of the keys says so.
+    return false;
+  }
+}
+
+/** Whether there is a key is asked without reading it. */
+async function askForKeys(): Promise<{
+  companies: Company[];
+  litellm: LiteLlmSetup | undefined;
+}> {
+  const [litellm, ...has] = await Promise.all([
+    call("litellm.get", {}).catch(() => undefined),
+    ...companyOptions.map(([provider]) => hasKey(provider)),
+  ]);
+  return {
+    litellm,
+    companies: companyOptions.flatMap(([provider], at) =>
+      has[at] ? [provider] : [],
+    ),
+  };
+}
+
+/** Whoever isn't signed in has chosen nothing, whatever the setting is. */
+export function chatGptFact(
+  state: SignInState | "failed" | undefined,
+  isOn: boolean,
+): Facts["chatgpt"] {
+  if (state === undefined) return { is: "looking", chosen: false };
+  if (state === "failed") return { is: "away", why: "unclear", chosen: isOn };
+  const { phase, account, again } = state;
+  // Waiting is a second sign-in, or the first. Who is signed in is said after it.
+  if (phase === "signed_in") return { is: "ready", account, chosen: isOn };
+  if (again)
+    return { is: "away", why: "again", text: again.text, chosen: isOn };
+  return { is: "away", why: "signed_out", chosen: false };
+}
+
+function liteLlmFact(
+  setup: LiteLlmSetup | undefined,
+  models: number,
+): Facts["litellm"] {
+  const address = setup?.place && short(setup.place.address);
+  if (!setup || !address)
+    return { is: "away", why: "no_address", chosen: false };
+  if (setup.key === "missing")
+    return { is: "away", why: "no_key", address, chosen: true };
+  return models === 0
+    ? { is: "away", why: "no_models", address, chosen: true }
+    : { is: "ready", address, models, chosen: true };
+}
+
+/**
+ * What is known by now. To look for a plan can start a program, so only the
+ * screens that show what was found `look`. Everybody else goes by what they have
+ * found, and by what the user has chosen.
+ */
+export function useFacts({ look }: { look: boolean }): Facts {
+  const claude = useSetting(SWITCHES.claude_plan) ?? false;
+  const chatgpt = useSetting(SWITCHES.chatgpt) ?? false;
+  const plan = useClaudePlan(look);
+  // The engine knows this by itself.
+  const signIn = useSignIn(true);
+  const models = useModels().length;
+  const ask = useCallback(askForKeys, []);
+  const { answer, again } = useAnswer(ask);
+  useKeyChanges(again);
+  const known = answer.state === "answered" ? answer.value : undefined;
+  const looking = { is: "looking", chosen: false } as const;
+  return {
+    claude_plan: claudeFact(plan, claude),
+    chatgpt: chatGptFact(signIn, chatgpt),
+    keys:
+      known === undefined
+        ? looking
+        : known.companies.length === 0
+          ? { is: "away", why: "no_key", chosen: false }
+          : { is: "ready", companies: known.companies, chosen: true },
+    litellm: known === undefined ? looking : liteLlmFact(known.litellm, models),
+  };
+}

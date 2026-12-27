@@ -111,6 +111,19 @@ export async function openShell({
   return answer.value.id;
 }
 
+/**
+ * Run a program of the user's in the home folder, instead of their shell. `argv`
+ * is a constant of the app, and never anything that somebody wrote.
+ */
+export async function runInTerminal(argv: readonly string[]): Promise<string> {
+  const answer = await call("terminal.spawn", {
+    ...usualSize,
+    argv: [...argv],
+  });
+  mirror.put("terminals", answer.value.id, answer);
+  return answer.value.id;
+}
+
 /** An empty name takes it away. Only what the user typed may come here. */
 export function renameTerminal(id: string, typed: string): Promise<void> {
   const name = typed.trim();

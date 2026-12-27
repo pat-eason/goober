@@ -2,21 +2,22 @@
 // and never comes back: the engine only says whether there is one, and the app
 // asks only while a screen that needs to know is open, because macOS can ask the
 // user whether Goober may look.
-//
-// What is typed stays in its field and goes from there into the call. It is
-// never in the state of a component, and the field is replaced by a new, empty
-// one before the call is made, whatever comes of it.
 
-import type { Agent } from "@goober/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { plainName } from "../identifiers/names.tsx";
 import { useAnswer } from "../nav/data/answer.ts";
 import { keysChanged } from "../nav/data/keys.ts";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
+import { placeOf } from "../nav/places.ts";
 import { useWayBack } from "../nav/way-back.tsx";
-import { LiteLlmRow, litellmPage } from "../providers/litellm.tsx";
+import { litellmPage } from "../providers/litellm.tsx";
+import { SWITCHES } from "../providers/place-facts.ts";
+import { PlaceRows } from "../providers/place-rows.tsx";
+import { PLACE_NAMES } from "../providers/place-words.ts";
+import type { PlaceId } from "../providers/places.ts";
+import { usePlaces } from "../providers/use-places.tsx";
 import { call } from "../shell/engine.ts";
+import { KeyForm } from "./key-form.tsx";
 import { chooseLimits, limitsChosen } from "./limits-first.ts";
 import { Confirm } from "./parts/confirm.tsx";
 import { announce } from "./parts/messages.ts";
@@ -24,13 +25,21 @@ import {
   About,
   Button,
   ButtonLink,
-  Section as Part,
   Problem,
   useAction,
 } from "./parts/parts.tsx";
+import { planRows } from "./plan-rows.tsx";
 import { PriceForm } from "./price.tsx";
-import { COMPANIES, type Company, companyOptions } from "./providers.ts";
+import {
+  COMPANIES,
+  type Company,
+  companyOptions,
+  isPlan,
+  PLANS,
+  yourPlan,
+} from "./providers.ts";
 import type { Control, Section } from "./section.ts";
+import { users } from "./users.ts";
 
 /** Whether there is a key for this provider. */
 export function useKey(provider: string) {
@@ -42,54 +51,94 @@ export function useKey(provider: string) {
 }
 
 /**
- * Whoever was sent here has the way back in the address, behind the key that
- * they came for. The page has a link there, and once a key is saved it is the
- * one thing left to do.
+ * The same four as in setup, and what else can be done with each of them.
+ *
+ * Whoever was sent here has the way back in the address, behind what they came
+ * for. The page has a link there, and once they have got it that is the one
+ * thing left to do.
  */
 function Keys({ rest: [wanted, ...from] }: { rest: readonly string[] }) {
   const way = useWayBack(from);
-  const [saved, setSaved] = useState(false);
+  const [isDone, setDone] = useState(false);
   const back = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
-    if (saved) back.current?.focus();
-  }, [saved]);
+    if (isDone) back.current?.focus();
+  }, [isDone]);
+  const { facts, state, act, rows, busy, problem } = usePlaces({
+    from,
+    chosen(id) {
+      if (isPlan(id)) announce(`Agents can use ${yourPlan(id)} now.`);
+      if (way) setDone(true);
+      else toEnd(id);
+    },
+  });
+  const { litellm } = facts;
   return (
-    <Part title="Where chat agents get their models">
-      <div className="rows">
-        {companyOptions.map(([provider]) => (
-          <KeyRow
-            key={provider}
-            provider={provider}
-            wanted={wanted === `keys.${provider}`}
-            {...(way && { saved: () => setSaved(true) })}
-          />
-        ))}
-        <LiteLlmRow from={from} />
-      </div>
-      {way && saved && (
+    <>
+      <PlaceRows
+        facts={facts}
+        act={act}
+        busy={busy}
+        hasMain={false}
+        rows={{
+          ...planRows(facts, state),
+          ...rows,
+          keys: {
+            isSaid: true,
+            end: null,
+            panel: (
+              <>
+                <div className="rows">
+                  {companyOptions.map(([provider]) => (
+                    <KeyRow
+                      key={provider}
+                      provider={provider}
+                      wanted={wanted === `keys.${provider}`}
+                      {...(way && { saved: () => setDone(true) })}
+                    />
+                  ))}
+                </div>
+                <p className="note">
+                  Keys live in the Mac Keychain. Goober can use a key, but can't
+                  show it to you again. A test sends one short message and costs
+                  a fraction of a cent.
+                </p>
+              </>
+            ),
+          },
+          ...((litellm.is === "ready" || "address" in litellm) && {
+            litellm: {
+              end: (
+                <ButtonLink
+                  href={placeOf.litellmFor(from)}
+                  aria-label="Open LiteLLM"
+                >
+                  Open
+                </ButtonLink>
+              ),
+            },
+          }),
+        }}
+      />
+      {problem !== undefined && <Problem>{problem}</Problem>}
+      {way && isDone && (
         <div className="buttons">
           <ButtonLink ref={back} href={way.href} weight="main">
             Back to {way.name}
           </ButtonLink>
         </div>
       )}
-      <p className="note">
-        Keys live in the Mac Keychain. Goober can use a key, but can't show it
-        to you again. A test sends one short message and costs a fraction of a
-        cent.
-      </p>
-    </Part>
+    </>
   );
 }
 
-/** "Margo uses this", with the names of at most three. */
-function users(agents: readonly Agent[]): string {
-  if (agents.length === 0) return "No agent uses this yet";
-  const names = agents.slice(0, 3).map(({ name }) => plainName(name));
-  if (agents.length > 3) names.push(`${agents.length - 3} more`);
-  const list = new Intl.ListFormat("en").format(names);
-  return `${list} ${agents.length === 1 ? "uses" : "use"} this`;
-}
+/** The button that was pressed is another one now. */
+const toEnd = (id: PlaceId) =>
+  requestAnimationFrame(() =>
+    document
+      .querySelector<HTMLElement>(`[data-place="${id}"] .place-end button`)
+      ?.focus(),
+  );
 
 /** What a test came to. */
 type Tested = "works" | { problem: string } | { priceless: string };
@@ -146,7 +195,7 @@ function KeyRow({
   const [first] = agents;
   const test = (model: string) =>
     run(async () => {
-      if (!limitsChosen(limits)) return;
+      if (!limitsChosen(limits, ["dollars"])) return;
       setTested(undefined);
       try {
         const { problem } = await call("provider.test", { provider, model });
@@ -262,71 +311,28 @@ function KeyRow({
   );
 }
 
-function KeyForm({
-  provider,
-  saved,
-  cancel,
-}: {
-  provider: Company;
-  saved: () => void;
-  cancel: () => void;
-}) {
-  const field = useRef<HTMLInputElement>(null);
-  /** Another number makes another field, which knows nothing of the last one. */
-  const [round, setRound] = useState(0);
-  const { busy, problem, run } = useAction("Not saved.");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each field gets the focus once.
-  useEffect(() => field.current?.focus(), [round]);
-
-  return (
-    <form
-      className="key-form"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (busy || field.current === null) return;
-        const key = field.current.value.trim();
-        field.current.value = "";
-        setRound(round + 1);
-        if (await run(() => call("secrets.set", { provider, key }))) saved();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") cancel();
-      }}
-    >
-      <input
-        key={round}
-        ref={field}
-        className="input"
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        aria-label={`${COMPANIES[provider]} key`}
-        aria-invalid={problem !== undefined || undefined}
-        placeholder="Paste the key"
-      />
-      <Button type="submit" weight="main" busy={busy}>
-        Save key
-      </Button>
-      <Button weight="quiet" onClick={cancel}>
-        Cancel
-      </Button>
-      {problem !== undefined && (
-        <Problem>
-          {problem} The field is empty again, so paste the key once more.
-        </Problem>
-      )}
-    </form>
-  );
-}
+/** What each plan can be looked for by, beside its name. */
+const PLAN_SYNONYMS = {
+  claude_plan: ["subscription", "Anthropic", "sign in with a plan"],
+  chatgpt: ["subscription", "OpenAI", "sign out"],
+} as const;
 
 export const keys: Section = {
   id: "keys",
   label: "Models and keys",
   title: "Models and keys",
-  lead: "For chat agents. Coding tools use their own sign-in.",
+  lead: "Where your chat agents get their models. Coding tools in a tab of their own use their own sign-in.",
   synonyms: ["log in", "login", "sign in", "add a key", "add an API key"],
   apart: true,
   controls: [
+    ...PLANS.map(
+      (plan): Control => ({
+        id: SWITCHES[plan],
+        label: PLACE_NAMES[plan],
+        kind: "choice",
+        synonyms: PLAN_SYNONYMS[plan],
+      }),
+    ),
     ...companyOptions.map(
       ([provider, name]): Control => ({
         id: `keys.${provider}`,

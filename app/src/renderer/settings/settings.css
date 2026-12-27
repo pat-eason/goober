@@ -112,6 +112,20 @@
   width: calc(92px * var(--text-scale));
 }
 
+/* These are read as one sentence, with the number in the middle of it. */
+.card:is([data-setting-id^="limits.plan."]) {
+  justify-content: start;
+  gap: var(--space-2);
+}
+
+.card:is([data-setting-id^="limits.plan."]) .limit {
+  flex: none;
+}
+
+.card:is([data-setting-id^="limits.plan."]) .amount {
+  width: calc(64px * var(--text-scale));
+}
+
 .works {
   color: var(--color-added);
 }
