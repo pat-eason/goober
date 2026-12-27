@@ -3,6 +3,7 @@
 // follows the events along with the mirror, in nav/data/workspace.ts.
 
 import type {
+  BurstPlace,
   Event,
   Message,
   MessageDelta,
@@ -104,9 +105,10 @@ function receive(message: Delivery): void {
     case "live":
       if (message.kind === "message.delta") {
         const piece = message.payload as MessageDelta;
-        const { session_id: session, thread_id } = piece;
-        const line = { session, thread: thread_id ?? undefined };
-        conversations.get(keyOf(line))?.piece(piece);
+        at(piece)?.piece(piece);
+      } else if (message.kind === "burst.place") {
+        const place = message.payload as BurstPlace;
+        at(place)?.refreshBurst(place.burst_id);
       }
       break;
     case "resync_required":
@@ -114,6 +116,10 @@ function receive(message: Delivery): void {
       break;
   }
 }
+
+/** The conversation that a live message is about, if somebody has it open. */
+const at = ({ session_id: session, thread_id }: MessageDelta | BurstPlace) =>
+  conversations.get(keyOf({ session, thread: thread_id ?? undefined }));
 
 function about(event: Event): void {
   const { kind, entity_type, entity_id, data } = event;
