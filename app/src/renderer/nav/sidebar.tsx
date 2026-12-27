@@ -1,5 +1,6 @@
-// What is beside the screen: the channels with their projects and sessions, or
-// the sections while the settings are open. And the way to a new session, which
+// What is beside the screen: the channels with their projects and sessions,
+// the sections while the settings are open, or everything that runs beside the
+// terminals. And the way to a new session, which
 // is in the top bar of every screen.
 
 import type { Session } from "@goober/protocol";
@@ -11,6 +12,7 @@ import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, SessionName } from "../identifiers/names.tsx";
 import { WaitingCount } from "../inbox/count.tsx";
 import { WaitingInProject } from "../inbox/on-project.tsx";
+import { RunningNav } from "../running/list.tsx";
 import { SearchButton, SmallSearchButton } from "../search/button.tsx";
 import {
   RowState,
@@ -20,8 +22,9 @@ import {
 } from "../session/state.tsx";
 import { ButtonLink, PlusIcon } from "../settings/parts/parts.tsx";
 import { SettingsNav } from "../settings/settings.tsx";
-import { useRoute } from "../shell/routes.ts";
+import { addressOf, useRoute } from "../shell/routes.ts";
 import { Slot } from "../shell/slots.tsx";
+import { TERMINALS } from "../terminal/place.ts";
 import { useWaitingIn } from "../workarea/data/marks.ts";
 import { type ProjectBranch, tree } from "./data/arrange.ts";
 import { useAll, useOne } from "./data/workspace.ts";
@@ -45,7 +48,13 @@ export function Sidebar() {
         <TodayMeter />
       </Slot>
       <SearchButton />
-      {screen === "settings" ? <SettingsNav /> : <Tree />}
+      {screen === "settings" ? (
+        <SettingsNav />
+      ) : screen === TERMINALS ? (
+        <RunningNav />
+      ) : (
+        <Tree />
+      )}
     </>
   );
 }
@@ -62,6 +71,7 @@ function NewSessionButton() {
   const choose = useEffectEvent((choice: MenuChoice) => {
     if (choice === "new_session" && !toMessageBox()) goTo(address);
     if (choice === "home") goTo(placeOf.home);
+    if (choice === "running") goTo(addressOf(TERMINALS));
     if (choice === "back") history.back();
     if (choice === "forward") history.forward();
   });

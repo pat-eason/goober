@@ -14,7 +14,7 @@ import {
   sayInDialog,
   useSearchState,
 } from "../search/open.ts";
-import { goToTab, wayToRun } from "../session/address.ts";
+import { goToTab, wayToProgram } from "../session/address.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { areaOnDisplay } from "../workarea/data/areas.ts";
 import { frontOf, stackOf, tabFor } from "../workarea/layout/tree.ts";
@@ -124,7 +124,7 @@ async function goTo(
     const tab = answeredIn(item);
     if (tab === undefined) showWaiting(item.id);
     else if (tab.kind === "coding_run") {
-      const go = await wayToRun(tab.ref, tab.project);
+      const go = await wayToProgram(tab.kind, tab.ref, tab.project);
       // The user can have gone somewhere else meanwhile.
       if (isLast() && location.hash === from) visit(go);
     } else visit(() => goToTab(tab.session, tab));

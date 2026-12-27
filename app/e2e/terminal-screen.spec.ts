@@ -47,7 +47,7 @@ const goTo = (page: Page, hash: string) =>
 
 test("open a shell, type in it, and find it again", async ({ goober }) => {
   let page = await start(goober);
-  await expect(page.getByText("No terminal is open here")).toBeVisible();
+  await expect(page.getByText("No terminal in your home folder")).toBeVisible();
   await page.getByRole("button", { name: "Open a terminal" }).last().click();
   await expect(field(page)).toBeFocused();
   await expect(tabs(page)).toHaveText(["Terminal 1"]);
@@ -133,7 +133,7 @@ test("closing asks while something runs, and not afterwards", async ({
   );
   await note(page).getByRole("button", { name: "Close" }).click();
   await expect(tabs(page)).toHaveCount(0);
-  await expect(page.getByText("No terminal is open here")).toBeVisible();
+  await expect(page.getByText("No terminal in your home folder")).toBeVisible();
 });
 
 test("finished_but_paused_shown: the rest of the output is offered", async ({
@@ -624,7 +624,7 @@ test("without a terminal everything can be reached with Tab", async ({
   goober,
 }) => {
   const page = await start(goober);
-  await expect(page.getByText("No terminal is open here")).toBeVisible();
+  await expect(page.getByText("No terminal in your home folder")).toBeVisible();
   await expectReachable(page);
   expect(await violations(page)).toEqual([]);
 });

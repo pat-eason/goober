@@ -150,7 +150,7 @@ function marksOf(project: string): ProjectMarks {
 
 /** Nothing goes on where there is no project. */
 function usePlace<T>(
-  place: Place,
+  place: Place | null,
   project: string | undefined,
   part: (state: PlaceState) => T,
 ): T {
@@ -159,9 +159,11 @@ function usePlace<T>(
   return useSyncExternalStore(marks?.watch ?? ignore, read, read);
 }
 
-/** Those of the tabs in one place. */
-export const useMarks = (place: Place, project: string | undefined): Marks =>
-  usePlace(place, project, ({ marks }) => marks);
+/** Those of the tabs in one place, or with null of what has no tab. */
+export const useMarks = (
+  place: Place | null,
+  project: string | undefined,
+): Marks => usePlace(place, project, ({ marks }) => marks);
 
 export const useActivity = (
   place: Place,

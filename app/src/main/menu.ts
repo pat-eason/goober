@@ -55,6 +55,12 @@ export function setMenu(
       click: () => choose("home"),
     },
     {
+      id: "running",
+      label: "Everything that runs",
+      accelerator: "Shift+Command+R",
+      click: () => choose("running"),
+    },
+    {
       id: "back",
       label: "Back",
       accelerator: "Command+[",

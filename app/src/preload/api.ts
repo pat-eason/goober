@@ -188,6 +188,7 @@ export type MenuChoice =
   | "settings"
   | "new_session"
   | "home"
+  | "running"
   | "back"
   | "forward"
   | "next_waiting"
