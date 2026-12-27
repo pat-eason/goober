@@ -14,7 +14,7 @@ sent anywhere for it.
 
 1. Group 1 comes first: work that was going on has stopped.
 2. Group 2 is next: you can't plan or build somewhere until this is dealt with.
-3. Group 3 is the rest. Nothing has stopped for these.
+3. Group 3 is the rest, and it can wait: nothing has stopped because of it.
 
 Within a group, what has waited the longest is on top.
 

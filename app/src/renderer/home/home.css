@@ -4,6 +4,20 @@
 .screen:has(.home) {
   container: screen / size;
   padding: 0;
+  /* From the edge to where the line about what came in ends, and air below it.
+     That room is always there, so the box stays where it is. */
+  --room-came: calc(
+    var(--space-3) +
+    var(--size-control) +
+    2 *
+    var(--space-1) +
+    var(--space-3)
+  );
+}
+
+/* It goes to the edge, and nothing beside it is to be pressed in a hurry. */
+.screen:has(.home-picture) {
+  scrollbar-gutter: auto;
 }
 
 .screen:has(.home) main {
@@ -18,12 +32,12 @@
   height: 100cqh;
 }
 
-/* At the least so much of it that the box still stands on something. */
+/* The box stands on its last 30px. */
 .home-picture {
   display: flex;
   flex: 0 1 410px;
   align-items: end;
-  min-height: 46px;
+  min-height: calc(var(--room-came) + 30px);
   overflow: hidden;
 }
 
@@ -129,8 +143,9 @@
 }
 
 /* There is work to go on with below it, and that is worth more than air. */
-.home:has(.home-work) > .home-card:first-child {
-  margin-block-start: max(var(--space-5), 5cqh);
+.home:has(.home-work):not(:has(> :is(.home-picture, .home-waiting)))
+  > .home-card {
+  margin-block-start: max(var(--room-came), 5cqh);
 }
 
 .home-greeting {

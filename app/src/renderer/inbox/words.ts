@@ -60,7 +60,7 @@ export const NEXT_LATER = "Goober takes you to what waits once this is closed.";
 export const GROUPS: Readonly<Record<number, string>> = {
   1: "Work has stopped",
   2: "Blocked until you fix it",
-  3: "Nothing has stopped",
+  3: "Can wait",
 };
 
 /** After what waits: "for 12 min", "since yesterday". */
