@@ -63,12 +63,15 @@ export const FromPlan: HandoffStep["Action"] = ({ session, project, go }) => {
   );
 };
 
+/** So many agents need the room of a narrow header themselves. */
+const CROWD = 3;
+
 /**
  * At the top of a conversation, after its plan and its threads: this is where it
  * leads. A narrow one has no room for the name of the tool.
  */
 export function FromConversation({
-  session: { id },
+  session: { id, agents },
   project,
 }: {
   session: Session;
@@ -77,7 +80,10 @@ export function FromConversation({
   const { tool } = useKnownTools(project);
   const label = handOffTo(tool);
   return (
-    <span className="handoff-from-top">
+    <span
+      className="handoff-from-top"
+      data-crowded={agents.length >= CROWD || undefined}
+    >
       <ButtonLink
         title={`${label}. ${BEFORE}`}
         aria-label={label}
@@ -89,7 +95,7 @@ export function FromConversation({
         }}
       >
         <HandoffIcon />
-        <span>
+        <span className="handoff-word">
           {HAND_OFF}
           <span className="handoff-to"> {toTool(tool)}</span>
         </span>

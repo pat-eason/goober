@@ -206,9 +206,10 @@ test("message_actions_apart: Delete is last, and no other button is near it", as
   const message = answers(page).last();
   await message.hover();
   const buttons = message.locator(".message-actions").getByRole("button");
-  await expect(buttons).toHaveCount(3);
+  await expect(buttons).toHaveCount(4);
   const names = [
     "Copy this message",
+    "Hand off from this message",
     "Branch from this message",
     "Delete this message",
   ];
@@ -220,7 +221,7 @@ test("message_actions_apart: Delete is last, and no other button is near it", as
     expect(box?.height).toBeGreaterThanOrEqual(32);
     if (box) boxes.push(box);
   }
-  const [, before, remove] = boxes;
+  const [, , before, remove] = boxes;
   if (!before || !remove) throw new Error("not all of them are on the screen");
   expect(remove.x - before.x - before.width).toBeGreaterThanOrEqual(16);
   // The same way with keys.

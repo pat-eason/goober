@@ -399,3 +399,30 @@
     clip-path: inset(50%);
   }
 }
+
+/* With several agents the icon has to do, or the last of them is cut off. */
+@container session (width < 640px) {
+  .handoff-from-top[data-crowded] .handoff-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Two conversations side by side in a small window: every button with a picture
+   leaves its word to the tooltip there. See the same width in chat.css. */
+@container session (width < 520px) {
+  .handoff-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .handoff-from-top .button {
+    padding-inline: var(--space-2);
+  }
+}
