@@ -227,7 +227,7 @@ describe("what is said about them", () => {
       credits: "allowed",
     });
     expect(inARow).toMatch(
-      /It is used up until .*\d:\d\d [AP]M, and replies use your usage credits\.$/,
+      /It is used up until .*\d:\d\d [AP]M\. Sessions in which you said yes use your usage credits\.$/,
     );
     expect(beside).toMatch(/^It is used up until .*\d:\d\d [AP]M\.$/);
     // Nobody has asked since then.

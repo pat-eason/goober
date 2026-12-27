@@ -130,7 +130,7 @@ function claudeWords(fact: Facts["claude_plan"]): Found | undefined {
     if (over === undefined) return { text: `${signedIn}.` };
     const pays = used_up?.credits === "allowed";
     return {
-      text: `${signedIn}. It is ${over}${pays ? ", and replies use your usage credits" : ""}.`,
+      text: `${signedIn}. It is ${over}.${pays ? " Sessions in which you said yes use your usage credits." : ""}`,
     };
   }
   switch (fact.why) {

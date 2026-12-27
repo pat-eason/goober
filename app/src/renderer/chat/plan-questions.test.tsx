@@ -81,12 +81,14 @@ describe("an agent on a plan that can't answer", () => {
     expect(new Set(texts).size).toBe(CODES.length);
   });
 
-  test("a yes to usage credits says that they cost money, and for whom", () => {
+  test("a yes to usage credits says that they cost money, and how far it reaches", () => {
     const { title, text, yes, other } = ask("plan_usage_credits", {
       resets_at: Date.now() + 60_000,
     });
     expect(title).toContain("They cost money");
-    expect(text).toMatch(/used up until .*every agent/);
+    expect(text).toMatch(
+      /used up until .* A yes is for this session only, until your plan has usage again\.$/,
+    );
     expect(yes).toBe("Use credits");
     // Nobody has to say yes to go on.
     expect(other).toMatchObject({ label: "Choose another model" });

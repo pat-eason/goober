@@ -284,7 +284,7 @@ export function askAboutPlan(
     case "plan_usage_credits":
       return {
         title: "Continue with usage credits? They cost money.",
-        text: `${upper(whose)} is ${usedUpWords(resetsAt)}. A yes lets every agent on it use the usage credits of your account until it has usage again.`,
+        text: `${upper(whose)} is ${usedUpWords(resetsAt)}. A yes is for this session only, until your plan has usage again.`,
         yes: "Use credits",
         ...(other && { other }),
       };
