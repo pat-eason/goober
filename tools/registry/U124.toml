@@ -1,0 +1,10 @@
+# Making the files of a project known to the search. See schema.md.
+
+[[entry]]
+method = "search.add_files"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lets the search find the files of a project by their names."
+withheld = "The names of files say what is private. The search window asks for them when you open it, and no tool has a say in that."
