@@ -73,7 +73,8 @@ class LongTalk {
       context: null,
       cost: isAgent ? { micro_usd: 1_000, basis: "measured" } : null,
       via_assistant: false,
-      created_at: 1_700_000_000_000 + place * 1_000,
+      // Over many days, so that there are lines between them.
+      created_at: 1_700_000_000_000 + place * 600_000,
       place,
       merge: null,
       decision: null,
@@ -300,7 +301,7 @@ const toTop = (page: Page): Promise<number | undefined> =>
     for (;;) {
       log.scrollTop = 0;
       const first = log.querySelector<HTMLElement>(
-        ".chunk > [data-message]:first-child",
+        ".chunk > [data-message]",
       );
       // It was far away until now, and comes into the page with the next frame.
       if (first === null || first.parentElement !== log.querySelector(".chunk"))
@@ -722,7 +723,8 @@ test("long_reply: a piece of a reply touches its own message and nothing else", 
   await expect(last.locator(".message-cost")).toBeVisible();
   const after = await work();
   expect(after.added - added).toBeLessThan(10);
-  expect(await last.locator("p").count()).toBe(paragraphs + 2);
+  // And the end, which is one of its own.
+  expect(await last.locator(".text p").count()).toBe(paragraphs + 1);
   await goober.close();
   await talk.stub.stop();
 });
