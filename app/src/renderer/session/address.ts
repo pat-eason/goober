@@ -401,25 +401,27 @@ export async function wayToRun(
   project: string,
 ): Promise<() => void> {
   const tab = { kind: "coding_run", ref } as const;
-  const { place } = await call("work_layout.find", tab);
-  if (place !== null && place !== "home" && "new" in place) {
-    // The address of a session that is still to begin says nothing of tabs, so
-    // this one comes to the front before it is shown.
-    const area = areaOf(place);
-    await area.ask(() => call("work_layout.get", { place }));
-    return () => {
-      turnToTab(area, tab);
-      goTo(placeOf.newIn(place.new));
-    };
-  }
+  const { place: found } = await call("work_layout.find", tab);
+  const isInProject = found !== null && found !== "home";
   const session =
-    place !== null && place !== "home"
-      ? place.session
-      : await lastSessionOf(project);
-  return () =>
-    session === undefined
-      ? goTo(placeOf.project(project))
-      : goToTab(session, tab);
+    isInProject && "session" in found
+      ? found.session
+      : isInProject
+        ? undefined
+        : await lastSessionOf(project);
+  if (session !== undefined) return () => goToTab(session, tab);
+  // The address of a session that is still to begin says nothing of tabs, so
+  // this one comes to the front before it is shown. One without a tab gets it
+  // there: nothing else in this project could show it.
+  const place = isInProject && "new" in found ? found : { new: project };
+  const area = areaOf(place);
+  await area.ask(() => call("work_layout.get", { place }));
+  return () => {
+    const { layout } = area.state();
+    if (layout && tabFor(layout, tab)) turnToTab(area, tab);
+    else void openTab(tab.kind, ref, "pane_in_use", { area }).catch(say);
+    goTo(placeOf.newIn(place.new));
+  };
 }
 
 function turnToTab(area: Area, thing: { kind: TabKind; ref: string }): void {

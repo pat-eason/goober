@@ -538,6 +538,17 @@ What an answer there can do, and who can read it. What it is like to use is in
   amount, also not hidden in a version.
 - **What it doesn't stop.** Somebody at your keyboard can answer like you.
 
+## Notifications
+
+- macOS keeps notifications and can show them on a locked screen. So one has
+  Goober's own title for the kind, and the names of the project and the session. A
+  question, a command, a path and the words of an agent are never in it.
+- The app's main process picks those names out of the list of what waits and
+  passes nothing else on. It stores none of it.
+- A click leads to the item. It answers nothing.
+- Only the released app and a development build with a window show notifications.
+  Tests don't.
+
 ## Settings
 
 - Text that the assistant reads can tell it to change a setting. What it may

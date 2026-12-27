@@ -19,6 +19,7 @@ import {
   CHANNEL,
   type LastLook,
   type MenuChoice,
+  type Notified,
 } from "../preload/api.ts";
 import { ORIGIN } from "./bundle.ts";
 import { type SignInAnswer, startSignIn } from "./chatgpt/sign-in.ts";
@@ -91,6 +92,7 @@ class Page {
     terminal: new Set(),
   };
   watchesStatus = false;
+  watchesNotices = false;
   /** A dialog is open on top of it. */
   choosing = false;
   /** When the user last clicked or pressed a key, if nothing has used it. */
@@ -117,6 +119,7 @@ class Page {
    */
   leave(): void {
     this.watchesStatus = false;
+    this.watchesNotices = false;
     for (const outlets of Object.values(this.outlets))
       for (const outlet of [...outlets]) outlet.leave();
   }
@@ -134,6 +137,7 @@ export class Pages {
   readonly #link: Link;
   readonly #openExternal: (address: string) => void;
   readonly #chooseFolder: (contents: WebContents) => Promise<string | null>;
+  #unheard: Notified | undefined;
 
   constructor(
     link: Link,
@@ -190,6 +194,14 @@ export class Pages {
       page.watchesStatus = true;
       page.contents.send(CHANNEL.status, link.status);
     });
+    ipc.on(CHANNEL.watchNotices, (event) => {
+      const page = this.#sender(event);
+      if (page === undefined) return;
+      page.watchesNotices = true;
+      const unheard = this.#unheard;
+      this.#unheard = undefined;
+      if (unheard !== undefined) page.contents.send(CHANNEL.notified, unheard);
+    });
     link.onStatus((status) => {
       for (const page of this.#pages.values())
         if (page.watchesStatus) page.contents.send(CHANNEL.status, status);
@@ -214,6 +226,18 @@ export class Pages {
   menu(choice: MenuChoice): void {
     for (const { contents } of this.#pages.values())
       contents.send(CHANNEL.menu, choice);
+  }
+
+  /**
+   * What a notification has for the page. A window that was only opened for it
+   * gets it as soon as it listens.
+   */
+  notified(what: Notified): void {
+    const listening = [...this.#pages.values()].filter(
+      ({ watchesNotices }) => watchesNotices,
+    );
+    this.#unheard = listening.length === 0 ? what : undefined;
+    for (const { contents } of listening) contents.send(CHANNEL.notified, what);
   }
 
   /** The Mac is about to sleep, or has woken up. */

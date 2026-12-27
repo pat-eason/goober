@@ -23,7 +23,13 @@ import { inboxNow } from "./data/now.ts";
 import { answeredIn } from "./places.ts";
 import { isWanted, itemInFront, showWaiting } from "./view.ts";
 import { visit } from "./visit.ts";
-import { NEXT_LATER, NOTHING, NOTHING_ELSE } from "./words.ts";
+import {
+  IS_OVER,
+  NEXT_LATER,
+  NOT_SHOWN,
+  NOTHING,
+  NOTHING_ELSE,
+} from "./words.ts";
 
 /** Where this led the last time. */
 interface Led {
@@ -86,6 +92,26 @@ export async function goToNext(): Promise<void> {
   }
 }
 
+/** To this one, for whoever clicked on what macOS showed of it. */
+export async function goToItem(id: string): Promise<void> {
+  if (!clearTheWay()) return;
+  turn += 1;
+  const mine = turn;
+  const isLast = () => mine === turn;
+  try {
+    const now = await inboxNow();
+    if (!isLast()) return;
+    const item = now.items.find((each) => each.id === id);
+    if (item === undefined) {
+      // It was answered somewhere else meanwhile. The rest is on Home.
+      toast({ text: IS_OVER });
+      if (now.items.length > 0) showWaiting();
+    } else await goTo(item, now, isLast);
+  } catch (error) {
+    if (isLast()) toast({ text: explain(error) });
+  }
+}
+
 async function goTo(
   item: InboxItem,
   list: Inbox,
@@ -108,17 +134,21 @@ async function goTo(
   }
 }
 
-/** The same with what can be in front of everything. */
-export function pressNext(): void {
+/** Away with what can be in front of everything. False when it has to stay. */
+function clearTheWay(): boolean {
   // What is asked in a window of the app would be left behind without an answer.
   if (useSearchState.getState().open) closeSearch();
   else if (openDialog()) {
     sayInDialog(NEXT_LATER);
-    return;
+    return false;
   }
   for (const menu of document.querySelectorAll<HTMLElement>(":popover-open"))
     menu.hidePopover();
-  void goToNext();
+  return true;
+}
+
+export function pressNext(): void {
+  if (clearTheWay()) void goToNext();
 }
 
 const isForNext = (event: KeyboardEvent): boolean =>
@@ -143,5 +173,16 @@ export function listenForNext(): void {
   );
   window.goober.onMenu((choice) => {
     if (choice === "next_waiting") pressNext();
+  });
+}
+
+/**
+ * Called once, when the page has gone to where it begins. A window can have been
+ * opened by the click.
+ */
+export function listenForNotified(): void {
+  window.goober.onNotified((what) => {
+    if ("show" in what) void goToItem(what.show);
+    else toast({ text: NOT_SHOWN });
   });
 }

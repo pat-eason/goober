@@ -18,7 +18,7 @@ const LOOK: LastLook = {
 };
 
 class FakeContents extends EventEmitter {
-  readonly sent: unknown[] = [];
+  readonly sent: [channel: string, message: unknown][] = [];
   readonly mainFrame = { parent: null, origin: ORIGIN };
   send(channel: string, message: unknown): void {
     this.sent.push([channel, message]);
@@ -164,6 +164,7 @@ test("every channel checks who is asking", async () => {
       expect(port.closed, who).toBe(true);
     }
     send(CHANNEL.watchStatus, [], from);
+    send(CHANNEL.watchNotices, [], from);
     click(page);
     send(CHANNEL.openLink, ["https://example.com/"], from);
     await expect(send(CHANNEL.chooseFolder, [], from), who).rejects.toThrow(
@@ -181,14 +182,34 @@ test("every channel checks who is asking", async () => {
     send(CHANNEL.keepLook, [LOOK], from);
   }
   report({ state: "reconnecting", cause: "lost" });
+  pages.notified({ show: "one" });
   expect(kept).toEqual([]);
   expect(opened).toEqual([]);
   expect(dialogs).toEqual([]);
   expect(asked).toEqual([]);
   expect(page.sent).toEqual([]);
   // There is no channel that this test does not know of.
-  const { status: _, menu: __, sleep: ___, ...incoming } = CHANNEL;
+  const {
+    status: _,
+    menu: __,
+    sleep: ___,
+    notified: ____,
+    ...incoming
+  } = CHANNEL;
   expect([...handlers.keys()].sort()).toEqual(Object.values(incoming).sort());
+});
+
+test("a page that only just opened hears of the click that opened it, once", () => {
+  const heard = () => page.sent.filter(([name]) => name === CHANNEL.notified);
+  pages.notified({ show: "one" });
+  pages.notified({ show: "two" });
+  expect(heard()).toEqual([]);
+  send(CHANNEL.watchNotices, []);
+  expect(heard()).toEqual([[CHANNEL.notified, { show: "two" }]]);
+  send(CHANNEL.watchNotices, []);
+  expect(heard()).toHaveLength(1);
+  pages.notified({ failed: true });
+  expect(heard().at(-1)).toEqual([CHANNEL.notified, { failed: true }]);
 });
 
 test("a method of the engine is passed on", async () => {
