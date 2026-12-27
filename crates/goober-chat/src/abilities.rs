@@ -61,17 +61,18 @@ macro_rules! with_files {
 
 /// For an agent of which it is known that it can.
 pub const WITH_FILES: &str = with_files!(
-    "What you can and cannot do. With the tools list_files and read_file you can look at the \
-     files of this project, and at nothing else on the user's computer."
+    "What you can and cannot do. With the tools list_files, read_file and search_files you can \
+     look at the files of this project, and at nothing else on the user's computer."
 );
 
 /// True either way. It is the same text until the model has used a tool, or has
 /// refused them.
 pub const WITH_FILES_IF_GIVEN: &str = with_files!(
-    "What you can and cannot do. If you were given the tools list_files and read_file, you can \
-     look at the files of this project with them, and at nothing else on the user's computer. If \
-     you were not given them, you have only what is written in this conversation. Then say that \
-     you can't look at files, and ask the user to paste what you need."
+    "What you can and cannot do. If you were given the tools list_files, read_file and \
+     search_files, you can look at the files of this project with them, and at nothing else on \
+     the user's computer. If you were not given them, you have only what is written in this \
+     conversation. Then say that you can't look at files, and ask the user to paste what you \
+     need."
 );
 
 /// It names no coding tool: the user may have another one.

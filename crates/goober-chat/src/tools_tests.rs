@@ -10,7 +10,7 @@ use crate::rounds::Answer;
 fn tool_sets_by_constructor() {
     let files = ToolSet::files();
     let names: Vec<_> = files.tools().iter().map(|it| it.name()).collect();
-    assert_eq!(names, ["list_files", "read_file"]);
+    assert_eq!(names, ["list_files", "read_file", "search_files"]);
     for tool in files.tools() {
         // They look at what the user has. So nothing may come from strangers in
         // the same set, and nothing may leave.

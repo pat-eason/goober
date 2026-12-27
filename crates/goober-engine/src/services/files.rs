@@ -82,6 +82,10 @@ pub type Ignored<'a> = Pin<Box<dyn Future<Output = Result<Vec<bool>, FilesError>
 pub type SurelyIgnored<'a> =
     Pin<Box<dyn Future<Output = Result<Option<Vec<bool>>, FilesError>> + Send + 'a>>;
 
+/// See [`IgnoreProvider::surely_listed`].
+pub type SurelyListed<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<Vec<String>>, FilesError>> + Send + 'a>>;
+
 /// See [`IgnoreProvider::marks`].
 pub type Marks<'a> =
     Pin<Box<dyn Future<Output = Result<Option<Vec<Option<FileMark>>>, FilesError>> + Send + 'a>>;
@@ -98,17 +102,28 @@ pub trait IgnoreProvider: Send + Sync {
     /// of them together is a folder that is in no repository, where nothing is
     /// ignored. The paths are those that the drive has.
     fn surely_ignored(&self, _workspace: &Id, _paths: Vec<String>) -> SurelyIgnored<'_> {
-        Box::pin(async {
-            Err(refused(
-                "ignored_unknown",
-                "nobody can say what git ignores in this folder",
-            ))
-        })
+        Box::pin(async { Err(nobody_can_say()) })
+    }
+
+    /// The other way around, for whoever wants to look through many files: all of
+    /// them in this folder that are not ignored. The path is that of a folder or
+    /// a file, as the drive has it, and empty for all of the workspace. What is
+    /// in the list may be gone, or be a repository. The rest is as for
+    /// [`surely_ignored`](Self::surely_ignored).
+    fn surely_listed(&self, _workspace: &Id, _path: String) -> SurelyListed<'_> {
+        Box::pin(async { Err(nobody_can_say()) })
     }
 
     /// Say for each of these names in one folder of a workspace which mark it
     /// has. None for all of them together is a folder that is in no repository.
     fn marks(&self, workspace: &Id, folder: String, names: Vec<String>) -> Marks<'_>;
+}
+
+fn nobody_can_say() -> FilesError {
+    refused(
+        "ignored_unknown",
+        "nobody can say what git ignores in this folder",
+    )
 }
 
 impl Files {

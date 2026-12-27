@@ -35,7 +35,8 @@ use tokio::sync::{Mutex as Turn, Semaphore, SemaphorePermit};
 use tokio::time::timeout;
 
 use super::files::{
-    self, ANSWER, IgnoreProvider, Ignored, Marks, SurelyIgnored, find_ready, fit, json_size, number,
+    self, ANSWER, IgnoreProvider, Ignored, Marks, SurelyIgnored, SurelyListed, find_ready, fit,
+    json_size, number,
 };
 use super::project_workspace::ProjectWorkspaces;
 use super::search::Search;
@@ -315,6 +316,28 @@ impl IgnoreProvider for Changes {
                 ignored[index] |= is_ignored;
             }
             Ok(Some(ignored))
+        })
+    }
+
+    fn surely_listed(&self, workspace: &Id, path: String) -> SurelyListed<'_> {
+        let workspace = workspace.to_string();
+        Box::pin(async move {
+            let found = self.find(&workspace).await?;
+            let Some(checkout) = in_a_repository(self.checkout(&found).await)? else {
+                return Ok(None);
+            };
+            let _place = self.place().await?;
+            let git = self.inner.workspaces.git();
+            let listed = git.surely_listed(&checkout, &path).await?;
+            // As above. Most repositories have no such name, and then git is not
+            // started for them.
+            let is_apart = |path: &String| composed(path) != *path;
+            let (apart, mut listed): (Vec<_>, Vec<_>) = listed.into_iter().partition(is_apart);
+            let asked: Vec<_> = apart.iter().map(|path| composed(path)).collect();
+            let ignored = git.surely_ignored(&checkout, &asked).await?;
+            let apart = apart.into_iter().zip(ignored);
+            listed.extend(apart.filter(|it| !it.1).map(|it| it.0));
+            Ok(Some(listed))
         })
     }
 

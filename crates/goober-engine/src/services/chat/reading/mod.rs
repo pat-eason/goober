@@ -1,7 +1,8 @@
 //! Agents that look at the files of their project.
 //!
 //! - `access` decides which agent is given which tools, before every request.
-//! - `look` does what an agent asks for.
+//! - `look` does what an agent asks for, and `search` the part of it that goes
+//!   through many files.
 //! - `kept` writes down what was sent, without a word of what is in it, and
 //!   answers whether something was read before a text was written.
 //!
@@ -36,6 +37,7 @@ use crate::services::workspace::{Rows, find_project, versioned};
 pub(super) mod access;
 pub(super) mod kept;
 pub(super) mod look;
+mod search;
 
 pub(in crate::services) use kept::{Written, was_read};
 use look::Looker;
@@ -83,14 +85,26 @@ impl Reading {
     /// An engine for tests can have what no other has yet, does not wait for half
     /// an hour, and gives a busy machine the time that it needs.
     #[cfg(feature = "test-providers")]
-    pub(super) fn set(&self, is_live: bool, holds_for: Option<u64>, longest: Option<u64>) {
+    pub(super) fn set(
+        &self,
+        is_live: bool,
+        holds_for: Option<u64>,
+        call: Option<u64>,
+        search: Option<u64>,
+    ) {
         self.is_live.store(is_live, Ordering::Relaxed);
         if let Some(holds_for) = holds_for {
             self.holds_for.store(holds_for, Ordering::Relaxed);
         }
-        if let Some(longest) = longest {
-            self.looker.set_longest(Duration::from_millis(longest));
+        let mut longest = self.looker.longest();
+        if let Some(call) = call.map(Duration::from_millis) {
+            longest.call = call;
+            longest.search = call;
         }
+        if let Some(search) = search.map(Duration::from_millis) {
+            longest.search = search;
+        }
+        self.looker.set_longest(longest);
     }
 }
 

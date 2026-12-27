@@ -301,8 +301,10 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
             live,
             holds_for_ms,
             call_ms,
+            search_ms,
         } = params;
-        it.inner.reading.set(live, holds_for_ms, call_ms);
+        let reading = &it.inner.reading;
+        reading.set(live, holds_for_ms, call_ms, search_ms);
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     let it = chat.clone();
@@ -330,8 +332,9 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
 }
 
 /// Parameters of `fake.reading`: whether agents are given tools at all, how long
-/// a reply keeps what its agent has read while it waits for an answer, and how
-/// long one look at something can take.
+/// a reply keeps what its agent has read while it waits for an answer, how long
+/// one look at something can take, and how long a search can go through files,
+/// which is as long without a word about it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Files {
@@ -340,6 +343,8 @@ struct Files {
     holds_for_ms: Option<u64>,
     #[serde(default)]
     call_ms: Option<u64>,
+    #[serde(default)]
+    search_ms: Option<u64>,
 }
 
 /// Parameters of `fake.tasks` and `fake.decisions`: what goes wrong from now on

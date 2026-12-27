@@ -65,20 +65,21 @@ impl Query {
 pub struct AgentFiles {
     /// Those of one folder stand together.
     pub paths: Vec<String>,
-    /// How many are left out by their names. A folder that is not looked into
-    /// counts as one.
+    /// How many are left out before anything is opened: by their names, and other
+    /// repositories. A folder that is not looked into counts as one.
     pub left_out: usize,
     /// There are more files than these.
     pub truncated: bool,
 }
 
 impl AgentFiles {
-    /// Those out of a list that agents can get by their names.
+    /// Those out of git's list that agents can get. In there a path with a slash
+    /// at its end is another repository.
     pub fn of(mut paths: Vec<String>) -> Self {
         paths.sort_unstable_by(|a, b| split(a).cmp(&split(b)));
         paths.dedup();
         let all = paths.len();
-        paths.retain(|path| !kept_from_agents(path));
+        paths.retain(|path| !path.ends_with('/') && !kept_from_agents(path));
         Self {
             left_out: all - paths.len(),
             paths,
@@ -463,7 +464,7 @@ mod tests {
         assert_eq!(scene.find(&all, "ghp_aB"), []);
         assert_eq!(scene.find(&all, "looks like a key"), [at("a.ts", 2)]);
         let files = listed(&all);
-        assert_eq!(files.left_out, 4, "by their names");
+        assert_eq!(files.left_out, 5, "by their names, and a repository");
         let some = scene.search(&files, "canary");
         let none = scene.search(&files, "nowhere");
         assert_eq!((some.files, some.last), (none.files, none.last));

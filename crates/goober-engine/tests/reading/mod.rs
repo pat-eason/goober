@@ -165,6 +165,15 @@ pub fn lines(path: &str, from: u64, lines: u64) -> Value {
     json!({"tool": "read_file", "arguments": arguments})
 }
 
+pub fn search(query: &str) -> Value {
+    json!({"tool": "search_files", "arguments": {"query": query}})
+}
+
+/// In a folder or in one file.
+pub fn search_in(query: &str, path: &str) -> Value {
+    json!({"tool": "search_files", "arguments": {"query": query, "path": path}})
+}
+
 /// A model that wants to look at something.
 pub fn asks(calls: &[Value]) -> Value {
     json!({"asks": calls})

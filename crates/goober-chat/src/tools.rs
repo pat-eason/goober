@@ -60,6 +60,7 @@ pub(crate) fn last() -> String {
 pub enum Tool {
     ListFiles,
     ReadFile,
+    SearchFiles,
 }
 
 impl Tool {
@@ -69,27 +70,29 @@ impl Tool {
         match self {
             Self::ListFiles => "list_files",
             Self::ReadFile => "read_file",
+            Self::SearchFiles => "search_files",
         }
     }
 
-    /// How long its arguments can be, in bytes. Paths and a few numbers here.
+    /// How long its arguments can be, in bytes. Paths, a few words and a few
+    /// numbers here.
     pub fn argument_limit(self) -> usize {
         match self {
-            Self::ListFiles | Self::ReadFile => 2 * 1024,
+            Self::ListFiles | Self::ReadFile | Self::SearchFiles => 2 * 1024,
         }
     }
 
     /// Whether it brings back something that only the user has.
     pub fn reads_private(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile => true,
+            Self::ListFiles | Self::ReadFile | Self::SearchFiles => true,
         }
     }
 
     /// Whether it brings back what strangers wrote, such as a web page.
     pub fn reads_strangers(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile => false,
+            Self::ListFiles | Self::ReadFile | Self::SearchFiles => false,
         }
     }
 
@@ -98,18 +101,19 @@ impl Tool {
     /// out for the user's files.
     pub fn sends_out(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile => false,
+            Self::ListFiles | Self::ReadFile | Self::SearchFiles => false,
         }
     }
 
     /// Whether it changes something that Goober keeps.
     pub fn writes_in_goober(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile => false,
+            Self::ListFiles | Self::ReadFile | Self::SearchFiles => false,
         }
     }
 
-    fn description(self) -> &'static str {
+    /// What models are told that it does.
+    pub fn description(self) -> &'static str {
         match self {
             Self::ListFiles => {
                 "Lists what is in one folder of this project: the names, which of them are \
@@ -119,6 +123,13 @@ impl Tool {
                 "Reads a text file of this project and gives its lines with their numbers. A \
                  long file is cut, and the answer says where, so that from_line can go on from \
                  there."
+            }
+            Self::SearchFiles => {
+                "Looks for a text in the files of this project and gives the lines that have it, \
+                 with their files and numbers. That is the quickest way to find out where \
+                 something is. It takes a text as it is and no pattern, and capitals do not \
+                 matter. At most 50 lines are given and 2,000 files searched, and the answer says \
+                 if there is more."
             }
         }
     }
@@ -153,6 +164,20 @@ impl Tool {
                 }),
                 json!(["path"]),
             ),
+            Self::SearchFiles => (
+                json!({
+                    "repository": repository,
+                    "query": text(
+                        "The text to look for, all of it in one line, such as fn main. At most \
+                         200 characters.",
+                    ),
+                    "path": text(
+                        "The folder or the file to search in, such as src/components. Left out, \
+                         it is the whole project.",
+                    ),
+                }),
+                json!(["query"]),
+            ),
         };
         json!({
             "type": "object",
@@ -173,6 +198,7 @@ impl Tool {
         match self {
             Self::ListFiles => serde_json::from_str(text).ok().map(Arguments::ListFiles),
             Self::ReadFile => serde_json::from_str(text).ok().map(Arguments::ReadFile),
+            Self::SearchFiles => serde_json::from_str(text).ok().map(Arguments::SearchFiles),
         }
     }
 }
@@ -184,6 +210,7 @@ impl Tool {
 pub enum Arguments {
     ListFiles(ListFiles),
     ReadFile(ReadFile),
+    SearchFiles(SearchFiles),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -206,6 +233,17 @@ pub struct ReadFile {
     pub from_line: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchFiles {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    pub query: String,
+    /// A folder or a file. All of the project if there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// Tools that go together. There is one constructor for each set, and no way to
@@ -231,7 +269,7 @@ impl ToolSet {
 
     pub fn tools(self) -> &'static [Tool] {
         match self.0 {
-            Which::Files => &[Tool::ListFiles, Tool::ReadFile],
+            Which::Files => &[Tool::ListFiles, Tool::ReadFile, Tool::SearchFiles],
         }
     }
 
