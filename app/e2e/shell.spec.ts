@@ -80,7 +80,7 @@ test("hardening: a page is given no permission", async ({ goober }) => {
   expect(answers).toEqual(["denied", "denied", "NotAllowedError"]);
 });
 
-test("preload_surface: the page gets ten functions", async ({ goober }) => {
+test("preload_surface: the page gets eleven functions", async ({ goober }) => {
   const page = await goober.launch();
   const keys = await page.evaluate(() => Object.keys(window.goober).sort());
   const snapshot = join(import.meta.dirname, "preload-surface.snap");
@@ -838,6 +838,22 @@ test("resync: a subscription ends when the engine says so", async ({
   await stub.stop();
 });
 
+/**
+ * The connection on which the page hears of what happens, once it asks for that.
+ * The app has one of its own before, for what it tells while nobody looks at the
+ * window.
+ */
+async function followerOf(
+  stub: StubEngine,
+  subscribe: () => Promise<void>,
+): Promise<Client> {
+  await expect.poll(() => stub.followers()).toHaveLength(1);
+  const [own] = stub.followers();
+  await subscribe();
+  await expect.poll(() => stub.followers()).toHaveLength(2);
+  return stub.followers().find((it) => it !== own) as Client;
+}
+
 test("slow_page: a page that is stuck stops the reading and then gets everything", async ({
   goober,
 }) => {
@@ -849,15 +865,15 @@ test("slow_page: a page that is stuck stops the reading and then gets everything
   });
   const page = await goober.launch();
   await goober.connected();
-  await page.evaluate(() => {
-    const received: number[] = [];
-    Object.assign(window, { received });
-    window.goober.subscribe(0, (message) => {
-      if (message.push === "event") received.push(message.seq);
-    });
-  });
-  await expect.poll(() => stub.followers()).toHaveLength(1);
-  const follower = stub.followers()[0] as Client;
+  const follower = await followerOf(stub, () =>
+    page.evaluate(() => {
+      const received: number[] = [];
+      Object.assign(window, { received });
+      window.goober.subscribe(0, (message) => {
+        if (message.push === "event") received.push(message.seq);
+      });
+    }),
+  );
 
   const renderer = await goober.app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId(),
@@ -970,16 +986,17 @@ test("crash: the page is loaded again once, and then there is a button", async (
   });
   const page = await goober.launch();
   await goober.connected();
-  await page.evaluate(() => {
-    window.goober.subscribe(0, () => {});
-    window.goober.terminalPort("t", 1_000);
-  });
+  const follower = await followerOf(stub, () =>
+    page.evaluate(() => {
+      window.goober.subscribe(0, () => {});
+      window.goober.terminalPort("t", 1_000);
+    }),
+  );
   const asked = (method: string) =>
     stub
       .on("control")
       .flatMap(({ requests }) => requests)
       .filter((request) => request.method === method);
-  await expect.poll(() => stub.followers()).toHaveLength(1);
   await expect.poll(() => asked("terminal.attach")).toHaveLength(1);
 
   const address = () => inPage(goober, "location.href");
@@ -987,7 +1004,7 @@ test("crash: the page is loaded again once, and then there is a button", async (
     inPage(goober, "document.querySelector('.connection')?.textContent");
   await crash(goober);
   // What the old page had is let go of, in the app and in the engine.
-  await expect.poll(() => stub.followers()[0]?.socket.destroyed).toBe(true);
+  await expect.poll(() => follower.socket.destroyed).toBe(true);
   await expect.poll(() => asked("terminal.detach")).toHaveLength(1);
   await expect.poll(address).toBe(`${ORIGIN}/index.html`);
   await expect.poll(connection).toBe("Connected");
@@ -1095,7 +1112,7 @@ test("keyboard: Tab follows what is seen, and the focus can be seen", async ({
     });
     // One thing in each part of the frame. What else is there belongs to the
     // screens, and has tests of its own.
-    const parts = ["Home", ".sidebar", ".screen"];
+    const parts = ["Home", ".sidebar-inside", ".screen"];
     const seen: string[] = [];
     for (let i = 0; i < 50 && seen.length < parts.length; i++) {
       await page.keyboard.press("Tab");
@@ -1118,11 +1135,11 @@ test("keyboard: Tab follows what is seen, and the focus can be seen", async ({
     }
     return seen;
   };
-  expect(await order()).toEqual(["Home", ".sidebar", ".screen"]);
+  expect(await order()).toEqual(["Home", ".sidebar-inside", ".screen"]);
   await set(page, "data-strip", "right");
-  expect(await order()).toEqual([".sidebar", ".screen", "Home"]);
+  expect(await order()).toEqual([".sidebar-inside", ".screen", "Home"]);
   await set(page, "data-session-side", "right");
-  expect(await order()).toEqual([".screen", ".sidebar", "Home"]);
+  expect(await order()).toEqual([".screen", ".sidebar-inside", "Home"]);
 });
 
 test("reduced_motion: nothing takes time when the system asks for that", async ({

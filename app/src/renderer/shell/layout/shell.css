@@ -278,7 +278,7 @@ a {
   content: "";
 }
 
-.side-edge:is(:hover, :focus-visible, :active) {
+.side-edge:not(:focus-visible) {
   outline: none;
 }
 
