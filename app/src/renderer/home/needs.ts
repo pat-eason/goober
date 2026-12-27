@@ -1,18 +1,26 @@
 // What is missing before an agent can answer, and where to go for it. One thing
 // at a time: the first that everything else needs.
 
-import type { SpendLimits, UsageToday } from "@goober/protocol";
+import type { UsageToday } from "@goober/protocol";
 import { plainName } from "../identifiers/names.tsx";
+import {
+  areChosen,
+  type Limits,
+  pairOf,
+  type Unit,
+  unitsOf,
+  usedToday,
+} from "../nav/data/limits.ts";
 import type { AgentEntry } from "../nav/data/workspace.ts";
 import { AGENTS, placeOf } from "../nav/places.ts";
-import { bothChosen } from "../settings/limits-first.ts";
-import { showDollars } from "../settings/money.ts";
-import { LITELLM, providerName } from "../settings/providers.ts";
+import type { PlanTrouble } from "../providers/place-words.ts";
+import { COUNTED } from "../settings/limit-units.ts";
+import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { addressOf } from "../shell/routes.ts";
 
 /** Why the engine would ask this agent nothing. The names are the engine's. */
 export type Trouble =
-  "no_address" | "no_key" | "model_not_chosen" | "price_unknown";
+  "no_address" | "no_key" | "model_not_chosen" | "price_unknown" | PlanTrouble;
 
 export interface Need {
   code: string;
@@ -22,6 +30,8 @@ export interface Need {
   label: string;
   /** Where that is. */
   href: string;
+  /** Who has no key. A plan of the user's can do instead of one. */
+  keyless?: AgentEntry;
 }
 
 export interface Known {
@@ -29,7 +39,7 @@ export interface Known {
   channels: { all: number; open: readonly string[] };
   projects: { all: number; open: number };
   agents: { all: number; open: number };
-  limits: SpendLimits | undefined;
+  limits: Limits | undefined;
   today: UsageToday | undefined;
   /** Whoever would answer what is written now, in this order. */
   asked: readonly AgentEntry[];
@@ -91,28 +101,40 @@ function ofTheWorkspace({
   return undefined;
 }
 
-function ofTheLimits({ limits, today, from }: Known): Need | undefined {
+const LEFT: Readonly<Record<Unit, (limit: string) => string>> = {
+  dollars: (limit) => `You set it to ${limit}.`,
+  replies: (limit) => `You set it to ${limit} replies on a plan.`,
+};
+
+function ofTheLimits({ limits, today, asked, from }: Known): Need | undefined {
   if (limits === undefined) return undefined;
-  if (!bothChosen(limits))
+  const units = unitsOf(asked.map(({ provider }) => provider));
+  if (!areChosen(limits, units))
     return {
       code: "limits_not_set",
-      title: "You haven't chosen your spending limits yet.",
+      title: "You haven't chosen your limits yet.",
       text: "They say when Goober asks you and when it stops. It is one step, and what you write here is kept.",
       label: "Choose limits",
       href: placeOf.firstLimits(from),
     };
-  const { daily_stop: stop } = limits;
-  if (stop === null || stop === "off" || today === undefined) return undefined;
-  // What a reply will cost is not known here. If that is too much for what is
-  // left of today, the session says so and has the way out.
-  if (today.spent_micro_usd < stop.micro_usd) return undefined;
-  return {
-    code: "daily_stop",
-    title: "Your limit for today is reached.",
-    text: `You set it to ${showDollars(stop.micro_usd)}. Nothing is sent until you raise it or the next day begins.`,
-    label: "Change the limit",
-    href: addressOf("settings", "limits", "limits.daily_stop"),
-  };
+  if (today === undefined) return undefined;
+  for (const unit of units) {
+    const [, stop] = pairOf(limits, unit);
+    if (stop === null || stop === "off") continue;
+    const most = "micro_usd" in stop ? stop.micro_usd : stop.requests;
+    // What a reply will cost is not known here. If that is too much for what is
+    // left of today, the session says so and has the way out.
+    if (usedToday(today, unit) < most) continue;
+    const { show, cards } = COUNTED[unit];
+    return {
+      code: "daily_stop",
+      title: "Your limit for today is reached.",
+      text: `${LEFT[unit](show(stop))} Nothing is sent until you raise it or the next day begins.`,
+      label: "Change the limit",
+      href: addressOf("settings", "limits", cards[1].id),
+    };
+  }
+  return undefined;
 }
 
 function ofAnAgent(
@@ -123,6 +145,16 @@ function ofAnAgent(
   const name = plainName(agent.name);
   const isLiteLlm = agent.provider === LITELLM;
   const litellm = placeOf.litellmFor(from);
+  if (typeof trouble === "object")
+    return {
+      code: trouble.code,
+      title: `${name} can't answer right now.`,
+      text: `${name} answers with ${providerName(agent.provider)}. ${trouble.text}`,
+      label: "Models and keys",
+      href: isPlan(agent.provider)
+        ? placeOf.aPlan(agent.provider, from)
+        : placeOf.addKey(undefined, from),
+    };
   switch (trouble) {
     case "no_address":
       return {
@@ -141,6 +173,7 @@ function ofAnAgent(
           : `Add one for ${providerName(agent.provider)}. What you write here is kept.`,
         label: isLiteLlm ? "Open LiteLLM" : "Add a key",
         href: isLiteLlm ? litellm : placeOf.addKey(agent.provider, from),
+        keyless: agent,
       };
     case "model_not_chosen":
       return {
