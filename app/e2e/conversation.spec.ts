@@ -2,6 +2,7 @@
 // something out of an answer, telling who has said what, finding a thread again.
 
 import type { Locator, Page } from "@playwright/test";
+import { watchCopies } from "./copies.ts";
 import { headingOn, itemOn } from "./waiting.ts";
 import {
   expect,
@@ -35,25 +36,6 @@ async function ask(
   );
   await ws.call("session.send_message", { session_id: session, text });
   await ws.quiet(session);
-}
-
-/**
- * What would go to the clipboard from now on. The one of whoever runs this stays
- * as it is, so call it before anything that copies.
- */
-async function watchCopies(page: Page): Promise<() => Promise<string[]>> {
-  await page.evaluate(() => {
-    const copies: string[] = [];
-    Object.assign(window, { copies, canCopy: true });
-    document.execCommand = (command) => {
-      const { canCopy } = window as unknown as { canCopy: boolean };
-      if (command === "copy" && canCopy)
-        copies.push(getSelection()?.toString() ?? "");
-      return canCopy;
-    };
-  });
-  return () =>
-    page.evaluate(() => (window as unknown as { copies: string[] }).copies);
 }
 
 /** Begins a thread at a message, and goes there. */
@@ -206,9 +188,10 @@ test("message_actions_apart: Delete is last, and no other button is near it", as
   const message = answers(page).last();
   await message.hover();
   const buttons = message.locator(".message-actions").getByRole("button");
-  await expect(buttons).toHaveCount(3);
+  await expect(buttons).toHaveCount(4);
   const names = [
     "Copy this message",
+    "Hand off from this message",
     "Branch from this message",
     "Delete this message",
   ];
@@ -220,7 +203,7 @@ test("message_actions_apart: Delete is last, and no other button is near it", as
     expect(box?.height).toBeGreaterThanOrEqual(32);
     if (box) boxes.push(box);
   }
-  const [, before, remove] = boxes;
+  const [, , before, remove] = boxes;
   if (!before || !remove) throw new Error("not all of them are on the screen");
   expect(remove.x - before.x - before.width).toBeGreaterThanOrEqual(16);
   // The same way with keys.

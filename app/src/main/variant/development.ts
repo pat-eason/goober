@@ -12,6 +12,13 @@ export function wishedAppearance(env: NodeJS.ProcessEnv) {
   return wish === "hidden" || wish === "inactive" ? wish : "shown";
 }
 
+/**
+ * A test does not write on the screen of whoever runs it. The one that looks at
+ * notifications has replaced what shows them.
+ */
+export const wishesNotices = (env: NodeJS.ProcessEnv): boolean =>
+  wishedAppearance(env) === "shown" || env.GOOBER_NOTIFICATIONS === "replaced";
+
 /** A temporary directory, and nothing in anybody's Library. */
 export const throwawayDataDir = (env: NodeJS.ProcessEnv): string =>
   resolveDataDir({
@@ -24,6 +31,7 @@ export const variant: Variant = {
   // Whoever started it sees the log.
   explain: () => {},
   appearance: () => wishedAppearance(process.env),
+  notifies: () => wishesNotices(process.env),
   engine: () => namedEngine(process.env),
   dataDir: () => throwawayDataDir(process.env),
   environment: (dataDir) => ({

@@ -1,0 +1,155 @@
+import type {
+  ConfirmTasks,
+  LeaveOutTask,
+  ReviewedTask,
+  ReviewTasks,
+  TaskReview,
+} from "@goober/protocol";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Check, hasEarlier, isAllSeen, keyOf } from "./check.ts";
+import { refused } from "./for-tests.ts";
+
+const reviewed = (id: string, revision = 1) =>
+  ({ task: { id, revision } }) as ReviewedTask;
+
+const review = (id: string, ...tasks: ReviewedTask[]) =>
+  ({
+    review_id: id,
+    expires_in_ms: 30 * 60_000,
+    tasks,
+    left_out: [],
+    problem: null,
+  }) as unknown as TaskReview;
+
+const confirmed = () =>
+  Promise.resolve({
+    value: { outcome: "confirmed", confirmation_id: "c" } as never,
+  });
+
+let next: TaskReview;
+let outcome: () => Promise<{ value: never }>;
+let check: Check;
+
+const engine = {
+  review: vi.fn((_: ReviewTasks) => Promise.resolve({ value: next })),
+  leaveOut: vi.fn((_: LeaveOutTask) => Promise.resolve({ value: next })),
+  confirm: vi.fn((_: ConfirmTasks) => outcome()),
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  next = review("r1", reviewed("a"), reviewed("b"));
+  outcome = confirmed;
+  check = new Check({ project_id: "p", session_id: "s" }, engine);
+});
+afterEach(() => vi.useRealTimers());
+
+const seeAll = () => {
+  for (const each of check.state().review?.tasks ?? [])
+    check.noteSeen(keyOf(each));
+};
+
+test("only what was on the screen to its end can be confirmed", async () => {
+  await check.look("claude");
+  check.noteSeen("a 1");
+  expect(isAllSeen(check.state())).toBe(false);
+  expect(await check.confirm()).toBeUndefined();
+  expect(engine.confirm).not.toHaveBeenCalled();
+
+  check.noteSeen("b 1");
+  expect(isAllSeen(check.state())).toBe(true);
+  expect(await check.confirm()).toBe("c");
+  expect(engine.confirm).toHaveBeenCalledWith({
+    review_id: "r1",
+    items_seen: ["a", "b"],
+  });
+});
+
+test("one that says something else has to be read again, and the others don't", async () => {
+  await check.look("claude");
+  seeAll();
+  next = review("r2", reviewed("a", 2), reviewed("b"));
+  check.changed();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(isAllSeen(check.state())).toBe(false);
+  check.noteSeen("a 2");
+  expect(isAllSeen(check.state())).toBe(true);
+});
+
+test("when the tasks changed before the click arrived, the new ones are shown", async () => {
+  await check.look("claude");
+  seeAll();
+  outcome = () =>
+    Promise.resolve({
+      value: {
+        outcome: "tasks_changed",
+        ...review("r2", reviewed("a", 2)),
+      } as never,
+    });
+  expect(await check.confirm()).toBeUndefined();
+  expect(check.state()).toMatchObject({
+    busy: false,
+    review: { review_id: "r2" },
+  });
+  expect(isAllSeen(check.state())).toBe(false);
+});
+
+test("one can be left out and put back, and that is the engine's to keep", async () => {
+  await check.look("claude");
+  next = review("r2", reviewed("b"));
+  await check.leaveOut("a", true);
+  expect(engine.leaveOut).toHaveBeenCalledWith({
+    review_id: "r1",
+    task_id: "a",
+    leave_out: true,
+  });
+  expect(check.state().review?.review_id).toBe("r2");
+});
+
+test("another tool has a review of its own", async () => {
+  await check.look("claude");
+  const other = check.look("codex");
+  // What was made for the first one can't be confirmed for the second.
+  expect(check.state().review).toBeUndefined();
+  await other;
+  expect(engine.review).toHaveBeenLastCalledWith({
+    project_id: "p",
+    session_id: "s",
+    tool: "codex",
+  });
+});
+
+test("a review that is over is asked for again, and says why", async () => {
+  await check.look("claude");
+  seeAll();
+  outcome = () => refused("preview_over");
+  next = review("r2", reviewed("a"), reviewed("b"));
+  expect(await check.confirm()).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(check.state().review?.review_id).toBe("r2");
+  // Read is read: they say the same.
+  outcome = confirmed;
+  expect(await check.confirm()).toBe("c");
+});
+
+test("a task is called new only when there was a check before", () => {
+  const since = (since_last: string, seen = false) =>
+    ({ ...reviewed("a"), since_last, seen }) as ReviewedTask;
+  // In the first one all of them are, and it says nothing.
+  expect(hasEarlier(review("r", since("new"), since("new")))).toBe(false);
+  expect(hasEarlier(review("r", since("new"), since("same")))).toBe(true);
+  expect(hasEarlier(review("r", since("new"), since("new", true)))).toBe(true);
+  // Whoever left something out has been here.
+  const left = { ...review("r", since("new")), left_out: [reviewed("b")] };
+  expect(hasEarlier(left as unknown as TaskReview)).toBe(true);
+});
+
+test("it is looked at again before it is over, and not once the page is gone", async () => {
+  await check.look("claude");
+  await vi.advanceTimersByTimeAsync(30 * 60_000 - 15_000);
+  expect(engine.review).toHaveBeenCalledTimes(2);
+  check.rest();
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(engine.review).toHaveBeenCalledTimes(2);
+});

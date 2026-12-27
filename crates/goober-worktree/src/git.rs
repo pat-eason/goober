@@ -200,10 +200,12 @@ impl Answer {
         // The second is all it says when the disk fills up within a file.
         if has(b"No space left on device") || has(b"unable to write file") {
             DISK_FULL
-        // The last is all it says when the program of a filter isn't there, or
-        // ends before it has said who it is. Git means the program by that. No
-        // command here reaches another computer, so nobody else can be meant.
+        // The last is all that git before 2.55 says when the program of a filter
+        // isn't there, or ends before it has said who it is. It means the program
+        // by that. No command here reaches another computer, so nobody else can be
+        // meant. Later ones name the filter, and which way the file went.
         } else if has(b"smudge filter")
+            || has(b" clean filter")
             || has(b"external filter")
             || has(b"the remote end hung up unexpectedly")
         {
@@ -422,6 +424,26 @@ mod tests {
         assert_eq!(version(b"git version 3\n"), None);
         assert_eq!(version(b"\xff"), None);
         assert!((2, 5) < OLDEST && (3, 0) > OLDEST);
+    }
+
+    /// Whichever version of git the computer has.
+    #[test]
+    fn a_filter_that_failed_is_told_by_every_git() {
+        let otherwise = Refused::new("other", "something else");
+        let code = |errors: &str| {
+            let mut answer = Answer::of(b"");
+            answer.errors = errors.as_bytes().to_vec();
+            answer.failure(otherwise).code
+        };
+        for errors in [
+            "fatal: the remote end hung up unexpectedly\n",
+            "error: external filter 'x smudge' failed 127\n",
+            "fatal: picture.bin: smudge filter lfs failed\n",
+            "fatal: picture.bin: clean filter 'lfs' failed\n",
+        ] {
+            assert_eq!(code(errors), "checkout_filter_failed", "{errors}");
+        }
+        assert_eq!(code("fatal: bad object HEAD\n"), "other");
     }
 
     #[test]

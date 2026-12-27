@@ -129,18 +129,26 @@ const NEWER: TabFacts = { name: "Unknown tab", closes: "at_once" };
 export const factsOf = (kind: TabKind, id: string | null): TabFacts =>
   kinds.get(kind)?.facts(id) ?? UNKNOWN[kind] ?? NEWER;
 
-function watch(listener: () => void): () => void {
+let stops: (() => void)[] = [];
+
+/**
+ * All of them together hear of the kinds once. A kind knows its listeners by
+ * themselves, so the first one that left would take it from the others as well.
+ */
+export function watchFacts(listener: () => void): () => void {
+  if (listeners.size === 0)
+    stops = [...kinds.values()].map((kind) => kind.watch(changed));
   listeners.add(listener);
-  const stops = [...kinds.values()].map((kind) => kind.watch(changed));
   return () => {
-    listeners.delete(listener);
+    if (!listeners.delete(listener) || listeners.size > 0) return;
     for (const stop of stops) stop();
+    stops = [];
   };
 }
 
 /** Reads what each kind says, and again whenever one of them says otherwise. */
 export function useFacts(): typeof factsOf {
-  const now = useSyncExternalStore(watch, () => version);
+  const now = useSyncExternalStore(watchFacts, () => version);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new one for each version.
   return useMemo(() => (kind, id) => factsOf(kind, id), [now]);
 }

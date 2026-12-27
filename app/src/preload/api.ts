@@ -176,13 +176,19 @@ export interface GooberApi {
    * ends it.
    */
   onSleep(handler: (isAsleep: boolean) => void): () => void;
+  /** The user clicked on a notification, or macOS shows none. */
+  onNotified(handler: (what: Notified) => void): () => void;
 }
+
+/** `show` is the id of something that waits. */
+export type Notified = { show: string } | { failed: true };
 
 /** What the menu of the app has for the page to do. */
 export type MenuChoice =
   | "settings"
   | "new_session"
   | "home"
+  | "running"
   | "back"
   | "forward"
   | "next_waiting"
@@ -203,6 +209,8 @@ export const CHANNEL = {
   keepLook: "goober:keep-look",
   menu: "goober:menu",
   sleep: "goober:sleep",
+  watchNotices: "goober:watch-notices",
+  notified: "goober:notified",
 } as const;
 
 export const appError = (code: AppErrorCode, message: string): ErrorBody => ({

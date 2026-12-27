@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { LayoutNode, LayoutTab } from "@goober/protocol";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   type Action,
   KEYS,
@@ -29,6 +29,10 @@ import { startRun, TOOL } from "./tools.ts";
 import { expect, test, toSize, violations } from "./workspace.ts";
 
 const SESSION = "Payment step, Session";
+
+/** The lines between panes. The sidebar has one of its own. */
+const dividers = (desk: Desk): Locator =>
+  desk.page.locator(".work-divider[role=separator]");
 
 /** Counts how often the app looks at a terminal from the beginning. */
 async function countLooks(page: Page): Promise<() => Promise<number>> {
@@ -202,14 +206,14 @@ test("tab_rename: that of a coding run keeps its icon and mark, and all of it is
   await ws.restart();
   await desk.show();
   await desk.shows(
-    `${SESSION} Terminal 1, Coding agent, ended [server, Terminal, ended]`,
+    `${SESSION} Terminal 1, ended, Coding agent [server, ended, Terminal]`,
   );
   // Without a name of the user's it is called by its tool.
   await desk.tabs.nth(1).dblclick();
   await desk.page.getByRole("textbox", { name: "Name for this tab" }).fill("");
   await desk.press("Enter");
   await desk.shows(
-    `${SESSION} [${TOOL}, Coding agent, ended] server, Terminal, ended`,
+    `${SESSION} [${TOOL}, ended, Coding agent] server, ended, Terminal`,
   );
 });
 
@@ -348,7 +352,7 @@ test("resize_and_fill: the line between panes, by mouse and keys, and one pane f
   const desk = await Desk.open(ws);
   await desk.terminalBy("Meta+d");
   await desk.terminalBy("Meta+d");
-  const lines = desk.page.getByRole("separator");
+  const lines = dividers(desk);
   await expect(lines).toHaveCount(2);
   const line = desk.page.getByRole("separator", {
     name: "Size of Payment step and Terminal 1",
@@ -466,7 +470,7 @@ test("close_rules: what runs is asked about, and closing a pane ends nothing", a
   await expect(desk.dialog).toHaveCount(0);
 });
 
-test("close_rules: the tab of a coding run stays for as long as it goes on", async ({
+test("close_rules: the tab of a coding run asks for as long as it is at work", async ({
   ws,
 }) => {
   const desk = await Desk.open(ws);
@@ -478,22 +482,21 @@ test("close_rules: the tab of a coding run stays for as long as it goes on", asy
   const entry = desk.menu.getByRole("menuitem", { name: "Close", exact: true });
   const openMenu = () =>
     desk.page.getByRole("button", { name: "More for this tab" }).click();
-  await expect(close).toHaveCount(0);
+  await expect(close).toHaveCount(1);
   await openMenu();
-  await expect(desk.menu).toContainText(
-    "This tab stays while its coding agent goes on. End the agent in its terminal first.",
-  );
-  await expect(entry).toHaveCount(0);
+  await expect(entry).toBeVisible();
   await desk.press("Escape");
   await desk.tabs.last().focus();
   for (const key of ["Meta+w", "Delete"]) {
     await desk.press(key);
-    await expect(desk.toast.last()).toContainText("End the agent in its");
+    await expect(desk.dialog).toContainText("Something still goes on in it");
+    await desk.dialog.getByRole("button", { name: "Cancel" }).click();
+    await desk.tabs.last().focus();
   }
   expect(await run.state()).toBe("working");
 
   await run.ends();
-  await desk.shows(`${SESSION} [${TOOL}, Coding agent, ended]`);
+  await desk.shows(`${SESSION} [${TOOL}, ended, Coding agent]`);
   await expect(close).toHaveCount(1);
   await openMenu();
   await expect(entry).toBeVisible();
@@ -594,7 +597,7 @@ test("resize_once_at_the_end: a program hears of a move once, when it is over", 
   await expect.poll(() => sizesOf(desk, "left").length).toBe(2);
   expect(sizesOf(desk, "right")).toHaveLength(1);
 
-  const line = desk.page.getByRole("separator");
+  const line = dividers(desk);
   const box = await line.boundingBox();
   if (box === null) throw new Error("there is no line");
   await desk.page.mouse.move(box.x + box.width / 2, box.y + 200);
@@ -640,7 +643,7 @@ test("narrow_window_one_stack: one row for all, and the arrangement comes back",
   const before = await desk.stored();
   await toSize(ws, 700, 600);
   await desk.shows(`${SESSION} Terminal 1 [Terminal 2]`);
-  await expect(desk.page.getByRole("separator")).toHaveCount(0);
+  await expect(dividers(desk)).toHaveCount(0);
   await expect(desk.inUse).toHaveCount(1);
   await desk.press("Meta+d");
   // There is no beside, so it is one more tab, and it is seen.
@@ -883,7 +886,7 @@ test("ended_tab_start_another: after the engine was killed, in its place and onl
   await desk.press("Meta+Alt+KeyR");
   await desk.type("server");
   const picture = (over: string) =>
-    `${SESSION} [Terminal 1${over}] | [server, Terminal${over}]`;
+    `${SESSION} [Terminal 1${over}] | [server${over}, Terminal]`;
   await desk.shows(picture(""));
   await ws.goober.close();
   await ws.goober.stopEngine("SIGKILL");
@@ -927,9 +930,11 @@ test("running_elsewhere_menu: what has no tab here can be taken, and has one the
   await plus.click();
   await expect(desk.menu.getByRole("menuitem")).toContainText([
     "Terminal",
+    "Claude Code",
+    "Codex",
     "Plan",
   ]);
-  await expect(desk.menu.getByRole("menuitem")).toHaveCount(2);
+  await expect(desk.menu.getByRole("menuitem")).toHaveCount(4);
   await expect(group).toHaveCount(0);
   await desk.press("Escape");
 

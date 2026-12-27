@@ -94,11 +94,14 @@
   outline-offset: calc(-1 * var(--edge-focus));
 }
 
-/* Where the track is, and where the text beside it begins. What is above a
-   thread goes by the same. */
+/* All of it is one column in the middle. Where that begins, where the track is in
+   it, and where the text beside it begins. What is above a thread goes by the
+   same. */
 .log-content,
 .thread-map,
 .thread-header {
+  /* By the pane and not by its own width, which a scroll bar can take from. */
+  --log-side: max(0px, (100cqi - var(--size-talk)) / 2);
   --log-inset: 66px;
   --log-track: 32.5px;
   --log-reach: calc(var(--log-inset) - var(--log-track));
@@ -108,14 +111,16 @@
   position: relative;
   display: flow-root;
   min-height: 100%;
+  --log-end: var(--space-5);
   padding-block: var(--space-5);
-  padding-inline: var(--log-inset) var(--space-5);
+  padding-inline: calc(var(--log-side) + var(--log-inset))
+    calc(var(--log-side) + var(--log-end));
 }
 
 .log-content::before {
   position: absolute;
   inset-block: 34px 0;
-  inset-inline-start: calc(var(--log-track) - 1.5px);
+  inset-inline-start: calc(var(--log-side) + var(--log-track) - 1.5px);
   width: 3px;
   background: var(--color-track);
   content: "";
@@ -207,7 +212,6 @@
 
 .message {
   position: relative;
-  max-width: 660px;
   padding-block-end: calc(var(--space-5) - 2px);
   overflow-wrap: anywhere;
 }
@@ -578,8 +582,9 @@
   display: flex;
   flex: none;
   flex-direction: column;
+  width: min(100% - 28px, var(--size-talk));
   max-height: 60%;
-  margin: 0 14px 14px;
+  margin: 0 auto 14px;
   overflow-y: auto;
   background: var(--color-card);
   border: var(--edge) solid var(--color-card-edge-strong);
@@ -791,6 +796,18 @@
   background: var(--color-meter);
 }
 
+/* Two agents with their numbers stay beside each other, and "Hand off" keeps its
+   word. Another agent is a rarer thing to want. */
+@container session (width < 760px) {
+  .session-header > .button > .word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 @container session (width < 640px) {
   .log-content,
   .thread-map,
@@ -800,24 +817,26 @@
   }
 
   .log-content {
-    padding-inline-end: var(--space-4);
+    --log-end: var(--space-4);
   }
 
+  /* The buttons are icons here, and have room enough within themselves. */
   .session-header {
+    column-gap: var(--space-2);
     padding-inline: var(--space-4);
   }
 
-  /* The numbers of the plan and the threads are beside it. */
-  .session-header > .button > .word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+  .session-end {
+    gap: 0;
+  }
+
+  .session-cost {
+    margin-inline: var(--space-2);
   }
 
   .talk-end {
-    margin: 0 8px 8px;
+    width: calc(100% - 16px);
+    margin-block-end: 8px;
   }
 }
 

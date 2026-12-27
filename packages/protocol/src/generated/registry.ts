@@ -116,6 +116,16 @@ export const SETTINGS = {
     user_only: false,
     undoable: true,
   },
+  "look.sidebar_width": {
+    group: "look",
+    type: "number",
+    min: 200,
+    max: 480,
+    default: 264,
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
   "look.home_scene": {
     group: "look",
     type: "name",
@@ -469,6 +479,7 @@ export interface SettingValues {
   "look.strip": "left" | "right" | "top" | "bottom";
   "look.names": "icons" | "icons_and_names";
   "look.session_side": "left" | "right";
+  "look.sidebar_width": number;
   "look.home_scene": "rotate" | "valley" | "coast" | "lake" | "none";
   "look.home_animate": boolean;
   "look.waiting_still": boolean;

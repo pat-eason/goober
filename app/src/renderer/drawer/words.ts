@@ -7,7 +7,6 @@ export const DRAWER = {
   name: "Files and changes",
   close: "Close files and changes",
   width: "Width of files and changes",
-  size: "Drag to change the width. Double-click to put it back.",
 } as const;
 
 /**
@@ -15,15 +14,13 @@ export const DRAWER = {
  * said of that while there is only one session.
  */
 export const sharedBy = (sessions: number): string | undefined =>
-  sessions > 1
-    ? `Shared by ${counted(sessions, "session", "sessions")}`
-    : undefined;
+  sessions > 1 ? counted(sessions, "session", "sessions") : undefined;
 
 export const aboutShared = (project: string): string =>
   `Every session of ${project} works in this folder and sees the same files and changes.`;
 
 /** For a folder of the user's own. The page of the project says what that means. */
-export const FOLDER_ONLY = "Folder, not isolated";
+export const FOLDER_ONLY = "Not isolated";
 
 /** After "Compared with". */
 export const COMPARED_WITH: Readonly<Record<CompareWith, string>> = {

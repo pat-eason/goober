@@ -10,6 +10,8 @@ export interface Variant {
   /** Where it is said when the app can't start. */
   explain(reason: string): void;
   appearance(): Appearance;
+  /** Whether macOS is asked to show notifications. */
+  notifies(): boolean;
   /** The path of the engine. Throws when there is none. */
   engine(): string;
   /** Where the data is. Throws when that can't be said. */

@@ -54,7 +54,7 @@ test("a screen reader hears the name, the kind and what goes on", () => {
   expect(say({}, unsure("silent"))).toBe(
     "Codex, Coding agent, may be waiting for you",
   );
-  expect(say({ over: true })).toBe("Codex, Coding agent, ended");
+  expect(say({ over: true })).toBe("Codex, ended, Coding agent");
   expect(
     spokenName(
       "terminal",

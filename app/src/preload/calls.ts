@@ -43,6 +43,7 @@ import type {
   CreateSession,
   Decision,
   DecisionBlock,
+  DecisionList,
   DraftMerge,
   EditDecision,
   EditTask,
@@ -68,6 +69,7 @@ import type {
   ListChannels,
   ListCodingRuns,
   ListDecisionBlocks,
+  ListDecisions,
   ListElsewhere,
   ListFiles,
   ListMessages,
@@ -136,6 +138,7 @@ import type {
   ResetSettings,
   ResizeTerminal,
   RestoredThread,
+  ResumeCodingRun,
   RetrySetup,
   ReviewTasks,
   RunTasks,
@@ -173,6 +176,7 @@ import type {
   ShownDecision,
   SpawnTerminal,
   SpendLimits,
+  StartCodingRun,
   StartHandoff,
   TakeBackInboxItem,
   TakeProgram,
@@ -325,6 +329,7 @@ export interface Calls {
   "handoff.preview": Call<PreviewHandoff, Versioned<HandoffPreviewed>>;
   // Only for a button that the user pressed below that preview.
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
+  "decisions.list": Call<ListDecisions, Versioned<DecisionList>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
   "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
   "decisions.add": Call<AddDecision, Versioned<Decision>>;
@@ -363,6 +368,15 @@ export interface Calls {
   "terminal.rename": Call<RenameTerminal, Versioned<Terminal>>;
   "coding_run.get": Call<ById, Versioned<CodingRun>>;
   "coding_run.list": Call<ListCodingRuns, Page<CodingRun>>;
+  // Only for what the user does. From here neither has a text for the tool: what it
+  // should do is typed into its terminal, or is handed off.
+  "coding_run.start": Call<Omit<StartCodingRun, "brief">, Versioned<CodingRun>>;
+  // It keeps the conversation, and is refused while anything goes on.
+  "coding_run.park": Call<ById, Versioned<CodingRun>>;
+  "coding_run.resume": Call<
+    Omit<ResumeCodingRun, "prompt">,
+    Versioned<CodingRun>
+  >;
   // Whenever its terminal is in front of the user, and only then.
   "coding_run.seen": Call<ById, Empty>;
   "coding_tool.check": Call<CheckCodingTool, CodingToolChecked>;

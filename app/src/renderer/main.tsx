@@ -5,8 +5,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { listenForStandard } from "./appearance/change.ts";
 import { Appearance, applyFirstLook } from "./appearance/look.tsx";
+import { SidebarEdge } from "./appearance/sidebar-edge.tsx";
 import { home } from "./home/home.tsx";
-import { listenForNext } from "./inbox/next.ts";
+import { listenForNext, listenForNotified } from "./inbox/next.ts";
 import { beginAtLastPlace } from "./nav/last-place.ts";
 import { projects } from "./nav/projects.tsx";
 import { Sidebar } from "./nav/sidebar.tsx";
@@ -26,6 +27,7 @@ listenForSettings();
 listenForSearch();
 listenForNext();
 await beginAtLastPlace();
+listenForNotified();
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
@@ -33,6 +35,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <Shell
       screens={[home, projects, terminals, agents, settings]}
       sidebar={<Sidebar />}
+      sidebarEdge={<SidebarEdge />}
     />
     <Search />
     <Toasts />

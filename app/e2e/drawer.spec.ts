@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { watchCopies } from "./copies.ts";
 import { Desk } from "./desk.ts";
 import {
   buttonOf,
@@ -100,13 +101,24 @@ test("files_header: the folder of the project, its branch, and who shares it", a
   await toggle(desk);
   const drawer = drawerOf(page);
   await expect(drawer).toContainText("Branch goober/gift-cards");
-  await expect(drawer).toContainText("Gift cards in ");
-  await expect(drawer).toContainText(made);
+  await expect(drawer.locator(".drawer-about .cut")).toHaveAttribute(
+    "title",
+    `goober/gift-cards\nFolder: ${made}`,
+  );
+  // It is one line, however long all of that is.
+  const about = await drawer.locator(".drawer-about").boundingBox();
+  expect(about?.height).toBeLessThan(44);
   // Nobody else is there.
-  await expect(drawer).not.toContainText("Shared");
+  await expect(drawer).not.toContainText("shared");
+
+  // What goes into a command somewhere else, as it is.
+  const copies = await watchCopies(page);
+  await drawer.getByRole("button", { name: /Copy the name/ }).click();
+  await expect(drawer.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await copies()).toEqual(["goober/gift-cards"]);
 
   const other = await desk.another("Refunds");
-  await expect(drawer).toContainText("Shared by 2 sessions");
+  await expect(drawer).toContainText("shared by 2 sessions");
   await expect(drawer.getByTitle(/works in this folder/)).toHaveAttribute(
     "title",
     /Every session of .*Gift cards.* sees the same files and changes/,
@@ -114,7 +126,7 @@ test("files_header: the folder of the project, its branch, and who shares it", a
   await other.show();
   await toggle(desk);
   await expect(drawer).toContainText("Branch goober/gift-cards");
-  await expect(drawer).toContainText("Shared by 2 sessions");
+  await expect(drawer).toContainText("shared by 2 sessions");
 });
 
 test("files_header: a folder of the user's own says that it isn't isolated", async ({
@@ -124,8 +136,8 @@ test("files_header: a folder of the user's own says that it isn't isolated", asy
   await toSize(ws, 1440, 900);
   await toggle(desk);
   const drawer = drawerOf(desk.page);
-  await expect(drawer).toContainText("Folder, not isolated");
-  await expect(drawer).toContainText(/checkout in .*\/shop/);
+  await expect(drawer).toContainText(/\/shop/);
+  await expect(drawer).toContainText("Not isolated");
   // Where there is no project there is no drawer, and no button for one.
   await ws.open("home");
   await expect(buttonOf(desk.page)).toHaveCount(0);

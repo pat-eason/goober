@@ -6,6 +6,7 @@ import {
   variant as development,
   throwawayDataDir,
   wishedAppearance,
+  wishesNotices,
 } from "./development.ts";
 import type { Variant } from "./variant.ts";
 
@@ -15,6 +16,7 @@ export const variant: Variant = {
   devTools: false,
   explain: () => {},
   appearance: () => wishedAppearance(process.env),
+  notifies: () => wishesNotices(process.env),
   engine: () => ownEngine(process.resourcesPath),
   dataDir: () => throwawayDataDir(process.env),
   environment: development.environment,

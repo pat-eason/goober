@@ -7,11 +7,7 @@ import type { TabKind } from "@goober/protocol";
 import { useEffect, useRef } from "react";
 import { type PanelProps, registerKind } from "../kinds/kinds.ts";
 import { openTab } from "../open-tab.ts";
-import {
-  registerHandoffStep,
-  registerPlanPart,
-  type Watched,
-} from "../plan/parts.ts";
+import { registerPlanPart, type Watched } from "../plan/parts.ts";
 
 declare global {
   interface Window {
@@ -38,7 +34,7 @@ const standIns = {
     names.set(ref, name);
     for (const listener of listeners) listener();
   },
-  /** One part more in every plan, above the tasks, and what a plan leads to. */
+  /** One part more in every plan, above the tasks. */
   addToPlan(): void {
     const covers = always({ here: 2, others: 1, none: 0 });
     const groups = always(new Map());
@@ -51,21 +47,6 @@ const standIns = {
       Panel: () => <p>Two notes of this session.</p>,
       groups: () => groups,
       Group: () => <p>Notes of one plan.</p>,
-    });
-    registerHandoffStep({
-      Action: ({ go }) => (
-        <button type="button" onClick={go}>
-          Go on from here
-        </button>
-      ),
-      Panel: ({ back }) => (
-        <>
-          <h2 tabIndex={-1}>Where the plan leads</h2>
-          <button type="button" onClick={back}>
-            Back to the plan
-          </button>
-        </>
-      ),
     });
   },
 };

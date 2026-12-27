@@ -14,11 +14,14 @@ export function Cut({
   of,
   tail,
   spoken = false,
+  more,
 }: {
   of: string;
   /** How much of the end stays, if that isn't the usual. */
   tail?: number;
   spoken?: boolean;
+  /** What else the tooltip says, on a line of its own. */
+  more?: string | undefined;
 }) {
   const text = marked(of);
   const [start, end] = tailOf(text, tail);
@@ -30,7 +33,7 @@ export function Cut({
     [start, end],
   );
   return (
-    <bdi className="cut" title={text}>
+    <bdi className="cut" title={more ? `${text}\n${more}` : text}>
       {spoken && <span className="unseen">{text}</span>}
       <span ref={first} className="cut-start" aria-hidden={spoken || undefined}>
         {start}

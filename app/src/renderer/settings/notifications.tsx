@@ -12,7 +12,7 @@ const NOTIFICATIONS = [
   {
     id: "notify.done",
     label: "A build finishes",
-    note: "Only when Goober isn't in front.",
+    note: "Says which one, and in which project.",
     synonyms: ["alert", "done", "ready", "complete"],
   },
   {
@@ -65,7 +65,7 @@ export const notifications: Section = {
   id: "notifications",
   label: "Notifications",
   title: "Notifications",
-  lead: "Goober only interrupts when a session needs you or finishes.",
+  lead: "They come while you are in another app. With Goober in front, the top of its window says the same.",
   controls: NOTIFICATIONS.map(({ id, label, note, synonyms }) => ({
     id,
     label,

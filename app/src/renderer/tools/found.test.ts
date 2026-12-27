@@ -10,7 +10,7 @@ vi.stubGlobal("window", {
       new Promise((answer) => asked.push({ tool, answer })),
   },
 });
-const { lookAgain, lookIfOld, useLooks } = await import("./found.ts");
+const { lookAgain, lookIfOld, lookNow, useLooks } = await import("./found.ts");
 
 const checked: CodingToolChecked = {
   version: "1.2.3",
@@ -70,6 +70,19 @@ test("somebody who has just installed it sees that when they come back", async (
   expect(asked).toHaveLength(0);
   await vi.advanceTimersByTimeAsync(4_000);
   lookIfOld("codex");
+  answer();
+  await settle();
+  expect(codex().found).toMatchObject(ready);
+});
+
+test("whoever asks on another page keeps what was found, and gets an answer now", async () => {
+  lookIfOld("codex");
+  refuse("coding_tool_not_found");
+  await settle();
+  // The same moment, and it is asked all the same.
+  lookNow("codex");
+  expect(asked).toHaveLength(1);
+  expect(codex().found).toEqual({ is: "missing" });
   answer();
   await settle();
   expect(codex().found).toMatchObject(ready);

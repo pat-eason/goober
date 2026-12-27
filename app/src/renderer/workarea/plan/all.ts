@@ -1,4 +1,6 @@
-// Every part of the plan of a session. Whoever adds one registers it in a file of
-// its own, with `registerPlanPart`, and names that file here.
+// Every part of the plan of a session, and what it leads to. Whoever adds one
+// registers it in a file of its own, with `registerPlanPart`, and names that file
+// here.
 
+import "../../handoff/step.tsx";
 import "../../tasks/part.tsx";
