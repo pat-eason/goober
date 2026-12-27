@@ -160,7 +160,7 @@ impl Asked {
     /// tool and its arguments as JSON. None if no model could ask for it.
     #[cfg(any(test, feature = "fake-provider"))]
     pub fn scripted(text: &str, calls: &[(&str, &str)]) -> Option<Self> {
-        let mut gathering = Gathering::new(Some(ToolSet::files()), false);
+        let mut gathering = Gathering::new(Some(ToolSet::files_and_plan()), false);
         gathering.text(text).ok()?;
         for (name, arguments) in calls {
             let at = gathering.call(name).ok()?;

@@ -7,7 +7,7 @@
 //! cargo test -p goober-chat -- --ignored --nocapture tasks_format_live
 //! ```
 
-use goober_chat::abilities::FileAccess;
+use goober_chat::abilities::{DocumentAccess, FileAccess};
 use goober_chat::call::{Call, Terms};
 use goober_chat::context::{Entry, Speaker, Viewer, render};
 use goober_chat::money::MicroUsd;
@@ -68,6 +68,7 @@ impl Agents {
             user: handle("pat"),
             about_user: String::new(),
             files: FileAccess::Off,
+            documents: DocumentAccess::Off,
             suggest_tasks: true,
             raise_decisions: false,
         };

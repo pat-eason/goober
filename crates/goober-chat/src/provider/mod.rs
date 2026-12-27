@@ -8,7 +8,9 @@ use std::time::Duration;
 use goober_secrets::Secret;
 use serde::Deserialize;
 
-use crate::context::{Block, DEFAULT_MAX_TOKENS};
+use crate::abilities;
+use crate::context::{Block, DEFAULT_MAX_TOKENS, Role};
+use crate::documents::{self, Listed};
 use crate::rounds::{Asked, Round};
 use crate::tools::{Offer, Support, ToolSet};
 
@@ -88,6 +90,9 @@ pub struct ProviderRequest {
     pub(crate) model: String,
     pub(crate) system: Vec<String>,
     pub(crate) blocks: Vec<Block>,
+    /// The last block is Goober's list of plan documents. It is no part of the
+    /// conversation, and another request has another one.
+    pub(crate) has_list: bool,
     /// Indexes of the blocks to cache up to, in order.
     pub(crate) breakpoints: Vec<usize>,
     pub(crate) max_tokens: u32,
@@ -118,6 +123,7 @@ impl ProviderRequest {
             model,
             system,
             blocks,
+            has_list: false,
             breakpoints,
             max_tokens: DEFAULT_MAX_TOKENS,
             tools: None,
@@ -136,6 +142,37 @@ impl ProviderRequest {
             Support::Yes | Support::Unknown => Some(Offer { set, closed: false }),
         };
         self
+    }
+
+    /// Puts the list of the plan documents that there are after the conversation.
+    /// Only for an agent that was [offered](Self::offering) the tools for them,
+    /// and nothing changes for another one, or when there are none.
+    ///
+    /// It stays the same for the whole reply. What the agent changes in the
+    /// meantime it is told by the answer to that.
+    #[must_use]
+    pub fn listing(mut self, documents: &[Listed]) -> Self {
+        let offered = self.tools.is_some_and(|offer| offer.set.has_documents());
+        if offered
+            && !self.has_list
+            && let Some(text) = documents::block(documents)
+        {
+            // After the places to cache up to were chosen, so none is behind it.
+            let role = Role::User;
+            self.blocks.push(Block { role, text });
+            self.has_list = true;
+        }
+        self
+    }
+
+    /// Makes it one that never had tools for plan documents, for a model that
+    /// takes none.
+    pub(crate) fn take_back_documents(&mut self) {
+        abilities::take_back_documents(&mut self.system);
+        if self.has_list {
+            self.blocks.pop();
+            self.has_list = false;
+        }
     }
 
     /// The request that goes on after a round.

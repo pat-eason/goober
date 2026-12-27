@@ -6,12 +6,11 @@ import type {
   ChatChannel,
   Project,
   SearchHit,
-  SearchKind,
   Session,
   StoredText,
 } from "@goober/protocol";
 import type { AgentEntry } from "../../nav/data/workspace.ts";
-import type { Row } from "./results.ts";
+import type { EngineKind, Row } from "./results.ts";
 import { Searchable } from "./words.ts";
 
 /** What the mirror has. */
@@ -48,7 +47,7 @@ export function namesOf(it: Thing): readonly Searchable[] {
 }
 
 function rowOf(
-  kind: SearchKind,
+  kind: EngineKind,
   it: Thing,
   words: readonly string[],
   about: Partial<SearchHit>,

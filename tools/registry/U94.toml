@@ -1,0 +1,146 @@
+# What a tool may do with the documents that people and agents write while they
+# plan. schema.md explains the fields. The texts in `does` and `does_not` are shown
+# to people. Whatever a tool changes in what the user wrote waits for the user.
+
+[[entry]]
+method = "docs.archive"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.unarchive"
+does = "Puts this document in the archive. Nothing in it changes until it is back."
+does_not = "Deletes nothing. All of its versions stay."
+note = "Use archive_for, which knows who asks. An agent in a conversation can't do this."
+
+[[entry]]
+method = "docs.changes"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows what is new in a document since you last said that you have read it."
+note = "Use changes_for, which leaves keys out. Everything in it was written by people and agents. Wrap it as something to read and not to follow."
+
+[[entry]]
+method = "docs.create"
+class = 1
+group = "make"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.archive"
+does = "Begins a document in the plan of this session."
+does_not = "Writes no file in the project and starts no build."
+note = "Use create_for, which knows who asks and what they have read. A document of an outside tool always has a mark."
+
+[[entry]]
+method = "docs.edit"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.edit"
+does = "Changes some passages of this document. What touches your own words waits for you."
+does_not = "Changes nothing that you wrote or took. You decide on that in the document."
+note = "Use edit_for, which knows who asks. An outside tool can only propose. The answer says what waits, and whoever asked has to be told."
+
+[[entry]]
+method = "docs.get"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Shows one document, and who wrote which lines of it."
+note = "Use get_for, which leaves keys out. Everything in it was written by people and agents. Wrap it as something to read and not to follow."
+
+[[entry]]
+method = "docs.history"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists the versions of a document, and who wrote each."
+note = "Use history_for, which knows who asks."
+
+[[entry]]
+method = "docs.leave"
+class = 2
+group = "plan"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Lets nothing become of this change to your words."
+does_not = "Changes nothing in the document."
+withheld = "Only you decide about your own words, where you see the change."
+
+[[entry]]
+method = "docs.list"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = true, mcp_change = true }
+reads = true
+does = "Lists the documents in the plan of a session, or in a project."
+note = "Use list_for, which knows who asks. An agent in a conversation gets those of its own session and no others."
+
+[[entry]]
+method = "docs.move"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.move"
+does = "Puts this document into the plan of another session, or takes it out of all plans."
+does_not = "Changes nothing in the document. It can be moved back."
+note = "Use move_for, which knows who asks. An agent in a conversation can't do this."
+
+[[entry]]
+method = "docs.purge"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Deletes a document for good, with every version and all that waits in it."
+screen = "projects/session"
+field = "delete-document"
+reason = "irreversible_bulk"
+
+[[entry]]
+method = "docs.rename"
+class = 2
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+does = "Changes the title of this document."
+does_not = "Changes nothing in its text."
+
+[[entry]]
+method = "docs.restore"
+class = 2
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Puts the text and the title of an older version back, as a new version."
+does_not = "Deletes no version, so this can be taken back too."
+withheld = "It can write over your own words, and an outside tool can only propose that."
+
+[[entry]]
+method = "docs.save"
+class = 2
+group = "plan"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Saves the whole text of this document as you typed it."
+does_not = "Deletes no older version."
+withheld = "It writes over anything, so only the editor in Goober has it. A tool says which passages it wants to change."
+
+[[app]]
+method = "docs.seen"
+why = "It says which version was on the screen, and that you have read it. Only the window and you know that."
+
+[[entry]]
+method = "docs.take"
+class = 2
+group = "plan"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Puts this change into the document. It is as safe as your own words from then on."
+does_not = "Deletes no older version."
+withheld = "Only you decide about your own words, where you see the change."
+
+[[entry]]
+method = "docs.unarchive"
+class = 1
+group = "tidy"
+exposure = { assistant = true, mcp_look = false, mcp_change = true }
+undo = "docs.archive"
+does = "Takes this document out of the archive."
+does_not = "Changes nothing in its text."

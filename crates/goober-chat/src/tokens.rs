@@ -63,16 +63,39 @@ pub struct KnownPrefix {
     /// None for one from the books, which nobody can compare with the request.
     fingerprint: Option<u64>,
     pub(crate) tokens: u64,
+    /// The fingerprint of all blocks but the last one, when that was the list of
+    /// plan documents. The next request has another list, and begins with these.
+    before_list: Option<u64>,
+    /// The provider also counted something that is not in these blocks.
+    is_more: bool,
 }
 
 impl KnownPrefix {
     pub(crate) fn new(request: &ProviderRequest, tokens: u64) -> Self {
         let blocks = pieces(request);
+        // With rounds after it the count is of much more than what is before the
+        // list. The first request of the same reply had none, and is known too.
+        let is_first = request.has_list && request.rounds.is_empty();
         Self {
             blocks,
             fingerprint: Some(fingerprint(request, blocks)),
             tokens,
+            before_list: is_first.then(|| fingerprint(request, blocks - 1)),
+            is_more: false,
         }
+    }
+
+    /// The same for a request that begins with these blocks and goes on without
+    /// this list. It counts the list too, so it says a little more than there is,
+    /// and never less.
+    fn without_list(&self) -> Option<Self> {
+        self.before_list.map(|fingerprint| Self {
+            blocks: self.blocks - 1,
+            fingerprint: Some(fingerprint),
+            tokens: self.tokens,
+            before_list: None,
+            is_more: true,
+        })
     }
 
     /// What the books say about the first `blocks` blocks of this request. Good
@@ -95,6 +118,8 @@ impl KnownPrefix {
             blocks,
             fingerprint: None,
             tokens,
+            before_list: None,
+            is_more: false,
         })
     }
 
@@ -107,6 +132,11 @@ impl KnownPrefix {
     /// in its place.
     pub(crate) fn is_certain(&self) -> bool {
         self.fingerprint.is_some()
+    }
+
+    /// Whether it counted this text and nothing beside it.
+    pub(crate) fn is_exact(&self) -> bool {
+        self.is_certain() && !self.is_more
     }
 
     pub(crate) fn begins(&self, request: &ProviderRequest) -> bool {
@@ -133,11 +163,13 @@ impl KnownPrefixes {
     const MOST: usize = 1_000;
 
     pub fn add(&mut self, known: KnownPrefix) {
-        self.0.retain(|it| it != &known);
-        if self.0.len() == Self::MOST {
-            self.0.pop_front();
+        for known in known.without_list().into_iter().chain([known]) {
+            self.0.retain(|it| it != &known);
+            if self.0.len() == Self::MOST {
+                self.0.pop_front();
+            }
+            self.0.push_back(known);
         }
-        self.0.push_back(known);
     }
 
     /// The longest one that the request begins with. Reads the request once,
