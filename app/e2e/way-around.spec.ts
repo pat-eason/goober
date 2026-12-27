@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import type { Locator } from "@playwright/test";
 import { Desk } from "./desk.ts";
-import { TOOL } from "./tools.ts";
+import { Run, TOOL } from "./tools.ts";
 import { chooseInMenu } from "./waiting.ts";
 import {
   checkout,
@@ -202,6 +202,84 @@ test("sidebar_menu: it starts a terminal and a coding tool in the row it belongs
     title: { text: "Gift cards" },
     agents: [],
   });
+});
+
+test("one_name: a project and its only session are one row, until there is more to tell apart", async ({
+  ws,
+}) => {
+  const desk = await Desk.open(ws);
+  const { page } = desk;
+  const id = await copyOf(ws, "Gift cards");
+  await project(ws, "Gift cards").click({ button: "right" });
+  await entry(desk, `Start ${TOOL}`).click();
+  const row = project(ws, "Gift cards");
+  const link = row.locator("a").first();
+  await expect(link).toHaveAttribute("aria-current", "page");
+  await expect(session(ws, "Gift cards")).toHaveCount(0);
+  const runs = async () => (await ws.call("coding_run.list", {})).items;
+  await expect.poll(async () => (await runs()).length).toBe(1);
+  const [run] = await runs();
+  if (run === undefined) throw new Error("nothing has started");
+  const its = run.session_id as string;
+  const tool = await new Run(ws, run).ready();
+
+  // The row has the marks of what runs in it, and leads there.
+  await ws.open("projects", "session", desk.session);
+  await tool.works();
+  await expect(link).toHaveAccessibleName(
+    /^Gift cards ?, a coding agent is at work$/,
+  );
+  await tool.asks();
+  await expect(link).toHaveAccessibleName(
+    /^Gift cards ?, waits for your answer$/,
+  );
+  await expect(row.locator(".tab-mark")).toHaveAttribute("data-state", "waits");
+  await link.click();
+  await expect.poll(() => hash(ws)).toContain(`#/projects/session/${its}`);
+  expect(await violations(page)).toEqual([]);
+
+  // Where it waits its name is said once, and it is the way there.
+  await ws.open("home");
+  const from = page.locator(".waiting-from").first();
+  await expect(from).toContainText("Gift cards");
+  const said = (await from.textContent()) ?? "";
+  expect(said.split("Gift cards")).toHaveLength(2);
+  await from.getByRole("link", { name: "Gift cards" }).click();
+  await expect.poll(() => hash(ws)).toContain(`#/projects/session/${its}`);
+  await ws.open("terminals");
+  const running = page.getByRole("navigation", {
+    name: "Everything that runs",
+  });
+  await expect(running.getByText("Gift cards")).toHaveCount(1);
+  await expect(running.locator(".running-row")).toHaveCount(1);
+  await ws.open("projects", "session", its, "settings");
+  await expect(page.locator(".trail")).toHaveText("Gift cards/Settings");
+
+  // One name is changed as one, and the keyboard stays on the row.
+  await row.click({ button: "right" });
+  await entry(desk, "Rename").click();
+  await page.locator(".tree-field").fill("Vouchers");
+  await page.locator(".tree-field").press("Enter");
+  await expect
+    .poll(async () => (await ws.call("session.get", { id: its })).title)
+    .toEqual({ text: "Vouchers" });
+  await expect(project(ws, "Vouchers")).toHaveCount(1);
+  await expect(session(ws, "Vouchers")).toHaveCount(0);
+  await expect(project(ws, "Vouchers").locator("a").first()).toBeFocused();
+
+  // With another name, or with another session, there is a row for each.
+  await ws.call("session.rename", { id: its, title: "The total" });
+  await expect(session(ws, "The total")).toHaveCount(1);
+  await ws.call("session.rename", { id: its, title: "Vouchers" });
+  await expect(session(ws, "The total")).toHaveCount(0);
+  await expect(session(ws, "Vouchers")).toHaveCount(0);
+  await ws.call("session.create", {
+    project_id: id,
+    title: "Taxes",
+    agents: [],
+  });
+  await expect(session(ws, "Taxes")).toHaveCount(1);
+  await expect(session(ws, "Vouchers")).toHaveCount(1);
 });
 
 test("session_and_tab_keys: from one session to the next, also out of a terminal", async ({

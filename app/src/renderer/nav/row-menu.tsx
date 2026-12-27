@@ -237,7 +237,8 @@ const putAway = (name: string, set: (away: boolean) => Promise<unknown>) =>
 
 // The two kinds of rows -----------------------------------------------------------
 
-export function useProjectMenu(project: Project): RowMenu {
+/** With `both` the row stands for its only session as well, which has its name. */
+export function useProjectMenu(project: Project, both?: Session): RowMenu {
   const { id } = project;
   const name = plainName(project.name);
   const [isAsking, setAsking] = useState(false);
@@ -248,7 +249,9 @@ export function useProjectMenu(project: Project): RowMenu {
       start: written(project.name),
       // Without a name it keeps the one it has.
       save: (name) => {
-        if (name !== "") tell(updateProject({ id, name }));
+        if (name === "") return;
+        const named = updateProject({ id, name });
+        tell(both ? named.then(() => renameSession(both.id, name)) : named);
       },
     },
     groups: (edit) => [

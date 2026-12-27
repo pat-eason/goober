@@ -9,7 +9,12 @@ import type { MenuChoice } from "../../preload/api.ts";
 import { TodayMeter } from "../chat/cost.tsx";
 import { toMessageBox } from "../home/start.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
-import { Name, plainName, SessionName } from "../identifiers/names.tsx";
+import {
+  isNamesake,
+  Name,
+  plainName,
+  SessionName,
+} from "../identifiers/names.tsx";
 import { WaitingCount } from "../inbox/count.tsx";
 import { WaitingInProject } from "../inbox/on-project.tsx";
 import { RunningNav } from "../running/list.tsx";
@@ -200,8 +205,13 @@ function ProjectItem({
     ({ id }, at) => at < MOST_SESSIONS || id === session,
   );
   const { id, name, color, icon } = project;
-  const state = useProjectState(id);
-  const menu = useProjectMenu(project);
+  const [only] = sessions;
+  // They have one name, so they have one row until there is more to tell apart.
+  const both =
+    sessions.length === 1 && isNamesake(only, project) ? only : undefined;
+  const state = useProjectState(id, both);
+  const menu = useProjectMenu(project, both);
+  const isHere = open || (both !== undefined && both.id === session);
   return (
     <li>
       <div className="tree-line" {...menu.on}>
@@ -213,15 +223,18 @@ function ProjectItem({
         ) : (
           <a
             className="tree-item tree-project"
-            href={placeOf.project(id)}
-            aria-current={open ? "page" : undefined}
+            href={both ? placeOf.session(both.id) : placeOf.project(id)}
+            aria-current={isHere ? "page" : undefined}
           >
             <ProjectMark color={color} icon={icon} />
             <Name of={name} />
             {state !== undefined && <RowState state={state} />}
           </a>
         )}
-        <WaitingInProject project={project} sessions={sessions} />
+        {/* There is room for one mark, and somebody who waits comes first. */}
+        {state?.mark !== "waits" && (
+          <WaitingInProject project={project} sessions={sessions} />
+        )}
         {menu.button}
         <a
           className="tree-plus"
@@ -233,7 +246,7 @@ function ProjectItem({
         </a>
       </div>
       {menu.over}
-      {sessions.length > 0 && (
+      {sessions.length > 0 && !both && (
         <ul>
           {shown.map((each) => (
             <SessionItem
