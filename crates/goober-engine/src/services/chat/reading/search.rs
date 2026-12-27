@@ -33,7 +33,7 @@ use crate::database::Database;
 /// How many searches there are at the same time.
 pub(super) const AT_ONCE: usize = 2;
 /// How long one looks through files. Git's list is not a part of it.
-pub(super) const LONGEST: Duration = Duration::from_secs(3);
+pub(super) const LONGEST: Duration = Duration::from_secs(5);
 /// Lines of one answer, and how many characters of each are given.
 const MOST: Most = Most {
     matches: 50,
@@ -250,9 +250,9 @@ impl Found {
         }
         let ended_after = match searched.ended {
             Ended::AtTheEnd | Ended::Matches => None,
-            Ended::Files => Some("2,000 files"),
-            Ended::Bytes => Some("16 MB of text"),
-            Ended::Stopped => Some("3 seconds"),
+            Ended::Files => Some("100,000 files"),
+            Ended::Bytes => Some("512 MB of text"),
+            Ended::Stopped => Some("5 seconds"),
         };
         if let Some(after) = ended_after {
             let last = searched.last.as_deref().filter(|it| !it.is_empty());

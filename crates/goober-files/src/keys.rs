@@ -35,6 +35,35 @@ pub(crate) fn looks_like_key(text: &str) -> bool {
     has_private_key(text) || !by_its_looks(text).is_empty()
 }
 
+/// What a file itself has to have, so that this can be in what is left of it
+/// without its keys. A part of the text can come from a [`MASK`]: `key: <` is
+/// there wherever a key comes after `key: `. Empty when all of it can.
+pub(crate) fn beside_masks(text: &str) -> &str {
+    let (all, mask) = (text.as_bytes(), MASK.as_bytes());
+    let mut beside = None;
+    // Each place where the two can lie over each other, from the one where the
+    // last letter of the mask is the first of the text.
+    for place in 0..all.len() + mask.len() - 1 {
+        let from = place.saturating_sub(mask.len() - 1);
+        let skipped = (mask.len() - 1).saturating_sub(place);
+        let both = (all.len() - from).min(mask.len() - skipped);
+        if all[from..from + both] != mask[skipped..skipped + both] {
+            continue;
+        }
+        if beside.is_some() {
+            // There can be more than one mask in it.
+            return "";
+        }
+        let (before, after) = (&text[..from], &text[from + both..]);
+        beside = Some(if before.len() > after.len() {
+            before
+        } else {
+            after
+        });
+    }
+    beside.unwrap_or(text)
+}
+
 /// The keys that nobody has to give a name to.
 fn by_its_looks(text: &str) -> Vec<Span> {
     let mut found = Vec::new();
@@ -706,5 +735,32 @@ mod tests {
         let (text, count) = without_keys("a.yaml", text).expect("no private key");
         assert_eq!(text, format!("a\ntoken: {MASK}\n\u{e9}{MASK} {MASK}\nlast"));
         assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn what_a_file_has_to_have_itself() {
+        assert_eq!(MASK, MASK.to_ascii_lowercase(), "as what is looked for");
+        for (text, wanted) in [
+            // Nothing of it is in a mask.
+            ("token", "token"),
+            ("<div>", "<div>"),
+            ("a => b", "a => b"),
+            ("caf\u{e9} <b", "caf\u{e9} <b"),
+            // It can end in one, begin in one, or go around it.
+            ("promise<", "promise"),
+            ("caf\u{e9}: <left o", "caf\u{e9}: "),
+            ("> \u{e9}t\u{e9}", " \u{e9}t\u{e9}"),
+            ("key>,", ","),
+            (&*format!("a{MASK} long"), " long"),
+            (&*format!("long {MASK}a"), "long "),
+            // All of it is in one, or more than one of them can be there.
+            (MASK, ""),
+            ("looks like", ""),
+            ("e", ""),
+            ("key> and <left", ""),
+            ("> long <", ""),
+        ] {
+            assert_eq!(beside_masks(text), wanted, "{text}");
+        }
     }
 }

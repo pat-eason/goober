@@ -98,6 +98,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         limits.git.work = Duration::from_millis(times.work_ms);
         limits.git.changes = Duration::from_millis(times.changes_ms);
         limits.git.marks = Duration::from_millis(times.marks_ms);
+        limits.git.list = limits.git.marks;
         limits.git.output = times.output;
         limits.repository = Duration::from_millis(times.repository_ms);
         limits.setup_minute = Duration::from_millis(times.setup_minute_ms);

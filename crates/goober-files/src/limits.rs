@@ -26,10 +26,10 @@ pub const NAMES: usize = 1_000_000;
 pub const PATH_BYTES: usize = 1023;
 
 /// Files that one search opens.
-pub const SEARCHED_FILES: usize = 2_000;
+pub const SEARCHED_FILES: usize = 100_000;
 
 /// Bytes that one search reads.
-pub const SEARCHED_BYTES: u64 = 16 * 1024 * 1024;
+pub const SEARCHED_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The longest text that is looked for, in characters.
 pub const QUERY: usize = 200;

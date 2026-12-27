@@ -1823,7 +1823,9 @@ to a provider.
 
 `cargo build -p goober-engine --features test-providers` makes an engine for
 end-to-end tests. It has none of the three companies and no plan, keeps API keys in memory until
-it ends, and names `fake` among its capabilities. A LiteLLM proxy it asks for real,
+it ends, and names `fake` among its capabilities. A script that saves a key looks for
+that first, or calls a method that only this engine has, such as `fake.reading`: any
+other engine uses the real Keychain. A LiteLLM proxy it asks for real,
 but only on this Mac, so a test brings a stand-in of its own. Everything else is the
 same. A
 release build has none of this, which `scripts/check-release-features.sh` makes

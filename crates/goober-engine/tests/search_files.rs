@@ -191,35 +191,23 @@ fn search_fixed_string_and_caps() {
     );
     assert!(wide.ends_with(is_more), "{wide}");
 
-    // More files than one search opens.
+    // Also the last one of many files is found by who doesn't know where to look.
     for number in 0..5_000 {
         desk.write(&format!("many/{:02}/{number}.txt", number / 100), "one\n");
     }
     desk.write("many/49/last.txt", "last\n");
-    let last = desk.given(search_in("last", "many"));
-    let wanted = "many: no line with this text. Searched: 2,000 files.\nThis is not all: the \
-                  search ended after 2,000 files, in many/19. Give a path to search in one folder.";
-    assert!(last.starts_with(wanted), "{last}");
-    let there = desk.given(search_in("last", "many/49"));
-    assert_eq!(body(&there), ["file: many/49/last.txt", "1: last"]);
+    let last = desk.finds("last");
+    assert_eq!(body(&last), ["file: many/49/last.txt", "1: last"]);
+    let none = desk.given(search_in("nowhere", "many"));
+    let wanted = format!("many: no line with this text. Searched: 5,001 files.\n{NOT_SEARCHED}");
+    assert_eq!(none, wanted);
 
-    // More text than one search reads.
-    for number in 0..20 {
-        let text = "0123456789abcde\n".repeat(64 * 1024);
-        desk.write(&format!("wide/{number:02}.txt"), &text);
-    }
-    let wide = desk.given(search_in("last", "wide"));
-    assert!(wide.contains("the search ended after 16 MB of text, in wide."));
-    let searched = wide.split("Searched: ").nth(1).expect("a number");
-    assert!(searched.starts_with("16 files"), "{wide}");
-
-    // And more time than it has. That is none here, so nobody's machine is
-    // tested.
+    // More time than it has. That is none here, so nobody's machine is tested.
     let no_time = json!({"live": true, "call_ms": 120_000, "search_ms": 0});
     desk.app().run("fake.reading", no_time);
     let slow = desk.finds("last");
     let wanted = "The project: no line with this text. Searched: 0 files.\nThis is not all: the \
-                  search ended after 3 seconds. Give a path to search in one folder.";
+                  search ended after 5 seconds. Give a path to search in one folder.";
     assert!(slow.starts_with(wanted), "{slow}");
 }
 

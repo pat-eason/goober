@@ -26,6 +26,7 @@ use goober_protocol::work_layout::{FolderKind, ProjectFolder};
 use goober_protocol::workspace::StoredText;
 use goober_store::Id;
 use goober_text::visible;
+use goober_worktree::GitLimits;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 
@@ -100,9 +101,11 @@ pub(in crate::services::chat) struct Looker {
 /// How long things can take.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Longest {
-    /// One call, and for a search the time until it begins to look through files.
+    /// One call. For a search the two others come on top of it.
     pub call: Duration,
-    /// Looking through files.
+    /// Git's list of the files that there are to look through.
+    pub list: Duration,
+    /// Looking through them.
     pub search: Duration,
 }
 
@@ -114,6 +117,7 @@ impl Default for Looker {
             ignored: Mutex::default(),
             longest: Mutex::new(Longest {
                 call: LONGEST,
+                list: GitLimits::default().list,
                 search: search::LONGEST,
             }),
         }
@@ -160,9 +164,9 @@ impl Looker {
                 | Arguments::EditDocument(_) => Err(FAILED.to_owned()),
             }
         };
-        let Longest { call, search } = self.longest();
+        let Longest { call, list, search } = self.longest();
         let longest = match asks {
-            Arguments::SearchFiles(_) => call + search,
+            Arguments::SearchFiles(_) => call + list + search,
             _ => call,
         };
         match timeout(longest, looked).await {

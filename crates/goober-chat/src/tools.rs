@@ -187,8 +187,8 @@ impl Tool {
                 "Looks for a text in the files of this project and gives the lines that have it, \
                  with their files and numbers. That is the quickest way to find out where \
                  something is. It takes a text as it is and no pattern, and capitals do not \
-                 matter. At most 50 lines are given and 2,000 files searched, and the answer says \
-                 if there is more."
+                 matter. At most 50 lines are given and 100,000 files searched, and the answer \
+                 says if there is more."
             }
             Self::ListDocuments => {
                 "Lists the plan documents of this session: their ids and titles, how long they \

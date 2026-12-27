@@ -116,6 +116,15 @@ impl Root {
     /// The entries of one folder, for an agent. `path` is empty for the folder
     /// itself.
     pub fn list_for_agents(&self, path: &str) -> Result<AgentListing, Refused> {
+        self.list_for_agents_up_to(ENTRIES, path)
+    }
+
+    /// The same, with another number of entries that are given back.
+    pub(crate) fn list_for_agents_up_to(
+        &self,
+        most: usize,
+        path: &str,
+    ) -> Result<AgentListing, Refused> {
         if kept_from_agents(path) {
             return Err(Refused::Kept);
         }
@@ -128,7 +137,7 @@ impl Root {
             return Err(Refused::Kept);
         }
         let directory = directory.as_ref().unwrap_or(&self.folder);
-        let mut listing = entries_of(directory, &path, ENTRIES, NAMES)?;
+        let mut listing = entries_of(directory, &path, most, NAMES)?;
         let all = listing.entries.len();
         listing.entries.retain(|it| {
             let is_repository = || it.kind == Kind::Folder && self.has_git(directory, &it.name);
@@ -237,22 +246,50 @@ impl ForAgents {
     /// The text that was looked at is the one that is given: the file is read
     /// once.
     pub fn text(self) -> Result<AgentText, Refused> {
+        Ok(self.raw()?.map_or_else(|why| why, Raw::given))
+    }
+
+    /// The text before any key is taken out, or why there is none.
+    pub(crate) fn raw(self) -> Result<Result<Raw, AgentText>, Refused> {
         if self.opened.is_online_only {
-            return Ok(AgentText::NotDownloaded);
+            return Ok(Err(AgentText::NotDownloaded));
         }
         let Some(bytes) = self.opened.bytes(FILE_BYTES)? else {
-            return Ok(AgentText::TooLarge);
+            return Ok(Err(AgentText::TooLarge));
         };
         if is_binary(&bytes) {
-            return Ok(AgentText::Binary);
+            return Ok(Err(AgentText::Binary));
         }
-        let Ok(text) = String::from_utf8(bytes) else {
-            return Ok(AgentText::NotUtf8);
-        };
-        Ok(match without_keys(&self.path, text) {
+        let path = self.path;
+        let text = String::from_utf8(bytes).map_err(|_| AgentText::NotUtf8);
+        Ok(text.map(|text| Raw { path, text }))
+    }
+}
+
+/// A text as it is in the file. That can be more than an agent gets, so nobody
+/// can have it from here.
+pub(crate) struct Raw {
+    path: String,
+    text: String,
+}
+
+impl Raw {
+    /// What of it an agent gets.
+    pub(crate) fn given(self) -> AgentText {
+        match without_keys(&self.path, self.text) {
             Some((text, keys)) => AgentText::Text { text, keys },
             None => AgentText::Kept,
-        })
+        }
+    }
+
+    /// Whether this can be in there in capitals or in small letters. `text` has
+    /// small ones. A no is certain, and costs far less than [`Raw::given`].
+    pub(crate) fn can_have(&self, text: &str) -> bool {
+        // Two letters that are not in ASCII have a small one that is: the signs for
+        // kelvin and for an I with a dot. Other small letters are not looked at here.
+        let is_plain =
+            self.text.is_ascii() || text.is_ascii() && !self.text.contains(['\u{212a}', '\u{130}']);
+        !is_plain || self.text.to_ascii_lowercase().contains(text)
     }
 }
 

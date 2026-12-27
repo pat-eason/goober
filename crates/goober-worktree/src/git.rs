@@ -103,8 +103,11 @@ pub struct GitLimits {
     /// For the marks beside the names of one folder, and for what git ignores.
     /// Somebody waits for these, and can do without them.
     pub marks: Duration,
-    /// What a command that looks something up may print. The others may print
-    /// eight times as much.
+    /// For the list of all files that git does not ignore. It goes into every
+    /// folder, and at first the drive has to look each of them up.
+    pub list: Duration,
+    /// What a command that looks something up may print. That list and the others
+    /// may be eight times as much.
     pub output: usize,
 }
 
@@ -115,6 +118,7 @@ impl Default for GitLimits {
             work: Duration::from_secs(15 * 60),
             changes: Duration::from_secs(10),
             marks: Duration::from_secs(3),
+            list: Duration::from_secs(10),
             output: 8 * 1024 * 1024,
         }
     }

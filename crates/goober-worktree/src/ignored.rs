@@ -136,7 +136,7 @@ impl Git {
         checkout: &Arc<Checkout>,
         path: &str,
     ) -> Result<Vec<String>, Refused> {
-        let look = Look::new(self, checkout, self.limits().marks);
+        let look = Look::new(self, checkout, self.limits().list);
         let folder = checkout.for_git(path);
         let mut listed: Option<BTreeSet<String>> = None;
         for file in files_with_rules(&look).await? {

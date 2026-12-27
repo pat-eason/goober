@@ -99,6 +99,7 @@ impl Reading {
         let mut longest = self.looker.longest();
         if let Some(call) = call.map(Duration::from_millis) {
             longest.call = call;
+            longest.list = call;
             longest.search = call;
         }
         if let Some(search) = search.map(Duration::from_millis) {

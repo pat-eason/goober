@@ -183,8 +183,8 @@ impl<'a> Look<'a> {
             variables,
             ..Question::default()
         };
-        self.run(Takes::UpTo(self.left()?, self.output()), command)
-            .await
+        let most = self.output().saturating_mul(8);
+        self.run(Takes::UpTo(self.left()?, most), command).await
     }
 
     /// For a command that reads files of the checkout, and so could start a

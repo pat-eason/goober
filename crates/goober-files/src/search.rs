@@ -9,18 +9,25 @@
 //!   what an agent would get of a file, so a key is found by nobody who has a
 //!   part of it. How many files are left out by their names is counted before
 //!   anything is looked for.
+//! - **It is quick**, because a project can have tens of thousands of files.
+//!   Several are looked through at the same time. Each is asked first whether it
+//!   can have the text at all, and only then are its keys taken out. Neither
+//!   changes what is found, or its order.
 //! - **It ends.** There is a limit for files and for bytes, and before each file
 //!   whoever waits says whether to go on.
 //! - It is a text and no pattern, so none can be made that takes forever.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::thread;
 
 use rustix::fs::Dir;
 
 use crate::agents::{AgentText, ForAgents};
 use crate::error::Refused;
-use crate::keys::looks_like_key;
+use crate::keys::{beside_masks, looks_like_key};
 use crate::limits::{NAMES, QUERY, SEARCHED_BYTES, SEARCHED_FILES};
 use crate::list::{Kind, below};
 use crate::open::{Root, parts};
@@ -28,7 +35,12 @@ use crate::secrets::kept_from_agents;
 
 /// A text that can be looked for. Capitals do not matter.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Query(String);
+pub struct Query {
+    /// In small letters.
+    text: String,
+    /// The part of it that a file itself has to have, see [`beside_masks`].
+    beside: String,
+}
 
 /// Why a text is not looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +68,9 @@ impl Query {
         if text.contains(['\n', '\r']) {
             return Err(NoQuery::SeveralLines);
         }
-        Ok(Self(text.to_lowercase()))
+        let text = text.to_lowercase();
+        let beside = beside_masks(&text).to_owned();
+        Ok(Self { text, beside })
     }
 }
 
@@ -132,6 +146,39 @@ pub struct Searched {
     pub ended: Ended,
 }
 
+/// How much one search looks through.
+#[derive(Clone, Copy)]
+struct Room {
+    files: usize,
+    bytes: u64,
+}
+
+const ROOM: Room = Room {
+    files: SEARCHED_FILES,
+    bytes: SEARCHED_BYTES,
+};
+
+/// How many files are looked through at the same time. Most of the time goes by
+/// while the drive gets one, and it can get several at once.
+const AT_ONCE: usize = 4;
+
+/// How many files are taken at a time, by one of those who look.
+const TOGETHER: usize = 64;
+
+/// What there is in the files that were taken at a time.
+#[derive(Default)]
+struct Part {
+    /// Those that were opened.
+    files: Vec<Looked>,
+    /// Why these are not all of them.
+    ended: Option<Ended>,
+}
+
+struct Looked {
+    folder: String,
+    matches: Vec<Match>,
+}
+
 /// The folder that files are taken from, one after the other. The way there is
 /// walked once and not for each of them.
 struct Here {
@@ -153,60 +200,107 @@ impl Root {
         files: &AgentFiles,
         query: &Query,
         most: Most,
-        goes_on: &dyn Fn() -> bool,
+        goes_on: &(dyn Fn() -> bool + Sync),
     ) -> Searched {
-        let mut searched = Searched {
-            matches: Vec::new(),
-            files: 0,
-            last: None,
-            ended: match files.truncated {
-                true => Ended::Files,
-                false => Ended::AtTheEnd,
-            },
+        self.search_within(ROOM, files, query, most, goes_on)
+    }
+
+    fn search_within(
+        &self,
+        room: Room,
+        files: &AgentFiles,
+        query: &Query,
+        most: Most,
+        goes_on: &(dyn Fn() -> bool + Sync),
+    ) -> Searched {
+        let parts: Vec<_> = files.paths.chunks(TOGETHER).collect();
+        let (next, bytes) = (AtomicUsize::new(0), AtomicU64::new(0));
+        let is_over = AtomicBool::new(false);
+        let goes_on = || !is_over.load(Ordering::Relaxed) && goes_on();
+        let has_room = |size| bytes.fetch_add(size, Ordering::Relaxed) + size <= room.bytes;
+        let work = |found: Sender<(usize, Part)>| {
+            let mut here = None;
+            loop {
+                let place = next.fetch_add(1, Ordering::Relaxed);
+                let Some(paths) = parts.get(place) else {
+                    return;
+                };
+                let part = self.look_through(&mut here, paths, query, most, &has_room, &goes_on);
+                let is_last = part.ended.is_some();
+                if found.send((place, part)).is_err() || is_last {
+                    return;
+                }
+            }
         };
-        let mut here = None;
-        let mut bytes = 0;
-        for path in &files.paths {
-            if !goes_on() {
-                searched.ended = Ended::Stopped;
+        let work = &work;
+        thread::scope(|threads| {
+            let (send, found) = channel();
+            for _ in 0..AT_ONCE.min(parts.len()) {
+                let send = send.clone();
+                threads.spawn(move || work(send));
+            }
+            drop(send);
+            let searched = in_order(found, files.truncated, room, most);
+            is_over.store(true, Ordering::Relaxed);
+            searched
+        })
+    }
+
+    /// Look through some of the files. `has_room` takes the bytes that reading one
+    /// needs, and says whether they were there.
+    fn look_through(
+        &self,
+        here: &mut Option<Here>,
+        paths: &[String],
+        query: &Query,
+        most: Most,
+        has_room: &dyn Fn(u64) -> bool,
+        goes_on: &dyn Fn() -> bool,
+    ) -> Part {
+        let mut part = Part::default();
+        let mut found = 0;
+        for path in paths {
+            // With more than are given it ends here for all of them.
+            if found > most.matches {
                 break;
             }
-            if searched.files == SEARCHED_FILES {
-                searched.ended = Ended::Files;
+            if !goes_on() {
+                part.ended = Some(Ended::Stopped);
                 break;
             }
             // Not a file any more, a link, or in a repository of its own.
-            let Some(file) = self.next_for_agents(&mut here, path) else {
+            let Some(file) = self.next_for_agents(here, path) else {
                 continue;
             };
             let (size, is_text) = file.is_worth_reading();
-            if bytes + size > SEARCHED_BYTES {
-                searched.ended = Ended::Bytes;
+            if !has_room(size) {
+                part.ended = Some(Ended::Bytes);
                 break;
             }
-            bytes += size;
-            searched.files += 1;
-            searched.last = Some(split(&file.path).0.to_owned());
-            if !is_text {
-                continue;
-            }
-            let path = file.path.clone();
-            // One that cannot be read is no reason to give up.
-            let Ok(AgentText::Text { text, .. }) = file.text() else {
-                continue;
+            let folder = split(&file.path).0.to_owned();
+            let matches = match is_text {
+                true => look_in(file, query, most),
+                false => Vec::new(),
             };
-            if !look_in(&path, &text, query, most, &mut searched.matches) {
-                searched.ended = Ended::Matches;
-                break;
-            }
+            found += matches.len();
+            part.files.push(Looked { folder, matches });
         }
-        searched
+        part
     }
 
     /// The files in a folder and in those below it, for one that is in no
     /// repository. Those near the top come first. `path` is empty for all.
     pub fn files_for_agents(
         &self,
+        path: &str,
+        goes_on: &dyn Fn() -> bool,
+    ) -> Result<AgentFiles, Refused> {
+        self.files_within(ROOM, path, goes_on)
+    }
+
+    fn files_within(
+        &self,
+        room: Room,
         path: &str,
         goes_on: &dyn Fn() -> bool,
     ) -> Result<AgentFiles, Refused> {
@@ -218,7 +312,7 @@ impl Root {
                 found.truncated = true;
                 break;
             }
-            let listing = match self.list_for_agents(&folder) {
+            let listing = match self.list_for_agents_up_to(room.files, &folder) {
                 Ok(listing) => listing,
                 Err(why) if is_first => return Err(why),
                 // It went, or nobody may look into it.
@@ -235,8 +329,8 @@ impl Root {
                     Kind::Link | Kind::Other => {}
                 }
             }
-            if found.paths.len() > SEARCHED_FILES {
-                found.paths.truncate(SEARCHED_FILES);
+            if found.paths.len() > room.files {
+                found.paths.truncate(room.files);
                 found.truncated = true;
                 break;
             }
@@ -287,38 +381,95 @@ fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
 }
 
-/// Whether there was room for all that is in this file.
-fn look_in(path: &str, text: &str, query: &Query, most: Most, found: &mut Vec<Match>) -> bool {
-    let low = text.to_lowercase();
-    if !low.contains(&query.0) {
-        return true;
-    }
-    // Small letters change no line break.
-    for (index, (line, low)) in text.lines().zip(low.lines()).enumerate() {
-        let Some(at) = low.find(&query.0) else {
-            continue;
-        };
-        if found.len() == most.matches {
-            return false;
+/// Put together what is found, in the order of the files and not in the one in
+/// which it comes. Where something was not looked through, it ends, whatever was
+/// found after that: so all that is up to the last folder was looked through.
+fn in_order(
+    parts: impl IntoIterator<Item = (usize, Part)>,
+    is_cut: bool,
+    room: Room,
+    most: Most,
+) -> Searched {
+    let mut searched = Searched {
+        matches: Vec::new(),
+        files: 0,
+        last: None,
+        ended: match is_cut {
+            true => Ended::Files,
+            false => Ended::AtTheEnd,
+        },
+    };
+    let mut early = HashMap::new();
+    let mut next = 0;
+    for (place, part) in parts {
+        early.insert(place, part);
+        while let Some(part) = early.remove(&next) {
+            next += 1;
+            if let Some(ended) = searched.add(part, room, most) {
+                searched.ended = ended;
+                return searched;
+            }
         }
+    }
+    searched
+}
+
+impl Searched {
+    /// Add what comes next. Says why it ends there, if it does.
+    fn add(&mut self, part: Part, room: Room, most: Most) -> Option<Ended> {
+        for file in part.files {
+            if self.files == room.files {
+                return Some(Ended::Files);
+            }
+            self.files += 1;
+            self.last = Some(file.folder);
+            for found in file.matches {
+                if self.matches.len() == most.matches {
+                    return Some(Ended::Matches);
+                }
+                self.matches.push(found);
+            }
+        }
+        part.ended
+    }
+}
+
+/// The lines of a file that have the text, and no more than one above the most.
+/// None for a file that cannot be read, which is no reason to give up.
+fn look_in(file: ForAgents, query: &Query, most: Most) -> Vec<Match> {
+    let path = file.path.clone();
+    let Ok(Ok(raw)) = file.raw() else {
+        return Vec::new();
+    };
+    // Taking the keys out is most of the work, and few files have the text.
+    if !raw.can_have(&query.beside) {
+        return Vec::new();
+    }
+    let AgentText::Text { text, .. } = raw.given() else {
+        return Vec::new();
+    };
+    let low = text.to_lowercase();
+    // Small letters change no line break.
+    let lines = text.lines().zip(low.lines()).enumerate();
+    let found = lines.filter_map(|(index, (line, low))| {
+        let at = low.find(&query.text)?;
         let all = line.chars().count();
         // A little of what comes before it says what it is about.
         let before = low[..at].chars().count().saturating_sub(most.line / 4);
         let start = before.min(all.saturating_sub(most.line));
-        found.push(Match {
-            path: path.to_owned(),
+        Some(Match {
+            path: path.clone(),
             line: index + 1,
             text: line.chars().skip(start).take(most.line).collect(),
             cut_before: start > 0,
             cut_after: start + most.line < all,
-        });
-    }
-    true
+        })
+    });
+    found.take(most.matches + 1).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
     use std::fs;
     use std::os::unix::fs::symlink;
     use std::path::PathBuf;
@@ -326,7 +477,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::limits::FILE_BYTES;
+    use crate::limits::{ENTRIES, FILE_BYTES};
     use crate::testing::{temp_dir, write};
 
     const MOST: Most = Most {
@@ -503,35 +654,215 @@ mod tests {
         assert_eq!(before, Some(100), "50 characters of two bytes");
     }
 
+    /// The text is looked for in the file first, and only then in what an agent
+    /// gets of it. Nobody can tell by what is found.
+    #[test]
+    fn the_first_look_misses_nothing() {
+        let key = format!("ghp_{}", "aB3d".repeat(9));
+        let begin = format!("-----BEGIN {}-----", "PRIVATE KEY");
+        let files = [
+            (
+                "a.ts",
+                format!("const it: Promise<{key}>\nlet a = [{key}, {key}]\n"),
+            ),
+            (
+                "b.ts",
+                "const it: Promise<Left>\nlooks like it\n".to_owned(),
+            ),
+            // The signs for kelvin and for an I with a dot.
+            ("c.md", "20 \u{212a}elvin, D\u{130}V\n".to_owned()),
+            (
+                "d.md",
+                format!(
+                    "\u{39f}\u{394}\u{39f}\u{3a3}{key}\n\u{39f}\u{394}\u{39f}\u{3a3} \u{c9}t\u{e9}{key}\n"
+                ),
+            ),
+            (
+                "e.json",
+                "{\"password\": \"hunter2hunter2hunter2\"}\n".to_owned(),
+            ),
+            ("f.txt", format!("elvin\n{begin}\n{}", "Ab3/".repeat(16))),
+        ];
+        let files: Vec<_> = files.iter().map(|(path, text)| (*path, &**text)).collect();
+        let scene = Scene::new(&files);
+        let paths: Vec<_> = files.iter().map(|(path, _)| *path).collect();
+        let given = |path: &str| {
+            let file = scene.root.open_for_agents(path).expect("opens");
+            match file.text().expect("reads") {
+                AgentText::Text { text, .. } => text,
+                _ => String::new(),
+            }
+        };
+        for (query, is_there) in [
+            ("promise<", true),
+            ("Promise<<left out", true),
+            ("<", true),
+            (">", true),
+            (">, <", true),
+            ("key>]", true),
+            ("[<left out: looks like a key>, ", true),
+            ("looks like", true),
+            ("like it", true),
+            ("KEY", true),
+            ("kelvin", true),
+            ("20 k", true),
+            ("elvin", true),
+            ("i", true),
+            ("i\u{307}v", true),
+            ("div", false),
+            // The one at the end of a word, and the other one.
+            ("\u{3bf}\u{3b4}\u{3bf}\u{3c2}", true),
+            ("\u{3bf}\u{3b4}\u{3bf}\u{3c3}", false),
+            ("\u{c9}T\u{c9}<", true),
+            ("password\": \"<", true),
+            // With a part of a key.
+            ("\u{e9}t\u{e9}g", false),
+            ("hunter2", false),
+            ("ghp_", false),
+            ("ab3d", false),
+        ] {
+            let low = query.to_lowercase();
+            let mut wanted = Vec::new();
+            for path in &paths {
+                for (index, line) in given(path).lines().enumerate() {
+                    if line.to_lowercase().contains(&low) {
+                        wanted.push(at(path, index + 1));
+                    }
+                }
+            }
+            assert_eq!(scene.find(&paths, query), wanted, "{query}");
+            assert_eq!(!wanted.is_empty(), is_there, "{query}");
+        }
+    }
+
+    /// Several files are looked through at once, and nobody can tell by what is
+    /// found.
+    #[test]
+    fn found_in_the_order_of_the_files() {
+        let scene = Scene::new(&[]);
+        let paths = (0..TOGETHER * 5).map(|it| format!("{}/{it:04}", it / 100));
+        let paths: Vec<_> = paths.collect();
+        for (index, path) in paths.iter().enumerate() {
+            let text = if index % 40 == 7 { "one\n" } else { "two\n" };
+            write(&scene.real.join(path), text);
+        }
+        let wanted: Vec<_> = paths.iter().skip(7).step_by(40).collect();
+        let files = AgentFiles::of(paths.clone());
+        for _ in 0..5 {
+            let found = scene.search(&files, "one");
+            let these: Vec<_> = found.matches.iter().map(|it| &it.path).collect();
+            assert_eq!(these, wanted);
+            assert_eq!((found.files, found.ended), (paths.len(), Ended::AtTheEnd));
+        }
+        // It ends where there is one more than is given.
+        let many = scene.search(&files, "two");
+        assert_eq!((many.matches.len(), many.files), (50, 53));
+        assert_eq!(many.ended, Ended::Matches);
+        let fifty = scene.search(&AgentFiles::of(paths[8..=58].to_vec()), "two");
+        assert_eq!((fifty.matches.len(), fifty.ended), (50, Ended::AtTheEnd));
+    }
+
+    #[test]
+    fn what_comes_early_waits() {
+        let room = Room { files: 5, bytes: 0 };
+        let part = |folder: &str, files: usize, ended: Option<Ended>| Part {
+            files: (0..files)
+                .map(|it| Looked {
+                    folder: folder.to_owned(),
+                    matches: vec![Match {
+                        path: format!("{folder}/{it}"),
+                        line: 1,
+                        text: String::new(),
+                        cut_before: false,
+                        cut_after: false,
+                    }],
+                })
+                .collect(),
+            ended,
+        };
+        let of = |parts: Vec<(usize, Part)>, matches: usize| {
+            let most = Most { matches, line: 1 };
+            let found = in_order(parts, false, room, most);
+            let paths = found.matches.into_iter().map(|it| it.path);
+            let last = found.last.unwrap_or_default();
+            (
+                paths.collect::<Vec<_>>().join(" "),
+                found.files,
+                last,
+                found.ended,
+            )
+        };
+        let wanted = |paths: &str, files: usize, last: &str, ended: Ended| {
+            (paths.to_owned(), files, last.to_owned(), ended)
+        };
+        let parts = || {
+            vec![
+                (2, part("c", 1, None)),
+                (0, part("a", 2, None)),
+                (1, part("b", 1, None)),
+            ]
+        };
+        assert_eq!(
+            of(parts(), 9),
+            wanted("a/0 a/1 b/0 c/0", 4, "c", Ended::AtTheEnd)
+        );
+        assert_eq!(
+            of(parts(), 3),
+            wanted("a/0 a/1 b/0", 4, "c", Ended::Matches)
+        );
+        // What comes after something that was not looked through is not given.
+        for ended in [Ended::Stopped, Ended::Bytes] {
+            let mut parts = parts();
+            parts[2].1.ended = Some(ended);
+            assert_eq!(of(parts, 9), wanted("a/0 a/1 b/0", 3, "b", ended));
+        }
+        let many = vec![(1, part("b", 3, None)), (0, part("a", 3, None))];
+        let first = "a/0 a/1 a/2 b/0 b/1";
+        assert_eq!(of(many, 9), wanted(first, 5, "b", Ended::Files));
+    }
+
     #[test]
     fn search_ends() {
         let scene = Scene::new(&[]);
-        let paths = (0..=SEARCHED_FILES).map(|it| format!("f/{it:05}"));
+        let paths = (0..TOGETHER * 6).map(|it| format!("{}/{it:04}", it / 100));
         let paths: Vec<_> = paths.collect();
         for path in &paths {
             write(&scene.real.join(path), "a\n");
         }
         let files = AgentFiles::of(paths.clone());
-        let none = scene.search(&files, "b");
-        assert_eq!((none.files, none.ended), (SEARCHED_FILES, Ended::Files));
-        assert_eq!(none.last.as_deref(), Some("f"));
-        // It ends where there is one more than is given.
-        let many = scene.search(&files, "a");
-        assert_eq!((many.matches.len(), many.files), (50, 51));
-        assert_eq!(many.ended, Ended::Matches);
-        let fifty = scene.search(&AgentFiles::of(paths[..50].to_vec()), "a");
-        assert_eq!((fifty.matches.len(), fifty.ended), (50, Ended::AtTheEnd));
-
-        // Whoever waits is asked before each file.
-        let asked = Cell::new(0);
-        let goes_on = || {
-            asked.set(asked.get() + 1);
-            asked.get() <= 7
-        };
         let query = Query::new("b").expect("can be looked for");
-        let some = scene.root.search_for_agents(&files, &query, MOST, &goes_on);
-        assert_eq!((some.files, some.ended), (7, Ended::Stopped));
-        assert_eq!(asked.get(), 8);
+        let up_to = |files_: usize, bytes: u64, goes_on: &(dyn Fn() -> bool + Sync)| {
+            let room = Room {
+                files: files_,
+                bytes,
+            };
+            scene
+                .root
+                .search_within(room, &files, &query, MOST, goes_on)
+        };
+        let all = paths.len();
+        let bytes = 2 * all as u64;
+        let whole = up_to(all, bytes, &|| true);
+        assert_eq!((whole.files, whole.ended), (all, Ended::AtTheEnd));
+        let some = up_to(210, bytes, &|| true);
+        assert_eq!((some.files, some.ended), (210, Ended::Files));
+        assert_eq!(some.last.as_deref(), Some("2"));
+
+        // Whoever waits is asked before each file, and how far that is depends on
+        // who was faster.
+        let asked = AtomicUsize::new(0);
+        let some = up_to(all, bytes, &|| asked.fetch_add(1, Ordering::Relaxed) < 200);
+        assert_eq!(some.ended, Ended::Stopped);
+        assert!(some.files <= 200, "{}", some.files);
+        assert!(asked.into_inner() <= 200 + AT_ONCE);
+        let some = up_to(all, 2 * 200, &|| true);
+        assert_eq!(some.ended, Ended::Bytes);
+        assert!(some.files <= 200, "{}", some.files);
+        let none = up_to(all, bytes, &|| false);
+        assert_eq!(
+            (none.files, none.last, none.ended),
+            (0, None, Ended::Stopped)
+        );
     }
 
     #[test]
@@ -539,16 +870,23 @@ mod tests {
         let scene = Scene::new(&[]);
         let most = usize::try_from(FILE_BYTES).expect("fits");
         let text = vec![b'a'; most];
-        let mut paths: Vec<_> = (1..=10).map(|it| it.to_string()).collect();
+        let mut paths: Vec<_> = (1..=4).map(|it| it.to_string()).collect();
         for path in &paths {
             write(&scene.real.join(path), &text);
         }
-        // These cost nothing, or next to nothing: the start says what they are.
+        // This costs nothing, because its size says what it is.
         write(&scene.real.join("00"), vec![b'a'; most + 1]);
         paths.push("00".to_owned());
-        let found = scene.search(&AgentFiles::of(paths), "nowhere");
-        // That one, and as many as are 16 MiB together.
-        assert_eq!((found.files, found.ended), (1 + 8, Ended::Bytes));
+        let query = Query::new("nowhere").expect("can be looked for");
+        let room = Room {
+            files: 100,
+            bytes: 3 * FILE_BYTES,
+        };
+        let files = AgentFiles::of(paths);
+        let found = scene
+            .root
+            .search_within(room, &files, &query, MOST, &|| true);
+        assert_eq!((found.files, found.ended), (1 + 3, Ended::Bytes));
         assert_eq!(found.matches, []);
     }
 
@@ -578,12 +916,30 @@ mod tests {
         let stopped = stopped.expect("lists");
         assert_eq!((stopped.paths.len(), stopped.truncated), (0, true));
 
-        for it in 0..SEARCHED_FILES {
+        for it in 0..10 {
             write(&scene.real.join(format!("many/{it}")), "one\n");
         }
-        let many = of("").expect("lists");
-        assert_eq!((many.paths.len(), many.truncated), (SEARCHED_FILES, true));
-        assert_eq!(scene.search(&many, "nowhere").ended, Ended::Files);
+        let up_to = |files: usize| {
+            let room = Room { files, bytes: 0 };
+            let found = scene.root.files_within(room, "", &|| true);
+            found.expect("lists")
+        };
+        let all = up_to(13);
+        assert_eq!((all.paths.len(), all.truncated), (13, false));
+        let some = up_to(12);
+        assert_eq!((&*some.paths, some.truncated), (&all.paths[..12], true));
+        assert_eq!(scene.search(&some, "nowhere").ended, Ended::Files);
+    }
+
+    /// More than a folder has when somebody looks into it.
+    #[test]
+    fn a_large_folder_without_git() {
+        let scene = Scene::new(&[]);
+        for it in 0..=ENTRIES {
+            write(&scene.real.join(it.to_string()), "");
+        }
+        let all = scene.root.files_for_agents("", &|| true).expect("lists");
+        assert_eq!((all.paths.len(), all.truncated), (ENTRIES + 1, false));
     }
 
     #[test]

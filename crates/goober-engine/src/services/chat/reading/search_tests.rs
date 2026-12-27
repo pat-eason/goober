@@ -1,4 +1,5 @@
 use goober_files::limits::{QUERY, SEARCHED_BYTES, SEARCHED_FILES};
+use goober_worktree::GitLimits;
 
 use super::*;
 
@@ -63,14 +64,14 @@ fn an_answer_of_a_search() {
         none.answer(BYTES).0,
         format!(
             "The project: no line with this text. Searched: 1,234 files.\nThis is not all: the \
-             search ended after 2,000 files, in src/deep. Give a path to search in one folder.\n\
+             search ended after 100,000 files, in src/deep. Give a path to search in one folder.\n\
              1 entry is left out.\n{NOT_SEARCHED}"
         )
     );
     none.searched.last = Some(String::new());
     none.searched.ended = Ended::Stopped;
     let answer = none.answer(BYTES).0;
-    assert!(answer.contains("the search ended after 3 seconds. Give"));
+    assert!(answer.contains("the search ended after 5 seconds. Give"));
 }
 
 /// Nothing from the project begins a line or passes for somebody who speaks.
@@ -140,11 +141,13 @@ fn words_have_the_numbers() {
     let security = security.split_whitespace().collect::<Vec<_>>().join(" ");
     let limits = format!(
         "A search goes through at most {} or {mebibytes} MiB of text for at most {seconds} \
-         seconds, and gives at most {} lines, {} characters of each and {} KiB together.",
+         seconds, and gives at most {} lines, {} characters of each and {} KiB together. \
+         Before that, git has {} seconds for its list of the files.",
         many(SEARCHED_FILES, "file"),
         MOST.matches,
         MOST.line,
-        BYTES / 1024
+        BYTES / 1024,
+        GitLimits::default().list.as_secs()
     );
     assert!(security.contains(&limits), "{limits}");
     let about = goober_chat::tools::Tool::SearchFiles.description();

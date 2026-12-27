@@ -1052,8 +1052,9 @@ agent is given a tool, whatever a project says.
   time, and all agents together 24 times in a burst. A reply gets at most 128 KiB of text
   from files, or 64 KiB when nobody knows how much its model can read, and one look at
   most 16 KiB, 300 lines or 200 names, within 5 seconds. A search goes through at most
-  2,000 files or 16 MiB of text for at most 3 seconds, and gives at most 50 lines, 200
-  characters of each and 8 KiB together. Then the agent answers with what it has. Each
+  100,000 files or 512 MiB of text for at most 5 seconds, and gives at most 50 lines, 200
+  characters of each and 8 KiB together. Before that, git has 10 seconds for its list of
+  the files. Then the agent answers with what it has. Each
   request is held against your limits. You are asked once for all the rest of a reply,
   with the most that it can cost, and again only before it would cost more.
 
