@@ -91,8 +91,8 @@ export function NewSession({
           </p>
         )}
         <p className="soft">
-          Nothing is sent, and nothing costs anything, until you send it.
-          Terminals open here as tabs, from + at the top right.{" "}
+          No agent reads or answers anything until you send it. Terminals open
+          here as tabs, from + at the top right.{" "}
           <span className="code">{signsOf("new_terminal")}</span> opens one.
         </p>
       </div>

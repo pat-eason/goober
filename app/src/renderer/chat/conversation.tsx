@@ -120,7 +120,7 @@ function Untouched({
           : `${new Intl.ListFormat("en").format(names)} take part. ${whoIsAsked(who)}`}
       </p>
       <p className="soft">
-        Nothing is sent, and nothing costs anything, until you write.
+        No agent reads or answers anything until you write.
         {title === null &&
           " Your first words name the session until you give it a name."}
       </p>

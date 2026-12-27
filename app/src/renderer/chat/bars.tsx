@@ -422,7 +422,7 @@ export function NearlyFull({
     <div className="bar" data-bar="nearly-full">
       <p>
         This conversation takes up {share === undefined ? "most" : `${share}%`}{" "}
-        of what {name} can read. A new session answers better and costs less.
+        of what {name} can read. A new session answers better and reads less.
       </p>
       <div className="buttons">
         <ButtonLink href={placeOf.newSession(project)}>New session</ButtonLink>
