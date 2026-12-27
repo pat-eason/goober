@@ -23,7 +23,7 @@ import {
   planOpening,
 } from "../open-tab.ts";
 
-const KIND: TabKind = "coding_run";
+const RUN = "coding_run" satisfies TabKind;
 
 /** The login shell looks for the tool first. A quick one needs no word for that. */
 const SLOW_MS = 400;
@@ -65,7 +65,7 @@ function sizeFor(area: Area, where: OpenWhere) {
 
 async function show(area: Area, run: CodingRun, where: OpenWhere) {
   try {
-    await openTab(KIND, run.id, where, { area });
+    await openTab(RUN, run.id, where, { area });
   } catch (error) {
     // Another window took the last place meanwhile. It runs all the same.
     throw new Refusal(
@@ -82,7 +82,7 @@ export async function startRun(
   where: OpenWhere,
 ): Promise<void> {
   // Whatever stands in the way is said before anything runs.
-  checkRoom(area, KIND);
+  checkRoom(area, RUN);
   const key = `${project} ${tool}`;
   await once(key, `Starting ${nameOf(tool)}.`, async () => {
     const session = sessionOf(area.place);
@@ -109,9 +109,9 @@ export async function goOnWith(
   const run = readRuns().get(id);
   if (run === undefined || goesOn(run)) return;
   const { layout } = area.state();
-  const tab = layout && tabFor(layout, { kind: KIND, ref: id });
+  const tab = layout && tabFor(layout, { kind: RUN, ref: id });
   const stack = tab && layout && stackWith(layout, tab.id);
-  if (tab === undefined) checkRoom(area, KIND);
+  if (tab === undefined) checkRoom(area, RUN);
   const room =
     layout && stack
       ? (roomOnDisplay(area, { layout, stack: stack.id }) ?? usualSize)
