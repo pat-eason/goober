@@ -54,9 +54,10 @@ interface Said {
   /** Settings that the engine doesn't have yet. */
   settings: Record<string, unknown>;
   plan: PlanLimits;
-  dollars: { burst_ask: unknown; daily_stop: unknown };
-  /** The keys that the page has been told of. */
-  keys: string[];
+  /** What the user has chosen, once the engine has something else. */
+  dollars: { burst_ask: unknown; daily_stop: unknown } | undefined;
+  /** Keys that are only there for the agents on a plan. */
+  hidden: string[];
   /** The agents on a plan, by their ids. */
   agents: Record<string, string>;
   /** Somebody else answers with a key, so there are real amounts as well. */
@@ -76,8 +77,14 @@ export class Plans {
     this.#goober = goober;
   }
 
-  /** The page has nothing of the engine's by then, and loads it once more. */
-  static async begin(goober: Goober): Promise<Plans> {
+  /**
+   * The page has nothing of the engine's by then, and loads it once more. It
+   * asks about the plan then, and again only when the user comes `back`.
+   */
+  static async begin(
+    goober: Goober,
+    claude: ClaudePlanState = NO_TOOL,
+  ): Promise<Plans> {
     const channels = [CHANNEL.invoke, CHANNEL.chatgptSignIn, NOBODY] as const;
     await goober.app.evaluate(async ({ ipcMain }, channels) => {
       const [channel, signIn, nobody] = channels;
@@ -101,8 +108,8 @@ export class Plans {
         silent: [],
         settings: { "providers.claude_plan.enabled": false },
         plan: { burst_ask: null, daily_stop: null },
-        dollars: { burst_ask: null, daily_stop: null },
-        keys: [],
+        dollars: undefined,
+        hidden: [],
         agents: {},
         pays: false,
         sessions: {},
@@ -142,19 +149,21 @@ export class Plans {
           return error ? { error } : { result: told(result) as Thing };
         };
         switch (method) {
-          case "settings.set": {
-            const { key, value } = params as { key: string; value: unknown };
-            if (!(key in said.settings)) return ask();
-            said.settings[key] = value;
-            return {
-              result: {
-                seq: Number.MAX_SAFE_INTEGER - 1,
-                value: { values: { [key]: value }, change_ids: [] },
-              },
-            };
+          case "claude_plan.set_enabled": {
+            const { enabled } = params;
+            said.settings["providers.claude_plan.enabled"] = enabled;
+            return { result: { enabled } };
           }
+          case "settings.set":
+            // Only a method of its own changes one of these.
+            return `${params["key"]}` in said.settings
+              ? { error: { code: "setting_elsewhere", message: "" } }
+              : ask();
           case "settings.get": {
-            const { result, error } = await ask();
+            const keys = params["keys"] as string[] | undefined;
+            const { result, error } = await ask(
+              keys && { keys: keys.filter((key) => !(key in said.settings)) },
+            );
             if (error) return { error };
             Object.assign(result?.["value"] as Thing, said.settings);
             return { result };
@@ -165,18 +174,16 @@ export class Plans {
             said.plan = { ...said.plan, ...params };
             return { result: said.plan };
           case "limits.get":
-            return { result: said.dollars };
+            return said.dollars ? { result: said.dollars } : ask();
           case "limits.set":
-            said.dollars = { ...said.dollars, ...params };
-            await ask();
-            return { result: said.dollars };
-          case "secrets.exists":
-            return { result: { exists: said.keys.includes(provider) } };
-          case "secrets.set":
-            said.keys.push(provider);
+            if (said.dollars) said.dollars = { ...said.dollars, ...params };
             return ask();
-          case "secrets.delete":
-            said.keys = said.keys.filter((key) => key !== provider);
+          case "secrets.exists":
+            return said.hidden.includes(provider)
+              ? { result: { exists: false } }
+              : ask();
+          case "secrets.set":
+            said.hidden = said.hidden.filter((key) => key !== provider);
             return ask();
           case "usage.today":
           case "usage.session": {
@@ -213,17 +220,36 @@ export class Plans {
             const changes = "provider" in params;
             if (behind !== undefined && !ready.has(behind)) {
               ready.add(behind);
-              // What the engine wants before it asks anybody.
+              // What the engine wants before it asks anybody. The page still
+              // hears what the user has chosen.
+              const before = await real(event, "limits.get", {});
+              said.dollars = before.result as Said["dollars"];
               const limits = { burst_ask: "off", daily_stop: "off" };
               await real(event, "limits.set", limits);
-              const key = { provider: behind, key: "x" };
-              await real(event, "secrets.set", key);
+              const name = { provider: behind };
+              const { result } = await real(event, "secrets.exists", name);
+              if (!(result as { exists: boolean }).exists) {
+                said.hidden.push(behind);
+                await real(event, "secrets.set", { ...name, key: "x" });
+              }
             }
-            const { result, error } = await ask(
-              behind === undefined ? {} : { provider: behind },
-            );
+            type Details = { value: { agent: Thing } };
+            const more: Thing =
+              behind === undefined ? {} : { provider: behind };
+            if (changes && method === "agent.update") {
+              // From a company to its plan nothing changes in the engine, and
+              // then its answer is no news to the page. So it was somewhere else
+              // in between.
+              const { id } = params;
+              const now = (await real(event, "agent.get", { id })).result;
+              more["model"] =
+                params["model"] ?? (now as Details).value.agent["model"];
+              const elsewhere = { id, provider: "fireworks", model: "any" };
+              await real(event, "agent.update", elsewhere);
+            }
+            const { result, error } = await ask(more);
             if (error) return { error };
-            const { value } = result as { value: { agent: Thing } };
+            const { value } = result as unknown as Details;
             const id = `${value.agent["id"]}`;
             if (behind !== undefined) said.agents[id] = provider;
             else if (changes) {
@@ -245,7 +271,7 @@ export class Plans {
       });
     }, channels);
     const plans = new Plans(goober);
-    await plans.claude(NO_TOOL);
+    await plans.claude(claude);
     await plans.chatgpt({});
     await goober.page.reload();
     return plans;
@@ -300,16 +326,18 @@ export class Plans {
     if (plan === "claude_plan") await this.claude(ON_MAX);
     else await this.chatgpt({ phase: "signed_in", account: "Sam Rivera" });
     await this.#goober.page.evaluate(
-      async ([setting, limits]) => {
+      async ([plan, limits]) => {
         const { goober } = window;
         const set = (method: string, params: object) =>
           goober.invoke(method as "settings.set", params);
-        await set("settings.set", { key: setting, value: true });
+        // The one with ChatGPT is on from the beginning.
+        if (plan === "claude_plan")
+          await set("claude_plan.set_enabled", { enabled: true });
         await set("limits.set_plan", limits);
       },
       [
-        `providers.${plan}.enabled`,
-        { burst_ask: { requests: 10 }, daily_stop: { requests: 100 } },
+        plan,
+        { burst_ask: { requests: 20 }, daily_stop: { requests: 300 } },
       ] as const,
     );
     await this.#goober.page.reload();

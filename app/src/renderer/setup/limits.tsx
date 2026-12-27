@@ -227,7 +227,7 @@ function Choose({
                     wrong={tried && limit === undefined}
                   />
                 ))}
-              {unit === "replies" && (
+              {unit === "requests" && (
                 <p className="note">
                   {COUNTS_AS}
                   {way.onClaude && ` ${EXTRA_USAGE}`}
@@ -238,7 +238,7 @@ function Choose({
           <p className="soft" role="status">
             {isNothing
               ? units.map((unit) => COUNTED[unit].nothingStops).join(" ")
-              : `${isSuggested ? "Suggested amounts. " : ""}They count once you ${starts === undefined ? "use them" : "start"}.`}
+              : `${isSuggested ? "Suggested limits. " : ""}They count once you ${way.once ?? "use them"}.`}
           </p>
           <div className="buttons">
             <Button type="submit" weight="main" busy={store.busy || on.busy}>
@@ -270,6 +270,8 @@ interface Way {
   waiting?: { to: string; text: string } | undefined;
   /** On the button, when a press of it starts a session as well. */
   starts?: string;
+  /** What that press does, for "once you". */
+  once?: "start" | "go on";
   /** After they are stored. */
   go: () => Promise<void>;
   /** The way on without choosing. */
@@ -277,7 +279,7 @@ interface Way {
 }
 
 const PAID: Readonly<Record<Unit, string>> = {
-  replies: "Replies count toward the limits of your plan.",
+  requests: "Replies count toward the limits of your plan.",
   dollars:
     "Agents answer through a provider that you pay, so every reply costs money.",
 };
@@ -286,7 +288,7 @@ function leadOf(units: readonly Unit[], { paid }: Way): string {
   if (units.length > 1)
     return "Replies on a plan count toward its limits, and replies with a key cost money. Here are limits for both to start with. Change them or turn one off, now or later in Settings.";
   const [unit = "dollars"] = units;
-  return `${paid ?? PAID[unit]} Here are two limits ${unit === "replies" ? "of Goober's own " : ""}to start with. Change them or turn one off, now or later in Settings.`;
+  return `${paid ?? PAID[unit]} Here are two limits ${unit === "requests" ? "of Goober's own " : ""}to start with. Change them or turn one off, now or later in Settings.`;
 }
 
 /** What comes after this, which is what the button says. */
@@ -344,7 +346,9 @@ function useWay(from: readonly string[]): Way {
       title: canStart ? title : NAME,
       place,
       waiting: isWaiting ? { to: name, text: draft } : undefined,
-      ...(canStart ? { starts: `Start your session in ${name}` } : {}),
+      ...(canStart
+        ? { starts: `Start your session in ${name}`, once: "start" }
+        : {}),
       go: async () =>
         goTo(
           canStart
@@ -359,11 +363,16 @@ function useWay(from: readonly string[]): Way {
       name: plainName(its.name),
       href: placeOf.projectPage(its.id),
     };
+    // Somebody in it may answer with a plan from now on, or with a key.
+    const hasBegun = session.first_words !== null || session.title !== null;
     return {
       ...about(session.agents.flatMap((id) => agents.get(id)?.provider ?? [])),
-      title,
+      title: hasBegun ? "One step before your session goes on" : title,
       place,
-      starts: `Start your session in ${place.name}`,
+      starts: hasBegun
+        ? "Go on with your session"
+        : `Start your session in ${place.name}`,
+      once: hasBegun ? "go on" : "start",
       go: async () => goTo(placeOf.session(session.id)),
       no: place.href,
     };
@@ -386,6 +395,7 @@ function useWay(from: readonly string[]): Way {
       ...shared,
       title,
       starts: `Start your session in ${to}`,
+      once: "start",
       go: () => begin(project.id, participants, next.lead, text),
       no: addressFrom(from),
     };

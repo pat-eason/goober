@@ -2,10 +2,15 @@
 
 import type { LiteLlmSetup, SignInState } from "@goober/protocol";
 import { useCallback } from "react";
+import type { KnownMethod } from "../../preload/calls.ts";
 import { useSignIn } from "../chatgpt/state.ts";
 import { useAnswer } from "../nav/data/answer.ts";
 import { useKeyChanges } from "../nav/data/keys.ts";
-import { setSetting, useSetting } from "../nav/data/workspace.ts";
+import {
+  changeSetting,
+  setSetting,
+  useSetting,
+} from "../nav/data/workspace.ts";
 import {
   type Company,
   companyOptions,
@@ -27,6 +32,9 @@ export const SWITCHES = {
   chatgpt: "providers.chatgpt.enabled",
 } as const satisfies Record<PlanId, string>;
 
+/** Nothing else can change that setting, so that no agent of another tool does. */
+const SET_CLAUDE_PLAN = "claude_plan.set_enabled" as KnownMethod;
+
 /** Those that the user has chosen, whether or not they are there now. */
 export function useChosenPlans(): PlanId[] {
   const claude = useSetting(SWITCHES.claude_plan) ?? false;
@@ -41,7 +49,11 @@ export function useChosenPlans(): PlanId[] {
 
 /** Only after a click on it. Agents that have its models can answer then. */
 export const choosePlan = (plan: PlanId, on: boolean): Promise<void> =>
-  setSetting(SWITCHES[plan], on);
+  plan === "claude_plan"
+    ? changeSetting(SWITCHES[plan], on, () =>
+        call(SET_CLAUDE_PLAN, { enabled: on } as never),
+      )
+    : setSetting(SWITCHES[plan], on);
 
 async function hasKey(provider: Company): Promise<boolean> {
   try {

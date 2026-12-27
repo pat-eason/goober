@@ -632,6 +632,23 @@ export const setSetting = <K extends Key>(
     },
   );
 
+/** The same for one that only a method of its own can change. */
+export const changeSetting = <K extends Key>(
+  key: K,
+  value: SettingValues[K] & (boolean | number | string),
+  change: () => Promise<unknown>,
+): Promise<void> =>
+  mirror.change(
+    "settings",
+    key,
+    () => value,
+    async () => {
+      await change();
+      const { seq, value: now } = await settings.one(key);
+      return { seq, value: now ?? value };
+    },
+  );
+
 /** Those of a group that `settings.reset` puts back to their defaults. */
 export const keysOf = (group: SettingGroup): Key[] =>
   (Object.entries(SETTINGS) as [Key, SettingInfo][])

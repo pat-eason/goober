@@ -32,14 +32,14 @@ function sayPair(limits: Limits, unit: Unit): string {
   const [asks, stops] = pairOf(limits, unit).map((limit) =>
     limit === null || limit === "off" ? undefined : COUNTED[unit].show(limit),
   );
-  if (unit === "replies") {
+  if (unit === "requests") {
     if (asks && stops)
-      return `Ask after ${asks} replies in a row, stop after ${stops} a day.`;
+      return `Ask after ${asks} requests for one message, stop after ${stops} a day.`;
     if (asks)
-      return `Ask after ${asks} replies in a row. Nothing stops the day.`;
+      return `Ask after ${asks} requests for one message. Nothing stops the day.`;
     if (stops)
-      return `Stop after ${stops} replies a day. Goober doesn't ask before that.`;
-    return COUNTED.replies.nothingStops;
+      return `Stop after ${stops} requests a day. Goober doesn't ask before that.`;
+    return COUNTED.requests.nothingStops;
   }
   if (asks && stops) return `Ask at ${asks}, stop at ${stops} a day.`;
   if (asks) return `Ask at ${asks}. Nothing stops the day.`;

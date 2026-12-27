@@ -39,7 +39,7 @@ function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
   const plans = useChosenPlans();
   // What the user has comes first.
   const units: readonly Unit[] =
-    plans.length > 0 ? ["replies", "dollars"] : ["dollars", "replies"];
+    plans.length > 0 ? ["requests", "dollars"] : ["dollars", "requests"];
   const first = rest[0] === FIRST;
   /** Those that somebody was sent for: one of the two is there already. */
   const [wanted] = useState(() => {
@@ -69,7 +69,7 @@ function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
         {units.map((unit) => (
           <div key={unit} data-wanted={wanted.includes(unit) || undefined}>
             <Pair unit={unit} limits={limits} />
-            {unit === "replies" && plans.includes("claude_plan") && (
+            {unit === "requests" && plans.includes("claude_plan") && (
               <p className="note">{EXTRA_USAGE}</p>
             )}
           </div>
@@ -87,7 +87,7 @@ function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
 }
 
 const NOT_CHOSEN: Readonly<Record<Unit, string>> = {
-  replies: "Until both are chosen, agents on a plan can't answer.",
+  requests: "Until both are chosen, agents on a plan can't answer.",
   dollars:
     "Until both are chosen, agents with a key can't answer and nothing is spent.",
 };
@@ -98,7 +98,7 @@ function Pair({ unit, limits }: { unit: Unit; limits: Limits }) {
   return (
     <Part
       title={heading}
-      note={unit === "replies" ? COUNTS_AS : "Your API keys and your LiteLLM."}
+      note={unit === "requests" ? COUNTS_AS : "Your API keys and your LiteLLM."}
     >
       <div className="stack limits">
         {cards.map((card, at) => (
@@ -259,7 +259,7 @@ function Hint() {
   const limits = useLimits();
   const plans = useChosenPlans();
   if (limits === undefined) return null;
-  const units: Unit[] = plans.length > 0 ? ["replies"] : [];
+  const units: Unit[] = plans.length > 0 ? ["requests"] : [];
   if (plans.length === 0 || areChosen(limits, ["dollars"]))
     units.push("dollars");
   if (!areChosen(limits, units)) return "Not chosen";
@@ -267,13 +267,13 @@ function Hint() {
     const [, stops] = pairOf(limits, unit);
     if (stops === null || stops === "off") return [];
     const amount = COUNTED[unit].show(stops);
-    return [unit === "replies" ? `${amount} replies` : amount];
+    return [unit === "requests" ? `${amount} requests` : amount];
   });
   return said.length === 0 ? "No daily limit" : `${said.join(", ")} a day`;
 }
 
 const OTHER_WORDS = {
-  replies: ["plan", "subscription", "replies", "requests", "usage"],
+  requests: ["plan", "subscription", "replies", "usage"],
   dollars: ["spending", "money", "cost", "budget", "dollars", "daily"],
 } as const;
 
@@ -283,7 +283,7 @@ export const limits: Section = {
   title: "Limits",
   lead: "For chat agents: when Goober asks you first, and when it stops for the day.",
   synonyms: ["spending limits", "budget", "stop spending", "how much it costs"],
-  controls: (["dollars", "replies"] as const).flatMap((unit) =>
+  controls: (["dollars", "requests"] as const).flatMap((unit) =>
     COUNTED[unit].cards.map(({ id, label, after }) => ({
       id,
       label: after ? `${label} so many ${after}` : label,

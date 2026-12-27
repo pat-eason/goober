@@ -103,16 +103,22 @@ function ofTheWorkspace({
 
 const LEFT: Readonly<Record<Unit, (limit: string) => string>> = {
   dollars: (limit) => `You set it to ${limit}.`,
-  replies: (limit) => `You set it to ${limit} replies on a plan.`,
+  requests: (limit) => `You set it to ${limit} requests to your plans.`,
 };
+
+const OTHER = { dollars: "requests", requests: "dollars" } as const;
+const WHOSE = { dollars: "key", requests: "plan" } as const;
 
 function ofTheLimits({ limits, today, asked, from }: Known): Need | undefined {
   if (limits === undefined) return undefined;
   const units = unitsOf(asked.map(({ provider }) => provider));
-  if (!areChosen(limits, units))
+  const [missing] = units.filter((unit) => !areChosen(limits, [unit]));
+  if (missing !== undefined)
     return {
       code: "limits_not_set",
-      title: "You haven't chosen your limits yet.",
+      title: areChosen(limits, [OTHER[missing]])
+        ? `You haven't chosen limits for your ${WHOSE[missing]} yet.`
+        : "You haven't chosen your limits yet.",
       text: "They say when Goober asks you and when it stops. It is one step, and what you write here is kept.",
       label: "Choose limits",
       href: placeOf.firstLimits(from),

@@ -7,8 +7,8 @@ const { countDone, sayWhere, stepAt, stepsOf } = await import("./steps.ts");
 
 const NO_PLAN = { burst_ask: null, daily_stop: null };
 const ON_PLAN = {
-  burst_ask: { requests: 10 },
-  daily_stop: { requests: 100 },
+  burst_ask: { requests: 20 },
+  daily_stop: { requests: 300 },
 };
 const NOTHING: There = {
   limits: { burst_ask: null, daily_stop: null, plan: NO_PLAN },
@@ -21,7 +21,7 @@ const DOLLARS = {
   daily_stop: { micro_usd: 10_000_000 },
   plan: NO_PLAN,
 } as const;
-const REPLIES = { burst_ask: null, daily_stop: null, plan: ON_PLAN };
+const REQUESTS = { burst_ask: null, daily_stop: null, plan: ON_PLAN };
 
 const states = (there: Partial<There>) =>
   stepsOf({ ...NOTHING, ...there }).map(({ id, state }) => `${id} ${state}`);
@@ -47,13 +47,13 @@ describe("what is left before the first answer", () => {
   test("which limits are needed depends on where models come from", () => {
     const limits = (there: Partial<There>) => states(there)[1];
     const onPlan = ["claude_plan"] as const;
-    expect(limits({ places: onPlan, limits: REPLIES })).toBe("limits done");
+    expect(limits({ places: onPlan, limits: REQUESTS })).toBe("limits done");
     expect(limits({ places: onPlan, limits: DOLLARS })).toBe("limits next");
     expect(limits({ places: ["keys"], limits: DOLLARS })).toBe("limits done");
-    expect(limits({ places: ["keys"], limits: REPLIES })).toBe("limits next");
+    expect(limits({ places: ["keys"], limits: REQUESTS })).toBe("limits next");
     // Whoever has both needs both.
     const both = ["chatgpt", "litellm"] as const;
-    expect(limits({ places: both, limits: REPLIES })).toBe("limits next");
+    expect(limits({ places: both, limits: REQUESTS })).toBe("limits next");
     expect(limits({ places: both, limits: DOLLARS })).toBe("limits next");
     expect(
       limits({ places: both, limits: { ...DOLLARS, plan: ON_PLAN } }),

@@ -18,7 +18,7 @@ export type PlanLimit = "off" | { requests: number };
 
 /** Null is one that was never chosen, as with those in dollars. */
 export interface PlanLimits {
-  /** More of them in a row ask first. */
+  /** Once so many have gone out for one message, the next one asks first. */
   burst_ask: PlanLimit | null;
   /** No more of them on one day. */
   daily_stop: PlanLimit | null;
@@ -52,16 +52,16 @@ export async function storeLimits({
   if (plan !== undefined) await call(SET_PLAN, plan as never);
 }
 
-export type Unit = "dollars" | "replies";
+export type Unit = "dollars" | "requests";
 
 /** What a reply of an agent with this provider is counted in. */
 export const unitOf = (provider: string): Unit =>
-  isPlan(provider) ? "replies" : "dollars";
+  isPlan(provider) ? "requests" : "dollars";
 
 /** Those of plans first, as everywhere. */
 export const unitsOf = (providers: Iterable<string>): Unit[] => {
   const units = new Set([...providers].map(unitOf));
-  return (["replies", "dollars"] as const).filter((unit) => units.has(unit));
+  return (["requests", "dollars"] as const).filter((unit) => units.has(unit));
 };
 
 /** The two of a pair: what asks first, and what ends the day. */

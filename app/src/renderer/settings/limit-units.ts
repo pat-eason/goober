@@ -1,5 +1,5 @@
 // The two pairs of limits as a user reads and types them: dollars for a key, and
-// replies for a plan. Setup and the settings have it from here.
+// requests for a plan. Setup and the settings have it from here.
 
 import type { SpendLimit } from "@goober/protocol";
 import type { PlanLimit, Unit } from "../nav/data/limits.ts";
@@ -41,46 +41,51 @@ interface Counting {
 /** The most requests that a limit can be. */
 const MOST = 100_000;
 
-function parseReplies(typed: string): Limit | undefined {
+function parseRequests(typed: string): Limit | undefined {
   const text = typed.trim();
   if (!/^\d{1,6}$/.test(text)) return undefined;
   const requests = Number(text);
   return requests >= 1 && requests <= MOST ? { requests } : undefined;
 }
 
+/** With the comma that a long number needs. */
+export const inFull = (count: number): string => count.toLocaleString("en");
+
 const dollarsOf = (limit: Limit | null) =>
   limit !== null && limit !== "off" && "micro_usd" in limit
     ? limit.micro_usd
     : undefined;
-const repliesOf = (limit: Limit | null) =>
+const requestsOf = (limit: Limit | null) =>
   limit !== null && limit !== "off" && "requests" in limit
     ? limit.requests
     : undefined;
 
 export const COUNTED: Readonly<Record<Unit, Counting>> = {
-  replies: {
+  requests: {
     heading: "On a plan",
+    // To start with, and not from what anybody used: a reply that reads files
+    // takes a few requests, and never more than eleven.
     cards: [
       {
         id: "limits.plan.burst_requests",
         name: "burst_ask",
         label: "Ask me after",
-        after: "replies in a row",
-        suggested: { requests: 10 },
+        after: "requests for one message",
+        suggested: { requests: 20 },
       },
       {
         id: "limits.plan.daily_requests",
         name: "daily_stop",
         label: "Stop after",
-        after: "replies a day",
-        suggested: { requests: 100 },
+        after: "requests a day",
+        suggested: { requests: 300 },
       },
     ],
-    parse: parseReplies,
-    format: (limit) => `${repliesOf(limit) ?? ""}`,
-    show: (limit) => (limit === "off" ? "off" : `${repliesOf(limit)}`),
+    parse: parseRequests,
+    format: (limit) => `${requestsOf(limit) ?? ""}`,
+    show: (limit) => (limit === "off" ? "off" : inFull(requestsOf(limit) ?? 0)),
     wrong: "Enter a number from 1 to 100,000",
-    nothingStops: "Both are off, so nothing stops replies on a plan.",
+    nothingStops: "Both are off, so nothing stops requests to a plan.",
   },
   dollars: {
     heading: "With a key",
@@ -117,9 +122,9 @@ export const COUNTED: Readonly<Record<Unit, Counting>> = {
   },
 };
 
-/** What a request is, for somebody who counts replies. */
+/** What a request is, where the user chooses how many. */
 export const COUNTS_AS =
-  "Each time an agent looks something up in the project counts as one more reply.";
+  "A reply is one request, and each time an agent looks at files for it is one more.";
 
 /** For the field: the words around it are not read out with it. */
 export const fieldName = ({ label, after }: LimitCard): string =>

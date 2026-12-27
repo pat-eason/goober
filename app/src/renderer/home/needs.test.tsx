@@ -10,8 +10,8 @@ const { needOf } = await import("./needs.ts");
 
 const NOT_CHOSEN = { burst_ask: null, daily_stop: null };
 const ON_PLAN = {
-  burst_ask: { requests: 10 },
-  daily_stop: { requests: 100 },
+  burst_ask: { requests: 20 },
+  daily_stop: { requests: 300 },
 };
 /** For agents with a key. */
 const limits: Limits = {
@@ -89,6 +89,12 @@ test("only the limits that count for whoever is asked are missed", () => {
   expect(
     need({ asked: [margo, wren], limits: { ...limits, plan: ON_PLAN } }),
   ).toBeUndefined();
+  // Whoever has chosen the others hasn't forgotten it.
+  const none: Limits = { ...NOT_CHOSEN, plan: NOT_CHOSEN };
+  expect(need({ asked: [wren] })?.title).toContain("for your plan");
+  expect(need({ limits: plan })?.title).toContain("for your key");
+  for (const asked of [[wren], [margo], [margo, wren]])
+    expect(need({ asked, limits: none })?.title).toContain("your limits");
 });
 
 test("what is put away can come back", () => {
@@ -115,22 +121,22 @@ describe("the limit for today", () => {
     expect(spent(10_000_000)?.text).toContain("$10.");
   });
 
-  test("on a plan it is counted in replies, and dollars don't matter", () => {
+  test("on a plan it is counted in requests, and dollars don't matter", () => {
     const used = (plan_requests: number, asked = [wren]) =>
       need({
         asked,
         limits: { ...limits, plan: ON_PLAN },
         today: { spent_micro_usd: 0, plan_requests } as unknown as UsageToday,
       });
-    expect(used(99)).toBeUndefined();
-    expect(used(100)).toMatchObject({
+    expect(used(299)).toBeUndefined();
+    expect(used(300)).toMatchObject({
       code: "daily_stop",
       href: "#/settings/limits/limits.plan.daily_requests",
     });
-    expect(used(100)?.text).toContain("100 replies on a plan");
-    expect(used(100)?.text).not.toContain("$");
+    expect(used(300)?.text).toContain("300 requests to your plans");
+    expect(used(300)?.text).not.toContain("$");
     // Whoever has a key goes on.
-    expect(used(100, [margo])).toBeUndefined();
+    expect(used(300, [margo])).toBeUndefined();
   });
 });
 
