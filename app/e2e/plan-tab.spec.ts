@@ -39,7 +39,8 @@ test("plan_one_page: a session has one plan, and its parts are on one page", asy
   await expect(plan.at.getByRole("tab")).toHaveCount(0);
   await expect(plan.at.getByRole("tablist")).toHaveCount(0);
   await expect(plan.at.locator("select, input[type=radio]")).toHaveCount(0);
-  await expect(plan.at.getByRole("button", { name: /hand/i })).toHaveCount(0);
+  // What it leads to is one button.
+  await expect(plan.at.getByRole("button", { name: /hand/i })).toHaveCount(1);
   expect(await violations(page)).toEqual([]);
 });
 
@@ -77,10 +78,11 @@ test("plan_one_page: a part and a step that come later need nothing but to regis
   );
 
   // The same tab shows what the plan leads to, and there is one way back.
-  await plan.at.getByRole("button", { name: "Go on from here" }).click();
-  await expect(plan.at.getByRole("heading")).toHaveText([
-    "Where the plan leads",
-  ]);
+  const handOff = plan.at.getByRole("button", { name: /^Hand off to / });
+  await handOff.click();
+  await expect(plan.at.getByRole("heading").first()).toHaveText(
+    /^Check what .+ gets$/,
+  );
   await desk.shows(`${SESSION} [${PLAN}]`);
   await plan.at.getByRole("button", { name: "Back to the plan" }).click();
   await expect(plan.at.getByRole("heading").first()).toBeFocused();
@@ -90,9 +92,7 @@ test("plan_one_page: a part and a step that come later need nothing but to regis
   await expect(plan.at.getByRole("heading").first()).toHaveText(
     "Everything in checkout",
   );
-  await expect(
-    plan.at.getByRole("button", { name: "Go on from here" }),
-  ).toHaveCount(0);
+  await expect(handOff).toHaveCount(0);
 });
 
 test("plan_scoped_to_session: only what is in this plan, and how much is elsewhere", async ({
