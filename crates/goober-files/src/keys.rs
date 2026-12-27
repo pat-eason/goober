@@ -20,11 +20,7 @@ pub(crate) fn without_keys(path: &str, text: String) -> Option<(String, usize)> 
     if has_private_key(&text) {
         return None;
     }
-    let mut found = Vec::new();
-    for shape in SHAPES {
-        shape.find(&text, &mut found);
-    }
-    in_addresses(&text, &mut found);
+    let mut found = by_its_looks(&text);
     if is_settings(path) {
         named(&text, &mut found);
     }
@@ -32,6 +28,21 @@ pub(crate) fn without_keys(path: &str, text: String) -> Option<(String, usize)> 
         return Some((text, 0));
     }
     Some(masked(&text, found))
+}
+
+/// Whether a text that is in no file is a key, or has one in it.
+pub(crate) fn looks_like_key(text: &str) -> bool {
+    has_private_key(text) || !by_its_looks(text).is_empty()
+}
+
+/// The keys that nobody has to give a name to.
+fn by_its_looks(text: &str) -> Vec<Span> {
+    let mut found = Vec::new();
+    for shape in SHAPES {
+        shape.find(text, &mut found);
+    }
+    in_addresses(text, &mut found);
+    found
 }
 
 /// Where one is, from its first byte to the one after its last.

@@ -23,11 +23,11 @@ use std::os::fd::OwnedFd;
 
 use objc2_core_foundation::{CFComparisonResult, CFString, CFStringCompareFlags};
 use rustix::fs::{AtFlags, Dir, fstat, statat};
-use rustix::io::Errno;
+use rustix::io::{Errno, pread};
 
 use crate::error::Refused;
 use crate::keys::without_keys;
-use crate::limits::{ENTRIES, FILE_BYTES, NAMES};
+use crate::limits::{BINARY_LOOK, ENTRIES, FILE_BYTES, NAMES};
 use crate::list::{Kind, Listing, below, entries_of};
 use crate::open::{Opened, Root, check_name, enter, id, open_file, parts};
 use crate::read::is_binary;
@@ -79,14 +79,38 @@ impl Root {
         let name = parts.pop().ok_or(Refused::Path)?;
         let (folder, directory) = self.walk_for_agents(&parts)?;
         let directory = directory.as_ref().unwrap_or(&self.folder);
+        self.file_for_agents(&folder, directory, name, false)
+    }
+
+    /// Open a file in a folder that agents can look into. `is_its_name` says that
+    /// the drive has the file under this very name.
+    pub(crate) fn file_for_agents(
+        &self,
+        folder: &str,
+        directory: &OwnedFd,
+        name: &str,
+        is_its_name: bool,
+    ) -> Result<ForAgents, Refused> {
         let (file, stat) = open_file(directory, name)?;
-        let name = name_of(directory, name, id(&stat))?;
-        let path = below(&folder, &name);
+        let path = match is_its_name {
+            true => below(folder, name),
+            false => below(folder, &name_of(directory, name, id(&stat))?),
+        };
         if kept_from_agents(&path) {
             return Err(Refused::Kept);
         }
         let opened = self.opened(file, &stat);
         Ok(ForAgents { path, opened })
+    }
+
+    /// What the drive calls something that an agent wants to look into, and
+    /// whether it is a folder or a file. An empty path is the folder itself.
+    pub fn find_for_agents(&self, path: &str) -> Result<(String, Kind), Refused> {
+        match self.list_for_agents(path) {
+            Ok(found) => Ok((found.path, Kind::Folder)),
+            Err(Refused::NotAFolder) => Ok((self.open_for_agents(path)?.path, Kind::File)),
+            Err(why) => Err(why),
+        }
     }
 
     /// The entries of one folder, for an agent. `path` is empty for the folder
@@ -121,7 +145,10 @@ impl Root {
 
     /// Go into these folders, and say what the drive calls them. None when there
     /// is no step to take.
-    fn walk_for_agents(&self, parts: &[&str]) -> Result<(String, Option<OwnedFd>), Refused> {
+    pub(crate) fn walk_for_agents(
+        &self,
+        parts: &[&str],
+    ) -> Result<(String, Option<OwnedFd>), Refused> {
         let mut directory = None;
         let mut path = String::new();
         self.check_is_here(&self.folder)?;
@@ -192,6 +219,21 @@ fn is_same_name(one: &str, other: &str) -> bool {
 }
 
 impl ForAgents {
+    /// How many bytes reading it takes, and whether it can be text. The start
+    /// says that of most files that are none, and what is only online is left
+    /// there.
+    pub(crate) fn is_worth_reading(&self) -> (u64, bool) {
+        let size = self.opened.size;
+        if self.opened.is_online_only || size > FILE_BYTES {
+            return (0, false);
+        }
+        let mut start = [0; BINARY_LOOK];
+        match pread(&self.opened.file, &mut start, 0) {
+            Ok(read) if !is_binary(&start[..read]) => (size, true),
+            _ => (size.min(BINARY_LOOK as u64), false),
+        }
+    }
+
     /// The text that was looked at is the one that is given: the file is read
     /// once.
     pub fn text(self) -> Result<AgentText, Refused> {
