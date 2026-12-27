@@ -14,7 +14,7 @@ use std::fs;
 use chat::Talk;
 use projws::changes::pipe;
 use projws::{Scene, commit, files_with, git, write};
-use reading::{Desk, answers, asks, says, search, search_in};
+use reading::{Desk, answers, asks, read, says, search, search_in};
 use serde_json::{Value, json};
 use workspace::{App, Canary, id};
 
@@ -461,6 +461,18 @@ fn search_leaves_the_drawer_alone() {
     time(&mut desk, 120_000, 120_000);
     assert_eq!(found(&desk.finds("hello")).len(), 1);
 
+    let plain = desk.scene.real.join("plain");
+    write(&plain.join("src/main.txt"), "hello\n");
+    let agent = desk.agents[0].clone();
+    let app = &mut desk.scene.app;
+    let channel = app.channel(&[&agent]);
+    let other = id(&app.folder(&channel, "Plain", &plain));
+    app.value(
+        "project.set_agent_reading",
+        json!({"id": other, "on": true}),
+    );
+    let elsewhere = app.session(&other);
+
     // Git waits for a file that nobody writes.
     let own = desk.scene.home.path().join(".config/git/ignore");
     fs::create_dir_all(own.parent().expect("a parent")).expect("creates");
@@ -477,8 +489,18 @@ fn search_leaves_the_drawer_alone() {
     assert_eq!(app.requests("openai").len(), before + 10);
 
     let file = json!({"workspace_id": workspace, "path": "src/main.txt"});
-    let read = app.call("files.read", file).to_string();
-    assert!(read.contains("hello"), "{read}");
+    let opened = app.call("files.read", file).to_string();
+    assert!(opened.contains("hello"), "{opened}");
+    // And no agent waits for them that reads a file where git has no say.
+    app.script(
+        "openai",
+        json!([asks(&[read("src/main.txt")]), says("Read.")]),
+    );
+    app.say(&elsewhere, "What is there?");
+    app.until("burst.finished");
+    let last = app.requests("openai").pop().expect("a request");
+    assert!(answers(&last)[0][0].ends_with("\n1: hello"), "{last}");
+    let before = before + 2;
     for session in &sessions {
         let page = app.page(session);
         assert_eq!(page["messages"][1]["state"], "streaming", "it still looks");
