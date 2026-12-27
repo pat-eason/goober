@@ -15,8 +15,11 @@ const nameOf = ({ agent }: Participant) => plainName(agent.name);
 /** Beside who answers. Nothing for a session in which everybody has a key. */
 export function UsingPlans({
   participants,
+  isBegun = true,
 }: {
   participants: readonly Participant[];
+  /** False before the first message. There is no usage to look at then. */
+  isBegun?: boolean;
 }) {
   return PLANS.map((plan) => {
     const on = participants.filter(({ agent }) => agent.provider === plan);
@@ -27,14 +30,19 @@ export function UsingPlans({
         {" "}
         <span className="using-plan">
           Using {yourPlan(plan)}
-          {!isAll && ` for ${names.format(on.map(nameOf))}`}.{" "}
-          <a
-            href={USAGE_PAGES[plan]}
-            title={USAGE_PAGES[plan]}
-            aria-label={`Manage usage of ${yourPlan(plan)}`}
-          >
-            Manage usage
-          </a>
+          {!isAll && ` for ${names.format(on.map(nameOf))}`}.
+          {isBegun && (
+            <>
+              {" "}
+              <a
+                href={USAGE_PAGES[plan]}
+                title={USAGE_PAGES[plan]}
+                aria-label={`Manage usage of ${yourPlan(plan)}`}
+              >
+                Manage usage
+              </a>
+            </>
+          )}
         </span>
       </Fragment>
     );

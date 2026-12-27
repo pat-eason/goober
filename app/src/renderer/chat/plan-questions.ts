@@ -6,10 +6,11 @@ import type { PlanTrouble, Question } from "@goober/protocol";
 import { useEffect, useState } from "react";
 import { explainCode } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
-import { usePlanIsBack } from "../providers/place-facts.ts";
+import { useIsOnlyPlace, usePlanIsBack } from "../providers/place-facts.ts";
 import { upper, usedUpWords, WAY_WORDS } from "../providers/place-words.ts";
 import type { MakerWay } from "../providers/places.ts";
 import {
+  COMPANIES,
   isPlan,
   type PlanId,
   providerName,
@@ -44,7 +45,15 @@ const TOOL = nameOf(PLAN_TOOLS.claude_plan);
 
 /** What has to come first: at the plan's own row, at the maker's, or here. */
 type First = { row: string } | { maker: MakerWay } | "model" | undefined;
-type Trouble = readonly [title: (name: string) => string, first: First];
+/**
+ * The text has room for one line beside the buttons. All of it is said where the
+ * plan is, and at the end of a reply.
+ */
+type Trouble = readonly [
+  title: (name: string) => string,
+  text: string,
+  first: First,
+];
 
 const UPDATE: First = { maker: "update" };
 const INSTALL: First = { maker: "install" };
@@ -53,26 +62,54 @@ const OPEN: First = { row: "Open Models and keys" };
 
 /** Goober asks for these before it sends anything, so it can see them go away. */
 const BEFORE = {
-  plan_off: [(name) => `${name} can't use that plan now.`, OPEN],
+  plan_off: [
+    (name) => `${name} can't use that plan now.`,
+    "Use it again in Models and keys.",
+    OPEN,
+  ],
   plan_tool_missing: [
     (name) => `${name} needs ${TOOL} to answer.`,
+    "It isn't on this Mac. Install it and try again.",
     { maker: "get" },
   ],
-  plan_tool_too_old: [(name) => `${name} needs a newer ${TOOL}.`, UPDATE],
-  plan_tool_not_original: [() => `Goober doesn't start this ${TOOL}.`, INSTALL],
-  plan_tool_not_safe: [() => `Goober doesn't start this ${TOOL}.`, INSTALL],
-  plan_tool_silent: [() => `${TOOL} doesn't answer.`, undefined],
+  plan_tool_too_old: [
+    (name) => `${name} needs a newer ${TOOL}.`,
+    "Update it and try again.",
+    UPDATE,
+  ],
+  plan_tool_not_original: [
+    () => `Goober doesn't start this ${TOOL}.`,
+    `It isn't signed by ${COMPANIES.anthropic}. Install the original.`,
+    INSTALL,
+  ],
+  plan_tool_not_safe: [
+    () => `Goober doesn't start this ${TOOL}.`,
+    "Others can change it. Install it where only you can.",
+    INSTALL,
+  ],
+  plan_tool_silent: [
+    () => `${TOOL} doesn't answer.`,
+    "Nothing was sent. Try again in a moment.",
+    undefined,
+  ],
   plan_signed_out: [
     (name) => `${name} can't answer until you sign in.`,
+    `${TOOL} isn't signed in, so nothing was sent.`,
     { row: WAY_WORDS.sign_in },
   ],
   plan_other_sign_in: [
     (name) => `${name} can't answer until you sign in with your plan.`,
+    `${TOOL} is signed in another way now.`,
     SIGN_IN,
   ],
-  chatgpt_off: [(name) => `${name} can't use that plan now.`, OPEN],
+  chatgpt_off: [
+    (name) => `${name} can't use that plan now.`,
+    "Use it again in Models and keys.",
+    OPEN,
+  ],
   chatgpt_signed_out: [
     (name) => `${name} can't answer until you sign in.`,
+    "Goober isn't signed in with ChatGPT now.",
     { row: WAY_WORDS.continue },
   ],
 } as const satisfies Record<string, Trouble>;
@@ -81,16 +118,37 @@ const BEFORE = {
 const AFTER = {
   plan_pays_by_key: [
     (name) => `A key would have paid for ${name}, and not your plan.`,
+    "Nothing was read. Sign in with your plan and try again.",
     SIGN_IN,
   ],
-  plan_paid_by_key: [() => "A key may have paid for the last reply.", SIGN_IN],
-  plan_tool_not_clean: [(name) => `${name} can't use this ${TOOL}.`, UPDATE],
+  plan_paid_by_key: [
+    () => "A key may have paid for the last reply.",
+    "Goober stopped it. Sign in with your plan and try again.",
+    SIGN_IN,
+  ],
+  plan_tool_not_clean: [
+    (name) => `${name} can't use this ${TOOL}.`,
+    "It brought tools of its own. Update it and try again.",
+    UPDATE,
+  ],
   plan_tool_not_allowed: [
     (name) => `Your organization's settings stop ${name} here.`,
+    "Ask whoever looks after them, or get models elsewhere.",
     "model",
   ],
-  plan_tool_unfit: [(name) => `${name} can't use this ${TOOL}.`, UPDATE],
+  plan_tool_unfit: [
+    (name) => `${name} can't use this ${TOOL}.`,
+    "It doesn't take what Goober says. Update it and try again.",
+    UPDATE,
+  ],
 } as const satisfies Record<string, Trouble>;
+
+/** Another model is a way out of these. */
+const ELSEWHERE = [
+  "plan_used_up",
+  "plan_usage_credits",
+  "plan_tool_not_allowed",
+];
 
 const TROUBLES: Readonly<
   Record<Exclude<PlanTrouble, "plan_usage_credits">, Trouble>
@@ -123,6 +181,8 @@ export interface Since {
   isBack: boolean;
   /** The plan has usage again, by the time that came with the question. */
   isRenewed: boolean;
+  /** The user has no other place with models, so a list of them is no way out. */
+  isOnly: boolean;
 }
 
 export function useSince(
@@ -130,15 +190,22 @@ export function useSince(
   provider: string | undefined,
 ): Since {
   const { code = "", plan } = question ?? {};
-  const isSeen = provider !== undefined && isPlan(provider) && code in BEFORE;
-  const isBack = usePlanIsBack(isSeen ? provider : undefined);
+  const held =
+    provider !== undefined && isPlan(provider) ? provider : undefined;
+  const isBack = usePlanIsBack(code in BEFORE ? held : undefined);
+  const isOnly = useIsOnlyPlace(ELSEWHERE.includes(code) ? held : undefined);
   const isRenewed = useIsOver(
     code === "plan_used_up" ? (plan?.resets_at ?? null) : null,
   );
-  return { isBack, isRenewed };
+  return { isBack, isRenewed, isOnly };
 }
 
-function wayOut(first: First, { id, provider }: Held): WayOut | undefined {
+function wayOut(
+  wanted: First,
+  { id, provider }: Held,
+  isOnly: boolean,
+): WayOut | undefined {
+  const first = wanted === "model" && isOnly ? OPEN : wanted;
   if (first === undefined) return undefined;
   if (first === "model")
     return {
@@ -154,7 +221,7 @@ function wayOut(first: First, { id, provider }: Held): WayOut | undefined {
 export function askAboutPlan(
   { code, plan }: Question,
   held: Held | undefined,
-  { isBack, isRenewed }: Since,
+  { isBack, isRenewed, isOnly }: Since,
 ): Asked {
   const name = held?.name ?? "An agent";
   const again = "Try again";
@@ -166,7 +233,7 @@ export function askAboutPlan(
     };
   const whose =
     held && isPlan(held.provider) ? yourPlan(held.provider) : "your plan";
-  const other = held && wayOut("model", held);
+  const other = held && wayOut("model", held, isOnly);
   const limit = plan?.limit ?? null;
   const used = plan?.used ?? 0;
   const resetsAt = plan?.resets_at ?? null;
@@ -193,7 +260,9 @@ export function askAboutPlan(
         };
       return {
         title: `${upper(whose)} is ${usedUpWords(resetsAt)}.`,
-        text: `${resetsAt === null ? "Nobody has said when it has usage again. " : ""}You can wait, or give ${name} another model. Nothing is sent anywhere else by itself.`,
+        text: isOnly
+          ? "You can wait, or add another way to get models."
+          : `You can wait, or give ${name} another model.`,
         yes: again,
         ...(other && { link: other }),
       };
@@ -212,14 +281,15 @@ export function askAboutPlan(
       text: `${upper(whose)} is there again. Try again, and the answer comes.`,
       yes: again,
     };
-  const [title, first] = TROUBLES[code] ?? [
+  const [title, text, first] = TROUBLES[code] ?? [
     () => `${name} can't be asked right now.`,
+    explainCode(code),
     undefined,
   ];
-  const link = held && wayOut(first, held);
+  const link = held && wayOut(first, held, isOnly);
   return {
     title: title(name),
-    text: explainCode(code),
+    text,
     yes: again,
     ...(link && { link }),
   };

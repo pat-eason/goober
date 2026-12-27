@@ -127,6 +127,30 @@ function liteLlmFact(
 }
 
 /**
+ * Whether the user has chosen no other place beside this plan. One that can't be
+ * used now counts as well: the list of models says why, and what to do about it.
+ * Without a plan nothing is asked.
+ */
+export function useIsOnlyPlace(plan: PlanId | undefined): boolean {
+  const chosen = useChosenPlans();
+  const models = useModels().length;
+  const isAsked = plan !== undefined;
+  const ask = useCallback(
+    async () => (isAsked ? askForKeys() : undefined),
+    [isAsked],
+  );
+  const { answer, again } = useAnswer(ask);
+  useKeyChanges(again);
+  const known = answer.state === "answered" ? answer.value : undefined;
+  return (
+    known !== undefined &&
+    known.companies.length === 0 &&
+    !liteLlmFact(known.litellm, models).chosen &&
+    chosen.every((id) => id === plan)
+  );
+}
+
+/**
  * What is known by now. To look for a plan can start a program, so only the
  * screens that show what was found `look`. Everybody else goes by what they have
  * found, and by what the user has chosen.

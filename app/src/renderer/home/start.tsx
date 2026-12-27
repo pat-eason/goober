@@ -15,6 +15,7 @@ import {
 import { Composer, type ComposerHandle } from "../chat/composer.tsx";
 import { stillToAnswer } from "../chat/data/mentions.ts";
 import { outbox, useDraft, useToday } from "../chat/data/talk.ts";
+import { UsingPlans } from "../chat/plans.tsx";
 import { Avatar, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { isWanted } from "../inbox/view.ts";
@@ -170,6 +171,7 @@ export function Start({
         }}
         // What else is missing is said above the field.
         nobody={project && all.length > 0 ? NOBODY : ""}
+        after={<UsingPlans participants={participants} isBegun={false} />}
         before={
           <>
             <Heading className="home-greeting" id={heading}>

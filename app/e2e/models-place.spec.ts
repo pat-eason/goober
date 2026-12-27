@@ -448,6 +448,57 @@ test("only_a_plan: somebody without a key is told nothing about keys or dollars"
   await expect(main(page)).toContainText(SIGNED_OUT_SAYS);
   await silent("home");
   await expect(link(page, "Models and keys")).toHaveCount(0);
+
+  // A list with nothing but used up models would be no way out.
+  await plans.claude({
+    ...ON_MAX,
+    used_up: { resets_at: null, credits: "no" },
+  });
+  await plans.round({ question: { code: "plan_used_up", plan: {} } });
+  await ws.open("projects", "session", session);
+  await page.reload();
+  await expect(bar(page)).toContainText(
+    "You can wait, or add another way to get models.",
+  );
+  await expect(link(page, "Choose another model")).toHaveCount(0);
+  await bar(page).getByRole("link", { name: "Open Models and keys" }).click();
+  await expect(heading(page)).toHaveText("Models and keys");
+  await expect(link(page, /^Back to .*Payment step/)).toBeVisible();
+});
+
+test("both_plans: who answers on which is said before the first message", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  await new Installed(ws).shell("");
+  const plans = await Plans.begin(ws.goober, ON_MAX);
+  await plans.use("claude_plan");
+  await plans.use("chatgpt");
+  for (const [name, provider] of [
+    ["Margo", "claude_plan"],
+    ["Finch", "chatgpt"],
+  ] as const) {
+    await ws.open("agents", "new");
+    const group = page.locator(`.model-group[data-provider="${provider}"]`);
+    await group.getByRole("radio").first().check();
+    await page.getByLabel("Name", { exact: true }).fill(name);
+    await page.keyboard.press("Enter");
+    await expect(heading(page)).toHaveText(name);
+  }
+  const all = (await ws.call("agent.list", {})).items;
+  expect(all).toHaveLength(2);
+  await ws.project(all.map(({ id }) => id));
+  await ws.open("home");
+  const start = page.locator(".home-card");
+  await expect(start).toContainText(`Using your Claude plan for ${MARGO}.`);
+  await expect(start).toContainText(
+    "Using your ChatGPT plan for \u2068Finch\u2069.",
+  );
+  // Whoever doesn't take part isn't in it, and nobody has to be told apart then.
+  await start.getByRole("button", { name: "Finch" }).click();
+  await expect(start).toContainText("Using your Claude plan.");
+  await expect(start).not.toContainText("ChatGPT");
+  await expect(start.getByRole("link", { name: /usage/ })).toHaveCount(0);
 });
 
 // In the settings -------------------------------------------------------------------

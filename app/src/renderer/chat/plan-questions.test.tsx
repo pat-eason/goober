@@ -8,7 +8,9 @@ const { askAboutPlan, isAboutPlan } = await import("./plan-questions.ts");
 const { explainCode } = await import("../nav/data/problems.ts");
 
 const MARGO = { id: "a1", name: "Margo", provider: "claude_plan" };
-const NOT_YET = { isBack: false, isRenewed: false };
+const NOT_YET = { isBack: false, isRenewed: false, isOnly: false };
+/** Beside the buttons there is no room for more, in a window of the usual size. */
+const ONE_LINE = 58;
 const asked = (code: string, plan?: Partial<PlanQuestion>): Question => ({
   id: 1,
   code,
@@ -54,7 +56,10 @@ describe("an agent on a plan that can't answer", () => {
     expect(explainCode(code)).not.toMatch(/^That didn't work/);
     const { title, text, yes, link } = ask(code);
     expect(title).not.toMatch(/can't be asked right now/);
-    expect(text.length).toBeGreaterThan(40);
+    expect(text).toMatch(/^[A-Z].{20,}\.$/);
+    // Whoever says yes to a cost reads all of it first.
+    if (code !== "plan_usage_credits")
+      expect(text.length).toBeLessThanOrEqual(ONE_LINE);
     expect(yes).not.toBe("");
     const label = link && ("maker" in link ? link.maker : link.label);
     if (WAYS[code] === undefined) expect(label).toBeUndefined();
@@ -89,7 +94,7 @@ describe("an agent on a plan that can't answer", () => {
     const late = ask(
       "plan_usage_credits",
       { resets_at: Date.now() - 60_000 },
-      { isBack: true, isRenewed: true },
+      { isBack: true, isRenewed: true, isOnly: false },
     );
     expect(late.title).toBe(title);
     expect(late.text).toContain("used up for now");
@@ -100,21 +105,34 @@ describe("a plan that is used up", () => {
   test("has a time only if one came with it, and two ways on", () => {
     const { title, text, link, yes } = ask("plan_used_up", {});
     expect(title).toBe("Your Claude plan is used up for now.");
-    expect(text).toMatch(/You can wait, or give Margo another model/);
+    expect(text).toBe("You can wait, or give Margo another model.");
     expect(link).toMatchObject({ label: "Choose another model" });
     expect(yes).toBe("Try again");
     const later = ask("plan_used_up", { resets_at: Date.now() + 60_000 });
     expect(later.title).toMatch(
       /^Your Claude plan is used up until .*\d:\d\d [AP]M\.$/,
     );
-    expect(later.text).not.toContain("Nobody has said");
+    expect(later.text).toBe(text);
   });
+
+  test.each(["plan_used_up", "plan_usage_credits", "plan_tool_not_allowed"])(
+    "%s doesn't lead to a list where no model can answer",
+    (code) => {
+      const only = { ...NOT_YET, isOnly: true };
+      const { text, link, other } = ask(code, {}, only);
+      expect(link ?? other).toMatchObject({
+        label: "Open Models and keys",
+        href: expect.stringContaining("settings/keys"),
+      });
+      expect(text).not.toContain("another model");
+    },
+  );
 
   test("says that it has usage again once that time has come", () => {
     const { title, link } = ask(
       "plan_used_up",
       { resets_at: Date.now() - 60_000 },
-      { isBack: false, isRenewed: true },
+      { ...NOT_YET, isRenewed: true },
     );
     expect(title).toBe("Your Claude plan has usage again.");
     expect(link).toBeUndefined();
@@ -122,7 +140,7 @@ describe("a plan that is used up", () => {
 });
 
 describe("what has changed since the question", () => {
-  const back = { isBack: true, isRenewed: false };
+  const back = { ...NOT_YET, isBack: true };
 
   test("a plan that can be used again asks only for one more try", () => {
     const { title, yes, link } = ask("plan_signed_out", undefined, back);
