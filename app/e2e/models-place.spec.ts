@@ -2,13 +2,16 @@
 // their own. One question in setup, the same four in the settings, and what a
 // session says while a plan can't be used.
 //
-// What the engine says about plans comes from plans.ts. No test signs in anywhere
-// or finds a coding tool that is installed.
+// Agents on the Claude plan are answered by the engine, with a script in the place of
+// the coding tool. What stands in for ChatGPT is in plans.ts. No test signs in
+// anywhere or finds a coding tool that is installed.
 
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ClaudePlanState } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
+import { answers, paidByKey, usedUp, withCredits } from "./claude-tool.ts";
+import { sideBySide } from "./desk.ts";
 import { NO_TOOL, ON_MAX, Plans, SIGNED_OUT } from "./plans.ts";
 import { Installed } from "./stand-ins.ts";
 import { screenOf } from "./terminals.ts";
@@ -58,23 +61,16 @@ const BY_CLICK = [
   "agent.create",
 ];
 const clicked = async (plans: Plans) =>
-  (await plans.kept()).asked.flatMap(([method]) =>
-    BY_CLICK.includes(method) ? [method] : [],
-  );
+  (await plans.asked()).filter((method) => BY_CLICK.includes(method));
+
+const providerOf = async (ws: Workspace, id: string) =>
+  (await ws.call("agent.get", { id })).agent.provider;
 
 /** Whether agents may use the Claude plan. It begins as off. */
 const inUse = async (ws: Workspace) => {
   const key = "providers.claude_plan.enabled";
   return (await ws.call("settings.get", { keys: [key] }))[key];
 };
-
-/** From the page, so that what stands in for the engine hears it. */
-const ask = (ws: Workspace, method: string, params: object) =>
-  ws.page.evaluate(
-    ([method, params]) =>
-      window.goober.invoke(method as "settings.get", params),
-    [method, params] as const,
-  );
 
 /** The user is back from another program, where something has changed. */
 async function changed(ws: Workspace, plans: Plans, state: ClaudePlanState) {
@@ -84,13 +80,13 @@ async function changed(ws: Workspace, plans: Plans, state: ClaudePlanState) {
   await plans.back();
 }
 
-/** Margo answers on that plan, in a session where she has answered before. */
+/** Margo answers on that plan, in a session where a key has paid before. */
 async function onPlan(ws: Workspace) {
   const talk = await ws.answered();
   await new Installed(ws).shell("");
   const plans = await Plans.begin(ws.goober, ON_MAX);
   await plans.use("claude_plan");
-  await ask(ws, "agent.update", {
+  await ws.call("agent.update", {
     id: talk.margo,
     provider: "claude_plan",
     model: "claude-opus-5-5",
@@ -98,21 +94,21 @@ async function onPlan(ws: Workspace) {
   return { ...talk, plans };
 }
 
-/** What the engine wants to know next, whatever is asked. */
-async function held(
-  ws: Workspace,
-  plans: Plans,
-  session: string,
-  question: { code: string; plan?: { resets_at?: number } },
-) {
-  // Behind it the engine has a question of its own.
-  await ws.call("secrets.delete", { provider: "anthropic" });
-  await plans.round({ question });
-  await ws.open("projects", "session", session);
-  await field(ws.page).fill("And then?");
-  await ws.page.keyboard.press("Enter");
-  await expect(bar(ws.page)).toHaveAttribute("data-code", question.code);
+/** Say something in the session that is open. */
+async function send(page: Page, text: string) {
+  await field(page).fill(text);
+  await page.keyboard.press("Enter");
 }
+
+/** Say something there, which the engine holds back for this reason. */
+async function held(ws: Workspace, session: string, code: string) {
+  await ws.open("projects", "session", session);
+  await send(ws.page, "And then?");
+  await expect(bar(ws.page)).toHaveAttribute("data-code", code);
+}
+
+/** In three hours, in whole seconds as the tool has it. */
+const later = () => (Math.floor(Date.now() / 1_000) + 3 * 3_600) * 1_000;
 
 /** Everything that a screen reader is told from now on. */
 const listen = (page: Page) =>
@@ -180,7 +176,7 @@ test("models_place_first_run: with a plan it is one click, and no key, amount or
   await expect(page.locator(".model-group .code")).toHaveCount(0);
   await act(page.keyboard.press("Enter"));
   await expect(box(page)).toBeFocused();
-  await ws.script([{ text: ["With the prices."] }]);
+  await plans.tool.reply("With the prices.");
   await page.keyboard.type("Where do we start?");
   await act(page.keyboard.press("Enter"));
   await ws.begun();
@@ -193,15 +189,14 @@ test("models_place_first_run: with a plan it is one click, and no key, amount or
   await expect(footer(page)).toHaveText("Today1 of 300 requests");
   expect(await inUse(ws)).toBe(true);
   const [agent] = (await ws.call("agent.list", {})).items;
-  expect((await plans.kept()).agents).toEqual({
-    [`${agent?.id}`]: "claude_plan",
-  });
+  expect(agent?.provider).toBe("claude_plan");
+  expect(await ws.requests()).toEqual([]);
 });
 
 test("models_place_keys: the same with the keyboard only", async ({ ws }) => {
   const { page } = ws;
   await new Installed(ws).shell("");
-  await Plans.begin(ws.goober, ON_MAX);
+  const plans = await Plans.begin(ws.goober, ON_MAX);
   await ws.folderDialog(await checkout(ws, "shop"));
   await expect(heading(page)).toHaveText(/Four steps/);
   const press = async (what: Locator) => {
@@ -222,7 +217,7 @@ test("models_place_keys: the same with the keyboard only", async ({ ws }) => {
   await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(box(page)).toBeFocused();
-  await ws.script([{ text: ["With the prices."] }]);
+  await plans.tool.reply("With the prices.");
   await page.keyboard.type("Where do we start?");
   await page.keyboard.press("Enter");
   await ws.begun();
@@ -401,20 +396,19 @@ test("only_a_plan: somebody without a key is told nothing about keys or dollars"
   await new Installed(ws).shell("");
   const plans = await Plans.begin(ws.goober, ON_MAX);
   await plans.use("claude_plan");
-  await ask(ws, "agent.create", {
+  const { agent: margo } = await ws.call("agent.create", {
     handle: "margo",
     name: "Margo",
     provider: "claude_plan",
     model: "sonnet",
   });
-  const [margo] = (await ws.call("agent.list", {})).items;
-  const { project } = await ws.project([margo?.id ?? ""]);
+  const { project } = await ws.project([margo.id]);
   const { id: session } = await ws.call("session.create", {
     project_id: project,
     title: "Payment step",
   });
-  await ws.script([{ text: ["Yes."] }]);
-  await ask(ws, "session.send_message", { session_id: session, text: "Hm?" });
+  await plans.tool.reply("Yes.");
+  await ws.call("session.send_message", { session_id: session, text: "Hm?" });
   await ws.quiet(session);
   const silent = async (...at: string[]) => {
     await ws.open(...at);
@@ -427,8 +421,8 @@ test("only_a_plan: somebody without a key is told nothing about keys or dollars"
   await silent("home");
   await silent("projects", "session", session);
   await silent("projects", "project", project, "page");
-  await silent("agents", margo?.id ?? "");
-  await silent("agents", margo?.id ?? "", "model");
+  await silent("agents", margo.id);
+  await silent("agents", margo.id, "model");
   await silent("agents", "new");
   await silent("settings", "limits");
   await expect(page.locator(".limits")).toHaveCount(1);
@@ -438,7 +432,7 @@ test("only_a_plan: somebody without a key is told nothing about keys or dollars"
   await expect(page.locator(".limits")).toHaveCount(2);
 
   await plans.claude(SIGNED_OUT);
-  await held(ws, plans, session, { code: "plan_signed_out" });
+  await held(ws, session, "plan_signed_out");
   await silent("projects", "session", session);
   await silent("home");
   // What began to wait while the page was opening is behind a button.
@@ -449,14 +443,15 @@ test("only_a_plan: somebody without a key is told nothing about keys or dollars"
   await silent("home");
   await expect(link(page, "Models and keys")).toHaveCount(0);
 
-  // A list with nothing but used up models would be no way out.
-  await plans.claude({
-    ...ON_MAX,
-    used_up: { resets_at: null, credits: "no" },
-  });
-  await plans.round({ question: { code: "plan_used_up", plan: {} } });
+  // A list with nothing but used up models would be no way out. The tool can't say
+  // until when, so nobody is told a time.
   await ws.open("projects", "session", session);
-  await page.reload();
+  await expect(bar(page)).toBeVisible();
+  await changed(ws, plans, ON_MAX);
+  await expect(bar(page)).toContainText(`${MARGO} can answer now.`);
+  await plans.tool.reply(usedUp());
+  await bar(page).getByRole("button", { name: "Try again" }).click();
+  await expect(bar(page)).toContainText("Your Claude plan is used up for now.");
   await expect(bar(page)).toContainText(
     "You can wait, or add another way to get models.",
   );
@@ -592,17 +587,13 @@ test("no_key_way_out_offers_a_plan: one click, the same model, and back again", 
     name: "Use your Claude plan instead",
   });
   await instead.click();
-  await expect
-    .poll(async () => (await plans.kept()).agents)
-    .toEqual({
-      [margo]: "claude_plan",
-    });
+  await expect.poll(() => providerOf(ws, margo)).toBe("claude_plan");
   const said = page.locator(".toast");
   await expect(said).toContainText(
     `${MARGO} answers with your Claude plan now, and not with a key for Anthropic. The model is the same.`,
   );
   await said.getByRole("button", { name: "Undo" }).click();
-  await expect.poll(async () => (await plans.kept()).agents).toEqual({});
+  await expect.poll(() => providerOf(ws, margo)).toBe("anthropic");
   await expect.poll(() => inUse(ws)).toBe(false);
 
   // With the plan in use it is the first way.
@@ -616,7 +607,7 @@ test("session_label: who answers on a plan, and who has a key", async ({
   ws,
 }) => {
   const { page } = ws;
-  const { session } = await ws.answered();
+  const { margo, session } = await ws.answered();
   await new Installed(ws).shell("");
   await ws.open("projects", "session", session);
   await expect(field(page)).toBeVisible();
@@ -625,8 +616,7 @@ test("session_label: who answers on a plan, and who has a key", async ({
 
   const plans = await Plans.begin(ws.goober, ON_MAX);
   await plans.use("claude_plan");
-  const [margo] = (await ws.call("agent.list", {})).items;
-  await ask(ws, "agent.update", { id: margo?.id, provider: "claude_plan" });
+  await ws.call("agent.update", { id: margo, provider: "claude_plan" });
   await expect(main(page)).toContainText(
     `Using your Claude plan for ${MARGO}.`,
   );
@@ -651,11 +641,9 @@ test("plan_question: signing in elsewhere is seen, said once, and not looked for
   const { page } = ws;
   const { session, plans } = await onPlan(ws);
   await plans.claude(SIGNED_OUT);
-  await held(ws, plans, session, { code: "plan_signed_out" });
+  await held(ws, session, "plan_signed_out");
   await expect(bar(page)).toContainText(SIGNED_OUT_SAYS);
-  const looks = async () =>
-    (await plans.kept()).asked.filter(([it]) => it === "claude_plan.state")
-      .length;
+  const looks = () => plans.times("claude_plan.state");
   await expect.poll(looks).toBeGreaterThan(0);
 
   const show = (state: string) =>
@@ -684,7 +672,13 @@ test("plan_question: signing in elsewhere is seen, said once, and not looked for
   );
   expect(said).toHaveLength(1);
   // Nothing is sent before the user says so.
-  await expect(bar(page).locator(".button").first()).toHaveText("Try again");
+  await plans.tool.reply("Then the tax.");
+  const again = bar(page).locator(".button").first();
+  await expect(again).toHaveText("Try again");
+  await expect(main(page)).not.toContainText("Then the tax.");
+  await again.click();
+  await expect(main(page)).toContainText("Then the tax.");
+  await expect(bar(page)).toHaveCount(0);
 });
 
 test("plan_question: from the session to the sign-in, and back to it", async ({
@@ -693,7 +687,7 @@ test("plan_question: from the session to the sign-in, and back to it", async ({
   const { page } = ws;
   const { session, plans } = await onPlan(ws);
   await plans.claude(SIGNED_OUT);
-  await held(ws, plans, session, { code: "plan_signed_out" });
+  await held(ws, session, "plan_signed_out");
   await bar(page).getByRole("link", { name: "Sign in" }).click();
   await expect(place(page, "claude_plan")).toBeInViewport();
   await expect(found(page, "claude_plan")).toContainText("isn't signed in");
@@ -709,15 +703,11 @@ test("plan_used_up: until when, two ways, and never a key by itself", async ({
 }) => {
   const { page } = ws;
   const { margo, session, plans } = await onPlan(ws);
-  const at = Date.now() + 3 * 3_600_000;
-  await plans.claude({
-    ...ON_MAX,
-    used_up: { resets_at: at, credits: "no" },
-  });
-  await held(ws, plans, session, {
-    code: "plan_used_up",
-    plan: { resets_at: at },
-  });
+  const at = later();
+  // There is a key as well, which could answer.
+  const before = (await ws.requests()).length;
+  await plans.tool.reply(usedUp(at));
+  await held(ws, session, "plan_used_up");
   const time = await page.evaluate(
     (at) =>
       new Date(at).toLocaleTimeString("en-US", {
@@ -731,38 +721,119 @@ test("plan_used_up: until when, two ways, and never a key by itself", async ({
   await expect(
     bar(page).getByRole("link", { name: "Choose another model" }),
   ).toBeVisible();
-
-  // Without a time none is said.
-  await plans.claude({
-    ...ON_MAX,
-    used_up: { resets_at: null, credits: "no" },
-  });
-  await plans.round({ question: { code: "plan_used_up", plan: {} } });
-  await page.reload();
-  await expect(bar(page)).toContainText("used up for now");
-  await expect(bar(page)).not.toContainText("until");
-  // There is a key as well, and Margo is still on the plan.
-  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
-  await page.waitForTimeout(500);
-  expect((await plans.kept()).agents).toEqual({ [margo]: "claude_plan" });
+  await ws.open("settings", "keys");
+  await expect(found(page, "claude_plan")).toContainText(time);
+  expect(await providerOf(ws, margo)).toBe("claude_plan");
+  expect(await ws.requests()).toHaveLength(before);
 });
 
-test("plan_usage_credits: the user says yes, once, and only by a click", async ({
+test("plan_usage_credits: each session asks, and only a click there is a yes", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session, project, plans } = await onPlan(ws);
+  const another = (title: string) =>
+    ws.call("session.create", { project_id: project, title });
+  const [asked, later_on] = [await another("Refunds"), await another("Taxes")];
+  // The first reply that they pay for is there before anybody can be asked.
+  await plans.tool.reply(answers("Then the tax.", withCredits(later())));
+  await ws.open("projects", "session", session);
+  await send(page, "What comes first?");
+  await expect(main(page)).toContainText("Then the tax.");
+  await ws.quiet(session);
+  await held(ws, asked.id, "plan_usage_credits");
+  await held(ws, session, "plan_usage_credits");
+  await expect(bar(page)).toContainText("They cost money.");
+  await expect(bar(page)).toContainText("A yes is for this session only");
+  expect(await plans.times("burst.continue")).toBe(0);
+
+  const settings = await ws.call("settings.get", {});
+  await plans.tool.reply("Then the total.");
+  await bar(page).getByRole("button", { name: "Use credits" }).click();
+  await expect(main(page)).toContainText("Then the total.");
+  await expect(bar(page)).toHaveCount(0);
+  expect(await plans.times("burst.continue")).toBe(1);
+  // It is in no setting.
+  expect(await ws.call("settings.get", {})).toEqual(settings);
+
+  // Here nobody is asked again. Where it was asked before it still is, and where
+  // it wasn't it is now.
+  await plans.tool.reply("Nothing.");
+  await send(page, "And after that?");
+  await expect(main(page)).toContainText("Nothing.");
+  await ws.open("projects", "session", asked.id);
+  await expect(bar(page)).toHaveAttribute("data-code", "plan_usage_credits");
+  await held(ws, later_on.id, "plan_usage_credits");
+  expect(await plans.times("burst.continue")).toBe(1);
+});
+
+test("plan_credits_draft: a draft says where a yes can be given, and goes by it", async ({
   ws,
 }) => {
   const { page } = ws;
   const { session, plans } = await onPlan(ws);
-  await held(ws, plans, session, { code: "plan_usage_credits", plan: {} });
-  await expect(bar(page)).toContainText("money");
-  const asked = async (method: string) =>
-    (await plans.kept()).asked.filter(([it]) => it === method).length;
-  expect(await asked("burst.continue")).toBe(0);
-  const settings = await ws.call("settings.get", {});
-  await bar(page).locator(".buttons .button").first().click();
-  await expect.poll(() => asked("burst.continue")).toBe(1);
-  // A yes is for this once, and no setting has it.
-  expect(await ws.call("settings.get", {})).toEqual(settings);
-  expect(await asked("settings.set")).toBe(0);
+  const at_message_id = (await ws.quiet(session)).messages.at(-1)?.id ?? "";
+  const { id: thread_id } = await ws.call("thread.fork", {
+    session_id: session,
+    at_message_id,
+    title: "Refunds",
+  });
+  await plans.tool.reply(answers("Then the tax.", withCredits(later())));
+  await ws.call("session.send_message", {
+    session_id: session,
+    thread_id,
+    text: "What comes first?",
+  });
+  await ws.quiet(session, thread_id);
+  await sideBySide(ws, session, thread_id);
+  const thread = page.locator(".thread");
+  const form = page.locator(".ending");
+  const bringBack = thread.getByRole("button", { name: "Bring it back" });
+  const write = form.getByRole("button", { name: /^Let .*Margo.* write it/ });
+  await bringBack.click();
+  await write.click();
+  await expect(form.getByRole("alert")).toHaveText(
+    `Your plan is used up, so nothing was sent. Send ${MARGO} a message in this session to use your usage credits, which cost money, or write it yourself.`,
+  );
+  await form.getByRole("button", { name: "Not yet" }).click();
+
+  await thread.locator("textarea").fill("And then?");
+  await page.keyboard.press("Enter");
+  await plans.tool.reply("Then the total.");
+  await thread.getByRole("button", { name: "Use credits" }).click();
+  await expect(thread).toContainText("Then the total.");
+  await bringBack.click();
+  await plans.tool.reply("They pay the tax first.");
+  await write.click();
+  await expect(form.locator("textarea")).toHaveValue("They pay the tax first.");
+});
+
+test("plan_waits_for_place: the third reply says that it waits, and then comes", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session, project, plans } = await onPlan(ws);
+  for (const title of ["Refunds", "Taxes"]) {
+    const { id } = await ws.call("session.create", {
+      project_id: project,
+      title,
+    });
+    await plans.tool.reply(answers(title, "@wait go"));
+    await ws.call("session.send_message", { session_id: id, text: "Hm?" });
+    await expect
+      .poll(async () => await ws.call("message.list", { session_id: id }))
+      .toMatchObject({ messages: [{}, { body: { text: title } }] });
+  }
+  await ws.open("projects", "session", session);
+  await send(page, "And then?");
+  const waits = main(page).getByText("waits for another reply");
+  await expect(waits.first()).toBeVisible();
+  // It is no question, and nobody has to do anything.
+  await expect(bar(page)).toHaveCount(0);
+  await plans.tool.reply("Then the tax.");
+  await plans.tool.go("go");
+  await expect(main(page)).toContainText("Then the tax.");
+  await expect(waits).toHaveCount(0);
 });
 
 test("plan_reply_ended: a reply that a key may have paid for leads to the sign-in", async ({
@@ -770,15 +841,12 @@ test("plan_reply_ended: a reply that a key may have paid for leads to the sign-i
 }) => {
   const { page } = ws;
   const { session, plans } = await onPlan(ws);
-  await ws.open("projects", "session", session);
-  await ws.script([{ text: ["Then "], open: true }]);
-  await field(page).fill("And then?");
-  await page.keyboard.press("Enter");
-  await expect(main(page)).toContainText("Then");
-  await plans.round({ end: "plan_paid_by_key" });
-  await ws.more({ error: { code: "interrupted" } });
+  await plans.tool.reply(paidByKey());
+  await held(ws, session, "plan_paid_by_key");
   const end = page.locator('.end[data-end="plan_paid_by_key"]');
   await expect(end).toContainText("may have been paid with that key");
+  await expect(main(page)).not.toContainText("On your plan");
+  await expect(main(page)).not.toContainText("Too late.");
   await expect(end.getByRole("button", { name: /again/ })).toBeVisible();
   await end.getByRole("link", { name: "Sign in with a plan" }).click();
   await expect(heading(page)).toHaveText("Models and keys");

@@ -41,8 +41,6 @@ async function begin(ws: Workspace): Promise<Plans> {
   await new Installed(ws).shell("");
   return Plans.begin(ws.goober);
 }
-const asked = async (plans: Plans, method: string) =>
-  (await plans.kept()).asked.filter(([it]) => it === method).length;
 
 /** From the row to the wait for the browser. */
 async function toBrowser(page: Page): Promise<void> {
@@ -93,7 +91,7 @@ test("chatgpt_first_run: what to know first, then the browser, then the limits",
   await ws.open("home", "models");
   await expect(row(page)).toContainText(SIGNED_IN);
   // A key was asked for nowhere.
-  expect(await asked(plans, "secrets.set")).toBe(0);
+  expect(await plans.times("secrets.set")).toBe(0);
 });
 
 test("chatgpt_cancel: before the browser, and while it is open", async ({
@@ -105,7 +103,7 @@ test("chatgpt_cancel: before the browser, and while it is open", async ({
   await button(page, "Continue with ChatGPT").click();
   await button(page, "Cancel").click();
   await expect(button(page, "Continue with ChatGPT")).toBeFocused();
-  expect(await asked(plans, "chatgpt.sign_in_cancel")).toBe(0);
+  expect(await plans.times("chatgpt.sign_in_cancel")).toBe(0);
 
   await toBrowser(page);
   await plans.says("chatgpt.sign_in_cancel", { cancelled: true });

@@ -37,9 +37,88 @@ function statusOf({ sign_in, plan }: ClaudePlanState): string {
   });
 }
 
+/**
+ * What it prints for a reply, one after the other, in the names of the real one. A
+ * text is for the script itself, which says what it can do.
+ */
+type Printed = object | `@${string}`;
+
+const INIT = {
+  type: "system",
+  subtype: "init",
+  apiKeySource: "none",
+  tools: [],
+  mcp_servers: [],
+  plugins: [],
+  model: "claude-opus-5-6",
+};
+const said = (event: object) => ({
+  type: "stream_event",
+  event,
+  parent_tool_use_id: null,
+});
+const piece = (text: string) =>
+  said({
+    type: "content_block_delta",
+    index: 0,
+    delta: { type: "text_delta", text },
+  });
+const spoken = (text: string, more: object = {}) => ({
+  type: "assistant",
+  parent_tool_use_id: null,
+  message: { model: INIT.model, content: [{ type: "text", text }] },
+  ...more,
+});
+const result = (more: object = {}) => ({
+  type: "result",
+  subtype: "success",
+  is_error: false,
+  result: "-",
+  num_turns: 1,
+  ...more,
+});
+const limit = (resetsAt: number | undefined, info: object) => ({
+  type: "rate_limit_event",
+  rate_limit_info: { ...info, resetsAt },
+});
+
+/** A reply that ends well. `more` comes after its text. */
+export const answers = (text: string, ...more: Printed[]): Printed[] => [
+  INIT,
+  "@read",
+  said({ type: "message_start", message: { id: "m" } }),
+  piece(text),
+  ...more,
+  spoken(text),
+  said({ type: "message_delta", delta: { stop_reason: "end_turn" } }),
+  said({ type: "message_stop" }),
+  result(),
+];
+
+/** Nothing is left of the plan, and maybe it is known until when. */
+export const usedUp = (resetsAt?: number): Printed[] => [
+  INIT,
+  "@read",
+  limit(resetsAt, { status: "rejected" }),
+  spoken("You've hit your limit", { error: "rate_limit" }),
+  result({ is_error: true }),
+];
+
+/** From here on usage credits pay, and not the plan. */
+export const withCredits = (resetsAt?: number): Printed =>
+  limit(resetsAt, { status: "allowed", isUsingOverage: true });
+
+/** It says that a key pays, after it was given the conversation. */
+export const paidByKey = (): Printed[] => [
+  "@read",
+  { ...INIT, apiKeySource: "ANTHROPIC_API_KEY" },
+  ...answers("Too late.").slice(2),
+];
+
 export class ClaudeTool {
   readonly #goober: Goober;
   readonly #home: string;
+  #replies = 0;
 
   constructor(goober: Goober) {
     this.#goober = goober;
@@ -51,7 +130,7 @@ export class ClaudeTool {
     const { tool, version, oldest } = state;
     const at = (...parts: string[]) => join(this.#home, ...parts);
     const [folder, program] = [at("bin"), at("first/claude")];
-    for (const each of [folder, at("first"), at("say")])
+    for (const each of [folder, at("first"), at("say/replies")])
       await mkdir(each, { recursive: true, mode: 0o755 });
     await rm(join(folder, "claude"), { force: true });
     if (tool !== "missing") {
@@ -71,9 +150,29 @@ export class ClaudeTool {
     if ("error" in outcome) throw new Error(JSON.stringify(outcome.error));
   }
 
+  /** What it prints for the next reply, after those that were given before. */
+  async reply(printed: string | Printed[]): Promise<void> {
+    const lines = typeof printed === "string" ? answers(printed) : printed;
+    this.#replies += 1;
+    const name = `${this.#replies}`.padStart(4, "0");
+    await this.#put(
+      join(this.#home, "say/replies", name),
+      lines
+        .map((it) => `${typeof it === "string" ? it : JSON.stringify(it)}\n`)
+        .join(""),
+    );
+  }
+
+  /** What waits for this with `@wait` goes on. */
+  async go(name: string): Promise<void> {
+    await this.#put(join(this.#home, "say", name), "");
+  }
+
   /** In one step, because it may be reading. */
   async #put(place: string, text: string): Promise<void> {
-    await writeFile(`${place}.next`, text);
-    await rename(`${place}.next`, place);
+    // Beside the others it would be taken for a reply.
+    const next = join(this.#home, "next");
+    await writeFile(next, text);
+    await rename(next, place);
   }
 }
