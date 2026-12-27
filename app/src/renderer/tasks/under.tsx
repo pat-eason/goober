@@ -85,7 +85,7 @@ export function MessageWithTasks({
           session={session}
         />
       ) : (
-        <div className="under-line task-soft">
+        <div className="under-coming task-soft">
           <p>{SUGGESTION.isComing(name)}</p>
           <Skeleton lines={2} />
         </div>
