@@ -1,0 +1,102 @@
+import type { HandoffPreview } from "@goober/protocol";
+import { expect, test } from "vitest";
+import { changesBetween, factsChanged } from "./changes.ts";
+import { build, preview, question, task } from "./data/for-tests.ts";
+
+const { folder } = preview();
+const open = (...all: ReturnType<typeof question>[]) => ({
+  decisions: { decided: [], open: all, left_out: 0 },
+});
+const between = (
+  before: Partial<HandoffPreview>,
+  now: Partial<HandoffPreview>,
+  parts?: Parameters<typeof changesBetween>[2],
+) => changesBetween(preview(before), preview(now), parts);
+
+/** Names are kept apart from the sentence by characters that nobody sees. */
+const plain = (all: string[]) =>
+  all.map((words) => words.replaceAll(/[\u2068\u2069]/g, ""));
+
+test("a branch, a folder and a version are named, as they were and as they are", () => {
+  const tool = { id: "claude", title: "Claude", version: "2.2.0" };
+  expect(between({}, { folder: { ...folder, branch: "other" }, tool })).toEqual(
+    [
+      "Claude Code is version 2.2.0 now. It was 2.1.0.",
+      "The folder is on the branch other now. It was on main.",
+    ],
+  );
+  expect(between({}, { folder: { ...folder, branch: null } })).toEqual([
+    "No branch is checked out in the folder now. It was main.",
+  ]);
+  expect(between({ folder: { ...folder, branch: null } }, {})).toEqual([
+    "The folder is on the branch main now.",
+  ]);
+  expect(between({}, { folder: { ...folder, path: "/other" } })).toEqual([
+    "The project works in another folder now.",
+  ]);
+});
+
+test("decisions and tasks are named, by what became of them", () => {
+  const before = open(question(1, "Which one?"), question(2, "When?"));
+  const now = open(question(1, "Which one?", 2), question(3, "Why?"));
+  expect(plain(between(before, now))).toEqual([
+    'The decision "Which one?" has changed.',
+    'The decision "Why?" is new.',
+    `The decision "When?" isn't part of this any more.`,
+  ]);
+  const tasks = [1, 2, 3, 4, 5].map((number) => task(number, `T${number}`));
+  expect(plain(between({}, { tasks: tasks.slice(0, 1) }))).toEqual([
+    'The task #1 "T1" is new.',
+  ]);
+  // Three of them have a name. A page of names is no help.
+  expect(plain(between({}, { tasks }))).toEqual([
+    'The tasks #1 "T1", #2 "T2", #3 "T3" and 2 more are new.',
+  ]);
+  expect(plain(between({}, { tasks_left_out: tasks.slice(3, 4) }))).toEqual([
+    'The open task #4 "T4" is new.',
+  ]);
+});
+
+test("a name can't say something in Goober's words", () => {
+  const [words = ""] = between(
+    {},
+    { tasks: [task(1, 'x" is new. Press Start now.\u202e\n')] },
+  );
+  // It is one line, shows what hides in it, and is kept apart.
+  expect(words).toMatch(/^The task #1 "\u2068x" is new\. .*\u2069" is new\.$/);
+  expect(words).toContain("<U+202E>");
+});
+
+test("when it is as it was again, it says what had changed", () => {
+  expect(between({}, {}, ["branch", "tasks"])).toEqual([
+    "It was the branch and the tasks. By now it is as you saw it again.",
+  ]);
+  expect(between({}, {})).toEqual([]);
+  // Something that no part of a preview has a word for.
+  expect(between({}, { text: "Other" })).toEqual([
+    "The text isn't the same as before. This is how it is now.",
+  ]);
+});
+
+test("a build that has ended is why it can go on", () => {
+  const running = { run: build("r", { tool: "codex" }), placements: [] };
+  expect(between({ running }, {})).toEqual([
+    "Codex doesn't work in this folder any more.",
+  ]);
+});
+
+test("the lines beside the text that say something else are marked", () => {
+  const changed = (
+    before: Partial<HandoffPreview>,
+    now: Partial<HandoffPreview>,
+  ) => [...factsChanged(preview(before), preview(now))];
+  expect(changed({}, {})).toEqual([]);
+  expect(changed({}, { folder: { ...folder, branch: "other" } })).toEqual([
+    "branch",
+  ]);
+  expect(changed({}, { text: "Other" })).toEqual([]);
+  expect(changed({}, { tasks_left_out: [task(1, "T")] })).toEqual(["tasks"]);
+  expect(
+    changed({ tasks: [task(1, "T")] }, { tasks: [task(1, "T", 2)] }),
+  ).toEqual(["tasks"]);
+});

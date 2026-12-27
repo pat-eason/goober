@@ -109,6 +109,12 @@ function keeps(found: Found | undefined): number {
   }
 }
 
+/**
+ * The user wants to know, on a screen that is about something else. The last answer
+ * stays there until there is another one.
+ */
+export const lookNow = (tool: Runnable): void => void ask(tool);
+
 /** Unless that is going on, or was not long ago. It keeps the last answer. */
 export function lookIfOld(tool: Runnable): void {
   const { found } = useLooks.getState()[tool];

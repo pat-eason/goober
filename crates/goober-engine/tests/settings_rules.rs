@@ -15,7 +15,7 @@ use workspace::{App, start};
 
 /// Everything the assistant may change without a click. Written out, so that
 /// nobody makes this longer without changing a test that says so.
-const RIGHT_AWAY: [&str; 15] = [
+const RIGHT_AWAY: [&str; 16] = [
     "look.palette",
     "look.own_base",
     "look.own_track",
@@ -27,6 +27,7 @@ const RIGHT_AWAY: [&str; 15] = [
     "look.strip",
     "look.names",
     "look.session_side",
+    "look.sidebar_width",
     "look.home_scene",
     "look.home_animate",
     "look.waiting_still",
@@ -95,6 +96,7 @@ fn another(key: &str) -> Value {
         "look.strip" => json!("top"),
         "look.names" => json!("icons_and_names"),
         "look.session_side" => json!("right"),
+        "look.sidebar_width" => json!(300),
         "look.home_scene" => json!("lake"),
         "tools.build_with" => json!("codex"),
         "tools.warn_above" => json!(9),

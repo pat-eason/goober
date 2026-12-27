@@ -6,7 +6,7 @@ vi.stubGlobal("window", { goober: { onStatus: () => {} } });
 vi.stubGlobal("location", { hash: "" });
 vi.mock("../search/go.ts", () => ({ openMessage() {} }));
 vi.mock("../session/address.ts", () => ({
-  wayToRun: async (run: string, project: string) => () =>
+  wayToProgram: async (_kind: string, run: string, project: string) => () =>
     went.push(`${run} of ${project}`),
 }));
 vi.mock(import("../nav/places.ts"), async (original) => ({

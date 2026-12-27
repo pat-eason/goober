@@ -4,6 +4,7 @@ invoke
 keepLook
 lastLook
 onMenu
+onNotified
 onSleep
 onStatus
 subscribe

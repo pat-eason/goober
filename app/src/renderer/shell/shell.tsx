@@ -15,10 +15,13 @@ import "./tokens/tokens.css";
 export function Shell({
   screens,
   sidebar,
+  sidebarEdge,
 }: {
   /** In the order of their icons. The first one is where the app opens. */
   screens: readonly [Screen, ...Screen[]];
   sidebar: ReactNode;
+  /** With what its width can be changed. */
+  sidebarEdge: ReactNode;
 }) {
   const route = useRoute();
   const screen = screens.find(({ id }) => id === route.screen) ?? screens[0];
@@ -44,8 +47,9 @@ export function Shell({
         <div className="body">
           <Strip screens={screens} shown={screen.id} />
           <div className="work">
-            <nav className="sidebar panel" aria-label="Workspace">
-              {sidebar}
+            <nav className="sidebar" aria-label="Workspace">
+              <div className="sidebar-inside panel">{sidebar}</div>
+              {sidebarEdge}
             </nav>
             <div className="screen panel">
               {/* Not the panel itself. In a row whose order is the one that is

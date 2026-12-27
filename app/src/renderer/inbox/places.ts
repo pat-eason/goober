@@ -4,7 +4,7 @@
 import type { InboxItem, InboxNews } from "@goober/protocol";
 import { goTo, PROJECTS, placeOf } from "../nav/places.ts";
 import { openMessage } from "../search/go.ts";
-import { wayToRun } from "../session/address.ts";
+import { wayToProgram } from "../session/address.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
 
@@ -57,7 +57,7 @@ export function wayTo(item: InboxItem): WayThere | undefined {
       return {
         label: open.label,
         // By the run, because it has no terminal any more once it is over.
-        go: async () => (await wayToRun(run, project))(),
+        go: async () => (await wayToProgram("coding_run", run, project))(),
       };
     case "chat":
       if (session === null) return undefined;
@@ -86,7 +86,7 @@ export function wayToNews({
 }: InboxNews): WayThere["go"] | undefined {
   const { session_id: session, thread_id: thread, run_id: run } = about;
   if (run !== null && project !== null)
-    return async () => (await wayToRun(run, project))();
+    return async () => (await wayToProgram("coding_run", run, project))();
   if (session === null) return undefined;
   return async () => goTo(placeOf.thread(session, thread ?? undefined));
 }

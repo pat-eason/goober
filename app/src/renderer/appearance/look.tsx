@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { keysOf, useAll, usePhase } from "../nav/data/workspace.ts";
 import { call, useEngineStatus } from "../shell/engine.ts";
-import { applyLayout } from "../shell/layout/layout.ts";
+import { applyLayout, applySidebarWidth } from "../shell/layout/layout.ts";
 import { charcoal } from "../shell/tokens/charcoal.ts";
 import { applyFonts } from "../shell/tokens/fonts.ts";
 import { applyPalette, type Palette } from "../shell/tokens/palette.ts";
@@ -140,6 +140,7 @@ function applyRest(look: Look): void {
     sessionSide: look["look.session_side"],
     space: look["look.space"],
   });
+  applySidebarWidth(look["look.sidebar_width"]);
 }
 
 /** Before anything is drawn, so that nothing is seen in another look. */

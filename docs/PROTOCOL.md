@@ -1015,6 +1015,7 @@ about one setting, whose key is the `entity_id`.
 | `look.strip` | left, right, top, bottom | `"left"` | at once | no | yes |
 | `look.names` | icons, icons_and_names | `"icons"` | at once | no | yes |
 | `look.session_side` | left, right | `"left"` | at once | no | yes |
+| `look.sidebar_width` | 200 to 480 | `264` | at once | no | yes |
 | `look.home_scene` | rotate, valley, coast, lake, none | `"rotate"` | at once | no | yes |
 | `look.home_animate` | on or off | `true` | at once | no | yes |
 | `look.waiting_still` | on or off | `false` | at once | no | yes |
@@ -2332,8 +2333,15 @@ and `/` and `!` where they begin a line.
   passes no option about it.
 
 It works in the workspace of the project, or in `folder`, which has to be inside
-of that or of one of the project's build worktrees. That one has to be `ready`,
-and no other run may be at work in it.
+of that or of one of the project's build worktrees. That one has to be `ready`.
+With a text, no other run may be at work in it: the tool begins to change files at
+once. Without one it does nothing until the user types something, and they can have
+several tools open in one folder. At work are those that are `working`, `needs_you`,
+`working_background` or `unknown`, and one that was started with a text until its first
+turn has ended. One that waits for the user to type is in nobody's way.
+
+`tool` says which one, such as `codex`. Left out, it is the project's own, or else
+that of the setting `tools.build_with`. A run that goes on keeps its tool.
 
 ### States
 
@@ -2449,7 +2457,7 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `project_not_found`, `project_closed`, `session_not_found` | |
 | `workspace_not_ready` | |
 | `folder_not_in_project` | Also for a link inside of the workspace that leads out of it |
-| `workspace_has_run` | Another run is at work in the workspace |
+| `workspace_has_run` | There is a `brief` or a `prompt`, and another run is at work in the workspace |
 | `prompt_empty`, `prompt_too_long` | About `brief` or `prompt` |
 | `run_busy` | It is at work, or something is being done with it |
 | `run_has_background_work` | Parking would end something that goes on, or keep it from waking up |

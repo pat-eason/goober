@@ -53,16 +53,23 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   expect(using(/\bopenTab\(/)).toEqual([
     // A click on a file in the drawer, or Return.
     "files/open.ts",
+    // A click on "Start Claude Code", below what it gets. The engine has started
+    // it by then, and the tab is the way to it.
+    "handoff/start.ts",
     // Somebody followed a link, or typed an address.
     "session/address.ts",
     // A click on a thread: on the map, below a message, or "Start a thread".
     "threads/open.ts",
+    // "Claude Code" in the "+" menu or its key, and "Go on".
+    "workarea/kinds/start-run.ts",
     "workarea/kinds/terminal.tsx",
     "workarea/open-tab.ts",
     // A click on "Plan": in the "+" menu, or on the number of tasks.
     "workarea/plan/open.ts",
   ]);
   expect(using(/\bopenPlan\(/)).toEqual([
+    // A click on "Hand off", above a conversation or below one of its messages.
+    "handoff/ways.tsx",
     "tasks/to-plan.tsx",
     // A click on "Open the plan", below a message that suggests tasks.
     "tasks/under.tsx",
@@ -85,6 +92,20 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     "workarea/kinds/terminal.tsx",
   ]);
   expect(using(/"terminal\.spawn"/)).toEqual(["terminal/data.ts"]);
+  expect(using(/\bstartRun\(/)).toEqual([
+    "workarea/area.tsx",
+    "workarea/kinds/start-run.ts",
+  ]);
+  expect(using(/\bgoOnWith\(/)).toEqual([
+    // An entry of the "+" menu.
+    "workarea/area.tsx",
+    // The button below one that has ended.
+    "workarea/kinds/coding-run.tsx",
+    "workarea/kinds/start-run.ts",
+  ]);
+  expect(using(/"coding_run\.(start|resume)"/)).toEqual([
+    "workarea/kinds/start-run.ts",
+  ]);
   expect(using(/"work_layout\.take"/)).toEqual(["workarea/area.tsx"]);
   // Whatever hears events knows nothing about opening.
   const hears = using(/\b(listen|follow|onEvent)\(/, within("workarea"));
@@ -128,8 +149,14 @@ test("tab_never_answers:the work area sends no text and no decision to a run", (
   const ASKED = [
     "coding_run.get",
     "coding_run.list",
+    // It ends one that is at rest, when the user closes its tab.
+    "coding_run.park",
+    // Without a text for it, as the types of preload/calls.ts have it.
+    "coding_run.resume",
     // That the user has looked. The run hears nothing of it.
     "coding_run.seen",
+    // Without a text as well.
+    "coding_run.start",
     "work_layout.elsewhere",
     "work_layout.find",
     "work_layout.get",
@@ -155,5 +182,5 @@ test("program_titles_off: nobody listens to what a program calls itself", () => 
   expect(using(/\bon(TitleChange|Bell|IconNameChange)\b/)).toEqual([]);
   // The kinds have their names from the user, the engine's ids and closed lists.
   for (const [path, source] of within("workarea/kinds"))
-    expect(codeOf(source), path).not.toMatch(/\b(argv|command|prompt)\b/);
+    expect(codeOf(source), path).not.toMatch(/\b(argv|command|prompt|brief)\b/);
 });

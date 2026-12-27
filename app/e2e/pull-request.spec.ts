@@ -760,6 +760,12 @@ test("check_makes_no_noise: a check that fails changes the button, and nothing e
       copy.querySelector(".pr-button")?.remove();
       return [document.title, copy.innerHTML];
     });
+  // What the app asks for when it opens has all come by then.
+  await expect(async () => {
+    const calls = between.calls.length;
+    await page.waitForTimeout(500);
+    expect(between.calls).toHaveLength(calls);
+  }).toPass();
   const before = await around();
   between.calls.length = 0;
   it.becomes(failedOnes);

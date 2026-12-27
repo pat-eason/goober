@@ -14,6 +14,7 @@ use std::path::Path;
 
 use projws::{Scene, commit, differences, git, path, snapshot, state, write};
 use serde_json::json;
+use workspace::id;
 
 /// No computer has this program.
 const MISSING: &str = "goober-tests-have-no-such-program";
@@ -56,12 +57,25 @@ fn lfs_program_missing() {
     for (number, filter) in ["lfs", OWN, "a=b.c"].into_iter().enumerate() {
         let (main, repository) = managed(&mut scene, &format!("shop-{number}"), filter);
         // Git asks such a program for every file, also when the user can do
-        // without the filter.
+        // without the filter. Since 2.55 it goes on then, with the file as it is
+        // stored, and that is for git to say.
         for required in [true, false] {
             fs::write(&own, settings(filter, MISSING, required)).expect("write");
             let before = snapshot(&main);
-            let code = scene.refused(&repository, "one", json!({}));
-            assert_eq!(code, "checkout_filter_failed", "{filter}, {required}");
+            let params = scene.params(&repository, "one", json!({}));
+            let answer = scene.app.ask("project.create", params);
+            if !required && answer["error"].is_null() {
+                assert!(git_version(&main) >= (2, 55), "{answer}");
+                let made = scene.settled(&id(&answer["result"]["value"]));
+                assert_eq!(state(&made), "ready", "{filter}");
+                let text = fs::read_to_string(path(&made).join("picture.bin"));
+                assert_eq!(text.expect("reads"), "a picture\n");
+                continue;
+            }
+            assert_eq!(
+                answer["error"]["code"], "checkout_filter_failed",
+                "{filter}, {required}"
+            );
             // Nothing of it is left.
             let empty = [".git/logs/refs/heads", ".git/refs/heads", ".git/worktrees"];
             let changed = differences(&main, &before);
@@ -74,11 +88,20 @@ fn lfs_program_missing() {
         // As soon as the program is there, it works.
         let works = "\tclean = cat\n\tsmudge = cat\n\trequired = true\n";
         fs::write(&own, format!("[filter \"{filter}\"]\n{works}")).expect("write");
-        let made = scene.project(&repository, "one", json!({}));
+        let made = scene.project(&repository, "two", json!({}));
         assert_eq!(state(&made), "ready", "{filter}");
         let text = fs::read_to_string(path(&made).join("picture.bin"));
         assert_eq!(text.expect("reads"), "a picture\n");
     }
+}
+
+fn git_version(dir: &Path) -> (u32, u32) {
+    let said = git(dir, &["version"]);
+    let mut parts = said
+        .trim_start_matches("git version ")
+        .split('.')
+        .map(|part| part.parse().expect("a number"));
+    (parts.next().expect("two"), parts.next().expect("two"))
 }
 
 #[test]

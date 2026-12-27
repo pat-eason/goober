@@ -240,14 +240,60 @@ a {
   padding-inline: var(--space-3);
 }
 
-/* A column, so what is below the search can take the height that is left. */
 .sidebar {
+  position: relative;
   display: flex;
   flex: none;
+  width: min(var(--size-sidebar), var(--most-sidebar));
+}
+
+/* A column, so what is below the search can take the height that is left. */
+.sidebar-inside {
+  display: flex;
+  flex: 1;
   flex-direction: column;
-  width: var(--size-sidebar);
+  min-width: 0;
   padding: var(--pad-panel);
   overflow-y: auto;
+}
+
+/* On an edge, and wider than what is seen of it. */
+.side-edge {
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  width: 9px;
+  cursor: col-resize;
+}
+
+.side-edge[data-side="right"] {
+  inset-inline-start: -5px;
+}
+
+.side-edge::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 3px;
+  width: 3px;
+  content: "";
+}
+
+.side-edge:not(:focus-visible) {
+  outline: none;
+}
+
+.side-edge:is(:hover, :focus-visible, :active)::before {
+  background: var(--color-focus);
+}
+
+/* In the middle of the room between the sidebar and the screen. */
+.sidebar > .side-edge {
+  --away: calc(var(--gap-panels) / -2 - 4.5px);
+  inset-inline: auto var(--away);
+}
+
+.sidebar > .side-edge[data-side="right"] {
+  inset-inline: var(--away) auto;
 }
 
 .empty {

@@ -381,6 +381,7 @@ function Tab({
           {facts.tail !== undefined && (
             <span className="tab-tail">{facts.tail}</span>
           )}
+          {/* The space is for whoever reads the text in one piece. */}{" "}
           {facts.over && <span className="tab-over">ended</span>}
         </>
       )}

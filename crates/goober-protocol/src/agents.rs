@@ -186,6 +186,10 @@ pub struct StartCodingRun {
     /// What it should do. Without it the user types that in the terminal.
     #[serde(default)]
     pub brief: Option<String>,
+    /// Which tool, such as `codex`. Left out, it is the project's own, or else
+    /// that of the settings.
+    #[serde(default)]
+    pub tool: Option<String>,
     /// The folder to work in: one inside of the project's workspace or of one of
     /// its build worktrees. Left out, it is the workspace.
     #[serde(default)]

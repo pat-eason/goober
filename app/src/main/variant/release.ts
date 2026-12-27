@@ -19,6 +19,7 @@ export const variant: Variant = {
   // Whoever opens it from the Finder sees no log.
   explain: (reason) => dialog.showErrorBox("Goober can't start", reason),
   appearance: () => "shown",
+  notifies: () => true,
   engine: () => ownEngine(process.resourcesPath),
   dataDir: (engine) => askEngine(engine, home()),
   // The same home as above, so the engine works where it said it would.

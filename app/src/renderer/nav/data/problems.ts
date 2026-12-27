@@ -92,6 +92,39 @@ const SENTENCES: Record<string, string> = {
     "This session is closed, so nothing can go into its plan or be handed off from it. Open the session again first.",
   confirmation_other_session:
     "You confirmed the plan of another session, so nothing was started here. Review the plan of this session first.",
+  confirmation_not_found:
+    "What you confirmed isn't there any more. Look at the tasks again.",
+  tasks_changed: "The tasks aren't what they were when you looked at them.",
+  tasks_not_seen:
+    "Not every task was on the screen yet. Read on, and confirm them after that.",
+  tasks_open: "There are open tasks in the plan. Look at them first.",
+  no_tasks: "There is no task to confirm.",
+  too_many_tasks:
+    "These are more tasks than a coding tool can be started with. Leave some of them out.",
+  task_text_deleted:
+    "The words of one of these were deleted for good. Leave it out, or write it again.",
+
+  // On the way from a session to a coding tool.
+  handoff_empty: "There is nothing to hand off yet.",
+  handoff_too_large:
+    "This is more than a coding tool can be started with. Leave some of it out.",
+  brief_source_unknown:
+    "Goober's engine doesn't know where this text comes from, so it is older than this window. Quit Goober and open it again.",
+  placement_not_available:
+    "This build can't get a folder of its own. It can work in the folder of the project.",
+  project_has_no_folder:
+    "This project has no folder, and a coding tool needs one to work in.",
+  folder_needed:
+    "This project has several folders, and Goober can't tell which one is meant.",
+  folder_not_in_project:
+    "This folder isn't there any more, or doesn't belong to the project now.",
+  repository_not_in_project:
+    "The folder that this was for doesn't belong to the project any more.",
+  preview_over:
+    "This was on the page for too long, so Goober has looked at everything once more.",
+  preview_stale: "Something keeps changing while Goober looks at it.",
+  workspace_has_run:
+    "Another build works in this folder, and only one can at a time.",
 
   // Terminals, coding agents and the tabs that they are in. The engine says the
   // same about the tabs, with other punctuation.
@@ -101,6 +134,8 @@ const SENTENCES: Record<string, string> = {
     "There is no room for another terminal. Close some that you don't need.",
   pty_unavailable:
     "Your Mac has no room for another terminal right now. Close one that you don't need, and try again.",
+  size_out_of_range:
+    "There is too little room for a terminal. Make the window larger, and try again.",
   coding_run_not_found: "This coding agent isn't there any more.",
   layout_stale:
     "The tabs were changed in another window in the meantime. They are shown as they are now, so do it again if you still want to.",
@@ -142,6 +177,7 @@ const SENTENCES: Record<string, string> = {
   // Coding tools. The same words for each of them, because an error doesn't say
   // which one it is about.
   coding_tool_unknown: "Goober can't start this coding tool.",
+  tool_unknown: "Goober can't start this coding tool.",
   coding_tool_not_found:
     "Goober doesn't find this coding tool on this Mac. Settings, Coding tools says how to go on.",
   coding_tool_silent:
@@ -152,6 +188,13 @@ const SENTENCES: Record<string, string> = {
     "This version of the coding tool doesn't take what Goober passes to it. Update it, and try again.",
   login_shell_silent:
     "Your login shell didn't finish starting, so Goober couldn't look for anything. Open a new terminal window to see what it waits for.",
+  run_busy: "This coding tool is at work.",
+  run_has_background_work: "Something still goes on in this coding tool.",
+  run_background_unknown:
+    "Goober can't tell whether something still goes on in this coding tool.",
+  run_not_running: "This coding tool has ended already.",
+  session_id_unverified:
+    "Goober doesn't know which conversation this coding tool was in, so it can't go on with it. In a new one you can choose from the older ones yourself.",
   coding_tool_path_invalid:
     "Enter the full path. It begins with / or ~/, and has no quotes around it.",
   coding_tool_path_missing:
@@ -517,6 +560,9 @@ export function explain(error: unknown): string {
     return "Something went wrong in Goober, and it can't say what.";
   return explainCode(error.code);
 }
+
+/** Whether there are words for it, and not only its name. */
+export const isKnown = (code: string): boolean => known(code) !== undefined;
 
 export function explainCode(code: string): string {
   return (

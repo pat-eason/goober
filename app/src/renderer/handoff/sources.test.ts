@@ -1,0 +1,77 @@
+// What must stay out of the screens of a handoff, read from the code itself.
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+
+const APP = join(import.meta.dirname, "../..");
+
+/** The code of the app without its tests, by where it is. */
+const sources = new Map(
+  readdirSync(APP, { recursive: true, encoding: "utf8" })
+    .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path))
+    .sort()
+    .map((path) => [path, readFileSync(join(APP, path), "utf8")]),
+);
+const here = [...sources].filter(([path]) =>
+  path.startsWith("renderer/handoff/"),
+);
+const codeOf = (source: string) =>
+  source.replaceAll(/\/\*[\s\S]*?\*\//g, "").replaceAll(/^\s*\/\/.*$/gm, "");
+const using = (what: RegExp) =>
+  [...sources]
+    .filter(([, source]) => what.test(codeOf(source)))
+    .map(([path]) => path);
+
+test("the code is where these tests look for it", () => {
+  expect(sources.size).toBeGreaterThan(200);
+  expect(here.length).toBeGreaterThan(15);
+});
+
+test("handoff_copy: the screens say nothing that isn't in words.ts", () => {
+  const own = here.flatMap(([path, source]) => {
+    if (!path.endsWith(".tsx")) return [];
+    const code = codeOf(source).replaceAll("=>", "");
+    const between =
+      code.match(/>[^<>{}()=;:]*[a-z]{2}[^<>{}()=;:]*<\//gi) ?? [];
+    const said =
+      code.match(/(aria-label|title|placeholder|label|alt)="[^"]+"/g) ?? [];
+    return [...between, ...said].map((text) => `${path}: ${text}`);
+  });
+  expect(own).toEqual([]);
+});
+
+test("handoff_copy: no part of the app writes it with a hyphen", () => {
+  expect(using(/\bhand(s|ed|ing)?-off/i)).toEqual([]);
+});
+
+test("one place starts a handoff, and it is behind the button", () => {
+  expect(using(/"handoff\.confirm"/)).toEqual([
+    // The main process lets it through only right after a click.
+    "main/ipc.ts",
+    // Its type.
+    "preload/calls.ts",
+    "renderer/handoff/data/handoffs.ts",
+  ]);
+  // Everything that begins a start, down to the click.
+  expect(using(/\bconfirm: \(start\)/)).toEqual([
+    "renderer/handoff/data/handoffs.ts",
+  ]);
+  expect(using(/handoffOf\([^)]*\)\s*\.start\(|\bhandoff\.start\(/)).toEqual([
+    "renderer/handoff/start.ts",
+  ]);
+  expect(using(/\bstartShown\(/)).toEqual([
+    "renderer/handoff/bar.tsx",
+    "renderer/handoff/start.ts",
+  ]);
+  const bar = codeOf(sources.get("renderer/handoff/bar.tsx") ?? "");
+  expect(bar.match(/\bstartShown\(/g)).toHaveLength(1);
+  expect(bar).toMatch(/press=\{\(\) => void run\(\(\) => startShown\(/);
+});
+
+test("nothing that the page shows is taken for markup", () => {
+  for (const [path, source] of here)
+    expect(codeOf(source), path).not.toMatch(
+      /dangerouslySetInnerHTML|innerHTML|Markdown/,
+    );
+});

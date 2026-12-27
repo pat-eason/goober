@@ -1,0 +1,29 @@
+// What a conversation can lead to, beyond the conversation. The chat and its
+// threads work without any of it, so they name nobody here: whoever has such a way
+// registers it once, and it gets its place at the top and beside each message.
+
+import type { Message, Project, Session } from "@goober/protocol";
+import type { ComponentType } from "react";
+import { create } from "zustand";
+
+export interface LeadsTo {
+  /** At the top of a conversation, after its plan and its threads. */
+  FromTop: ComponentType<{ session: Session; project: Project }>;
+  /** Beside the other buttons of a message. */
+  FromMessage: ComponentType<{ message: Message }>;
+}
+
+const useRegistered = create<{ way: LeadsTo | undefined }>(() => ({
+  way: undefined,
+}));
+
+/** There is one at most. */
+export function registerLeadsTo(way: LeadsTo): void {
+  if (useRegistered.getState().way !== undefined)
+    throw new Error("a conversation leads somewhere already");
+  useRegistered.setState({ way });
+}
+
+/** Undefined while nobody has registered one. */
+export const useLeadsTo = (): LeadsTo | undefined =>
+  useRegistered(({ way }) => way);

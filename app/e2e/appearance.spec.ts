@@ -90,6 +90,7 @@ const UNREADABLE: Look = {
   "look.strip": "bottom",
   "look.names": "icons_and_names",
   "look.session_side": "right",
+  "look.sidebar_width": 480,
   "look.home_scene": "none",
   "look.home_animate": false,
   "look.waiting_still": true,

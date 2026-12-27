@@ -186,6 +186,8 @@ pub const SETTINGS: &[Spec] = &[
     // What the icon strip shows.
     Spec::new("look.names", Look, name(&["icons", "icons_and_names"], "icons")).right_away(),
     Spec::new("look.session_side", Look, name(SIDES, "left")).right_away(),
+    // In pixels. In a small window it takes less than this.
+    Spec::new("look.sidebar_width", Look, number(200, 480, 264)).right_away(),
     // The picture on the home screen. "rotate" is another one each day, and
     // "none" is no picture.
     Spec::new("look.home_scene", Look, name(&["rotate", "valley", "coast", "lake", "none"], "rotate")).right_away(),

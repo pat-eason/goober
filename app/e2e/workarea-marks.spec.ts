@@ -452,7 +452,11 @@ test("tab_never_answers: a tab that waits offers nothing but to go to it", async
   await desk.tab(SESSION).focus();
   await desk.press("ArrowRight");
   await desk.tab(name).click({ button: "right" });
-  await expect(desk.menu.getByRole("menuitem")).toHaveText([/^Rename/]);
+  // Closing asks first, and is no answer.
+  await expect(desk.menu.getByRole("menuitem")).toHaveText([
+    /^Rename/,
+    /^Close/,
+  ]);
   await desk.press("Escape");
   await desk.press("Meta+p");
   const entry = desk.menu.getByRole("menuitem", {
@@ -832,14 +836,18 @@ test("kind_icons_fixed: one icon for each kind, whatever something is called", a
 
   // In the "+" menu, also that of a run, and then it gets its tab.
   await row.getByRole("button", { name: "New tab" }).click();
-  await expect(desk.menu.getByRole("menuitem")).toHaveCount(3);
+  await expect(desk.menu.getByRole("menuitem")).toHaveCount(5);
   const inNew = await drawing(desk.menu.locator(".kind-icon"));
   expect(inNew.terminal).toBe(inRow.terminal);
   expect(inNew.plan).toBe(inRow.plan);
+  // Only of the one that has no tab: the two to start have the name of the tool.
   await expect(
     desk.menu.getByRole("img", { name: "Coding agent" }),
   ).toHaveCount(1);
-  await desk.menu.getByRole("menuitem", { name: TOOL }).click();
+  await desk.menu
+    .getByRole("group", { name: "Running elsewhere in this project" })
+    .getByRole("menuitem", { name: TOOL })
+    .click();
   await desk.shows(
     `${SESSION} Terminal 1 A thread, Thread ${PLAN} A file, File ` +
       `[${TOOL}, Coding agent, at work]`,
@@ -979,7 +987,7 @@ test("open_tab_places: in the pane in use, or beside, and never in anybody's way
   await expect(desk.dialog).toHaveCount(0);
   await desk.press("Meta+w");
   await first.ends();
-  await desk.shows(`${SESSION} [${PLAN}] | [${TOOL}, Coding agent, ended]`);
+  await desk.shows(`${SESSION} [${PLAN}] | [${TOOL}, ended, Coding agent]`);
   await desk.press("Meta+w");
   await desk.shows(`${SESSION} [${PLAN}]`);
   const second = await startRun(ws, desk.project);
@@ -1001,7 +1009,7 @@ test("open_tab_places: in the pane in use, or beside, and never in anybody's way
   await expect(desk.panels.locator(".terminal-pane")).toBeVisible();
   await toSize(ws, 1440, 900);
   await desk.shows(
-    `${SESSION} [${PLAN}] | ${TOOL}, Coding agent, ended [${TOOL}, Coding agent]`,
+    `${SESSION} [${PLAN}] | ${TOOL}, ended, Coding agent [${TOOL}, Coding agent]`,
   );
   // What is not there can't be opened, and nothing changes.
   const now = await desk.stored();

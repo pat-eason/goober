@@ -170,6 +170,7 @@ test("folder_dialog: the main process asks, and the page gets the chosen path", 
     "keepLook",
     "lastLook",
     "onMenu",
+    "onNotified",
     "onSleep",
     "onStatus",
     "subscribe",
@@ -669,7 +670,7 @@ async function expectNoSideways(page: Page, where: string): Promise<void> {
   const wide = await page.evaluate(() =>
     [
       document.documentElement,
-      ...document.querySelectorAll(".screen, .sidebar"),
+      ...document.querySelectorAll(".screen, .sidebar-inside"),
     ]
       .filter((each) => each.scrollWidth > each.clientWidth)
       .map((each) => `${each.className} ${each.scrollWidth}`),
@@ -1179,7 +1180,7 @@ test("sidebar: it scrolls only when there is more than fits, and the search stay
   const { margo } = await ws.onboard();
   const { project, channel } = await ws.project([margo]);
   const { page } = ws;
-  const sidebar = page.locator(".sidebar");
+  const sidebar = page.locator(".sidebar-inside");
   const search = sidebar.getByRole("button", { name: "Search" });
   /** How much of it is not in sight. */
   const hidden = () =>
