@@ -128,21 +128,40 @@ pub(super) async fn run(
     // ends it.
     let starting = tokio::task::spawn_blocking(move || start(&program, args, &folders, &wanted));
     let (mut child, _folder) = starting.await.map_err(|_| NotRun::Failed)??;
+    let (ended, output) = printed(&mut child, limits).await;
+    tracing::debug!(?ended, "gh has ended");
+    Ok((ended, output))
+}
+
+/// The code with which a program that is not `gh` has ended, and what it printed.
+/// None when it had to be ended.
+pub(in crate::services) async fn answer(
+    child: &mut Child,
+    limits: Limits,
+) -> Option<(i32, Vec<u8>)> {
+    match printed(child, limits).await {
+        (Ended::Exit(code), output) => Some((code, output)),
+        _ => None,
+    }
+}
+
+/// What a program prints, and how it ended. One that takes too long or prints too
+/// much is ended, and then nothing of it is kept.
+async fn printed(child: &mut Child, limits: Limits) -> (Ended, Vec<u8>) {
     let mut output = Vec::new();
     let mut pipe = child.stdout.take();
-    let whole = to_its_end(&mut child, pipe.as_mut(), &mut output, limits);
+    let whole = to_its_end(child, pipe.as_mut(), &mut output, limits);
     let ended = timeout(limits.call, whole).await;
     let ended = ended.unwrap_or(Ended::TimedOut);
     if matches!(ended, Ended::TimedOut | Ended::TooMuch) {
         // One that is just writing hears about it in this way as well.
         drop(pipe);
         if let Err(err) = child.stop(Signal::SIGTERM, limits.grace).await {
-            tracing::warn!(%err, "could not wait for gh, which was stopped");
+            tracing::warn!(%err, "could not wait for a program that was stopped");
         }
         output = Vec::new();
     }
-    tracing::debug!(?ended, "gh has ended");
-    Ok((ended, output))
+    (ended, output)
 }
 
 fn start(

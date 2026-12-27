@@ -1047,6 +1047,7 @@ about one setting, whose key is the `entity_id`.
 | `litellm.auth` | undecided, kept, not_needed | `"undecided"` | no | yes | no |
 | `litellm.models` | up to 200 ids of models | `[]` | no | yes | no |
 | `providers.chatgpt.enabled` | on or off | `true` | no | yes | no |
+| `providers.claude_plan.enabled` | on or off | `false` | no | yes | no |
 | `limits.burst_ask` | see `limits.get` | none | no | yes | no |
 | `limits.daily_stop` | see `limits.get` | none | no | yes | no |
 | `limits.plan.burst_requests` | see `limits.get_plan` | none | no | yes | no |
@@ -1058,9 +1059,9 @@ about one setting, whose key is the `entity_id`.
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
 it belongs to has a method of its own for it. So far those are `limits.set`,
-`limits.set_plan`, `links.allow_site`, `links.remove_site`, `workspace.set_root`,
-`coding_tool.set_path`, and `litellm.set`, `litellm.set_models` and
-`litellm.remove`. The others come with the services that use them.
+`limits.set_plan`, `claude_plan.set_enabled`, `links.allow_site`,
+`links.remove_site`, `workspace.set_root`, `coding_tool.set_path`, and
+`litellm.set`, `litellm.set_models` and `litellm.remove`. The others come with the services that use them.
 
 The app writes `ui.last_place` by itself, a moment after the user went somewhere,
 and opens there again: `session/` and the id of a session, for example. It has a
@@ -1191,6 +1192,8 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `limits.set` | `SetLimits` | `SpendLimits` |
 | `limits.get_plan` | | `PlanLimits` |
 | `limits.set_plan` | `SetPlanLimits` | `PlanLimits` |
+| `claude_plan.state` | | `ClaudePlanState`, see [the Claude plan](#the-claude-plan) |
+| `claude_plan.set_enabled` | `SetClaudePlan` | `ClaudePlanEnabled` |
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
 | `models.list` | `ListModels` | `ModelList`, see [Models by name](#models-by-name) |
 | `usage.today` | | `UsageToday` |

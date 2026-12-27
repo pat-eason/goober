@@ -5,15 +5,8 @@
 import type { ClaudePlanState } from "@goober/protocol";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { create } from "zustand";
-import type { KnownMethod } from "../../preload/calls.ts";
 import { hasCode } from "../nav/data/problems.ts";
 import { call, useEngineStatus } from "../shell/engine.ts";
-
-const ask = async (): Promise<ClaudePlanState> =>
-  (await call(
-    "claude_plan.state" as KnownMethod,
-    {},
-  )) as unknown as ClaudePlanState;
 
 interface Look {
   /**
@@ -40,7 +33,7 @@ const hasNoSuchMethod = (error: unknown): boolean =>
 export async function lookForPlan(): Promise<Look["found"]> {
   const mine = ++round;
   isAsking = true;
-  const found = await ask().catch((error) =>
+  const found = await call("claude_plan.state", {}).catch((error) =>
     hasNoSuchMethod(error) ? "absent" : "failed",
   );
   if (mine !== round) return useLook.getState().found;

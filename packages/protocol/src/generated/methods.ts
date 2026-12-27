@@ -26,6 +26,8 @@ export const METHODS = [
   "chatgpt.sign_in_start",
   "chatgpt.sign_in_state",
   "chatgpt.sign_out",
+  "claude_plan.set_enabled",
+  "claude_plan.state",
   "coding_run.get",
   "coding_run.list",
   "coding_run.park",

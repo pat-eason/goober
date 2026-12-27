@@ -12,8 +12,8 @@ use goober_secrets::Secret;
 use crate::money::MicroUsd;
 use crate::prices::{Price, Prices};
 use crate::provider::{
-    Billed, BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest,
-    Usage,
+    Billed, BoxFuture, ChatProvider, ChatStream, Chunk, PlanFault, ProviderError, ProviderId,
+    ProviderRequest, Usage,
 };
 use crate::spend::{Approval, Ask, Ledger, Limits, Over, OverPlan, Pays, PlanAsk, Reservation};
 use crate::tokens::{KnownPrefix, estimate, most_of_any_round, most_of_the_end};
@@ -22,6 +22,11 @@ use crate::tools::{Room, TEXT_PER_ROUND};
 /// From this share of what a model can read on, the conversation is getting too
 /// long for it.
 const WARN_PERCENT: u64 = 80;
+
+/// How many tokens a prompt on a plan can have beside what Goober sent, and how
+/// many a reply can have there. Both are more than there ever are.
+const PLAN_PROMPT: u64 = 20_000;
+const PLAN_REPLY: u64 = 200_000;
 
 /// Why a request was not sent.
 #[derive(Debug, PartialEq, Eq)]
@@ -327,6 +332,7 @@ impl<'a> Call<'a> {
             came: false,
             refused_tools: false,
             takes_tools: None,
+            by_key: false,
         }
     }
 }
@@ -345,6 +351,8 @@ pub struct Reply<'a> {
     /// It was sent once more without tools.
     refused_tools: bool,
     takes_tools: Option<bool>,
+    /// It was for a plan, and a key may have paid for it.
+    by_key: bool,
 }
 
 enum Stage<'a> {
@@ -392,10 +400,15 @@ impl Reply<'_> {
                             self.leave_out_tools();
                             continue;
                         }
+                        Some(Chunk::Error(ProviderError::Plan(fault))) if fault.is_unread() => {
+                            self.stage = Stage::Ended(Billed::No);
+                        }
                         // Whatever the error, the model had begun to work.
-                        Some(Chunk::Error(_)) | None => {
+                        Some(Chunk::Error(error)) => {
+                            self.by_key = *error == ProviderError::Plan(PlanFault::PaidByKey);
                             self.stage = Stage::Ended(Billed::Maybe);
                         }
+                        None => self.stage = Stage::Ended(Billed::Maybe),
                         Some(Chunk::Done(_)) => {
                             self.works();
                             self.stage = Stage::Ended(Billed::Maybe);
@@ -434,7 +447,7 @@ impl Reply<'_> {
     /// cost into the ledgers.
     pub fn finish(self) -> Settlement {
         let id = self.call.provider.id();
-        let believed = id.counts_truly() || is_possible(&self.call.request, &self.usage);
+        let believed = id.counts_truly() || is_possible(id.pays(), &self.call.request, &self.usage);
         let Call {
             request,
             price,
@@ -469,7 +482,7 @@ impl Reply<'_> {
         };
         let measured = |price: &Price| price.of(&usage, usage.output_tokens?);
         let (cost, basis) = match &price {
-            None if id.pays() == Pays::Plan => (None, CostBasis::Plan),
+            None if id.pays() == Pays::Plan && !self.by_key => (None, CostBasis::Plan),
             None => (None, CostBasis::Unknown),
             Some(price) => match measured(price) {
                 Some(cost) => (Some(cost), CostBasis::Measured),
@@ -501,10 +514,17 @@ impl Reply<'_> {
 /// byte of the prompt, and a reply no longer than the longest asked for.
 /// Measured without what was said about earlier prompts, so that a number that
 /// was too low once does not make the right one impossible later.
-fn is_possible(request: &ProviderRequest, usage: &Usage) -> bool {
+///
+/// Who answers for a plan can't be asked for a shorter reply, and puts something of
+/// its own before the conversation.
+fn is_possible(pays: Pays, request: &ProviderRequest, usage: &Usage) -> bool {
     let prompt = usage.prompt_tokens().unwrap_or(0);
     let reply = usage.output_tokens.unwrap_or(0);
-    prompt <= estimate(request, None).at_most && reply <= u64::from(request.max_tokens)
+    let (more, longest) = match pays {
+        Pays::Money => (0, u64::from(request.max_tokens)),
+        Pays::Plan => (PLAN_PROMPT, PLAN_REPLY),
+    };
+    prompt <= estimate(request, None).at_most.saturating_add(more) && reply <= longest
 }
 
 #[cfg(test)]

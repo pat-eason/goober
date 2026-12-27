@@ -7,6 +7,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::path::Path;
 use std::sync::Arc;
 
 use goober_chat::burst::Burst;
@@ -135,6 +136,8 @@ fn idle_chat() -> &'static Chat {
         closed.clone(),
         Subscriptions::new(closed),
         Arc::new(MemoryStore::new()),
+        // Nothing is ever written there.
+        Path::new("/nonexistent"),
     );
     Box::leak(Box::new(chat))
 }

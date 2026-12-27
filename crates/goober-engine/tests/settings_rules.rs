@@ -43,7 +43,7 @@ const CARD: [&str; 5] = [
     "tools.warn_above",
 ];
 
-const USER_ONLY: [&str; 19] = [
+const USER_ONLY: [&str; 20] = [
     "tools.claude.path",
     "tools.codex.path",
     "assistant.tier.look",
@@ -59,6 +59,7 @@ const USER_ONLY: [&str; 19] = [
     "litellm.auth",
     "litellm.models",
     "providers.chatgpt.enabled",
+    "providers.claude_plan.enabled",
     "limits.burst_ask",
     "limits.daily_stop",
     "limits.plan.burst_requests",
@@ -130,6 +131,7 @@ fn another(key: &str) -> Value {
         "look.waiting_still"
         | "notify.sound"
         | "mcp.enabled"
+        | "providers.claude_plan.enabled"
         | "onboarding.done"
         | "onboarding.tour_seen" => json!(true),
         "ui.last_place" => json!("settings"),

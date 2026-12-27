@@ -26,6 +26,8 @@ import type {
   CheckPalette,
   CheckTasks,
   CheckWorkspaces,
+  ClaudePlanEnabled,
+  ClaudePlanState,
   ClosedTerminal,
   CloseTerminal,
   CodingRun,
@@ -155,6 +157,7 @@ import type {
   Session,
   SessionAgentAdded,
   SetChannelAgents,
+  SetClaudePlan,
   SetCodingToolPath,
   SetLimits,
   SetLiteLlm,
@@ -356,6 +359,8 @@ export interface Calls {
   "limits.set": Call<SetLimits, SpendLimits>;
   "limits.get_plan": Call<Empty, PlanLimits>;
   "limits.set_plan": Call<SetPlanLimits, PlanLimits>;
+  "claude_plan.state": Call<Empty, ClaudePlanState>;
+  "claude_plan.set_enabled": Call<SetClaudePlan, ClaudePlanEnabled>;
   "models.list": Call<ListModels, ModelList>;
   "price.get": Call<ModelName, ModelPrice>;
   "price.set": Call<SetPrice, ModelPrice>;

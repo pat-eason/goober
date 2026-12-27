@@ -25,7 +25,7 @@ import { claudeFact, type Facts } from "./places.ts";
  * one with ChatGPT was made for Goober, so its setting begins as on.
  */
 export const SWITCHES = {
-  claude_plan: "providers.claude_plan.enabled" as "providers.chatgpt.enabled",
+  claude_plan: "providers.claude_plan.enabled",
   chatgpt: "providers.chatgpt.enabled",
 } as const satisfies Record<PlanId, string>;
 

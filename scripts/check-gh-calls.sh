@@ -144,7 +144,7 @@ gate_fail_if_output "an argument for gh that is not in $list" \
 allowed=$(
   echo 'crates/goober-engine/src/services/pr_status/run.rs|let gh = spawn::Program::new(program.path(), env)'
   echo 'crates/goober-engine/src/services/pr_status/run.rs|.args(args.into_list())'
-  echo 'crates/goober-engine/src/services/pr_status/find.rs|Ok::<_, crate::spawn::SpawnError>(login.run_unseen(env, [WHICH, NAME]))'
+  echo 'crates/goober-engine/src/services/pr_status/find.rs|Ok::<_, crate::spawn::SpawnError>(login.run_unseen(env, [WHICH, name]))'
 )
 gate_fail_if_output "another way to start something" \
   "$(printf '%s\n' "$rest" | grep -E '(^|[^A-Za-z0-9_])(Program::new|Command|arg|args|run_unseen|run_seen|exec|system)[ ]*\(|Command::' |

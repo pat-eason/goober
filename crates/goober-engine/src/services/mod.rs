@@ -104,7 +104,12 @@ impl Context {
     ) -> Self {
         let subscriptions = Subscriptions::new(database.clone());
         let workspace = Workspace::new(database.clone(), data_dir);
-        let chat = Chat::new(database.clone(), subscriptions.clone(), secrets.clone());
+        let chat = Chat::new(
+            database.clone(),
+            subscriptions.clone(),
+            secrets.clone(),
+            data_dir,
+        );
         let threads = Threads::new(database.clone());
         let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
         let previews = Previews::default();
