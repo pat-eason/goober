@@ -46,6 +46,10 @@ export type DraftHandoff = {
    * could cost more by now, nothing is sent.
    */
   shown_micro_usd: number | null;
+  /**
+   * What `on_plan` was. Left out, it is false.
+   */
+  shown_on_plan?: boolean;
 };
 
 /**
@@ -83,9 +87,13 @@ export type HandoffDraftPrice = {
    */
   agent_id: string | null;
   /**
-   * The most it can cost. Null when the price is not known.
+   * The most it can cost. Null when the price is not known or a plan pays.
    */
   micro_usd: number | null;
+  /**
+   * A plan of the user's pays: it is one request and has no amount.
+   */
+  on_plan: boolean;
 };
 
 export type HandoffFolder = {

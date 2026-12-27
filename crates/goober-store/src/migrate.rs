@@ -118,12 +118,14 @@ fn run(db: &mut Connection, pending: &[&Migration]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
     use crate::history::{
         projections, seed_chat, seed_decisions, seed_documents, seed_every_decision, seed_first,
-        seed_inbox, seed_layout, seed_plans, seed_tasks, seed_viewed,
+        seed_inbox, seed_layout, seed_plan_use, seed_plans, seed_tasks, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -199,7 +201,8 @@ mod tests {
         let world = seed_layout(&store, world);
         let world = seed_inbox(&store, world);
         let world = seed_decisions(&store, world);
-        seed_documents(&store, world);
+        let world = seed_documents(&store, world);
+        seed_plan_use(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
@@ -213,6 +216,15 @@ mod tests {
         let at = MIGRATIONS.iter().position(|it| it.name.ends_with(name));
         let before = &MIGRATIONS[..at.expect("there is such a migration")];
         crate::Store::open_at(dir, crate::StoreOptions::default(), before).expect("opens")
+    }
+
+    /// Without the columns that `plan_basis` has added to the bursts. A burst of
+    /// an earlier build has nothing in them.
+    fn before_plan_basis(rows: &mut BTreeMap<String, Vec<String>>) {
+        for burst in rows.get_mut("burst").expect("there are bursts") {
+            let old = burst.strip_suffix("|Null|Null|Null|Null");
+            *burst = old.expect("nothing is in them").to_owned();
+        }
     }
 
     /// A task as builds stored it that knew of no plans.
@@ -574,6 +586,7 @@ mod tests {
             assert!(!new || rows.is_empty(), "{table}");
             !new
         });
+        before_plan_basis(&mut migrated);
         assert!(migrated == before);
 
         seed_documents(&store, world);
@@ -646,6 +659,7 @@ mod tests {
             // Later migrations add tables, and leave these alone.
             let mut now = projections(dir.path());
             now.retain(|table, _| before.contains_key(table));
+            before_plan_basis(&mut now);
             assert!(now == before, "{after}");
             assert_eq!(around_the_answers(dir.path()), around, "{after}");
             let db = crate::history::raw(dir.path());
@@ -716,6 +730,68 @@ mod tests {
         assert!(matches!(add(6), Err(StoreError::Constraint(_))));
         let filled = projections(dir.path());
         assert_eq!(filled["decision_option"].len(), 17);
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled);
+    }
+
+    /// What the ledger has stays as it is, and its indexes with it. After that a
+    /// request can be paid by a plan.
+    #[test]
+    fn plan_basis_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "plan_basis");
+        let world = seed_first(&store);
+        let world = seed_chat(&store, world);
+        let agent = world.id("sage").clone();
+        // One that has no amount, as a build from before this wrote it.
+        let unknown = store.write(move |tx| {
+            let id = Id::new();
+            let row = RowChange::insert(
+                "usage_event",
+                [("id", (&id).into())],
+                [
+                    ("ts", Value::NOW),
+                    ("source", "chat".into()),
+                    ("kind", "response".into()),
+                    ("agent_id", (&agent).into()),
+                    ("cost_basis", "unknown".into()),
+                    ("seq", Value::SEQ),
+                ],
+            );
+            tx.append(NewEvent::new(Actor::System, "test.added", "usage_event", &id).row(row))
+        });
+        unknown.expect("adds it");
+        store.close().expect("closes");
+        let before = projections(dir.path());
+        assert_eq!(before["usage_event"].len(), 2);
+        let indexes = || {
+            let db = crate::history::raw(dir.path());
+            let mut all = db
+                .prepare(
+                    "SELECT name, sql FROM sqlite_schema
+                     WHERE type = 'index' AND tbl_name = 'usage_event' ORDER BY name",
+                )
+                .expect("prepares");
+            let rows = all.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            });
+            rows.expect("runs")
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .expect("reads")
+        };
+        let indexed = indexes();
+        assert_eq!(indexed.len(), 7);
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let migrated = projections(dir.path());
+        assert!(migrated["usage_event"] == before["usage_event"]);
+        assert_eq!(indexes(), indexed);
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        seed_plan_use(&store, world);
+        let filled = projections(dir.path());
+        assert_eq!(filled["usage_event"].len(), 3);
         store.rebuild_projections().expect("rebuilds");
         assert!(projections(dir.path()) == filled);
     }

@@ -14,7 +14,7 @@ use crate::provider::{
     Answer as Http, Anthropic, FakeProvider, Fireworks, LiteLlm, OpenAi, StopReason, Stub, Usage,
 };
 use crate::rounds::{Answer, Asked};
-use crate::spend::{Ask, Limit};
+use crate::spend::{Ask, Limit, PlanLimits};
 use crate::testing::{Numbers, agent, says, user, viewer};
 use crate::tools::{Support, TEXT_PER_CALL, TEXT_PER_REPLY, ToolSet};
 
@@ -23,6 +23,7 @@ const FILE: (&str, &str) = ("read_file", r#"{"path":"beans.md"}"#);
 const OFF: Limits = Limits {
     burst_ask: Limit::Off,
     daily_stop: Limit::Off,
+    plan: PlanLimits::UNSET,
 };
 
 fn prices() -> &'static Prices {
@@ -81,6 +82,7 @@ fn provider(id: ProviderId, stub: &Stub) -> Box<dyn ChatProvider> {
         ProviderId::OpenAi => Box::new(OpenAi::stub(stub.address)),
         ProviderId::Fireworks => Box::new(Fireworks::stub(stub.address)),
         ProviderId::LiteLlm => Box::new(LiteLlm::stub(stub.address)),
+        ProviderId::ClaudePlan => panic!("it is not asked over HTTP"),
     }
 }
 
@@ -114,7 +116,7 @@ fn model_of(id: ProviderId) -> &'static str {
         ProviderId::Anthropic => "claude-opus-5-6",
         ProviderId::OpenAi => "gpt-5.4",
         ProviderId::Fireworks => "accounts/fireworks/models/glm-5p3",
-        ProviderId::LiteLlm => "a-model",
+        ProviderId::LiteLlm | ProviderId::ClaudePlan => "a-model",
     }
 }
 
@@ -122,7 +124,7 @@ fn model_of(id: ProviderId) -> &'static str {
 /// error, and pays for one request.
 #[tokio::test]
 async fn tools_refused_is_free() {
-    for id in ProviderId::ALL {
+    for id in ProviderId::WITH_KEY {
         for status in [400, 422] {
             let words = r#"{"error":{"message":"nobody knows these words","code":"x"}}"#;
             let refusal = Http::status(status, "", words);
@@ -248,7 +250,7 @@ async fn only_the_first_request_goes_without_tools() {
     let (day, burst) = (Ledger::default(), Ledger::default());
     let limits = Limits {
         burst_ask: Limit::Amount(MicroUsd::ZERO),
-        daily_stop: Limit::Off,
+        ..OFF
     };
     for request in [later.clone(), later.last()] {
         let stub = Stub::start(vec![Http::status(400, "", "{}")]).await;
@@ -536,7 +538,7 @@ async fn reply(model: &str, prompt: u64, limits: &Limits, habits: &Habits) -> Bi
 async fn one_question_per_reply() {
     let limits = Limits {
         burst_ask: Limit::Amount(MicroUsd::new(2_000_000)),
-        daily_stop: Limit::Off,
+        ..OFF
     };
     for (calls, percent) in [(1, 25), (1, 100), (2, 50), (3, 70), (4, 100)] {
         for (warm, questions) in [(false, 1), (true, 0)] {

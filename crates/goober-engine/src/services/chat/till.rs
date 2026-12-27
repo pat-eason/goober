@@ -2,9 +2,8 @@
 //!
 //! Nothing outside this module can get hold of a provider, and [`Till::call`]
 //! is the one function in here that sends something. So every request, whatever
-//! it is for, is held against both spending limits and counted in the same
-//! day. `scripts/check-provider-calls.sh` fails when other code names a
-//! provider.
+//! it is for, is held against both limits and counted in the same day.
+//! `scripts/check-provider-calls.sh` fails when other code names a provider.
 //!
 //! What is written down, and when:
 //!
@@ -23,6 +22,15 @@
 //! between the row holds the most it can be. A row that was never settled stays
 //! `estimated`. Only a power cut can undo step 2 after step 3, because the
 //! database does not wait for the drive at each commit.
+//!
+//! # Plans
+//!
+//! What a request costs that a monthly plan pays for nobody can say. So such
+//! requests are counted instead, against two limits of their own, and their row
+//! has no amount and the basis `plan`. All the rest is the same: a request is
+//! counted before it leaves, whatever it is for, and only one that was clearly
+//! refused is taken back. Which of the two it is comes from
+//! [`ProviderId::pays`]; nothing here asks which provider it has.
 //!
 //! # Days
 //!
@@ -52,7 +60,7 @@ use goober_chat::money::MicroUsd;
 use goober_chat::provider::{
     Address, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest, StopReason,
 };
-use goober_chat::spend::{Approval, Ledger};
+use goober_chat::spend::{Approval, Ledger, Pays};
 use goober_chat::tokens::KnownPrefix;
 use goober_protocol::chat::UsageToday;
 use goober_protocol::search::AgentToday;
@@ -127,8 +135,9 @@ pub(super) enum Held {
     Keys(&'static str),
     /// The engine could not set up its side of the connection.
     NoProvider,
-    /// It can cost more than the user was shown: this much, or nobody knows.
-    Dearer(Option<MicroUsd>),
+    /// It can cost more than the user was shown, or is paid for in another way:
+    /// this much, or nobody knows.
+    Dearer(Pays, Option<MicroUsd>),
     Stopped,
     Store(StoreError),
 }
@@ -178,14 +187,14 @@ pub(super) struct Belongs {
 pub(super) struct Order<'a> {
     pub provider: ProviderId,
     pub request: ProviderRequest,
-    /// `reply`, `recap`, `handoff` or `test`.
+    /// `reply`, `recap`, `handoff`, `tasks` or `test`.
     pub purpose: &'static str,
     pub belongs: Belongs,
     pub burst: Option<&'a Ledger>,
     pub known: Option<&'a KnownPrefix>,
     pub approval: Option<Approval>,
     /// For something the user was shown a price for and that is not asked about
-    /// again: the amount.
+    /// again: what they were shown.
     pub shown: Option<Shown>,
 }
 
@@ -205,7 +214,7 @@ struct Route {
 enum KeyFor {
     /// What it is called where keys are kept.
     Named(String),
-    /// The user said that the proxy at this address needs none.
+    /// The user said that the proxy at this address needs none, or a plan pays.
     Nobody,
 }
 
@@ -218,10 +227,12 @@ impl Route {
         model: Option<&str>,
     ) -> Result<Result<Self, Held>, StoreError> {
         if id != ProviderId::LiteLlm {
-            return Ok(Ok(Self {
-                proxy: None,
-                key: KeyFor::Named(id.as_str().to_owned()),
-            }));
+            // No key is looked at for a plan, so none can be used by mistake.
+            let key = match id.pays() {
+                Pays::Money => KeyFor::Named(id.as_str().to_owned()),
+                Pays::Plan => KeyFor::Nobody,
+            };
+            return Ok(Ok(Self { proxy: None, key }));
         }
         let Some(chosen) = chosen(db)? else {
             return Ok(Err(Held::NoAddress));
@@ -266,6 +277,8 @@ pub(in crate::services) struct Today {
     pub(in crate::services) start: i64,
     /// Millionths of a dollar.
     pub(in crate::services) spent: u64,
+    /// Requests to plans, those that are on their way included.
+    pub(in crate::services) plan_requests: u64,
 }
 
 /// When the costs of a day came to `amount`. None as long as they have not.
@@ -339,8 +352,8 @@ impl Till {
         .await?;
         // Also refused by `admit`, but that is after a new day has begun, and
         // no day begins with a request that is not sent.
-        if !settings::chosen(&limits) {
-            return Err(Held::Refused(Refusal::LimitsNotSet));
+        if limits.unset(id.pays()) {
+            return Err(Held::Refused(Refusal::not_set(id.pays())));
         }
         let route = route?;
         let provider: Option<Arc<dyn ChatProvider>> = match &route.proxy {
@@ -358,8 +371,8 @@ impl Till {
             approval,
         };
         let call = Call::admit(&*provider, request, terms).map_err(Held::Refused)?;
-        if shown.is_some_and(|shown| !shown.covers(call.reserve())) {
-            return Err(Held::Dearer(call.reserve()));
+        if shown.is_some_and(|shown| !shown.covers(id.pays(), call.reserve())) {
+            return Err(Held::Dearer(id.pays(), call.reserve()));
         }
         // Not before: the Keychain may ask the user something.
         let key = tokio::select! {
@@ -442,7 +455,7 @@ impl Till {
             Ok((settings::limits(r)?, route))
         })
         .await?;
-        if !settings::chosen(&limits) {
+        if limits.unset(Pays::Money) {
             return Err(Held::Refused(Refusal::LimitsNotSet));
         }
         let Route { proxy, key } = route?;
@@ -548,10 +561,12 @@ impl Till {
             let Some((start, day)) = last else {
                 return Ok(None);
             };
+            let spent = Ledger::new(MicroUsd::new(spent_since(r, start)?));
+            let requests = counted_since(r, start, CostBasis::Plan)?;
             Ok(Some(Day {
                 day,
                 start,
-                ledger: Ledger::new(MicroUsd::new(spent_since(r, start)?)),
+                ledger: spent.with_requests(requests),
             }))
         })
         .await
@@ -574,6 +589,7 @@ impl Till {
         Ok(day.map(|(start, ledger)| Today {
             start,
             spent: ledger.spent().get(),
+            plan_requests: ledger.requests(),
         }))
     }
 
@@ -584,19 +600,26 @@ impl Till {
         };
         look_up(&self.database, move |r| {
             let calls = r.rows(
-                "SELECT cost_micro_usd, purpose = 'reply' FROM usage_event
+                "SELECT cost_micro_usd, purpose = 'reply', cost_basis = 'plan' FROM usage_event
                  WHERE seq > ?1 AND source = 'chat' AND agent_id = ?2",
                 (start, agent.as_str()),
-                |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, bool>(1)?)),
+                |row| {
+                    Ok((
+                        row.get::<_, Option<i64>>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, bool>(2)?,
+                    ))
+                },
             )?;
             let mut today = AgentToday::default();
-            for (cost, is_reply) in calls {
+            for (cost, is_reply, on_plan) in calls {
                 today.replies += u64::from(is_reply);
                 match cost {
                     Some(cost) => {
                         today.cost_micro_usd =
                             today.cost_micro_usd.saturating_add(cost.unsigned_abs());
                     }
+                    None if on_plan => today.plan_requests += 1,
                     None => today.unpriced += 1,
                 }
             }
@@ -612,28 +635,32 @@ impl Till {
                 spent_micro_usd: 0,
                 reserved_micro_usd: 0,
                 unpriced: 0,
+                plan_requests: 0,
             });
         };
         let unpriced = self
             .database
-            .run(move |store| {
-                store.read(|r| {
-                    let count = r.one(
-                        "SELECT count(*) FROM usage_event
-                         WHERE seq > ?1 AND source = 'chat' AND cost_basis = 'unknown'",
-                        [start],
-                        |row| row.get::<_, i64>(0),
-                    )?;
-                    Ok::<_, StoreError>(count.unwrap_or(0).unsigned_abs())
-                })
-            })
+            .run(move |store| store.read(|r| counted_since(r, start, CostBasis::Unknown)))
             .await?;
         Ok(UsageToday {
             spent_micro_usd: ledger.spent().get(),
             reserved_micro_usd: ledger.reserved().get(),
             unpriced,
+            plan_requests: ledger.requests(),
         })
     }
+}
+
+/// How many requests there were that go with this basis. Both that have no amount
+/// are the same from the start of a request to its end.
+fn counted_since(db: &impl Rows, start: i64, basis: CostBasis) -> Result<u64, StoreError> {
+    let count = db.one(
+        "SELECT count(*) FROM usage_event
+         WHERE seq > ?1 AND source = 'chat' AND cost_basis = ?2",
+        (start, basis.as_str()),
+        |row| row.get::<_, i64>(0),
+    )?;
+    Ok(count.unwrap_or(0).unsigned_abs())
 }
 
 /// Added up here: SQLite's `sum` fails on an amount that does not fit, and the
@@ -659,9 +686,10 @@ fn opened(
     belongs: &Belongs,
     reserve: Option<MicroUsd>,
 ) -> NewEvent {
-    let basis = match reserve {
-        Some(_) => CostBasis::Estimated,
-        None => CostBasis::Unknown,
+    let basis = match (provider.pays(), reserve) {
+        (Pays::Plan, _) => CostBasis::Plan,
+        (Pays::Money, Some(_)) => CostBasis::Estimated,
+        (Pays::Money, None) => CostBasis::Unknown,
     };
     NewEvent::new(Actor::System, "call.started", "usage_event", row)
         .data("purpose", purpose)

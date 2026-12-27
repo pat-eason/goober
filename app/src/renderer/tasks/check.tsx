@@ -57,7 +57,7 @@ export function Compare({ session: { id } }: { session: Session }) {
       closes = CHECK.notNow;
       break;
     case "asking": {
-      const { agent_id: agent, micro_usd: micro } = now.preview;
+      const { agent_id: agent, micro_usd: micro, on_plan } = now.preview;
       if (agent === null) {
         text = <p>{CHECK.nobody}</p>;
         break;
@@ -72,7 +72,7 @@ export function Compare({ session: { id } }: { session: Session }) {
       action = (
         <Button
           // Another amount is another question.
-          key={micro}
+          key={on_plan ? "plan" : micro}
           onClick={({ detail }) => {
             if (detail > 1) return;
             void checks.go(id);
@@ -81,7 +81,9 @@ export function Compare({ session: { id } }: { session: Session }) {
         >
           <span>
             {CHECK.go(nameOf(agent))}
-            {micro === null ? (
+            {on_plan ? (
+              ` (${CHECK.onPlan})`
+            ) : micro === null ? (
               `. ${CHECK.unknown}`
             ) : (
               <>

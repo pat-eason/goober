@@ -263,6 +263,7 @@ export const CHECK = {
   notNow: "Not now",
   atMost: "at most",
   unknown: "Goober doesn't know what it costs",
+  onPlan: "one request to your plan",
   nobody: "No agent of this session can do it, because all are archived.",
   looking: "Looking up what it costs.",
   isGoingOn: (agent: string) =>
@@ -284,6 +285,9 @@ export const SETTING = {
   what: "When a message settles work, the agent ends it with the tasks that come of it. You add the ones that you want.",
   about: (dollars: string) =>
     `Changing this makes agents read their open conversations again once: about ${dollars}.`,
+  /** `dollars` is what others than those on a plan cost, if there are any. */
+  onPlan: (dollars: string | undefined) =>
+    `Changing this makes agents read their open conversations again once: ${dollars === undefined ? "" : `about ${dollars}, and `}a little more of your plan.`,
   unknown:
     "Changing this makes agents read their open conversations again once. What that costs is unknown, because one of the models has no price.",
   nothing:

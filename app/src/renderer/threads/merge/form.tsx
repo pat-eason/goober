@@ -260,7 +260,7 @@ function Writing({
     !isOutdated && (
       <Button
         // At another price it is another question.
-        key={price}
+        key={preview.draft.on_plan ? "plan" : price}
         busy={isBusy}
         onClick={({ detail }) => {
           if (detail <= 1) void ending.draft(kind).then(hold);
@@ -270,7 +270,9 @@ function Writing({
       </Button>
     );
   const cost =
-    price === undefined ? null : price === null ? (
+    price === undefined ? null : preview.draft?.on_plan ? (
+      " (one request to your plan)"
+    ) : price === null ? (
       ". Goober doesn't know what it costs"
     ) : (
       <>

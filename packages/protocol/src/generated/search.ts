@@ -24,6 +24,10 @@ export type AgentToday = {
    * Requests to models without a price, which are not in the amount.
    */
   unpriced: number;
+  /**
+   * Requests to a plan, which are in none of the two.
+   */
+  plan_requests: number;
 };
 
 /**

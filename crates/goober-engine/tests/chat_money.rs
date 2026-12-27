@@ -92,7 +92,7 @@ fn chat_usage() {
         used,
         json!({
             "cost_micro_usd": 127, "unpriced": 0, "input_tokens": 107, "output_tokens": 15,
-            "cache_read_tokens": 3, "cache_write_tokens": 2,
+            "cache_read_tokens": 3, "cache_write_tokens": 2, "plan_requests": 0,
         })
     );
     assert_eq!(today(&mut app), 127);

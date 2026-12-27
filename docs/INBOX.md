@@ -22,8 +22,9 @@ Within a group, what has waited the longest is on top.
 | Group | What it says | What waits |
 |---|---|---|
 | 1 | A coding agent waits for your answer | It has stopped until you answer in its terminal. |
-| 1 | Agents wait for your yes to spend | The agents have stopped until you answer. |
+| 1 | Agents wait for your yes to go on | The agents have stopped until you answer. |
 | 1 | Your limit for today stops the agents | The agents have stopped until you raise the limit or a new day begins. |
+| 1 | Out of usage on your plan | The agents have stopped until the plan has usage again. |
 | 1 | Agents can't go on without something from you | The agents have stopped until it is there. |
 | 2 | The setup of a workspace failed | Terminals and coding agents wait until the setup works. |
 | 2 | The folder of a workspace is gone | Nothing can run in it until the folder is back. |
@@ -50,8 +51,9 @@ parked isn't in the inbox. It stays in the parking lot.
 
 | Item | Answers |
 |---|---|
-| Agents wait for your yes to spend | **Go on** sends the one reply that waits, for up to the amount shown. **Stop** ends the round |
+| Agents wait for your yes to go on | **Go on** sends the one reply that waits, for up to the amount shown. If your plan pays, it lets the agents of this round send up to the number of requests shown. **Stop** ends the round |
 | Your limit for today stops the agents | **Try again** asks once more, which helps after you raise the limit. **Stop** ends the round |
+| Out of usage on your plan | **Try again** asks for the reply once more, which helps once your plan has usage again. Goober never uses a key or another plan instead. **Stop** ends the round |
 | The setup of a workspace failed | **Run setup again** runs exactly the command that you see |
 | A decision waits for you | **Choose answer 1**, **Choose answer 2** and so on. Goober tells the agents who talk there what you decided, and none of them has to reply |
 
@@ -98,7 +100,7 @@ the order of the list, and after the last one comes the first.
 It leads to where you answer:
 
 - a coding agent that waits: its terminal, with the keyboard in it. Nothing is typed there.
-- agents that wait for your yes to spend: their chat.
+- agents that wait for your yes to go on: their chat.
 - suggested tasks: the plan of their session.
 - everything else: Home, with that item open.
 

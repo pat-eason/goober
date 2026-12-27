@@ -616,7 +616,9 @@ What an answer there can do, and who can read it. What it is like to use is in
   fits into the item. Everything else leads to the screen that shows all of it.
   Goober answers no coding tool. No method takes two items.
 - **A yes to spend is for one reply.** It is up to the amount that you saw, like a
-  yes in the chat, and it lifts neither limit.
+  yes in the chat, and it lifts neither limit. If a plan pays there is no amount. The
+  yes is then for the number of requests that you saw, for the agents of that round,
+  and the limit of the day still holds.
 - **The command.** "Run setup again" is there only if you can read the command as it
   is, and runs that one or none. The page of the project works the same way.
 - **What stands beside it.** Whose words are shown beside a question about money
@@ -710,6 +712,11 @@ What an answer there can do, and who can read it. What it is like to use is in
 - The scripted providers for tests are behind a build feature, and
   `scripts/check-release-features.sh` fails when a release build has them.
 - No reply takes more than 30 minutes or 16 MiB, whatever is in it.
+- What a monthly plan of the user's pays for has no amount, so the same function counts
+  those requests, against two limits of their own. One is counted before it leaves,
+  whatever it is for, and stays counted unless it was clearly refused. No key is looked
+  up for it. When the plan is used up the agents stop, and nothing is sent to another
+  provider instead.
 
 ## LiteLLM
 

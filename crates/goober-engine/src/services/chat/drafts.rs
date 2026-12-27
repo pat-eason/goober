@@ -11,6 +11,7 @@ use goober_chat::call::{ContextUse, Refusal, quote};
 use goober_chat::context::{Block, Part, Render, Role};
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{ModelList, StopReason};
+use goober_chat::spend::Pays;
 use goober_protocol::chat::{ModelName, ProviderProblem, ProviderTest};
 use goober_protocol::litellm::LiteLlmModels;
 use goober_store::Id;
@@ -57,19 +58,42 @@ pub struct Draft {
     pub shown: Shown,
 }
 
-/// The most that something can cost, as the user was shown it. None when that
-/// was not known.
+/// What the user was shown that something can cost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Shown(pub Option<u64>);
+pub enum Shown {
+    /// At most this much. None when that was not known.
+    Money(Option<u64>),
+    /// One request to a plan, and no amount.
+    Plan,
+}
 
 impl Shown {
-    pub(super) fn covers(self, reserve: Option<MicroUsd>) -> bool {
-        match (self.0, reserve) {
-            (Some(shown), Some(reserve)) => reserve.get() <= shown,
-            (None, None) => true,
+    /// As a client says it.
+    pub fn of(micro_usd: Option<u64>, on_plan: Option<bool>) -> Self {
+        match on_plan {
+            Some(true) => Self::Plan,
+            _ => Self::Money(micro_usd),
+        }
+    }
+
+    /// Money for a plan and the other way round is something else than the user
+    /// has said yes to, however little it is.
+    pub(super) fn covers(self, pays: Pays, reserve: Option<MicroUsd>) -> bool {
+        match (self, pays, reserve) {
+            (Self::Plan, Pays::Plan, _) | (Self::Money(None), Pays::Money, None) => true,
+            (Self::Money(Some(shown)), Pays::Money, Some(reserve)) => reserve.get() <= shown,
             _ => false,
         }
     }
+}
+
+/// What drafts would cost, and who would write them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftCosts<const N: usize> {
+    pub agent: Id,
+    /// The most each can cost. None when that is not known or a plan pays.
+    pub micro_usd: [Option<u64>; N],
+    pub on_plan: bool,
 }
 
 pub struct Drafted {
@@ -193,8 +217,8 @@ impl Chat {
         let (seq, found) = self
             .read(move |r| {
                 let found = drafter(r, &here, agent)?;
-                if !settings::chosen(&settings::limits(r)?) {
-                    return Err(settings::not_chosen());
+                if let Some((_, view)) = &found {
+                    settings::check_chosen(r, view.provider.pays())?;
                 }
                 Ok((newest(r)?, found))
             })
@@ -241,7 +265,7 @@ impl Chat {
         &self,
         place: Place,
         instructions: [T; N],
-    ) -> Result<Option<(Id, [Option<u64>; N])>, ChatError> {
+    ) -> Result<Option<DraftCosts<N>>, ChatError> {
         let session = place.session.clone();
         let found = self
             .read(move |r| {
@@ -255,14 +279,18 @@ impl Chat {
         let Some((agent, view, prices)) = found else {
             return Ok(None);
         };
-        let amounts = instructions.map(|instruction| {
+        let micro_usd = instructions.map(|instruction| {
             let render = view.render.clone();
             let request = render.draft(view.model.clone(), instruction.as_ref());
             let known = self.known(&session, &agent, &request, view.recorded.as_ref());
             let quote = quote(view.provider, &request, &prices, known.as_ref());
             quote.reserve.map(MicroUsd::get)
         });
-        Ok(Some((agent, amounts)))
+        Ok(Some(DraftCosts {
+            agent,
+            micro_usd,
+            on_plan: view.provider.pays() == Pays::Plan,
+        }))
     }
 
     /// Ask a model for one token, to find out whether the key and the model are
@@ -348,10 +376,11 @@ fn drafter(
 /// Why a request was not sent, for somebody who cannot be asked.
 fn refused(held: Held) -> ChatError {
     match held {
-        Held::Dearer(reserve) => {
-            let now = match reserve {
-                Some(reserve) => format!("up to {reserve}"),
-                None => "nobody knows how much".to_owned(),
+        Held::Dearer(pays, reserve) => {
+            let now = match (pays, reserve) {
+                (Pays::Plan, _) => "a request to a plan".to_owned(),
+                (Pays::Money, Some(reserve)) => format!("up to {reserve}"),
+                (Pays::Money, None) => "nobody knows how much".to_owned(),
             };
             ChatError::refused(
                 "price_changed",
@@ -359,7 +388,8 @@ fn refused(held: Held) -> ChatError {
             )
         }
         Held::Store(err) => ChatError::Store(err),
-        Held::Refused(Refusal::LimitsNotSet) => settings::not_chosen(),
+        Held::Refused(Refusal::LimitsNotSet) => settings::not_chosen(Pays::Money),
+        Held::Refused(Refusal::PlanLimitsNotSet) => settings::not_chosen(Pays::Plan),
         Held::Refused(refusal) => {
             let message = match &refusal {
                 Refusal::PriceUnknown => {
@@ -372,7 +402,13 @@ fn refused(held: Held) -> ChatError {
                 Refusal::DailyStop { spent, limit, .. } => {
                     format!("this could pass the limit of the day: {spent} of {limit} are spent")
                 }
-                Refusal::LimitsNotSet | Refusal::Ask(_) => "it needs a yes first".to_owned(),
+                Refusal::PlanDailyStop { used, limit } => format!(
+                    "the limit of the day for plans is reached: {used} of {limit} requests are sent"
+                ),
+                Refusal::LimitsNotSet
+                | Refusal::PlanLimitsNotSet
+                | Refusal::Ask(_)
+                | Refusal::PlanAsk(_) => "it needs a yes first".to_owned(),
             };
             ChatError::refused(refusal.code(), message)
         }

@@ -44,6 +44,7 @@ fn export_bindings_constants() {
     let chat_limits = [
         ("message", ChatLimits::MESSAGE as u64),
         ("microUsd", ChatLimits::MICRO_USD),
+        ("planRequests", ChatLimits::PLAN_REQUESTS),
         ("rate", ChatLimits::RATE),
         ("page", u64::from(ChatLimits::PAGE)),
         ("clientId", ChatLimits::CLIENT_ID as u64),
@@ -167,7 +168,7 @@ fn export_bindings_constants() {
          export const ICONS: readonly Icon[] = {icons};\n\n\
          /** The most a client may send. Lengths count code points, as `[...text].length` does. */\n\
          export const LIMITS = {{ {limits} }} as const;\n\n\
-         /** The same for the chat. `microUsd` is the largest limit, `rate` the highest price. */\n\
+         /** The same for the chat. `microUsd` and `planRequests` are the largest limits, `rate` the highest price. */\n\
          export const CHAT_LIMITS = {{ {chat_limits} }} as const;\n\n\
          /** The same for repositories. `setup` is the length of the command. */\n\
          export const WORKSPACE_LIMITS = {{ {workspace_limits} }} as const;\n\n\

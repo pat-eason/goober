@@ -51,6 +51,7 @@ import {
   useBegun,
   useConversation,
   useDraft,
+  useHasWords,
   useShown,
   useUnsent,
   useWanted,
@@ -450,14 +451,19 @@ function Going(line: Talkers) {
       />
     );
   }
+  return <Answering key={burst.id} line={line} burst={burst} />;
+}
+
+function Answering({ line, burst }: { line: Talkers; burst: Burst }) {
+  const { conversation, participants } = line;
   const { last, next } = answering(line, burst);
+  const hasBegun = useHasWords(conversation, last?.id ?? "");
   return (
     <Writing
-      key={burst.id}
       conversation={conversation}
       burst={burst}
-      now={last && find(last.agent_id)}
-      reply={last?.id}
+      now={last && participants.find(({ id }) => id === last.agent_id)}
+      hasBegun={hasBegun}
       next={next}
     />
   );

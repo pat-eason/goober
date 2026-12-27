@@ -513,7 +513,8 @@ fn decisions_prompt_line() {
     let system = |request: &Value| request["system"].as_array().expect("a list").clone();
     let price =
         |app: &mut Follower| app.value("project.decisions_suggest_price", json!({"id": project}));
-    assert_eq!(price(&mut app), json!({"sessions": 0, "micro_usd": 0}));
+    let none = json!({"sessions": 0, "micro_usd": 0, "on_plan": false});
+    assert_eq!(price(&mut app), none);
     assert_eq!(
         app.value("project.get", json!({"id": project}))["decisions_suggest"],
         true
@@ -546,7 +547,8 @@ fn decisions_prompt_line() {
     let sql = "SELECT context_tokens FROM message WHERE author = 'agent'
                ORDER BY placed_seq DESC LIMIT 1";
     let tokens = app.number(sql);
-    assert_eq!(price(&mut app), json!({"sessions": 1, "micro_usd": tokens}));
+    let all = json!({"sessions": 1, "micro_usd": tokens, "on_plan": false});
+    assert_eq!(price(&mut app), all);
     let set = |app: &mut Follower, what: &str, on: bool| {
         let mut params = json!({"id": project});
         params[format!("{what}_suggest")] = json!(on);

@@ -74,6 +74,10 @@ export type DraftMerge = {
    * could cost more by now, nothing is sent.
    */
   shown_micro_usd: number | null;
+  /**
+   * What `on_plan` was. Left out, it is false.
+   */
+  shown_on_plan?: boolean;
 };
 
 /**
@@ -85,10 +89,15 @@ export type DraftPrices = {
    */
   agent_id: string;
   /**
-   * The most each can cost. Null for a model without a price.
+   * The most each can cost. Null for a model without a price, or when a plan
+   * pays.
    */
   recap_micro_usd: number | null;
   handoff_micro_usd: number | null;
+  /**
+   * A plan of the user's pays: each is one request and has no amount.
+   */
+  on_plan: boolean;
 };
 
 /**

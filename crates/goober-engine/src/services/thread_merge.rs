@@ -142,10 +142,14 @@ impl ThreadMerges {
             let place = place(&found.thread)?;
             let instructions = [RECAP_INSTRUCTION, HANDOFF_INSTRUCTION];
             let prices = self.chat.draft_prices(place, instructions).await?;
-            found.draft = prices.map(|(agent, [recap, handoff])| DraftPrices {
-                agent_id: agent.to_string(),
-                recap_micro_usd: recap,
-                handoff_micro_usd: handoff,
+            found.draft = prices.map(|costs| {
+                let [recap, handoff] = costs.micro_usd;
+                DraftPrices {
+                    agent_id: costs.agent.to_string(),
+                    recap_micro_usd: recap,
+                    handoff_micro_usd: handoff,
+                    on_plan: costs.on_plan,
+                }
             });
         }
         Ok(preview)
@@ -167,7 +171,7 @@ impl ThreadMerges {
             purpose,
             agent: None,
             instruction: instruction.to_owned(),
-            shown: Shown(params.shown_micro_usd),
+            shown: Shown::of(params.shown_micro_usd, params.shown_on_plan),
         };
         let done = self.chat.draft(draft).await?;
         Ok(Versioned {
