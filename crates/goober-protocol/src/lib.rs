@@ -35,6 +35,7 @@ pub mod terminal;
 pub mod thread_merge;
 pub mod threads;
 pub mod work_layout;
+pub mod work_overview;
 pub mod workspace;
 
 #[cfg(test)]

@@ -1,7 +1,10 @@
 import type { Outcome } from "@goober/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { nameOf } from "../../renderer/tools/names.ts";
 import { type Desktop, Notifier, TOGETHER_MS } from "./notifier.ts";
 import type { Waiting } from "./watch.ts";
+
+const TITLE = `${nameOf("claude")} waits for your answer`;
 
 interface Shown {
   title: string;
@@ -56,7 +59,7 @@ const item = (id: string, more: Partial<Waiting> = {}): Waiting => ({
   id,
   version: "1",
   kind: "run_asks",
-  title: "A build waits for an answer",
+  title: TITLE,
   project: id,
   session: null,
   ...more,
@@ -69,9 +72,7 @@ const pause = () => vi.advanceTimersByTimeAsync(TOGETHER_MS);
 
 test("the first comes at once, and what follows within five seconds in one", async () => {
   await there(item("a"));
-  expect(shown).toMatchObject([
-    { title: "A build waits for an answer", body: "a", silent: true },
-  ]);
+  expect(shown).toMatchObject([{ title: TITLE, body: "a", silent: true }]);
   const items = [item("a")];
   for (const id of "bcdefghij") {
     items.push(item(id));
@@ -80,7 +81,7 @@ test("the first comes at once, and what follows within five seconds in one", asy
   expect(shown).toHaveLength(1);
   await pause();
   expect(shown.map(({ title }) => title)).toEqual([
-    "A build waits for an answer",
+    TITLE,
     "9 things wait for you",
   ]);
   await pause();

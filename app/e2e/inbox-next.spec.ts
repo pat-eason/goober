@@ -169,7 +169,7 @@ test("inbox_next_home: back on Home the same one is open", async ({ ws }) => {
   await waitsFor(ws, "run_asks");
   await knows(ws, 2);
   await come(page);
-  await expect(heading(page)).toHaveText("A build waits for an answer");
+  await expect(heading(page)).toHaveText("Claude Code waits for your answer");
   // They have this one in front of them, and the next one is another one.
   await desk.press(NEXT);
   await expect(heading(page)).toHaveText("Which color?");

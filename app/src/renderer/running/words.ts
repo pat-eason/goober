@@ -41,7 +41,12 @@ export function stoppedWords(tool: string, at: number, now: number): string {
 }
 
 const ASKS: readonly string[] = ["needs_you"];
-const WORKS: readonly string[] = ["starting", "working", "working_background"];
+/** It is at work, and can change files. */
+export const WORKS: readonly string[] = [
+  "starting",
+  "working",
+  "working_background",
+];
 const IS_DONE: readonly string[] = ["done", "errored"];
 
 /** A line can break between two of these, and not in one. */

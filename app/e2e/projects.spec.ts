@@ -306,7 +306,7 @@ test("worktree: a project in one can be used, whatever became of its folder", as
   const fine = await create("pricing");
   await expect.poll(() => state(fine.id)).toBe("ready");
   await ws.open("projects", "project", fine.id, "page");
-  await expect(page.locator(".facts")).toContainText("goober/pricing");
+  await expect(page.locator(".fact-branch")).toHaveText("goober/pricing");
   await expect(page.getByText("not isolated")).toHaveCount(0);
   await expect(line).toHaveCount(0);
 

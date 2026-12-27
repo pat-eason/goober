@@ -127,6 +127,21 @@ pub(super) fn read(
     }))
 }
 
+/// The same without what people wrote at GitHub.
+pub(super) fn without_texts(mut read: Box<PrRead>) -> Box<PrRead> {
+    read.notes.clear();
+    if let Some(it) = &mut read.pull_request {
+        it.title.clear();
+        it.base.clear();
+        it.link = None;
+    }
+    if let Some(it) = &mut read.checks {
+        it.list.clear();
+        it.more = None;
+    }
+    read
+}
+
 fn is_old(read_at: i64, now: i64) -> bool {
     let age = now.saturating_sub(read_at);
     !(-BACK..=OLD).contains(&age)

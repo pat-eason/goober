@@ -12,7 +12,7 @@ import { OpenItem } from "./item.tsx";
 import { gistOf, ProjectOf, What } from "./line.tsx";
 import { Since, State, StateOfAll, useTime } from "./state.tsx";
 import type { List } from "./view.ts";
-import { GROUPS, headline } from "./words.ts";
+import { GROUPS, headline, titleOf } from "./words.ts";
 
 /** So many lines at first. More of them would push everything else away. */
 const FEW = 6;
@@ -122,7 +122,7 @@ function Line({
       onClick={() => open(item.id)}
     >
       <State item={item} isOver={isOver} />
-      <What title={item.title} about={gistOf(item)} />
+      <What title={titleOf(item)} about={gistOf(item)} />
       <ProjectOf id={item.project_id} />
       {isOver ? (
         <span className="soft">over</span>

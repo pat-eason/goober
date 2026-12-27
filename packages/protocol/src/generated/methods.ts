@@ -206,6 +206,7 @@ export const METHODS = [
   "thread.restore",
   "usage.session",
   "usage.today",
+  "work.overview",
   "work_layout.adopt",
   "work_layout.elsewhere",
   "work_layout.file_ref",

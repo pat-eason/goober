@@ -55,10 +55,7 @@ fn inbox_decision_answer() {
     assert_eq!(item["detail"], json!({ "decision": decision }));
     assert_eq!(item["class"], 3);
     assert_eq!(item["title"], "A decision waits for you");
-    assert_eq!(
-        item["waits"],
-        "It stays open until you choose. A build that starts before is told that it is open."
-    );
+    assert_eq!(item["waits"], "It stays open until you choose.");
     let about = &item["about"];
     assert_eq!(about["decision_id"], decision["id"]);
     assert_eq!(
@@ -78,7 +75,7 @@ fn inbox_decision_answer() {
         (&item["project_id"], &item["note"]),
         (&json!(project), &Value::Null)
     );
-    let does = "Makes this your decision and tells the agents there. None of them has to reply.";
+    let does = "Makes this your decision and tells the agents there.";
     let offers = [1, 2].map(
         |at| json!({"answer": choose(at), "label": format!("Choose answer {at}"), "does": does}),
     );
