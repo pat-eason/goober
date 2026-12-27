@@ -405,6 +405,12 @@ async fn an_answer_has_room() {
         assert_eq!(found, lines, "with {most} bytes");
     }
 
+    // Lines that are short are no reason to give more of them.
+    let short = desk.user_creates("Short", &"Bean.\n".repeat(400)).await;
+    let (text, _) = ask(&desk, &mut writing(&desk), from(&short, None, Some(400))).await;
+    assert!(text.contains("\nVersion 1, lines 1 to 300 of 400.\n"));
+    assert!(text.ends_with("\nThe document goes on. Use from_line 301 to read more."));
+
     // One line that is longer than an answer is cut, and says so.
     let long = desk
         .user_creates("One line", &"\u{1f331}".repeat(16_000))
@@ -636,6 +642,10 @@ fn docs_say_what_agents_can_write() {
             .to_owned(),
         format!("A reply can write to documents {CHANGES} times"),
         format!("and at most {} KiB", TEXT / 1024),
+        format!(
+            "gives at most {LINES} lines and {} KiB",
+            TEXT_PER_CALL / 1024
+        ),
     ] {
         assert_eq!(security.matches(&phrase).count(), 1, "{phrase}");
     }
