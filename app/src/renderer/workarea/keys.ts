@@ -116,6 +116,21 @@ export const KEYS: Readonly<Record<Action, Key>> = {
   drawer: { key: "b", code: "KeyB", option: true },
 };
 
+const NUMBERED = [
+  "tab_1",
+  "tab_2",
+  "tab_3",
+  "tab_4",
+  "tab_5",
+  "tab_6",
+  "tab_7",
+  "tab_8",
+] as const satisfies readonly TabChoice[];
+
+/** The key that leads to the tab at this place, if there is one. */
+export const keyOfTab = (at: number, count: number): TabChoice | undefined =>
+  NUMBERED[at] ?? (at === count - 1 ? "last_tab" : undefined);
+
 type Pressed = Pick<
   KeyboardEvent,
   "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"

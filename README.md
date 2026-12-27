@@ -22,6 +22,7 @@ after that. See [docs/ROADMAP.md](docs/ROADMAP.md).
 - [Website and manual](https://pat-eason.github.io/goober-web/), describing
   version one as it is designed
 - [Installing, updating and removing it](docs/INSTALL.md)
+- [Keys](docs/KEYS.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security model](docs/SECURITY.md)
 - [Roadmap](docs/ROADMAP.md)

@@ -275,6 +275,14 @@ test("session_and_tab_keys: to a tab by its number, and the last one with 9", as
     desk.terminal("Terminal 3").locator(".xterm-helper-textarea"),
   ).toBeFocused();
 
+  // Whoever holds Command sees which number a tab has, also in a terminal.
+  const { page } = ws;
+  const numbers = page.locator(".tab-number");
+  await page.keyboard.down("Meta");
+  await expect(numbers).toHaveText(["1", "2", "3", "4"]);
+  await page.keyboard.up("Meta");
+  await expect(numbers).toHaveCount(0);
+
   await chooseInMenu(ws, "tab-1");
   await desk.shows(`[${SESSION}] Terminal 1 Terminal 2 | [Terminal 3]`);
   await chooseInMenu(ws, "last-tab");

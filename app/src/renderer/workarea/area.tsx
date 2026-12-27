@@ -39,8 +39,8 @@ import { canUndo, type Made, makeMove, undoMove } from "./drag/moves.ts";
 import type { PreviewProps } from "./drag/preview.tsx";
 import { tellOf, useUndoKey } from "./drag/undo.ts";
 import { isolated, landedWords, movedWords } from "./drag/words.ts";
-import { useKeptFocus, useKeys } from "./keyboard.ts";
-import type { AreaAction } from "./keys.ts";
+import { useHeldCommand, useKeptFocus, useKeys } from "./keyboard.ts";
+import { type AreaAction, keyOfTab } from "./keys.ts";
 import {
   type Doubt,
   factsOf,
@@ -535,6 +535,7 @@ function Panes({
     list: () => open({ is: "list", at: atRow(".tab-more"), start: undefined }),
   };
   useKeys(act, front !== undefined);
+  const showsNumbers = useHeldCommand();
 
   // The keyboard ----------------------------------------------------------------
 
@@ -629,6 +630,13 @@ function Panes({
             tip={tips.open && { id: tipId, tab: tips.open.id }}
             idOf={idOf}
             tips={tips}
+            keyOf={({ id }) =>
+              keyOfTab(
+                inReach.findIndex((tab) => tab.id === id),
+                inReach.length,
+              )
+            }
+            showsNumbers={showsNumbers}
             show={show}
             close={close}
             menu={stack.id === inUse ? overlay?.is : undefined}

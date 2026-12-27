@@ -56,7 +56,7 @@ export function useLineFor(
 }
 
 /**
- * The state of a project's folder in words.The engine only looks for it when
+ * The state of a project's folder in words. The engine only looks for it when
  * somebody asks, so whoever shows this asks. What it finds comes as an event.
  */
 export function useFolder(project: Project) {

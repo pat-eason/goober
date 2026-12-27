@@ -5,6 +5,7 @@ import {
   actionOf,
   isKeptFromPrograms,
   KEYS,
+  keyOfTab,
   shortcutOf,
   signsOf,
 } from "./keys.ts";
@@ -171,6 +172,18 @@ test("every key finds what it is for, also where another keyboard has it", () =>
     else if (/^[a-z]$/.test(key))
       expect(actionOf({ key, code: "KeyQ", ...held })).toBe(action);
   }
+});
+
+test("the number of a tab is that of the key that leads there", () => {
+  const numbers = (count: number) =>
+    Array.from({ length: count }, (_, at) => {
+      const action = keyOfTab(at, count);
+      return action && KEYS[action].key;
+    });
+  expect(numbers(3)).toEqual(["1", "2", "3"]);
+  expect(numbers(9).at(-1)).toBe("9");
+  // The last one always has a key, and those before it from the ninth on don't.
+  expect(numbers(11).slice(7)).toEqual(["8", undefined, undefined, "9"]);
 });
 
 test("a key is written as macOS has it, and for a screen reader", () => {

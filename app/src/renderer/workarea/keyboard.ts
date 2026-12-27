@@ -1,6 +1,6 @@
 // Where the keyboard is, and what its keys do in the work area.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Action, actionOf, KEYS } from "./keys.ts";
 
 /** A text field where the arrows with Command move the cursor. */
@@ -51,6 +51,43 @@ export function useKeys(
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+}
+
+/** Long enough that nobody sees it who only presses Command with another key. */
+const HELD_MS = 500;
+
+/** Whether Command is held down alone, as by somebody who looks for its keys. */
+export function useHeldCommand(): boolean {
+  const [isHeld, setHeld] = useState(false);
+  useEffect(() => {
+    let timer: number | undefined;
+    const end = () => {
+      window.clearTimeout(timer);
+      setHeld(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat && event.key === "Meta") return;
+      end();
+      const isAlone = !event.shiftKey && !event.altKey && !event.ctrlKey;
+      if (event.key === "Meta" && isAlone && !isAsking())
+        timer = window.setTimeout(() => setHeld(true), HELD_MS);
+    };
+    // First of all, because a terminal keeps some of them for itself. The window
+    // doesn't hear that Command is let go once another app is in front.
+    const first = { capture: true };
+    window.addEventListener("keydown", onKey, first);
+    window.addEventListener("keyup", end, first);
+    window.addEventListener("pointerdown", end, first);
+    window.addEventListener("blur", end);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey, first);
+      window.removeEventListener("keyup", end, first);
+      window.removeEventListener("pointerdown", end, first);
+      window.removeEventListener("blur", end);
+    };
+  }, []);
+  return isHeld;
 }
 
 /**
