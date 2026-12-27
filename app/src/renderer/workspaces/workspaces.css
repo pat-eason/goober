@@ -2,6 +2,8 @@
 
 /* A form with what comes of it beside it, or below it where there is no room. */
 .page:has(.making) {
+  /* The button of the form is seen in a small window as well. */
+  gap: var(--space-4);
   max-width: 1040px;
 }
 

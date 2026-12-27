@@ -49,6 +49,8 @@ export interface Entry {
   about: Searchable;
   /** A page of settings, and not one of them. */
   isPage?: boolean;
+  /** What the user calls the thing that its own name ends with. */
+  of?: Searchable;
 }
 
 /** Whom one can ask, once there is somebody. */
@@ -115,10 +117,13 @@ export const firstOf = (listing: Listing): Row | undefined =>
  *    then the one that somebody is typing stays on top until it is complete.
  * 1. All the words are in its name.
  * 2. They are somewhere else.
+ * 3. They are what the user calls the thing that it is for. Whoever types only
+ *    that wants the thing, or what was said about it.
  */
-type Rank = readonly [0 | 1 | 2, number];
+type Rank = readonly [0 | 1 | 2 | 3, number];
 
 const REST: Rank = [2, 0];
+const LAST: Rank = [3, 0];
 
 function rankOf(
   words: readonly string[],
@@ -140,15 +145,19 @@ function rankEntries(
   words: readonly string[],
 ): ReadonlyMap<"setting" | "action", Ranked[]> {
   // "Limit" is another word for one setting and in the name of others. Then the
-  // name says more, or somebody who means money gets the number of builds.
-  const isInName = entries.some(({ label }) => label.hasAll(words));
+  // name says more, or somebody who means money gets the number of builds. A
+  // project can be called anything, and changes nothing about that.
+  const isInName = entries.some(({ label, of }) => !of && label.hasAll(words));
   const found = entries.flatMap((entry) => {
     const ranked = rankEntry(entry, words, isInName);
     if (ranked === undefined) return [];
     // A word that is in many names means the place that has all of them.
     const isNamed = entry.label.hasAll(words);
     const by = isNamed ? (entry.isPage ? 0 : 1) : 2;
-    const isBegun = entry.label.begins(words) && !entry.label.is(words);
+    const isBegun =
+      ranked.rank !== LAST &&
+      entry.label.begins(words) &&
+      !entry.label.is(words);
     return [{ ...ranked, by, isBegun }];
   });
   // The shortest name is on top only once it is complete. Until then they stay
@@ -163,7 +172,7 @@ function rankEntries(
 }
 
 function rankEntry(
-  { id, kind, label, synonyms, about }: Entry,
+  { id, kind, label, synonyms, about, of }: Entry,
   words: readonly string[],
   isInName: boolean,
 ): Ranked | undefined {
@@ -188,7 +197,7 @@ function rankEntry(
     about: about.marked(known || label.hasAll(words) ? [] : words),
     known: known?.marked(words),
   };
-  return { row, rank };
+  return { row, rank: of?.hasAll(words) ? LAST : rank };
 }
 
 /** The entries that somebody meant whose finger slipped, the best first. */

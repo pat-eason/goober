@@ -1,9 +1,9 @@
 // What the app itself has to offer: every setting, every page of the settings,
 // and the places and beginnings that somebody looks for by name.
 //
-// Return does what the row says and nothing with more to it. No entry spends
-// money, sends something or deletes. One that leads to such a thing opens the
-// place that has its own question.
+// Return does what the row says and nothing with more to it. No entry sends
+// something or deletes. One that leads to such a thing opens the place that has its
+// own question. A coding tool starts from here by its name: see work.ts.
 
 import { SETTINGS, type SettingInfo } from "@goober/protocol";
 import type { ReactNode } from "react";
@@ -16,11 +16,13 @@ import { call } from "../shell/engine.ts";
 import { go } from "../shell/routes.ts";
 import type { Entry } from "./data/results.ts";
 import { Searchable } from "./data/words.ts";
+import { workOf } from "./work.ts";
 
 /** Where the user is, for what is made there. */
 export interface Here {
   channel?: string | undefined;
   project?: string | undefined;
+  session?: string | undefined;
 }
 
 export interface Own extends Entry {
@@ -264,6 +266,9 @@ export const OWN: readonly Own[] = [
 
 const byKey = new Map(OWN.map((own) => [`${own.kind} ${own.id}`, own]));
 
+const ACTION = "action ";
+
 /** What belongs to a row of the list. */
-export const ownOf = (row: { key: string }): Own | undefined =>
-  byKey.get(row.key);
+export const ownOf = ({ key }: { key: string }): Own | undefined =>
+  byKey.get(key) ??
+  (key.startsWith(ACTION) ? workOf(key.slice(ACTION.length)) : undefined);

@@ -52,6 +52,11 @@ export const placeOf = {
   /** The same for somebody who was sent, with the way back to there. */
   newProjectFor: (channel: string | undefined, from: readonly string[]) =>
     addressOf(PROJECTS, "new-project", channel ?? "any", ...from),
+  /** With this repository chosen. */
+  newProjectIn: (repository: string) =>
+    addressOf(PROJECTS, "new-project-in", repository),
+  /** With a coding tool chosen that opens in it. */
+  newProjectWithTool: addressOf(PROJECTS, "new-project-with-tool"),
   newSession: (project?: string) =>
     addressOf(PROJECTS, "new-session", ...(project ? [project] : [])),
   /**

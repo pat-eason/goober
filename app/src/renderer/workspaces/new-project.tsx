@@ -93,14 +93,24 @@ import "./workspaces.css";
 const TITLE = "New project";
 const NO_BASE = "Choose what the branch starts from.";
 
+/** What somebody has said already by the way they came here. */
+interface Wish {
+  /** The one that is chosen at first. */
+  repository?: string | undefined;
+  /** They want to work with a coding tool. */
+  withTool?: boolean | undefined;
+}
+
 /** `from` is where somebody was sent from, to go on there once it is made. */
 export function NewProject({
   channel: wanted,
-  from,
+  from = [],
+  repository,
+  withTool,
 }: {
-  channel: string;
-  from: readonly string[];
-}) {
+  channel?: string;
+  from?: readonly string[];
+} & Wish) {
   const way = useWayBack(from);
   return (
     <>
@@ -112,6 +122,8 @@ export function NewProject({
       >
         <ProjectForm
           channel={wanted}
+          repository={repository}
+          withTool={withTool}
           cancel={way?.href ?? placeOf.home}
           isSent={way !== undefined}
           done={({ project: id, name, then, session }) => {
@@ -157,18 +169,20 @@ interface Made {
 /** The form without a page around it. */
 export function ProjectForm({
   channel: wanted,
+  repository: wantedRepository,
+  withTool = false,
   cancel,
   isSent = false,
   done,
 }: {
   /** The channel that is chosen at first, if it is there. */
-  channel?: string;
+  channel?: string | undefined;
   /** The way out that makes nothing. */
   cancel: string;
   /** Somebody goes back to where they came from after this. */
   isSent?: boolean;
   done: (made: Made) => void;
-}) {
+} & Wish) {
   /** What could not be made a moment ago. */
   const [unmade] = useState(takeUnmade);
   const draft = unmade?.draft;
@@ -181,7 +195,9 @@ export function ProjectForm({
   );
   const [kind, setKind] = useState<Kind>("repository");
   const [chosenChannel, setChannel] = useState(draft?.channel ?? wanted);
-  const [chosenRepository, setRepository] = useState(draft?.repository);
+  const [chosenRepository, setRepository] = useState(
+    draft?.repository ?? wantedRepository,
+  );
   const [name, setName] = useState(draft?.name);
   const [newChannel, setNewChannel] = useState(FIRST_CHANNEL);
   const channel =
@@ -207,6 +223,7 @@ export function ProjectForm({
         agents: everybody.map(({ id }) => id),
       });
     },
+    withTool,
     cancel,
     isSent,
     done,
@@ -284,6 +301,7 @@ interface Common {
   setNewChannel: (name: string) => void;
   /** The one that is chosen, or a new one. */
   channelId: () => Promise<string>;
+  withTool: boolean;
   cancel: string;
   isSent: boolean;
   done: (made: Made) => void;
@@ -349,7 +367,7 @@ const nameOfFolder = (path: string): string =>
 function InFolder(common: Common) {
   const [path, setPath] = useState<string>();
   const name = common.name ?? (path === undefined ? "" : nameOfFolder(path));
-  const { offered, usual } = useThen(undefined);
+  const { offered, usual } = useThen(undefined, common.withTool);
   const [chosen, setThen] = useState<Then>();
   const then = chosen ?? usual;
   const dialog = useAction();
@@ -417,7 +435,12 @@ function InFolder(common: Common) {
                 "Shown in the sidebar. The folder keeps its name.",
               )}
               {!common.isSent && (
-                <ThenOpen value={then} offered={offered} onChoose={setThen} />
+                <ThenOpen
+                  value={then}
+                  offered={offered}
+                  withTool={common.withTool}
+                  onChoose={setThen}
+                />
               )}
             </>
           );
@@ -465,7 +488,7 @@ function FromRepository({
   const setup = useSetup(id);
   const projects = useAll("projects");
   const habit = useHabit(id);
-  const { offered, usual } = useThen(habit.opens);
+  const { offered, usual } = useThen(habit.opens, common.withTool);
   const draft = unmade?.draft;
   const [chosenThen, setThen] = useState(draft?.opens);
   const then = chosenThen ?? usual;
@@ -691,7 +714,12 @@ function FromRepository({
               problem={problem}
             />
             {!common.isSent && (
-              <ThenOpen value={then} offered={offered} onChoose={setThen} />
+              <ThenOpen
+                value={then}
+                offered={offered}
+                withTool={common.withTool}
+                onChoose={setThen}
+              />
             )}
             {draft !== undefined && draft.message.trim() !== "" && (
               <p className="note">

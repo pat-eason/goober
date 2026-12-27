@@ -95,6 +95,9 @@ const all = () => mirror.state().things.repositories;
 export const useRepositories = (): ReadonlyMap<string, RepositoryEntry> =>
   useSyncExternalStore(watch, all, all);
 
+/** The same for once, for somebody who has them on the screen already. */
+export const readRepositories = all;
+
 export function useRepository(
   id: string | null | undefined,
 ): RepositoryEntry | undefined {

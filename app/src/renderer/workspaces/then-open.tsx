@@ -4,6 +4,7 @@
 import type { CodingRun } from "@goober/protocol";
 import { useId } from "react";
 import { useAll } from "../nav/data/workspace.ts";
+import { placeOf } from "../nav/places.ts";
 import { type Looks, useTools } from "../tools/found.ts";
 import {
   isRunnable,
@@ -31,20 +32,34 @@ function lastTool(runs: Iterable<CodingRun>): Runnable | undefined {
   return last && isRunnable(last.tool) ? last.tool : undefined;
 }
 
-/** What can be chosen, and what is chosen while the user has said nothing. */
-export function useThen(before: Then | undefined): {
+/**
+ * What can be chosen, and what is chosen while the user has said nothing. With
+ * `withTool` they came for a coding tool, so it is one if there is any.
+ */
+export function useThen(
+  before: Then | undefined,
+  withTool: boolean,
+): {
   offered: readonly Then[];
   usual: Then;
 } {
-  const tools = installed(useTools());
+  const looks = useTools();
+  const tools = installed(looks);
   const agents = [...useAll("agents").values()].some((it) => !it.archived);
   const preferred = useUsualTool(undefined);
   const offered: readonly Then[] = [...tools, "terminal", "talk"];
-  const last = lastTool(useRuns().values()) ?? preferred;
+  const last = lastTool(useRuns().values());
+  // Whoever has never used one here may not have one, and Enter is quick.
+  const others = [preferred, ...tools].filter(
+    (tool) => withTool || looks[tool].found?.is === "ready",
+  );
   const usual =
-    [before, last, ...tools].find(
-      (each) => each !== undefined && offered.includes(each),
-    ) ?? (agents ? "talk" : "terminal");
+    [before, last, ...others].find(
+      (each) =>
+        each !== undefined &&
+        offered.includes(each) &&
+        (isRunnable(each) || !withTool),
+    ) ?? (agents && !withTool ? "talk" : "terminal");
   return { offered, usual };
 }
 
@@ -58,13 +73,17 @@ const nameOf = (then: Then): string =>
 export function ThenOpen({
   value,
   offered,
+  withTool,
   onChoose,
 }: {
   value: Then;
   offered: readonly Then[];
+  /** They came for a coding tool, so it says why there is none to choose. */
+  withTool: boolean;
   onChoose: (then: Then) => void;
 }) {
   const name = useId();
+  const hasTool = offered.some((then) => then !== "talk" && isRunnable(then));
   return (
     <fieldset className="plain then-open">
       <legend className="label">Then open</legend>
@@ -81,6 +100,12 @@ export function ThenOpen({
           </label>
         ))}
       </div>
+      {withTool && !hasTool && (
+        <p className="note">
+          No coding tool was found on this Mac.{" "}
+          <a href={placeOf.tools}>Set one up</a>
+        </p>
+      )}
     </fieldset>
   );
 }

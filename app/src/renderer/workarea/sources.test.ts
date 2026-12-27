@@ -98,6 +98,8 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   expect(using(/\b(startIn|startHere|startThere)\(/)).toEqual([
     // An entry in the menu of a project or a session.
     "nav/row-menu.tsx",
+    // A row of the search that says so.
+    "search/work.ts",
     "session/start-in.ts",
     // A button below "Start with".
     "session/start-with.tsx",

@@ -26,6 +26,9 @@ import { goTo } from "../nav/places.ts";
 import { useHere } from "../nav/sidebar.tsx";
 import { Problem } from "../settings/parts/parts.tsx";
 import { call, useEngineStatus } from "../shell/engine.ts";
+import { lookOnce, useLooks } from "../tools/found.ts";
+import { useRepositories } from "../workspaces/data.ts";
+import { installed } from "../workspaces/then-open.tsx";
 import { browse } from "./data/browse.ts";
 import { Finder, type Found } from "./data/finder.ts";
 import type { Known } from "./data/known.ts";
@@ -46,6 +49,7 @@ import {
   addressOfThing,
   doesOf,
   isPlace,
+  openFound,
   openMessage,
   startAbout,
 } from "./go.ts";
@@ -54,6 +58,7 @@ import { List, optionId } from "./list.tsx";
 import { closeSearch, openDialog, useSearchState } from "./open.ts";
 import { Preview, useRead } from "./preview.tsx";
 import { useLastUsed } from "./recent.ts";
+import { workEntries } from "./work.ts";
 import "./search.css";
 
 /** Somebody to ask, and what happens then. The app has nobody like that yet. */
@@ -125,6 +130,24 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
     [sessions, projects, channels, agents],
   );
   const used = useLastUsed(sessions);
+  const repositories = useRepositories();
+  const looks = useLooks();
+  useEffect(lookOnce, []);
+  const entries = useMemo(
+    () => [
+      ...OWN,
+      ...workEntries({
+        projects: projects.values(),
+        repositories: repositories.values(),
+        tools: installed(looks),
+        here: here.project,
+        used: (used.order ?? []).flatMap(
+          (id) => sessions.get(id)?.project_id ?? [],
+        ),
+      }),
+    ],
+    [projects, repositories, looks, here.project, used.order, sessions],
+  );
 
   const [text, setText] = useState("");
   const [only, setOnly] = useState<Kind>();
@@ -137,18 +160,18 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             recent: used.order,
             here: here.session,
             beginnings: BEGINNINGS,
-            entries: OWN,
+            entries,
             known,
           })
         : arrange({
             text: found.text,
             only: found.only,
             results: found.results,
-            entries: OWN,
+            entries,
             known,
             asked: assistant,
           }),
-    [found, used.order, here.session, known, assistant],
+    [found, used.order, here.session, entries, known, assistant],
   );
   /** Whether the list is about what the field says. */
   const isCurrent = found.text === text && found.only === only;
@@ -229,6 +252,7 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
     if ("hit" in row) {
       const { kind, hit } = row;
       if (kind === "message") void show(hit.id);
+      else if (kind === "file") leave(() => void openFound(hit, here));
       else leave(() => goTo(addressOfThing(kind, hit)));
       return;
     }
@@ -566,9 +590,11 @@ function Notes({
             Nothing matches "<bdi>{text.trim()}</bdi>"
           </p>
           <p>
-            {kind
-              ? `Try All instead of just ${kind.label.toLowerCase()}, or fewer words.`
-              : "Try fewer words, or how one of them begins."}
+            {kind?.id === "file"
+              ? "Try fewer words. Goober knows the files of a project once you have opened its changes."
+              : kind
+                ? `Try All instead of just ${kind.label.toLowerCase()}, or fewer words.`
+                : "Try fewer words, or how one of them begins."}
           </p>
         </div>
       )}

@@ -46,6 +46,7 @@ import { Latest } from "./data/latest.ts";
 import { KINDS, type Row } from "./data/results.ts";
 import { Searchable } from "./data/words.ts";
 import { ownOf } from "./entries.ts";
+import { hasPlace } from "./go.ts";
 import { authorOf, By } from "./list.tsx";
 import { Marked } from "./text.tsx";
 
@@ -402,8 +403,9 @@ function Thing({
             <bdi className="code path">{marked(of.path)}</bdi>
           </p>
           <p className="note">
-            Goober finds files by name and doesn't show what is in them yet.
-            This opens the project.
+            {hasPlace({ project_id: of.project.id })
+              ? "Goober finds files by their name, and not by what is in them."
+              : "No session is open in this project, so this opens the project."}
           </p>
         </>
       );

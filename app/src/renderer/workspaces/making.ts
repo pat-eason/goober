@@ -52,15 +52,20 @@ async function isShown(area: Area): Promise<void> {
     await new Promise((done) => setTimeout(done, PAUSE_MS));
 }
 
-/** Take the user to a work area, and start something in it. */
+/** Take the user to a work area, unless they are there with one of its tabs. */
+export async function goToArea(address: string, area: Area): Promise<void> {
+  if (areaOnDisplay() !== area) goTo(address);
+  await isShown(area);
+}
+
+/** The same, and start something in it. */
 export async function goAndStart(
   address: string,
   area: Area,
   project: string,
   work: Work,
 ): Promise<void> {
-  if (location.hash !== address) goTo(address);
-  await isShown(area);
+  await goToArea(address, area);
   await startWork(area, project, work);
 }
 

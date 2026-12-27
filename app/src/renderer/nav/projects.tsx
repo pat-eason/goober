@@ -49,6 +49,10 @@ function Place({ rest }: { rest: readonly string[] }) {
       return <NewChannel />;
     case "new-project":
       return <NewProject channel={id} from={rest.slice(2)} />;
+    case "new-project-in":
+      return <NewProject key={id} repository={id} />;
+    case "new-project-with-tool":
+      return <NewProject key={kind} withTool />;
     case "new-session":
       return <StartScreen name="New session" project={id || undefined} />;
     default:
