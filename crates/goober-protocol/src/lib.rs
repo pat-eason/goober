@@ -23,6 +23,7 @@ pub mod inbox;
 pub mod litellm;
 pub mod message;
 pub mod models;
+pub mod plan_documents;
 pub mod pr_status;
 pub mod project_workspace;
 pub mod project_workspace_removal;

@@ -12,6 +12,7 @@
 //! Nothing runs while nobody asks for anything. The check at the start is done
 //! once.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,6 +29,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard, Semaphore};
 
 use super::Context;
 use super::chat::Chat;
+use super::plan_documents::{PlanDocuments, for_others};
 use super::threads::Threads;
 use super::workspace::{Rows, Workspace, WorkspaceError};
 use crate::connection::AppOrigin;
@@ -56,6 +58,10 @@ pub struct Search {
     pub(super) workspace: Workspace,
     /// The same for threads.
     pub(super) threads: Threads,
+    documents: PlanDocuments,
+    /// Who asks is the app. Nobody else gets a part of a plan document that can
+    /// have a key in it.
+    is_for_app: bool,
 }
 
 struct Inner {
@@ -88,6 +94,7 @@ impl Search {
         workspace: Workspace,
         chat: Chat,
         threads: Threads,
+        documents: PlanDocuments,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -101,6 +108,8 @@ impl Search {
             }),
             workspace,
             threads,
+            documents,
+            is_for_app: false,
         }
     }
 
@@ -112,6 +121,8 @@ impl Search {
             inner: Arc::clone(&self.inner),
             workspace: self.workspace.for_app(origin),
             threads: self.threads.for_app(origin),
+            documents: self.documents.clone(),
+            is_for_app: true,
         }
     }
 
@@ -128,7 +139,12 @@ impl Search {
             Ok::<_, StoreError>(goober_search::search(store, &query))
         });
         match done.await? {
-            Ok(found) => self.with_first_words(found).await,
+            Ok(mut found) => {
+                if !self.is_for_app {
+                    without_keys(&mut found);
+                }
+                self.with_first_words(found).await
+            }
             Err(SearchError::NoSuchChannel) => Err(no_such("channel_not_found", "channel")),
             Err(SearchError::NoSuchProject) => Err(no_such("project_not_found", "project")),
             Err(SearchError::Store(StoreError::Corrupt))
@@ -459,6 +475,21 @@ impl Search {
                 };
                 (project.seq, preview)
             }
+            SearchKind::PlanDocument => {
+                let found = self.documents.beginning(id, self.is_for_app).await?;
+                let (document, text, more) = found.value;
+                let session = match document.plan_session_id.clone() {
+                    Some(session) => Some(workspace.session(session).await?.value),
+                    None => None,
+                };
+                let preview = SearchPreview::PlanDocument {
+                    document,
+                    text,
+                    more,
+                    session,
+                };
+                (found.seq, preview)
+            }
         };
         Ok(Versioned { seq, value })
     }
@@ -490,6 +521,23 @@ impl Search {
         });
         let found: Result<_, StoreError> = found.await;
         Ok((path, found?.ok_or_else(missing)?))
+    }
+}
+
+/// What the user writes in a plan document can have a key in it, and only they
+/// get to see that. A part of a text can begin in the middle of one, where nobody
+/// would know it for a key. So there is no part, only which document it is.
+fn without_keys(found: &mut Found) {
+    let of_documents = found.groups.iter_mut();
+    let of_documents = of_documents.filter(|it| it.kind == SearchKind::PlanDocument);
+    for hit in of_documents.flat_map(|group| &mut group.hits) {
+        hit.excerpt = None;
+        if let Some(title) = &mut hit.title
+            && let Cow::Owned(shown) = for_others(&title.text)
+        {
+            title.text = shown;
+            title.marks.clear();
+        }
     }
 }
 

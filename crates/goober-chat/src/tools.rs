@@ -3,7 +3,8 @@
 //!
 //! A tool is something that a model asks for in a field of its own, apart from
 //! its words. Here is only what a tool is called, what it takes and what it can
-//! do at most. The engine does the work: this crate knows no files.
+//! do at most. The engine does the work: this crate knows no files and no
+//! documents.
 //!
 //! A new tool is a new value of [`Tool`]. It does not compile before it has an
 //! answer to each question here, the ones about what it reads and where that
@@ -11,7 +12,8 @@
 //! replies are read, not what is reserved.
 //!
 //! None of them starts a program, changes a file or sends anything to anybody
-//! but the agent's own provider (see docs/SECURITY.md, I3).
+//! but the agent's own provider (see docs/SECURITY.md, I3). Those that write
+//! change plan documents, which Goober keeps, and nothing else.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -48,7 +50,7 @@ pub(crate) const MOST_CALLS: usize = 16;
 
 /// The end of a request that allows no more calls.
 const LAST: &str = "No tool can be used any more for this reply. Answer now with what you have, \
-     and say what you did not get to look at.";
+     and say what you did not get to.";
 
 /// The same as the agent gets it, from the app.
 pub(crate) fn last() -> String {
@@ -61,6 +63,10 @@ pub enum Tool {
     ListFiles,
     ReadFile,
     SearchFiles,
+    ListDocuments,
+    ReadDocument,
+    CreateDocument,
+    EditDocument,
 }
 
 impl Tool {
@@ -71,28 +77,70 @@ impl Tool {
             Self::ListFiles => "list_files",
             Self::ReadFile => "read_file",
             Self::SearchFiles => "search_files",
+            Self::ListDocuments => "list_documents",
+            Self::ReadDocument => "read_document",
+            Self::CreateDocument => "create_document",
+            Self::EditDocument => "edit_document",
         }
     }
 
-    /// How long its arguments can be, in bytes. Paths, a few words and a few
-    /// numbers here.
+    /// How long its arguments can be, in bytes. A path or an id, a few words and
+    /// a few numbers, or the text that goes into a document.
     pub fn argument_limit(self) -> usize {
         match self {
-            Self::ListFiles | Self::ReadFile | Self::SearchFiles => 2 * 1024,
+            Self::ListFiles
+            | Self::ReadFile
+            | Self::SearchFiles
+            | Self::ListDocuments
+            | Self::ReadDocument => 2 * 1024,
+            Self::CreateDocument | Self::EditDocument => 12 * 1024,
+        }
+    }
+
+    /// Whether it opens files of the user, which takes their yes to that.
+    pub fn reads_files(self) -> bool {
+        match self {
+            Self::ListFiles | Self::ReadFile | Self::SearchFiles => true,
+            Self::ListDocuments
+            | Self::ReadDocument
+            | Self::CreateDocument
+            | Self::EditDocument => false,
+        }
+    }
+
+    /// Whether it is about plan documents, which takes the user's yes to that.
+    pub fn is_of_documents(self) -> bool {
+        match self {
+            Self::ListFiles | Self::ReadFile | Self::SearchFiles => false,
+            Self::ListDocuments
+            | Self::ReadDocument
+            | Self::CreateDocument
+            | Self::EditDocument => true,
         }
     }
 
     /// Whether it brings back something that only the user has.
     pub fn reads_private(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile | Self::SearchFiles => true,
+            Self::ListFiles
+            | Self::ReadFile
+            | Self::SearchFiles
+            | Self::ListDocuments
+            | Self::ReadDocument => true,
+            Self::CreateDocument | Self::EditDocument => false,
         }
     }
 
     /// Whether it brings back what strangers wrote, such as a web page.
     pub fn reads_strangers(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile | Self::SearchFiles => false,
+            Self::ListFiles
+            | Self::ReadFile
+            | Self::SearchFiles
+            | Self::ListDocuments
+            | Self::ReadDocument
+            | Self::CreateDocument
+            | Self::EditDocument => false,
         }
     }
 
@@ -101,14 +149,25 @@ impl Tool {
     /// out for the user's files.
     pub fn sends_out(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile | Self::SearchFiles => false,
+            Self::ListFiles
+            | Self::ReadFile
+            | Self::SearchFiles
+            | Self::ListDocuments
+            | Self::ReadDocument
+            | Self::CreateDocument
+            | Self::EditDocument => false,
         }
     }
 
     /// Whether it changes something that Goober keeps.
     pub fn writes_in_goober(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile | Self::SearchFiles => false,
+            Self::ListFiles
+            | Self::ReadFile
+            | Self::SearchFiles
+            | Self::ListDocuments
+            | Self::ReadDocument => false,
+            Self::CreateDocument | Self::EditDocument => true,
         }
     }
 
@@ -131,6 +190,25 @@ impl Tool {
                  matter. At most 50 lines are given and 2,000 files searched, and the answer says \
                  if there is more."
             }
+            Self::ListDocuments => {
+                "Lists the plan documents of this session: their ids and titles, how long they \
+                 are, who wrote in them last, and how many changes wait for the user."
+            }
+            Self::ReadDocument => {
+                "Reads a plan document of this session and gives its lines with their numbers and \
+                 with who wrote them. A long document is cut, and the answer says where, so that \
+                 from_line can go on from there."
+            }
+            Self::CreateDocument => {
+                "Begins a plan document in this session. To change one that is there already, use \
+                 edit_document. Write a long one in several steps: begin it here, and add the \
+                 rest with edit_document."
+            }
+            Self::EditDocument => {
+                "Changes a plan document of this session, by replacing passages or by adding to \
+                 the end. All the edits of a call are done, or none. If one of them changes \
+                 something that the user wrote or took, all of them wait for the user."
+            }
         }
     }
 
@@ -138,6 +216,8 @@ impl Tool {
     fn parameters(self) -> Value {
         let text = |about: &str| json!({"type": "string", "description": about});
         let number = |about: &str| json!({"type": "integer", "minimum": 1, "description": about});
+        let document =
+            text("The id of the document. Goober lists it at the end of the conversation.");
         let repository = text(
             "Which folder of the project, by its name. Only needed if the project has more than \
              one.",
@@ -178,6 +258,52 @@ impl Tool {
                 }),
                 json!(["query"]),
             ),
+            Self::ListDocuments => (json!({}), json!([])),
+            Self::ReadDocument => (
+                json!({
+                    "id": document,
+                    "from_line": number("The first line to give. Left out, it is line 1."),
+                    "lines": number("How many lines to give."),
+                }),
+                json!(["id"]),
+            ),
+            Self::CreateDocument => (
+                json!({
+                    "title": text("One line of at most 120 characters."),
+                    "text": text("How the document begins, as Markdown."),
+                }),
+                json!(["title", "text"]),
+            ),
+            Self::EditDocument => (
+                json!({
+                    "id": document,
+                    "base_version": number(
+                        "The version that you have read. If there is a newer one, nothing is \
+                         changed.",
+                    ),
+                    "edits": {
+                        "type": "array",
+                        "minItems": 1,
+                        "description": "Each has either old and new, or append.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "old": text(
+                                    "The passage to replace, letter for letter and without the \
+                                     line numbers. It has to be there exactly once, so name \
+                                     enough of it.",
+                                ),
+                                "new": text(
+                                    "What stands there instead. Empty to take the passage out.",
+                                ),
+                                "append": text("What to add at the end, on a line of its own."),
+                            },
+                            "additionalProperties": false,
+                        },
+                    },
+                }),
+                json!(["id", "base_version", "edits"]),
+            ),
         };
         json!({
             "type": "object",
@@ -199,6 +325,14 @@ impl Tool {
             Self::ListFiles => serde_json::from_str(text).ok().map(Arguments::ListFiles),
             Self::ReadFile => serde_json::from_str(text).ok().map(Arguments::ReadFile),
             Self::SearchFiles => serde_json::from_str(text).ok().map(Arguments::SearchFiles),
+            Self::ListDocuments => serde_json::from_str(text)
+                .ok()
+                .map(Arguments::ListDocuments),
+            Self::ReadDocument => serde_json::from_str(text).ok().map(Arguments::ReadDocument),
+            Self::CreateDocument => serde_json::from_str(text)
+                .ok()
+                .map(Arguments::CreateDocument),
+            Self::EditDocument => serde_json::from_str(text).ok().map(Arguments::EditDocument),
         }
     }
 }
@@ -211,6 +345,25 @@ pub enum Arguments {
     ListFiles(ListFiles),
     ReadFile(ReadFile),
     SearchFiles(SearchFiles),
+    ListDocuments(ListDocuments),
+    ReadDocument(ReadDocument),
+    CreateDocument(CreateDocument),
+    EditDocument(EditDocument),
+}
+
+impl Arguments {
+    /// Whose they are.
+    pub fn tool(&self) -> Tool {
+        match self {
+            Self::ListFiles(_) => Tool::ListFiles,
+            Self::ReadFile(_) => Tool::ReadFile,
+            Self::SearchFiles(_) => Tool::SearchFiles,
+            Self::ListDocuments(_) => Tool::ListDocuments,
+            Self::ReadDocument(_) => Tool::ReadDocument,
+            Self::CreateDocument(_) => Tool::CreateDocument,
+            Self::EditDocument(_) => Tool::EditDocument,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -246,6 +399,88 @@ pub struct SearchFiles {
     pub path: Option<String>,
 }
 
+/// Nothing: there is one plan, that of the agent's own session.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListDocuments {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadDocument {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lines: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateDocument {
+    pub title: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditDocument {
+    pub id: String,
+    pub base_version: u32,
+    pub edits: Vec<DocumentEdit>,
+}
+
+/// One change of a document.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged, try_from = "AnyEdit")]
+pub enum DocumentEdit {
+    Replace { old: String, new: String },
+    Append { append: String },
+}
+
+impl DocumentEdit {
+    /// How much text it puts into the document, in bytes.
+    pub fn written(&self) -> usize {
+        match self {
+            Self::Replace { new, .. } => new.len(),
+            Self::Append { append } => append.len(),
+        }
+    }
+}
+
+/// An edit as models write it. Some fill in every field and leave those empty
+/// that they don't mean.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnyEdit {
+    old: Option<String>,
+    new: Option<String>,
+    append: Option<String>,
+}
+
+impl TryFrom<AnyEdit> for DocumentEdit {
+    type Error = &'static str;
+
+    fn try_from(edit: AnyEdit) -> Result<Self, Self::Error> {
+        let is_empty = |text: &Option<String>| text.as_deref().is_none_or(str::is_empty);
+        match edit {
+            // An empty `new` takes the passage out, so it is not left out.
+            AnyEdit {
+                old: Some(old),
+                new: Some(new),
+                append,
+            } if !old.is_empty() && is_empty(&append) => Ok(Self::Replace { old, new }),
+            AnyEdit {
+                old,
+                new,
+                append: Some(append),
+            } if !append.is_empty() && is_empty(&old) && is_empty(&new) => {
+                Ok(Self::Append { append })
+            }
+            _ => Err("an edit has either old and new, or append"),
+        }
+    }
+}
+
 /// Tools that go together. There is one constructor for each set, and no way to
 /// put another one together or to add a tool to one:
 ///
@@ -259,6 +494,8 @@ pub struct ToolSet(Which);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Which {
     Files,
+    Plan,
+    FilesAndPlan,
 }
 
 impl ToolSet {
@@ -267,10 +504,47 @@ impl ToolSet {
         Self(Which::Files)
     }
 
+    /// To read and write the plan documents of the session and nothing else. It
+    /// opens no file, so it takes no yes to that.
+    pub fn plan() -> Self {
+        Self(Which::Plan)
+    }
+
+    /// Both: to look at the files and to write down what follows from them.
+    pub fn files_and_plan() -> Self {
+        Self(Which::FilesAndPlan)
+    }
+
     pub fn tools(self) -> &'static [Tool] {
         match self.0 {
             Which::Files => &[Tool::ListFiles, Tool::ReadFile, Tool::SearchFiles],
+            Which::Plan => &[
+                Tool::ListDocuments,
+                Tool::ReadDocument,
+                Tool::CreateDocument,
+                Tool::EditDocument,
+            ],
+            Which::FilesAndPlan => &[
+                Tool::ListFiles,
+                Tool::ReadFile,
+                Tool::SearchFiles,
+                Tool::ListDocuments,
+                Tool::ReadDocument,
+                Tool::CreateDocument,
+                Tool::EditDocument,
+            ],
         }
+    }
+
+    /// Whether an agent with these can look at files.
+    pub fn has_files(self) -> bool {
+        self.tools().iter().any(|it| it.reads_files())
+    }
+
+    /// Whether an agent with these can open a plan document. Only then is it told
+    /// which there are.
+    pub fn has_documents(self) -> bool {
+        self.tools().iter().any(|it| it.is_of_documents())
     }
 
     pub(crate) fn find(self, name: &str) -> Option<Tool> {

@@ -45,6 +45,7 @@ export const STILL_OPEN: readonly string[] = [
  * never added here, however hard it is to make a tool of it.
  */
 export const ONLY_THE_APP: readonly string[] = [
+  "docs.seen",
   "engine.ping",
   "events.subscribe",
   "events.unsubscribe",

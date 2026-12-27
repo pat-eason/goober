@@ -87,6 +87,11 @@ pub fn is_of_the_decisions(method: &str) -> bool {
     method.starts_with("decisions.") || others.contains(&method)
 }
 
+/// Those about plan documents have one in `plan_documents_private.rs`.
+pub fn is_of_the_plan_documents(method: &str) -> bool {
+    method.starts_with("docs.")
+}
+
 /// So have those about repositories and worktrees.
 pub fn is_of_the_worktrees(method: &str) -> bool {
     let is_one = method.starts_with("repository.") || method.starts_with("workspace.");

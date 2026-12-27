@@ -94,6 +94,10 @@ rebuildable from the log.
 - A message that tells the agents what the user [decided](DECISIONS.md) has no text.
   It says which version of the decision and which answer it is about, and what the
   agents read is made from those each time.
+- A [plan document](PLAN-DOCUMENTS.md) has each version of its text whole, and beside it
+  which lines were written in which version. That is noted with the version and never
+  found by comparing. Whoever changes one, and whatever they change, goes through one
+  function, `change` in `services/plan_documents/change.rs`, that knows who asks.
 
 ## Workspaces
 
@@ -205,21 +209,22 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   errors. Version one targets Anthropic, OpenAI, an OpenAI-compatible provider,
   and a LiteLLM proxy of the user's own. Origins are compiled in, except for that
   of the proxy; redirects are off.
-- **Agents have no tools that start a program or change anything.** Text goes in
+- **Agents have no tools that start a program or change a file.** Text goes in
   and text comes out; nothing parses agent output into commands. Each agent is told
   so in a fixed text (`goober-chat/src/abilities.rs`), so that it promises nothing
   it can't do.
-- **Tools that only look** are a closed list (`goober-chat/src/tools.rs`), with which
-  agents read the files of their project. A reply with tools takes several
-  requests, its rounds: the agent asks, the engine answers, and the agent goes on.
-  Each request is one of its own for the spending limits, and one function
-  (`reply_ceiling`) says what all of them can cost together. In the last one the
-  agent can't ask any more, so a reply always ends with an answer. Rounds are in
-  memory only.
+- **The tools** are a closed list (`goober-chat/src/tools.rs`): to look at the files
+  of the project, and to read and write [plan documents](PLAN-DOCUMENTS.md). A reply
+  with tools takes several requests, its rounds: the agent asks, the engine answers,
+  and the agent goes on. Each request is one of its own for the spending limits, and
+  one function (`reply_ceiling`) says what all of them can cost together. In the last
+  one the agent can't ask any more, so a reply always ends with an answer. Rounds are
+  in memory only.
   In the engine, `chat/reply.rs` goes from one request to the next, and
-  `chat/reading` has the rest: who may, how a file is looked at, and what is written
-  down of it. It is not turned on yet: `AGENT_READING_LIVE` there is false. The rules
-  are in [SECURITY.md](SECURITY.md#agents-reading-files).
+  `chat/reading` has who may, how a file is looked at, and what is written down of
+  it. Reading files is not turned on yet: `AGENT_READING_LIVE` there is false. The
+  rules are in [SECURITY.md](SECURITY.md#agents-reading-files). The tools for plan
+  documents are in `chat/documents.rs`, and so far no reply offers them.
   Which models can use tools stands beside the prices, in `prices.toml`. A model
   that refuses them gets the same request once more without, and that is remembered
   for the place where it is, so that not every reply begins with a refusal.

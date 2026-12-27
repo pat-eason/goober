@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::chat::{Burst, Message, UsageSession};
+use crate::plan_documents::PlanDocument;
 use crate::threads::Thread;
 use crate::workspace::{Agent, AgentDetails, ChatChannel, Project, Session, StoredText};
 
@@ -35,10 +36,13 @@ pub enum SearchKind {
     Agent,
     /// The path of a file in a workspace. What is in files is not searched.
     File,
+    /// The title and the newest text of a plan document. No older version is
+    /// found, and nothing that waits in it.
+    PlanDocument,
 }
 
 impl SearchKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Session,
         Self::Thread,
         Self::Message,
@@ -46,6 +50,7 @@ impl SearchKind {
         Self::Channel,
         Self::Agent,
         Self::File,
+        Self::PlanDocument,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -57,6 +62,7 @@ impl SearchKind {
             Self::Channel => "channel",
             Self::Agent => "agent",
             Self::File => "file",
+            Self::PlanDocument => "plan_document",
         }
     }
 
@@ -125,16 +131,17 @@ pub struct SearchHit {
     /// The title or name. Null for a message.
     pub title: Option<MarkedText>,
     /// For a message the part of it that matches, for an agent its handle, for
-    /// a file its path, and for a project or channel the part of its purpose
-    /// that matches, if one does.
+    /// a file its path, and for a project, a channel or a plan document the part
+    /// of its purpose or text that matches, if one does.
     pub excerpt: Option<MarkedText>,
     /// `open`, `closed` or `archived` for a session, a project, a channel and
-    /// an agent. The status of a thread, the state of a message, and for a file
-    /// the state of its workspace.
+    /// an agent. The status of a thread, the state of a message, for a file the
+    /// state of its workspace, and `active` or `archived` for a plan document.
     pub state: String,
     /// Where it is. Null where it is no part of one, and for the thing itself.
     pub channel_id: Option<String>,
     pub project_id: Option<String>,
+    /// Of a plan document the session whose plan it is in.
     pub session_id: Option<String>,
     pub session_title: Option<StoredText>,
     /// How the session began that a message or thread is in, when it has no
@@ -234,6 +241,16 @@ pub enum SearchPreview {
         /// The state of the workspace.
         state: String,
         project: Project,
+    },
+    PlanDocument {
+        document: PlanDocument,
+        /// How the newest text begins, with hidden characters written out. Ask
+        /// `docs.get` for all of it.
+        text: String,
+        /// There is more.
+        more: bool,
+        /// The one whose plan it is in.
+        session: Option<Session>,
     },
 }
 

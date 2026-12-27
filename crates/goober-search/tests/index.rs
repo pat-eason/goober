@@ -115,11 +115,18 @@ fn every_text_is_where_the_list_says() {
         .collect();
     let (mut found, mut kept_out) = (0, 0);
     for (name, id, canary) in world.texts() {
-        // Not a use of a column, but of two kinds of message and of a name that
-        // was replaced.
+        // Not a use of a column, but of two kinds of message, of a name that was
+        // replaced, and of what a document said before.
+        const NOT_FOUND: [&str; 5] = [
+            "notice",
+            "told",
+            "document first title",
+            "document first text",
+            "document text",
+        ];
         let uses = used.get(id.as_str()).map_or(&[][..], Vec::as_slice);
-        let finds = uses.iter().any(|what| !matches!(what, Use::Never(_)))
-            && !["notice", "told"].contains(&name);
+        let finds =
+            uses.iter().any(|what| !matches!(what, Use::Never(_))) && !NOT_FOUND.contains(&name);
         let pieces = canary.pieces_in(&index);
         if finds {
             let typed = canary.text.split(' ').next().expect("a word");
@@ -295,6 +302,36 @@ fn a_row_that_goes_takes_its_document_along() {
     };
     desk.store.write(write).expect("writes");
     assert_eq!(desk.lines("numbat"), ["project: [numbat]"]);
+}
+
+/// Only what a document says now, and all of that, however far down it is.
+#[test]
+fn a_document_is_found_by_its_newest_version() {
+    let desk = Desk::new();
+    let project = desk.place();
+    let long = "filler\n".repeat(MESSAGE_CHARS);
+    let first = format!("{long}bilby\n");
+    let document = desk.plan_document(&project, "Quokka plan", &first);
+    let found = desk.find("bilby");
+    let hit = &found.groups[0].hits[0];
+    assert_eq!((&*hit.id, &*hit.state), (document.as_str(), "active"));
+    assert_eq!(hit.project_id.as_deref(), Some(project.as_str()));
+    let excerpt = hit.excerpt.as_ref().expect("the part that matches");
+    let shown = common::marked(excerpt);
+    assert!(shown.starts_with("\u{2026}filler "), "{shown}");
+    assert!(shown.ends_with(" [bilby] "), "{shown}");
+    // By its title it is found without a part of its text.
+    assert_eq!(desk.lines("quokka"), ["plan_document: [Quokka] plan"]);
+
+    desk.plan_version(&document, "Numbat plan", "wombat\n");
+    for old in ["bilby", "filler", "quokka"] {
+        assert_eq!(desk.lines(old), [""; 0], "{old}");
+    }
+    assert_eq!(
+        desk.lines("wombat"),
+        ["plan_document: Numbat plan | [wombat] "]
+    );
+    assert_eq!(postings(desk.path()), expected(desk.path()));
 }
 
 #[test]
@@ -513,7 +550,28 @@ fn index_after_random_histories() {
                 "message" => ("body_content_id", ContentKind::MESSAGE),
                 _ => ("name_content_id", ContentKind::NAME),
             };
-            match dice.below(12) {
+            match dice.below(14) {
+                12 => {
+                    if let Some(project) = some(&mut dice, &rows, "project") {
+                        let document = desk.plan_document(&project, &text, "numbat");
+                        rows.entry("plan_document").or_default().push(document);
+                    }
+                }
+                13 => {
+                    if let Some(document) = some(&mut dice, &rows, "plan_document") {
+                        match dice.below(4) {
+                            0 => desk.purge("plan_document_version", "body_content_id", &{
+                                let sql = "SELECT id FROM plan_document_version
+                                   WHERE document_id = ?1 ORDER BY version DESC LIMIT 1";
+                                let newest: String = raw(desk.path())
+                                    .query_row(sql, [document.as_str()], |row| row.get(0))
+                                    .expect("reads");
+                                Id::parse(&newest).expect("an id")
+                            }),
+                            _ => desk.plan_version(&document, "wombat", &text),
+                        }
+                    }
+                }
                 0 => rows.entry("agent").or_default().push({
                     let handle = format!("a{turn}");
                     desk.agent(&handle, &text)

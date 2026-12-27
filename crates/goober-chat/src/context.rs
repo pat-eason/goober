@@ -14,7 +14,7 @@
 //! A thread is the conversation it branched from, up to the branch, followed by
 //! its own entries. See [`crate::threads::render`].
 
-use crate::abilities::FileAccess;
+use crate::abilities::{DocumentAccess, FileAccess};
 use crate::decision::Decision;
 use crate::names::{APP, AgentId, Handle};
 use crate::provider::ProviderRequest;
@@ -103,6 +103,8 @@ pub struct Viewer {
     pub about_user: String,
     /// What it is told that it can do. See [`crate::abilities`].
     pub files: FileAccess,
+    /// The same about plan documents.
+    pub documents: DocumentAccess,
     /// Ask it to suggest tasks. See [`crate::tasks_prompt`].
     pub suggest_tasks: bool,
     /// Ask it to bring questions to the user in a form that Goober reads.
@@ -134,7 +136,7 @@ pub enum Part {
     Conversation,
     /// What came back from threads.
     Threads,
-    /// Tasks and decisions.
+    /// Tasks and decisions, and which plan documents there are.
     Plan,
     /// What tools brought for the reply that is being written, with what the
     /// agent wrote in between. Nothing once the reply is there.
@@ -239,7 +241,7 @@ fn from_others(tag: &str, text: &str) -> Block {
 /// conversation, what the agent can do, how to suggest tasks and how to ask for a
 /// decision.
 fn instructions(viewer: &Viewer) -> Vec<(Part, String)> {
-    let mut parts = Vec::with_capacity(7);
+    let mut parts = Vec::with_capacity(8);
     if !viewer.persona.trim().is_empty() {
         parts.push((Part::Instructions, viewer.persona.clone()));
     }
@@ -262,6 +264,9 @@ fn instructions(viewer: &Viewer) -> Vec<(Part, String)> {
     );
     parts.push((Part::Instructions, how_to_read));
     parts.push((Part::Instructions, viewer.files.text().to_owned()));
+    if let Some(text) = viewer.documents.text() {
+        parts.push((Part::Instructions, text.to_owned()));
+    }
     if viewer.suggest_tasks {
         parts.push((Part::Plan, TASKS_LINE.to_owned()));
     }

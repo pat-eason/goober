@@ -140,6 +140,26 @@ test("only the engine is asked for what it has", async () => {
   expect(finder.found()).toMatchObject({ text: "size", only: "message" });
 });
 
+test("the engine is asked for what there is a row for, and no more", async () => {
+  const { finder, asked } = start();
+  finder.want({ text: "size" });
+  // Without `limit`, so that there are as many of each as before.
+  expect(asked).toEqual([
+    {
+      text: "size",
+      kinds: [
+        "session",
+        "message",
+        "thread",
+        "project",
+        "channel",
+        "agent",
+        "file",
+      ],
+    },
+  ]);
+});
+
 describe("search_local_only", () => {
   test("without an engine it says so at once, and asks when it is back", async () => {
     const { finder, asked, shown, answer } = start({ connected: false });

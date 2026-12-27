@@ -11,8 +11,7 @@ use goober_store::{Row, StoreError};
 use serde_json::json;
 
 use crate::Rows;
-use crate::catalog::MESSAGE_CHARS;
-use crate::docs::first;
+use crate::docs::indexed;
 use crate::files::name_in;
 
 /// A result whose text has no marks yet.
@@ -76,12 +75,24 @@ pub(crate) fn read(
              FROM agent AS o LEFT JOIN content AS t ON t.id = o.name_content_id
                LEFT JOIN content AS b ON b.id = o.handle_content_id"
         }
+        SearchKind::PlanDocument => {
+            "SELECT o.id, t.body, b.body, o.state, p.channel_id, o.project_id, s.id,
+               s.title_content_id, n.body, NULL, NULL, NULL, e.ts
+             FROM plan_document AS o
+               JOIN plan_document_version AS v
+                 ON v.document_id = o.id AND v.version = o.current_version
+               LEFT JOIN content AS t ON t.id = v.title_content_id
+               LEFT JOIN content AS b ON b.id = v.body_content_id
+               LEFT JOIN session AS s ON s.id = o.plan_session_id
+               LEFT JOIN content AS n ON n.id = s.title_content_id
+               LEFT JOIN project AS p ON p.id = o.project_id"
+        }
     };
     let sql = format!(
         "{sql} JOIN events AS e ON e.seq = o.created_seq
          WHERE o.id IN (SELECT value FROM json_each(?1))"
     );
-    let found = db.rows(&sql, [json!(ids).to_string()], raw)?;
+    let found = db.rows(&sql, [json!(ids).to_string()], |row| raw(kind, row))?;
     let found = found.into_iter().filter(|raw| {
         // Purged since it was indexed, which cannot be. But an index that is
         // wrong must not bring an empty result.
@@ -91,10 +102,9 @@ pub(crate) fn read(
     Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
 }
 
-fn raw(row: &Row<'_>) -> rusqlite::Result<Raw> {
-    // A message can be long, and what is not indexed cannot match.
+fn raw(kind: SearchKind, row: &Row<'_>) -> rusqlite::Result<Raw> {
     let body = row.get_ref(2)?.as_str_or_null()?;
-    let body = body.map(|body| first(body, MESSAGE_CHARS).to_owned());
+    let body = body.map(|body| indexed(kind, body).to_owned());
     let session_title: Option<String> = row.get(7)?;
     let session_text: Option<String> = row.get(8)?;
     Ok(Raw {

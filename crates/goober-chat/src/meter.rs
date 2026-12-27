@@ -95,8 +95,11 @@ pub fn read(
         before[*part as usize] += length(text);
     }
     before[Part::Instructions as usize] += bytes_of_tools(request);
-    let blocks = request.blocks.iter().zip(&parts.blocks);
-    let blocks = blocks.map(|(block, part)| (*part, length(&block.text)));
+    // The list of plan documents comes with the request and not with the view.
+    let of_blocks = parts.blocks.iter().copied();
+    let of_blocks = of_blocks.chain(request.has_list.then_some(Part::Plan));
+    let blocks = request.blocks.iter().zip(of_blocks);
+    let blocks = blocks.map(|(block, part)| (part, length(&block.text)));
     let rounds = request.rounds.iter();
     let rounds = rounds.map(|round| (Part::Files, bytes_of_a_round(request, round)));
     for (at, (part, size)) in blocks.chain(rounds).enumerate() {
@@ -108,7 +111,7 @@ pub fn read(
     let own = |block: &crate::context::Block| block.role == Role::Assistant;
     let new = request.blocks.get(counts..).unwrap_or_default();
     let ended = request.blocks.len() + request.rounds.len() == counts + new.len();
-    let counted = known.is_some_and(KnownPrefix::is_certain)
+    let counted = known.is_some_and(KnownPrefix::is_exact)
         && ended
         && !request.is_last()
         && new.len() <= 1

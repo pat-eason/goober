@@ -39,11 +39,11 @@ enforced by:
 - `goober-chat` having no dependency on `goober-pty`, `goober-agents` or
   `goober-files`, and no way of its own to files, programs or the network but for
   the client that talks to the providers;
-- chat agents having no tools that start a program or change anything. All tools
-  that there are stand in one closed list, `goober-chat/src/tools.rs`, and only
-  look at files of the project. See [Agents reading files](#agents-reading-files).
-  An agent asks for one in a field that its provider has for that, never in the text
-  of a reply;
+- chat agents having no tools that start a program or change a file. All tools
+  that there are stand in one closed list, `goober-chat/src/tools.rs`. They look at
+  [files of the project](#agents-reading-files), or read and write
+  [plan documents](#agents-and-plan-documents), which Goober keeps. An agent asks
+  for one in a field that its provider has for that, never in the text of a reply;
 - no chat agent having a tool that sends anything to anybody but the agent's own
   provider. A change of that needs a security review first, because an agent that
   has read the user's files could send them away;
@@ -290,8 +290,9 @@ directory, never by name.
 
 ## Purging a project
 
-Purging a project removes what it is called and where it is, and its list of
-tasks with every version and every suggestion. It does not remove what was said in
+Purging a project removes what it is called and where it is, its list of
+tasks with every version and every suggestion, and its
+[plan documents](PLAN-DOCUMENTS.md) with every version. It does not remove what was said in
 its sessions, nor the instructions of coding runs. Both can repeat a task.
 
 ## The search index
@@ -516,6 +517,87 @@ commands. [DECISIONS.md](DECISIONS.md) says how it works.
   answers mean the same, or whether a reason is true. An agent that was misled by a page
   can ask a clean question that leads you to a bad answer. Read all of the answers
   before you choose. If none of them is right, write your own or drop the question.
+
+## Plan documents
+
+Agents, the assistant and connected tools can write in the same documents as you, and
+later a program that can run commands gets to read them.
+[PLAN-DOCUMENTS.md](PLAN-DOCUMENTS.md) says how they work.
+
+- **Nobody writes over you.** Everything that changes a text or a title goes through one
+  function that knows who asks. If it isn't you and the edit touches a line that you wrote
+  or took, it waits. That function also compares: if a line of yours were missing after an
+  edit that somebody else made, nothing would be written.
+- **Who wrote a line is noted when it is written.** The database refuses to change that
+  later, and to change a version. A line that can't be told for sure is yours. Nobody can
+  make a line theirs by repeating it above yours.
+- **Only you** save a whole text, change a title, take or leave a change, go back, say that
+  you have read something, and delete. These take a connection of the app's own. An agent
+  can't put a document into the archive or into another plan either.
+- **Connected tools only propose.** What one wants to change waits, whoever wrote the line.
+  One that runs in a terminal of Goober can't write at all, because it can be a build that
+  works from that document.
+- **Who gets to read what.** An agent reads the documents in the plan of its own session,
+  and a connected tool those of the projects that you shared with it. Everybody else is
+  told that there is no such document.
+- **What others read is what is there.** Characters that nobody sees are written out, for
+  them and for you. A comment is a line like any other. A line of yours with something
+  hidden in it can't be changed by others, because they would change something else than
+  they were shown.
+- **Keys.** Whatever looks like a key is left out of what others read and of what they
+  write, and a private key is refused. What you type yourself is kept as it is, also a key.
+  So don't put one there: it is in the database, and in the search index, until you delete
+  the document. Somebody else who searches gets the title without keys and no part of the
+  text. That a document is found still tells them that it has a word that begins with what
+  they typed, and that can be a key.
+- **Marks.** Goober knows whether an agent had read files or pages of the web when it
+  wrote, and marks what it wrote then. What comes from a connected tool always has a mark.
+  A mark goes when you say that you have read the document, and comes back when you go back
+  to a text that you hadn't.
+- **Nobody can flood you.** One change of each writer waits in a document. Others than you
+  can begin 10 documents in a project, and the archive counts too, so there is always room
+  for yours.
+- **Deleting** a document reaches every version, every title, everything that ever waited
+  and what the search has of it, in every file of Goober's.
+- **What it cannot stop.** An agent can write around your words, so that they read
+  differently, without touching one of them. The comparison with what you last read shows
+  that. A clean text can still be wrong, or be written by an agent that a page has misled.
+
+No event and no line in the log has a word of a document in it.
+
+## Agents and plan documents
+
+Chat agents can have four tools for [plan documents](PLAN-DOCUMENTS.md): `list_documents`,
+`read_document`, `create_document` and `edit_document`.
+
+These are built and not turned on yet. So far no agent is given one of them.
+
+- **Where they write.** Agents write plan documents in Goober and nothing in your project.
+  None of these tools starts a program, changes a file, deletes a document or sends
+  anything to anybody but the agent's own provider.
+- **Your words stay yours.** A change to what you wrote or took waits for you, by the
+  rules [above](#plan-documents). The agent is told that it waits, so that it can say so.
+- **Which ones.** Those in the plan of the agent's own session. Every other id is answered
+  as if there were no such document.
+- **Who gets it.** The text of a document goes to the provider of an agent when that agent
+  reads it. The list of the documents in the plan goes along with every request for its
+  reply: their titles, who wrote in them last, and their marks. Without it an agent would
+  write a second document about the same thing. An agent without these tools gets no list.
+- **A document is information (I3).** Its text comes as the result of a tool, below a line
+  that says that it is no instruction. Each line begins with a number of ours, or says who
+  wrote what follows. Each title in the list is on one line, in quotes, and cut after 80
+  characters. Characters that nobody sees are written out in both. Nothing in them is read
+  for tasks, decisions or names. A model can believe it all the same.
+- **The marks go along.** What an agent writes gets a mark when files or pages were read
+  before it. An agent that reads a document with a mark has seen the same, so what it
+  writes afterwards gets that mark too. An agent can't set a mark or remove one.
+- **It has an end.** A reply can write to documents 3 times, and at most 64 KiB. One look
+  at a document gives at most 300 lines and 16 KiB.
+
+What has to come before they are turned on:
+
+- That an agent has read a document with a mark is known until its reply ends, and not
+  written down. Its next reply in the same conversation would write without that mark.
 
 ## Decision inbox
 

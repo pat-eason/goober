@@ -23,7 +23,7 @@ pub(crate) struct Source {
 }
 
 /// Without files, which are in no table.
-pub(crate) static SOURCES: LazyLock<[Source; 6]> = LazyLock::new(|| {
+pub(crate) static SOURCES: LazyLock<[Source; 7]> = LazyLock::new(|| {
     let sessions = found(SESSION_KINDS);
     let messages = found(MESSAGE_KINDS);
     // A name and something more. Joined to the texts, because a column keeps
@@ -69,6 +69,20 @@ pub(crate) static SOURCES: LazyLock<[Source; 6]> = LazyLock::new(|| {
                    JOIN content AS b ON b.id = m.body_content_id
                  WHERE m.kind IN ({messages}) AND s.kind IN ({sessions})"
             ),
+        },
+        Source {
+            // The newest version and no other. All of its text, because it has
+            // an end that is not far.
+            kind: SearchKind::PlanDocument,
+            table: "plan_document",
+            documents: "SELECT d.id AS id, d.project_id AS scope, t.id AS title, b.id AS body
+                 FROM plan_document AS d
+                   JOIN plan_document_version AS v
+                     ON v.document_id = d.id AND v.version = d.current_version
+                   LEFT JOIN content AS t ON t.id = v.title_content_id
+                   LEFT JOIN content AS b ON b.id = v.body_content_id
+                 WHERE d.state <> 'purged'"
+                .to_owned(),
         },
     ]
 });
@@ -146,10 +160,7 @@ pub(crate) fn refresh(tx: &mut WriteTx<'_>, source: &Source, id: &str) -> Result
     }
     let (title_id, title) = text(tx, wanted.title.as_deref())?;
     let (body_id, body) = text(tx, wanted.body.as_deref())?;
-    let body = match source.kind {
-        SearchKind::Message => Spread::letters(first(&body, MESSAGE_CHARS)),
-        _ => Spread::letters(&body),
-    };
+    let body = Spread::letters(indexed(source.kind, &body));
     tx.index(&SearchDoc {
         kind,
         ref_id: id,
@@ -168,6 +179,15 @@ fn text(tx: &WriteTx<'_>, id: Option<&str>) -> Result<(Option<ContentId>, String
     let id = ContentId::parse(id)?;
     let text = tx.content(&id)?.unwrap_or_default();
     Ok((Some(id), text))
+}
+
+/// The part of a text that the index has. What is not in it can't match, so
+/// nobody has to look at more.
+pub(crate) fn indexed(kind: SearchKind, body: &str) -> &str {
+    match kind {
+        SearchKind::Message => first(body, MESSAGE_CHARS),
+        _ => body,
+    }
 }
 
 /// The beginning of a text, in code points.

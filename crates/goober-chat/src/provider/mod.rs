@@ -9,7 +9,8 @@ use goober_secrets::Secret;
 use serde::Deserialize;
 
 use crate::abilities;
-use crate::context::{Block, DEFAULT_MAX_TOKENS};
+use crate::context::{Block, DEFAULT_MAX_TOKENS, Role};
+use crate::documents::{self, Listed};
 use crate::rounds::{Asked, Round};
 use crate::tools::{Offer, Support, ToolSet};
 
@@ -89,6 +90,9 @@ pub struct ProviderRequest {
     pub(crate) model: String,
     pub(crate) system: Vec<String>,
     pub(crate) blocks: Vec<Block>,
+    /// The last block is Goober's list of plan documents. It is no part of the
+    /// conversation, and another request has another one.
+    pub(crate) has_list: bool,
     /// Indexes of the blocks to cache up to, in order.
     pub(crate) breakpoints: Vec<usize>,
     pub(crate) max_tokens: u32,
@@ -119,6 +123,7 @@ impl ProviderRequest {
             model,
             system,
             blocks,
+            has_list: false,
             breakpoints,
             max_tokens: DEFAULT_MAX_TOKENS,
             tools: None,
@@ -139,11 +144,57 @@ impl ProviderRequest {
         self
     }
 
+    /// Puts the list of the plan documents that there are after the conversation.
+    /// Only for an agent that was [offered](Self::offering) the tools for them,
+    /// and nothing changes for another one, or when there are none.
+    ///
+    /// It stays the same for the whole reply. What the agent changes in the
+    /// meantime it is told by the answer to that.
+    #[must_use]
+    pub fn listing(mut self, documents: &[Listed]) -> Self {
+        let offered = self.tools.is_some_and(|offer| offer.set.has_documents());
+        if offered
+            && !self.has_list
+            && let Some(text) = documents::block(documents)
+        {
+            // After the places to cache up to were chosen, so none is behind it.
+            let role = Role::User;
+            self.blocks.push(Block { role, text });
+            self.has_list = true;
+        }
+        self
+    }
+
     /// The request that goes on after a round.
     #[must_use]
     pub fn after(mut self, round: Round) -> Self {
         self.rounds.push(round);
         self
+    }
+
+    /// The same without what the agent read last, for a request that is too
+    /// long. None when nothing is left of what it read. What it wrote stays, see
+    /// [`Round::without_read`].
+    #[must_use]
+    pub fn without_the_last_read(mut self) -> Option<Self> {
+        let at = self.rounds.iter().rposition(Round::has_read)?;
+        let rest = self.rounds.remove(at).without_read();
+        self.rounds.splice(at..at, rest);
+        Some(self)
+    }
+
+    /// The same without anything that the agent read, for a request that is kept
+    /// for a long time.
+    #[must_use]
+    pub fn without_all_read(mut self) -> Self {
+        let rounds = std::mem::take(&mut self.rounds);
+        self.rounds = rounds.into_iter().filter_map(Round::without_read).collect();
+        self
+    }
+
+    /// Whether the agent has written something for this reply.
+    pub fn has_written(&self) -> bool {
+        self.rounds.iter().any(Round::has_written)
     }
 
     /// Asks for the answer now: the agent has the same tools, may use none of
@@ -185,10 +236,14 @@ impl ProviderRequest {
     }
 
     /// Makes it one that never had tools. What the agent is told matches what it
-    /// has, also then.
+    /// has, also then, and it gets no list of documents that it can't open.
     pub(crate) fn take_back_tools(&mut self) {
         self.tools = None;
-        abilities::take_back_files(&mut self.system);
+        abilities::take_back(&mut self.system);
+        if self.has_list {
+            self.blocks.pop();
+            self.has_list = false;
+        }
     }
 
     /// Where Anthropic is to cache up to: the end of the last round, for the next

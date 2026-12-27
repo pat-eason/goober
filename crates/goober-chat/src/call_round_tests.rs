@@ -6,8 +6,10 @@ use std::sync::LazyLock;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::abilities::FileAccess;
+use crate::abilities::{DocumentAccess, FileAccess};
 use crate::context::{Viewer, render};
+use crate::decision::Writer;
+use crate::documents::{After, Listed};
 use crate::provider::{
     Answer as Http, Anthropic, FakeProvider, Fireworks, LiteLlm, OpenAi, StopReason, Stub, Usage,
 };
@@ -196,29 +198,64 @@ async fn tools_refused_is_free() {
     }
 }
 
-/// An agent that has no tools after all is not told that it has some.
+/// The same for every set there is. An agent that has no tools after all is not
+/// told that it has some, and not which plan documents there are.
 #[tokio::test]
 async fn the_text_goes_with_the_tools() {
-    for files in [FileAccess::On, FileAccess::IfGiven] {
+    let document = Listed {
+        id: "id-plan".to_owned(),
+        title: "The plan".to_owned(),
+        version: 1,
+        written_by: Writer::User,
+        after: After::default(),
+        bytes: 10,
+        waiting: 0,
+    };
+    let request = |files: FileAccess, documents: DocumentAccess| {
         let told = Viewer {
             files,
+            documents,
             ..viewer("ana")
         };
-        let request = |told: &Viewer| render(told, &[says(user(), "Beans?")]).request("a-model");
-        let offered = request(&told).offering(ToolSet::files(), Support::Yes);
-        assert!(offered.system.iter().any(|it| it == files.text()));
-        let refusal = Http::status(400, "", "{}");
-        let stub = Stub::start(vec![refusal, beans(ProviderId::LiteLlm)]).await;
+        render(&told, &[says(user(), "Which beans?")]).request("a-model")
+    };
+    let known = async |request: ProviderRequest, answers: Vec<Http>| {
+        let stub = Stub::start(answers).await;
         let proxy = provider(ProviderId::LiteLlm, &stub);
-        let (_, settlement) = go(&*proxy, offered, &Ledger::default()).await;
-        let plain = request(&viewer("ana"));
-        assert!(plain.system.iter().any(|it| it == FileAccess::Off.text()));
-        let stub_of_plain = Stub::start(vec![beans(ProviderId::LiteLlm)]).await;
-        let proxy = provider(ProviderId::LiteLlm, &stub_of_plain);
-        let _ = go(&*proxy, plain.clone(), &Ledger::default()).await;
-        assert_eq!(stub.seen()[1].json(), stub_of_plain.seen()[0].json());
-        // So the next one, which begins without tools, goes on from there.
-        assert!(settlement.known.expect("counted").begins(&plain));
+        let (chunks, settlement) = go(&*proxy, request, &Ledger::default()).await;
+        assert_eq!(text_of(&chunks), "Beans.");
+        (stub.seen(), settlement)
+    };
+    let beans = || beans(ProviderId::LiteLlm);
+    let no_files = FileAccess::Off;
+    let no_documents = DocumentAccess::Off;
+    let plain = request(no_files, no_documents);
+    assert!(plain.system.iter().any(|it| it == no_files.text()));
+    let (alone, _) = known(plain.clone(), vec![beans()]).await;
+    for (read, write) in [
+        (FileAccess::On, DocumentAccess::On),
+        (FileAccess::IfGiven, DocumentAccess::IfGiven),
+    ] {
+        for (files, documents, set) in [
+            (read, no_documents, ToolSet::files()),
+            (no_files, write, ToolSet::plan()),
+            (read, write, ToolSet::files_and_plan()),
+        ] {
+            let offered = request(files, documents).offering(set, Support::Unknown);
+            assert!(offered.system.iter().any(|it| it == files.text()));
+            let offered = offered.listing(std::slice::from_ref(&document));
+            let answers = vec![Http::status(400, "", "{}"), beans()];
+            let (seen, settlement) = known(offered, answers).await;
+            assert_eq!(seen.len(), 2);
+            let names = seen[0].json()["tools"].as_array().map(Vec::len);
+            assert_eq!(names, Some(set.tools().len()));
+            let is_listed = seen[0].json().to_string().contains("The plan");
+            assert_eq!(is_listed, set.has_documents());
+            assert_eq!(seen[1].json(), alone[0].json());
+            assert_eq!(settlement.takes_tools, Some(false));
+            // So the next one, which begins without tools, goes on from there.
+            assert!(settlement.known.expect("counted").begins(&plain));
+        }
     }
 }
 

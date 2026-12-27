@@ -153,12 +153,17 @@ impl Looker {
                 Arguments::ListFiles(asks) => self.list(database, project, asks, most).await,
                 Arguments::ReadFile(asks) => self.read(database, project, asks, most).await,
                 Arguments::SearchFiles(asks) => self.search(database, project, asks, most).await,
+                // None of these is a file, so nothing is opened for them here.
+                Arguments::ListDocuments(_)
+                | Arguments::ReadDocument(_)
+                | Arguments::CreateDocument(_)
+                | Arguments::EditDocument(_) => Err(FAILED.to_owned()),
             }
         };
         let Longest { call, search } = self.longest();
         let longest = match asks {
-            Arguments::ListFiles(_) | Arguments::ReadFile(_) => call,
             Arguments::SearchFiles(_) => call + search,
+            _ => call,
         };
         match timeout(longest, looked).await {
             Ok(Ok(looked)) => looked,
