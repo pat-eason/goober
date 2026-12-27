@@ -58,6 +58,7 @@
 }
 
 .tree-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -91,23 +92,30 @@
   margin-block-start: 9px;
 }
 
-.tree-project:not([aria-current]) .name {
+/* A project is a piece of work, and its sessions are what was said about it. */
+.tree-session:not([aria-current]) .name {
   color: var(--color-ink-soft);
 }
 
 .tree-line {
   position: relative;
+  /* At the end of a row: what goes on, in one column for the whole tree. */
+  --marks: 26px;
 }
 
-/* On the row that the pointer or the keyboard is at. Without room for it on all
-   of them the names would be cut for it. */
+.tree-line:has([data-many]) {
+  --marks: 42px;
+}
+
+/* Beside that column, on the row that the pointer or the keyboard is at. Without
+   room for it on all of them the names would be cut for it. */
 .tree-plus {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 0;
+  inset-inline-end: var(--marks);
   display: grid;
   place-items: center;
-  width: 30px;
+  width: 28px;
   border-radius: var(--radius-inner);
   color: var(--color-ink-soft);
   opacity: 0;
@@ -121,22 +129,45 @@
   opacity: 1;
 }
 
-.tree-line:is(:hover, :focus-within) > .tree-project {
-  padding-inline-end: 34px;
+.tree-item:has(> .row-state) {
+  padding-inline-end: 28px;
 }
 
-/* Beside the place of the button above, which stays free for it: what comes in
-   is not to push it away from under the pointer. */
+.tree-item:has(> [data-many]) {
+  padding-inline-end: 44px;
+}
+
+.tree-line:has(> .tree-waiting) > .tree-project {
+  padding-inline-end: calc(var(--marks) + 2px);
+}
+
+.tree-line:is(:hover, :focus-within) > .tree-project {
+  padding-inline-end: calc(var(--marks) + 30px);
+}
+
+/* It has a place of its own, so that nothing on the row moves when it comes. How
+   many there are is before the mark. */
+.tree .row-state,
 .tree-waiting {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 30px;
+  inset-inline-end: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
   min-width: 26px;
-  padding-inline: 8px;
+  margin: 0;
+  padding-inline: 8px 24px;
+}
+
+.tree .row-state > .tab-mark[data-state],
+.tree-waiting > .waiting-state {
+  position: absolute;
+  inset-block: 50% auto;
+  inset-inline: auto 13px;
+  translate: 50% -50%;
+}
+
+.tree-waiting {
   background: none;
   border: 0;
   border-radius: var(--radius-inner);
@@ -150,8 +181,9 @@
   background: var(--color-raised);
 }
 
-.tree-line:has(> .tree-waiting) > .tree-project {
-  padding-inline-end: 68px;
+/* One dot is enough, and what waits is more important. */
+.tree-line:has(> .tree-waiting) .row-state {
+  display: none;
 }
 
 .tree-session {

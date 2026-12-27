@@ -13,14 +13,9 @@ const { EngineError } = await import("../../shell/engine.ts");
 const LATER = [
   // Opening a thread again that was let go.
   "thread_not_discarded",
-  // Parking the run of a coding tool and going on with it.
+  // Starting a coding tool with a text.
   "prompt_empty",
   "prompt_too_long",
-  "run_background_unknown",
-  "run_busy",
-  "run_has_background_work",
-  "run_not_running",
-  "session_id_unverified",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",

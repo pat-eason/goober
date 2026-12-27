@@ -392,34 +392,38 @@ export function goToTab(
 }
 
 /**
- * The same for the terminal of a coding run, wherever its tab is. Finding that
- * out takes a moment, and the user can go on meanwhile. So this resolves to
- * what takes them there.
+ * The same for a terminal or a coding run, wherever its tab is. Finding that out
+ * takes a moment, and the user can go on meanwhile. So this resolves to what
+ * takes them there. `project` is null for one in the home folder.
  */
-export async function wayToRun(
+export async function wayToProgram(
+  kind: "terminal" | "coding_run",
   ref: string,
-  project: string,
+  project: string | null,
 ): Promise<() => void> {
-  const tab = { kind: "coding_run", ref } as const;
-  const { place } = await call("work_layout.find", tab);
-  if (place !== null && place !== "home" && "new" in place) {
-    // The address of a session that is still to begin says nothing of tabs, so
-    // this one comes to the front before it is shown.
-    const area = areaOf(place);
-    await area.ask(() => call("work_layout.get", { place }));
-    return () => {
-      turnToTab(area, tab);
-      goTo(placeOf.newIn(place.new));
-    };
+  const tab = { kind, ref };
+  const { place: found } = await call("work_layout.find", tab);
+  if (typeof found === "object" && found !== null && "session" in found) {
+    const { session } = found;
+    return () => goToTab(session, tab);
   }
-  const session =
-    place !== null && place !== "home"
-      ? place.session
-      : await lastSessionOf(project);
-  return () =>
-    session === undefined
-      ? goTo(placeOf.project(project))
-      : goToTab(session, tab);
+  const last =
+    found === null && project !== null
+      ? await lastSessionOf(project)
+      : undefined;
+  if (last !== undefined) return () => goToTab(last, tab);
+  // The address of a session that is still to begin says nothing of tabs, and
+  // that of the home folder neither. So this one comes to the front before it is
+  // shown. One without a tab gets it there: nothing else could show it.
+  const place = found ?? (project === null ? "home" : { new: project });
+  const area = areaOf(place);
+  await area.ask(() => call("work_layout.get", { place }));
+  return () => {
+    const { layout } = area.state();
+    if (layout && tabFor(layout, tab)) turnToTab(area, tab);
+    else void openTab(kind, ref, "pane_in_use", { area }).catch(say);
+    goTo(place === "home" ? addressOf(TERMINALS) : placeOf.newIn(place.new));
+  };
 }
 
 function turnToTab(area: Area, thing: { kind: TabKind; ref: string }): void {

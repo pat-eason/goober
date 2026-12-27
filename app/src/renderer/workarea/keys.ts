@@ -6,6 +6,7 @@
 
 export type Action =
   | "new_terminal"
+  | "new_run"
   | "split_right"
   | "split_below"
   | "close_tab"
@@ -42,6 +43,7 @@ export interface Key {
 
 export const KEYS: Readonly<Record<Action, Key>> = {
   new_terminal: { key: "t", code: "KeyT" },
+  new_run: { key: "t", code: "KeyT", option: true },
   split_right: { key: "d", code: "KeyD" },
   split_below: { key: "d", code: "KeyD", shift: true },
   close_tab: { key: "w", code: "KeyW" },

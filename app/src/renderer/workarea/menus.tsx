@@ -2,38 +2,61 @@
 // of a coding tool: they take the user to the tab, and the answer is given there.
 
 import type {
+  CodingRun,
   LayoutNode,
   LayoutTab,
   Place,
   ProgramElsewhere,
 } from "@goober/protocol";
 import { useEffect, useState } from "react";
+import { ago } from "../home/when.ts";
 import { plainSession } from "../identifiers/names.tsx";
 import { readAll, sessionsSettled } from "../nav/data/workspace.ts";
 import { call } from "../shell/engine.ts";
+import { useLooks } from "../tools/found.ts";
+import { RUNNABLE, type Runnable, TOOL_NAMES } from "../tools/names.ts";
+import { goesOn, useRuns } from "./data/runs.ts";
 import { signsOf } from "./keys.ts";
+import { nameOfRun } from "./kinds/coding-run.tsx";
 import { KindIcon } from "./kinds/icon.tsx";
 import { factsOf, fullName, kindOf } from "./kinds/kinds.ts";
-import { stacksOf } from "./layout/tree.ts";
+import { stacksOf, tabFor } from "./layout/tree.ts";
 import { type Anchor, Menu, type MenuGroup, type MenuItem } from "./menu.tsx";
 import { StateMark } from "./state-mark.tsx";
 import { canClose, type DrawnTab } from "./tab-row.tsx";
 import { spokenEntry, stateWords } from "./words.ts";
 
-/** What can be opened, and what runs already without a tab here. */
+/** The newest are enough. Older ones are in the list that the tool itself has. */
+const MOST_ENDED = 4;
+
+/**
+ * What can be opened, what runs already without a tab here, and the conversations
+ * with coding tools that can go on.
+ */
 export function NewMenu({
   at,
   project,
+  session,
+  layout,
   isNarrow,
   open,
+  usualTool,
+  startTool,
+  goOn,
   plan,
   take,
   close,
 }: {
   at: Anchor;
   project: string | undefined;
+  session: string | undefined;
+  layout: LayoutNode;
   isNarrow: boolean;
   open: () => void;
+  /** The one that its key starts. */
+  usualTool: Runnable;
+  startTool: (tool: Runnable) => void;
+  goOn: (run: CodingRun) => void;
   /** Undefined where there is none, which is everywhere but in a session. */
   plan: (() => void) | undefined;
   take: (program: ProgramElsewhere) => void;
@@ -55,6 +78,17 @@ export function NewMenu({
       wanted = false;
     };
   }, [project]);
+  const ended = [...useRuns().values()]
+    .filter(
+      (run) =>
+        session !== undefined &&
+        run.session_id === session &&
+        run.can_resume &&
+        !goesOn(run) &&
+        tabFor(layout, { kind: "coding_run", ref: run.id }) === undefined,
+    )
+    .sort((a, b) => b.changed_at - a.changed_at)
+    .slice(0, MOST_ENDED);
   return (
     <Menu
       at={at}
@@ -70,6 +104,9 @@ export function NewMenu({
               action: "new_terminal",
               run: open,
             },
+            ...(project === undefined
+              ? []
+              : RUNNABLE.map((tool) => toolItem(tool, usualTool, startTool))),
             ...(plan
               ? [
                   {
@@ -110,6 +147,21 @@ export function NewMenu({
             };
           }),
         },
+        {
+          title: "Go on with",
+          items: ended.map((run): MenuItem => {
+            const name = nameOfRun(run);
+            const when = ago(run.changed_at, Date.now());
+            return {
+              id: `go on ${run.id}`,
+              name: `${name}, ended ${when}`,
+              shown: <bdi>{name}</bdi>,
+              aside: when,
+              icon: <KindIcon kind="coding_run" />,
+              run: () => goOn(run),
+            };
+          }),
+        },
       ]}
       note={
         isNarrow
@@ -118,6 +170,26 @@ export function NewMenu({
       }
     />
   );
+}
+
+/** One that isn't there stays in its place, and the click says how to get it. */
+function toolItem(
+  tool: Runnable,
+  usual: Runnable,
+  start: (tool: Runnable) => void,
+): MenuItem {
+  const isMissing = useLooks.getState()[tool].found?.is === "missing";
+  const name = TOOL_NAMES[tool];
+  return {
+    id: tool,
+    name: isMissing ? `${name}, not found on this Mac` : name,
+    icon: <KindIcon kind="coding_run" />,
+    ...(isMissing
+      ? { shown: <span className="soft">{name}</span>, aside: "Not found" }
+      : {}),
+    ...(tool === usual && !isMissing ? { action: "new_run" as const } : {}),
+    run: () => start(tool),
+  };
 }
 
 /** What the user knows it by, if it is a session. */

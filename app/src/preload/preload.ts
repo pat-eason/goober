@@ -8,6 +8,7 @@ import {
   type EngineStatus,
   type GooberApi,
   type MenuChoice,
+  type Notified,
   type TerminalPortMessage,
 } from "./api.ts";
 import { openLinksOutside } from "./links.ts";
@@ -81,6 +82,12 @@ const api: GooberApi = {
     const told = (_event: unknown, isAsleep: boolean) => handler(isAsleep);
     ipcRenderer.on(CHANNEL.sleep, told);
     return () => ipcRenderer.off(CHANNEL.sleep, told);
+  },
+  onNotified(handler) {
+    const told = (_event: unknown, what: Notified) => handler(what);
+    ipcRenderer.on(CHANNEL.notified, told);
+    ipcRenderer.send(CHANNEL.watchNotices);
+    return () => ipcRenderer.off(CHANNEL.notified, told);
   },
 };
 

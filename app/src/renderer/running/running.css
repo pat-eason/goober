@@ -1,0 +1,72 @@
+/* Everything that runs, in the place of the tree of projects. */
+.running {
+  gap: var(--space-2);
+}
+
+.running-title {
+  padding: 2px 10px;
+  font-weight: var(--weight-strong);
+}
+
+.running-sum {
+  padding-inline: 10px;
+  font-size: var(--text-small);
+}
+
+.running-group {
+  margin-block-start: var(--space-3);
+  padding: 2px 10px;
+  font-size: var(--text-small);
+}
+
+.running .running-session {
+  min-height: 26px;
+  padding-inline-start: 33px;
+  font-size: var(--text-small);
+}
+
+.running .running-row {
+  gap: 12px;
+  width: 100%;
+  padding-inline-start: 33px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font-family: inherit;
+  text-align: start;
+}
+
+.running .running-group + ul .running-row {
+  padding-inline-start: 10px;
+}
+
+.running .running-session + ul .running-row {
+  padding-inline-start: 45px;
+}
+
+.running li + li > .tree-project {
+  margin-block-start: var(--space-2);
+}
+
+.running-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.running-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.running-words {
+  overflow: hidden;
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running-words[data-asks] {
+  color: var(--color-ink);
+}

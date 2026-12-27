@@ -4,7 +4,7 @@
 
 import type { CodingRun } from "@goober/protocol";
 import { explain } from "../nav/data/problems.ts";
-import { wayToRun } from "../session/address.ts";
+import { wayToProgram } from "../session/address.ts";
 import { toast } from "../settings/parts/messages.ts";
 import type { Area } from "../workarea/data/area.ts";
 import { areaOf, roomOnDisplay } from "../workarea/data/areas.ts";
@@ -73,7 +73,7 @@ export async function showRun({
   project_id,
 }: Pick<CodingRun, "id" | "project_id">): Promise<void> {
   try {
-    (await wayToRun(id, project_id))();
+    (await wayToProgram("coding_run", id, project_id))();
   } catch (error) {
     toast({ text: explain(error) });
   }

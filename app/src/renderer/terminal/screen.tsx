@@ -64,11 +64,11 @@ const Home = () => (
 
 const NoTerminal = () => (
   <>
-    <h2>No terminal is open here</h2>
+    <h2>No terminal in your home folder</h2>
     <p className="soft">
-      One starts in your home folder. It keeps running when you go somewhere
-      else or close this window. For one in the folder of a project, go to a
-      session of that project and press ⌘T.
+      A new one keeps running when you go somewhere else or close this window.
+      For one in the folder of a project, go to a session of that project and
+      press ⌘T. All of them are in the list on the left.
     </p>
     <OpenTerminal place="home" project={undefined} />
   </>

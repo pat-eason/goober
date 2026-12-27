@@ -5,7 +5,7 @@ import { type CodingRun, type Project, SETTINGS } from "@goober/protocol";
 import { useSetting } from "../nav/data/workspace.ts";
 import { type Look, useLooks, useTools } from "../tools/found.ts";
 import { isRunnable, RUNNABLE, type Runnable } from "../tools/names.ts";
-import { useRuns } from "./data/handoffs.ts";
+import { useRuns } from "../workarea/data/runs.ts";
 
 type Looks = Readonly<Record<Runnable, Pick<Look, "found">>>;
 

@@ -8,7 +8,11 @@ import type { RecentSession, Session } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import { Asked } from "../nav/data/asked.ts";
 import { call } from "../shell/engine.ts";
-import { type Activity, useActivity } from "../workarea/data/marks.ts";
+import {
+  type Activity,
+  useActivity,
+  useOutsideSessions,
+} from "../workarea/data/marks.ts";
 import { Mark, type State } from "../workarea/state-mark.tsx";
 import "./session.css";
 
@@ -33,7 +37,8 @@ export const recentSessions = new Asked<Recent>(
 );
 
 export interface SessionState {
-  mark: State;
+  /** Undefined for a terminal that is only open. A dot says that work goes on. */
+  mark: State | undefined;
   /** After the name of the session, as the end of a sentence. */
   words: string;
   /** Tabs that wait. */
@@ -65,8 +70,9 @@ export function stateOf(
   if (isWriting) return works("an agent is writing");
   if (runs === 1) return works("a coding agent is at work");
   if (runs > 1) return works(`${runs} coding agents are at work`);
-  if (terminals === 1) return works("a terminal is running");
-  if (terminals > 1) return works(`${terminals} terminals are running`);
+  const open = (words: string) => ({ mark: undefined, words, count });
+  if (terminals === 1) return open("a terminal is running");
+  if (terminals > 1) return open(`${terminals} terminals are running`);
   return undefined;
 }
 
@@ -81,6 +87,10 @@ export function useSessionState({
   const isWriting = useSyncExternalStore(recentSessions.watch, read, read);
   return stateOf(activity, isWriting);
 }
+
+/** For the row of a project: what no session of it has on its own row. */
+export const useProjectState = (project: string): SessionState | undefined =>
+  stateOf(useOutsideSessions(project), false);
 
 /** For a row that leads to several sessions, by how many things wait there. */
 export const stateOfMore = (count: number): SessionState | undefined =>
@@ -102,9 +112,13 @@ export function RowState({
   state: SessionState;
 }) {
   return (
-    <span className="row-state" title={sentence(words)}>
+    <span
+      className="row-state"
+      title={sentence(words)}
+      data-many={count > 1 || undefined}
+    >
       {count > 1 && <span aria-hidden="true">{count}</span>}
-      <Mark state={mark} />
+      {mark !== undefined && <Mark state={mark} />}
       <span className="unseen">, {words}</span>
     </span>
   );

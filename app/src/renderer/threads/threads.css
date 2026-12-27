@@ -60,6 +60,7 @@
     var(--text-scale),
     40%
   );
+  padding-inline: var(--log-side);
   border-block-end: var(--edge) solid var(--color-panel-edge);
 }
 
@@ -101,7 +102,7 @@
   gap: var(--space-2);
   max-height: none;
   padding-block-end: var(--space-2);
-  padding-inline-end: var(--space-4);
+  padding-inline-end: calc(var(--log-side) + var(--space-4));
 
   > h2 .soft {
     display: none;
@@ -322,7 +323,9 @@
 
 .thread-header {
   flex: none;
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--log-inset);
+  padding-block: var(--space-3);
+  padding-inline: calc(var(--log-side) + var(--log-inset))
+    calc(var(--log-side) + var(--space-4));
   border-block-end: var(--edge) solid var(--color-panel-edge);
 }
 

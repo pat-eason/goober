@@ -420,9 +420,10 @@ impl Agents {
             Some(folder) => Some(real_folder(folder).await?),
             None => None,
         };
+        let has_text = errand.is_some() || given.is_some();
         // Before a shell is started for nothing.
         let (project, at) = (start.project.clone(), folder.clone());
-        let settled = self.read(move |r| rows::settle(r, &project, at.as_deref(), None));
+        let settled = self.read(move |r| rows::settle(r, &project, at.as_deref(), None, has_text));
         settled.await?;
         let tool = self.find_tool(adapter).await?;
 
@@ -453,7 +454,7 @@ impl Agents {
         let project = start.project.clone();
         let (id, for_it) = (run.clone(), errand.clone());
         let entered = self.write(move |tx| {
-            let (project, folder) = rows::settle(tx, &project, folder.as_deref(), None)?;
+            let (project, folder) = rows::settle(tx, &project, folder.as_deref(), None, has_text)?;
             rows::enter(tx, new, &project, &folder)?;
             let text = match for_it {
                 None => given,
@@ -681,7 +682,8 @@ impl Agents {
         };
         let project = found.run.project_id;
         let (at, itself, of) = (folder.clone(), id.clone(), project.clone());
-        self.read(move |r| rows::settle(r, &of, Some(&at), Some(&itself)))
+        let has_text = argument.is_some();
+        self.read(move |r| rows::settle(r, &of, Some(&at), Some(&itself), has_text))
             .await?;
         // Everything that can be wrong is looked at before the run is ended.
         let tool = self.find_tool(adapter).await?;
@@ -698,7 +700,7 @@ impl Agents {
         };
         let from = before.clone();
         let entered = self.write(move |tx| {
-            rows::settle(tx, &of, Some(&at), Some(key.as_str()))?;
+            rows::settle(tx, &of, Some(&at), Some(key.as_str()), has_text)?;
             rows::resume(tx, &key, &from)
         });
         entered.await?;
@@ -825,7 +827,7 @@ impl From<StartCodingRun> for StartRun {
             session: params.session_id,
             brief: params.brief,
             errand: None,
-            tool: None,
+            tool: params.tool,
             folder: params.folder,
             cols: params.cols,
             rows: params.rows,

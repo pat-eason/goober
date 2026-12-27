@@ -1,10 +1,11 @@
-// What is on display in the drawer: the branch and the folder of the project, and
-// that its sessions have them together.
+// What is on display in the drawer: the branch of the project, and that its sessions
+// have it together. The folder is in the tooltip, and on the page of the project.
 
 import type { Project, ProjectFolder } from "@goober/protocol";
-import { Name, plainName, written } from "../identifiers/names.tsx";
+import { marked, plainName, written } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
 import { FolderIcon } from "../nav/icons.tsx";
+import { CopyButton } from "../settings/parts/copy.tsx";
 import { BranchIcon } from "../threads/names.tsx";
 import { Cut } from "./cut.tsx";
 import { aboutShared, FOLDER_ONLY, sharedBy } from "./words.ts";
@@ -27,44 +28,43 @@ export function Header({
       project_id === project.id && (state === "open" || id === session),
   );
   const shared = sharedBy(sessions.length);
+  const where = path === "purged" ? undefined : marked(written(path));
   return (
     <div className="drawer-about">
-      <p className="drawer-line">
-        {branch === null ? <FolderIcon /> : <BranchIcon />}
+      {branch === null ? <FolderIcon /> : <BranchIcon />}
+      <span className="drawer-main code">
         {branch === null ? (
-          <span className="drawer-main">{FOLDER_ONLY}</span>
+          <Cut of={written(path)} tail={PATH_TAIL} spoken />
         ) : (
-          <span className="drawer-main code">
+          <>
             <span className="unseen">Branch </span>
             {branch === "purged" ? (
               "Deleted, so nobody knows it"
             ) : (
-              <Cut of={branch.text} spoken />
+              <Cut of={branch.text} spoken more={where && `Folder: ${where}`} />
             )}
-          </span>
-        )}
-        {shared !== undefined && (
-          <span
-            className="drawer-shared"
-            title={aboutShared(plainName(project.name))}
-          >
-            {shared}
-          </span>
-        )}
-      </p>
-      <p className="drawer-line soft">
-        <span className="drawer-project">
-          <Name of={project.name} />
-        </span>
-        {path !== "purged" && (
-          <>
-            {" in "}
-            <span className="drawer-main code">
-              <Cut of={written(path)} tail={PATH_TAIL} spoken />
-            </span>
           </>
         )}
-      </p>
+      </span>
+      {branch !== null && branch !== "purged" && (
+        <CopyButton
+          label="Copy the name of the branch"
+          what={() => {
+            const text = marked(branch.text);
+            return { text, named: text !== branch.text };
+          }}
+        />
+      )}
+      {branch === null && <span className="drawer-shared">{FOLDER_ONLY}</span>}
+      {shared !== undefined && (
+        <span
+          className="drawer-shared"
+          title={aboutShared(plainName(project.name))}
+        >
+          <span className="unseen">, shared by </span>
+          {shared}
+        </span>
+      )}
     </div>
   );
 }

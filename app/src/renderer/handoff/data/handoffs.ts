@@ -5,7 +5,6 @@ import { useSyncExternalStore } from "react";
 import { written } from "../../identifiers/names.tsx";
 import { listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
-import { readRuns, watchRuns } from "../../workarea/data/runs.ts";
 import { type Brief, Briefs, isWritten, type Kept } from "./briefs.ts";
 import { Check, type CheckState } from "./check.ts";
 import { Handoff, type HandoffState } from "./handoff.ts";
@@ -85,9 +84,6 @@ export const useHandoff = (session: string): HandoffState => {
   const { watch, state } = handoffOf(session);
   return useSyncExternalStore(watch, state);
 };
-
-export const useRuns = (): ReadonlyMap<string, CodingRun> =>
-  useSyncExternalStore(watchRuns, readRuns);
 
 // What is different by now ---------------------------------------------------------
 

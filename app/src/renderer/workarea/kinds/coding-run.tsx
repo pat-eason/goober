@@ -2,19 +2,34 @@
 // by the tool's name until the user names it. What it does and whether it is
 // over is the engine's to say, and so is whether it waits: see data/marks.ts.
 
-import type { CodingRunState, TabKind } from "@goober/protocol";
+import type { CodingRun, CodingRunState, TabKind } from "@goober/protocol";
+import { hasCode } from "../../nav/data/problems.ts";
+import { Confirm } from "../../settings/parts/confirm.tsx";
+import { Button, Problem, useAction } from "../../settings/parts/parts.tsx";
 import { TOOL_NAMES } from "../../settings/tools.tsx";
+import { call } from "../../shell/engine.ts";
 import * as terminals from "../../terminal/data.ts";
 import { TerminalPane } from "../../terminal/pane.tsx";
-import { areRunsKnown, goesOn, readRuns, watchRuns } from "../data/runs.ts";
+import { canPark } from "../../tools/names.ts";
+import { areaOf } from "../data/areas.ts";
+import {
+  areRunsKnown,
+  goesOn,
+  learnRun,
+  readRuns,
+  watchRuns,
+} from "../data/runs.ts";
 import { useSeen } from "../data/seen.ts";
 import {
+  type ClosingProps,
+  type Doubt,
   fullName,
   type PanelProps,
   registerKind,
   type TabFacts,
 } from "./kinds.ts";
 import { ownName } from "./names.ts";
+import { goOnWith } from "./start-run.ts";
 
 const KIND: TabKind = "coding_run";
 
@@ -24,35 +39,66 @@ const AT_WORK: ReadonlySet<CodingRunState> = new Set([
   "working_background",
 ]);
 
+/** Nothing is lost when one of these is closed, if its conversation is known. */
+const AT_REST: ReadonlySet<CodingRunState> = new Set([
+  "idle",
+  "done",
+  "errored",
+]);
+
 const terminalOf = (run: string | null): string | null =>
   readRuns().get(run ?? "")?.terminal_id ?? null;
 
 export const nameOfTool = (tool: string): string =>
   (TOOL_NAMES as Record<string, string>)[tool] ?? "Coding agent";
 
+/** What the user knows it by. */
+export const nameOfRun = (run: Pick<CodingRun, "tool" | "terminal_id">) =>
+  ownName(terminals.all().get(run.terminal_id ?? "")?.name) ??
+  nameOfTool(run.tool);
+
 function facts(id: string | null): TabFacts {
   const run = readRuns().get(id ?? "");
-  const own = ownName(terminals.all().get(terminalOf(id) ?? "")?.name);
-  const name = own ?? nameOfTool(run?.tool ?? "");
+  const name = nameOfRun(run ?? { tool: "", terminal_id: null });
   if (run === undefined && !areRunsKnown()) return { name, closes: "not_now" };
   return run !== undefined && goesOn(run)
-    ? { name, works: AT_WORK.has(run.state), closes: "not_now" }
+    ? { name, works: AT_WORK.has(run.state), closes: "asks" }
     : { name, over: true, closes: "at_once" };
 }
 
-function Panel({ id, facts, shown, held, turned, close }: PanelProps) {
+/** For one that has ended and whose conversation Goober knows. */
+function GoOn({ id, place }: { id: string } & Pick<PanelProps, "place">) {
+  const { busy, problem, run } = useAction();
+  return (
+    <>
+      <Button
+        weight="main"
+        busy={busy}
+        onClick={() => run(() => goOnWith(areaOf(place), id))}
+      >
+        Go on with this conversation
+      </Button>
+      {problem !== undefined && <Problem>{problem}</Problem>}
+    </>
+  );
+}
+
+function Panel({ id, place, facts, shown, held, turned, close }: PanelProps) {
   const terminal = terminalOf(id);
   useSeen(id, shown);
+  const canGoOn = facts.over && readRuns().get(id ?? "")?.can_resume;
+  const goOn = canGoOn && id !== null && <GoOn id={id} place={place} />;
   if (terminal === null)
     return (
-      <p className="empty">
-        {areRunsKnown()
-          ? "This coding agent has no terminal any more."
-          : "Looking for this coding agent."}
-      </p>
+      <div className="empty">
+        <p>
+          {areRunsKnown()
+            ? "This coding agent has no terminal any more."
+            : "Looking for this coding agent."}
+        </p>
+        {goOn}
+      </div>
     );
-  // Whoever offers to go on with one that is over puts that into the pane, as
-  // its children.
   return (
     <TerminalPane
       key={terminal}
@@ -62,8 +108,60 @@ function Panel({ id, facts, shown, held, turned, close }: PanelProps) {
       held={held}
       turned={turned}
       onClose={close}
-    />
+    >
+      {goOn}
+    </TerminalPane>
   );
+}
+
+/** Only for one that is at work, or whose conversation can't go on later. */
+const Closing = ({ id, facts, why, remove, done }: ClosingProps) => (
+  <Confirm
+    title={`End "\u2068${fullName(facts)}\u2069"?`}
+    action="End it"
+    run={async () => {
+      await end(id);
+      await remove();
+    }}
+    close={done}
+  >
+    <p>
+      {why === "busy"
+        ? "Something still goes on in it, and that ends too."
+        : "Goober can't tell whether something still goes on in it. That would end too."}{" "}
+      What it has changed in your files stays.{" "}
+      {readRuns().get(id)?.can_resume
+        ? 'You can go on with this conversation later: it is under "+".'
+        : "Goober doesn't know which conversation this is, so it can't go on with it later."}
+    </p>
+  </Confirm>
+);
+
+/** Nothing is lost by it, because its conversation can go on. */
+async function closeIfIdle(id: string): Promise<Doubt | undefined> {
+  const run = readRuns().get(id);
+  if (run !== undefined && goesOn(run)) {
+    if (!AT_REST.has(run.state)) return "busy";
+    if (!run.can_resume || !canPark(run.tool)) return "unknown";
+    if (run.state !== "errored")
+      try {
+        // The engine decides, right before the end, so nothing can begin meanwhile.
+        learnRun(await call("coding_run.park", { id }));
+      } catch (error) {
+        if (hasCode(error, "run_background_unknown")) return "unknown";
+        if (BUSY.some((code) => hasCode(error, code))) return "busy";
+        if (!hasCode(error, "run_not_running")) throw error;
+      }
+  }
+  await end(id);
+  return undefined;
+}
+
+const BUSY = ["run_busy", "run_has_background_work"];
+
+async function end(id: string): Promise<void> {
+  const terminal = terminalOf(id);
+  if (terminal !== null) await terminals.closeTerminal(terminal);
 }
 
 registerKind({
@@ -82,10 +180,7 @@ registerKind({
     const terminal = terminalOf(id);
     if (terminal !== null) await terminals.renameTerminal(terminal, name);
   },
-  async close(id) {
-    const terminal = terminalOf(id);
-    if (terminal !== null) await terminals.closeTerminal(terminal);
-  },
-  stays:
-    "This tab stays while its coding agent goes on. End the agent in its terminal first.",
+  closeIfIdle,
+  Closing,
+  close: end,
 });

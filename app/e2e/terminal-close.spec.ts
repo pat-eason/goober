@@ -216,7 +216,7 @@ test("number_stable: the same after the app and the engine were started again", 
   await goober.stopEngine();
   page = await launch(goober);
   // They have ended with their engine, and are called what they were.
-  await expect(tabs(page)).toHaveText(names.map((name) => `${name}ended`));
+  await expect(tabs(page)).toHaveText(names.map((name) => `${name} ended`));
   expect(await numbers()).toEqual([1, 2, 3, 4]);
   await tabs(page).last().click();
   await page.getByRole("button", { name: "Start another here" }).click();
@@ -225,8 +225,8 @@ test("number_stable: the same after the app and the engine were started again", 
   await openShell(page);
   await openShell(page);
   await expect(tabs(page)).toHaveText([
-    "Terminal 2ended",
-    "serverended",
+    "Terminal 2 ended",
+    "server ended",
     "Terminal 4",
     "Terminal 1",
     "Terminal 5",
