@@ -31,7 +31,7 @@ export interface Look {
   readonly slow?: boolean;
 }
 
-type Looks = Readonly<Record<Runnable, Look>>;
+export type Looks = Readonly<Record<Runnable, Look>>;
 
 /** When a wait needs a word about it. A slow login shell takes one or two. */
 const SLOW = 4_000;

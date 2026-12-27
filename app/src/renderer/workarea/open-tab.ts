@@ -20,6 +20,8 @@ import { tabFor, tabsOf } from "./layout/tree.ts";
 
 /**
  * - `pane_in_use`: the last tab of the pane that the user is in.
+ * - `behind`: the same, and what they have in front of them stays there. For what
+ *   comes while they write something.
  * - `split_right`, `split_below`: a new pane beside that one.
  * - `in_place_of`: where this tab is, which goes.
  * - `beside`: to the right of the pane with this tab. In a pane that is there
@@ -27,6 +29,7 @@ import { tabFor, tabsOf } from "./layout/tree.ts";
  */
 export type OpenWhere =
   | "pane_in_use"
+  | "behind"
   | "split_right"
   | "split_below"
   | { in_place_of: string }
@@ -51,7 +54,8 @@ export async function openTab(
   where: OpenWhere = "pane_in_use",
   {
     area = areaOnDisplay(),
-    keyboard = !(typeof where === "object" && "beside" in where),
+    keyboard = where !== "behind" &&
+      !(typeof where === "object" && "beside" in where),
     flags = null,
   }: OpenOptions = {},
 ): Promise<void> {
@@ -66,8 +70,8 @@ export async function openTab(
     const { layout } = area.state();
     const shown = layout && tabFor(layout, tab);
     // In a narrow window there is one pane, and what was asked for is seen.
-    if (shown === undefined || !(keyboard || area.state().isNarrow))
-      return done;
+    const isSeen = where !== "behind" && area.state().isNarrow;
+    if (shown === undefined || !(keyboard || isSeen)) return done;
     return Promise.all([done, area.goTo(shown.id, keyboard)]);
   });
 }
@@ -94,6 +98,7 @@ export async function turnTab(
 function placeFor(where: OpenWhere, area: Area): Where {
   const { inUse: stack } = area.state();
   if (where === "pane_in_use") return { in: "pane", stack };
+  if (where === "behind") return { in: "pane", stack, behind: true };
   if (where === "split_right") return { in: "split", stack, side: "right" };
   if (where === "split_below") return { in: "split", stack, side: "bottom" };
   if ("beside" in where) return { in: "beside", tab: where.beside };

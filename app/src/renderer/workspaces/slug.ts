@@ -61,5 +61,5 @@ export function freeName(
   return free;
 }
 
-/** Goober's own branches begin with this. */
-export const branchName = (folder: string): string => `goober/${folder}`;
+/** What the engine puts before the name of a branch that nobody has named. */
+export const USUAL_PREFIX = "goober/";

@@ -31,6 +31,7 @@ import { useAll, useOne } from "./data/workspace.ts";
 import "./nav.css";
 import { goTo, PROJECTS, placeOf } from "./places.ts";
 import { Ready } from "./ready.tsx";
+import { useProjectMenu, useSessionMenu } from "./row-menu.tsx";
 
 /** Sessions of a project in the tree. The rest are on the project's page. */
 const MOST_SESSIONS = 8;
@@ -198,19 +199,28 @@ function ProjectItem({
   );
   const { id, name, color, icon } = project;
   const state = useProjectState(id);
+  const menu = useProjectMenu(project);
   return (
     <li>
-      <div className="tree-line">
-        <a
-          className="tree-item tree-project"
-          href={placeOf.project(id)}
-          aria-current={open ? "page" : undefined}
-        >
-          <ProjectMark color={color} icon={icon} />
-          <Name of={name} />
-          {state !== undefined && <RowState state={state} />}
-        </a>
+      <div className="tree-line" {...menu.on}>
+        {menu.field ? (
+          <span className="tree-item tree-project">
+            <ProjectMark color={color} icon={icon} />
+            {menu.field}
+          </span>
+        ) : (
+          <a
+            className="tree-item tree-project"
+            href={placeOf.project(id)}
+            aria-current={open ? "page" : undefined}
+          >
+            <ProjectMark color={color} icon={icon} />
+            <Name of={name} />
+            {state !== undefined && <RowState state={state} />}
+          </a>
+        )}
         <WaitingInProject project={project} sessions={sessions} />
+        {menu.button}
         <a
           className="tree-plus"
           href={placeOf.newIn(id)}
@@ -220,6 +230,7 @@ function ProjectItem({
           <PlusIcon />
         </a>
       </div>
+      {menu.over}
       {sessions.length > 0 && (
         <ul>
           {shown.map((each) => (
@@ -265,16 +276,25 @@ function MoreItem({
 
 function SessionItem({ session, open }: { session: Session; open: boolean }) {
   const state = useSessionState(session);
+  const menu = useSessionMenu(session);
   return (
     <li>
-      <a
-        className="tree-item tree-session"
-        href={placeOf.session(session.id)}
-        aria-current={open ? "page" : undefined}
-      >
-        <SessionName of={session} />
-        {state !== undefined && <RowState state={state} />}
-      </a>
+      <div className="tree-own" {...menu.on}>
+        {menu.field ? (
+          <span className="tree-item tree-session">{menu.field}</span>
+        ) : (
+          <a
+            className="tree-item tree-session"
+            href={placeOf.session(session.id)}
+            aria-current={open ? "page" : undefined}
+          >
+            <SessionName of={session} />
+            {state !== undefined && <RowState state={state} />}
+          </a>
+        )}
+        {menu.button}
+      </div>
+      {menu.over}
     </li>
   );
 }

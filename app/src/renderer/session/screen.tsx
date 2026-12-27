@@ -17,6 +17,7 @@ import "../workarea/kinds/all.ts";
 import { KIND_WORDS } from "../workarea/kinds/icon.tsx";
 import { fullName, useFacts } from "../workarea/kinds/kinds.ts";
 import { frontOf, stackOf } from "../workarea/layout/tree.ts";
+import { CopyLine } from "../workspaces/copy-line.tsx";
 import { useAddress } from "./address.ts";
 import "./session.css";
 
@@ -120,6 +121,7 @@ function Work({
     <div className="workspace">
       <h1 className="unseen">{title}</h1>
       <Crumbs place={place} crumbs={crumbs} />
+      <CopyLine project={project} />
       {session === undefined ? (
         work(false)
       ) : (

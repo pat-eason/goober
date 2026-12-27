@@ -1,5 +1,6 @@
-// The tab of a session that is still to begin: who will answer, and the field
-// for the first message.
+// The tab of a session that is still to begin: the coding tools and the terminal
+// that work can start with, and who will answer in a conversation, with the field
+// for its first message.
 
 import type { Project } from "@goober/protocol";
 import { useEffect, useMemo, useRef } from "react";
@@ -14,8 +15,9 @@ import { plainName } from "../identifiers/names.tsx";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
 import { goTo, here, placeOf } from "../nav/places.ts";
 import { Problem, useAction } from "../settings/parts/parts.tsx";
-import { signsOf } from "../workarea/keys.ts";
+import { hasCopyLine } from "../workspaces/copy-line.tsx";
 import { beginIn, draftOfNew, useWho } from "./begin.ts";
+import { StartWith } from "./start-with.tsx";
 
 const names = new Intl.ListFormat("en");
 
@@ -82,26 +84,31 @@ export function NewSession({
     <div className="new-session" ref={panel}>
       <div className="new-session-about">
         <h2>A new session in {plainName(project.name)}</h2>
+        <StartWith project={project} />
         {lead && (
           <p>
+            Or talk it over first.{" "}
             {all.length === 1
               ? `${plainName(lead.agent.name)} takes part and answers you.`
               : `${names.format(all.map(({ agent }) => plainName(agent.name)))} take part. ${plainName(lead.agent.name)} answers when you don't mention anyone.`}{" "}
-            Write what you want to work out.
+            Nothing is sent, and nothing costs anything, until you send it.
           </p>
         )}
-        <p className="soft">
-          Nothing is sent, and nothing costs anything, until you send it.
-          Terminals open here as tabs, from + at the top right.{" "}
-          <span className="code">{signsOf("new_terminal")}</span> opens one.
-        </p>
       </div>
       <div className="talk-end">
         <div className="new-session-need">
           {need ? (
-            <Missing key={need.code} need={need} />
+            // Without an agent there are the coding tools above, and those need none.
+            <Missing
+              key={need.code}
+              need={need}
+              weight={agents.length === 0 ? "second" : "main"}
+            />
           ) : (
-            <Folder project={project} />
+            // What passes by itself is said above the tabs.
+            !hasCopyLine(project.workspace.state) && (
+              <Folder project={project} />
+            )
           )}
         </div>
         <Composer

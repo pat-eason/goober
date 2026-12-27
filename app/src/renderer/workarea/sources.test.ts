@@ -79,8 +79,23 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   // A session that begins with a message takes its tabs along, and none other.
   expect(using(/"work_layout\.adopt"/)).toEqual(["session/begin.ts"]);
   expect(using(/\bstartTerminal\(/)).toEqual([
-    "workarea/area.tsx",
     "workarea/kinds/terminal.tsx",
+    // What a click has asked for, at once or when the folder is there.
+    "workspaces/when-ready.ts",
+  ]);
+  expect(using(/\bstartWork\(/)).toEqual([
+    // A button below "Start with".
+    "session/start-with.tsx",
+    // An entry of the "+" menu, or its key.
+    "workarea/area.tsx",
+    // "Create project", and an entry in the menu of a project or a session.
+    "workspaces/making.ts",
+    "workspaces/when-ready.ts",
+  ]);
+  expect(using(/\bgoAndStart\(/)).toEqual([
+    "nav/row-menu.tsx",
+    "workspaces/making.ts",
+    "workspaces/new-project.tsx",
   ]);
   expect(using(/\bopenShell\(/)).toEqual([
     "terminal/data.ts",
@@ -88,8 +103,8 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   ]);
   expect(using(/"terminal\.spawn"/)).toEqual(["terminal/data.ts"]);
   expect(using(/\bstartRun\(/)).toEqual([
-    "workarea/area.tsx",
     "workarea/kinds/start-run.ts",
+    "workspaces/when-ready.ts",
   ]);
   expect(using(/\bgoOnWith\(/)).toEqual([
     // An entry of the "+" menu.

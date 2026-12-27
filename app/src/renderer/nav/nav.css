@@ -97,36 +97,64 @@
   color: var(--color-ink-soft);
 }
 
-.tree-line {
+.tree-line,
+.tree-own {
   position: relative;
   /* At the end of a row: what goes on, in one column for the whole tree. */
   --marks: 26px;
+  /* A click with the right button is for the menu, and marks no word. */
+  user-select: none;
 }
 
-.tree-line:has([data-many]) {
+:is(.tree-line, .tree-own):has([data-many]) {
   --marks: 42px;
 }
 
 /* Beside that column, on the row that the pointer or the keyboard is at. Without
-   room for it on all of them the names would be cut for it. */
-.tree-plus {
+   room for them on all rows the names would be cut for them. */
+.tree-plus,
+.tree-more {
   position: absolute;
   inset-block: 0;
   inset-inline-end: var(--marks);
   display: grid;
   place-items: center;
-  width: 28px;
+  width: 26px;
+  padding: 0;
+  background: none;
+  border: 0;
   border-radius: var(--radius-inner);
   color: var(--color-ink-soft);
   opacity: 0;
 }
 
-.tree-plus:hover {
+.tree-line > .tree-more {
+  inset-inline-end: calc(var(--marks) + 26px);
+}
+
+:is(.tree-plus, .tree-more):hover {
   color: var(--color-ink);
 }
 
-.tree-line:is(:hover, :focus-within) > .tree-plus {
+:is(.tree-line, .tree-own):is(:hover, :focus-within)
+  > :is(.tree-plus, .tree-more),
+.tree-more[aria-expanded="true"] {
   opacity: 1;
+}
+
+/* The field for a name, where the name is. */
+.tree-field {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  margin-inline: -7px 0;
+  padding: 0 6px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-focus);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+  user-select: text;
 }
 
 .tree-item:has(> .row-state) {
@@ -141,8 +169,18 @@
   padding-inline-end: calc(var(--marks) + 2px);
 }
 
-.tree-line:is(:hover, :focus-within) > .tree-project {
-  padding-inline-end: calc(var(--marks) + 30px);
+.tree-line:is(:hover, :focus-within) > a.tree-project {
+  padding-inline-end: calc(var(--marks) + 54px);
+}
+
+.tree-own:is(:hover, :focus-within) > a.tree-session {
+  padding-inline-end: calc(var(--marks) + 28px);
+}
+
+/* The menu is about this row, wherever the pointer has gone since. */
+:is(.tree-line, .tree-own):has(> .tree-more[aria-expanded="true"])
+  > .tree-item {
+  background: var(--color-raised);
 }
 
 /* It has a place of its own, so that nothing on the row moves when it comes. How

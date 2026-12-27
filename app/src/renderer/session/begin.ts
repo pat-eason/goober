@@ -19,6 +19,7 @@ import {
 import { announce, toast } from "../settings/parts/messages.ts";
 import { call } from "../shell/engine.ts";
 import { areaOf } from "../workarea/data/areas.ts";
+import { moveWork } from "../workspaces/when-ready.ts";
 
 /** Where the draft is kept. No session has this id. */
 export const draftOfNew = (project: string): Line => ({
@@ -93,5 +94,6 @@ export async function beginIn(
     })
     // The session is there all the same, and so is what runs.
     .catch((error) => toast({ text: explain(error) }));
+  moveWork(project, session);
   return session;
 }

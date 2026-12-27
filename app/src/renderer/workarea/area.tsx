@@ -28,6 +28,7 @@ import { call } from "../shell/engine.ts";
 import { SlotGate } from "../shell/slots.tsx";
 import type { Runnable } from "../tools/names.ts";
 import { useUsualTool } from "../tools/usual.ts";
+import { startWork } from "../workspaces/when-ready.ts";
 import type { Area } from "./data/area.ts";
 import { useArea, useOnDisplay } from "./data/areas.ts";
 import { newIds } from "./data/ids.ts";
@@ -47,8 +48,7 @@ import {
   kindOf,
   useFacts,
 } from "./kinds/kinds.ts";
-import { goOnWith, startRun, tellWhyNot } from "./kinds/start-run.ts";
-import { startTerminal } from "./kinds/terminal.tsx";
+import { goOnWith, tellWhyNot } from "./kinds/start-run.ts";
 import { keepFile } from "./layout/open.ts";
 import {
   type Divider,
@@ -267,20 +267,12 @@ function Panes({
   // One after the other, so that several quick key presses open several.
   const starting = useRef(Promise.resolve<unknown>(undefined));
   const start = (where: OpenWhere) => {
-    const next = () => tell(startTerminal(area, project, where));
+    const next = () => startWork(area, project, "terminal", where);
     starting.current = starting.current.then(next);
   };
 
   const usualTool = useUsualTool(project);
-  const startTool = (tool: Runnable) => {
-    if (project === undefined) {
-      toast({ text: "A coding tool works in a project. Open one first." });
-      return;
-    }
-    startRun(area, project, tool, "pane_in_use").catch((error) =>
-      tellWhyNot(tool, error),
-    );
-  };
+  const startTool = (tool: Runnable) => void startWork(area, project, tool);
   const goOn = (run: CodingRun) =>
     void goOnWith(area, run.id).catch((error) => tellWhyNot(run.tool, error));
 
