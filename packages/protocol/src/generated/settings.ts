@@ -97,7 +97,7 @@ export type SetSetting = {
   /**
    * What the key's type allows. Null goes back to the default.
    */
-  value: boolean | number | string | null;
+  value: boolean | number | string | Record<string, object> | null;
 };
 
 /**
@@ -164,6 +164,17 @@ export type SettingInfo = {
        */
       most: number;
     }
+  | {
+      type: "last_choices";
+      /**
+       * What can be open in a new one.
+       */
+      opens: readonly string[];
+      /**
+       * The most repositories there can be.
+       */
+      most: number;
+    }
   | { type: "place"; screens: readonly string[]; things: readonly string[] }
   | { type: "limit" }
 );
@@ -204,6 +215,17 @@ export type SettingType =
       type: "models";
       /**
        * The most there can be.
+       */
+      most: number;
+    }
+  | {
+      type: "last_choices";
+      /**
+       * What can be open in a new one.
+       */
+      opens: readonly string[];
+      /**
+       * The most repositories there can be.
        */
       most: number;
     }

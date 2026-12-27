@@ -91,6 +91,15 @@ pub enum SettingType {
         /// The most there can be.
         most: usize,
     },
+    /// How the last project from each repository was begun, by the id of the
+    /// repository. Empty by default.
+    LastChoices {
+        /// What can be open in a new one.
+        #[cfg_attr(test, ts(type = "readonly string[]"))]
+        opens: &'static [&'static str],
+        /// The most repositories there can be.
+        most: usize,
+    },
     /// Where the user was: one of `screens`, or one of `things` with a slash and
     /// its id. Without a default.
     Place {
@@ -140,7 +149,10 @@ pub struct SetSetting {
     pub key: String,
     /// What the key's type allows. Null goes back to the default.
     // Any JSON, so that a wrong type is an error with a code of its own.
-    #[cfg_attr(test, ts(type = "boolean | number | string | null"))]
+    #[cfg_attr(
+        test,
+        ts(type = "boolean | number | string | Record<string, object> | null")
+    )]
     pub value: Value,
 }
 

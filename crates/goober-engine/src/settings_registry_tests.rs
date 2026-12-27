@@ -22,6 +22,11 @@ fn typescript(kind: &SettingType) -> String {
         },
         SettingType::Model | SettingType::Place { .. } => "string | null".to_owned(),
         SettingType::Hosts { .. } | SettingType::Models { .. } => "string[]".to_owned(),
+        SettingType::LastChoices { opens, .. } => {
+            let opens: Vec<_> = opens.iter().map(|it| format!("{it:?}")).collect();
+            let opens = opens.join(" | ");
+            format!("Record<string, {{ opens?: {opens}; prefix?: string; base?: string }}>")
+        }
         SettingType::Limit => unreachable!("not read here"),
     }
 }
@@ -69,6 +74,10 @@ fn row(spec: &Spec) -> String {
         SettingType::Model => "`provider/model`".to_owned(),
         SettingType::Hosts { most } => format!("up to {most} host names"),
         SettingType::Models { most } => format!("up to {most} ids of models"),
+        SettingType::LastChoices { opens, most } => format!(
+            "for up to {most} repositories: `opens`, which is {}, `prefix` and `base`",
+            opens.join(", ")
+        ),
         SettingType::Place { screens, things } => {
             let things = things.join(", ");
             format!("{}, or with an id {things}", screens.join(", "))
