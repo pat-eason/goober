@@ -21,7 +21,17 @@ const LINGERS_MS = 1_000;
 /** Lists of files at once. A tree can have many folders open. */
 const LISTS = 4;
 
-type CanBeOld = Pick<Look<unknown>, "refresh">;
+/**
+ * The system can lose a change or tell it very late, mostly while a lot is built
+ * somewhere. So whatever is on display is asked for again after this long, and
+ * soon after the user comes back to the window.
+ */
+const SURE_MS = 20_000;
+const SOON_MS = 1_000;
+/** How often somebody looks whether it is time for that. */
+const TICK_MS = 5_000;
+
+type CanBeOld = Pick<Look<unknown>, "refresh" | "makeSure">;
 
 export class OpenFolder {
   readonly id: string;
@@ -79,9 +89,17 @@ export class OpenFolder {
   }
 
   refresh(): void {
-    for (const look of this.#changes.values()) look.refresh();
-    for (const look of this.#lists.values()) look.refresh();
-    for (const look of this.#others) look.refresh();
+    for (const look of this.#looks()) look.refresh();
+  }
+
+  makeSure(age: number): void {
+    for (const look of this.#looks()) look.makeSure(age);
+  }
+
+  *#looks(): Iterable<CanBeOld> {
+    yield* this.#changes.values();
+    yield* this.#lists.values();
+    yield* this.#others;
   }
 }
 
@@ -96,10 +114,30 @@ const all = new Map<string, Held>();
 /** The engine watches few folders at once, so the last one goes first. */
 const leaving = new Set<Promise<void>>();
 
+/**
+ * Only for a window that somebody can see. It can be beside the one that they
+ * work in, or on another screen.
+ */
+function makeSure(age: number): void {
+  if (document.visibilityState !== "visible") return;
+  for (const { folder, holders } of all.values())
+    if (holders > 0) folder.makeSure(age);
+}
+for (const [target, back] of [
+  [window, "focus"],
+  [document, "visibilitychange"],
+] as const)
+  target.addEventListener(back, () => makeSure(SOON_MS));
+let ticking: ReturnType<typeof setInterval> | undefined;
+
 function letGo(held: Held): void {
   clearTimeout(held.timer);
   all.delete(held.folder.id);
   held.unlisten();
+  if (all.size === 0) {
+    clearInterval(ticking);
+    ticking = undefined;
+  }
   const left = held.folder.watch.stop();
   leaving.add(left);
   void left.then(() => leaving.delete(left));
@@ -116,6 +154,7 @@ function find(id: string): Held {
     unlisten: listen((message) => folder.watch.receive(message)),
   };
   all.set(id, held);
+  ticking ??= setInterval(() => makeSure(SURE_MS), TICK_MS);
   return held;
 }
 

@@ -58,12 +58,15 @@ export function Writing({
   conversation,
   burst,
   now,
+  hasBegun,
   next,
   waits,
 }: {
   conversation: Conversation;
   burst: Burst;
   now: Participant | undefined;
+  /** There is a word of it. Until then the agent thinks. */
+  hasBegun: boolean;
   next: readonly Participant[];
   /** Whose turn it is, and there is no room for one more reply on the plan. */
   waits: Participant | undefined;
@@ -78,9 +81,9 @@ export function Writing({
   const who = waits
     ? `${nameOf(waits)} waits for another reply to finish.`
     : now
-      ? `${nameOf(now)} is writing.`
+      ? `${nameOf(now)} is ${hasBegun ? "writing" : "thinking"}.`
       : first
-        ? `${nameOf(first)} is about to answer.`
+        ? `${nameOf(first)} is thinking.`
         : "Goober is finishing this.";
   return (
     <div className="bar" data-bar={waits ? "in-line" : "writing"}>

@@ -1,13 +1,16 @@
 import type { InboxKind } from "@goober/protocol";
 import { expect, test } from "vitest";
+import { nameOf } from "../../renderer/tools/names.ts";
 import { News, switchOf, wordsFor } from "./notices.ts";
 import type { Waiting } from "./watch.ts";
+
+const TITLE = `${nameOf("claude")} waits for your answer`;
 
 const item = (id: string, more: Partial<Waiting> = {}): Waiting => ({
   id,
   version: "1",
   kind: "run_asks",
-  title: "Claude Code waits for your answer",
+  title: TITLE,
   project: "checkout",
   session: "Payment step",
   ...more,
@@ -42,9 +45,8 @@ test("each kind has a switch, and one that isn't known here needs the user", () 
 });
 
 test("it says which project and which session, and each name once", () => {
-  const title = "Claude Code waits for your answer";
   expect(wordsFor([item("a")])).toEqual({
-    title,
+    title: TITLE,
     body: "checkout, Payment step",
   });
   expect(wordsFor([item("a", { session: "checkout" })]).body).toBe("checkout");

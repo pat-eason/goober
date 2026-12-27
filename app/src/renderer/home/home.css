@@ -15,8 +15,9 @@
   );
 }
 
-/* It goes to the edge, and nothing beside it is to be pressed in a hurry. */
-.screen:has(.home-picture) {
+/* It goes to the edge. With a list of what waits it isn't shown, and nothing in
+   that may move aside. */
+.screen:has(.home-picture):not(:has(.home-waiting)) {
   scrollbar-gutter: auto;
 }
 

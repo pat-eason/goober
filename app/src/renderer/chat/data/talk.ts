@@ -9,7 +9,13 @@ import type {
   UsageToday,
   Versioned,
 } from "@goober/protocol";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { Delivery } from "../../../preload/api.ts";
 import { isFollowing, listen } from "../../nav/data/workspace.ts";
 import { forgetMessages } from "../../settings/parts/messages.ts";
@@ -230,6 +236,39 @@ export function useMessage(
   );
   return useSyncExternalStore(watch, () => conversation.message(id));
 }
+
+/**
+ * When the message before this one was written. Undefined when it is the first of
+ * all, and null while there is one that isn't here yet.
+ */
+export const useDayBefore = (
+  conversation: Conversation,
+  id: string,
+): number | null | undefined =>
+  useSyncExternalStore(conversation.watch, () => conversation.timeBefore(id));
+
+/** Whether there is a word of it, which for a reply can be long after it began. */
+export function useHasWords(conversation: Conversation, id: string): boolean {
+  const watch = useCallback(
+    (changed: () => void) => conversation.watchMessage(id, changed),
+    [conversation, id],
+  );
+  return useSyncExternalStore(
+    watch,
+    () => (conversation.message(id)?.text ?? "").trim() !== "",
+  );
+}
+
+/** Whether a reply of this agent waits for another one on the same plan. */
+export const useWaits = (
+  conversation: Conversation,
+  agent: string | null,
+): boolean =>
+  useSyncExternalStore(
+    conversation.watch,
+    () =>
+      agent !== null && conversation.shown().burst?.waits_for_place === agent,
+  );
 
 /** Whether the user has said nothing since. */
 export const useIsRecent = (conversation: Conversation, id: string): boolean =>

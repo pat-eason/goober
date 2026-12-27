@@ -167,6 +167,8 @@ export class Follower {
           resolve(taken);
         },
       });
+      // The one before can have ended just as it was paused.
+      if (this.#full(1)) connection.pause();
     });
   }
 

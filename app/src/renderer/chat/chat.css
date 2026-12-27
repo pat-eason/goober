@@ -1,5 +1,6 @@
-/* A conversation. The track beside it is the session, and each message is a stop
-   on it. The stop of one that waits or is on its way is only drawn in dots. */
+/* A conversation, as in any app to write to each other: a picture of whoever it
+   is, the name and the time, and below that what was said. What the user has said
+   has a ground of its own, and what the agents say has none. */
 
 /* It fills its tab, and only what was said scrolls. */
 .session,
@@ -94,16 +95,17 @@
   outline-offset: calc(-1 * var(--edge-focus));
 }
 
-/* All of it is one column in the middle. Where that begins, where the track is in
-   it, and where the text beside it begins. What is above a thread goes by the
-   same. */
+/* All of it is one column in the middle. Where that begins, where the middle of
+   the pictures is in it, and where the text beside them begins. The lines of the
+   threads are in the middle of the pictures too. */
 .log-content,
 .thread-map,
 .thread-header {
   /* By the pane and not by its own width, which a scroll bar can take from. */
   --log-side: max(0px, (100cqi - var(--size-talk)) / 2);
   --log-inset: 66px;
-  --log-track: 32.5px;
+  --log-track: 34px;
+  --log-mark: min(calc(36px * var(--text-scale)), 46px);
   --log-reach: calc(var(--log-inset) - var(--log-track));
 }
 
@@ -117,20 +119,7 @@
     calc(var(--log-side) + var(--log-end));
 }
 
-.log-content::before {
-  position: absolute;
-  inset-block: 34px 0;
-  inset-inline-start: calc(var(--log-side) + var(--log-track) - 1.5px);
-  width: 3px;
-  background: var(--color-track);
-  content: "";
-}
-
-.log-content:not(:has(.chunk))::before {
-  display: none;
-}
-
-/* What came out of a thread leaves the track and comes back to it. */
+/* What came out of a thread. */
 .merge {
   position: relative;
   display: flex;
@@ -141,18 +130,6 @@
   background: var(--color-card);
   border: var(--edge) solid var(--color-card-edge);
   border-radius: var(--radius-card);
-}
-
-.merge::before {
-  position: absolute;
-  inset-block: 8px;
-  inset-inline-start: calc(-1 * var(--log-reach) - 1.25px);
-  width: 22px;
-  border: 2.5px solid var(--color-branch);
-  border-inline-start: 0;
-  border-start-end-radius: 16px;
-  border-end-end-radius: 16px;
-  content: "";
 }
 
 .merge-title {
@@ -211,50 +188,69 @@
 }
 
 .message {
+  --log-gap: calc(var(--space-5) - 2px);
   position: relative;
-  padding-block-end: calc(var(--space-5) - 2px);
+  isolation: isolate;
+  padding-block-end: var(--log-gap);
   overflow-wrap: anywhere;
 }
 
-/* The stop on the track. */
+.message > header > .avatar {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-start: calc(-1 * var(--log-reach) - var(--log-mark) / 2);
+  width: var(--log-mark);
+  height: var(--log-mark);
+  font-size: calc(var(--log-mark) * 0.45);
+}
+
+/* Which message the buttons belong to. */
 .message::before {
   position: absolute;
-  inset-block-start: 5px;
-  inset-inline-start: calc(-1 * var(--log-reach) - 6.5px);
-  width: 13px;
-  height: 13px;
-  box-sizing: border-box;
-  background: var(--color-panel);
-  border: 3px solid var(--color-track);
-  border-radius: 50%;
+  z-index: -1;
+  inset-block: -8px calc(var(--log-gap) - 8px);
+  inset-inline: calc(-1 * var(--log-reach) - var(--log-mark) / 2 - 8px) -10px;
+  border-radius: var(--radius-card);
   content: "";
 }
 
-/* An agent stops there with its own mark, the one that it has in the header. The
-   name beside it says the same, and a ring is left for everybody else. */
-.message > header > .avatar {
-  --size: min(calc(22px * var(--text-scale)), 30px);
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: calc(-1 * var(--log-reach) - var(--size) / 2);
-  width: var(--size);
-  height: var(--size);
-  margin-block: auto;
-  font-size: calc(var(--size) * 0.55);
+.message:is(:hover, :focus-within)::before {
+  background: var(--color-card);
 }
 
-.message:has(> :where(header) > .avatar)::before {
-  display: none;
+/* Between two days. */
+.day {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-block: var(--space-2) var(--space-5);
+  margin-inline-start: calc(-1 * var(--log-reach) - var(--log-mark) / 2);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
 }
 
-/* Pointed at from elsewhere, also for somebody who uses the mouse. */
-.message[data-pointed] {
-  outline: var(--edge-focus) solid var(--color-focus);
+.day::before,
+.day::after {
+  flex: 1;
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+  content: "";
 }
 
+/* The placeholder is taller than a short reply, and nothing should jump when the
+   first words take its place. */
+.message[data-state="streaming"] {
+  min-height: calc(82px * var(--text-scale));
+}
+
+/* The frame goes around the picture too. Pointed at from elsewhere it is there
+   also for somebody who uses the mouse. */
 .message:is(:focus-visible, [data-pointed]) {
-  outline-offset: 6px;
-  border-radius: var(--radius-inner);
+  outline: none;
+}
+
+.message:is(:focus-visible, [data-pointed])::before {
+  outline: var(--edge-focus) solid var(--color-focus);
 }
 
 .message > header {
@@ -272,6 +268,16 @@
   font-weight: var(--weight-strong);
 }
 
+/* A word and not only a colour. */
+.message-kind {
+  padding: 1px 5px;
+  background: var(--color-raised);
+  border-radius: 4px;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  line-height: var(--line-tight);
+}
+
 .message .note {
   color: var(--color-ink-soft);
   font-size: var(--text-small);
@@ -287,12 +293,11 @@
 
 /* There for whoever points at the message or is in it with the keyboard. Until
    then it cannot be reached, or Tab would stop at each of them. */
-.message :is(.message-actions, .message-time, .code-actions) {
+.message :is(.message-actions, .code-actions) {
   visibility: hidden;
 }
 
-.message:is(:hover, :focus-within)
-  :is(.message-actions, .message-time, .code-actions),
+.message:is(:hover, :focus-within) :is(.message-actions, .code-actions),
 .message-waiting .message-actions {
   /* And not `visible`: all of the conversation can be hidden behind a tab. */
   visibility: inherit;
@@ -309,7 +314,6 @@
 }
 
 .message-cost {
-  margin-block-start: var(--space-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -327,23 +331,14 @@
   margin-block-start: var(--space-3);
 }
 
-/* The app says something in between. It is no stop. */
+/* The app says something in between. */
 .message-note {
   color: var(--color-ink-soft);
   font-size: var(--text-interface);
 }
 
-.message-note::before {
-  inset-block-start: 4px;
-  inset-inline-start: calc(-1 * var(--log-reach) - 2.5px);
-  width: 5px;
-  height: 5px;
-  background: var(--color-track);
-  border: 0;
-}
-
-.message:is(.message-waiting, .message-unsent)::before {
-  border-style: dotted;
+.message:is(.message-waiting, .message-unsent) > header > .avatar {
+  opacity: 0.6;
 }
 
 .as-written {
@@ -391,6 +386,25 @@
   gap: var(--space-3);
   font-size: var(--text-reading);
   line-height: 1.55;
+}
+
+/* What the user has said. */
+.message[data-author="user"] > .text,
+.message:is(.message-waiting, .message-unsent) > .as-written {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-block-start: var(--space-1);
+  padding: 8px 14px;
+  background: var(--color-own);
+  border: var(--edge) solid var(--color-own-edge);
+  border-radius: 4px 12px 12px;
+}
+
+/* It isn't said yet. */
+.message:is(.message-waiting, .message-unsent) > .as-written {
+  background: none;
+  border-style: dashed;
 }
 
 .text :is(h3, h4, h5, h6, ul, ol, blockquote, figure, hr) {
@@ -831,8 +845,9 @@
   .log-content,
   .thread-map,
   .thread-header {
-    --log-inset: 44px;
-    --log-track: 19.5px;
+    --log-inset: 48px;
+    --log-track: 24px;
+    --log-mark: min(calc(28px * var(--text-scale)), 32px);
   }
 
   .log-content {

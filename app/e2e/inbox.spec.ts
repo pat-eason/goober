@@ -462,6 +462,39 @@ test("inbox_spending: the most it can cost is on the button, and no key does it"
   expect((await inboxOf(ws)).items).toEqual([]);
 });
 
+test("inbox_stays_in_place: what loads below it moves no button aside", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { margo } = await ws.onboard();
+  const { id: channel } = await ws.call("channel.create", {
+    name: "Growth",
+    agents: [margo],
+  });
+  await ws.open("home");
+  await failSetup(ws, channel, "Gift cards", "test -e ../ready");
+  const places = await page.evaluateHandle(() => {
+    const seen = new Set<string>();
+    const look = () => {
+      const button = document.querySelector(".waiting-item [data-answer]");
+      const { x, y } = button?.getBoundingClientRect() ?? {};
+      if (button) seen.add(`${x} ${y}`);
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  });
+  await page.locator(".waiting-came button").click();
+  await answerOn(page, "Run setup again");
+  // The page is longer than the window now, and has a bar.
+  await expect(page.locator(".work-line")).toHaveCount(1);
+  const isLonger = page
+    .locator(".screen")
+    .evaluate((it) => it.scrollHeight > it.clientHeight);
+  expect(await isLonger).toBe(true);
+  expect(await places.evaluate((seen) => [...seen])).toHaveLength(1);
+});
+
 test("inbox_setup: the command that runs is the one that is shown", async ({
   ws,
 }) => {

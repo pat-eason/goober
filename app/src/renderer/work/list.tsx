@@ -12,11 +12,13 @@ import {
   Changes,
   changesSay,
   GoesOnMark,
+  hasNone,
   PullRequest,
   PullRequestWords,
 } from "./facts.tsx";
 import { goThe, goToDrawer } from "./go.ts";
 import type { WorkState } from "./state.ts";
+import { NONE } from "./words.ts";
 import "./work.css";
 
 const full = new Intl.DateTimeFormat("en", {
@@ -70,6 +72,12 @@ const Fact = ({
   </span>
 );
 
+/** The line ends with the same one. */
+const withoutTime = (words: string, last: string | undefined): string =>
+  last !== undefined && words.endsWith(`, ${last}`)
+    ? words.slice(0, -last.length - 2)
+    : words;
+
 export function WorkLine({
   line: { project, item, state },
   asks,
@@ -81,6 +89,7 @@ export function WorkLine({
   now: number;
 }) {
   const branch = branchOf(project, item);
+  const last = item && ago(item.last_at, now);
   return (
     <li className="work-line" data-mark={state?.mark}>
       <a className="work-link" href={placeOf.project(project.id)}>
@@ -106,18 +115,23 @@ export function WorkLine({
         >
           <GoesOnMark mark={state.mark} />
           <span className="unseen">{plainName(project.name)}: </span>
-          <span className="work-words">{state.words}</span>
+          <span className="work-words">{withoutTime(state.words, last)}</span>
         </button>
       )}
       <span className="work-facts">
         {item && (
           <>
-            <Fact
-              title={changesSay(item, project, now)}
-              go={() => goToDrawer(project.id, "changes")}
-            >
-              <Changes item={item} project={project} now={now} />
-            </Fact>
+            {hasNone(item, project) ? (
+              // The same in most lines would hide those that have some.
+              <span className="unseen">{NONE}</span>
+            ) : (
+              <Fact
+                title={changesSay(item, project, now)}
+                go={() => goToDrawer(project.id, "changes")}
+              >
+                <Changes item={item} project={project} now={now} />
+              </Fact>
+            )}
             <PullRequest item={item} asks={asks} now={now}>
               {(glance, number) => (
                 <Fact
@@ -137,7 +151,7 @@ export function WorkLine({
           dateTime={new Date(item.last_at).toISOString()}
           title={full.format(item.last_at)}
         >
-          {ago(item.last_at, now)}
+          {last}
         </time>
       ) : (
         <span className="work-time" />

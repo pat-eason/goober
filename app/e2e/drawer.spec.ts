@@ -637,6 +637,37 @@ test("first_opening: changes come first, and files where there is no git", async
   await expect(fileOf(page, "soup.md")).toBeVisible();
 });
 
+test("change_that_nobody_told: it is found all the same, and at once on coming back", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const { page } = desk;
+  await put(made, "one.txt", "one\n");
+  await toSize(ws, 1440, 900);
+  await toggle(desk);
+  await expect(changesIn(page)).toHaveCount(1);
+  // By then the watch has begun, and it was looked at once more for that.
+  await page.waitForTimeout(2_000);
+  // The page believes that it is still told. The system can lose a change too.
+  const [folder] = await ws.call("workspace.folders", {
+    project_id: desk.project,
+  });
+  const ended = await page.evaluate(
+    (workspace_id) => window.goober.invoke("files.unwatch", { workspace_id }),
+    (folder as { id: string }).id,
+  );
+  expect(ended).toHaveProperty("result");
+  await page.waitForTimeout(1_000);
+  await put(made, "two.txt", "two\n");
+  await page.waitForTimeout(3_000);
+  await expect(changesIn(page)).toHaveCount(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(changesIn(page)).toHaveCount(2, { timeout: 10_000 });
+  // Nobody comes back this time, because nobody has left.
+  await put(made, "three.txt", "three\n");
+  await expect(changesIn(page)).toHaveCount(3);
+});
+
 test("watch_visible_only: one folder at most, and only while it is on display", async ({
   ws,
 }) => {

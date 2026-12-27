@@ -16,6 +16,8 @@ export const charcoal: Palette = {
     raised: "#2c2c30",
     well: "#121213",
     "well-edge": "#35353b",
+    own: "#263349",
+    "own-edge": "#37496a",
     ink: "#f0f0f2",
     "ink-soft": "#a6a6ae",
     action: "#f4f4f5",

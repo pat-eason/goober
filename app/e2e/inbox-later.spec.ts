@@ -227,7 +227,7 @@ test("inbox_later_no_mark: agents that are put off wait nowhere, and can go on i
   await askToSpend(ws, session);
   const inSidebar = page.locator(".tree-session", { hasText: "Payment step" });
   const onHome = page.locator(".home-work .work-line", { hasText: "checkout" });
-  const spends = "Agents wait for your yes to spend";
+  const spends = "Agents wait for your yes to go on";
   const words = "waits for your answer";
   await expect(inSidebar).toContainText(words);
   await goHome(ws);
