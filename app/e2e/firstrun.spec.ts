@@ -432,6 +432,20 @@ test("first_run_coding_tool: a coding tool runs without an agent, a key or a lim
   await page.locator(".tab-bar [role=tab]").first().click();
   await expect(link(page, "New agent")).toBeVisible();
   expect(await violations(page)).toEqual([]);
+
+  // From here on the next one begins beside the list of all work, with the same
+  // button on Home and on the page of all projects.
+  for (const [place, list] of [
+    ["home", ".home-work"],
+    ["projects", ".page"],
+  ] as const) {
+    await ws.open(place);
+    const next = page.locator(list).getByRole("link", { name: "New project" });
+    await expect(next).toHaveCount(1);
+    await expect(next).toHaveAttribute("href", "#/projects/new-project");
+    await expect(other).toHaveCount(0);
+    expect(await violations(page)).toEqual([]);
+  }
 });
 
 test("first_run_coding_tool: without one the form says so, and leads to them", async ({

@@ -11,7 +11,7 @@ import { written } from "../identifiers/names.tsx";
 import { NotCounted } from "../inbox/below.tsx";
 import { Waiting } from "../inbox/list.tsx";
 import { useList } from "../inbox/view.ts";
-import { usePhase, useProfile } from "../nav/data/workspace.ts";
+import { useAll, usePhase, useProfile } from "../nav/data/workspace.ts";
 import { Ready } from "../nav/ready.tsx";
 import { Trail } from "../nav/trail.tsx";
 import { useSetup } from "../setup/data.ts";
@@ -89,6 +89,9 @@ export function StartScreen({
 function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
   const setup = useSetup();
   const list = useList(useDraft(NEW) !== "");
+  const hasWork = [...useAll("projects").values()].some(
+    ({ state }) => state === "open",
+  );
   if (setup.state === "asking" || !list.isKnown)
     return (
       <section className="home-card" aria-busy="true">
@@ -124,7 +127,8 @@ function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
           isAside={isAside}
         />
       )}
-      {isLeft && <WithTool />}
+      {/* Whoever has some begins the next beside the list of it, below. */}
+      {isLeft && !hasWork && <WithTool />}
       {setup.state !== "over" && <SetupNote setup={setup} />}
       <Below>
         <NotCounted />
