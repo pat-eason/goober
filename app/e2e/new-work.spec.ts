@@ -103,7 +103,7 @@ const stateOf = async (ws: Workspace, id: string) =>
 
 async function openForm(ws: Workspace, { channel }: Made): Promise<void> {
   await ws.open("projects", "new-project", channel);
-  await expect(ws.page.getByLabel("Start from")).toHaveValue(/^refs\/heads\//);
+  await expect(ws.page.getByLabel("Start from")).toHaveValue(/^refs\//);
 }
 
 test("create_lands_in_work_area: a name and Enter, and the coding tool runs in its own copy", async ({
@@ -250,6 +250,140 @@ test("new_session_tools: a session begins with a tool or a terminal, once and wi
   await expect(tabs(page).first()).toHaveAttribute("aria-selected", "true");
   await page.goBack();
   await expect(page.locator("main h1")).toHaveText("Terminal");
+});
+
+test("branch_name: it follows the project, takes the team's own, and says what git would", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const { page } = ws;
+  const alert = page.locator("main").getByRole("alert");
+  await openForm(ws, made);
+  await page.getByRole("radio", { name: "Your agents" }).check();
+  await projectName(page).fill("ABC-123 Gift cards");
+  await expect(branchField(page)).toHaveValue("goober/abc-123-gift-cards");
+
+  // Each of these is a sentence at the field, and nothing is made with it.
+  for (const [name, says] of [
+    ["-feature", "A branch can't start with a dash."],
+    ["feature/gift cards", "A branch can't have spaces."],
+    ["feature/abc..123", "A branch can't have two dots in a row."],
+    ["feature/abc-123.lock", "Git keeps names that end with .lock"],
+    ["feature/abc\u{200b}123", "a character in this name that nobody can see"],
+    ["main", "There is a branch main already."],
+    ["main/gift", "There is a branch called main"],
+  ] as const) {
+    await branchField(page).fill(name);
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toContainText(says);
+    await branchField(page).press("Enter");
+    await expect(branchField(page)).toBeFocused();
+    await expect(alert).toHaveCount(1);
+  }
+  expect(await violations(page)).toEqual([]);
+  expect(await projects(ws)).toEqual([]);
+  expect(await git(made.main, "branch", "--format=%(refname:short)")).toBe(
+    "main",
+  );
+
+  // What was typed stays when the project gets another name.
+  await branchField(page).fill("feature/abc-123");
+  await expect(alert).toHaveCount(0);
+  await projectName(page).fill("Gift cards");
+  await expect(branchField(page)).toHaveValue("feature/abc-123");
+  await projectName(page).press("Enter");
+  const { id } = await projectCalled(ws, "Gift cards");
+  await expect.poll(() => stateOf(ws, id)).toBe("ready");
+  const project = await ws.call("project.get", { id });
+  expect(await git(pathOf(project), "branch", "--show-current")).toBe(
+    "feature/abc-123",
+  );
+
+  // The next one begins like it. A name that is taken is said once, with the way
+  // to what has it.
+  await openForm(ws, made);
+  await projectName(page).fill("Taxes");
+  await expect(branchField(page)).toHaveValue("feature/taxes");
+  await projectName(page).fill("gift CARDS");
+  await expect(alert).toContainText("already has a project with this name.");
+  await projectName(page).press("Enter");
+  await expect(alert).toHaveCount(1);
+  await projectName(page).fill("Taxes");
+  await branchField(page).fill("feature/abc-123");
+  await expect(alert).toHaveCount(1);
+  const way = page.getByRole("link", { name: /^Go to .Gift cards/ });
+  await expect(way).toHaveAttribute("href", `#/projects/project/${id}`);
+  await projectName(page).fill("x".repeat(211));
+  await expect(alert.first()).toHaveText(
+    "A name can have 100 characters, and this one has 211.",
+  );
+});
+
+test("existing_branch: one that is there opens as it is, and one that is in use says where", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const { main } = made;
+  const { page } = ws;
+  // Pushed by somebody else, and fetched here.
+  const shared = await checkout(ws, "shared");
+  await git(shared, "branch", "feature/later");
+  await git(main, "remote", "add", "origin", shared);
+  await git(main, "fetch", "-q", "origin");
+  await git(main, "branch", "release");
+  const elsewhere = join(ws.folders, "hotfix");
+  await git(main, "worktree", "add", "-q", "-b", "hotfix", elsewhere);
+  const before = await git(main, "branch", "--format=%(refname:short)");
+  const alert = page.locator("main").getByRole("alert");
+  const existing = async () => {
+    await openForm(ws, made);
+    await page.getByRole("radio", { name: "Your agents" }).check();
+    await page.getByRole("radio", { name: "Existing branch" }).check();
+  };
+  const branchOf = async (name: string) => {
+    const { id } = await projectCalled(ws, name);
+    await expect.poll(() => stateOf(ws, id)).toBe("ready");
+    const folder = pathOf(await ws.call("project.get", { id }));
+    return git(folder, "branch", "--show-current");
+  };
+
+  await existing();
+  await branchField(page).fill("hotfix");
+  await expect(alert).toContainText("hotfix is checked out in");
+  await expect(alert).toContainText("/hotfix. Switch to another branch");
+  await branchField(page).press("Enter");
+  await branchField(page).fill("nowhere");
+  await expect(alert).toContainText("There is no branch nowhere here.");
+  await branchField(page).press("Enter");
+  await expect(branchField(page)).toBeFocused();
+  expect(await violations(page)).toEqual([]);
+  expect(await projects(ws)).toEqual([]);
+
+  // The project is called what the branch is about.
+  await branchField(page).fill("release");
+  await expect(projectName(page)).toHaveValue("release");
+  await branchField(page).press("Enter");
+  expect(await branchOf("release")).toBe("release");
+  expect(await git(main, "branch", "--format=%(refname:short)")).toBe(before);
+
+  await existing();
+  await branchField(page).fill("release");
+  await expect(alert).toContainText(
+    /^The project .release. has release already/,
+  );
+  await expect(
+    page.getByRole("link", { name: /^Go to .release/ }),
+  ).toBeVisible();
+  await branchField(page).fill("feature/later");
+  await expect(page.locator(".branch-part")).toContainText(
+    "Makes feature/later here, and it follows origin/feature/later.",
+  );
+  await expect(projectName(page)).toHaveValue("later");
+  await branchField(page).press("Enter");
+  expect(await branchOf("later")).toBe("feature/later");
+  expect(
+    await git(main, "rev-parse", "--abbrev-ref", "feature/later@{upstream}"),
+  ).toBe("origin/feature/later");
 });
 
 test("unmade: git fails while somebody is at work, and one button makes it after all", async ({

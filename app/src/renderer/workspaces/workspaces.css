@@ -66,6 +66,12 @@
   min-width: 0;
 }
 
+/* What can be done about the name, under it. */
+.code-field > .button-quiet {
+  align-self: start;
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
 /* Another one is beside the one that was chosen, so that all of the form and its
    button fit in a small window. */
 .repository-choice {

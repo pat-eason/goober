@@ -29,6 +29,9 @@
   flex-shrink: 20;
   color: var(--color-ink-soft);
   font-weight: var(--weight-normal);
+}
+
+.trail > a {
   text-decoration: none;
 }
 

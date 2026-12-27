@@ -94,7 +94,20 @@ export function existingProblem(
   return undefined;
 }
 
+/** For somebody who meant to begin what they have begun already. */
+export const GoToProject = ({
+  project: { id, name },
+}: {
+  project: Project;
+}) => (
+  <a className="button button-quiet" href={placeOf.project(id)}>
+    Go to {plainName(name)}
+  </a>
+);
+
 export function BranchPart({
+  id: repositoryId,
+  isQuiet,
   repository,
   way,
   setWay,
@@ -106,8 +119,12 @@ export function BranchPart({
   typed,
   setTyped,
   existing,
-  problem,
+  problems,
 }: {
+  /** The repository. */
+  id: string;
+  /** What is wrong with the branch is said somewhere else already. */
+  isQuiet: boolean;
   /** What it is called, for a sentence. */
   repository: string;
   way: Way;
@@ -123,11 +140,14 @@ export function BranchPart({
   setTyped: (name: string) => void;
   existing: Existing;
   /** What came of the last try. */
-  problem: (field: string) => string | undefined;
+  problems: Readonly<
+    Record<"branch" | "base" | "existing", string | undefined>
+  >;
 }) {
   const id = useId();
   const known = refs.state === "answered" ? refs.value : undefined;
-  const wrong = newBranchProblem(branch, refs);
+  const wrong = isQuiet ? undefined : newBranchProblem(branch, refs);
+  const { project: owner } = useExisting(branch, repositoryId, refs);
   const isWaiting = isUnfinished(branch);
   return (
     <fieldset className="plain branch-part">
@@ -157,29 +177,30 @@ export function BranchPart({
               label="Branch"
               value={branch}
               onText={setBranch}
-              problem={
-                problem("branch") ?? (isWaiting ? undefined : wrong?.says)
-              }
+              problem={problems.branch ?? (isWaiting ? undefined : wrong?.says)}
             />
-            {wrong?.exists === true && (
-              <button
-                type="button"
-                className="button button-quiet"
-                onClick={() => {
-                  setTyped(branch);
-                  setWay("existing");
-                }}
-              >
-                Open that one
-              </button>
-            )}
+            {wrong?.exists === true &&
+              (owner ? (
+                <GoToProject project={owner} />
+              ) : (
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  onClick={() => {
+                    setTyped(branch);
+                    setWay("existing");
+                  }}
+                >
+                  Open that one
+                </button>
+              ))}
           </div>
           <BaseField
             label="Start from"
             refs={refs}
             value={base}
             onChoose={setBase}
-            problem={problem("base_ref")}
+            problem={problems.base}
           />
         </div>
       ) : (
@@ -196,7 +217,7 @@ export function BranchPart({
                 : `Makes ${marked(existing.name)} here, and it follows ${marked(shortRef(existing.ref))}.`
             }
             problem={
-              problem("existing_branch") ??
+              problems.existing ??
               (existing.folder === undefined
                 ? undefined
                 : existingProblem(typed, existing, refs))
@@ -209,14 +230,7 @@ export function BranchPart({
               ),
             )}
           </datalist>
-          {existing.project !== undefined && (
-            <a
-              className="button button-quiet"
-              href={placeOf.project(existing.project.id)}
-            >
-              Go to {plainName(existing.project.name)}
-            </a>
-          )}
+          {existing.project && <GoToProject project={existing.project} />}
         </div>
       )}
     </fieldset>

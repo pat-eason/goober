@@ -260,7 +260,8 @@ export function useProjectMenu(project: Project, both?: Session): RowMenu {
           {
             id: "open",
             name: "Open",
-            run: () => goTo(placeOf.project(id)),
+            run: () =>
+              goTo(both ? placeOf.session(both.id) : placeOf.project(id)),
           },
           ...startsIn(id),
         ],

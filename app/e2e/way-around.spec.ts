@@ -216,6 +216,15 @@ test("one_name: a project and its only session are one row, until there is more 
   const link = row.locator("a").first();
   await expect(link).toHaveAttribute("aria-current", "page");
   await expect(session(ws, "Gift cards")).toHaveCount(0);
+  // The top bar says it once as well, and leads to the page of the project.
+  const trail = page.locator(".trail");
+  await expect(trail).toHaveText(`Gift cards/${TOOL}`);
+  await page.locator(".tab-bar [role=tab]").first().click();
+  await expect(trail).toHaveText("Gift cards");
+  await expect(trail.getByRole("link")).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
   const runs = async () => (await ws.call("coding_run.list", {})).items;
   await expect.poll(async () => (await runs()).length).toBe(1);
   const [run] = await runs();

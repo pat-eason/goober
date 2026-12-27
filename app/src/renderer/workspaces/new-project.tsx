@@ -3,7 +3,12 @@
 // follows what is typed. The name comes from the repository or the folder, and
 // nothing else does: a setup is only ever what the user has written.
 
-import type { ChatChannel, NewWorkspace, Setup } from "@goober/protocol";
+import type {
+  ChatChannel,
+  NewWorkspace,
+  Project,
+  Setup,
+} from "@goober/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { outbox } from "../chat/data/talk.ts";
 import {
@@ -52,6 +57,7 @@ import { LOCAL, prefixOf } from "./branch.ts";
 import {
   BranchPart,
   existingProblem,
+  GoToProject,
   newBranchProblem,
   useExisting,
   type Way,
@@ -309,12 +315,23 @@ interface Common {
 
 type ProblemOf = (field: string) => string | undefined;
 
+/** The most characters in a name. The engine has the same number. */
+const LONGEST = 100;
+
+function tooLong(name: string): string | undefined {
+  const { length } = [...name.trim()];
+  return length > LONGEST
+    ? `A name can have ${LONGEST} characters, and this one has ${length}.`
+    : undefined;
+}
+
 /** What both forms can say about their name and channel by themselves. */
 const checkBoth = (
   { channel, newChannel }: Common,
   name: string,
 ): Problems => ({
   ...(name.trim() === "" && { name: explainCode("name_empty") }),
+  ...(tooLong(name) && { name: tooLong(name) }),
   ...(channel === undefined &&
     newChannel.trim() === "" && { channel: explainCode("name_empty") }),
 });
@@ -328,18 +345,23 @@ function nameAndChannel(
   note?: string,
   /** What is wrong with the name, before anything is sent. */
   wrong?: string,
+  /** The project that has it. */
+  taken?: Project,
 ) {
   const refused = problem("name");
   const about = problem("channel_id") ?? problem("channel");
   return (
     <div className="two">
-      <TextField
-        label="Project name"
-        value={name}
-        onText={common.setName}
-        note={note}
-        problem={wrong ?? refused}
-      />
+      <div className="code-field">
+        <TextField
+          label="Project name"
+          value={name}
+          onText={common.setName}
+          note={note}
+          problem={wrong ?? tooLong(name) ?? refused}
+        />
+        {taken && <GoToProject project={taken} />}
+      </div>
       {common.channel === undefined ? (
         <TextField
           label="Channel"
@@ -529,14 +551,16 @@ function FromRepository({
   const hasCommand = now !== undefined && now.command.trim() !== "";
 
   const group = folderName(written(repository.name));
-  const isTaken = (folder: string | undefined) =>
-    folder !== undefined &&
-    [...projects.values()].some(
-      ({ workspace: { repository_id, path, state } }) =>
-        repository_id === id &&
-        state !== "forgotten" &&
-        written(path).endsWith(`/${group}/${folder}`),
-    );
+  /** The project from here that has a folder with this name. */
+  const takenBy = (folder: string | undefined) =>
+    folder === undefined
+      ? undefined
+      : [...projects.values()].find(
+          ({ workspace: { repository_id, path, state } }) =>
+            repository_id === id &&
+            state !== "forgotten" &&
+            written(path).endsWith(`/${group}/${folder}`),
+        );
   const prefix = habit.prefix ?? USUAL_PREFIX;
   const hasBranch = (folder: string | undefined) =>
     folder !== undefined &&
@@ -550,7 +574,7 @@ function FromRepository({
     common.name ??
     freeName(suggestion, (name) => {
       const folder = folderName(name);
-      return !isTaken(folder) && (way === "existing" || !hasBranch(folder));
+      return !takenBy(folder) && (way === "existing" || !hasBranch(folder));
     });
 
   const folder = folderName(name);
@@ -564,12 +588,15 @@ function FromRepository({
     root.state === "answered" && group && folder
       ? `${root.value.path}/${group}/${folder}`
       : undefined;
+  const taken = takenBy(folder);
   const wrong =
     name.trim() !== "" && folder === undefined
       ? explainCode("workspace_name_invalid")
-      : isTaken(folder)
-        ? `${plainName(repository.name)} already has a project with this name. It may be closed.`
+      : taken
+        ? `${plainName(repository.name)} already has a project with this name.`
         : undefined;
+  /** Nobody has typed a branch, so another name of the project changes it. */
+  const isFollowing = way === "new" && ownBranch === undefined;
 
   const checkBranch = (): Problems => {
     if (way === "existing") {
@@ -588,7 +615,9 @@ function FromRepository({
     ...checkBoth(common, name),
     ...(wrong !== undefined && { name: wrong }),
     // The name says it already, and the branch follows that.
-    ...(name.trim() !== "" && checkBranch()),
+    ...(name.trim() !== "" &&
+      !(wrong !== undefined && isFollowing) &&
+      checkBranch()),
   });
   const workspaceWith = async (setup: Setup): Promise<NewWorkspace> => {
     const all = { kind: "worktree", repository_id: id, setup } as const;
@@ -698,8 +727,10 @@ function FromRepository({
                 done={setRepository}
               />
             </div>
-            {nameAndChannel(common, name, problem, undefined, wrong)}
+            {nameAndChannel(common, name, problem, undefined, wrong, taken)}
             <BranchPart
+              id={id}
+              isQuiet={wrong !== undefined && isFollowing}
               repository={plainName(repository.name)}
               way={way}
               setWay={setWay}
@@ -711,7 +742,12 @@ function FromRepository({
               typed={typedExisting}
               setTyped={setExisting}
               existing={existing}
-              problem={problem}
+              // Asked for here, for the form to hear who says it.
+              problems={{
+                branch: problem("branch"),
+                base: problem("base_ref"),
+                existing: problem("existing_branch"),
+              }}
             />
             {!common.isSent && (
               <ThenOpen
