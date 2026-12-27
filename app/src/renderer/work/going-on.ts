@@ -7,6 +7,7 @@ import { useAll } from "../nav/data/workspace.ts";
 import { recentSessions } from "../session/state.tsx";
 import { useTerminals } from "../terminal/data.ts";
 import { goesOn, useRuns } from "../workarea/data/runs.ts";
+import { titleOfRun } from "../workarea/kinds/coding-run.tsx";
 import { type GoesOn, NOTHING } from "./state.ts";
 
 /** The one that began to do what it does last. */
@@ -20,8 +21,12 @@ export function useGoingOn(): (project: string) => GoesOn {
   const sessions = useAll("sessions");
   return useMemo(() => {
     const waiting = Map.groupBy(items ?? [], ({ project_id }) => project_id);
+    // Reads the terminals, so it is in here with them.
     const running = Map.groupBy(
-      [...runs.values()].filter(goesOn).sort(newest),
+      [...runs.values()]
+        .filter(goesOn)
+        .sort(newest)
+        .map((run) => ({ ...run, title: titleOfRun(run) })),
       ({ project_id }) => project_id,
     );
     const open = Map.groupBy(

@@ -64,6 +64,14 @@ export function nameOfRun(
   return givenName(terminal?.screen?.title, tool) ?? { name: tool };
 }
 
+/** Undefined while it is only called by the name of the tool. */
+export function titleOfRun(
+  run: Pick<CodingRun, "tool" | "terminal_id">,
+): string | undefined {
+  const { name } = nameOfRun(run);
+  return name === nameOfTool(run.tool) ? undefined : name;
+}
+
 function facts(id: string | null): TabFacts {
   const run = readRuns().get(id ?? "");
   const name = nameOfRun(run ?? { tool: "", terminal_id: null });

@@ -113,6 +113,20 @@
   padding: var(--space-1) var(--space-2);
 }
 
+.work-says {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.work-more {
+  overflow: hidden;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .work-words {
   display: -webkit-box;
   overflow: hidden;

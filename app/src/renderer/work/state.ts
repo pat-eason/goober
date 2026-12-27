@@ -20,12 +20,17 @@ export interface WorkState {
    */
   mark: "waits" | "news" | "works" | undefined;
   words: string;
+  /** Below the words: what a tool works on, or what goes on beside the first. */
+  more?: string;
   way: Way;
   /** What the user wants to see first has the smallest one. */
   rank: number;
 }
 
-type Run = Pick<CodingRun, "id" | "tool" | "state" | "changed_at">;
+type Run = Pick<CodingRun, "id" | "tool" | "state" | "changed_at"> & {
+  /** What it says that it works on, or how the user calls it. */
+  title?: string | undefined;
+};
 
 export interface GoesOn {
   /** What waits there, in the order of the list on Home. */
@@ -51,9 +56,35 @@ export const QUIET_RANK = 4;
 const small = (words: string): string =>
   words.charAt(0).toLowerCase() + words.slice(1);
 
-/** "Claude Code: at work, 6 min". */
-const ofRun = (run: Run, now: number): string =>
-  `${nameOf(run.tool)}: ${small(runWords(run, undefined, now))}`;
+/** "Claude Code: at work, 6 min", or without its name above what it works on. */
+function ofRun(run: Run, now: number): Pick<WorkState, "words" | "more"> {
+  const words = runWords(run, undefined, now);
+  return run.title === undefined
+    ? { words: `${nameOf(run.tool)}: ${small(words)}` }
+    : { words, more: run.title };
+}
+
+const isAtWork = ({ state }: Run) => WORKS.includes(state);
+
+/** Work has stopped for the first one, so that is the one to name. */
+const ofMany = (
+  items: readonly InboxItem[],
+): Pick<WorkState, "words" | "more"> => ({
+  words: inProject(items.slice(0, 1)),
+  ...(items.length > 1 && { more: `And ${items.length - 1} more` }),
+});
+
+/** News must not hide that something is at work. */
+function besides(runs: readonly Run[]): Pick<WorkState, "more"> {
+  const [first, ...others] = runs.filter(isAtWork);
+  if (first === undefined) return {};
+  return {
+    more:
+      others.length > 0
+        ? `${others.length + 1} at work`
+        : `At work: ${first.title ?? nameOf(first.tool)}`,
+  };
+}
 
 function wayTo(item: InboxItem): Way {
   // Its question is answered where it asks, and not on the list.
@@ -73,29 +104,32 @@ export function stateOfWork(
     const about = runs.find(({ id }) => id === item.about.run_id);
     return {
       mark: waits ? "waits" : "news",
-      words:
-        items.length === 1 && about !== undefined
-          ? ofRun(
-              item.kind === "run_asks"
-                ? { ...about, state: "needs_you" }
-                : about,
-              now,
-            )
-          : inProject(items),
-      way: items.length === 1 ? wayTo(item) : { kind: "item", id: item.id },
+      ...(items.length === 1 && about !== undefined
+        ? ofRun(
+            item.kind === "run_asks" ? { ...about, state: "needs_you" } : about,
+            now,
+          )
+        : waits
+          ? ofMany(items)
+          : { words: inProject(items), ...besides(runs) }),
+      // What work waits for is said alone. The rest is a list, and that is on Home.
+      way:
+        waits || items.length === 1
+          ? wayTo(item)
+          : { kind: "item", id: item.id },
       rank: waits ? 0 : 1,
     };
   }
-  const isAtWork = ({ state }: Run) => WORKS.includes(state);
   const run = runs.find(isAtWork) ?? runs[0];
   if (run !== undefined) {
     const works = isAtWork(run);
     return {
       mark: works ? "works" : undefined,
-      words:
-        runs.length === 1
-          ? ofRun(run, now)
-          : `${runs.length} coding tools: ${small(sumWords(runs.map(({ state }) => state))).slice(0, -1)}`,
+      ...(runs.length === 1
+        ? ofRun(run, now)
+        : {
+            words: `${runs.length} coding tools: ${small(sumWords(runs.map(({ state }) => state))).slice(0, -1)}`,
+          }),
       way: { kind: "coding_run", id: run.id },
       rank: works ? 2 : 3,
     };

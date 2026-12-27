@@ -110,12 +110,20 @@ export function WorkLine({
         <button
           type="button"
           className="work-state"
-          title={state.words}
+          title={[state.words, state.more].filter(Boolean).join("\n")}
           onClick={() => goThe(state.way, project.id)}
         >
           <GoesOnMark mark={state.mark} />
           <span className="unseen">{plainName(project.name)}: </span>
-          <span className="work-words">{withoutTime(state.words, last)}</span>
+          <span className="work-says">
+            <span className="work-words">{withoutTime(state.words, last)}</span>
+            {state.more !== undefined && (
+              <>
+                <span className="unseen">, </span>
+                <bdi className="work-more">{marked(state.more)}</bdi>
+              </>
+            )}
+          </span>
         </button>
       )}
       <span className="work-facts">

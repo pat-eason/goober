@@ -73,7 +73,7 @@ fn of_use(said: &str, folder: &str) -> Option<String> {
 fn without_mark(said: &str) -> &str {
     let mut chars = said.chars();
     match chars.next() {
-        Some(mark) if !mark.is_ascii() && !mark.is_alphanumeric() => {
+        Some(mark) if mark == '*' || (!mark.is_ascii() && !mark.is_alphanumeric()) => {
             let rest = chars.as_str();
             // Also one with a sign behind it that says how it is drawn.
             let rest = rest.strip_prefix(['\u{fe0e}', '\u{fe0f}']).unwrap_or(rest);
@@ -106,6 +106,8 @@ mod tests {
             ("\u{2733}\u{fe0f} Round fees", Some("Round fees")),
             ("\u{4f60}\u{597d}", Some("\u{4f60}\u{597d}")),
             ("\u{e9}t\u{e9} fees", Some("\u{e9}t\u{e9} fees")),
+            ("* Round fees", Some("Round fees")),
+            ("*.ts", Some("*.ts")),
             ("/clear", Some("/clear")),
             ("a\u{202e}b\nc\u{9b}", Some("a<U+202E>b<U+000A>c<U+009B>")),
             ("a\u{e0041}", Some("a<U+E0041>")),
