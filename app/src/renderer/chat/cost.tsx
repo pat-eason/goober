@@ -41,6 +41,8 @@ export function Amount({
 /** Of one reply. */
 export function ReplyCost({ cost }: { cost: Cost }) {
   const { micro_usd, basis } = cost;
+  if (basis === "plan")
+    return <span title="Your plan pays for this reply">On your plan</span>;
   if (micro_usd === null)
     return <span title="Goober has no price for this model">Cost unknown</span>;
   if (basis === "measured") return <Amount micro={micro_usd} />;
