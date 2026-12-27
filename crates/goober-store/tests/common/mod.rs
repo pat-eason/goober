@@ -183,6 +183,7 @@ pub fn seed(store: &Store) -> World {
     let world = seed_inbox(store, world);
     let world = seed_decisions(store, world);
     let world = seed_documents(store, world);
+    let world = seed_plan_use(store, world);
     let world = seed_reading(store, world);
     seed_document_replies(store, world)
 }
@@ -291,6 +292,11 @@ pub fn seed_every_decision(store: &Store, world: World) -> World {
 /// and was taken and one that still waits.
 pub fn seed_documents(store: &Store, world: World) -> World {
     play(store, 7, world, documents)
+}
+
+/// A reply that a plan of the user's paid for, and a question before the next.
+pub fn seed_plan_use(store: &Store, world: World) -> World {
+    play(store, 0, world, plan_use)
 }
 
 /// A project whose agents may read its files, a reply that did, what was written
@@ -726,6 +732,56 @@ fn conversation(s: &mut Scene<'_, '_>) {
             ("cost_micro_usd", 8_250i64.into()),
             ("cost_basis", "estimated".into()),
             ("seq", Value::SEQ),
+        ],
+    );
+}
+
+fn plan_use(s: &mut Scene<'_, '_>) {
+    let (session, human) = (s.id("session"), s.id("chosen message"));
+    s.add(
+        "plan burst",
+        "burst",
+        vec![
+            ("session_id", session),
+            ("message_id", human),
+            ("state", "running".into()),
+            CREATED,
+        ],
+    );
+    let (session, burst, agent) = (s.id("session"), s.id("plan burst"), s.id("sage"));
+    s.add(
+        "plan usage",
+        "usage_event",
+        vec![
+            ("ts", Value::NOW),
+            ("source", "chat".into()),
+            ("kind", "response".into()),
+            ("purpose", "reply".into()),
+            ("session_id", session),
+            ("burst_id", burst),
+            ("agent_id", agent),
+            ("provider", "a_plan".into()),
+            ("model", Value::token("a-model").expect("a token")),
+            ("input_tokens", 700i64.into()),
+            ("output_tokens", 40i64.into()),
+            ("cost_basis", "plan".into()),
+            ("seq", Value::SEQ),
+        ],
+    );
+    let agent = s.id("sage");
+    s.update(
+        "plan burst",
+        "burst",
+        vec![
+            ("state", "waiting".into()),
+            ("question_seq", Value::SEQ),
+            ("question_code", "plan_ask_to_continue".into()),
+            ("question_reason", "limit".into()),
+            ("question_agent_id", agent),
+            ("question_requests", 20i64.into()),
+            ("question_requests_limit", 20i64.into()),
+            ("question_requests_more", 20i64.into()),
+            ("question_resets_at", 1_800_000_000_000i64.into()),
         ],
     );
 }

@@ -14,25 +14,26 @@ sent anywhere for it.
 
 1. Group 1 comes first: work that was going on has stopped.
 2. Group 2 is next: you can't plan or build somewhere until this is dealt with.
-3. Group 3 is the rest. Nothing has stopped for these.
+3. Group 3 is the rest, and it can wait: nothing has stopped because of it.
 
 Within a group, what has waited the longest is on top.
 
 <!-- order -->
 | Group | What it says | What waits |
 |---|---|---|
-| 1 | A build waits for an answer | The build has stopped until you answer in its terminal. |
-| 1 | Agents wait for your yes to spend | The agents have stopped until you answer. |
+| 1 | A coding agent waits for your answer | It has stopped until you answer in its terminal. |
+| 1 | Agents wait for your yes to go on | The agents have stopped until you answer. |
 | 1 | Your limit for today stops the agents | The agents have stopped until you raise the limit or a new day begins. |
+| 1 | Out of usage on your plan | The agents have stopped until the plan has usage again. |
 | 1 | Agents can't go on without something from you | The agents have stopped until it is there. |
-| 2 | The setup of a workspace failed | Terminals and builds in it wait until the setup works. |
-| 2 | The folder of a workspace is gone | Nothing can be built in it until the folder is back. |
+| 2 | The setup of a workspace failed | Terminals and coding agents wait until the setup works. |
+| 2 | The folder of a workspace is gone | Nothing can run in it until the folder is back. |
 | 2 | Your limit for today is reached | Agents reply again when you raise the limit or a new day begins. |
-| 3 | A decision waits for you | It stays open until you choose. A build that starts before is told that it is open. |
+| 3 | A decision waits for you | It stays open until you choose. |
 | 3 | Suggested tasks wait for you | They aren't in the plan until you accept them. |
-| 3 | A build stopped with an error | Nothing else waits for it. |
-| 3 | A build ended in the middle of its work | Nothing else waits for it. |
-| 3 | A build is finished | Nothing else waits for it. |
+| 3 | A coding agent stopped with an error | Nothing else waits for it. |
+| 3 | A coding agent ended in the middle of its work | Nothing else waits for it. |
+| 3 | A coding agent is finished | Nothing else waits for it. |
 | 3 | A tool asks for something | It ends by itself when you don't answer. |
 <!-- end of order -->
 
@@ -42,16 +43,17 @@ it waits from then on, like a new one. When you close a session, what was asked 
 leaves the list until you open the session again. You can still find it with the
 project's decisions.
 
-Suggested tasks are one item for each session, however many there are. A build that
-stopped, ended or finished leaves the list when you open it. A thread that you parked
-isn't in the inbox. It stays in the parking lot.
+Suggested tasks are one item for each session, however many there are. A coding
+agent that stopped, ended or finished leaves the list when you open it. A thread that you
+parked isn't in the inbox. It stays in the parking lot.
 
 ## What you can answer there
 
 | Item | Answers |
 |---|---|
-| Agents wait for your yes to spend | **Go on** sends the one reply that waits, for up to the amount shown. **Stop** ends the round |
+| Agents wait for your yes to go on | **Go on** sends the one reply that waits, for up to the amount shown. If your plan pays, it lets the agents of this round send up to the number of requests shown. **Stop** ends the round |
 | Your limit for today stops the agents | **Try again** asks once more, which helps after you raise the limit. **Stop** ends the round |
+| Out of usage on your plan | **Try again** asks for the reply once more, which helps once your plan has usage again. Goober never uses a key or another plan instead. **Stop** ends the round |
 | The setup of a workspace failed | **Run setup again** runs exactly the command that you see |
 | A decision waits for you | **Choose answer 1**, **Choose answer 2** and so on. Goober tells the agents who talk there what you decided, and none of them has to reply |
 
@@ -66,7 +68,7 @@ the thread that did.
 
 Everything else opens the place where you can see all of it:
 
-- Goober never answers a build for you. A build waits in its terminal, and so does its
+- Goober never answers a coding agent for you. It waits in its terminal, and so does its
   question.
 - Tasks, a handoff, a merge and moving something to the Trash each have a screen of
   their own.
@@ -97,8 +99,8 @@ the order of the list, and after the last one comes the first.
 
 It leads to where you answer:
 
-- a build that waits: its terminal, with the keyboard in it. Nothing is typed there.
-- agents that wait for your yes to spend: their chat.
+- a coding agent that waits: its terminal, with the keyboard in it. Nothing is typed there.
+- agents that wait for your yes to go on: their chat.
 - suggested tasks: the plan of their session.
 - everything else: Home, with that item open.
 
@@ -112,8 +114,8 @@ What waits in a tab has a mark on that tab and on the row of its session. What h
 such row, for example a setup that failed, is marked on the row of its project. A click
 on that mark opens it on Home. Nothing is marked in both places.
 
-The mark is amber when somebody waits for you. Nobody waits for you to look at a build
-that is over or at suggested tasks, so their mark is an empty ring.
+The mark is amber when somebody waits for you. Nobody waits for you to look at
+one that has ended or at suggested tasks, so their mark is an empty ring.
 
 ## Later
 
@@ -124,23 +126,24 @@ that is over or at suggested tasks, so their mark is an empty ring.
 - It comes back at the time you chose. If your Mac was asleep then, it is back soon
   after it wakes up. Restarting Goober changes nothing about it.
 - It comes back at once when there is something new, such as another question from the
-  same build, or a decision that you have edited or opened again.
+  same coding agent, or a decision that you have edited or opened again.
 - If the reason ends while it is put off, it is gone and doesn't come back.
-- A build that waits for an answer and suggested tasks can also wait until something
+- A coding agent that waits for an answer and suggested tasks can also wait until something
   about them changes. For everything else only you can change something, so you choose a
   time.
 - A request from a tool can't be put off, because it ends by itself after a few minutes.
 
 ## After a restart
 
-Goober makes the list again from what it has stored. It never stores what a build
-asked. So if a build was waiting for an answer when Goober ended, the item says: "The
-question was not kept. Open the terminal."
+Goober makes the list again from what it has stored. It never stores what a
+coding agent asked. So if one was waiting for an answer when Goober ended, the item
+says: "The question was not kept. Open the terminal."
 
 ## News
 
-News is what you may want to know and don't have to answer: a build that finished and
-that you have looked at, a thread that was merged, and a request that ended unanswered.
+News is what you may want to know and don't have to answer: a coding agent that
+finished and that you have looked at, a thread that was merged, and a request that ended
+unanswered.
 It is kept apart from the list and never counted.
 
 ## Who can read the inbox

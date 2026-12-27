@@ -154,7 +154,7 @@ test("project_from_repository: from a folder on the drive to a workspace that is
   await expect(log(page)).toContainText("ok");
   // There was nothing to copy, so it doesn't say that it did.
   await expect(panel(page).locator('[data-stop="done"]')).toHaveCount(2);
-  await expect(page.locator(".facts")).toContainText("goober/gift-cards");
+  await expect(page.locator(".fact-branch")).toHaveText("goober/gift-cards");
 
   const id = await projectIn(page);
   const project = await ws.call("project.get", { id });

@@ -407,6 +407,10 @@ fn a_start_knows_whether_the_index_is_good() {
              ALTER TABLE burst DROP COLUMN question_files;
              ALTER TABLE burst DROP COLUMN question_answer;
              ALTER TABLE project DROP COLUMN agent_reading;
+             ALTER TABLE burst DROP COLUMN question_requests;
+             ALTER TABLE burst DROP COLUMN question_requests_limit;
+             ALTER TABLE burst DROP COLUMN question_requests_more;
+             ALTER TABLE burst DROP COLUMN question_resets_at;
              DROP TABLE plan_document_seen;
              DROP TABLE plan_document_run;
              DROP TABLE plan_document_proposal;

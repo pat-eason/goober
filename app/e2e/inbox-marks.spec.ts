@@ -151,7 +151,7 @@ test("inbox_run_seen_on_open: whoever opens a build has seen it, on every way th
   await expect.poll(() => openRuns(ws)).toEqual([byButton, byAddress, byOther]);
 
   await goHome(ws);
-  await expect(heading(page)).toHaveText("A build is finished");
+  await expect(heading(page)).toHaveText("Claude Code is finished");
   // To read of it is not to have seen it.
   expect(await openRuns(ws)).toEqual([byButton, byAddress, byOther]);
   await itemOn(page).getByRole("button", { name: "Open terminal" }).click();

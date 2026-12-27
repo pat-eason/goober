@@ -273,11 +273,12 @@ test("file_tab_keys: from the list to the file and back, without a mouse", async
   // Once more keeps it, and leads to it. There the keys scroll.
   await desk.press("Enter");
   await desk.shows(`${SESSION} [c.txt, File]`);
-  await expect(diffOf(page, "c.txt")).toBeFocused();
+  const shown = diffOf(page, "c.txt");
+  await expect(shown).toBeFocused();
+  // Before that there is nothing to scroll.
+  await expect.poll(() => rowsIn(shown)).toContain("+line 1");
   await desk.press("End");
-  await expect
-    .poll(async () => (await rowsIn(diffOf(page, "c.txt"))).at(-1))
-    .toBe("+line 200");
+  await expect.poll(async () => (await rowsIn(shown)).at(-1)).toBe("+line 200");
   expect(await violations(page)).toEqual([]);
   await expectReachable(page);
 
@@ -416,8 +417,9 @@ test("file_tab_states: a sentence in place of what can't be shown", async ({
 
   // It goes and comes back while it is open.
   await fileOf(page, "empty.txt").click();
-  await rm(join(made, "empty.txt"));
   const panel = textOf(page, "empty.txt");
+  await expect(panel).toContainText("This file is empty");
+  await rm(join(made, "empty.txt"));
   await expect(panel).toContainText("This file isn't there any more");
   await put(made, "empty.txt", "again\n");
   await expect.poll(() => rowsIn(panel)).toEqual(["again"]);

@@ -47,3 +47,12 @@ export const canPark = (tool: string): boolean => !NEVER_PARKED.has(tool);
  */
 export const nameOf = (tool: string): string =>
   Object.hasOwn(TOOL_NAMES, tool) ? TOOL_NAMES[tool as CodingTool] : tool;
+
+/** The engine names no tool. What it says about one begins with this. */
+const SOMEBODY = "A coding agent ";
+
+/** The same with the name of the tool, if it is about one. */
+export const withName = (words: string, tool: string | null): string =>
+  tool !== null && words.startsWith(SOMEBODY)
+    ? `${nameOf(tool)} ${words.slice(SOMEBODY.length)}`
+    : words;

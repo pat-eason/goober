@@ -48,6 +48,7 @@ const CASES: Record<InboxKind, Case> = {
     ...inChat,
     there: "#/settings/limits/limits.daily_stop",
   },
+  plan_used_up: { detail: "spending", open: "chat", about: CHAT, ...inChat },
   burst_held: { detail: "spending", open: "chat", about: CHAT, ...inChat },
   setup_failed: {
     detail: "setup",

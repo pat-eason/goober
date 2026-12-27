@@ -1,0 +1,34 @@
+// A way into the drawer of a session from outside of it, such as from the page of the
+// project. The session has to be on display before its drawer knows how much room
+// there is, so the wish waits for that.
+
+import type { DrawerPart } from "@goober/protocol";
+import { goTo, placeOf } from "../nav/places.ts";
+
+let wanted: { session: string; part: DrawerPart } | undefined;
+/** The session that is about to open with the keyboard in its drawer. */
+let keysFor: string | undefined;
+
+/** Go to this session, with this part of its drawer open. */
+export function showInDrawer(session: string, part: DrawerPart): void {
+  wanted = { session, part };
+  keysFor = session;
+  goTo(placeOf.session(session));
+}
+
+/** What somebody wants to see there. It is said once. */
+export function takeWanted(session: string): DrawerPart | undefined {
+  const part = wanted?.session === session ? wanted.part : undefined;
+  wanted = undefined;
+  return part;
+}
+
+/**
+ * Whether the drawer has the keyboard when this session opens, and not the tab that
+ * comes to the front. It is said once.
+ */
+export function takeKeys(session: string | undefined): boolean {
+  const isForDrawer = keysFor !== undefined && keysFor === session;
+  keysFor = undefined;
+  return isForDrawer;
+}

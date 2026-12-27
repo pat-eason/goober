@@ -176,6 +176,19 @@ test("the end first, and what is before it when it is asked for", async () => {
     expect(ids.length).toBeLessThanOrEqual(CHUNK);
 });
 
+test("when the message before was written, also when that isn't here yet", async () => {
+  for (let i = 1; i <= 100; i++) engine.say(`m${i}`);
+  await talk.load();
+  const [first = ""] = ids();
+  expect(talk.shown().more).toBe(true);
+  expect(talk.timeBefore(first)).toBeNull();
+  expect(talk.timeBefore("m100")).toBe(99);
+  await talk.loadEarlier();
+  expect(talk.shown().more).toBe(false);
+  expect(talk.timeBefore("m1")).toBeUndefined();
+  expect(talk.timeBefore(first)).toBe(Number(first.slice(1)) - 1);
+});
+
 test("what is said in a thread stays out of the main line", async () => {
   engine.say("m");
   await talk.load();

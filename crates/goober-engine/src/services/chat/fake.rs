@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use goober_chat::context::Role;
 use goober_chat::provider::{
@@ -26,8 +26,16 @@ use crate::services::plan_documents::hold;
 use crate::services::tasks::Fault;
 use crate::services::{decisions, tasks};
 
+/// Those that a test cannot bring itself. A proxy it can.
+const FAKES: [ProviderId; 4] = [
+    ProviderId::Anthropic,
+    ProviderId::OpenAi,
+    ProviderId::Fireworks,
+    ProviderId::ClaudePlan,
+];
+
 pub(super) struct Providers {
-    all: [Fake; 3],
+    all: [Fake; FAKES.len()],
 }
 
 struct Fake {
@@ -39,7 +47,7 @@ struct Fake {
 impl Default for Providers {
     fn default() -> Self {
         Self {
-            all: ProviderId::COMPANIES.map(|id| Fake {
+            all: FAKES.map(|id| Fake {
                 provider: Arc::new(FakeProvider::passing_for(id)),
                 open: Mutex::default(),
             }),
@@ -129,6 +137,10 @@ struct Problem {
     status: u16,
     #[serde(default)]
     retry_after_ms: Option<u64>,
+    /// For `plan_used_up`: how far ahead it says that there is usage again. Can be
+    /// in the past, because a program can say anything.
+    #[serde(default)]
+    resets_in_ms: Option<i64>,
 }
 
 impl Problem {
@@ -147,6 +159,16 @@ impl Problem {
             "unreachable" => ProviderError::Unreachable,
             "interrupted" => ProviderError::Interrupted,
             "timed_out" => ProviderError::TimedOut,
+            "plan_used_up" => ProviderError::PlanUsedUp {
+                resets_at: self.resets_in_ms.and_then(|ahead| {
+                    let by = Duration::from_millis(ahead.unsigned_abs());
+                    let now = SystemTime::now();
+                    match ahead < 0 {
+                        true => now.checked_sub(by),
+                        false => now.checked_add(by),
+                    }
+                }),
+            },
             _ => return Err(unknown("error.code")),
         })
     }

@@ -1627,6 +1627,46 @@ fn usage_names_its_message() {
     );
 }
 
+/// Nobody can say what one request to a plan costs. Every other row without an
+/// amount has to say that it is not known.
+#[test]
+fn only_a_plan_or_the_unknown_has_no_amount() {
+    let (_dir, _store, world, db) = seeded();
+    let (paid, plan) = (world.id("usage").as_str(), world.id("plan usage").as_str());
+    let set = |id: &str, basis: &str, cost: &str| {
+        format!(
+            "UPDATE usage_event SET cost_basis = '{basis}', cost_micro_usd = {cost}
+             WHERE id = '{id}'"
+        )
+    };
+    for id in [paid, plan] {
+        for basis in ["measured", "estimated", "subscription_equivalent"] {
+            refused(&db, "CHECK", &set(id, basis, "NULL"));
+            accepted(&db, &set(id, basis, "1"));
+        }
+        for basis in ["unknown", "plan"] {
+            refused(&db, "CHECK", &set(id, basis, "0"));
+            refused(&db, "CHECK", &set(id, basis, "1"));
+            accepted(&db, &set(id, basis, "NULL"));
+        }
+        refused(&db, "CHECK", &set(id, "free", "NULL"));
+    }
+}
+
+/// A question is about money or about requests to a plan.
+#[test]
+fn a_question_counts_one_thing() {
+    let (_dir, _store, world, db) = seeded();
+    let burst = world.id("plan burst").as_str();
+    for column in ["question_reserve", "question_spent", "question_limit"] {
+        refused(
+            &db,
+            "CHECK",
+            &format!("UPDATE burst SET {column} = 1 WHERE id = '{burst}'"),
+        );
+    }
+}
+
 /// The way to find text that nothing points at any more.
 #[test]
 fn replaced_text_is_found_through_its_event() {

@@ -158,7 +158,7 @@ describe("a decision", () => {
   });
 
   test("it says that nobody goes on by itself, where somebody could", () => {
-    const says = "If you want them to go on, write to them there.";
+    const says = "They go on when you write to them.";
     expect(textOf(show(decided(TWO)))).toContain(says);
     const alone = decided(TWO, { session_id: null });
     expect(textOf(show(alone))).not.toContain(says);
@@ -212,7 +212,7 @@ test("a coding tool's question has a way to its terminal and no answer", () => {
   const item = made({
     kind: "run_asks",
     class: 1,
-    title: "A build waits for an answer",
+    title: "A coding agent waits for your answer",
     about: { ...NOTHING, run_id: "a-run", tool: "claude" },
     project_id: "a-project",
     detail: {

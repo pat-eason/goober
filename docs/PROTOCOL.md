@@ -993,7 +993,7 @@ every value. The parameters and answers are the types in `settings.ts`.
 | `settings.check_palette` | `CheckPalette` | `PaletteCheck` |
 | `links.allow_site`, `links.remove_site` | `AllowedSite` | `Versioned<SettingsChanged>` |
 
-`settings.get` without `keys` gives every setting except the spending limits. A
+`settings.get` without `keys` gives every setting except the limits. A
 setting that nobody has chosen has its default, or null if there is none. Setting
 null goes back to that. `settings.reset` does it for a whole group, and for
 `look` that is the standard look.
@@ -1050,6 +1050,8 @@ about one setting, whose key is the `entity_id`.
 | `providers.chatgpt.enabled` | on or off | `true` | no | yes | no |
 | `limits.burst_ask` | see `limits.get` | none | no | yes | no |
 | `limits.daily_stop` | see `limits.get` | none | no | yes | no |
+| `limits.plan.burst_requests` | see `limits.get_plan` | none | no | yes | no |
+| `limits.plan.daily_requests` | see `limits.get_plan` | none | no | yes | no |
 | `onboarding.done` | on or off | `false` | no | no | no |
 | `onboarding.tour_seen` | on or off | `false` | no | no | no |
 | `ui.last_place` | home, projects, agents, settings, or with an id channel, project, session, agent | none | no | no | no |
@@ -1057,7 +1059,7 @@ about one setting, whose key is the `entity_id`.
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
 it belongs to has a method of its own for it. So far those are `limits.set`,
-`links.allow_site`, `links.remove_site`, `workspace.set_root`,
+`limits.set_plan`, `links.allow_site`, `links.remove_site`, `workspace.set_root`,
 `coding_tool.set_path`, and `litellm.set`, `litellm.set_models` and
 `litellm.remove`. The others come with the services that use them.
 
@@ -1120,7 +1122,7 @@ on this Mac asks each time.
 | `setting_wrong_type`, `setting_out_of_range` | The message says what it has to be |
 | `name_characters`, `text_too_long` | As for [other names](#names-and-other-text) |
 | `setting_user_only` | It has a method of its own |
-| `setting_elsewhere` | The spending limits are read with `limits.get` |
+| `setting_elsewhere` | The limits are read with `limits.get` and `limits.get_plan` |
 | `setting_change_not_found`, `setting_changed_since`, `setting_not_undoable`, `setting_text_purged` | See [Undo](#undo) |
 | `message_not_found` | `settings.undo_all`: it is not an id |
 | `setting_not_text` | There is nothing to purge in it |
@@ -1188,6 +1190,8 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `message.purge`, `session.purge` | `PurgeText` | `Versioned<ChatPurge>` |
 | `limits.get` | | `SpendLimits` |
 | `limits.set` | `SetLimits` | `SpendLimits` |
+| `limits.get_plan` | | `PlanLimits` |
+| `limits.set_plan` | `SetPlanLimits` | `PlanLimits` |
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
 | `models.list` | `ListModels` | `ModelList`, see [Models by name](#models-by-name) |
 | `usage.today` | | `UsageToday` |
@@ -1498,12 +1502,13 @@ price. Leave lines alone that nobody looks at.
 | `no_answer` | interrupted | The agent used tools and then ended without a word, also when it was asked for the answer alone |
 | `auth` | interrupted | The provider refused the key |
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
+| `plan_used_up` | interrupted | The user's plan has nothing left. `retry_at` says when it has again, if the provider did. The burst waits, see [Questions](#questions) |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
 
 What a provider wrote about an error is never passed on, because it can quote the
 request. An interrupted reply keeps the text it has. Without any, `body` is null
 and no agent is shown it. One agent's trouble does not keep the next one from its
-turn.
+turn, except for `plan_used_up`.
 
 ### After the engine ended
 
@@ -1519,7 +1524,8 @@ session.
 
 ### Limits
 
-There are two, and neither has a default. `burst_ask` is for one burst: a request
+There are two for what costs money, and neither has a default. Two more are for
+[plans](#plans). `burst_ask` is for one burst: a request
 that could bring it above the amount is held back and the user is asked.
 `daily_stop` is for everything the engine sends on a calendar day, so also drafts
 and `provider.test`: what could bring the day above it is not sent. Each can be
@@ -1536,7 +1542,8 @@ one with `price.set`.
 
 `cost.basis` says what an amount is: `measured`; `estimated`, when the provider
 did not report everything and the amount is the most it can have been; or
-`unknown`, without an amount. What a LiteLLM proxy reports is `estimated` as well
+`unknown`, without an amount. It is `plan`, also without one, when a monthly plan
+of the user's pays. What a LiteLLM proxy reports is `estimated` as well
 when it is more than the request could have used, and then no tokens are stored.
 
 A day begins when the date where the user is becomes later than it ever was. When
@@ -1544,6 +1551,34 @@ the clock is set back or the user travels west, the day goes on. A date that was
 three days or more ahead is corrected, and the total stays. What was set aside is
 stored before a request leaves, so the total is never too low after a crash. Only
 a power cut can undo the last moments of it, like everything else in the log.
+
+### Plans
+
+An agent whose provider is `claude_plan` answers with a monthly plan that the user
+has. What one of its requests costs nobody can say, so they are counted instead. A
+reply is one request, and one more for each time that the agent looks something up
+on the way. A draft is one, and so is `provider.test`.
+
+`limits.get_plan` and `limits.set_plan` have two limits for that, in requests.
+`burst_ask` is for one burst: when it has sent that many, the user is asked before
+the next one. `daily_stop` is for a calendar day, the same one as for the limits in
+dollars. Each can be `off`, and neither has a default. Until the user has chosen
+both, nothing is sent to a plan, and the answer is `plan_limits_not_set`.
+
+The two kinds have nothing to do with each other. Somebody who has only agents on a
+plan needs no limits in dollars, and in a session with both kinds each request is
+held against its own. `session.send_message` looks at the agents that are asked
+first. One that is asked later, by another agent, is held back with a question.
+
+A request is counted before it leaves. It is taken back only when the provider has
+clearly refused it, so after a crash the count is never too low.
+
+`usage.today`, `usage.session` and what an agent did today have the number in
+`plan_requests`. In a preview of something that an agent would write, `on_plan` says
+that a plan pays. Send it back as `shown_on_plan`: who has agreed to use the plan has
+not agreed to pay, and the other way round.
+
+No other provider and no key is ever used instead of a plan that is used up.
 
 ### Models by name
 
@@ -1570,9 +1605,17 @@ When a request is held back, the burst is `waiting` and has a `question`:
 | `no_address`, `model_not_chosen` | The user enters an address for LiteLLM, or chooses the agent's model there |
 | `keychain_denied`, `keychain`, `secret_store_failed` and others | The Keychain has to give the key |
 | `provider_unavailable` | The engine could not set up a connection. Its log says more |
+| `plan_ask_to_continue` | The user says yes to `plan.more` more requests to the plan, for all agents of this burst together |
+| `plan_daily_stop` | The limit for plans is raised, or the next day comes |
+| `limits_not_set`, `plan_limits_not_set` | The user chooses the two limits that hold for this agent |
+| `plan_used_up` | The plan has usage again, which is at `plan.resets_at` if the provider has said so |
+
+The last question comes after a request was refused, and that is in the conversation
+as well. The questions about a plan have their numbers in `plan` and no amounts.
 
 `burst.continue` tries again, with the `id` of the question. A yes is for one
-request and up to the amount that was shown. If two clients answer the same
+request and up to the amount that was shown, and with a plan for as many requests as
+were shown. If two clients answer the same
 question, one of them gets `question_answered`, and the request is sent once.
 The request can be held back again, which is a new question with a new `id`.
 `burst.stop` is the no.
@@ -1591,6 +1634,12 @@ stop. There are three answers:
 Say it like this: "@sage has read 5 files for $1.70. Go on for up to $4.00 more for this
 reply, answer with what it has, or stop?" The amount is the most and no estimate. A
 reply that would need more asks again before it goes on.
+
+With a plan each of its requests is one of `plan.used`, so `plan_ask_to_continue` can
+come in the middle of a reply too. `reply` has no amounts then, and there is no
+`burst.answer_now`: a yes is for `plan.more` requests, and it goes on where it was. After
+`plan_used_up` that reply is over, with what was written for it, and a yes is for a new
+one that begins with nothing.
 
 What the agent has read is kept for 30 minutes while the question is open. Then comes
 `burst.let_go`, and a yes begins the reply again, in the same message.
@@ -1759,19 +1808,21 @@ to a provider.
 | `merge_stale`, `merge_target_changed` | It is not what the user was shown any more. Ask for a new preview |
 | `price_changed` | The draft can cost more than the user was shown |
 | `nobody_to_answer` | Every agent that could is archived |
-| `limits_not_set` | The user has to choose both limits first |
+| `limits_not_set`, `plan_limits_not_set` | The user has to choose both limits first, in dollars or for plans |
+| `paid_by_plan` | A provider with a plan has no price to set |
 | `question_answered` | The question is not open any more |
 | `answer_not_offered` | This question has no `reply.answer_micro_usd`, so there is only yes or no |
 | `session_busy`, `profile_text` | See [Deleting text](#deleting-text) |
 | `amount_too_large` | A limit or price above a million dollars |
+| `number_too_large` | A limit for plans above `CHAT_LIMITS.planRequests` |
 | `provider_unknown`, `model_invalid` | |
 | `context_full` | The conversation is longer than the model can read, so it can write no draft |
-| `price_unknown`, `daily_stop`, `no_key`, `no_address`, `model_not_chosen`, `provider_unavailable`, and the codes of the Keychain | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
+| `price_unknown`, `daily_stop`, `plan_daily_stop`, `no_key`, `no_address`, `model_not_chosen`, `provider_unavailable`, and the codes of the Keychain | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
 
 ### An engine for tests
 
 `cargo build -p goober-engine --features test-providers` makes an engine for
-end-to-end tests. It has none of the three companies, keeps API keys in memory until
+end-to-end tests. It has none of the three companies and no plan, keeps API keys in memory until
 it ends, and names `fake` among its capabilities. A LiteLLM proxy it asks for real,
 but only on this Mac, so a test brings a stand-in of its own. Everything else is the
 same. A
@@ -1812,8 +1863,9 @@ With `asks` the model wants to look at something after its text, and what comes 
 in the next request. With `open` the reply does not end, and `fake.more` with the same
 fields goes on with it. With an `error` and no text the request is refused; with text, the reply
 breaks off after it. An error's `code` is one from [the table](#how-a-reply-ends),
-and `rejected` and `provider_failed` take a `status`. The user still has to choose limits and store a key, which
-can be anything.
+`rejected` and `provider_failed` take a `status`, and `plan_used_up` takes
+`resets_in_ms`. The user still has to choose limits and store a key, which can be
+anything. `claude_plan` needs no key, only the limits for plans.
 
 ## Tasks
 
@@ -1893,7 +1945,8 @@ send that amount with `tasks.check`. It answers when the agent is done. With
 `complete` false nothing was taken.
 
 **The setting.** Show the amount of `project.tasks_suggest_price` before you change
-it, whether it is turned on or off. `micro_usd` is null when a model has no price.
+it, whether it is turned on or off. `micro_usd` is null when a model has no price. With
+`on_plan` a plan pays for some of it, which is not in the amount.
 
 **Before a build.** The types are in `tasks_confirm.ts`.
 
@@ -2977,6 +3030,39 @@ session are gone. Neither has a path.
 
 `work_layout.file_ref` also has the codes of [files](#errors-of-files).
 
+## All work in one list
+
+`work.overview` answers with `WorkOverview`: every open project of a channel that is
+not archived, with the facts that say how its work is doing. The types are in
+`work_overview.ts`. What runs in a project and what waits in it is not in there. Take
+that from [`coding_run.list`](#coding-runs) and `work_layout.marks`, which every tab
+and the sidebar show too.
+
+- The answer comes at once and has what is known. `not_read` says that nobody has
+  looked at the folder yet, so never show it as no changes.
+- Asking makes the engine look at the folders behind it: two at a time, and each once
+  in half a minute at the most. When it has looked at one, everybody who follows the
+  events gets a live message, and asks again:
+
+```json
+{ "push": "live", "kind": "work.changed", "payload": { "project_id": "..." } }
+```
+
+- `look_at` says which projects to look at again. While a page stays open, name those
+  where something is at work, and leave the others alone. Without it, it is all of
+  them, which is right when the page opens and when the user comes back to the window.
+- The numbers are those of [`workspace.changes`](#changes-in-a-workspace) with
+  `since_base`, or with `uncommitted` for a folder that was not made from a branch.
+  Files that git was told not to look at are not counted. When a look took too long,
+  the numbers of the one before stay, with their time in `read_at`.
+- `unknown` has a code of `workspace.changes`, such as `diff_unavailable` for a folder
+  that is in no repository, and `workspace_not_ready` for one that is missing or being
+  made.
+- `pull_request` is what `pr.status` remembers, so somebody has to have watched the
+  folder with `pr.watch`. `work.overview` never asks GitHub. It has no title, no link,
+  no name of a check and no note in it. Whether it is about the last commit in the
+  folder is said only when that is the same one; otherwise `commit` is `unknown`.
+
 ## The pull request of a folder
 
 The pull request of the branch in a folder, and its checks, as the user's own `gh`
@@ -3153,8 +3239,9 @@ question has changed. It says nothing about any of these, so do not read it.
 | `kind` | It waits as long as | `detail` | `open.place` |
 |---|---|---|---|
 | `run_asks` | A coding run asks something | `question` | `run` |
-| `burst_asks` | Agents want to spend more than the user is asked for | `spending` | `chat` |
-| `burst_day_limit` | Agents are held at the limit of the day | `spending` | `limits` |
+| `burst_asks` | Agents want to spend more than the user is asked for, or to send more requests to a [plan](#plans) | `spending` | `chat` |
+| `burst_day_limit` | Agents are held at the limit of the day, in dollars or in requests | `spending` | `limits` |
+| `plan_used_up` | Agents are held because the user's plan has nothing left | `spending` | `chat` |
 | `burst_held` | Agents are held for any other [reason](#questions) | `spending` | `chat` |
 | `setup_failed` | A workspace is `setup_failed` | `setup` | `project` |
 | `folder_missing` | A workspace is `missing` | `folder` | `project` |
@@ -3164,9 +3251,12 @@ question has changed. It says nothing about any of these, so do not read it.
 | `run_failed`, `run_cut_off`, `run_finished` | Nobody has [looked at the run](#looking-at-a-run) | `run` | `run` |
 | `request` | A tool's request is open and its time is not over | `request` | `request` |
 
-`run_asks`, `decision_open` and the three `burst_` kinds are those that
+`run_asks`, `decision_open`, `plan_used_up` and the three `burst_` kinds are those that
 [`work_layout.marks`](#what-waits) has as `waiting`, as long as they aren't put off.
 Both come from the same place in the engine.
+
+In `spending` a question about a plan has its numbers in `question.plan` and
+`plan_today`. The amounts in dollars say nothing about it then, so do not show them.
 
 `about` has the ids that `open` needs. `names` are for showing, and null for one that
 has no name or was deleted. `context` has at most two messages of other agents. They

@@ -21,6 +21,8 @@
 //! it is the newest thing there is, until the first words of the next request take
 //! its place, and it never becomes the text of the message, also not after a crash.
 
+use std::time::{Duration, SystemTime};
+
 use goober_chat::AgentId;
 use goober_chat::burst::Burst;
 use goober_chat::call::ContextUse;
@@ -469,10 +471,28 @@ impl End {
     }
 }
 
+/// The longest that a plan can take to have something left again. Those there are
+/// begin anew after some hours, a week or a month.
+const LONGEST_RESET: i64 = 40 * 24 * 60 * 60 * 1000;
+
+/// When a plan can be used again, in milliseconds since 1970. None for a time
+/// that cannot be right, because no time is better than a wrong one.
+pub(super) fn believable(resets_at: SystemTime) -> Option<i64> {
+    let at = resets_at.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    let at = i64::try_from(at.as_millis()).ok()?;
+    let ahead = at.checked_sub(now_ms())?;
+    (1..=LONGEST_RESET).contains(&ahead).then_some(at)
+}
+
 /// What a client is told about an error of a provider: its code, the status and
 /// the time to wait. The provider's own words are gone by now.
 pub(super) fn problem(err: ProviderError) -> ProviderProblem {
     let (status, wait) = match err {
+        ProviderError::PlanUsedUp { resets_at } => {
+            let ahead = resets_at.and_then(believable).map(|at| at - now_ms());
+            let ahead = ahead.and_then(|it| u64::try_from(it).ok());
+            (None, ahead.map(Duration::from_millis))
+        }
         // Their codes say what the status would. It can also be missing: a
         // provider can say this in the middle of a reply.
         ProviderError::RateLimited { retry_after } | ProviderError::Overloaded { retry_after } => {

@@ -107,6 +107,46 @@ struct Paths {
     is_busy: bool,
 }
 
+/// What has changed in a folder, in numbers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Summary {
+    pub(super) branch: Option<String>,
+    pub(super) commit: Option<String>,
+    pub(super) files: usize,
+    pub(super) added: usize,
+    pub(super) removed: usize,
+    pub(super) uncommitted: usize,
+    /// Nothing is missing in any of these.
+    pub(super) is_all: bool,
+}
+
+impl Summary {
+    /// What git was told not to look at is not in it: nobody knows whether that
+    /// has changed.
+    fn of(found: &Found) -> Self {
+        let shown = found.files.iter().filter(|it| it.hidden.is_none());
+        let hidden = found.files.iter().filter(|it| it.hidden.is_some()).count();
+        let mut sum = Self {
+            branch: found.branch.clone(),
+            commit: found.commit.clone(),
+            files: 0,
+            added: 0,
+            removed: 0,
+            uncommitted: found.uncommitted,
+            is_all: found.complete,
+        };
+        for file in shown {
+            sum.files += 1;
+            let (added, removed) = file.lines.unwrap_or_default();
+            sum.added += added;
+            sum.removed += removed;
+            sum.is_all &= file.lines.is_some() || file.binary;
+        }
+        sum.files = sum.files.max(found.count.saturating_sub(hidden));
+        sum
+    }
+}
+
 impl Changes {
     pub(crate) fn new(database: Database, workspaces: ProjectWorkspaces, search: Search) -> Self {
         Self {
@@ -123,9 +163,32 @@ impl Changes {
 
     /// Which files are not as in a commit.
     pub async fn list(&self, params: ListChanges) -> Result<ChangeList, WorkspaceError> {
-        let asked = Instant::now();
         let found = self.find(&params.workspace_id).await?;
-        let compare = compare(params.compare);
+        let has_base = found.base.is_some();
+        let answer = self.seen(&found, compare(params.compare), true).await?;
+        Ok(list(&answer, has_base))
+    }
+
+    /// The same in a few numbers, for a list of many folders. They are those that
+    /// whoever opens the changes of this folder gets to see first.
+    pub(super) async fn summary(&self, folder: &str) -> Result<Summary, WorkspaceError> {
+        let found = self.find(folder).await?;
+        let compare = match found.base {
+            Some(_) => Compare::SinceBase,
+            None => Compare::Uncommitted,
+        };
+        // It is asked for again and again. The search index gets the files when
+        // somebody looks at them.
+        Ok(Summary::of(&*self.seen(&found, compare, false).await?))
+    }
+
+    async fn seen(
+        &self,
+        found: &files::Found,
+        compare: Compare,
+        for_search: bool,
+    ) -> Result<Arc<Found>, Refused> {
+        let asked = Instant::now();
         let turns = self.turns(&found.id);
         let mut last = turns.status.lock().await;
         let answer = match &*last {
@@ -134,7 +197,8 @@ impl Changes {
             Some(last) if last.began > asked && last.compare == compare => last.answer.clone(),
             _ => {
                 let began = Instant::now();
-                let answer = self.look(&turns, &found, compare).await;
+                let search = for_search.then_some(&turns);
+                let answer = self.look(search, found, compare).await;
                 *last = Some(Last {
                     began,
                     compare,
@@ -144,12 +208,12 @@ impl Changes {
             }
         };
         drop(last);
-        Ok(list(&*answer?, found.base.is_some()))
+        answer
     }
 
     async fn look(
         &self,
-        turns: &Arc<Turns>,
+        for_search: Option<&Arc<Turns>>,
         found: &files::Found,
         compare: Compare,
     ) -> Result<Arc<Found>, Refused> {
@@ -158,7 +222,7 @@ impl Changes {
         let _place = self.place().await?;
         let git = self.inner.workspaces.git();
         let mut changes = git.changes(checkout, compare, base.as_ref()).await?;
-        if let Some(paths) = changes.paths.take() {
+        if let (Some(paths), Some(turns)) = (changes.paths.take(), for_search) {
             self.hand_over(turns, &found.id, paths);
         }
         Ok(Arc::new(changes))

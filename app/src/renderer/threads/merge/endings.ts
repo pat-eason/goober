@@ -40,8 +40,10 @@ function endingOf(thread: Thread): Ending {
     id,
     {
       preview: () => call("thread.merge.preview", { id }),
-      draft: (kind, shown_micro_usd) =>
-        call("thread.merge.draft", { id, kind, shown_micro_usd }),
+      draft: (kind, shown_micro_usd, shown_on_plan) => {
+        const shown = { shown_micro_usd, shown_on_plan };
+        return call("thread.merge.draft", { id, kind, ...shown });
+      },
       confirm: (seq, how) => call("thread.merge.confirm", { id, seq, how }),
       codeOf: (error) =>
         error instanceof EngineError ? error.code : undefined,

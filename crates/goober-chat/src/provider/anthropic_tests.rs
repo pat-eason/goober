@@ -92,7 +92,7 @@ fn requests_without_tools_golden() {
     let request = ProviderRequest::new("a-model".to_owned(), system.into(), blocks, vec![1, 3])
         .max_tokens(99);
     let mut shown = String::new();
-    for id in ProviderId::ALL {
+    for id in ProviderId::WITH_KEY {
         let body = match id {
             ProviderId::Anthropic => body(&request),
             _ => crate::provider::compatible::body(id, &request),

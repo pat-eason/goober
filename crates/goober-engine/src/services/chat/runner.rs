@@ -14,7 +14,7 @@
 //! and the request leaves once.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use goober_chat::AgentId;
 use goober_chat::burst::Burst;
@@ -29,7 +29,7 @@ use tokio::sync::{oneshot, watch};
 use super::history::{self, Place};
 use super::reply::Within;
 use super::till::{Held, Stop, whole};
-use super::turn::{Turn, note};
+use super::turn::{Turn, believable, note};
 use super::{Chat, ChatError, lock, messages, told};
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
@@ -516,13 +516,20 @@ fn close(
 /// The event of an answer that only some questions have.
 const ANSWERING: &str = "burst.answering_now";
 
-/// A question, as it is stored.
+/// A question, as it is stored. It has amounts of money or numbers of requests,
+/// and never both.
+#[derive(Default)]
 pub(super) struct Asking {
     code: &'static str,
     reason: Option<&'static str>,
     reserve: Option<MicroUsd>,
     spent: Option<MicroUsd>,
     limit: Option<MicroUsd>,
+    requests: Option<u64>,
+    requests_limit: Option<u64>,
+    requests_more: Option<u64>,
+    /// Milliseconds since 1970.
+    resets_at: Option<i64>,
     /// The reply that has begun, how many files its agent has looked at for it,
     /// and the most that the answer costs when it is written now. None for a
     /// question about one request.
@@ -532,17 +539,23 @@ pub(super) struct Asking {
 }
 
 impl Asking {
+    /// The plan has nothing left. The reply is over then, whatever it was about to
+    /// do.
+    pub(super) fn used_up(resets_at: Option<SystemTime>) -> Self {
+        Self {
+            code: "plan_used_up",
+            resets_at: resets_at.and_then(believable),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn about(held: &Held, turn: &Turn<'_>) -> Self {
         let begun = Some(turn).filter(|turn| turn.has_begun);
         let plain = |code| Self {
             code,
-            reason: None,
-            reserve: None,
-            spent: None,
-            limit: None,
             message: begun.map(|turn| turn.message.clone()),
             files: begun.map(Turn::files),
-            answer: None,
+            ..Self::default()
         };
         let about = |ask: &Ask| Self {
             reason: Some(match ask.reason {
@@ -573,6 +586,17 @@ impl Asking {
                 limit: Some(*limit),
                 ..plain("daily_stop")
             },
+            Held::Refused(refusal @ Refusal::PlanAsk(ask)) => Self {
+                requests: Some(ask.used),
+                requests_limit: Some(ask.limit),
+                requests_more: Some(ask.more),
+                ..plain(refusal.code())
+            },
+            Held::Refused(refusal @ Refusal::PlanDailyStop { used, limit }) => Self {
+                requests: Some(*used),
+                requests_limit: Some(*limit),
+                ..plain(refusal.code())
+            },
             Held::Refused(refusal) => plain(refusal.code()),
             Held::NoKey => plain("no_key"),
             Held::NoAddress => plain("no_address"),
@@ -580,7 +604,7 @@ impl Asking {
             Held::Keys(code) => plain(code),
             Held::NoProvider => plain("provider_unavailable"),
             // These are not asked about.
-            Held::Dearer(_) | Held::Full | Held::Changed(_) | Held::Stopped | Held::Store(_) => {
+            Held::Dearer(..) | Held::Full | Held::Changed(_) | Held::Stopped | Held::Store(_) => {
                 plain("internal")
             }
         }
@@ -588,6 +612,7 @@ impl Asking {
 
     fn event(&self, burst: &Id, place: &Place, agent: &Id) -> NewEvent {
         let amount = |amount: Option<MicroUsd>| amount.map(|amount| whole(amount.get())).into();
+        let count = |count: Option<u64>| count.map(whole).into();
         let files = self.files.and_then(|files| i64::try_from(files).ok());
         NewEvent::new(Actor::System, "burst.waiting", "burst", burst)
             .data("session_id", &place.session)
@@ -606,6 +631,10 @@ impl Asking {
                     ("question_reserve", amount(self.reserve)),
                     ("question_spent", amount(self.spent)),
                     ("question_limit", amount(self.limit)),
+                    ("question_requests", count(self.requests)),
+                    ("question_requests_limit", count(self.requests_limit)),
+                    ("question_requests_more", count(self.requests_more)),
+                    ("question_resets_at", self.resets_at.into()),
                     ("question_message_id", self.message.as_ref().into()),
                     ("question_files", files.into()),
                     ("question_answer", amount(self.answer)),
@@ -623,6 +652,10 @@ fn no_question() -> impl Iterator<Item = (&'static str, Value)> {
         "question_reserve",
         "question_spent",
         "question_limit",
+        "question_requests",
+        "question_requests_limit",
+        "question_requests_more",
+        "question_resets_at",
         "question_message_id",
         "question_files",
         "question_answer",

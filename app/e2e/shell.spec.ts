@@ -786,8 +786,9 @@ test("reload: a page that is loaded again gets its places back", async ({
 }) => {
   const page = await goober.launch();
   await goober.connected();
-  // The app has one itself.
-  const free = MAX_SUBSCRIPTIONS - 1;
+  // The page has some itself: one for all there is, and three for what can also
+  // change by itself, which begin when a screen wants to know.
+  const free = MAX_SUBSCRIPTIONS - 4;
   for (let round = 0; round < 3; round++) {
     const taken = await page.evaluate(
       (count) =>

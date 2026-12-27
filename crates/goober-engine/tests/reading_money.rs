@@ -9,11 +9,11 @@ mod projws;
 mod reading;
 mod workspace;
 
-use chat::{MODEL, Talk, line};
+use chat::{MODEL, PLAN, Talk, line};
 use context_meter::{SMALL, counted, number, uncounted};
 use goober_chat::abilities::WITHOUT_FILES;
 use projws::{Scene, files_with};
-use reading::{Desk, answers, asks, read, says, tools};
+use reading::{Desk, answers, asks, create, read, says, tools};
 use serde_json::{Value, json};
 use workspace::{App, Canary};
 
@@ -337,6 +337,118 @@ fn the_day_still_has_an_end() {
         let before = cost(at as u64, MORE);
         assert!(before + reserve <= day, "{at}: {before} and {reserve}");
     }
+}
+
+/// Files with a word of their own in each, and the replies that read them.
+fn pages(desk: &Desk, count: usize) -> (Vec<Canary>, Vec<Value>) {
+    let page = |at: usize| {
+        let (path, word) = (format!("src/{at}.txt"), Canary::new());
+        desk.write(&path, &format!("{}\n", word.0));
+        (word, asks(&[read(&path)]))
+    };
+    (0..count).map(page).unzip()
+}
+
+/// A plan is counted in requests, and a reply with looks takes several. When they
+/// reach the number to ask at, the reply waits with all that it has read, and goes
+/// on with that.
+#[test]
+fn a_plan_asks_in_the_middle_of_a_reply() {
+    let mut desk = Desk::new(&["ana@claude_plan"]);
+    let (words, mut replies) = pages(&desk, 4);
+    replies.push(says("Four pages."));
+    desk.app().plan_limits(json!(2), json!("off"));
+    say(&mut desk, "Read them all.", json!(replies));
+
+    let mut message = None;
+    for sent in [2, 4] {
+        let (asked, yes) = question(&mut desk);
+        assert_eq!(asked["code"], "plan_ask_to_continue");
+        let plan = json!({"used": sent, "limit": 2, "more": 2, "resets_at": null});
+        assert_eq!(asked["plan"], plan);
+        assert_eq!(asked["reserve_micro_usd"], Value::Null);
+        let reply = &asked["reply"];
+        assert_eq!(reply["files"], sent, "with the one that waits to be sent");
+        for amount in ["spent_micro_usd", "answer_micro_usd"] {
+            assert_eq!(reply[amount], Value::Null, "{amount}");
+        }
+        // It is one reply all the time.
+        let is_same = *message.get_or_insert(reply["message_id"].clone()) == reply["message_id"];
+        assert!(is_same);
+        assert_eq!(last(&mut desk)["state"], "streaming");
+        assert_eq!(desk.requests().len(), sent);
+        // There is no amount for the answer alone, so it is no choice.
+        let refused = desk.app().code("burst.answer_now", yes.clone());
+        assert_eq!(refused, "answer_not_offered");
+        desk.app().value("burst.continue", yes);
+    }
+    desk.app().until("burst.finished");
+
+    let requests = desk.requests();
+    assert_eq!(requests.len(), 5);
+    for (at, request) in requests.iter().enumerate() {
+        let rounds = answers(request);
+        assert_eq!(rounds.len(), at);
+        for (word, round) in words.iter().zip(rounds) {
+            assert!(word.is_in(round[0].as_bytes()), "request {at}");
+        }
+    }
+    let reply = last(&mut desk);
+    assert_eq!(Some(&reply["id"]), message.as_ref());
+    assert_eq!(line(&reply), "agent: Four pages.");
+    assert_eq!(reply["cost"], json!({"micro_usd": null, "basis": "plan"}));
+    // Each is one for the plan. For the user it is one reply.
+    let today = desk.app().call("usage.today", json!({}));
+    assert_eq!(
+        (&today["plan_requests"], &today["unpriced"]),
+        (&json!(5), &json!(0))
+    );
+    let purposes = desk
+        .app()
+        .query("SELECT purpose, cost_basis FROM usage_event ORDER BY seq");
+    let first = [["reply", "plan"]].into_iter();
+    let all: Vec<_> = first.chain([["reply_round", "plan"]; 4]).collect();
+    assert_eq!(purposes, all);
+}
+
+/// The plan has nothing left in the middle of a reply. That reply is over, and
+/// says what was written for it. A yes, which can be days later, is for another
+/// one, which finds that in the list and reads its files itself.
+#[test]
+fn a_plan_is_used_up_in_the_middle_of_a_reply() {
+    let mut desk = Desk::new(&["ana@claude_plan"]);
+    let (words, replies) = pages(&desk, 1);
+    let ana = desk.agents[0].clone();
+    let app = desk.app();
+    app.plan_limits(json!("off"), json!("off"));
+    app.value("agent.set_plan_documents", json!({"id": ana, "on": true}));
+    let look = replies[0].clone();
+    let up = json!({"error": {"code": "plan_used_up"}});
+    let write = asks(&[create("The pages", "One so far.\n")]);
+    say(&mut desk, "Write it up.", json!([look, write, up]));
+
+    let (asked, yes) = question(&mut desk);
+    assert_eq!(asked["code"], "plan_used_up");
+    assert_eq!(asked["reply"], Value::Null, "there is none to go on with");
+    let first = last(&mut desk);
+    assert_eq!(first["end"]["code"], "plan_used_up");
+    assert_eq!(first["reading"]["files"], 1);
+    assert_eq!(first["documents"][0]["title"]["text"], "The pages");
+    assert_eq!(first["documents"].as_array().map(Vec::len), Some(1));
+
+    let again = json!([look, says("It is written up.")]);
+    desk.app().script(PLAN, again);
+    desk.app().value("burst.continue", yes);
+    desk.app().until("burst.finished");
+    let requests = desk.requests();
+    assert_eq!(requests.len(), 5);
+    assert!(answers(&requests[3]).is_empty(), "it begins with nothing");
+    assert!(!words[0].is_in(requests[3].to_string().as_bytes()));
+    assert!(requests[3].to_string().contains("The pages"));
+    let second = last(&mut desk);
+    assert_eq!(line(&second), "agent: It is written up.");
+    assert_ne!(second["id"], first["id"]);
+    assert_eq!(second["documents"], Value::Null);
 }
 
 /// The first request can already be more than the user is not asked about. The

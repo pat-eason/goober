@@ -110,21 +110,27 @@ impl Chat {
         let Ok(agent) = Id::parse(agent.as_str()) else {
             return Next::GoOn;
         };
-        let mut turn = Turn::new(&self.inner, within.place, within.burst, &agent, burst);
-        let done = self.reply(within, &agent, &mut turn, rounds).await;
-        done.unwrap_or_else(|err| {
-            tracing::error!(%err, "a reply could not be written down");
-            Next::Fault
-        })
+        loop {
+            let mut turn = Turn::new(&self.inner, within.place, within.burst, &agent, burst);
+            match self.reply(within, &agent, &mut turn, rounds).await {
+                Ok(Some(next)) => return next,
+                Ok(None) => {}
+                Err(err) => {
+                    tracing::error!(%err, "a reply could not be written down");
+                    return Next::Fault;
+                }
+            }
+        }
     }
 
+    /// None when the reply is over and the agent is to give another one.
     async fn reply(
         &self,
         within: &Within<'_>,
         agent: &Id,
         turn: &mut Turn<'_>,
         rounds: &mut usize,
-    ) -> Result<Next, StoreError> {
+    ) -> Result<Option<Next>, StoreError> {
         let mut approval = None;
         let mut only_answers = false;
         // One for all of the reply, however often it is begun: how much it can
@@ -138,7 +144,10 @@ impl Chat {
             turn.new = New::default();
             let ahead = self.ahead(within.place, agent, *rounds, &mut writing);
             let Some(mut ahead) = ahead.await? else {
-                return self.no_more(turn, Changed::Agent.code(), None).await;
+                return self
+                    .no_more(turn, Changed::Agent.code(), None)
+                    .await
+                    .map(Some);
             };
             turn.step = match ahead.leave {
                 Some(_) => Step::First,
@@ -183,9 +192,14 @@ impl Chat {
                                 match done.await? {
                                     None if *rounds >= ROUNDS_PER_BURST => ahead.last(turn),
                                     None => {}
-                                    Some(Over::Stopped(by)) => return self.stopped(turn, by).await,
+                                    Some(Over::Stopped(by)) => {
+                                        return self.stopped(turn, by).await.map(Some);
+                                    }
                                     Some(Over::Changed(changed)) => {
-                                        return self.no_more(turn, changed.code(), None).await;
+                                        return self
+                                            .no_more(turn, changed.code(), None)
+                                            .await
+                                            .map(Some);
                                     }
                                 }
                             }
@@ -195,7 +209,17 @@ impl Chat {
                                 }
                             }
                             _ if turn.goes_on => ahead.last(turn),
-                            (how, _) => return Ok(self.ended(turn, how).await),
+                            // The others would only hear the same, and nobody but
+                            // the user may decide to go on with something else.
+                            (How::Failed(ProviderError::PlanUsedUp { resets_at }), _) => {
+                                let asking = Asking::used_up(resets_at);
+                                let question = self.question(within, agent, asking).await;
+                                return Ok(match question?.answer().await {
+                                    Answer::Yes(_) => None,
+                                    Answer::Stopped(by) => Some(Next::Stop(by)),
+                                });
+                            }
+                            (how, _) => return Ok(Some(self.ended(turn, how).await)),
                         }
                         continue;
                     }
@@ -214,16 +238,16 @@ impl Chat {
                         }
                         // Nothing the user could change makes it shorter.
                         let full = Some((*tokens, *window));
-                        return self.no_more(turn, "context_full", full).await;
+                        return self.no_more(turn, "context_full", full).await.map(Some);
                     }
                     // Nothing was read for the one that it is not any more.
                     Held::Changed(_) if !turn.has_begun => continue 'anew,
                     Held::Changed(changed) => {
-                        return self.no_more(turn, changed.code(), None).await;
+                        return self.no_more(turn, changed.code(), None).await.map(Some);
                     }
                     Held::Stopped => {
                         let by = within.stop.by().unwrap_or(Actor::System);
-                        return self.stopped(turn, by).await;
+                        return self.stopped(turn, by).await.map(Some);
                     }
                     _ => {}
                 }
@@ -234,7 +258,7 @@ impl Chat {
                 let (answer, kept) = self.ask(within, turn, asking, ahead).await?;
                 let yes = match answer {
                     Answer::Yes(yes) => yes,
-                    Answer::Stopped(by) => return self.stopped(turn, by).await,
+                    Answer::Stopped(by) => return self.stopped(turn, by).await.map(Some),
                 };
                 approval = allowed(held, yes);
                 only_answers = yes == Yes::AnswerNow;
@@ -422,10 +446,15 @@ impl Chat {
     }
 }
 
-/// What the requests from here on may cost, if that was the question.
+/// What the requests from here on may cost, if that was the question. How many
+/// more may go to a plan is a matter of the whole burst, which keeps it itself.
 fn allowed(held: Held, yes: Yes) -> Option<Approval> {
     match held {
         Held::Refused(Refusal::Ask(ask)) => Some(ask.approve()),
+        Held::Refused(Refusal::PlanAsk(ask)) => {
+            ask.approve();
+            None
+        }
         Held::Rest(rest) => Some(rest.ask.approve_rest(match yes {
             Yes::GoOn => rest.most,
             Yes::AnswerNow => rest.answer,

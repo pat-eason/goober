@@ -123,8 +123,8 @@ mod tests {
     use crate::history::watch::Watch;
     use crate::history::{
         projections, seed_chat, seed_decisions, seed_document_replies, seed_documents,
-        seed_every_decision, seed_first, seed_inbox, seed_layout, seed_plans, seed_reading,
-        seed_tasks, seed_viewed,
+        seed_every_decision, seed_first, seed_inbox, seed_layout, seed_plan_use, seed_plans,
+        seed_reading, seed_tasks, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -206,6 +206,7 @@ mod tests {
         let world = seed_inbox(&store, world);
         let world = seed_decisions(&store, world);
         let world = seed_documents(&store, world);
+        let world = seed_plan_use(&store, world);
         let world = seed_reading(&store, world);
         seed_document_replies(&store, world);
         let filled = projections(dir.path());
@@ -622,7 +623,7 @@ mod tests {
         let before = projections(dir.path());
 
         // Not further: what came later gives other tables a column more.
-        let store = store_before(dir.path(), "agent_reading");
+        let store = store_before(dir.path(), "plan_basis");
         let mut migrated = projections(dir.path());
         store.rebuild_projections().expect("rebuilds");
         assert!(projections(dir.path()) == migrated);
@@ -804,6 +805,68 @@ mod tests {
         assert!(matches!(add(6), Err(StoreError::Constraint(_))));
         let filled = projections(dir.path());
         assert_eq!(filled["decision_option"].len(), 17);
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled);
+    }
+
+    /// What the ledger has stays as it is, and its indexes with it. After that a
+    /// request can be paid by a plan.
+    #[test]
+    fn plan_basis_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "plan_basis");
+        let world = seed_first(&store);
+        let world = seed_chat(&store, world);
+        let agent = world.id("sage").clone();
+        // One that has no amount, as a build from before this wrote it.
+        let unknown = store.write(move |tx| {
+            let id = Id::new();
+            let row = RowChange::insert(
+                "usage_event",
+                [("id", (&id).into())],
+                [
+                    ("ts", Value::NOW),
+                    ("source", "chat".into()),
+                    ("kind", "response".into()),
+                    ("agent_id", (&agent).into()),
+                    ("cost_basis", "unknown".into()),
+                    ("seq", Value::SEQ),
+                ],
+            );
+            tx.append(NewEvent::new(Actor::System, "test.added", "usage_event", &id).row(row))
+        });
+        unknown.expect("adds it");
+        store.close().expect("closes");
+        let before = projections(dir.path());
+        assert_eq!(before["usage_event"].len(), 2);
+        let indexes = || {
+            let db = crate::history::raw(dir.path());
+            let mut all = db
+                .prepare(
+                    "SELECT name, sql FROM sqlite_schema
+                     WHERE type = 'index' AND tbl_name = 'usage_event' ORDER BY name",
+                )
+                .expect("prepares");
+            let rows = all.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            });
+            rows.expect("runs")
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .expect("reads")
+        };
+        let indexed = indexes();
+        assert_eq!(indexed.len(), 7);
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let migrated = projections(dir.path());
+        assert!(migrated["usage_event"] == before["usage_event"]);
+        assert_eq!(indexes(), indexed);
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        seed_plan_use(&store, world);
+        let filled = projections(dir.path());
+        assert_eq!(filled["usage_event"].len(), 3);
         store.rebuild_projections().expect("rebuilds");
         assert!(projections(dir.path()) == filled);
     }

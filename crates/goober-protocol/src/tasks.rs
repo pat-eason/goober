@@ -519,6 +519,9 @@ pub struct TasksSuggestPrice {
     pub sessions: u32,
     /// About what that costs in all. Null when one of the models has no price.
     pub micro_usd: Option<u64>,
+    /// A plan pays for some of it or for all. That has no amount and is not in
+    /// `micro_usd`. It takes no more requests, only more of the plan.
+    pub on_plan: bool,
 }
 
 /// Parameters of `tasks.check.preview`.
@@ -537,8 +540,11 @@ pub struct TaskCheckPreview {
     /// Who would compare the list: the agent that spoke last. Null when none
     /// can, and then there is no check.
     pub agent_id: Option<String>,
-    /// The most it can cost. Null for a model without a price.
+    /// The most it can cost. Null for a model without a price, or when a plan
+    /// pays.
     pub micro_usd: Option<u64>,
+    /// A plan of the user's pays: it is one request and has no amount.
+    pub on_plan: bool,
 }
 
 /// Parameters of `tasks.check`.
@@ -551,6 +557,10 @@ pub struct CheckTasks {
     /// The amount the user was shown, or null if the price was not known. If it
     /// could cost more by now, nothing is sent.
     pub shown_micro_usd: Option<u64>,
+    /// What `on_plan` was. Left out, it is false.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub shown_on_plan: Option<bool>,
 }
 
 /// The answer of `tasks.check`. No task was changed.

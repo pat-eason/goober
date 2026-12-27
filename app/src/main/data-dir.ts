@@ -38,16 +38,32 @@ export function resolveDataDir(from: {
 }
 
 /**
+ * macOS looks at a program before it starts for the first time, which is so after
+ * each update. That can take a good part of a minute while the Mac is busy.
+ */
+const PATIENCE = 60_000;
+
+/**
  * Ask the engine for the live data directory. `home` is all it gets to know.
  * An engine that cannot say is of another version than this app.
  */
-export function askEngine(engine: string, home: string): string {
-  const { status, stdout } = spawnSync(engine, ["--print-data-dir"], {
+export function askEngine(
+  engine: string,
+  home: string,
+  patience = PATIENCE,
+): string {
+  const { status, stdout, error } = spawnSync(engine, ["--print-data-dir"], {
     cwd: "/",
     env: { HOME: home },
     encoding: "utf8",
-    timeout: 10_000,
+    timeout: patience,
   });
+  // It is not broken, so nobody is sent to install it again.
+  if (error && "code" in error && error.code === "ETIMEDOUT")
+    throw new Error(
+      "data_dir_unknown: Goober's engine did not start in time. " +
+        "Nothing was changed. Open Goober again.",
+    );
   const dir = stdout?.replace(/\n$/, "") ?? "";
   if (status !== 0 || !isAbsolute(dir) || dir.includes("\n"))
     throw new Error(

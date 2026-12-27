@@ -38,7 +38,7 @@ mod find;
 mod viewed;
 mod watch;
 
-pub(super) use find::{Found, find_ready};
+pub(super) use find::{Found, can_be_read, find_ready};
 use watch::Watches;
 
 /// Why something was not read.

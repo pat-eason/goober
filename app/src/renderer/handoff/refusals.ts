@@ -97,9 +97,9 @@ const HERE: Readonly<Record<string, string>> = {
     "Goober can't open the folder of this project. macOS may have to allow it first, in System Settings, Privacy & Security.",
   folder_changed: "The folder of this project was moved or replaced.",
   workspace_git_changed:
-    "The git files in this folder lead to another repository now, so Goober can't tell which branch a build would work on.",
+    "The git files in this folder lead to another repository now, so Goober can't tell which branch the coding agent would work on.",
   workspace_git_unknown:
-    "This folder is in a repository that doesn't know it, so Goober can't tell which branch a build would work on.",
+    "This folder is in a repository that doesn't know it, so Goober can't tell which branch the coding agent would work on.",
   session_not_open:
     "This session is closed, so nothing can be handed off from it.",
   project_closed: "This project is closed, so nothing can be started in it.",

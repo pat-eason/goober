@@ -73,6 +73,9 @@ fn row(spec: &Spec) -> String {
             let things = things.join(", ");
             format!("{}, or with an id {things}", screens.join(", "))
         }
+        SettingType::Limit if spec.key.starts_with("limits.plan.") => {
+            "see `limits.get_plan`".to_owned()
+        }
         SettingType::Limit => "see `limits.get`".to_owned(),
     };
     let default = match spec.default() {

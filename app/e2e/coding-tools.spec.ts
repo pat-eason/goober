@@ -166,6 +166,10 @@ test("tool_goes_on: after the engine ended, in the same tab and the same convers
   await desk.shows(`${SESSION} [${TOOL}, Coding agent]`);
   await expect(button).toHaveCount(0);
 
+  // The tab is there before the engine has a terminal for it.
+  await expect
+    .poll(async () => (await runs(ws))[0]?.terminal_id ?? null)
+    .not.toBeNull();
   const [now] = await runs(ws);
   expect(await runs(ws)).toHaveLength(1);
   expect(now?.id).toBe(run.id);
@@ -271,7 +275,7 @@ test("tool_before_session: beside a new session, without an agent for the chat",
   await expect(mark).toBeVisible();
   await run.asks("pnpm test");
   await expect(
-    page.getByRole("button", { name: /A build waits for an answer/ }),
+    page.getByRole("button", { name: /Claude Code waits for your answer/ }),
   ).toBeVisible();
   await expect(mark).toBeHidden();
   // And a click on it leads there.

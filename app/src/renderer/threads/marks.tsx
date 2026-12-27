@@ -131,6 +131,7 @@ export function Branches({
               onClick={toLine(session_id, thread.id, thread_id ?? undefined)}
               data-status={thread.status}
             >
+              <BranchIcon />
               <ThreadName threads={known.threads} thread={thread} />
               <span className="map-state" data-doing={doing}>
                 {doing === "asking" && <WaitingDot />}
