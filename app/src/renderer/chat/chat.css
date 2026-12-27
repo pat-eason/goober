@@ -830,6 +830,10 @@
     gap: 0;
   }
 
+  .session-cost {
+    margin-inline: var(--space-2);
+  }
+
   .talk-end {
     width: calc(100% - 16px);
     margin-block-end: 8px;
