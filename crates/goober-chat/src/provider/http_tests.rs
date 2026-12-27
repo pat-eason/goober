@@ -79,6 +79,7 @@ fn good(id: ProviderId) -> &'static str {
             r#"data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":5}}"#,
             "\n\ndata: [DONE]\n\n",
         ),
+        ProviderId::ClaudePlan => panic!("it is not asked over HTTP"),
     }
 }
 
@@ -100,7 +101,7 @@ async fn ask(
 
 #[tokio::test]
 async fn rate_limit_retry() {
-    for id in ProviderId::ALL {
+    for id in ProviderId::WITH_KEY {
         let limited = |headers: &str| Answer::status(429, headers, "{}");
         let good = Answer::events(good(id));
 
@@ -216,7 +217,7 @@ async fn no_redirect() {
     let elsewhere = Stub::start(vec![Answer::events(good(ProviderId::Anthropic))]).await;
     for status in [301, 302, 303, 307, 308] {
         let location = format!("location: http://{}/\r\n", elsewhere.address);
-        for id in ProviderId::ALL {
+        for id in ProviderId::WITH_KEY {
             let (result, count) = ask(id, vec![Answer::status(status, &location, "")]).await;
             assert_eq!(result, Err(ProviderError::Redirected { status }));
             assert_eq!(count, 1);
@@ -246,6 +247,7 @@ async fn origins_fixed() {
         assert_eq!((http.id(), http.url.as_str()), (id, url));
     }
     assert!(Http::new(ProviderId::LiteLlm).is_err(), "it has no address");
+    assert!(Http::new(ProviderId::ClaudePlan).is_err(), "nor has this");
 
     // Its client refuses anything but https.
     let stub = Stub::start(vec![Answer::status(200, "", "")]).await;
@@ -357,7 +359,7 @@ async fn no_key_in_logs() {
     );
     let header = format!("retry-after: 0\r\nx-echo: {KEY}\r\n");
     let mut printed = String::new();
-    for id in ProviderId::ALL {
+    for id in ProviderId::WITH_KEY {
         for status in [302, 400, 401, 404, 429, 500, 503] {
             let (result, _) = ask(id, vec![Answer::status(status, &header, &echo)]).await;
             let error = result.expect_err("refused");
@@ -397,7 +399,7 @@ async fn no_key_in_logs() {
         format!("{KEY}\u{e9}"),
         format!("{KEY}\r\nx: y"),
     ] {
-        for id in ProviderId::ALL {
+        for id in ProviderId::WITH_KEY {
             let error = auth(id, &Secret::new(bad.clone())).expect_err("no header");
             assert_eq!(error, ProviderError::BadKey);
         }

@@ -43,7 +43,7 @@ const CARD: [&str; 5] = [
     "tools.warn_above",
 ];
 
-const USER_ONLY: [&str; 17] = [
+const USER_ONLY: [&str; 19] = [
     "tools.claude.path",
     "tools.codex.path",
     "assistant.tier.look",
@@ -61,6 +61,8 @@ const USER_ONLY: [&str; 17] = [
     "providers.chatgpt.enabled",
     "limits.burst_ask",
     "limits.daily_stop",
+    "limits.plan.burst_requests",
+    "limits.plan.daily_requests",
 ];
 
 fn set(app: &mut Follower, key: &str, value: Value) -> Value {
@@ -116,7 +118,10 @@ fn another(key: &str) -> Value {
         "litellm.address" => json!("http://localhost:4000"),
         "litellm.auth" => json!("not_needed"),
         "litellm.models" => json!(["coder-large"]),
-        "limits.burst_ask" | "limits.daily_stop" => json!(5),
+        "limits.burst_ask"
+        | "limits.daily_stop"
+        | "limits.plan.burst_requests"
+        | "limits.plan.daily_requests" => json!(5),
         "look.home_animate"
         | "notify.need"
         | "notify.done"
@@ -305,8 +310,11 @@ fn user_only_keys() {
         app.call("test.set_own", own("user", &value));
         assert_eq!(get(&mut app, key), value);
     }
-    // The spending limits are not even read here.
-    for key in ["limits.burst_ask", "limits.daily_stop"] {
+    // The limits are not even read here.
+    for key in USER_ONLY
+        .into_iter()
+        .filter(|key| key.starts_with("limits."))
+    {
         let code = app.code("settings.get", json!({"keys": [key]}));
         assert_eq!(code, "setting_elsewhere");
         assert_eq!(app.value("settings.get", json!({})).get(key), None);
@@ -317,6 +325,14 @@ fn user_only_keys() {
     assert_eq!(code, "setting_not_undoable");
     let limits = app.call("limits.get", json!({}));
     assert_eq!(limits["daily_stop"], json!({"micro_usd": 5}));
+
+    app.call("limits.set_plan", json!({"daily_stop": {"requests": 5}}));
+    let change = "SELECT id FROM setting_change WHERE key = 'limits.plan.daily_requests'";
+    let change = app.query(change)[0][0].clone();
+    let code = app.code("settings.undo", json!({"change_id": change}));
+    assert_eq!(code, "setting_not_undoable");
+    let limits = app.call("limits.get_plan", json!({}));
+    assert_eq!(limits["daily_stop"], json!({"requests": 5}));
 }
 
 /// The list that the app and the assistant are built with has every key that

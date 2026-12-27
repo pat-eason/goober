@@ -425,6 +425,20 @@ export const SETTINGS = {
     user_only: true,
     undoable: false,
   },
+  "limits.plan.burst_requests": {
+    group: "limits",
+    type: "limit",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
+  "limits.plan.daily_requests": {
+    group: "limits",
+    type: "limit",
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
   "onboarding.done": {
     group: "onboarding",
     type: "switch",

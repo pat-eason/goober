@@ -17,7 +17,7 @@ let asked: CheckTasks[];
 let checks: Checks;
 
 beforeEach(() => {
-  price = { agent_id: "margo", micro_usd: 30_000 };
+  price = { agent_id: "margo", micro_usd: 30_000, on_plan: false };
   refuses = undefined;
   asked = [];
   checks = new Checks({
@@ -43,16 +43,27 @@ test("nothing is asked of an agent before the user has seen the amount", async (
     isDearer: false,
   });
   await checks.go(HERE);
+  const here = { session_id: HERE, thread_id: null };
   expect(asked).toEqual([
-    { session_id: HERE, thread_id: null, shown_micro_usd: 30_000 },
+    { ...here, shown_micro_usd: 30_000, shown_on_plan: false },
   ]);
   expect(checks.of(HERE)).toEqual({ step: "over", result: RESULT });
+});
+
+test("what a plan pays for has no amount, and is asked for as that", async () => {
+  price = { agent_id: "margo", micro_usd: null, on_plan: true };
+  await checks.look(HERE);
+  await checks.go(HERE);
+  const here = { session_id: HERE, thread_id: null };
+  expect(asked).toEqual([
+    { ...here, shown_micro_usd: null, shown_on_plan: true },
+  ]);
 });
 
 test("with another amount nothing is done, and it takes another yes", async () => {
   await checks.look(HERE);
   refuses = "price_changed";
-  price = { agent_id: "margo", micro_usd: 50_000 };
+  price = { agent_id: "margo", micro_usd: 50_000, on_plan: false };
   await checks.go(HERE);
   expect(checks.of(HERE)).toEqual({
     step: "asking",
@@ -71,7 +82,7 @@ test("a second click asks no second time", async () => {
 });
 
 test("nobody can do it, and nobody is asked", async () => {
-  price = { agent_id: null, micro_usd: null };
+  price = { agent_id: null, micro_usd: null, on_plan: false };
   await checks.look(HERE);
   await checks.go(HERE);
   expect(asked).toEqual([]);

@@ -79,6 +79,8 @@ mod real {
                 ProviderId::Fireworks => Fireworks::new().map(|it| Arc::new(it) as _),
                 // Only at an address: see `Proxy`.
                 ProviderId::LiteLlm => return None,
+                // Nothing here can ask it yet.
+                ProviderId::ClaudePlan => return None,
             };
             match provider {
                 Ok(provider) => {

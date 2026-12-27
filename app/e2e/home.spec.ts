@@ -42,7 +42,7 @@ async function openNew(ws: Workspace): Promise<void> {
 }
 
 /** What waits when a reply can cost more than the user has allowed. */
-const SPENDS = "Agents wait for your yes to spend";
+const SPENDS = "Agents wait for your yes to go on";
 
 const ON = { pressed: true } as const;
 

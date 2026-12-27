@@ -2,24 +2,27 @@
 
 import type { Message } from "@goober/protocol";
 import { memo, type ReactNode, useId, useState } from "react";
-import { Avatar } from "../identifiers/marks.tsx";
+import { AppAvatar, Avatar, OwnAvatar } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
-import { useAll } from "../nav/data/workspace.ts";
+import { useAll, useProfile } from "../nav/data/workspace.ts";
 import { CopyButton } from "../settings/parts/copy.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
-import { Icon } from "../shell/icons.tsx";
+import { Icon, Logo } from "../shell/icons.tsx";
+import { BranchIcon } from "../threads/names.tsx";
 import { ReplyCost } from "./cost.tsx";
 import type { Conversation, Line, View } from "./data/conversation.ts";
 import type { Unsent } from "./data/outbox.ts";
-import { outbox, useIsRecent, useMessage } from "./data/talk.ts";
+import { outbox, useDayBefore, useIsRecent, useMessage } from "./data/talk.ts";
+import { Day } from "./day.tsx";
 import { EndNote } from "./ends.tsx";
 import { MergeText } from "./merge.tsx";
 import { PurgeMessage } from "./purge.tsx";
 import { copiedPlain, copiedText } from "./text/copied.ts";
 import { Plain, Text } from "./text/text.tsx";
+import { Skeleton, Thinking } from "./thinking.tsx";
 
 const time = new Intl.DateTimeFormat("en", { timeStyle: "short" });
 const full = new Intl.DateTimeFormat("en", {
@@ -52,8 +55,16 @@ export interface MessageProps extends Extras {
 }
 
 export const MessageItem = memo(function MessageItem(props: MessageProps) {
-  const view = useMessage(props.conversation, props.id);
-  return view ? <Shown {...props} view={view} /> : null;
+  const { conversation, id } = props;
+  const view = useMessage(conversation, id);
+  const before = useDayBefore(conversation, id);
+  if (!view) return null;
+  return (
+    <>
+      <Day of={view.message.created_at} after={before} />
+      <Shown {...props} view={view} />
+    </>
+  );
 });
 
 function Shown({ view, ...props }: MessageProps & { view: View }) {
@@ -67,7 +78,8 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const [asking, setAsking] = useState<"there" | "gone">();
   if (note !== null) return <Note message={message} view={view} />;
   const isStreaming = state === "streaming";
-  const some = body !== null && body !== "purged" && body.text.trim() !== "";
+  // Not the stored text: that of a reply comes only when it is over.
+  const some = text !== undefined && text.trim() !== "";
   const whole = blocks && blocks.length > 0 && <Text blocks={blocks} />;
   return (
     <article
@@ -80,11 +92,21 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
       tabIndex={-1}
     >
       <header>
-        {author === "agent" && (
+        {author === "agent" ? (
           <Avatar
             name={written(agent?.name)}
             place={[...agents.keys()].indexOf(agent_id ?? "")}
           />
+        ) : message.merge ? (
+          <AppAvatar>
+            <BranchIcon />
+          </AppAvatar>
+        ) : author === "user" ? (
+          <Own />
+        ) : (
+          <AppAvatar>
+            <Logo />
+          </AppAvatar>
         )}
         <h2 id={heading}>
           <Author message={message} />
@@ -95,10 +117,21 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
             , {full.format(message.created_at)}
           </time>
         </h2>
-        {isStreaming && <span className="note">is writing</span>}
+        {author === "agent" && <span className="message-kind">Agent</span>}
         <span className="note message-time" aria-hidden="true">
           {time.format(message.created_at)}
         </span>
+        {isStreaming &&
+          (some ? (
+            <span className="note">is writing</span>
+          ) : (
+            <Thinking since={message.created_at} />
+          ))}
+        {message.cost && (
+          <span className="note message-cost">
+            <ReplyCost cost={message.cost} />
+          </span>
+        )}
         <div className="message-actions">
           {!isStreaming && some && (
             <CopyButton
@@ -148,9 +181,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
       ) : (
         whole
       )}
-      {isStreaming && !some && (
-        <p className="soft">Nothing has come from the model yet.</p>
-      )}
+      {isStreaming && !some && <Skeleton />}
       {!isStreaming && (
         <Ended
           {...props}
@@ -159,11 +190,6 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           handle={agent?.archived === false ? written(agent.handle) : ""}
           name={plainName(agent?.name)}
         />
-      )}
-      {message.cost && (
-        <p className="note message-cost">
-          <ReplyCost cost={message.cost} />
-        </p>
       )}
       {below?.(message)}
       {asking && (
@@ -209,6 +235,40 @@ function Ended({
       ask={ask}
     />
   );
+}
+
+/**
+ * An agent that has been asked, before its reply has begun. It looks like the
+ * reply will, so that takes its place without a jump.
+ */
+export function Soon({ agent }: { agent: string }) {
+  const agents = useAll("agents");
+  const [since] = useState(Date.now);
+  const name = agents.get(agent)?.name;
+  return (
+    <div className="message" data-soon={agent}>
+      <header>
+        <Avatar
+          name={written(name)}
+          place={[...agents.keys()].indexOf(agent)}
+        />
+        <h2>
+          <Name of={name} />
+        </h2>
+        <span className="message-kind">Agent</span>
+        <span className="note message-time" aria-hidden="true">
+          {time.format(since)}
+        </span>
+        <Thinking since={since} />
+      </header>
+      <Skeleton />
+    </div>
+  );
+}
+
+function Own() {
+  const { name, call_me } = useProfile();
+  return <OwnAvatar name={written(call_me) || written(name)} />;
 }
 
 function Author({ message }: { message: Message }): ReactNode {
@@ -275,6 +335,7 @@ export function Waiting({
   return (
     <div className="message message-waiting" data-queued={id}>
       <header>
+        <Own />
         <h2>You</h2>
         <span className="note">
           {number === 1 ? "waits for its turn" : `waits, number ${number}`}
@@ -300,6 +361,7 @@ export function UnsentItem({ line, unsent }: { line: Line; unsent: Unsent }) {
   return (
     <div className="message message-unsent" data-unsent={state}>
       <header>
+        <Own />
         <h2>You</h2>
         <span className="note">
           {state === "failed" ? "not sent" : "on its way"}

@@ -47,6 +47,7 @@ const GROUNDS = [
   "control",
   "raised",
   "well",
+  "own",
 ] as const;
 
 test("palette_contrast: the numbers are those of WCAG", () => {

@@ -74,6 +74,12 @@ function wordsFor(
         text: "The reply got longer than Goober keeps, so it was cut off here.",
         ways: ["go on"],
       };
+    case "plan_used_up":
+      // The question above the field says when there is more, and tries again.
+      return {
+        text: `${some ? "The reply broke off" : `${name} could not answer`}, because your plan is used up for now.`,
+        ways: ["again"],
+      };
   }
   const what = some ? "The reply broke off." : `${name} could not answer.`;
   const number = status === null || status === undefined ? "" : ` (${status})`;
@@ -112,7 +118,9 @@ export function EndNote({
   const proxied = agent?.provider === LITELLM;
   const words = wordsFor(message, name, some, proxied);
   if (words === undefined) return null;
-  const retryAt = message.end?.retry_at ?? null;
+  // A plan can take days, and nobody counts those in seconds.
+  const isPlan = message.end?.code === "plan_used_up";
+  const retryAt = isPlan ? null : (message.end?.retry_at ?? null);
   const shown: ReactNode[] = words.ways.map((way) => {
     switch (way) {
       case "go on":

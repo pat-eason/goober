@@ -29,6 +29,7 @@ export interface Source {
   draft(
     kind: DraftKind,
     shown_micro_usd: number | null,
+    shown_on_plan: boolean,
   ): Promise<Versioned<MergeDraft>>;
   confirm(seq: number, how: ConfirmHow): Promise<Versioned<Merged>>;
   codeOf(error: unknown): string | undefined;
@@ -247,10 +248,11 @@ export class Ending {
   async draft(kind: DraftKind): Promise<void> {
     const { look, drafting } = this.#state;
     if (!look?.preview.draft || drafting) return;
-    const price = look.preview.draft[`${kind}_micro_usd`];
+    const { [`${kind}_micro_usd` as const]: price, on_plan } =
+      look.preview.draft;
     this.#set({ drafting: kind, isDearer: false, error: undefined });
     try {
-      const { value } = await this.#source.draft(kind, price);
+      const { value } = await this.#source.draft(kind, price, on_plan);
       const { text, before } = this.#state[kind];
       const { draft_id: id, agent_id: agent, complete, problem } = value;
       const mine = this.#state[kind].draft ? before : text;

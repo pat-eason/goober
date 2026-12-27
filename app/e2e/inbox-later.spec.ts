@@ -165,7 +165,7 @@ test("inbox_later_choices: only what can change by itself waits for that, and is
   const last = /When it changes/;
   for (const [title, count] of [
     ["Claude Code waits for your answer", 4],
-    ["Agents wait for your yes to spend", 3],
+    ["Agents wait for your yes to go on", 3],
     ["The setup of a workspace failed", 3],
   ] as const) {
     const line = linesOn(page).filter({ hasText: title });
@@ -227,7 +227,7 @@ test("inbox_later_no_mark: agents that are put off wait nowhere, and can go on i
   await askToSpend(ws, session);
   const inSidebar = page.locator(".tree-session", { hasText: "Payment step" });
   const onHome = page.locator(".home-work .work-line", { hasText: "checkout" });
-  const spends = "Agents wait for your yes to spend";
+  const spends = "Agents wait for your yes to go on";
   const words = "waits for your answer";
   await expect(inSidebar).toContainText(words);
   await goHome(ws);
@@ -236,7 +236,7 @@ test("inbox_later_no_mark: agents that are put off wait nowhere, and can go on i
 
   await laterButton(page).click();
   await choices(page).first().click();
-  await expect(later(page)).toContainText("Agents wait for your yes to spend");
+  await expect(later(page)).toContainText("Agents wait for your yes to go on");
   await expect(inSidebar).toBeVisible();
   await expect(inSidebar).not.toContainText(words);
   await expect(onHome).toBeVisible();

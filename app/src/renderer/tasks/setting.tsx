@@ -31,11 +31,12 @@ function usePrice(id: string): TasksSuggestPrice | undefined {
 
 function costOf(price: TasksSuggestPrice | undefined): string {
   if (price === undefined) return SETTING.looking;
-  const { sessions, micro_usd } = price;
+  const { sessions, micro_usd, on_plan } = price;
   if (sessions === 0) return SETTING.nothing;
-  return micro_usd === null
-    ? SETTING.unknown
-    : SETTING.about(roundDollars(micro_usd));
+  if (micro_usd === null) return SETTING.unknown;
+  const dollars = roundDollars(micro_usd);
+  if (on_plan) return SETTING.onPlan(micro_usd > 0 ? dollars : undefined);
+  return SETTING.about(dollars);
 }
 
 export function SuggestSetting({

@@ -21,6 +21,7 @@ const SWITCH_OF: Record<InboxKind, Switch> = {
   run_cut_off: "notify.need",
   run_finished: "notify.done",
   burst_day_limit: "notify.limit",
+  plan_used_up: "notify.limit",
   day_limit: "notify.limit",
 };
 

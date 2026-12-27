@@ -32,7 +32,7 @@ use goober_chat::prices::Prices;
 use goober_chat::provider::{
     Address, Anthropic, ChatProvider, Chunk, Fireworks, LiteLlm, OpenAi, StopReason,
 };
-use goober_chat::spend::{Ledger, Limit, Limits};
+use goober_chat::spend::{Ledger, Limit, Limits, PlanLimits};
 use goober_chat::{AgentId, Handle};
 use goober_secrets::Secret;
 
@@ -96,6 +96,7 @@ impl<'a> Session<'a> {
         let limits = Limits {
             burst_ask: Limit::Off,
             daily_stop: Limit::Amount(MicroUsd::new(BUDGET)),
+            plan: PlanLimits::UNSET,
         };
         let request = render(&self.viewer, entries)
             .request(self.model)

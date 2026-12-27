@@ -168,7 +168,9 @@ test("suggestion_not_yours: what a person writes is never a suggestion", async (
   await expect(last(page)).toContainText("Fine.");
   await expect(page.locator(".log")).toContainText("TASKS:");
   await expect(page.locator(".log")).toContainText(COLUMN.title);
-  await expect(page.locator(".under, .under-line")).toHaveCount(0);
+  await expect(page.locator(".under, .under-line, .under-coming")).toHaveCount(
+    0,
+  );
   expect(await waiting(ws, project)).toEqual([]);
 });
 
@@ -515,7 +517,9 @@ test("tasks_setting_cost: a change says what it costs, and works at once", async
   await ws.open("projects", "session", session);
   await expect(last(page)).toContainText("TASKS:");
   await expect(last(page)).toContainText(COLUMN.title);
-  await expect(page.locator(".under, .under-line")).toHaveCount(0);
+  await expect(page.locator(".under, .under-line, .under-coming")).toHaveCount(
+    0,
+  );
   expect(await waiting(ws, project)).toEqual([]);
 
   // It can be switched on again, and one of the agents has no price by then. Such

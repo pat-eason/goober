@@ -425,8 +425,10 @@ pub struct PriceHandoffDraft {
 pub struct HandoffDraftPrice {
     /// Who would write it: the agent that spoke last. Null when nobody has.
     pub agent_id: Option<String>,
-    /// The most it can cost. Null when the price is not known.
+    /// The most it can cost. Null when the price is not known or a plan pays.
     pub micro_usd: Option<u64>,
+    /// A plan of the user's pays: it is one request and has no amount.
+    pub on_plan: bool,
 }
 
 /// Parameters of `handoff.draft`.
@@ -445,6 +447,10 @@ pub struct DraftHandoff {
     /// The amount the user was shown, or null if the price was not known. If it
     /// could cost more by now, nothing is sent.
     pub shown_micro_usd: Option<u64>,
+    /// What `on_plan` was. Left out, it is false.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub shown_on_plan: Option<bool>,
 }
 
 /// A brief that an agent has proposed. It is stored nowhere. The user can change it

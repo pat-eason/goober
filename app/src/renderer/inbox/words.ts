@@ -166,8 +166,10 @@ export function done(
   if (typeof answer === "object") return `You chose answer ${answer.choose}.`;
   switch (answer) {
     case "go_on":
-      return kind === "burst_day_limit"
-        ? `Goober tries again for ${who}. If your limit still holds, it is back on the list.`
+      if (kind === "burst_day_limit")
+        return `Goober tries again for ${who}. If your limit still holds, it is back on the list.`;
+      return kind === "plan_used_up"
+        ? `Goober tries again for ${who}. If your plan is still used up, it is back on the list.`
         : `${who} goes on.`;
     case "stop":
       return "This round is over. The replies that are there stay.";
