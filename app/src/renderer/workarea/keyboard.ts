@@ -9,6 +9,10 @@ export const isTextField = (target: EventTarget | null): boolean =>
   target.matches("input, textarea, [contenteditable]") &&
   target.closest(".terminal-pane") === null;
 
+/** Something is in front that the user has to answer or close first. */
+const isAsking = (): boolean =>
+  document.querySelector("dialog[open], .work-popover:popover-open") !== null;
+
 /**
  * They work wherever the keyboard is, and not while something else is asked.
  * Several can listen, each for keys of its own.
@@ -19,6 +23,16 @@ export function useKeys(
 ): void {
   const now = useRef({ act, hasTab });
   now.current = { act, hasTab };
+  // The menu bar has some of them too. A key comes here first, and then it isn't
+  // for the menu any more, so this is for whoever clicks there.
+  useEffect(
+    () =>
+      window.goober.onMenu((choice) => {
+        if (choice in KEYS && !isAsking())
+          now.current.act[choice as Action]?.();
+      }),
+    [],
+  );
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const action = actionOf(event);
@@ -27,9 +41,7 @@ export function useKeys(
       if (run === undefined) return;
       const { isForText, repeats } = KEYS[action];
       if (isForText && isTextField(event.target)) return;
-      const asks = document.querySelector(
-        "dialog[open], .work-popover:popover-open",
-      );
+      const asks = isAsking();
       // With nothing to close here it is for the window.
       if (action === "close_tab" && !now.current.hasTab && !asks) return;
       event.preventDefault();

@@ -30,7 +30,8 @@ declare global {
 const SHELL = "/bin/zsh";
 
 async function start(goober: Goober): Promise<Page> {
-  for (const name of [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout"])
+  // The one for where programs are is there already: see PROGRAMS in goober.ts.
+  for (const name of [".zshenv", ".zshrc", ".zlogin", ".zlogout"])
     await writeFile(join(goober.dir, "home", name), "");
   return launch(goober);
 }

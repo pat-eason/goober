@@ -23,7 +23,7 @@ import {
 import { lastSessionOf } from "../session/last.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { Icon } from "../shell/icons.tsx";
-import { lookIfOld, useLooks } from "../tools/found.ts";
+import { lookIfOld, lookOnce, useLooks } from "../tools/found.ts";
 import { RUNNABLE, TOOL_NAMES } from "../tools/names.ts";
 import { areaOf } from "../workarea/data/areas.ts";
 import {
@@ -52,6 +52,9 @@ export interface RowMenu {
   on: {
     onContextMenu: (event: MouseEvent<HTMLElement>) => void;
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+    /** Whoever is on a row may open its menu next. */
+    onPointerEnter: () => void;
+    onFocus: () => void;
   };
   /** Shown while the pointer or the keyboard is on the row. */
   button: ReactNode;
@@ -115,6 +118,8 @@ function useRow({
         event.preventDefault();
         show(anchorOf(event.currentTarget), event.currentTarget);
       },
+      onPointerEnter: lookOnce,
+      onFocus: lookOnce,
     },
     button: !isNaming && (
       <button

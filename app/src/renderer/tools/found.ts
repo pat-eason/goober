@@ -116,6 +116,12 @@ export function lookIfOld(tool: Runnable): void {
   void ask(tool);
 }
 
+/** Ahead of a list that only opens later. It does nothing the second time. */
+export function lookOnce(): void {
+  for (const tool of RUNNABLE)
+    if (useLooks.getState()[tool].found === undefined) lookIfOld(tool);
+}
+
 /**
  * What was found, on a screen that shows it. It also looks when the user comes
  * back to the window: they may have installed one in the meantime.

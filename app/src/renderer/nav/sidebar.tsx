@@ -26,6 +26,7 @@ import { addressOf, useRoute } from "../shell/routes.ts";
 import { Slot } from "../shell/slots.tsx";
 import { TERMINALS } from "../terminal/place.ts";
 import { useWaitingIn } from "../workarea/data/marks.ts";
+import { WayAround } from "./around.tsx";
 import { type ProjectBranch, tree } from "./data/arrange.ts";
 import { useAll, useOne } from "./data/workspace.ts";
 import "./nav.css";
@@ -48,6 +49,7 @@ export function Sidebar() {
       <Slot name="meters">
         <TodayMeter />
       </Slot>
+      <WayAround />
       <SearchButton />
       {screen === "settings" ? (
         <SettingsNav />

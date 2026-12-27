@@ -1,6 +1,13 @@
 import type { MenuItemConstructorOptions } from "electron";
 import { expect, test, vi } from "vitest";
-import { type Action, actionOf, KEYS, shortcutOf, signsOf } from "./keys.ts";
+import {
+  type Action,
+  actionOf,
+  isKeptFromPrograms,
+  KEYS,
+  shortcutOf,
+  signsOf,
+} from "./keys.ts";
 
 let menu: MenuItemConstructorOptions[] = [];
 vi.mock("electron", () => ({
@@ -67,13 +74,66 @@ const actions = Object.keys(KEYS) as Action[];
 test("new_terminal_placement: no key is there twice, in the menu bar or here", () => {
   for (const development of [false, true]) {
     setMenu(development, () => {});
-    const all = [...keysOf(menu), ...actions.map(shortcutOf)];
+    // Those that are in the menu too are there once, for the same thing.
+    const own = actions.filter((action) => !KEYS[action].inMenu);
+    const all = [...keysOf(menu), ...own.map(shortcutOf)];
     const twice = all.filter((key, at) => all.indexOf(key) !== at);
     expect(twice).toEqual([]);
   }
   expect(keysOf(menu)).toContain("Meta+N");
   // The way to what waits is one for the whole app, and not another one here.
   expect(keysOf(menu).filter((key) => key === "Meta+U")).toHaveLength(1);
+});
+
+test("session_and_tab_keys: the menu bar has the same key for the same thing", () => {
+  let chosen: string | undefined;
+  setMenu(false, (choice) => {
+    chosen = choice;
+  });
+  const all = (items: readonly MenuItemConstructorOptions[]) =>
+    items.flatMap((item): MenuItemConstructorOptions[] => [
+      item,
+      ...(Array.isArray(item.submenu) ? all(item.submenu) : []),
+    ]);
+  const entries = all(menu);
+  const both = actions.filter((action) => KEYS[action].inMenu);
+  expect(both).toHaveLength(11);
+  for (const action of both) {
+    const key = shortcutOf(action);
+    const entry = entries.find(
+      ({ accelerator }) => accelerator && written(accelerator) === key,
+    );
+    (entry?.click as (() => void) | undefined)?.();
+    expect(chosen, key).toBe(action);
+  }
+});
+
+test("session_and_tab_keys: Control and Tab is for the app, and Tab is not", () => {
+  const press = (more: Partial<KeyboardEvent>) => ({
+    key: "Tab",
+    code: "Tab",
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...more,
+  });
+  const forApp = press({ ctrlKey: true });
+  expect(actionOf(forApp)).toBe("next_session");
+  expect(isKeptFromPrograms(forApp)).toBe(true);
+  const back = press({ ctrlKey: true, shiftKey: true });
+  expect(actionOf(back)).toBe("previous_session");
+  // Everything else with Control is the program's, and so is Tab alone.
+  const c = { key: "c", code: "KeyC", ctrlKey: true };
+  const digit = { key: "1", code: "Digit1", ctrlKey: true };
+  const others = [{}, { shiftKey: true }, { altKey: true }, c, digit];
+  for (const other of others)
+    expect(isKeptFromPrograms(press(other))).toBe(false);
+  // On a French keyboard the digits need Shift.
+  const french = { key: "&", code: "Digit1", metaKey: true };
+  expect(actionOf(press(french))).toBe("tab_1");
+  expect(signsOf("previous_session")).toBe("\u{2303}\u{21e7}\u{21e5}");
+  expect(signsOf("last_tab")).toBe("\u{2318}9");
 });
 
 test("new_terminal_placement: Command and D is to the right, with Shift below", () => {
@@ -97,10 +157,10 @@ test("new_terminal_placement: Command and D is to the right, with Shift below", 
 
 test("every key finds what it is for, also where another keyboard has it", () => {
   for (const action of actions) {
-    const { key, code, shift = false, option = false } = KEYS[action];
+    const { key, code, shift = false, option = false, control } = KEYS[action];
     const held = {
-      metaKey: true,
-      ctrlKey: false,
+      metaKey: control !== true,
+      ctrlKey: control === true,
       altKey: option,
       shiftKey: shift,
     };

@@ -482,6 +482,15 @@ function Panes({
     show(next, !isInRow);
     if (isInRow) focusTab(idOf(next));
   };
+  /** Those on the screen, from the first pane to the last. */
+  const inReach = shown.panes.flatMap(({ stack }) => stack.tabs);
+  const goToNumber = (at: number) => {
+    const tab = inReach.at(at);
+    if (!tab) return;
+    const isInRow = front !== undefined && keyboardAt(front) === "row";
+    show(tab, !isInRow);
+    if (isInRow) focusTab(idOf(tab));
+  };
   const reorder = (by: -1 | 1) => {
     const to = front && !isNarrow && stepInRow(layout, front.id, by);
     if (to)
@@ -492,6 +501,15 @@ function Panes({
   };
 
   const act: Record<AreaAction, () => void> = {
+    tab_1: () => goToNumber(0),
+    tab_2: () => goToNumber(1),
+    tab_3: () => goToNumber(2),
+    tab_4: () => goToNumber(3),
+    tab_5: () => goToNumber(4),
+    tab_6: () => goToNumber(5),
+    tab_7: () => goToNumber(6),
+    tab_8: () => goToNumber(7),
+    last_tab: () => goToNumber(-1),
     new_terminal: () => start("pane_in_use"),
     new_run: () => startTool(usualTool),
     split_right: () => start("split_right"),
