@@ -85,7 +85,10 @@ const runs = async (ws: Workspace): Promise<CodingRun[]> =>
 
 /** The only one there is, once it takes orders. */
 async function onlyRun(ws: Workspace): Promise<Run> {
-  await expect.poll(async () => (await runs(ws)).length).toBe(1);
+  // For a moment it is there without its terminal.
+  await expect
+    .poll(async () => (await runs(ws)).map((run) => run.terminal_id !== null))
+    .toEqual([true]);
   return new Run(ws, (await runs(ws))[0] as CodingRun).ready();
 }
 

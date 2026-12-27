@@ -228,7 +228,9 @@ test("one_name: a project and its only session are one row, until there is more 
     "location",
   );
   const runs = async () => (await ws.call("coding_run.list", {})).items;
-  await expect.poll(async () => (await runs()).length).toBe(1);
+  await expect
+    .poll(async () => (await runs()).map((run) => run.terminal_id !== null))
+    .toEqual([true]);
   const [run] = await runs();
   if (run === undefined) throw new Error("nothing has started");
   const its = run.session_id as string;
