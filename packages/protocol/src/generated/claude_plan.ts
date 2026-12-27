@@ -97,6 +97,7 @@ export type SetClaudePlan = { enabled: boolean };
 
 /**
  * Usage credits are what the user pays for beside the plan, if they have turned
- * that on in their account.
+ * that on in their account. This is one value for the plan. Whether one session may
+ * use them says the question there.
  */
 export type UsageCredits = "no" | "asks" | "allowed";

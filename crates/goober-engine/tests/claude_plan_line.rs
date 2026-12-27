@@ -10,7 +10,7 @@ mod workspace;
 use std::collections::BTreeSet;
 
 use chat::{PLAN, Talk};
-use claude_plan::says::{credits, good, good_with, init, piece, used_up};
+use claude_plan::says::{credits, good, good_with, init, limit, piece, used_up};
 use claude_plan::{Stand, is_there};
 use common::wait_for;
 use serde_json::{Value, json};
@@ -36,6 +36,14 @@ fn waits_for(name: &str, text: &str) -> Vec<Value> {
 /// Those of other sessions are dropped.
 fn until_finished(stand: &mut Stand, session: &str) {
     while stand.app.until("burst.finished")["data"]["session_id"] != session {}
+}
+
+/// All of what the agent has said here, once it is done.
+fn until_said(stand: &mut Stand, session: &str, text: &str) {
+    let whole = format!("agent: {text}");
+    wait_for("the end of a reply", || {
+        (last(stand, session) == whole).then_some(())
+    });
 }
 
 /// The live message about this session's place in the line.
@@ -139,9 +147,9 @@ fn who_waits_is_asked_again() {
     assert_eq!(place(&mut stand, &room.session)["agent_id"], Value::Null);
     assert_eq!(stand.until_held(), "plan_off");
     assert_eq!((stand.answered(), stand.counted()), (2, 2));
-    // Those that had begun were not touched by it.
+    // Those that had begun were not touched by it. One of them may not be done yet.
     for session in &sessions {
-        assert_eq!(last(&mut stand, session), "agent: Yes.");
+        until_said(&mut stand, session, "Yes.");
     }
 }
 
@@ -238,10 +246,7 @@ fn credits_need_a_click() {
         assert_eq!(stand.until_held(), "plan_usage_credits");
     }
     for (session, text) in [(first, "One and more"), (second, "Two")] {
-        wait_for("the end of it", || {
-            let end = last(&mut stand, session);
-            (end == format!("agent: {text}")).then_some(())
-        });
+        until_said(&mut stand, session, text);
     }
     let answered = |stand: &mut Stand| (stand.answered(), stand.counted());
     assert_eq!(answered(&mut stand), (2, 2));
@@ -274,22 +279,165 @@ fn credits_need_a_click() {
     assert_eq!(stand.burst(fourth)["state"], "waiting");
     assert_eq!(stand.burst(&room.session)["state"], "waiting");
     assert_eq!(answered(&mut stand), (3, 3));
-    assert_eq!(stand.state()["used_up"]["credits"], "allowed");
+    let used_up = json!({"resets_at": soon, "credits": "allowed"});
+    assert_eq!(stand.state()["used_up"], used_up);
     stand.stop(&room.session);
     assert_eq!(answered(&mut stand), (3, 3), "a no is not a yes");
-    stand.reply(good("Four"));
-    stand.go_on(fourth);
-    until_finished(&mut stand, fourth);
-    assert_eq!(last(&mut stand, fourth), "agent: Four");
-    // Whatever comes later is not asked again, as long as this lasts. It is in no
-    // setting.
-    stand.reply(good_with("Five", [credits(json!(soon / 1_000))]));
-    stand.talk(first, "And now?");
-    assert_eq!(last(&mut stand, first), "agent: Five");
+    // It is in no setting.
     let settings = stand
         .app
         .query("SELECT key FROM setting_change WHERE key LIKE '%credits%'");
     assert!(settings.is_empty());
+}
+
+/// Lets a session say that the plan is used up and that credits pay.
+fn begins_with_credits(stand: &mut Stand, session: &str) {
+    stand.reply(good_with("On credits", [credits(Value::Null)]));
+    stand.talk(session, "Hello.");
+    assert_eq!(last(stand, session), "agent: On credits");
+}
+
+/// The yes is for the session in which the user was asked, for as long as the plan
+/// is used up. A reply that says nothing about credits changes nothing: it can have
+/// been paid with them.
+#[test]
+fn a_yes_to_credits_is_for_one_session() {
+    let mut stand = Stand::new();
+    let room = stand.room(&["ana"]);
+    let there = stand.app.session(&room.project);
+    begins_with_credits(&mut stand, &room.session);
+    for session in [&room.session, &there] {
+        assert_eq!(stand.held(session, "More?"), "plan_usage_credits");
+    }
+    stand.reply(good("Here"));
+    stand.go_on(&room.session);
+    until_finished(&mut stand, &room.session);
+    assert_eq!(last(&mut stand, &room.session), "agent: Here");
+    // Nobody is asked again here.
+    stand.reply(good_with("Again", [credits(Value::Null)]));
+    stand.talk(&room.session, "And now?");
+    assert_eq!(last(&mut stand, &room.session), "agent: Again");
+    // The other question is as open as before, and a session that comes later asks.
+    assert_eq!(stand.burst(&there)["state"], "waiting");
+    let later = stand.app.session(&room.project);
+    assert_eq!(stand.held(&later, "Hello."), "plan_usage_credits");
+    assert_eq!((stand.answered(), stand.counted()), (3, 3));
+    stand.reply(good("There"));
+    stand.go_on(&there);
+    until_finished(&mut stand, &there);
+    assert_eq!(last(&mut stand, &there), "agent: There");
+    assert_eq!(stand.burst(&later)["state"], "waiting");
+
+    // The engine forgets it, with all that it knew about the plan. The first reply
+    // that says so begins it again.
+    let mut stand = stand.after_a_crash();
+    let so_far = stand.app.number("SELECT max(seq) FROM events");
+    stand.app.subscribe(so_far);
+    begins_with_credits(&mut stand, &room.session);
+    assert_eq!(stand.held(&room.session, "And now?"), "plan_usage_credits");
+}
+
+/// A thread is a part of its session, so a yes in one of the two is for both.
+#[test]
+fn a_yes_to_credits_in_a_thread() {
+    let mut stand = Stand::new();
+    let room = stand.room(&["ana"]);
+    let there = stand.app.session(&room.project);
+    begins_with_credits(&mut stand, &room.session);
+    let said = stand.app.page(&room.session)["messages"][1]["id"].clone();
+    let said = said.as_str().expect("an id");
+    let thread = stand.app.fork(&room.session, None, said);
+    stand.app.say_in(&room.session, &thread, "In here?");
+    assert_eq!(stand.until_held(), "plan_usage_credits");
+    let burst = stand.app.page_in(&room.session, &thread)["burst"].clone();
+    let answer = json!({"id": burst["id"], "question": burst["question"]["id"]});
+    stand.reply(good("In the thread"));
+    stand.app.call("burst.continue", answer);
+    stand.app.until("burst.finished");
+    let end = stand.app.lines_in(&room.session, &thread).pop();
+    assert_eq!(end.expect("a message"), "agent: In the thread");
+    stand.reply(good("In the session"));
+    stand.talk(&room.session, "And here?");
+    assert_eq!(last(&mut stand, &room.session), "agent: In the session");
+    assert_eq!(stand.held(&there, "And there?"), "plan_usage_credits");
+    assert_eq!(stand.answered(), 3);
+}
+
+/// Once the plan has usage again the yes is gone. The next time that it is used up
+/// is another one.
+#[test]
+fn a_yes_to_credits_is_for_one_time() {
+    let mut stand = Stand::new();
+    let room = stand.room(&["ana"]);
+    begins_with_credits(&mut stand, &room.session);
+    assert_eq!(stand.held(&room.session, "More?"), "plan_usage_credits");
+    let on_the_plan = limit(json!({"status": "allowed", "isUsingOverage": false}));
+    stand.reply(good_with("On the plan", [on_the_plan]));
+    stand.go_on(&room.session);
+    stand.app.until("burst.finished");
+    assert_eq!(stand.state()["used_up"], Value::Null);
+    // Nobody is asked about anything in between.
+    begins_with_credits(&mut stand, &room.session);
+    assert_eq!(stand.state()["used_up"]["credits"], "asks");
+    assert_eq!(stand.held(&room.session, "More?"), "plan_usage_credits");
+    assert_eq!(stand.answered(), 3);
+}
+
+/// A draft is part of the session that it is made in. Nobody can say yes to one: it
+/// is refused until the user has said yes to a question in the same session.
+#[test]
+fn a_draft_needs_the_yes_of_its_session() {
+    let mut stand = Stand::new();
+    let room = stand.room(&["ana"]);
+    let there = stand.app.session(&room.project);
+    let mut drafts = Vec::new();
+    for session in [&room.session, &there] {
+        let mut task = json!({"project_id": room.project, "title": "Feed the ducks"});
+        task["session_id"] = json!(session);
+        stand.app.value("tasks.add", task);
+        stand.reply(good("Yes."));
+        stand.talk(session, "Hello.");
+        let said = stand.app.page(session)["messages"][1]["id"].clone();
+        let thread = stand.app.fork(session, None, said.as_str().expect("an id"));
+        stand.reply(good("Yes."));
+        stand.app.say_in(session, &thread, "Beans or peas?");
+        stand.app.until("burst.finished");
+        let shown = json!({"shown_micro_usd": null, "shown_on_plan": true});
+        let mut merge = shown.clone();
+        merge["id"] = json!(thread);
+        merge["kind"] = json!("recap");
+        let mut check = shown;
+        check["session_id"] = json!(session);
+        check["thread_id"] = Value::Null;
+        drafts.push([("thread.merge.draft", merge), ("tasks.check", check)]);
+    }
+    begins_with_credits(&mut stand, &room.session);
+    let test = json!({"provider": PLAN, "model": "opus"});
+    let refused = |stand: &mut Stand, drafts: &[(&str, Value)]| {
+        let before = (stand.answered(), stand.counted());
+        for (method, params) in drafts {
+            let code = stand.app.code(method, params.clone());
+            assert_eq!(code, "plan_usage_credits", "{method}");
+        }
+        // What is in no session has no place for a yes.
+        let code = stand.app.code("provider.test", test.clone());
+        assert_eq!(code, "plan_usage_credits");
+        assert_eq!((stand.answered(), stand.counted()), before);
+    };
+    refused(&mut stand, &drafts[0]);
+    refused(&mut stand, &drafts[1]);
+
+    assert_eq!(stand.held(&room.session, "More?"), "plan_usage_credits");
+    stand.reply(good("Yes."));
+    stand.go_on(&room.session);
+    until_finished(&mut stand, &room.session);
+    let before = stand.answered();
+    for (method, params) in &drafts[0] {
+        stand.reply(good("They like peas."));
+        stand.app.value(method, params.clone());
+    }
+    assert_eq!(stand.answered(), before + 2);
+    refused(&mut stand, &drafts[1]);
 }
 
 /// It can also say so before it has said anything else.

@@ -21,6 +21,7 @@ use goober_chat::provider::{
     BoxFuture, Ending, Heard, Launcher, News, Order, PlanFault, ProviderError, Talk,
 };
 use goober_protocol::claude_plan::{PlanSignIn, PlanTool};
+use goober_store::Id;
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use nix::sys::signal::Signal;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -46,6 +47,8 @@ pub(in crate::services::chat) struct Launch {
     pub(super) program: PlanProgram,
     pub(super) tool: Tool,
     pub(super) setup: Setup,
+    /// Where the reply is for.
+    pub(super) session: Option<Id>,
     /// None once it was used.
     pub(super) seat: Mutex<Option<Seat>>,
 }
@@ -61,9 +64,9 @@ impl Launcher for Launch {
             let began = {
                 // Another reply can have said so since this one was let in.
                 let mut usage = lock(&inner.usage);
-                if let Some((_, resets_at)) = usage.asks(now_ms()) {
+                if let Some(ask) = usage.asks(now_ms(), self.session.as_ref()) {
                     let after = |at: i64| Duration::from_millis(at.unsigned_abs());
-                    let resets_at = resets_at.map(|at| std::time::UNIX_EPOCH + after(at));
+                    let resets_at = ask.resets_at.map(|at| std::time::UNIX_EPOCH + after(at));
                     return Err(ProviderError::PlanUsedUp { resets_at });
                 }
                 usage.began()
@@ -157,6 +160,7 @@ impl Talk for Conversation {
         let now = now_ms();
         match news {
             News::Fine => usage.is_fine(self.began),
+            News::Answered => usage.has_answered(self.began),
             News::UsedUp { resets_at } => {
                 usage.is_used_up(now, resets_at.and_then(believable), false);
             }

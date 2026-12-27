@@ -1586,6 +1586,28 @@ To sign in, the user runs `CLAUDE_SIGN_IN` from `constants.ts` in a terminal, wh
 is the program's own command. Nobody reads what it prints there. When it has ended,
 ask for the state again.
 
+### Usage credits
+
+When the Claude plan is used up, it can go on with usage credits, which the user pays
+for beside the plan. The program says so once a reply has begun to use them. That
+reply goes on to its end, and nothing else starts without a yes.
+
+- The yes is `burst.continue` for the question `plan_usage_credits`, and there is no
+  other way to give one. It is good for the session of that question, with all of its
+  threads. Every other session has a question of its own, and a yes in one leaves
+  those in all others open.
+- It is good until `plan.resets_at` of that question, or until a reply says that the
+  plan pays again. When the plan is used up another time, the user is asked again. The
+  engine keeps it in memory only, so it is gone when that ends.
+- A draft is made in a session: `thread.merge.draft` and `tasks.check` run when that
+  session has a yes. Without one they are refused with `plan_usage_credits`, and
+  nothing is sent. `provider.test` is in no session and is always refused then.
+
+`used_up.credits` of the state is one value for the plan. `no`: nothing has said that
+credits are used. `asks`: they are, and no session has a yes. `allowed`: at least one
+session has one. The engine knows about credits only what a reply has said, so after
+its start one reply can use them before anybody is asked.
+
 ### Models by name
 
 `models.list` gives the models of one provider that Goober knows by name, in the
@@ -1632,7 +1654,7 @@ When a request is held back, the burst is `waiting` and has a `question`:
 | `plan_daily_stop` | The limit for plans is raised, or the next day comes |
 | `limits_not_set`, `plan_limits_not_set` | The user chooses the two limits that hold for this agent |
 | `plan_used_up` | The plan has usage again, which is at `plan.resets_at` if the provider has said so |
-| `plan_usage_credits` | The user says yes to usage credits, which cost money, because the plan is used up. It holds for all agents on this plan, until `plan.resets_at` or until the engine ends |
+| `plan_usage_credits` | The user says yes to usage credits, which cost money, because the plan is used up. It holds for this session with its threads, see [Usage credits](#usage-credits) |
 | `plan_off` | The user turns the plan on |
 | `plan_tool_missing`, `plan_tool_too_old`, `plan_tool_not_original`, `plan_tool_not_safe`, `plan_tool_silent` | The program that answers for the plan has to be there, and be one that Goober starts. See [the Claude plan](#the-claude-plan) |
 | `plan_signed_out`, `plan_other_sign_in`, `plan_pays_by_key`, `plan_paid_by_key` | The user signs in to the program with their plan |
@@ -1741,7 +1763,7 @@ to a provider.
 | `number_too_large` | A limit for plans above `CHAT_LIMITS.planRequests` |
 | `provider_unknown`, `model_invalid` | |
 | `context_full` | The conversation is longer than the model can read, so it can write no draft |
-| `price_unknown`, `daily_stop`, `plan_daily_stop`, `no_key`, `no_address`, `model_not_chosen`, `provider_unavailable`, and the codes of the Keychain | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
+| `price_unknown`, `daily_stop`, `plan_daily_stop`, `no_key`, `no_address`, `model_not_chosen`, `provider_unavailable`, and the codes of the Keychain and of a `PlanTrouble` | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
 
 ### An engine for tests
 
@@ -1766,6 +1788,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
 | `fake.decisions` `{fault, read}` | The same for a question to the user |
+| `fake.claude_plan` `{folders, ...}` | From now on a program called `claude` in one of these folders answers for `claude_plan`, whoever has signed it, and no other place is searched. Before that it is a fake like the others, and its program is missing. `crates/goober-engine/tests/fixtures/claude_plan/stand-in.sh` is one to use |
 
 `provider` is `anthropic` if it is left out. A reply has these fields, all of them
 optional:
