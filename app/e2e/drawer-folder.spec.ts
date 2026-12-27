@@ -378,6 +378,8 @@ test("watch_retry_quietly: after a while one quiet line says so, with a way to t
   await expect(drawerOf(page)).not.toContainText(QUIET);
   const last = tries();
   await page.clock.runFor(40_000);
+  // An answer from before can still be on its way, and the next one needs time.
+  await page.clock.resume();
   await expect(fileOf(page, "late.txt")).toBeVisible();
   expect(tries()).toBe(last);
 });

@@ -15,6 +15,8 @@ export interface Seen<T> {
 const SLOW = 1_000;
 /** The shortest and the longest pause between two questions, in milliseconds. */
 const PAUSE = [100, 5_000] as const;
+/** Making sure takes no more of the time than one part in this many. */
+const RARELY = 20;
 /** Seconds before each time that an answer is asked for again to be complete. */
 const LATER = [2, 4, 8, 16, 30];
 
@@ -64,6 +66,8 @@ export class Look<T> {
   #tries = 0;
   /** What a folder needs for one answer it gets as a rest before the next. */
   readonly #took = { all: 0, part: 0 };
+  /** When the last answer to all of it came, or its problem. */
+  #ended = Number.NEGATIVE_INFINITY;
 
   /**
    * `isOpen` is whether an answer leaves out what the engine could not find out
@@ -120,6 +124,19 @@ export class Look<T> {
   }
 
   /**
+   * Ask again although nobody has said that something changed: that can get lost.
+   * Not when the last answer is younger than `age` in milliseconds. Whoever looks
+   * at it sees nothing of this unless there is something new.
+   */
+  makeSure(age: number): void {
+    if (this.#listeners.size === 0 || this.#isAsking) return;
+    // It is going to be asked, or somebody has already heard that it failed.
+    if (this.#old !== undefined || this.#isLacking()) return;
+    const rest = Math.max(age, this.#took.all * RARELY);
+    if (performance.now() - this.#ended >= rest) void this.#look(true);
+  }
+
+  /**
    * Something in the answer is known to be another now. An answer that is on its
    * way can be from before, so it is told the same.
    */
@@ -147,7 +164,7 @@ export class Look<T> {
     }, pause * 1_000);
   }
 
-  async #look(): Promise<void> {
+  async #look(isQuiet = false): Promise<void> {
     clearTimeout(this.#later);
     clearTimeout(this.#timer);
     this.#timer = undefined;
@@ -157,7 +174,9 @@ export class Look<T> {
     const part =
       this.#old === "part" && answer !== undefined && this.#askPart?.(answer);
     this.#old = undefined;
-    const slow = setTimeout(() => this.#set({ isSlow: true }), SLOW);
+    const slow = isQuiet
+      ? undefined
+      : setTimeout(() => this.#set({ isSlow: true }), SLOW);
     const began = performance.now();
     let next: Partial<Seen<T>>;
     try {
@@ -167,12 +186,21 @@ export class Look<T> {
         : { answer: await this.#ask(), problem: undefined };
     } catch (problem) {
       next = { problem };
+      if (isQuiet) {
+        // It can be over in a moment. If not, whoever looks hears of it then.
+        next = {};
+        this.#old = "all";
+      }
     }
     clearTimeout(slow);
     this.#took[part ? "part" : "all"] = performance.now() - began;
+    if (!part) this.#ended = performance.now();
     this.#isAsking = false;
     for (const by of this.#since.splice(0))
       if (next.answer !== undefined) next.answer = by(next.answer);
+    // Less than what is there says nothing new either.
+    if (isQuiet && next.answer !== undefined && this.#isOpen(next.answer))
+      next = {};
     this.#set({ ...next, isSlow: false });
     if (this.#old !== undefined) this.refresh(this.#old);
     else if (next.answer !== undefined && this.#isOpen(next.answer))
