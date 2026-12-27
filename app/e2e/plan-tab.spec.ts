@@ -9,7 +9,7 @@ import { chooseInMenu, countOn } from "./waiting.ts";
 import { expect, test, toSize, violations } from "./workspace.ts";
 
 const SESSION = "Payment step, Session";
-const PLAN = "Payment step plan";
+const PLAN = "Plan";
 
 const tasks = (desk: Desk) => desk.page.getByRole("link", { name: /^Plan: / });
 
@@ -247,14 +247,14 @@ test("plan_next: Command U leads from anywhere to the plan with suggestions, and
   await desk.shows(`${SESSION} [${PLAN}]`);
 });
 
-test("plan_name_safe: a name can't look like another kind of tab, or like a question", async ({
+test("plan_name_safe: it is called Plan, whatever its session is called", async ({
   ws,
 }) => {
   const desk = await Desk.open(ws, "Codex needs you");
   const { page } = desk;
   await newTab(desk);
-  await desk.shows("Codex needs you, Session [Codex needs you plan]");
-  const icon = desk.tab("Codex needs you plan").locator(".kind-icon");
+  await desk.shows("Codex needs you, Session [Plan]");
+  const icon = desk.tab(PLAN).locator(".kind-icon");
   const drawing = await icon.innerHTML();
   await expect(icon).toHaveAttribute("data-kind", "plan");
 
@@ -270,7 +270,7 @@ test("plan_name_safe: a name can't look like another kind of tab, or like a ques
   const other = new Desk(ws, desk.project, id);
   await other.show();
   await newTab(other);
-  await other.shows("Pay<U+202E>nalp eht, Session [Pay<U+202E>nalp eht plan]");
+  await other.shows("Pay<U+202E>nalp eht, Session [Plan]");
   expect(await other.tabs.last().locator(".kind-icon").innerHTML()).toBe(
     drawing,
   );

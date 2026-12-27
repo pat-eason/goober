@@ -51,13 +51,13 @@ export function stateWords(
 }
 
 /**
- * "Terminal 2" and "Payment step plan" say it already. What a coding tool calls
+ * "Terminal 2" and "Plan" say it already. What a coding tool calls
  * its own tab says least of all which tool that is.
  */
 const kindWord = (kind: TabKind, { name, given }: TabFacts) =>
   given
     ? given.by
-    : kind === "plan" || name.startsWith(KIND_WORDS[kind])
+    : name.startsWith(KIND_WORDS[kind])
       ? undefined
       : KIND_WORDS[kind];
 
