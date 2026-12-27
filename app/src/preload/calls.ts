@@ -56,6 +56,7 @@ import type {
   FindProgram,
   ForkThread,
   GetDiff,
+  GetOverview,
   GetSettings,
   GetSetupLog,
   HandoffConfirmed,
@@ -214,6 +215,7 @@ import type {
   WatchFiles,
   WatchPr,
   WorkLayout,
+  WorkOverview,
   WorkspaceForgotten,
   WorkspaceRecovery,
   WorkspaceRemoval,
@@ -446,6 +448,7 @@ export interface Calls {
   "workspace.restore_from_trash": Call<ById, WorkspaceRecovery>;
   "workspace.forget": Call<ById, WorkspaceForgotten>;
   "workspace.delete_merged_branch": Call<ById, Empty>;
+  "work.overview": Call<GetOverview, WorkOverview>;
   // The id is that of a build worktree.
   "worktree.report": Call<ById, WorkspaceReport>;
   "worktree.remove": Call<RemoveWorkspace, WorkspaceRemoval>;

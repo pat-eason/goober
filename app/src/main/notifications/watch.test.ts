@@ -1,10 +1,12 @@
 import type { InboxItem, Method, Outcome } from "@goober/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Delivery, EngineStatus } from "../../preload/api.ts";
+import { nameOf } from "../../renderer/tools/names.ts";
 import type { Outlet } from "../engine/outlet.ts";
 import { type AllWaiting, WaitingWatch } from "./watch.ts";
 
 const CANARY = "rm -rf canary";
+const TOOL = "codex";
 
 let items: InboxItem[];
 let asked: Method[];
@@ -48,9 +50,10 @@ const item = (id: string, more: object = {}): InboxItem =>
     id,
     version: "1",
     kind: "run_asks",
-    title: "A build waits for an answer",
+    title: "A coding agent waits for your answer",
     waits: CANARY,
     names: { project: "checkout", session: null, thread: CANARY, agent: null },
+    about: { run_id: "a-run", tool: TOOL },
     detail: { question: { question: { command: CANARY }, last_step: null } },
     context: [{ text: CANARY }],
     ...more,
@@ -92,7 +95,7 @@ test("only names leave, and nothing that somebody else wrote", async () => {
           id: "a",
           version: "1",
           kind: "run_asks",
-          title: "A build waits for an answer",
+          title: `${nameOf(TOOL)} waits for your answer`,
           project: "checkout",
           session: null,
         },

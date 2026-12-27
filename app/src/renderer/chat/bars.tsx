@@ -42,20 +42,23 @@ export function Writing({
   conversation,
   burst,
   now,
+  hasBegun,
   next,
 }: {
   conversation: Conversation;
   burst: Burst;
   now: Participant | undefined;
+  /** There is a word of it. Until then the agent thinks. */
+  hasBegun: boolean;
   next: readonly Participant[];
 }) {
   const { busy, problem, run } = useAction("Not stopped.");
   const [first, ...rest] = next;
   const after = now ? next : rest;
   const who = now
-    ? `${nameOf(now)} is writing.`
+    ? `${nameOf(now)} is ${hasBegun ? "writing" : "thinking"}.`
     : first
-      ? `${nameOf(first)} is about to answer.`
+      ? `${nameOf(first)} is thinking.`
       : "Goober is finishing this.";
   return (
     <div className="bar" data-bar="writing">
@@ -132,7 +135,8 @@ const requests = (count: number) => counted(count, "request", "requests");
 
 /** A plan has no amounts. What is counted is what is sent to it. */
 function aboutPlan({ code, plan }: Question, name: string): Asked {
-  const { used = 0, limit = null, more = null, resets_at = null } = plan ?? {};
+  const { limit = null, more = null, resets_at = null } = plan ?? {};
+  const used = plan?.used ?? 0;
   switch (code) {
     case "plan_ask_to_continue":
       return {

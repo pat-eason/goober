@@ -76,7 +76,7 @@ fn auth_right_token() {
                 "fake_chatgpt", "files", "handoff", "inbox", "limits", "links", "litellm",
                 "message", "models", "pr", "price", "profile", "project", "provider",
                 "repository", "search", "secrets", "session", "settings", "tasks", "terminal",
-                "thread", "usage", "work_layout", "workspace", "worktree",
+                "thread", "usage", "work", "work_layout", "workspace", "worktree",
             ],
             "scopes": ["all"],
         }

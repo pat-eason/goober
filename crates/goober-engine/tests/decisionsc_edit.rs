@@ -386,7 +386,7 @@ fn the_user_asks() {
     // Nobody hears of it before there is an answer.
     assert_eq!(app.page(session)["messages"], before);
     let item = app.in_inbox().remove(0);
-    let does = "Makes this your decision and tells the agents there. None of them has to reply.";
+    let does = "Makes this your decision and tells the agents there.";
     assert_eq!(item["answers"][0]["does"], does);
     assert!(app.for_handoff(session)["open"][0].is_object());
 

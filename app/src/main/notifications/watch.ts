@@ -5,6 +5,7 @@
 
 import type { Inbox, InboxItem, InboxKind, Versioned } from "@goober/protocol";
 import type { Delivery } from "../../preload/api.ts";
+import { withName } from "../../renderer/tools/names.ts";
 import type { Link } from "../engine/link.ts";
 import type { Outlet } from "../engine/outlet.ts";
 
@@ -12,7 +13,7 @@ export interface Waiting {
   id: string;
   version: string;
   kind: InboxKind;
-  /** In Goober's words, the same for all of its kind. */
+  /** In Goober's words, with the name of the coding tool that it is about. */
   title: string;
   project: string | null;
   session: string | null;
@@ -131,11 +132,18 @@ function canChange(message: Delivery): boolean {
   );
 }
 
-const named = ({ id, version, kind, title, names }: InboxItem): Waiting => ({
+const named = ({
   id,
   version,
   kind,
   title,
+  names,
+  about,
+}: InboxItem): Waiting => ({
+  id,
+  version,
+  kind,
+  title: withName(title, about.tool),
   project: names.project,
   session: names.session,
 });

@@ -3,6 +3,7 @@
 .screen:has(.workspace) {
   padding: 0;
   overflow: hidden;
+  scrollbar-gutter: auto;
 }
 
 .screen:has(.workspace) main {

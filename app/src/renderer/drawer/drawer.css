@@ -301,21 +301,6 @@
   font-size: var(--text-small);
 }
 
-.lines {
-  display: flex;
-  flex: none;
-  gap: var(--space-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.lines-added {
-  color: var(--color-added);
-}
-
-.lines-removed {
-  color: var(--color-removed);
-}
-
 /* Rows of which only those on screen are in the page. The first thing in it is
    as high as each of them. */
 .rows-list {

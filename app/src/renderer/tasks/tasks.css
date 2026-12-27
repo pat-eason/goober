@@ -475,6 +475,11 @@
   min-height: 30px;
 }
 
+/* Until the list is there. The lines go below the words. */
+.under-coming {
+  margin-block-start: var(--space-2);
+}
+
 p.under-line {
   margin-block-start: var(--space-2);
 }

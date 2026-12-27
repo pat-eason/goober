@@ -12,7 +12,7 @@ import type {
 } from "@goober/protocol";
 import { ago } from "../home/when.ts";
 import { roundDollars } from "../settings/money.ts";
-import { nameOf } from "../tools/names.ts";
+import { nameOf, withName } from "../tools/names.ts";
 
 const NUMBERS = [
   "One",
@@ -35,10 +35,16 @@ export function headline(open: number): string {
   return `${number} things are waiting for you`;
 }
 
+/** What kind of thing it is, with the name of the coding tool that it is about. */
+export const titleOf = ({
+  title,
+  about,
+}: Pick<InboxItem, "title" | "about">): string => withName(title, about.tool);
+
 /** On the row of a project. A single one is said as it is on Home. */
 export const inProject = (items: readonly InboxItem[]): string =>
   items.length === 1 && items[0] !== undefined
-    ? items[0].title
+    ? titleOf(items[0])
     : headline(items.length);
 
 /** Command and U where there is nowhere to go. */
@@ -54,7 +60,7 @@ export const NEXT_LATER = "Goober takes you to what waits once this is closed.";
 export const GROUPS: Readonly<Record<number, string>> = {
   1: "Work has stopped",
   2: "Blocked until you fix it",
-  3: "Nothing has stopped",
+  3: "Can wait",
 };
 
 /** After what waits: "for 12 min", "since yesterday". */
@@ -93,7 +99,7 @@ export const TOO_EARLY =
   "That was too soon to count, so nothing was answered. Press it again.";
 
 /** After what the engine says that a choice does, where agents are told. */
-export const NOBODY_GOES_ON = "If you want them to go on, write to them there.";
+export const NOBODY_GOES_ON = "They go on when you write to them.";
 
 /** Under what a coding tool asks. That its terminal takes it is said above. */
 export const ANSWER_THERE = "Goober never answers this for you.";

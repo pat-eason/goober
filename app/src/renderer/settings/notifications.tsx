@@ -11,7 +11,7 @@ const NOTIFICATIONS = [
   },
   {
     id: "notify.done",
-    label: "A build finishes",
+    label: "A coding agent finishes",
     note: "Says which one, and in which project.",
     synonyms: ["alert", "done", "ready", "complete"],
   },

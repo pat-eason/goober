@@ -111,7 +111,7 @@ const SENTENCES: Record<string, string> = {
   brief_source_unknown:
     "Goober's engine doesn't know where this text comes from, so it is older than this window. Quit Goober and open it again.",
   placement_not_available:
-    "This build can't get a folder of its own. It can work in the folder of the project.",
+    "It can't get a folder of its own. It can work in the folder of the project.",
   project_has_no_folder:
     "This project has no folder, and a coding tool needs one to work in.",
   folder_needed:
@@ -124,7 +124,7 @@ const SENTENCES: Record<string, string> = {
     "This was on the page for too long, so Goober has looked at everything once more.",
   preview_stale: "Something keeps changing while Goober looks at it.",
   workspace_has_run:
-    "Another build works in this folder, and only one can at a time.",
+    "A coding agent is at work in this folder already, and only one can be at a time.",
 
   // Terminals, coding agents and the tabs that they are in. The engine says the
   // same about the tabs, with other punctuation.

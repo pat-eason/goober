@@ -125,32 +125,8 @@
   padding-inline: 11px 28px;
 }
 
-/* Room below the last one, which the line goes through. */
 .map-line:last-child {
   padding-block-end: var(--space-2);
-}
-
-/* The line of the thread that is shown. From its row it goes down past the rows
-   below, and to the title of what is said in it. It stands where the track of the
-   conversation does. */
-.map-line:has([aria-current])::before {
-  position: absolute;
-  inset-block: calc(var(--map-row) / 2 - 1.5px) 0;
-  inset-inline-start: -1.5px;
-  width: 9.5px;
-  border: 0 solid var(--color-track);
-  border-inline-start-width: 3px;
-  border-block-start-width: 3px;
-  border-start-start-radius: 9px;
-  content: "";
-}
-
-.map-line:has([aria-current]) ~ .map-line::before {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: -1.5px;
-  border-inline-start: 3px solid var(--color-track);
-  content: "";
 }
 
 .map-more {
@@ -393,28 +369,6 @@
   margin-block: var(--space-1);
 }
 
-/* The rest of the line from the map, down to the stop beside the title. */
-nav.thread-map + .thread .thread-title::before {
-  position: absolute;
-  inset-block: calc(-1 * var(--space-3) - var(--space-1)) 50%;
-  inset-inline-start: calc(-1 * var(--log-reach) - 1.5px);
-  border-inline-start: 3px solid var(--color-track);
-  content: "";
-}
-
-.thread-title::after {
-  position: absolute;
-  inset-block-start: calc(50% - 6.5px);
-  inset-inline-start: calc(-1 * var(--log-reach) - 6.5px);
-  box-sizing: border-box;
-  width: 13px;
-  height: 13px;
-  background: var(--color-ink);
-  border: 3px solid var(--color-track);
-  border-radius: 50%;
-  content: "";
-}
-
 .thread-title h2 {
   min-width: 0;
   font-size: calc(17px * var(--text-scale));
@@ -537,25 +491,28 @@ nav.thread-map + .thread .thread-title::before {
   position: relative;
 }
 
-/* Out of the track and to the thread. */
-.branches > li:nth-child(n)::before {
-  position: absolute;
-  inset-block: calc(-1 * var(--space-4)) 50%;
-  inset-inline: calc(-1 * var(--log-reach)) 100%;
-  border: 0 solid var(--color-branch);
-  border-inline-start-width: 2.5px;
-  border-block-end-width: 2.5px;
-  border-end-start-radius: 18px;
-  content: "";
+.branch > svg,
+.thread-title > svg {
+  flex: none;
+  color: var(--color-track);
 }
 
-.branches > li:has([data-status="open"])::before {
-  border-color: var(--color-track);
+.branch:not([data-status="open"]) > svg {
+  color: var(--color-ink-soft);
+}
+
+/* Where the pictures are in what is said below it. */
+.thread-title > svg {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--log-reach) - 10px);
+  width: 20px;
+  height: 20px;
 }
 
 .branch {
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: 34px;
   padding: var(--space-1) var(--space-3);
   background: var(--color-panel);
@@ -592,6 +549,22 @@ nav.thread-map + .thread .thread-title::before {
 .ending textarea {
   max-height: 34vh;
   field-sizing: content;
+}
+
+/* Until the first words of an agent are in it. */
+.draft-field {
+  position: relative;
+}
+
+.draft-field:has(> .skeleton) textarea {
+  min-height: 80px;
+}
+
+.draft-field > .skeleton {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline: 12px;
+  pointer-events: none;
 }
 
 /* Boxes and no bullets, so it isn't set in from the left as a list in a dialog. */

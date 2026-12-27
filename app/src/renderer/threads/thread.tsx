@@ -29,7 +29,7 @@ import {
 import { useOpen } from "./merge/endings.ts";
 import { MergeForm } from "./merge/form.tsx";
 import { LetGo } from "./merge/let-go.tsx";
-import { nameOfLine, nameOfThread, ThreadName } from "./names.tsx";
+import { BranchIcon, nameOfLine, nameOfThread, ThreadName } from "./names.tsx";
 import { toLine } from "./open.ts";
 
 export function ThreadView({
@@ -252,6 +252,7 @@ function Title({ threads, thread }: { threads: Threads; thread: Thread }) {
     );
   return (
     <div className="thread-title">
+      <BranchIcon />
       <h2>
         <ThreadName threads={threads} thread={thread} />
       </h2>

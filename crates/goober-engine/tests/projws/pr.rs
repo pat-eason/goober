@@ -75,4 +75,10 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
         let service = service.clone();
         async move { service.status_in_words(it).await.map_err(ErrorBody::from) }
     });
+    // From now on every question looks at the folders again.
+    let service = context.work_overviews.clone();
+    registry.method("test.work_again", move |_: AppOrigin, _: Empty| {
+        service.set_fresh(Duration::ZERO);
+        async { Ok::<_, ErrorBody>(Empty {}) }
+    });
 }

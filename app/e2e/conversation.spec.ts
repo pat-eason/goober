@@ -174,9 +174,113 @@ test("agent_mark_at_message: whose it is can be seen, and is never only a color"
     seen.push(colors[0] as string);
   }
   expect(seen[0]).not.toBe(seen[1]);
-  // Whoever is no agent has a stop on the track, and no mark.
-  await expect(page.locator('[data-author="user"] .avatar')).toHaveCount(0);
   expect(await violations(page)).toEqual([]);
+});
+
+test("own_words_apart: what the user has said can be told from what agents say", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  await ws.call("profile.update", { name: "Robin" });
+  const page = await open(ws, session);
+  await ask(ws, session, "From the first one.");
+  const own = page.locator('[data-author="user"]').first();
+  const answer = answers(page).first();
+  // A mark that no agent has, a name, and only agents have a word for what they
+  // are. So it is never only the color.
+  await expect(own.locator(".avatar")).toHaveText("R");
+  await expect(own.locator(".own-avatar")).toBeVisible();
+  await expect(own.getByRole("heading").first()).toContainText("You");
+  await expect(own.locator("header")).not.toContainText("Agent");
+  await expect(answer.locator("header")).toContainText("Agent");
+  await expect(answer.locator(".own-avatar")).toHaveCount(0);
+
+  // Only what the user has said is on a ground of its own.
+  const grounds: string[] = [];
+  for (const message of [own, answer]) {
+    const box = await message.locator(".text").boundingBox();
+    if (!box) throw new Error("the text is not on the screen");
+    grounds.push(await colorAt(page, box.x + 6, box.y + box.height / 2));
+  }
+  const log = await page.locator(".log").boundingBox();
+  if (!log) throw new Error("the conversation is not on the screen");
+  const around = await colorAt(page, log.x + 4, log.y + log.height / 2);
+  expect(grounds[0]).not.toBe(around);
+  expect(grounds[1]).toBe(around);
+  // When it was said is there for the eyes too, and not only under the mouse.
+  await expect(own.locator(".message-time")).toBeVisible();
+  await expect(answer.locator(".message-time")).toBeVisible();
+});
+
+test("thinking: from the moment an agent is asked something moves where its words will be", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await ws.script([{ text: [], open: true }]);
+  await field(page).fill("What do you say?");
+  await page.keyboard.press("Enter");
+  const talk = page.locator(".log");
+  const lines = talk.locator(".skeleton");
+  await expect(lines).toBeVisible();
+  await expect(talk).toContainText("Margo");
+  await expect(talk).toContainText("is thinking");
+  await expect(page.locator('[data-bar="writing"]')).toContainText(
+    /Margo.* is thinking/,
+  );
+  const moving = () =>
+    lines.evaluate(
+      (it) =>
+        it
+          .getAnimations({ subtree: true })
+          .filter((each) => each.playState === "running").length,
+    );
+  expect(await moving()).toBeGreaterThan(0);
+  // The Mac's own setting is followed at once, and the words are still there.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(moving).toBe(0);
+  await expect(lines).toBeVisible();
+  await expect(talk).toContainText("is thinking");
+  // For how long, once that is more than anybody expects.
+  await expect(talk).toContainText(/is thinking, \d+ s/, { timeout: 10_000 });
+  expect(await violations(page)).toEqual([]);
+
+  await ws.more({ text: ["The table"], open: true });
+  const answer = answers(page).last();
+  await expect(answer).toContainText("The table");
+  await expect(lines).toHaveCount(0);
+  await expect(answer).toContainText("is writing");
+  await expect(page.locator('[data-bar="writing"]')).toContainText(
+    /Margo.* is writing/,
+  );
+  await ws.more({ text: [", and nothing else."] });
+  await ws.quiet(session);
+  await expect(answer).toContainText("The table, and nothing else.");
+  await expect(talk).not.toContainText("is writing");
+});
+
+test("end_kept: whoever is at the end stays there in a window of another width", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  const long = "Each delivery has a row, and a worker takes what is due. ";
+  for (let at = 0; at < 3; at++) await ask(ws, session, long.repeat(12));
+  const left = () =>
+    page
+      .locator(".log")
+      .evaluate((it) =>
+        Math.round(it.scrollHeight - it.clientHeight - it.scrollTop),
+      );
+  await expect.poll(left).toBeLessThanOrEqual(1);
+  for (const width of [900, 640, 1200, 640, 900, 640, 1200]) {
+    await toSize(ws, width, 700);
+    await expect.poll(left).toBeLessThanOrEqual(1);
+  }
+  await expect(page.getByRole("button", { name: "Go to the end" })).toHaveCount(
+    0,
+  );
 });
 
 test("message_actions_apart: Delete is last, and no other button is near it", async ({

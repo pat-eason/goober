@@ -53,6 +53,21 @@
   line-height: 1;
 }
 
+.own-avatar {
+  background: var(--color-action);
+  color: var(--color-action-ink);
+}
+
+.app-avatar {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.avatar > .icon {
+  width: 60%;
+  height: 60%;
+}
+
 /* A name of many words wraps. One endless word breaks anywhere. */
 .name,
 .path {

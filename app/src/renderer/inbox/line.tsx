@@ -4,7 +4,6 @@ import type { InboxItem } from "@goober/protocol";
 import { ProjectMark } from "../identifiers/marks.tsx";
 import { Name, written } from "../identifiers/names.tsx";
 import { useOne } from "../nav/data/workspace.ts";
-import { nameOf } from "../tools/names.ts";
 import { Words } from "./quote.tsx";
 
 /** `title` is Goober's, and `about` can be from anybody. */
@@ -29,7 +28,9 @@ export function gistOf({ detail, about, count, names }: InboxItem): string {
     return more > 0 ? `${first} and ${more} more` : first;
   }
   if ("spending" in detail) return names.agent ?? "";
-  return about.tool === null ? "" : nameOf(about.tool);
+  // What it asks, or else where it runs. The title has its name.
+  const asked = "question" in detail ? detail.question.question.text : null;
+  return about.tool === null ? "" : (asked ?? names.session ?? "");
 }
 
 /** Nothing for what is about all of Goober. */

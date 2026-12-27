@@ -16,6 +16,8 @@ export const highContrast: Palette = {
     raised: "#33333a",
     well: "#000000",
     "well-edge": "#8a8a95",
+    own: "#16243a",
+    "own-edge": "#a5ccff",
     ink: "#ffffff",
     "ink-soft": "#d6d6dc",
     action: "#ffffff",
