@@ -18,7 +18,7 @@ use goober_chat::AgentId;
 use goober_chat::burst::Burst;
 use goober_chat::call::ContextUse;
 use goober_chat::provider::{ProviderError, StopReason};
-use goober_protocol::chat::{MessageDelta, ProviderProblem};
+use goober_protocol::chat::{BurstPlace, MessageDelta, ProviderProblem};
 use goober_store::{
     Actor, ContentId, ContentKind, Id, NewEvent, RowChange, StoreError, Value, WriteTx,
 };
@@ -127,6 +127,23 @@ impl Drop for Turn<'_> {
 }
 
 impl Errand for Turn<'_> {
+    /// Kept in memory, and said to everybody who listens. A client that asks for
+    /// the burst has one of the two.
+    fn waits(&mut self, waits: bool) {
+        let agent = waits.then(|| self.agent.clone());
+        lock(&self.inner.traffic).waits_for_place(self.place, agent.clone());
+        let news = BurstPlace {
+            session_id: self.place.session.to_string(),
+            thread_id: self.place.thread.as_ref().map(Id::to_string),
+            burst_id: self.burst_id.to_string(),
+            agent_id: agent.map(|it| it.to_string()),
+        };
+        let payload = serde_json::to_value(news).unwrap_or_default();
+        if let Err(err) = self.inner.subscriptions.live("burst.place", payload) {
+            tracing::warn!(%err, "nobody heard that a reply waits for its turn");
+        }
+    }
+
     fn started(&mut self, context: ContextUse) -> Job {
         let tokens = whole(context.tokens);
         let window = Value::from(context.window.map(whole));

@@ -56,10 +56,11 @@ export type PlanTool =
   "ready" | "missing" | "too_old" | "not_original" | "not_safe" | "silent";
 
 /**
- * Why an agent on a plan can't answer. Each is the `code` of a question, and the
- * second half of them can be at the end of a reply as well. Which plan it is says
- * the agent's provider. Two more are `plan_used_up` and what `chat.rs` has about
- * limits.
+ * Why an agent on a plan can't answer. Each is the `code` of a question. Those in
+ * the second half can be at the end of a reply as well, and so can
+ * `plan_tool_silent`, `plan_tool_not_safe` and `plan_signed_out`. Which plan it is
+ * says the agent's provider. Two more are `plan_used_up` and what `chat.rs` has
+ * about limits.
  */
 export type PlanTrouble =
   | "plan_off"

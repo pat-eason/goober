@@ -13,7 +13,8 @@
 #   @read        takes one line of the input, which goes to `inputs`
 #   @wait NAME   until there is a file with that name in `say`
 #   @sh COMMAND  runs that
-# After the last one it waits until its input is closed.
+# After the last one it waits until its input is closed. The arguments are in `args`,
+# one in each line, and one that is in `refuses` ends it at once.
 say="${0%/*}/../say"
 echo "$*" >>"$say/starts"
 echo $$ >>"$say/pids"
@@ -37,6 +38,11 @@ if [ "$name" != reply ]; then
   exit 0
 fi
 
+for it; do printf '[%s]\n' "$it"; done >"$say/args"
+if [ -f "$say/refuses" ]; then
+  refuses=$(/bin/cat "$say/refuses")
+  for it; do if [ "$it" = "$refuses" ]; then exit 1; fi; done
+fi
 before=
 for it; do
   if [ "$before" = --system-prompt-file ]; then

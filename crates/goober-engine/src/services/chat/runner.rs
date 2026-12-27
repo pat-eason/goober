@@ -36,6 +36,8 @@ use crate::services::{decisions, tasks, threads};
 
 /// How long the engine waits for replies to be stored when it shuts down.
 const GOODBYE: Duration = Duration::from_secs(2);
+/// And then for the programs that wrote them. They have two seconds to end.
+const PROGRAMS: Duration = Duration::from_secs(3);
 
 /// Everything that is going on. Holds no text.
 #[derive(Default)]
@@ -64,6 +66,28 @@ struct Active {
     stop: watch::Sender<Option<Actor>>,
     /// Set while the burst waits for an answer.
     answer: Option<oneshot::Sender<()>>,
+    /// The agent whose reply waits for its turn on a plan.
+    waits_for_place: Option<Id>,
+}
+
+impl Traffic {
+    /// An agent of the burst that goes on here waits for its turn, or none any more.
+    pub(super) fn waits_for_place(&mut self, place: &Place, agent: Option<Id>) {
+        let line = self.lines.get_mut(place);
+        if let Some(active) = line.and_then(|it| it.active.as_mut()) {
+            active.waits_for_place = agent;
+        }
+    }
+
+    /// Put in what is in no book. For a burst that goes on.
+    pub(super) fn fill_in(&self, burst: &mut WireBurst) {
+        let mut active = self.lines.values().filter_map(|it| it.active.as_ref());
+        let active = active.find(|it| it.id.as_str() == burst.id);
+        burst.waits_for_place = active
+            .filter(|_| burst.state == "running")
+            .and_then(|it| it.waits_for_place.as_ref())
+            .map(Id::to_string);
+    }
 }
 
 /// A burst that has begun.
@@ -158,6 +182,7 @@ impl Chat {
                 id: id.clone(),
                 stop: ask,
                 answer: None,
+                waits_for_place: None,
             });
         }
         let here = place.clone();
@@ -271,6 +296,10 @@ impl Chat {
                         // user may decide to go on with something else.
                         How::Failed(ProviderError::PlanUsedUp { resets_at }) => {
                             (Asking::used_up(resets_at), None)
+                        }
+                        // The same: only the user can do something about it.
+                        How::Failed(ProviderError::Plan(fault)) => {
+                            (Asking::plain(fault.code()), None)
                         }
                         How::Stopped(by) => return Next::Stop(by),
                         How::Done(StopReason::EndTurn) => {
@@ -431,6 +460,11 @@ impl Chat {
         if tokio::time::timeout(GOODBYE, stored).await.is_err() {
             tracing::warn!("stopped before every reply was stored");
         }
+        // What is left after that is killed, without being asked.
+        let gone = self.inner.claude_plan.all_gone();
+        if tokio::time::timeout(PROGRAMS, gone).await.is_err() {
+            tracing::warn!("a program did not end when it was asked to");
+        }
     }
 
     async fn append(&self, event: NewEvent) -> Result<(), StoreError> {
@@ -513,12 +547,19 @@ fn close(
 }
 
 /// What the request may cost, if that was the question. How many more requests
-/// may go to a plan is a matter of the whole burst, which keeps it itself.
+/// may go to a plan is a matter of the whole burst, which keeps it itself. What a
+/// plan has asked about is kept there.
 fn yes(held: Held) -> Option<Approval> {
     match held {
         Held::Refused(Refusal::Ask(ask)) => Some(ask.approve()),
         Held::Refused(Refusal::PlanAsk(ask)) => {
             ask.approve();
+            None
+        }
+        Held::Plan(held) => {
+            if let Some(agreement) = held.agreement {
+                agreement.give();
+            }
             None
         }
         _ => None,
@@ -550,11 +591,15 @@ impl Asking {
         }
     }
 
-    fn about(held: &Held) -> Self {
-        let plain = |code| Self {
+    fn plain(code: &'static str) -> Self {
+        Self {
             code,
             ..Self::default()
-        };
+        }
+    }
+
+    fn about(held: &Held) -> Self {
+        let plain = Self::plain;
         match held {
             Held::Refused(Refusal::Ask(ask)) => Self {
                 code: "ask_to_continue",
@@ -595,6 +640,10 @@ impl Asking {
             Held::NotChosen => plain("model_not_chosen"),
             Held::Keys(code) => plain(code),
             Held::NoProvider => plain("provider_unavailable"),
+            Held::Plan(held) => Self {
+                resets_at: held.resets_at,
+                ..plain(held.code)
+            },
             // These are not asked about.
             Held::Dearer(..) | Held::Stopped | Held::Store(_) => plain("internal"),
         }

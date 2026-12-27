@@ -32,6 +32,10 @@
 //! refused is taken back. Which of the two it is comes from
 //! [`ProviderId::pays`]; nothing here asks which provider it has.
 //!
+//! A plan can need more than a key: that somebody is signed in, or that not too
+//! many use it at once. That comes before the first of the four steps, see
+//! [`PlanRoute`]. A request that waits there or is held back is in no book.
+//!
 //! # Days
 //!
 //! The limit is for a calendar day where the user is. A new day begins when
@@ -55,10 +59,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use goober_chat::call::{Call, ContextUse, CostBasis, Refusal, Settlement, Terms};
+use goober_chat::call::{Call, ContextUse, CostBasis, Refusal, Settlement, Terms, check_plan};
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{
-    Address, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest, StopReason,
+    Address, BoxFuture, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest,
+    StopReason,
 };
 use goober_chat::spend::{Approval, Ledger, Pays};
 use goober_chat::tokens::KnownPrefix;
@@ -66,7 +71,7 @@ use goober_protocol::chat::UsageToday;
 use goober_protocol::search::AgentToday;
 use goober_secrets::Secret;
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, watch};
 use tokio::time::Instant;
 
 use super::clock::Clock;
@@ -89,9 +94,80 @@ const WRONG_CLOCK: i64 = 3;
 /// Part of a transaction. See [`Errand`].
 pub(super) type Job = Box<dyn FnOnce(&mut WriteTx<'_>) -> Result<(), StoreError> + Send>;
 
+/// The way to a plan that has more to it than a key. Everything about one provider
+/// is behind this, so that the till treats all plans the same.
+pub(super) trait PlanRoute: Send + Sync {
+    /// A place for one request, before anything else is asked. An error is for one
+    /// that could not go now even if nobody was before it.
+    fn place(&self) -> BoxFuture<'_, Result<InLine, Held>>;
+
+    /// Look whether the plan can be used just now, and give what the request needs.
+    /// It is this one's turn, and it keeps its seat until it is all over.
+    fn pass(&self, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>>;
+}
+
+pub(super) enum InLine {
+    Now(Seat),
+    /// Others are before it. Giving up is dropping this.
+    Later(BoxFuture<'static, Seat>),
+}
+
+/// Lets one request go on where only some may at once.
+pub(super) struct Seat {
+    _permit: OwnedSemaphorePermit,
+}
+
+impl Seat {
+    pub(super) fn of(permit: OwnedSemaphorePermit) -> Self {
+        Self { _permit: permit }
+    }
+}
+
+/// For one request.
+pub(super) struct Pass {
+    pub provider: Arc<dyn ChatProvider>,
+    /// Empty where there is none.
+    pub key: Secret,
+}
+
+/// Why nothing goes to a plan just now.
+#[derive(Debug)]
+pub(super) struct PlanHeld {
+    /// Of the question to the user.
+    pub code: &'static str,
+    /// For somebody who can't be asked. Without a name of a program or a company.
+    pub message: &'static str,
+    /// Milliseconds since 1970.
+    pub resets_at: Option<i64>,
+    /// What the user's yes changes. None when it is only to try again.
+    pub agreement: Option<Agreement>,
+}
+
+/// To be used once, after the user's own click.
+pub(super) struct Agreement(Box<dyn FnOnce() + Send>);
+
+impl Agreement {
+    pub(super) fn new(yes: impl FnOnce() + Send + 'static) -> Self {
+        Self(Box::new(yes))
+    }
+
+    pub(super) fn give(self) {
+        (self.0)();
+    }
+}
+
+impl std::fmt::Debug for Agreement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Agreement")
+    }
+}
+
 /// What a request is for: what is written beside its cost, and where the text
 /// goes.
 pub(super) trait Errand: Send {
+    /// It waits for its turn on a plan, or not any more. Nothing is written down.
+    fn waits(&mut self, _waits: bool) {}
+
     /// Written before the request leaves.
     fn started(&mut self, context: ContextUse) -> Job;
 
@@ -135,6 +211,8 @@ pub(super) enum Held {
     Keys(&'static str),
     /// The engine could not set up its side of the connection.
     NoProvider,
+    /// It is for a plan that can't be used just now.
+    Plan(PlanHeld),
     /// It can cost more than the user was shown, or is paid for in another way:
     /// this much, or nobody knows.
     Dearer(Pays, Option<MicroUsd>),
@@ -301,11 +379,16 @@ pub(in crate::services) fn reached(
 }
 
 impl Till {
-    pub(super) fn new(database: Database, secrets: Secrets, clock: Arc<dyn Clock>) -> Self {
+    pub(super) fn new(
+        database: Database,
+        secrets: Secrets,
+        providers: Providers,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         Self {
             database,
             secrets,
-            providers: Providers::default(),
+            providers,
             proxy: Proxy::default(),
             clock: std::sync::RwLock::new(clock),
             day: Mutex::new(None),
@@ -344,6 +427,11 @@ impl Till {
         } = order;
         let model = request.model().to_owned();
         let token = Value::token(&model)?;
+        // First, because it can take long. What is read below is newer then.
+        let pass = match self.providers.plan(id) {
+            Some(plan) => Some(self.pass(&*plan, burst, errand, &mut stop).await?),
+            None => None,
+        };
         let (limits, prices, route) = look_up(&self.database, move |r| {
             let prices = settings::prices(r, id, &model)?;
             let route = Route::read(r, id, Some(&model))?;
@@ -356,11 +444,12 @@ impl Till {
             return Err(Held::Refused(Refusal::not_set(id.pays())));
         }
         let route = route?;
-        let provider: Option<Arc<dyn ChatProvider>> = match &route.proxy {
-            Some(address) => self.proxy.at(address).map(|it| it as _),
-            None => self.providers.get(id),
+        let (provider, own_key) = match (pass, &route.proxy) {
+            (Some(Pass { provider, key }), _) => (Some(provider), Some(key)),
+            (None, Some(address)) => (self.proxy.at(address).map(|it| it as _), None),
+            (None, None) => (self.providers.get(id), None),
         };
-        let provider = provider.ok_or(Held::NoProvider)?;
+        let provider: Arc<dyn ChatProvider> = provider.ok_or(Held::NoProvider)?;
         let day = self.today().await?;
         let terms = Terms {
             prices: &prices,
@@ -375,10 +464,16 @@ impl Till {
             return Err(Held::Dearer(id.pays(), call.reserve()));
         }
         // Not before: the Keychain may ask the user something.
+        let key = async {
+            match own_key {
+                Some(key) => Ok(key),
+                None => self.key(route.key).await,
+            }
+        };
         let key = tokio::select! {
             biased;
             _ = stop.asked() => return Err(Held::Stopped),
-            key = self.key(route.key) => key?,
+            key = key => key?,
         };
 
         let row = Id::new();
@@ -434,6 +529,44 @@ impl Till {
         })
         .await?;
         Ok(Done { how, known })
+    }
+
+    /// Wait until a request to a plan may go, or find out why it may not. Nothing is
+    /// counted: that is for when it leaves.
+    async fn pass(
+        &self,
+        plan: &dyn PlanRoute,
+        burst: Option<&Ledger>,
+        errand: &mut impl Errand,
+        stop: &mut Stop,
+    ) -> Result<Pass, Held> {
+        // Nobody waits for something that the limits don't allow anyway.
+        let limits = look_up(&self.database, |r| settings::limits(r)).await?;
+        let day = self.shown_day().await?.map(|(_, day)| day);
+        check_plan(&limits, &day.unwrap_or_default(), burst).map_err(Held::Refused)?;
+        let line = tokio::select! {
+            biased;
+            _ = stop.asked() => return Err(Held::Stopped),
+            line = plan.place() => line?,
+        };
+        let seat = match line {
+            InLine::Now(seat) => seat,
+            InLine::Later(turn) => {
+                errand.waits(true);
+                let seat = tokio::select! {
+                    biased;
+                    _ = stop.asked() => None,
+                    seat = turn => Some(seat),
+                };
+                errand.waits(false);
+                seat.ok_or(Held::Stopped)?
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = stop.asked() => Err(Held::Stopped),
+            pass = plan.pass(seat) => pass,
+        }
     }
 
     async fn write(

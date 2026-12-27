@@ -12,16 +12,23 @@
 //! that is killed drops nothing. For that there is a note about each one, a file
 //! whose name is its number and when it was started, and nothing else. The next
 //! engine ends it if both are still true.
+//!
+//! The program takes its system text from a file only. That is there until it says
+//! its first word, and no longer than the program itself. The next engine deletes
+//! what a killed one left. The conversation is never in a file.
 
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, OpenOptions, Permissions};
-use std::io;
+use std::io::{self, PipeReader, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use goober_chat::provider::Order;
+use goober_store::Id;
 use nix::unistd::{Uid, User};
+use tokio::net::unix::pipe::Sender;
 use tokio::task::spawn_blocking;
 
 use crate::login::Login;
@@ -78,6 +85,64 @@ pub(super) enum NotStarted {
     Failed,
 }
 
+/// The program for one reply. Dropping this ends it.
+pub(super) struct Started {
+    pub(super) running: Running,
+    /// What it was started with. It has read this once it says anything.
+    pub(super) text: TextFile,
+    /// Where it reads the conversation.
+    pub(super) stdin: Sender,
+    /// The other end of that, to see how much of it was left.
+    pub(super) unread: PipeReader,
+}
+
+/// The arguments for a reply. They belong to [`OLDEST`](super::tool::OLDEST) and
+/// later: an option that the program does not know ends it, and nobody tries again
+/// without that one.
+///
+/// It reads and prints one message in each line, asks nobody anything, has no tools
+/// and no servers, reads no settings but those of an organization, and is asked to
+/// keep nothing. What Goober adds comes in the place of the three names.
+const REPLY: [&str; 25] = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--include-partial-messages",
+    "--verbose",
+    "--restricted",
+    "--safe-mode",
+    "--setting-sources",
+    "",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--disable-slash-commands",
+    "--no-chrome",
+    "--permission-mode",
+    "dontAsk",
+    "--no-session-persistence",
+    "--max-turns",
+    TURNS,
+    "--model",
+    MODEL,
+    "--system-prompt-file",
+    SYSTEM,
+];
+const TURNS: &str = "<turns>";
+const MODEL: &str = "<model>";
+const SYSTEM: &str = "<file>";
+
+fn reply(order: &Order, text: &Path) -> impl Iterator<Item = OsString> {
+    REPLY.into_iter().map(|it| match it {
+        TURNS => order.turns.to_string().into(),
+        MODEL => order.model.clone().into(),
+        SYSTEM => text.into(),
+        other => other.into(),
+    })
+}
+
 /// The program while it runs. Dropping this ends it and everything that it has
 /// started.
 #[derive(Debug)]
@@ -92,6 +157,8 @@ pub(super) struct Starter {
     empty: PathBuf,
     /// Where the notes are.
     running: PathBuf,
+    /// Where the system texts are.
+    texts: PathBuf,
 }
 
 impl Starter {
@@ -100,7 +167,42 @@ impl Starter {
         Self {
             empty: folder.join("empty"),
             running: folder.join("running"),
+            texts: folder.join("texts"),
         }
+    }
+
+    /// Start it for one reply. When nobody waits for this any more it is ended, and
+    /// its text is gone.
+    pub(super) async fn reply(
+        self: &Arc<Self>,
+        program: &Program,
+        order: &Order,
+    ) -> Result<Started, NotStarted> {
+        let (starter, program, order) = (Arc::clone(self), program.clone(), order.clone());
+        let starting = spawn_blocking(move || starter.start_reply(&program, &order));
+        starting.await.unwrap_or(Err(NotStarted::Failed))
+    }
+
+    fn start_reply(&self, program: &Program, order: &Order) -> Result<Started, NotStarted> {
+        let failed = |err: io::Error| {
+            tracing::warn!(kind = ?err.kind(), "could not get a reply of a plan ready");
+            NotStarted::Failed
+        };
+        self.make_folders().map_err(failed)?;
+        let text = TextFile::write(&self.texts, &order.system).map_err(failed)?;
+        let (stdin, writer) = io::pipe().map_err(failed)?;
+        // What is not read has to be looked at once the program is gone, and with
+        // the program its end goes.
+        let unread = stdin.try_clone().map_err(failed)?;
+        let writer = Sender::from_owned_fd(writer.into()).map_err(failed)?;
+        let stdin = Stream::File(stdin.into());
+        let running = self.start(program, reply(order, &text.0), stdin)?;
+        Ok(Started {
+            running,
+            text,
+            stdin: writer,
+            unread,
+        })
     }
 
     /// Start it. This looks at files, so it is for a thread that may wait.
@@ -134,6 +236,7 @@ impl Starter {
     fn make_folders(&self) -> io::Result<()> {
         let mut builder = DirBuilder::new();
         builder.recursive(true).mode(0o700).create(&self.running)?;
+        builder.create(&self.texts)?;
         builder.mode(0o500).create(&self.empty)?;
         // Also one that was there. Nobody but the user can have changed it.
         fs::set_permissions(&self.empty, Permissions::from_mode(0o500))?;
@@ -183,6 +286,40 @@ impl Starter {
                 tracing::warn!("ended a program that the last engine left");
             }
             let _ = fs::remove_file(note.path());
+        }
+        // Whatever is in it. It is made again for the next reply.
+        if let Err(err) = fs::remove_dir_all(&self.texts)
+            && err.kind() != io::ErrorKind::NotFound
+        {
+            tracing::error!(kind = ?err.kind(), "could not delete the texts of the last engine");
+        }
+    }
+}
+
+/// The system text of one reply, where only the user can read it. It goes when this
+/// is dropped.
+#[derive(Debug)]
+pub(super) struct TextFile(PathBuf);
+
+impl TextFile {
+    fn write(folder: &Path, text: &str) -> io::Result<Self> {
+        let path = folder.join(Id::new().as_str());
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        // From here on it goes also when not all of it can be written.
+        let made = Self(path);
+        file.write_all(text.as_bytes())?;
+        Ok(made)
+    }
+}
+
+impl Drop for TextFile {
+    fn drop(&mut self) {
+        if let Err(err) = fs::remove_file(&self.0) {
+            tracing::error!(kind = ?err.kind(), "could not delete the text of a reply");
         }
     }
 }
