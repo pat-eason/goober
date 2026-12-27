@@ -1,9 +1,8 @@
-import type { SignInState } from "@goober/protocol";
+import type { ClaudePlanState, SignInState } from "@goober/protocol";
 import { describe, expect, test, vi } from "vitest";
-import type { ClaudePlanState } from "./claude-plan.ts";
 import type { KnownModels } from "./model-names.ts";
 import type { Chosen, Offer } from "./offer.ts";
-import type { Facts } from "./places.ts";
+import type { Facts, Way } from "./places.ts";
 
 // Nothing here asks the engine. What it is asked through is there all the same.
 vi.stubGlobal("window", { goober: { onStatus() {} } });
@@ -21,7 +20,12 @@ const NOTHING: Facts = {
   keys: { is: "away", why: "no_key", chosen: false },
   litellm: { is: "away", why: "no_address", chosen: false },
 };
-const ON_MAX = { is: "ready", plan: "max", chosen: true } as const;
+const ON_MAX = {
+  is: "ready",
+  plan: "max",
+  used_up: null,
+  chosen: true,
+} as const;
 const A_KEY = { is: "ready", companies: ["openai"], chosen: true } as const;
 const A_PROXY = {
   is: "ready",
@@ -99,11 +103,13 @@ describe("the four places", () => {
 
 describe("what the tool says", () => {
   const said: ClaudePlanState = {
+    enabled: false,
     tool: "ready",
-    version: "2.1.320",
-    oldest: null,
+    version: "2.1.358",
+    oldest: "2.1.300",
     sign_in: "plan",
     plan: "team",
+    used_up: null,
   };
   const fact = (change: Partial<ClaudePlanState>) =>
     claudeFact({ ...said, ...change }, false);
@@ -113,7 +119,12 @@ describe("what the tool says", () => {
   };
 
   test("only a sign-in with a plan is one", () => {
-    expect(fact({})).toEqual({ is: "ready", plan: "team", chosen: false });
+    expect(fact({})).toEqual({
+      is: "ready",
+      plan: "team",
+      used_up: null,
+      chosen: false,
+    });
     expect(why({ sign_in: "none" })).toBe("signed_out");
     expect(why({ sign_in: "key" })).toBe("pays_with_key");
     expect(why({ sign_in: "other" })).toBe("other_sign_in");
@@ -122,8 +133,20 @@ describe("what the tool says", () => {
   });
 
   test("a tool that can't be asked says which way out there is", () => {
-    for (const tool of ["missing", "too_old", "refused"] as const)
-      expect(why({ tool, sign_in: null })).toBe(tool);
+    const ways = {
+      missing: "get",
+      too_old: "update",
+      not_original: "install",
+      not_safe: "install",
+    } as const;
+    for (const [tool, way] of Object.entries(ways) as [
+      keyof typeof ways,
+      Way,
+    ][]) {
+      const claude_plan = fact({ tool, sign_in: null });
+      expect(claude_plan).toMatchObject({ is: "away", why: tool });
+      expect(choicesOf({ ...NOTHING, claude_plan })[0]?.way).toBe(way);
+    }
     expect(why({ tool: "silent", sign_in: null })).toBe("unclear");
     expect(claudeFact("failed", true)).toMatchObject({ why: "unclear" });
     expect(claudeFact(undefined, true)).toEqual({
@@ -177,30 +200,68 @@ describe("what is said about them", () => {
       );
   });
 
+  test("not signed by its maker and not safe to start are two things", () => {
+    const said = (why: "not_original" | "not_safe") =>
+      words.foundWords({
+        ...NOTHING,
+        claude_plan: { is: "away", why, chosen: false },
+      }).claude_plan?.text;
+    expect(said("not_original")).toContain("isn't signed by Anthropic");
+    expect(said("not_safe")).toContain("Somebody else on this Mac can change");
+  });
+
+  test("used up is said with a time only if one came with it", () => {
+    const at = (used_up: ClaudePlanState["used_up"]) => {
+      const facts = { ...NOTHING, claude_plan: { ...ON_MAX, used_up } };
+      return [
+        words.foundWords(facts).claude_plan?.text,
+        words.countsWords(facts, "claude_plan"),
+      ];
+    };
+    const signedIn = "Claude Code is signed in with your Max plan.";
+    expect(at({ resets_at: null, credits: "no" })).toEqual([
+      `${signedIn} It is used up for now.`,
+      "It is used up for now.",
+    ]);
+    const [inARow, beside] = at({
+      resets_at: Date.now() + 60_000,
+      credits: "allowed",
+    });
+    expect(inARow).toMatch(
+      /It is used up until .*\d:\d\d [AP]M, and replies use your usage credits\.$/,
+    );
+    expect(beside).toMatch(/^It is used up until .*\d:\d\d [AP]M\.$/);
+    // Nobody has asked since then.
+    expect(at({ resets_at: Date.now() - 60_000, credits: "no" })).toEqual([
+      signedIn,
+      words.COUNTS,
+    ]);
+    // Goober only knows this of the one plan.
+    expect(words.countsWords(NOTHING, "chatgpt")).toBe(words.COUNTS);
+  });
+
   test("a plan in trouble says which, and one in use says nothing", () => {
-    const { planTrouble } = words;
-    expect(planTrouble(NOTHING, "claude_plan")?.code).toBe("plan_off");
+    const { planAway } = words;
+    expect(planAway(NOTHING, "claude_plan")?.code).toBe("plan_off");
     const facts: Facts = {
       ...NOTHING,
       claude_plan: { is: "away", why: "signed_out", chosen: true },
     };
-    expect(planTrouble(facts, "claude_plan")).toEqual({
+    expect(planAway(facts, "claude_plan")).toEqual({
       code: "plan_away",
       text: "Claude Code isn't signed in.",
     });
-    expect(planTrouble(facts, "chatgpt")?.text).toBe(
+    expect(planAway(facts, "chatgpt")?.text).toBe(
       "Goober isn't signed in there.",
     );
     const off = { is: "ready", account: null, chosen: false } as const;
-    expect(planTrouble({ ...facts, chatgpt: off }, "chatgpt")?.code).toBe(
+    expect(planAway({ ...facts, chatgpt: off }, "chatgpt")?.code).toBe(
       "plan_off",
     );
     const looking = { is: "looking", chosen: false } as const;
+    expect(planAway({ ...facts, chatgpt: looking }, "chatgpt")).toBeUndefined();
     expect(
-      planTrouble({ ...facts, chatgpt: looking }, "chatgpt"),
-    ).toBeUndefined();
-    expect(
-      planTrouble({ ...NOTHING, claude_plan: ON_MAX }, "claude_plan"),
+      planAway({ ...NOTHING, claude_plan: ON_MAX }, "claude_plan"),
     ).toBeUndefined();
   });
 

@@ -3,11 +3,12 @@
 // click, shows what the tool prints, and then asks it once more whether it is
 // signed in.
 
+import { CLAUDE_SIGN_IN } from "@goober/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { closeTerminal, runInTerminal, useTerminal } from "../terminal/data.ts";
 import { TerminalPane } from "../terminal/pane.tsx";
-import { nameOf, OTHER_FOLDER, PLAN_TOOLS, SIGN_IN } from "../tools/names.ts";
+import { nameOf, OTHER_FOLDER, PLAN_TOOLS } from "../tools/names.ts";
 import { lookForPlan } from "./claude-plan.ts";
 
 const TOOL = nameOf(PLAN_TOOLS.claude_plan);
@@ -39,7 +40,7 @@ export function usePlanSignIn(isReady: boolean, over: () => void) {
   useEffect(() => {
     if (isReady && id !== undefined) close();
   }, [isReady, id, close]);
-  const start = async () => setId(await runInTerminal(SIGN_IN));
+  const start = async () => setId(await runInTerminal(CLAUDE_SIGN_IN));
   return {
     start,
     panel: id !== undefined && (

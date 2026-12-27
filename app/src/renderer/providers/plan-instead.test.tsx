@@ -12,9 +12,13 @@ const NOTHING: Facts = {
   keys: { is: "away", why: "no_key", chosen: false },
   litellm: { is: "away", why: "no_address", chosen: false },
 };
-const CLAUDE: Partial<Facts> = {
-  claude_plan: { is: "ready", plan: "max", chosen: false },
-};
+const ON_MAX = {
+  is: "ready",
+  plan: "max",
+  used_up: null,
+  chosen: false,
+} as const;
+const CLAUDE: Partial<Facts> = { claude_plan: ON_MAX };
 const CHATGPT: Partial<Facts> = {
   chatgpt: { is: "ready", account: null, chosen: true },
 };
@@ -41,6 +45,14 @@ test("only one that can answer right away", () => {
   expect(looking(false)).toBeUndefined();
   // It was there when the user chose it.
   expect(looking(true)).toBe("claude_plan");
+  const usedUp = (resets_at: number | null) =>
+    instead("anthropic", "opus-5", {
+      claude_plan: { ...ON_MAX, used_up: { resets_at, credits: "no" } },
+    });
+  expect(usedUp(null)).toBeUndefined();
+  expect(usedUp(Date.now() + 60_000)).toBeUndefined();
+  // That is over, and nobody has asked since.
+  expect(usedUp(Date.now() - 60_000)).toBe("claude_plan");
 });
 
 test("only with the same model, because nothing else is to change", () => {

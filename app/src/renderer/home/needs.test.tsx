@@ -36,7 +36,7 @@ const fine: Known = {
   projects: { all: 1, open: 1 },
   agents: { all: 2, open: 2 },
   limits,
-  today: { spent_micro_usd: 0 } as UsageToday,
+  today: { spent_micro_usd: 0, plan_requests: 0 } as UsageToday,
   asked: [margo],
   troubles: new Map(),
   from: ["home"],
@@ -126,7 +126,7 @@ describe("the limit for today", () => {
       need({
         asked,
         limits: { ...limits, plan: ON_PLAN },
-        today: { spent_micro_usd: 0, plan_requests } as unknown as UsageToday,
+        today: { spent_micro_usd: 0, plan_requests } as UsageToday,
       });
     expect(used(299)).toBeUndefined();
     expect(used(300)).toMatchObject({

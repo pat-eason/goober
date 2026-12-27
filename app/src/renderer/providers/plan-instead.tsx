@@ -21,7 +21,7 @@ import {
 import type { KnownModels } from "./model-names.ts";
 import { useKnownModels } from "./offer.ts";
 import { choosePlan, useFacts } from "./place-facts.ts";
-import type { Facts } from "./places.ts";
+import { type Facts, isUsedUp } from "./places.ts";
 
 /**
  * The plan that can answer for somebody with this company and this model. One
@@ -35,8 +35,11 @@ export function planInstead(
 ): PlanId | undefined {
   const plan = PLANS.find((plan) => BEHIND[plan] === provider);
   if (plan === undefined) return undefined;
-  const { is, chosen } = facts[plan];
+  const fact = facts[plan];
+  const { is, chosen } = fact;
   if (is === "away" || (is === "looking" && !chosen)) return undefined;
+  if ("used_up" in fact && fact.used_up && isUsedUp(fact.used_up))
+    return undefined;
   // The tool takes every model of its company by its full id. ChatGPT has only
   // the ones of its list.
   const isThere =

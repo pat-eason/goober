@@ -2,43 +2,35 @@
 // makers has the sign-in, and only the engine asks the tool about it. The app
 // hears whether it is there and how it pays, and nothing about whose plan it is.
 
-import { useEffect } from "react";
+import type { ClaudePlanState } from "@goober/protocol";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import type { KnownMethod } from "../../preload/calls.ts";
 import { call, useEngineStatus } from "../shell/engine.ts";
 
-/** The answer of `claude_plan.state`. */
-export interface ClaudePlanState {
-  /**
-   * - `refused`: it isn't what its makers have made, or isn't safe to start.
-   * - `silent`: it didn't answer in time.
-   */
-  tool: "ready" | "missing" | "too_old" | "refused" | "silent";
-  version: string | null;
-  oldest: string | null;
-  /** Null unless the tool is `ready`. */
-  sign_in: "plan" | "none" | "key" | "other" | "unknown" | null;
-  /** Null when it is a plan that the engine doesn't know by name. */
-  plan: "pro" | "max" | "ultra" | "team" | "enterprise" | null;
-}
-
-const ASK = "claude_plan.state" as KnownMethod;
-
 const ask = async (): Promise<ClaudePlanState> =>
-  (await call(ASK, {})) as unknown as ClaudePlanState;
+  (await call(
+    "claude_plan.state" as KnownMethod,
+    {},
+  )) as unknown as ClaudePlanState;
+
+/** Whether agents may use it. Only a click of the user's changes that. */
+export const allowClaudePlan = (enabled: boolean): Promise<unknown> =>
+  call("claude_plan.set_enabled" as KnownMethod, { enabled } as never);
 
 interface Look {
   /** What was found last. It stays until there is another answer. */
   found?: ClaudePlanState | "failed";
+  /** When that was. */
+  at: number;
 }
 
-const useLook = create<Look>()(() => ({}));
+const useLook = create<Look>()(() => ({ at: 0 }));
 
 /** Coming back to the window twice at once is one question. */
 const SOON = 1_000;
 let round = 0;
 let isAsking = false;
-let answered = 0;
 
 /** Ask the tool. Resolves with what is known then. */
 export async function lookForPlan(): Promise<Look["found"]> {
@@ -47,8 +39,7 @@ export async function lookForPlan(): Promise<Look["found"]> {
   const found = await ask().catch(() => "failed" as const);
   if (mine !== round) return useLook.getState().found;
   isAsking = false;
-  answered = Date.now();
-  useLook.setState({ found });
+  useLook.setState({ found, at: Date.now() });
   return found;
 }
 
@@ -62,11 +53,23 @@ export function useClaudePlan(needed: boolean): Look["found"] {
   useEffect(() => {
     if (!connected || !needed) return;
     const again = () => {
-      if (!isAsking && Date.now() - answered > SOON) void lookForPlan();
+      const { at } = useLook.getState();
+      if (!isAsking && Date.now() - at > SOON) void lookForPlan();
     };
     again();
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [connected, needed]);
   return useLook().found;
+}
+
+/**
+ * The same, and only what was found since this is on the screen. What was there
+ * earlier says nothing about a reply that couldn't be written after that.
+ */
+export function useClaudePlanNow(needed: boolean): Look["found"] {
+  const [since] = useState(() => Date.now() - SOON);
+  const found = useClaudePlan(needed);
+  const { at } = useLook();
+  return needed && at >= since ? found : undefined;
 }

@@ -20,9 +20,13 @@ const NOTHING: Facts = {
   keys: { is: "away", why: "no_key", chosen: false },
   litellm: { is: "away", why: "no_address", chosen: false },
 };
-const PLAN: Partial<Facts> = {
-  claude_plan: { is: "ready", plan: "max", chosen: true },
-};
+const FOUND = {
+  is: "ready",
+  plan: "max",
+  used_up: null,
+  chosen: false,
+} as const;
+const PLAN: Partial<Facts> = { claude_plan: { ...FOUND, chosen: true } };
 const KEY: Partial<Facts> = {
   keys: { is: "ready", companies: ["openai"], chosen: true },
 };
@@ -30,19 +34,18 @@ const KEY: Partial<Facts> = {
 describe("what of today is in the status bar", () => {
   const units = (
     facts: Partial<Facts>,
-    used: Partial<UsageToday> & { plan_requests?: number } = {},
+    used: Partial<UsageToday> = {},
     limits = NOT_CHOSEN,
   ) => {
     const none = { spent_micro_usd: 0, reserved_micro_usd: 0, unpriced: 0 };
-    const today = { ...none, ...used } as unknown as UsageToday;
+    const today = { ...none, plan_requests: 0, ...used } as UsageToday;
     return unitsToday(today, limits, { ...NOTHING, ...facts });
   };
 
   test("nothing before there is anything to count", () => {
     expect(units({})).toEqual([]);
     // Found is not chosen.
-    const found = { is: "ready", plan: "max", chosen: false } as const;
-    expect(units({ claude_plan: found })).toEqual([]);
+    expect(units({ claude_plan: FOUND })).toEqual([]);
   });
 
   test("somebody with only a plan sees no dollars", () => {

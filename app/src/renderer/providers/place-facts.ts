@@ -2,7 +2,6 @@
 
 import type { LiteLlmSetup, SignInState } from "@goober/protocol";
 import { useCallback } from "react";
-import type { KnownMethod } from "../../preload/calls.ts";
 import { useSignIn } from "../chatgpt/state.ts";
 import { useAnswer } from "../nav/data/answer.ts";
 import { useKeyChanges } from "../nav/data/keys.ts";
@@ -18,7 +17,11 @@ import {
   type PlanId,
 } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
-import { useClaudePlan } from "./claude-plan.ts";
+import {
+  allowClaudePlan,
+  useClaudePlan,
+  useClaudePlanNow,
+} from "./claude-plan.ts";
 import { short, useModels } from "./data.ts";
 import { claudeFact, type Facts } from "./places.ts";
 
@@ -31,9 +34,6 @@ export const SWITCHES = {
   claude_plan: "providers.claude_plan.enabled" as "providers.chatgpt.enabled",
   chatgpt: "providers.chatgpt.enabled",
 } as const satisfies Record<PlanId, string>;
-
-/** Nothing else can change that setting, so that no agent of another tool does. */
-const SET_CLAUDE_PLAN = "claude_plan.set_enabled" as KnownMethod;
 
 /** Those that the user has chosen, whether or not they are there now. */
 export function useChosenPlans(): PlanId[] {
@@ -50,10 +50,26 @@ export function useChosenPlans(): PlanId[] {
 /** Only after a click on it. Agents that have its models can answer then. */
 export const choosePlan = (plan: PlanId, on: boolean): Promise<void> =>
   plan === "claude_plan"
-    ? changeSetting(SWITCHES[plan], on, () =>
-        call(SET_CLAUDE_PLAN, { enabled: on } as never),
-      )
+    ? // No other way changes this one, so that no agent of another tool does.
+      changeSetting(SWITCHES[plan], on, () => allowClaudePlan(on))
     : setSetting(SWITCHES[plan], on);
+
+/**
+ * Whether agents can use this plan again, for a line that says they couldn't. It
+ * looks for as long as it is given one.
+ */
+export function usePlanIsBack(plan: PlanId | undefined): boolean {
+  const claude = useSetting(SWITCHES.claude_plan) ?? false;
+  const chatgpt = useSetting(SWITCHES.chatgpt) ?? false;
+  const found = useClaudePlanNow(plan === "claude_plan");
+  const signIn = useSignIn(plan === "chatgpt");
+  if (plan === undefined) return false;
+  const { is, chosen } =
+    plan === "claude_plan"
+      ? claudeFact(found, claude)
+      : chatGptFact(signIn, chatgpt);
+  return is === "ready" && chosen;
+}
 
 async function hasKey(provider: Company): Promise<boolean> {
   try {

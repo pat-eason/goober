@@ -13,14 +13,14 @@ import {
 } from "../nav/data/limits.ts";
 import type { AgentEntry } from "../nav/data/workspace.ts";
 import { AGENTS, placeOf } from "../nav/places.ts";
-import type { PlanTrouble } from "../providers/place-words.ts";
+import type { PlanAway } from "../providers/place-words.ts";
 import { COUNTED } from "../settings/limit-units.ts";
 import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { addressOf } from "../shell/routes.ts";
 
 /** Why the engine would ask this agent nothing. The names are the engine's. */
 export type Trouble =
-  "no_address" | "no_key" | "model_not_chosen" | "price_unknown" | PlanTrouble;
+  "no_address" | "no_key" | "model_not_chosen" | "price_unknown" | PlanAway;
 
 export interface Need {
   code: string;

@@ -5,11 +5,11 @@ import type { Burst, Message, Question } from "@goober/protocol";
 import { type MouseEvent, useEffect, useState } from "react";
 import { shareOf, type Use } from "../context-meter/words.ts";
 import { plainName } from "../identifiers/names.tsx";
-import { comingAt } from "../inbox/later.ts";
 import { useHasKey } from "../nav/data/keys.ts";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
+import { MakerLink } from "../providers/maker-link.tsx";
 import { theirSettings } from "../providers/place-words.ts";
 import { KeyOrPlan } from "../providers/plan-instead.tsx";
 import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
@@ -19,6 +19,7 @@ import {
   ButtonLink,
   Problem,
   useAction,
+  type Weight,
 } from "../settings/parts/parts.tsx";
 import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
@@ -27,9 +28,19 @@ import { addressOf } from "../shell/routes.ts";
 import { counted } from "../workspaces/words.ts";
 import type { Participant } from "./composer.tsx";
 import type { Conversation, Line } from "./data/conversation.ts";
+import {
+  type Asked,
+  askAboutPlan,
+  isAboutPlan,
+  useSince,
+  type WayOut,
+} from "./plan-questions.ts";
 
 const names = new Intl.ListFormat("en");
 const nameOf = ({ agent }: Participant) => plainName(agent.name);
+
+const IN_LINE =
+  "Goober writes only a few replies at once on a plan, so that they don't get in each other's way.";
 
 /** Ends the burst. It shows at once, and the engine answers when it is so. */
 export async function stop(
@@ -39,30 +50,43 @@ export async function stop(
   conversation.putBurst(await call("burst.stop", { id: burst.id }));
 }
 
-/** Who is writing, who comes after, and the way to stop them. */
+/**
+ * Who is writing, who comes after, and the way to stop them. On a plan only a few
+ * replies are written at once, and somebody can have to wait for that. It ends by
+ * itself, so it asks for nothing.
+ */
 export function Writing({
   conversation,
   burst,
   now,
   next,
+  waits,
 }: {
   conversation: Conversation;
   burst: Burst;
   now: Participant | undefined;
   next: readonly Participant[];
+  /** Whose turn it is, and there is no room for one more reply on the plan. */
+  waits: Participant | undefined;
 }) {
   const { busy, problem, run } = useAction("Not stopped.");
   const [first, ...rest] = next;
-  const after = now ? next : rest;
-  const who = now
-    ? `${nameOf(now)} is writing.`
-    : first
-      ? `${nameOf(first)} is about to answer.`
-      : "Goober is finishing this.";
+  const after = waits
+    ? next.filter((each) => each !== waits)
+    : now
+      ? next
+      : rest;
+  const who = waits
+    ? `${nameOf(waits)} waits for another reply to finish.`
+    : now
+      ? `${nameOf(now)} is writing.`
+      : first
+        ? `${nameOf(first)} is about to answer.`
+        : "Goober is finishing this.";
   return (
-    <div className="bar" data-bar="writing">
-      <p>
-        <span className="bar-track" aria-hidden="true" />
+    <div className="bar" data-bar={waits ? "in-line" : "writing"}>
+      <p title={waits && IN_LINE}>
+        {!waits && <span className="bar-track" aria-hidden="true" />}
         <span>
           {busy ? "Stopping." : who}{" "}
           {!busy && after.length > 0 && (
@@ -85,15 +109,6 @@ export function Writing({
       {problem !== undefined && <Problem>{problem}</Problem>}
     </div>
   );
-}
-
-interface Asked {
-  title: string;
-  text: string;
-  /** On the button that tries again. */
-  yes: string;
-  /** Where the reason can be dealt with. */
-  link?: { href: string; label: string };
 }
 
 const money = (micro: number | null, show = spentDollars) =>
@@ -127,35 +142,16 @@ export function useWordsFor(
   const hasKey = useHasKey(
     question?.code === "no_key" ? who?.agent.provider : undefined,
   );
-  return question && wordsFor(question, who, hasKey);
-}
-
-const requests = (count: number) => counted(count, "request", "requests");
-
-/** A plan has no amounts. What is counted is what is sent to it. */
-function aboutPlan({ code, plan }: Question, name: string): Asked {
-  const { used = 0, limit = null, more = null, resets_at = null } = plan ?? {};
-  switch (code) {
-    case "plan_ask_to_continue":
-      return {
-        title: `Continue? Up to ${counted(more ?? 1, "more request", "more requests")} to your plan.`,
-        text: `Your message has taken ${requests(used)} so far. A reply is one, and each time an agent looks at files for it is one more.`,
-        yes: "Continue",
-      };
-    case "plan_daily_stop":
-      return {
-        title: `Your limit for today stops ${name} here.`,
-        text: `Your plans have had ${limit === null ? requests(used) : `${used.toLocaleString("en")} of ${requests(limit)}`} today. Nothing is sent until you raise the limit or the next day begins.`,
-        yes: "Try again",
-        link: { href: addressOf("settings", "limits"), label: "Open limits" },
-      };
-    default:
-      return {
-        title: "Your plan is used up for now.",
-        text: `${resets_at === null ? "The provider didn't say when it has usage again." : `It has usage again ${comingAt(resets_at, Date.now())}.`} ${name} waits until then, and nothing is sent to another provider instead.`,
-        yes: "Try again",
-      };
-  }
+  const since = useSince(question, who?.agent.provider);
+  if (question === undefined) return undefined;
+  const held = who && {
+    id: who.id,
+    name: nameOf(who),
+    provider: who.agent.provider,
+  };
+  return isAboutPlan(question)
+    ? askAboutPlan(question, held, since)
+    : wordsFor(question, who, hasKey);
 }
 
 /** `hasKey` is whether the agent has got a key since it was held back. */
@@ -199,10 +195,14 @@ function wordsFor(
         yes: "Try again",
         link: limits,
       };
-    case "plan_ask_to_continue":
-    case "plan_daily_stop":
-    case "plan_used_up":
-      return aboutPlan(question, name);
+    case "limits_not_set":
+    case "plan_limits_not_set":
+      return {
+        title: `${name} can't answer without your limits.`,
+        text: explainCode(code),
+        yes: "Try again",
+        link: { href: placeOf.firstLimits(here()), label: "Choose limits" },
+      };
     case "price_unknown":
       return {
         title: `Goober doesn't know what ${name} costs.`,
@@ -273,6 +273,15 @@ function wordsFor(
   }
 }
 
+export const Out = ({ way, weight }: { way: WayOut; weight: Weight }) =>
+  "maker" in way ? (
+    <MakerLink way={way.maker} weight={weight} />
+  ) : (
+    <ButtonLink weight={weight} href={way.href}>
+      {way.label}
+    </ButtonLink>
+  );
+
 /**
  * The engine holds a request back until somebody answers. A yes names the
  * question and is good for the amount in it, so the engine takes one answer.
@@ -292,7 +301,7 @@ export function Asking({
   question: Question;
   who: Participant | undefined;
 }) {
-  const { title, text, yes, link } = useWordsFor(question, who);
+  const { title, text, yes, link, other } = useWordsFor(question, who);
   const exact = exactly(question);
   const { busy, problem, run } = useAction();
   useEffect(() => announce(`${title} ${text}`), [title, text]);
@@ -323,12 +332,10 @@ export function Asking({
       <div className="buttons">
         {/* What has to come first is the main thing to do. */}
         {link &&
-          (question.code === "no_key" && who ? (
+          (question.code === "no_key" && who && "href" in link ? (
             <KeyOrPlan agent={who.agent} {...link} />
           ) : (
-            <ButtonLink weight="main" href={link.href}>
-              {link.label}
-            </ButtonLink>
+            <Out way={link} weight="main" />
           ))}
         <Button
           weight={link ? "second" : "main"}
@@ -337,6 +344,7 @@ export function Asking({
         >
           {yes}
         </Button>
+        {other && <Out way={other} weight="second" />}
         <Button busy={busy} onClick={once(() => stop(conversation, burst))}>
           Stop
         </Button>

@@ -3,7 +3,7 @@
 
 import type { Cost, UsageSession } from "@goober/protocol";
 import { Fragment, useCallback } from "react";
-import { pairOf, planRequests, usedToday } from "../nav/data/limits.ts";
+import { pairOf, usedToday } from "../nav/data/limits.ts";
 import { useLimits } from "../nav/data/workspace.ts";
 import { useFacts } from "../providers/place-facts.ts";
 import { COUNTS_AS, inFull } from "../settings/limit-units.ts";
@@ -122,7 +122,7 @@ export function TodayMeter() {
   const { spent_micro_usd: spent, reserved_micro_usd, unpriced } = today;
   const said = {
     requests: [
-      `Requests to a plan today: ${inFull(planRequests(today))}.`,
+      `Requests to a plan today: ${inFull(today.plan_requests)}.`,
       COUNTS_AS,
     ],
     dollars: [

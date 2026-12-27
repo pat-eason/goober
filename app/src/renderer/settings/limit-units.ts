@@ -1,8 +1,8 @@
 // The two pairs of limits as a user reads and types them: dollars for a key, and
 // requests for a plan. Setup and the settings have it from here.
 
-import type { SpendLimit } from "@goober/protocol";
-import type { PlanLimit, Unit } from "../nav/data/limits.ts";
+import { CHAT_LIMITS, type PlanLimit, type SpendLimit } from "@goober/protocol";
+import type { Unit } from "../nav/data/limits.ts";
 import { formatDollars, parseDollars, showDollars } from "./money.ts";
 
 export type Limit = SpendLimit | PlanLimit;
@@ -38,7 +38,7 @@ interface Counting {
 }
 
 /** The most requests that a limit can be. */
-const MOST = 100_000;
+const { planRequests: MOST } = CHAT_LIMITS;
 
 function parseRequests(typed: string): Limit | undefined {
   const text = typed.trim();

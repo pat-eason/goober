@@ -4,10 +4,10 @@
 // afterwards, so nothing moves when an answer comes.
 
 import type { ReactNode } from "react";
-import { Button, ButtonLink } from "../settings/parts/parts.tsx";
+import { Button } from "../settings/parts/parts.tsx";
 import { isPlan } from "../settings/providers.ts";
 import { Icon } from "../shell/icons.tsx";
-import { MAKERS, nameOf, PLAN_TOOLS } from "../tools/names.ts";
+import { MakerLink } from "./maker-link.tsx";
 import { SWITCHES } from "./place-facts.ts";
 import {
   type Found,
@@ -20,6 +20,7 @@ import {
   type Choice,
   choicesOf,
   type Facts,
+  isMakerWay,
   mainOf,
   type PlaceId,
   type Way,
@@ -31,9 +32,6 @@ const Tick = () => (
     <path d="M3.500 8.500 6.500 11.500 12.500 5" />
   </Icon>
 );
-
-/** Where its makers say how to install the tool, and how to update it. */
-const MAKER = MAKERS[PLAN_TOOLS.claude_plan];
 
 /** The heading of a row, for what is about it. There is one list on a page. */
 export const nameId = (id: PlaceId): string => `place-${id}`;
@@ -117,15 +115,8 @@ function PlaceRow({
 } & InRow) {
   const weight = isMain ? "main" : "second";
   const button =
-    way === "get" || way === "update" ? (
-      <ButtonLink
-        weight={weight}
-        href={MAKER}
-        title={MAKER}
-        aria-label={`${WAY_WORDS[way]}: ${nameOf(PLAN_TOOLS.claude_plan)}, on ${new URL(MAKER).host}`}
-      >
-        {WAY_WORDS[way]}
-      </ButtonLink>
+    way && isMakerWay(way) ? (
+      <MakerLink way={way} weight={weight} />
     ) : (
       way && (
         <Button

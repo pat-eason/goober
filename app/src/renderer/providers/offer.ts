@@ -25,7 +25,7 @@ import {
   type Source,
 } from "./model-names.ts";
 import { useChosenPlans, useFacts } from "./place-facts.ts";
-import { COUNTS, foundWords, planTrouble, upper } from "./place-words.ts";
+import { countsWords, foundWords, planAway, upper } from "./place-words.ts";
 import { type Facts, inUse, isSettled, PLACES } from "./places.ts";
 
 /** What an agent answers with. */
@@ -104,12 +104,12 @@ function groupOf(
 ): Group & { isUsed: boolean } {
   if (isPlan(provider)) {
     const models = known[provider] ?? [];
-    const closed = planTrouble(facts, provider)?.text;
+    const closed = planAway(facts, provider)?.text;
     return {
       provider,
       name: upper(yourPlan(provider)),
       source: yourPlan(provider),
-      pays: COUNTS,
+      pays: countsWords(facts, provider),
       models,
       first: firstModels(models),
       isUsed: facts[provider].chosen,

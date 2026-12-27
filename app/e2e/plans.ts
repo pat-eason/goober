@@ -6,10 +6,12 @@
 // it, the key is one that the tests' provider takes, and the page is told of
 // neither. So a message goes all the way, and an answer comes back.
 
-import type { SignInState } from "@goober/protocol";
+import type {
+  ClaudePlanState,
+  PlanQuestion,
+  SignInState,
+} from "@goober/protocol";
 import { CHANNEL } from "../src/preload/api.ts";
-import type { PlanLimits } from "../src/renderer/nav/data/limits.ts";
-import type { ClaudePlanState } from "../src/renderer/providers/claude-plan.ts";
 import type { PlanId } from "../src/renderer/settings/providers.ts";
 import type { Goober } from "./goober.ts";
 
@@ -22,13 +24,16 @@ type Handler = (
 
 /** Nobody has the tool. */
 export const NO_TOOL: ClaudePlanState = {
+  // The page goes by the setting.
+  enabled: false,
   tool: "missing",
   version: null,
-  oldest: null,
+  oldest: "2.1.300",
   sign_in: null,
   plan: null,
+  used_up: null,
 };
-const TOOL = { ...NO_TOOL, tool: "ready", version: "2.1.320" } as const;
+const TOOL = { ...NO_TOOL, tool: "ready", version: "2.1.358" } as const;
 export const SIGNED_OUT: ClaudePlanState = { ...TOOL, sign_in: "none" };
 export const ON_MAX: ClaudePlanState = {
   ...TOOL,
@@ -46,6 +51,16 @@ export const NOBODY: SignInState = {
   provider_code: null,
 };
 
+/** What the engine says about a round of an agent on a plan, in place of its own. */
+interface Round {
+  /** For what it wants to know, whatever that was. */
+  question?: { code: string; plan?: Partial<PlanQuestion> };
+  /** Why a reply that broke off did so. */
+  end?: string;
+  /** The reply that is written waits for its turn. */
+  waits?: boolean;
+}
+
 interface Said {
   /** What a method answers from now on. Undefined goes to the engine. */
   answers: Record<string, unknown>;
@@ -53,7 +68,7 @@ interface Said {
   silent: string[];
   /** Settings that the engine doesn't have yet. */
   settings: Record<string, unknown>;
-  plan: PlanLimits;
+  round: Round;
   /** What the user has chosen, once the engine has something else. */
   dollars: { burst_ask: unknown; daily_stop: unknown } | undefined;
   /** Keys that are only there for the agents on a plan. */
@@ -107,7 +122,7 @@ export class Plans {
         answers: {},
         silent: [],
         settings: { "providers.claude_plan.enabled": false },
-        plan: { burst_ask: null, daily_stop: null },
+        round: {},
         dollars: undefined,
         hidden: [],
         agents: {},
@@ -130,6 +145,24 @@ export class Plans {
         const isTheirs = said.agents[`${thing["agent_id"]}`] !== undefined;
         if (isTheirs && thing["cost"])
           thing["cost"] = { micro_usd: null, basis: "plan" };
+        const { question, end, waits } = said.round;
+        if (isTheirs && question && "reserve_micro_usd" in thing) {
+          const nothing = { used: null, limit: null, more: null };
+          Object.assign(thing, {
+            code: question.code,
+            reason: null,
+            reserve_micro_usd: null,
+            spent_micro_usd: null,
+            limit_micro_usd: null,
+            plan: question.plan
+              ? { ...nothing, resets_at: null, ...question.plan }
+              : null,
+          });
+        }
+        if (isTheirs && end && thing["state"] === "interrupted")
+          thing["end"] = { code: end, status: null, retry_at: null };
+        if (waits && "waits_for_place" in thing)
+          thing["waits_for_place"] = Object.keys(said.agents)[0];
         return thing;
       };
       const ready = new Set<string>();
@@ -168,11 +201,6 @@ export class Plans {
             Object.assign(result?.["value"] as Thing, said.settings);
             return { result };
           }
-          case "limits.get_plan":
-            return { result: said.plan };
-          case "limits.set_plan":
-            said.plan = { ...said.plan, ...params };
-            return { result: said.plan };
           case "limits.get":
             return said.dollars ? { result: said.dollars } : ask();
           case "limits.set":
@@ -312,12 +340,17 @@ export class Plans {
     return this.#set({ used: requests });
   }
 
+  /** What it says about rounds from now on, wherever the engine has said it. */
+  round(round: Round): Promise<void> {
+    return this.#set({ round });
+  }
+
   /** What there is now of what the engine doesn't have yet. */
-  async kept(): Promise<Pick<Said, "plan" | "settings" | "agents" | "asked">> {
+  async kept(): Promise<Pick<Said, "settings" | "agents" | "asked">> {
     return this.#goober.app.evaluate(() => {
       const { said } = globalThis as unknown as { said: Said };
-      const { plan, settings, agents, asked } = said;
-      return { plan, settings, agents, asked };
+      const { settings, agents, asked } = said;
+      return { settings, agents, asked };
     });
   }
 

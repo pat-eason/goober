@@ -433,6 +433,7 @@ function Going({
       burst={burst}
       now={now}
       next={next}
+      waits={find(burst.waits_for_place)}
     />
   );
 }

@@ -51,12 +51,6 @@ export const PLAN_TOOLS = {
 } as const satisfies Record<keyof typeof PLAN_NAMES, Runnable>;
 
 /**
- * The tool's own sign-in. It is all that Goober ever types for it, and nothing
- * that anybody wrote is part of it. Without more it signs in with the plan.
- */
-export const SIGN_IN: readonly string[] = [PROGRAMS.claude, "auth", "login"];
-
-/**
  * Set in somebody's shell, it gives the tool another folder for what it keeps. A
  * sign-in in a terminal is there then, and the engine doesn't look there.
  */

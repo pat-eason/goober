@@ -2,8 +2,13 @@
 // own messages are for whoever writes a client.
 
 import { LAYOUT_LIMITS } from "@goober/protocol";
+import { COMPANIES, yourPlan } from "../../settings/providers.ts";
 import { EngineError } from "../../shell/engine.ts";
+import { nameOf, PLAN_TOOLS } from "../../tools/names.ts";
 import { DRAG_IT_BACK, FOLDER } from "../../workspaces/words.ts";
+
+const TOOL = nameOf(PLAN_TOOLS.claude_plan);
+const PLAN = yourPlan("claude_plan");
 
 const KEYCHAIN =
   "The Mac Keychain didn't let Goober in. Unlock it, or allow Goober when macOS asks, and try again.";
@@ -501,6 +506,24 @@ const SENTENCES: Record<string, string> = {
   plan_used_up:
     "Your plan is used up for now, so nothing was written. Try again once it has usage again.",
   paid_by_plan: "Your plan pays for this model, so it has no price.",
+
+  // The program that answers for a Claude plan, and how it is signed in.
+  plan_off:
+    "You don't use that plan in Goober now. Use it again under Models and keys.",
+  plan_tool_missing: `Agents on ${PLAN} answer through ${TOOL}, and it isn't on this Mac. Install it and try again.`,
+  plan_tool_too_old: `The ${TOOL} on this Mac is too old for agents on ${PLAN}. Update it and try again.`,
+  plan_tool_not_original: `Goober only starts a ${TOOL} that is signed by ${COMPANIES.anthropic}, and this one isn't. A script that starts it isn't either. Install the original and try again.`,
+  plan_tool_not_safe: `Somebody else on this Mac can change your ${TOOL}, so Goober doesn't start it. Install it where only you can change it, and try again.`,
+  plan_tool_silent: `${TOOL} didn't say how it is signed in, so nothing was sent. Try again in a moment.`,
+  plan_signed_out: `${TOOL} isn't signed in, so nothing was sent. Sign in with your plan and try again.`,
+  plan_other_sign_in: `${TOOL} isn't signed in with a plan now, so nothing was sent. Sign in with your plan and try again.`,
+  plan_usage_credits:
+    "Your plan is used up. Going on uses your usage credits, which cost money, so nothing was sent.",
+  plan_pays_by_key: `${TOOL} would have paid with an API key and not with your plan. Goober stopped it before it had read anything. Sign in with your plan and try again.`,
+  plan_paid_by_key: `${TOOL} used an API key and not your plan, so this reply may have been paid with that key. Goober stopped it. Sign in with your plan and try again.`,
+  plan_tool_not_clean: `${TOOL} came with tools of its own, although Goober had asked for none, so Goober stopped it. Another version may help. Update it and try again.`,
+  plan_tool_not_allowed: `Your organization's settings for ${TOOL} don't allow what Goober needs. Ask whoever looks after them, or use another model.`,
+  plan_tool_unfit: `The ${TOOL} on this Mac doesn't take what Goober says to it. Another version may help. Update it and try again.`,
 
   // Settings.
   setting_unknown: "Goober's engine doesn't know this setting.",

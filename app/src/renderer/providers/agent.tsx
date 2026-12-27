@@ -16,7 +16,7 @@ import {
   useSetup,
 } from "./data.ts";
 import { useFacts } from "./place-facts.ts";
-import { CANT_READ, COUNTS, planTrouble, upper } from "./place-words.ts";
+import { CANT_READ, countsWords, planAway, upper } from "./place-words.ts";
 
 /**
  * On a plan nothing has a price, and there is no key to add. What such an agent
@@ -33,14 +33,16 @@ export function PlanPays({
   back: readonly string[];
 }) {
   const facts = useFacts({ look: plan === "claude_plan" });
-  const trouble = planTrouble(facts, plan);
+  const away = planAway(facts, plan);
   return (
     <Section title={`How ${name} pays`}>
       <div className="card how-it-pays">
         <span className="about">
           <span className="about-name">{upper(yourPlan(plan))}</span>
           <span className="note">
-            {trouble ? `${trouble.text} So ${name} can't answer.` : COUNTS}
+            {away
+              ? `${away.text} So ${name} can't answer.`
+              : countsWords(facts, plan)}
           </span>
           <span className="note">{CANT_READ(name)}</span>
         </span>

@@ -8,7 +8,7 @@ import { useKeyChanges } from "../nav/data/keys.ts";
 import type { AgentEntry } from "../nav/data/workspace.ts";
 import { useLimitOn, useModels, usePriceChanges } from "../providers/data.ts";
 import { useFacts } from "../providers/place-facts.ts";
-import { planTrouble } from "../providers/place-words.ts";
+import { planAway } from "../providers/place-words.ts";
 import { isPlan, LITELLM } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import type { Trouble } from "./needs.ts";
@@ -70,7 +70,7 @@ export function useTroubles(
 
   const found = new Map<string, Trouble>();
   for (const { id, provider } of agents) {
-    const trouble = isPlan(provider) && planTrouble(facts, provider);
+    const trouble = isPlan(provider) && planAway(facts, provider);
     if (trouble) found.set(id, trouble);
   }
   if (answer.state !== "answered") return found;

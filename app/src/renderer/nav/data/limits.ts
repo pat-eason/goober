@@ -3,45 +3,27 @@
 // that an agent needs has to be chosen before it is asked.
 
 import type {
+  PlanLimit,
+  PlanLimits,
   SetLimits,
+  SetPlanLimits,
   SpendLimit,
   SpendLimits,
   UsageToday,
 } from "@goober/protocol";
-import type { KnownMethod } from "../../../preload/calls.ts";
 import { isPlan } from "../../settings/providers.ts";
 import { call } from "../../shell/engine.ts";
-import { hasCode } from "./problems.ts";
-
-/** So many requests, or none. A reply is one, and each look at a file is one. */
-export type PlanLimit = "off" | { requests: number };
-
-/** Null is one that was never chosen, as with those in dollars. */
-export interface PlanLimits {
-  /** Once so many have gone out for one message, the next one asks first. */
-  burst_ask: PlanLimit | null;
-  /** No more of them on one day. */
-  daily_stop: PlanLimit | null;
-}
 
 /** Both pairs. Those in dollars came first, and have no name of their own. */
 export type Limits = SpendLimits & { plan: PlanLimits };
-export type ChangeLimits = SetLimits & { plan?: Partial<PlanLimits> };
-
-const GET_PLAN = "limits.get_plan" as KnownMethod;
-const SET_PLAN = "limits.set_plan" as KnownMethod;
-const NEVER: PlanLimits = { burst_ask: null, daily_stop: null };
+export type ChangeLimits = SetLimits & { plan?: SetPlanLimits };
 
 export async function askForLimits(): Promise<Limits> {
   const [dollars, plan] = await Promise.all([
     call("limits.get", {}),
-    call(GET_PLAN, {}).catch((error) => {
-      // An engine that knows no plans yet.
-      if (!hasCode(error, "bad_request")) throw error;
-      return NEVER;
-    }),
+    call("limits.get_plan", {}),
   ]);
-  return { ...dollars, plan: plan as unknown as PlanLimits };
+  return { ...dollars, plan };
 }
 
 export async function storeLimits({
@@ -49,7 +31,7 @@ export async function storeLimits({
   ...dollars
 }: ChangeLimits): Promise<void> {
   if (Object.keys(dollars).length > 0) await call("limits.set", dollars);
-  if (plan !== undefined) await call(SET_PLAN, plan as never);
+  if (plan !== undefined) await call("limits.set_plan", plan);
 }
 
 export type Unit = "dollars" | "requests";
@@ -85,10 +67,6 @@ export const areChosen = (
 export const isUntouched = (limits: Limits, units: readonly Unit[]): boolean =>
   units.every((unit) => pairOf(limits, unit).every((it) => it === null));
 
-/** Requests to plans, which are in none of the amounts. */
-export const planRequests = (used: object): number =>
-  (used as { plan_requests?: number }).plan_requests ?? 0;
-
 /** What counts toward the limit of a day. */
 export const usedToday = (today: UsageToday, unit: Unit): number =>
-  unit === "dollars" ? today.spent_micro_usd : planRequests(today);
+  unit === "dollars" ? today.spent_micro_usd : today.plan_requests;

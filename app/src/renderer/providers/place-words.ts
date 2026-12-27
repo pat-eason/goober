@@ -2,7 +2,9 @@
 // the settings both have it from here. A sentence about a coding tool takes the
 // name of the tool from tools/names.ts.
 
+import type { PlanUsedUp } from "@goober/protocol";
 import { plainName } from "../identifiers/names.tsx";
+import { untilAt } from "../inbox/later.ts";
 import {
   BEHIND,
   COMPANIES,
@@ -12,7 +14,7 @@ import {
   yourPlan,
 } from "../settings/providers.ts";
 import { nameOf, PLAN_NAMES, PLAN_TOOLS } from "../tools/names.ts";
-import type { Facts, PlaceId, Way } from "./places.ts";
+import { type Facts, isUsedUp, type PlaceId, type Way } from "./places.ts";
 
 const TOOL = nameOf(PLAN_TOOLS.claude_plan);
 const list = new Intl.ListFormat("en");
@@ -90,20 +92,41 @@ export interface Found {
   isSoft?: true;
 }
 
+/** "used up until 3:40 PM". No time is said that didn't come with it. */
+export const usedUpWords = (at: number | null, now = Date.now()): string =>
+  at !== null && at > now ? `used up ${untilAt(at, now)}` : "used up for now";
+
+/** The same for a plan that may have something left. */
+const usedUp = (used: PlanUsedUp | null): string | undefined =>
+  used !== null && isUsedUp(used) ? usedUpWords(used.resets_at) : undefined;
+
 function claudeWords(fact: Facts["claude_plan"]): Found {
   if (fact.is === "looking")
     return { text: `Looking for ${TOOL}`, isSoft: true };
-  if (fact.is === "ready")
+  if (fact.is === "ready") {
+    const { plan, used_up } = fact;
+    const kind = KINDS[plan ?? ""] ?? PLAN_NAMES.claude_plan;
+    const over = usedUp(used_up);
+    const signedIn = `${TOOL} is signed in with your ${kind} plan`;
+    if (over === undefined) return { text: `${signedIn}.` };
+    const pays = used_up?.credits === "allowed";
     return {
-      text: `${TOOL} is signed in with your ${KINDS[fact.plan ?? ""] ?? PLAN_NAMES.claude_plan} plan.`,
+      text: `${signedIn}. It is ${over}${pays ? ", and replies use your usage credits" : ""}.`,
     };
+  }
   switch (fact.why) {
     case "missing":
       return { text: `${TOOL} isn't on this Mac.`, isSoft: true };
     case "too_old":
       return { text: `${TOOL} is too old for this.` };
-    case "refused":
-      return { text: `The ${TOOL} on this Mac isn't the original one.` };
+    case "not_original":
+      return {
+        text: `Your ${TOOL} isn't signed by ${COMPANIES.anthropic}, so Goober doesn't start it.`,
+      };
+    case "not_safe":
+      return {
+        text: `Somebody else on this Mac can change your ${TOOL}, so Goober doesn't start it.`,
+      };
     case "unclear":
       return { text: `Goober can't tell whether ${TOOL} is signed in.` };
     case "signed_out":
@@ -167,16 +190,22 @@ export const foundWords = (
   litellm: liteLlmWords(facts.litellm),
 });
 
+/** Beside a plan that agents have: what its replies count toward, if any come. */
+export function countsWords({ claude_plan }: Facts, plan: PlanId): string {
+  const over =
+    plan === "claude_plan" && claude_plan.is === "ready"
+      ? usedUp(claude_plan.used_up)
+      : undefined;
+  return over === undefined ? COUNTS : `It is ${over}.`;
+}
+
 /** Why agents with this plan can't answer. The engine looks again by itself. */
-export interface PlanTrouble {
+export interface PlanAway {
   code: "plan_off" | "plan_away";
   text: string;
 }
 
-export function planTrouble(
-  facts: Facts,
-  plan: PlanId,
-): PlanTrouble | undefined {
+export function planAway(facts: Facts, plan: PlanId): PlanAway | undefined {
   const { is, chosen } = facts[plan];
   // Whoever isn't signed in with ChatGPT hasn't turned it off.
   if (!chosen && (plan === "claude_plan" || is === "ready"))
@@ -208,6 +237,7 @@ export const WAY_WORDS: Readonly<Record<Way, string>> = {
   change_sign_in: "Sign in with a plan",
   get: "How to get it",
   update: "How to update it",
+  install: "How to install it",
   look_again: "Look again",
   continue: `Continue with ${PLAN_NAMES.chatgpt}`,
   add_key: "Add a key",

@@ -3,8 +3,8 @@
 // it there, has the user chosen it, and which way leads on. What each of them is
 // called and what was found is said in place-words.ts, and place-facts.ts asks.
 
+import type { ClaudePlanState, PlanUsedUp } from "@goober/protocol";
 import { type Company, isPlan, LITELLM } from "../settings/providers.ts";
-import type { ClaudePlanState } from "./claude-plan.ts";
 
 /** In the order that they are shown in. The plans have their ids as providers. */
 export const PLACES = ["claude_plan", "chatgpt", "keys", "litellm"] as const;
@@ -27,12 +27,14 @@ type Fact<There, Why> = { chosen: boolean } & (
 
 export interface Facts {
   claude_plan: Fact<
-    { plan: ClaudePlanState["plan"] },
+    // Used up, it is still there: it has usage again before long.
+    Pick<ClaudePlanState, "plan" | "used_up">,
     {
       why:
         | "missing"
         | "too_old"
-        | "refused"
+        | "not_original"
+        | "not_safe"
         | "unclear"
         | "signed_out"
         | "pays_with_key"
@@ -51,6 +53,12 @@ export interface Facts {
   >;
 }
 
+/** `install` is for a tool that is there and can't stay as it is. */
+const MAKER_WAYS = ["get", "update", "install"] as const;
+export type MakerWay = (typeof MAKER_WAYS)[number];
+export const isMakerWay = (way: Way): way is MakerWay =>
+  (MAKER_WAYS as readonly Way[]).includes(way);
+
 /** What the one button of a place does. */
 export type Way =
   | "use"
@@ -59,8 +67,7 @@ export type Way =
   /** The same, for somebody who pays in another way now. */
   | "change_sign_in"
   /** To the pages of whoever makes the tool. */
-  | "get"
-  | "update"
+  | MakerWay
   | "look_again"
   /** In the browser. */
   | "continue"
@@ -80,7 +87,8 @@ type ClaudeWhy = Extract<Facts["claude_plan"], { is: "away" }>["why"];
 const CLAUDE_WAYS: Record<ClaudeWhy, Way> = {
   missing: "get",
   too_old: "update",
-  refused: "get",
+  not_original: "install",
+  not_safe: "install",
   unclear: "look_again",
   signed_out: "sign_in",
   pays_with_key: "change_sign_in",
@@ -114,7 +122,8 @@ export const choicesOf = (facts: Facts): Choice[] =>
   }));
 
 /** Those that lead out of the app, or that only ask once more. */
-const ELSEWHERE: ReadonlySet<Way> = new Set(["get", "update", "look_again"]);
+const isElsewhere = (way: Way): boolean =>
+  isMakerWay(way) || way === "look_again";
 
 /**
  * The one whose button stands out: the first that is ready, or else the first
@@ -124,8 +133,12 @@ const ELSEWHERE: ReadonlySet<Way> = new Set(["get", "update", "look_again"]);
 export function mainOf(choices: readonly Choice[]): PlaceId | undefined {
   const first = choices.find(({ is }) => is !== "away");
   if (first !== undefined) return first.is === "ready" ? first.id : undefined;
-  return choices.find(({ way }) => way && !ELSEWHERE.has(way))?.id;
+  return choices.find(({ way }) => way && !isElsewhere(way))?.id;
 }
+
+/** Until the time that came with it, or until somebody hears otherwise. */
+export const isUsedUp = ({ resets_at: at }: PlanUsedUp): boolean =>
+  at === null || at > Date.now();
 
 /**
  * Those that agents can use: chosen, and there. One that is still looked for
@@ -152,16 +165,18 @@ export function claudeFact(
   switch (state.tool) {
     case "missing":
     case "too_old":
-    case "refused":
+    case "not_original":
+    case "not_safe":
       return away(state.tool);
     case "silent":
       return away("unclear");
     case "ready":
       break;
   }
+  const { plan, used_up } = state;
   switch (state.sign_in) {
     case "plan":
-      return { is: "ready", plan: state.plan, chosen };
+      return { is: "ready", plan, used_up, chosen };
     case "none":
       return away("signed_out");
     case "key":
