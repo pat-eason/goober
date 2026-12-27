@@ -870,7 +870,12 @@ test("project_page_replaced: a project goes on in its session, and its page is t
   ]);
   expect(await actions()).toEqual(["Rebuild", "Check again", "Forget it"]);
   await rename(`${pathOf(project)}-away`, pathOf(project));
-  await button(page, "Check again").click();
+  // Goober can notice by itself while the pointer is on its way.
+  await button(page, "Check again")
+    .click({ timeout: 5000 })
+    .catch(async (error) => {
+      if ((await panel(page).count()) > 0) throw error;
+    });
   await expect(panel(page)).toHaveCount(0);
 
   await button(page, "Move workspace to the Trash").click();
