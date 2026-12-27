@@ -65,7 +65,8 @@ pub struct Refs {
     /// The branch that the remote repository calls its own, or else the current
     /// one.
     pub suggested: Option<String>,
-    /// The names of the remotes that the settings have.
+    /// The names of the remotes that the settings have. First is the one that the
+    /// current branch follows, then `origin`.
     pub remotes: Vec<String>,
     /// The branches that have a worktree, and the folder of that as git has it.
     pub checked_out: Vec<(String, String)>,
@@ -252,10 +253,31 @@ impl Git {
         refs.checked_out.truncate(REFS);
         refs.remotes = self.remotes(repository).await?;
         refs.current = self.current_branch(repository).await?;
+        let followed = self.followed(repository, refs.current.as_deref()).await?;
+        let place = |name: &String| (*name != followed, name != "origin");
+        refs.remotes.sort_by_key(place);
         let remote = self.symbolic_ref(repository, ORIGINS_OWN);
         let remote = remote.await?.filter(|name| refs.names.contains(name));
         refs.suggested = remote.or_else(|| refs.current.clone());
         Ok(refs)
+    }
+
+    /// The remote of the branch that this one follows. Empty when there is none.
+    async fn followed(
+        &self,
+        repository: &Repository,
+        branch: Option<&str>,
+    ) -> Result<String, Refused> {
+        let Some(branch) = branch else {
+            return Ok(String::new());
+        };
+        let question = ["for-each-ref", "--format=%(upstream:remotename)", branch];
+        let asked = self.ask(repository.about(), Takes::Look, &question, Vec::new());
+        let answer = asked.await?;
+        let name = answer
+            .lines()
+            .and_then(|it| it.first().map(|it| (*it).to_owned()));
+        Ok(name.unwrap_or_default())
     }
 
     async fn remotes(&self, repository: &Repository) -> Result<Vec<String>, Refused> {

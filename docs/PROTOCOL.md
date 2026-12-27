@@ -418,7 +418,10 @@ An event about a change says what was there before: `previous_channel_id`,
 `project.set_agents` replaces the agents that are in one project beside those of
 its channel, and `agents` of a `Project` has them in the order given. A session
 that is created without `agents` gets the channel's and then the project's own,
-each once and at most 16 in all. The lead agent is the channel's.
+each once and at most 16 in all. The lead agent is the channel's. With none of them
+there it is refused with `agents_required`. With `agents: []` nobody takes part, which
+is enough to work there with a coding tool. A message in it gets `nobody_to_answer`
+until somebody has joined with `session.add_agent`.
 
 They belong to the project. They go with it into another channel, and closing,
 reopening and purging it leave them as they are. An agent that is archived keeps
@@ -605,7 +608,9 @@ starts from. Goober never deletes a branch that was there before.
 In `RepositoryRefs`, `checked_out` says which branches have a worktree and in
 which folder. Those can't be opened, because git lets one worktree have a branch.
 `remotes` has the names of the remotes, which can have a slash in them, to tell
-what a branch of one would be called here.
+what a branch of one would be called here. The one that the current branch follows
+comes first, and then `origin`. When two have a branch of the same name, a client
+should offer the one of the first.
 
 ### From `creating` to `ready`
 
@@ -626,10 +631,11 @@ how it goes on; each has the workspace as its entity:
 When `project.create` fails, nothing is left of the project, its folder or its
 branch. The one exception is `workspace.create_failed`: git could not finish, and
 what it made cannot be removed safely. Then there is an answer without an error,
-and the project stays so that the user can find the folder. It is the same when a
-session has begun in the project by then: what was said stays, and the workspace
-is `missing`. An engine that ends in the middle leaves the same state for the next
-one, whether there is a session or not.
+and the project stays so that the user can find the folder. It is the same when
+something was said or done in the project by then: that stays, and the workspace is
+`missing`. A session in which nobody has said or started anything goes with the
+project, and a `session.taken_back` tells so. An engine that ends in the middle
+leaves the same state for the next one, whatever there is in the project.
 
 Such a workspace is `unmade` in its `SetupLog`. `failure` says why, and `text` has
 what git printed, with `~` for the home folder. `workspace.recover` makes it with

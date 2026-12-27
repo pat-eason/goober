@@ -663,7 +663,8 @@ pub struct CreateSession {
     #[serde(default)]
     pub title: Option<String>,
     /// Left out, they are those of the channel and of the project that are not
-    /// archived.
+    /// archived, and there has to be one. With an empty list nobody takes part
+    /// yet.
     #[serde(default)]
     pub agents: Option<Vec<String>>,
     /// One of the agents. Left out, it is the channel's if that one takes part,

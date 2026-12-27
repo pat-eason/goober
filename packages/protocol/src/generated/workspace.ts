@@ -157,7 +157,8 @@ export type CreateSession = {
   title?: string;
   /**
    * Left out, they are those of the channel and of the project that are not
-   * archived.
+   * archived, and there has to be one. With an empty list nobody takes part
+   * yet.
    */
   agents?: Array<string>;
   /**

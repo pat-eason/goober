@@ -116,7 +116,10 @@ export function openable(
   return [...here, ...fetched];
 }
 
-/** Which one is meant by what somebody typed or pasted. */
+/**
+ * Which one is meant by what somebody typed or pasted. When two remotes have it,
+ * the one of the first: the engine puts the one first that is followed here.
+ */
 export function branchMeant(
   typed: string,
   names: readonly string[],
@@ -138,11 +141,17 @@ function fetched(
   names: readonly string[],
   remotes: readonly string[],
 ): string | undefined {
-  const found = names.find(
-    (full) =>
-      full.startsWith(FETCHED) &&
-      (full === FETCHED + name || localName(full, remotes) === name),
-  );
+  const all = [
+    // In full, it can only be this one.
+    FETCHED + name,
+    ...remotes.map((remote) => `${FETCHED}${remote}/${name}`),
+  ];
+  const found =
+    all.find((full) => names.includes(full)) ??
+    // Of a remote that is not in the settings any more.
+    names.find(
+      (full) => full.startsWith(FETCHED) && localName(full, remotes) === name,
+    );
   if (found === undefined) return undefined;
   const here = LOCAL + localName(found, remotes);
   return names.includes(here) ? here : found;

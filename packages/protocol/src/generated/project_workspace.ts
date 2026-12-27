@@ -149,7 +149,9 @@ export type RepositoryRefs = {
   suggested: string | null;
   /**
    * The names of the remotes. One can have a slash in it, so these tell where
-   * the name of a branch begins in `refs/remotes/`.
+   * the name of a branch begins in `refs/remotes/`. First is the one that the
+   * current branch follows, then `origin`. When two have a branch of the same
+   * name, the first one is usually meant.
    */
   remotes: Array<string>;
   /**

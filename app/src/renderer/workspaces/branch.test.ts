@@ -99,6 +99,16 @@ test("what a branch of a remote is called here", () => {
   expect(localName("refs/remotes/gone/a/b", [])).toBe("a/b");
 });
 
+test("when two remotes have a branch, the first of the remotes is meant", () => {
+  const both = ["refs/remotes/fork/pay", "refs/remotes/origin/pay"];
+  const meant = (typed: string, ...remotes: string[]) =>
+    branchMeant(typed, both, remotes);
+  expect(meant("pay", "origin", "fork")).toBe("refs/remotes/origin/pay");
+  expect(meant("pay", "fork", "origin")).toBe("refs/remotes/fork/pay");
+  expect(meant("fork/pay", "origin", "fork")).toBe("refs/remotes/fork/pay");
+  expect(meant("pay")).toBe("refs/remotes/fork/pay");
+});
+
 test("what can be opened: each branch once, and nothing that hides something", () => {
   const all = [...names, "refs/heads/a\u{202e}b"];
   expect(openable(all, remotes)).toEqual([

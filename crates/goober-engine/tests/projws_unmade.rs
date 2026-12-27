@@ -18,7 +18,7 @@ use common::wait_for;
 use delivery::Follower;
 use layout::Arrange;
 use nix::sys::signal::{Signal, killpg};
-use projws::{Scene, commit, git, path, state, write};
+use projws::{Scene, commit, git, path, say, state, write};
 use serde_json::{Value, json};
 use workspace::{App, id};
 
@@ -75,7 +75,8 @@ fn begin(scene: &mut Scene, filter: &Filter, params: Value) -> String {
         scene.app.query(sql).into_iter().flatten().next()
     });
     wait_for("git to fill it", || filter.group.exists().then_some(()));
-    scene.app.new_session(&project);
+    let session = scene.app.new_session(&project);
+    say(&mut scene.app, &session);
     // Who asked can go away meanwhile. It is made all the same.
     drop(other);
     project

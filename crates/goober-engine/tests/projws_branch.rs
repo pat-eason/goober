@@ -18,7 +18,7 @@ use std::thread;
 use common::wait_for;
 use delivery::Follower;
 use layout::Arrange;
-use projws::{Scene, commit, differences, git, path, snapshot, state, try_git, write};
+use projws::{Scene, commit, differences, git, path, say, snapshot, state, try_git, write};
 use serde_json::{Value, json};
 use workspace::{App, id};
 
@@ -275,6 +275,18 @@ fn existing_branch_of_a_remote_with_an_odd_name() {
     let refs = json!({"id": repository});
     let refs = scene.app.call("repository.refs", refs);
     assert_eq!(refs["remotes"], json!(["team/a.b", "team"]));
+
+    // The usual one comes first, and before it only the one of the branch that is
+    // checked out.
+    git(&main, &["remote", "add", "origin", "/nowhere"]);
+    let remotes = |scene: &mut Scene| {
+        let refs = scene.app.call("repository.refs", json!({"id": repository}));
+        refs["remotes"].clone()
+    };
+    assert_eq!(remotes(&mut scene), json!(["origin", "team/a.b", "team"]));
+    git(&main, &["config", "branch.main.remote", "team"]);
+    git(&main, &["config", "branch.main.merge", "refs/heads/main"]);
+    assert_eq!(remotes(&mut scene), json!(["team", "origin", "team/a.b"]));
     let refs = git(&main, &["for-each-ref"]);
     let config = fs::read(main.join(".git/config")).expect("reads");
     let code = scene.refused(&repository, "Two", existing("team/a.b/y"));
@@ -422,7 +434,10 @@ fn a_project_that_is_used_before_its_folder_is_there() {
     let mut scene = Scene::new();
     let (main, repository) = scene.repository("shop");
     let go = a_filter_that_fails(&scene, &main);
-    for is_talked_in in [false, true] {
+    let sage = scene.app.agent("sage");
+    let texts = scene.app.query("SELECT count(*) FROM content");
+    for used in ["", "sessions", "message"] {
+        let is_begun = used == "message";
         let _ = fs::remove_file(&go);
         let params = scene.params(&repository, "One", json!({}));
         let (answer, project) = thread::scope(|scope| {
@@ -436,15 +451,29 @@ fn a_project_that_is_used_before_its_folder_is_there() {
             });
             let place = json!({ "new": project });
             scene.app.set(&place, layout::stack(&[]));
-            if is_talked_in {
+            // A session is a place to begin in. Its name, its agents and its
+            // tabs are nothing that anybody would miss.
+            if used == "sessions" {
+                let new = json!({"project_id": project, "title": "One", "agents": []});
+                let session = id(&scene.app.value("session.create", new));
+                let named = json!({"id": session, "title": "wombat"});
+                scene.app.value("session.rename", named);
+                let joins = json!({"session_id": session, "agent_id": sage});
+                scene.app.value("session.add_agent", joins);
+                let place = json!({ "session": session });
+                scene.app.set(&place, layout::stack(&[]));
                 scene.app.new_session(&project);
+            }
+            if is_begun {
+                let session = scene.app.new_session(&project);
+                say(&mut scene.app, &session);
             }
             write(&go, "");
             (asked.join().expect("no panic"), project)
         });
         let left = "SELECT (SELECT count(*) FROM project), (SELECT count(*) FROM session),
-            (SELECT count(*) FROM work_layout WHERE place_kind = 'new')";
-        if is_talked_in {
+            (SELECT count(*) FROM work_layout), (SELECT count(*) FROM session_agent)";
+        if is_begun {
             let made = &answer["result"]["value"];
             assert_eq!(id(made), project, "{answer}");
             assert_eq!(state(made), "missing");
@@ -452,7 +481,9 @@ fn a_project_that_is_used_before_its_folder_is_there() {
             assert_eq!(scene.app.query(left)[0][..2], ["1", "1"]);
         } else {
             assert_eq!(answer["error"]["code"], "checkout_filter_failed");
-            assert_eq!(scene.app.query(left), [["0", "0", "0"]]);
+            assert_eq!(scene.app.query(left), [["0", "0", "0", "0"]], "{used}");
+            let now = scene.app.query("SELECT count(*) FROM content");
+            assert_eq!(now, texts, "{used}");
         }
         assert_eq!(git(&main, &["branch", "--list", "goober/*"]), "");
         assert_eq!(scene.app.call("test.rebuild", json!({})), true);

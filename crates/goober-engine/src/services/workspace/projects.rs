@@ -8,6 +8,7 @@ use goober_protocol::workspace::{
 };
 use goober_store::{Actor, ContentKind, Id, LayoutPlace, NewEvent, Row, RowChange, Value, WriteTx};
 
+use super::begun::is_begun;
 use super::error::not_found;
 use super::folders::{Folder, clear_of, overlap};
 use super::provision::{NewProject, Worktree};
@@ -188,7 +189,7 @@ impl Workspace {
             let (id, code) = (project.clone(), failed.code().to_owned());
             let its = workspace.clone();
             let taken_back = self.write(move |tx| {
-                if is_talked_in(tx, &id)? {
+                if is_begun(tx, &id)? {
                     stay_without_folder(tx, &its, &code)?;
                     return Ok(false);
                 }
@@ -448,17 +449,6 @@ fn record(
     Ok(())
 }
 
-/// Whether a session has begun in it. Talking needs no folder, so nobody has to
-/// wait for that.
-fn is_talked_in(db: &impl Rows, project: &Id) -> Result<bool, WorkspaceError> {
-    let session = db.one(
-        "SELECT 1 FROM session WHERE project_id = ?1 LIMIT 1",
-        [project.as_str()],
-        |_| Ok(()),
-    )?;
-    Ok(session.is_some())
-}
-
 /// For a worktree that could not be made while somebody was writing in the
 /// project already. What was said stays, and the folder is missing.
 fn stay_without_folder(
@@ -486,9 +476,34 @@ fn stay_without_folder(
     Ok(())
 }
 
-/// Undo [`record`] for a worktree that could not be made.
+/// Undo [`record`] for a worktree that could not be made, with the sessions in
+/// which nobody has begun anything.
 fn take_back(tx: &mut WriteTx<'_>, actor: Actor, project: &Id) -> Result<(), WorkspaceError> {
-    let texts = purge::own_texts(tx, project)?;
+    let mut texts = purge::own_texts(tx, project)?;
+    let sessions = tx.rows(
+        "SELECT id FROM session WHERE project_id = ?1 ORDER BY created_seq",
+        [project.as_str()],
+        |row| row.get::<_, String>(0),
+    )?;
+    for session in sessions {
+        let session = Id::parse(&session)?;
+        texts.extend(purge::every_text(
+            tx,
+            "session",
+            session.as_str(),
+            "title_content_id",
+        )?);
+        tx.forget_work_layout(&LayoutPlace::Session(session.clone()))?;
+        tx.append(
+            NewEvent::new(actor, "session.taken_back", "session", &session)
+                .data("project_id", project)
+                .row(RowChange::delete(
+                    "session_agent",
+                    [("session_id", (&session).into())],
+                ))
+                .row(RowChange::delete("session", [("id", (&session).into())])),
+        )?;
+    }
     // What a window has arranged for the session that it does not have yet.
     tx.forget_work_layout(&LayoutPlace::New(project.clone()))?;
     tx.append(

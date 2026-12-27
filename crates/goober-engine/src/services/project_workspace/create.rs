@@ -15,8 +15,8 @@
 //!
 //! When a step fails, what was made is taken back, and then the rows are. If
 //! something cannot be taken back, the rows stay as well: they are what tells
-//! the user where it is. They also stay when the user has begun a session by
-//! then, and `workspace.recover` tries it again.
+//! the user where it is. They also stay when the user has said or started
+//! something there by then, and `workspace.recover` tries it again.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
