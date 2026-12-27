@@ -27,7 +27,7 @@ interface SessionProps
   > {
   session: Session;
   project: Project;
-  /** In the header, before what it has cost. */
+  /** In the header, after what it has cost. */
   tools?: ReactNode;
 }
 
@@ -74,12 +74,13 @@ export function SessionScreen({
           </Button>
         )}
         <div className="session-end">
-          {tools}
+          {/* Not beside the handoff, which it would seem to be the price of. */}
           <SessionCost
             conversation={conversation}
             session={id}
             writing={burst?.state === "running"}
           />
+          {tools}
           <ButtonLink
             weight="quiet"
             href={placeOf.sessionSettings(id)}

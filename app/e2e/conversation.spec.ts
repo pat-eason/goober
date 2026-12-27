@@ -657,7 +657,7 @@ test("chat_polish: one amount is said once, in one way", async ({ ws }) => {
     await ws.quiet(session);
   };
   const costs = page.locator(".message-cost .amount");
-  const total = page.locator(".session-cost");
+  const total = page.locator(".session-cost .code");
   const today = page.locator(".today .code");
   const shown = async (place: Locator) =>
     (await place.innerText()).replace(/ of .*$/, "").toLowerCase();

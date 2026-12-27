@@ -100,8 +100,11 @@ export function SessionCost({
       className="session-cost"
       title={`This session has cost ${writing ? "up to " : ""}${showDollars(cost_micro_usd)}${unpriced > 0 ? `, and ${replies(unpriced)}` : ""}`}
     >
-      {writing && "up to "}
-      {soFar(cost_micro_usd, unpriced, writing)}
+      <span className="word">Session</span>{" "}
+      <span className="code">
+        {writing && "up to "}
+        {soFar(cost_micro_usd, unpriced, writing)}
+      </span>
     </span>
   );
 }
