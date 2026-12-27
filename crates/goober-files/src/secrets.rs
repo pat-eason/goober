@@ -234,7 +234,7 @@ mod tests {
             "secrets.rs",
             "secrets",
             "oauth.json",
-            "auth.jsonl",
+            "secrets.jsonl",
             "monkey",
             "key",
             "keys/pem.rs",
