@@ -447,22 +447,22 @@ mod tests {
 
     #[test]
     fn a_home_folder_is_not_named() {
-        let home = Some(Path::new("/Users/ada"));
+        let home = Some(Path::new("/homes/ada"));
         for (text, short) in [
-            ("fatal: /Users/ada/shop/.git", "fatal: ~/shop/.git"),
-            ("'/Users/ada' and '/Users/ada/x'", "'~' and '~/x'"),
-            ("file:///Users/ada/x", "file://~/x"),
+            ("fatal: /homes/ada/shop/.git", "fatal: ~/shop/.git"),
+            ("'/homes/ada' and '/homes/ada/x'", "'~' and '~/x'"),
+            ("file:///homes/ada/x", "file://~/x"),
             // Somebody else's, and none at all.
-            ("/Users/adam/x", "/Users/adam/x"),
-            ("/Users/ada-old/x", "/Users/ada-old/x"),
-            ("/Volumes/Users/ada/x", "/Volumes/Users/ada/x"),
+            ("/homes/adam/x", "/homes/adam/x"),
+            ("/homes/ada-old/x", "/homes/ada-old/x"),
+            ("/Volumes/homes/ada/x", "/Volumes/homes/ada/x"),
             ("nothing", "nothing"),
         ] {
             assert_eq!(without_home(text, home), short);
         }
-        let text = "/Users/ada/x";
+        let text = "/homes/ada/x";
         assert_eq!(without_home(text, None), text);
         assert_eq!(without_home(text, Some(Path::new("/"))), text);
-        assert_eq!(without_home(text, Some(Path::new("/Users/ada/"))), "~/x");
+        assert_eq!(without_home(text, Some(Path::new("/homes/ada/"))), "~/x");
     }
 }
