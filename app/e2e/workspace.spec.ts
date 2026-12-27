@@ -1032,13 +1032,13 @@ test("worktree: each state is one line, and follows the engine", async ({
     trashed: "is in the Trash",
     forgotten: "doesn't know",
   };
-  for (const settings of ["", "/settings"]) {
+  for (const at of ["page", "settings"]) {
     // The page of the project has a heading for it, and other pages a line.
-    if (settings === "") said.missing = "folder is gone";
+    if (at === "page") said.missing = "folder is gone";
     else said.missing = "isn't where it was";
-    await page.evaluate((settings) => {
-      location.hash = `#/projects/project/p${settings}`;
-    }, settings);
+    await page.evaluate((at) => {
+      location.hash = `#/projects/project/p/${at}`;
+    }, at);
     for (const [state, words] of Object.entries(said)) {
       engine.workspace = state as WorkspaceState;
       engine.seq++;

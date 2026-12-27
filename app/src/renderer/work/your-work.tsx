@@ -8,6 +8,7 @@ import { placeOf } from "../nav/places.ts";
 import { useGoingOn } from "./going-on.ts";
 import { askedOf, useKnowsRuns, useWork } from "./lines.ts";
 import { type Line, WorkLine, WorkList } from "./list.tsx";
+import { NewWork } from "./new-work.tsx";
 import { QUIET_RANK } from "./state.ts";
 import { WORK } from "./words.ts";
 
@@ -41,7 +42,10 @@ export function YourWork() {
   const asked = askedOf(shown);
   return (
     <section className="home-work" aria-labelledby={heading}>
-      <h2 id={heading}>{WORK}</h2>
+      <div className="home-work-head">
+        <h2 id={heading}>{WORK}</h2>
+        <NewWork />
+      </div>
       <div aria-busy={!isKnown}>
         <WorkList>
           {shown.map((line) => (

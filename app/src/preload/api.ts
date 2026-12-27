@@ -183,8 +183,25 @@ export interface GooberApi {
 /** `show` is the id of something that waits. */
 export type Notified = { show: string } | { failed: true };
 
+/** The first eight tabs of a session, and the last one. */
+export const TAB_CHOICES = [
+  "tab_1",
+  "tab_2",
+  "tab_3",
+  "tab_4",
+  "tab_5",
+  "tab_6",
+  "tab_7",
+  "tab_8",
+  "last_tab",
+] as const;
+export type TabChoice = (typeof TAB_CHOICES)[number];
+
 /** What the menu of the app has for the page to do. */
 export type MenuChoice =
+  | TabChoice
+  | "next_session"
+  | "previous_session"
   | "settings"
   | "new_session"
   | "home"

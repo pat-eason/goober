@@ -28,6 +28,7 @@ import { call } from "../shell/engine.ts";
 import { SlotGate } from "../shell/slots.tsx";
 import type { Runnable } from "../tools/names.ts";
 import { useUsualTool } from "../tools/usual.ts";
+import { startWork } from "../workspaces/when-ready.ts";
 import type { Area } from "./data/area.ts";
 import { useArea, useOnDisplay } from "./data/areas.ts";
 import { newIds } from "./data/ids.ts";
@@ -38,8 +39,8 @@ import { canUndo, type Made, makeMove, undoMove } from "./drag/moves.ts";
 import type { PreviewProps } from "./drag/preview.tsx";
 import { tellOf, useUndoKey } from "./drag/undo.ts";
 import { isolated, landedWords, movedWords } from "./drag/words.ts";
-import { useKeptFocus, useKeys } from "./keyboard.ts";
-import type { AreaAction } from "./keys.ts";
+import { useHeldCommand, useKeptFocus, useKeys } from "./keyboard.ts";
+import { type AreaAction, keyOfTab } from "./keys.ts";
 import {
   type Doubt,
   factsOf,
@@ -47,8 +48,7 @@ import {
   kindOf,
   useFacts,
 } from "./kinds/kinds.ts";
-import { goOnWith, startRun, tellWhyNot } from "./kinds/start-run.ts";
-import { startTerminal } from "./kinds/terminal.tsx";
+import { goOnWith, tellWhyNot } from "./kinds/start-run.ts";
 import { keepFile } from "./layout/open.ts";
 import {
   type Divider,
@@ -267,20 +267,12 @@ function Panes({
   // One after the other, so that several quick key presses open several.
   const starting = useRef(Promise.resolve<unknown>(undefined));
   const start = (where: OpenWhere) => {
-    const next = () => tell(startTerminal(area, project, where));
+    const next = () => startWork(area, project, "terminal", where);
     starting.current = starting.current.then(next);
   };
 
   const usualTool = useUsualTool(project);
-  const startTool = (tool: Runnable) => {
-    if (project === undefined) {
-      toast({ text: "A coding tool works in a project. Open one first." });
-      return;
-    }
-    startRun(area, project, tool, "pane_in_use").catch((error) =>
-      tellWhyNot(tool, error),
-    );
-  };
+  const startTool = (tool: Runnable) => void startWork(area, project, tool);
   const goOn = (run: CodingRun) =>
     void goOnWith(area, run.id).catch((error) => tellWhyNot(run.tool, error));
 
@@ -490,6 +482,15 @@ function Panes({
     show(next, !isInRow);
     if (isInRow) focusTab(idOf(next));
   };
+  /** Those on the screen, from the first pane to the last. */
+  const inReach = shown.panes.flatMap(({ stack }) => stack.tabs);
+  const goToNumber = (at: number) => {
+    const tab = inReach.at(at);
+    if (!tab) return;
+    const isInRow = front !== undefined && keyboardAt(front) === "row";
+    show(tab, !isInRow);
+    if (isInRow) focusTab(idOf(tab));
+  };
   const reorder = (by: -1 | 1) => {
     const to = front && !isNarrow && stepInRow(layout, front.id, by);
     if (to)
@@ -500,6 +501,15 @@ function Panes({
   };
 
   const act: Record<AreaAction, () => void> = {
+    tab_1: () => goToNumber(0),
+    tab_2: () => goToNumber(1),
+    tab_3: () => goToNumber(2),
+    tab_4: () => goToNumber(3),
+    tab_5: () => goToNumber(4),
+    tab_6: () => goToNumber(5),
+    tab_7: () => goToNumber(6),
+    tab_8: () => goToNumber(7),
+    last_tab: () => goToNumber(-1),
     new_terminal: () => start("pane_in_use"),
     new_run: () => startTool(usualTool),
     split_right: () => start("split_right"),
@@ -525,6 +535,7 @@ function Panes({
     list: () => open({ is: "list", at: atRow(".tab-more"), start: undefined }),
   };
   useKeys(act, front !== undefined);
+  const showsNumbers = useHeldCommand();
 
   // The keyboard ----------------------------------------------------------------
 
@@ -619,6 +630,13 @@ function Panes({
             tip={tips.open && { id: tipId, tab: tips.open.id }}
             idOf={idOf}
             tips={tips}
+            keyOf={({ id }) =>
+              keyOfTab(
+                inReach.findIndex((tab) => tab.id === id),
+                inReach.length,
+              )
+            }
+            showsNumbers={showsNumbers}
             show={show}
             close={close}
             menu={stack.id === inUse ? overlay?.is : undefined}

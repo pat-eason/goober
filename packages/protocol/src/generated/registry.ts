@@ -367,6 +367,15 @@ export const SETTINGS = {
     user_only: false,
     undoable: true,
   },
+  "workspaces.last_choices": {
+    group: "workspaces",
+    type: "last_choices",
+    opens: ["claude", "codex", "terminal", "talk"],
+    most: 200,
+    tool_access: "none",
+    user_only: false,
+    undoable: false,
+  },
   "links.allowed_sites": {
     group: "links",
     type: "hosts",
@@ -532,6 +541,14 @@ export interface SettingValues {
   "mcp.enabled": boolean;
   workspaces_root: string | null;
   "workspaces.setup_minutes": number;
+  "workspaces.last_choices": Record<
+    string,
+    {
+      opens?: "claude" | "codex" | "terminal" | "talk";
+      prefix?: string;
+      base?: string;
+    }
+  >;
   "links.allowed_sites": string[];
   "litellm.address": string | null;
   "litellm.auth": "undecided" | "kept" | "not_needed";

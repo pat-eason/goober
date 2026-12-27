@@ -157,7 +157,8 @@ export type CreateSession = {
   title?: string;
   /**
    * Left out, they are those of the channel and of the project that are not
-   * archived.
+   * archived, and there has to be one. With an empty list nobody takes part
+   * yet.
    */
   agents?: Array<string>;
   /**
@@ -288,6 +289,13 @@ export type NewWorktree = {
    * Left out, it is named after the project.
    */
   branch?: string;
+  /**
+   * Instead of a new branch, one that is there: the name of a branch or of a
+   * branch of a remote, short or in full. For the second kind git makes a
+   * branch of the same name that follows it. Neither `base_ref` nor `branch`
+   * may be there with it.
+   */
+  existing_branch?: string;
   setup: Setup;
 };
 

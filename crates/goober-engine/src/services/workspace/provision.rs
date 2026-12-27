@@ -12,9 +12,11 @@
 //! 3. [`PlannedWorktree::create`] makes it and moves the workspace on to its
 //!    next state with events of its own.
 //! 4. If that fails, the project is taken back and its text is purged, so the
-//!    client finds nothing but the error.
+//!    client finds nothing but the error. One with a session by then stays, with
+//!    a workspace that is `missing`.
 //!
-//! Before a project is purged, [`Provisioner::let_go`] is asked.
+//! Before a project is purged, and after one was taken back,
+//! [`Provisioner::let_go`] is asked.
 
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -51,9 +53,9 @@ pub trait Provisioner: Send + Sync {
     /// is kept until the worktree is made or given up.
     fn plan(&self, new: NewProject) -> Pending<'_, Box<dyn PlannedWorktree>>;
 
-    /// The project of this workspace is closed and is to be purged. End what
-    /// still goes on there, and delete what is kept about it outside of the
-    /// database. Nothing is purged when this fails.
+    /// The project of this workspace is closed and is to be purged, or it was
+    /// taken back. End what still goes on there, and delete what is kept about it
+    /// outside of the database. Nothing is purged when this fails.
     fn let_go(&self, _workspace: Id) -> Pending<'_, ()> {
         Box::pin(async { Ok(()) })
     }

@@ -29,6 +29,8 @@ interface SessionProps
   project: Project;
   /** In the header, after what it has cost. */
   tools?: ReactNode;
+  /** In place of the conversation, as long as nobody takes part. */
+  alone?: ReactNode;
 }
 
 /** From so many agents on, their meters need the header for themselves. */
@@ -38,12 +40,15 @@ export function SessionScreen({
   session,
   project,
   tools,
+  alone,
   ...extras
 }: SessionProps) {
   const { id, state } = session;
   const isOpen = state === "open" && project.state === "open";
-  // Whoever opens it wants to talk to somebody. A closed one is only to read.
-  useLimitsFirst(isOpen);
+  const isAlone = isOpen && session.agents.length === 0;
+  // Whoever opens it wants to talk to somebody. A closed one is only to read, and
+  // one without agents is there for a coding tool.
+  useLimitsFirst(isOpen && !isAlone);
   const conversation = useConversation({ session: id });
   const { burst } = useShown(conversation);
   const [adding, setAdding] = useState<string>();
@@ -95,16 +100,20 @@ export function SessionScreen({
         <JoinForm session={session} close={closeForm} />
       )}
       <div className="session-body">
-        <Talk
-          {...extras}
-          session={session}
-          project={project}
-          // Not how it began: that would be said again where the user writes.
-          name={plainName(session.title, "this session")}
-          closed={
-            isOpen ? undefined : <Closed session={session} project={project} />
-          }
-        />
+        {(isAlone && alone) || (
+          <Talk
+            {...extras}
+            session={session}
+            project={project}
+            // Not how it began: that would be said again where the user writes.
+            name={plainName(session.title, "this session")}
+            closed={
+              isOpen ? undefined : (
+                <Closed session={session} project={project} />
+              )
+            }
+          />
+        )}
       </div>
     </div>
   );

@@ -273,7 +273,7 @@ function follow(area: Area, from: Element | null): () => void {
     const { layout } = area.state();
     const tab = layout && tabFor(layout, { kind, ref });
     if (tab) return show(tab.id, start);
-    // Nothing here can show a file yet.
+    // A file is opened by its path, so one without a tab was closed since.
     if (kind === "session" || kind === "file") return asLeft(start);
     const open = () =>
       quietly(() => {

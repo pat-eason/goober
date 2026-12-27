@@ -774,6 +774,10 @@ branch. That keeps the work of two projects apart.
   your main checkout. Making a workspace adds a branch and git's record of the
   worktree to the repository, and nothing else. Removing one clears that record.
   The branch stays, until you ask for it to be deleted.
+- When you open a branch that is there already, no branch is added. Goober never
+  deletes that one. When you open one that was only fetched, git makes a branch
+  of your own that follows it, and writes in the repository's settings what it
+  follows (`branch.<name>`). That is the only setting that Goober has git write.
 
 ### Git in a repository that came from somebody else
 
@@ -812,7 +816,9 @@ a workspace setup command is a string the user typed into the app, once per repo
 - What it prints can hold secrets too. It goes to a file that only you can read,
   `logs/workspace-setup/` in the data directory, at most 1 MiB, and to nothing
   else. The file is kept until the next attempt begins, the workspace is removed
-  or forgotten, or the project is purged.
+  or forgotten, or the project is purged. What git printed when it could not make
+  a workspace goes to the same file, because a filter of the repository can print
+  anything too.
 - Replacing or clearing the command, or the list of files to copy, deletes the
   old text for good. Removing the repository from Goober deletes both.
 - It runs in your login shell with the same few variables that a terminal starts

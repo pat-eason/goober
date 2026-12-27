@@ -725,6 +725,33 @@ export const changeLiteLlmModels = (
     },
   );
 
+const LAST_CHOICES = "workspaces.last_choices";
+type LastChoices = SettingValues[typeof LAST_CHOICES];
+
+/**
+ * How the last project from each repository was begun. `next` gets what is there
+ * when its turn has come, because all of it goes to the engine. With `isForGood`
+ * nothing stays there of what is replaced.
+ */
+export const changeLastChoices = (
+  next: (now: LastChoices) => LastChoices,
+  isForGood = false,
+): Promise<void> =>
+  mirror.change(
+    "settings",
+    LAST_CHOICES,
+    (now) => next((now ?? {}) as LastChoices),
+    async () => {
+      const now = mirror.state().things.settings.get(LAST_CHOICES);
+      if (isForGood) await call("settings.purge", { key: LAST_CHOICES });
+      const { seq, value } = await call("settings.set", {
+        key: LAST_CHOICES,
+        value: next((now ?? {}) as LastChoices),
+      });
+      return { seq, value: value.values[LAST_CHOICES] as SettingValue };
+    },
+  );
+
 /** Does not show before it is stored. Nobody should rely on a limit that isn't. */
 export const setLimits = (change: SetLimits): Promise<void> =>
   mirror.change(

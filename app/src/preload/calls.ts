@@ -122,6 +122,7 @@ import type {
   PrRefreshed,
   PrStatus,
   PrStatusSwitch,
+  PurgeSetting,
   PurgeText,
   PutOffInboxItem,
   ReadContext,
@@ -275,6 +276,7 @@ export interface Calls {
   "settings.set": Call<SetSetting, Versioned<SettingsChanged>>;
   "settings.reset": Call<ResetSettings, Versioned<SettingsChanged>>;
   "settings.undo": Call<UndoSetting, Versioned<SettingsChanged>>;
+  "settings.purge": Call<PurgeSetting, Versioned<TextPurge>>;
   "settings.check_palette": Call<CheckPalette, PaletteCheck>;
   "links.allow_site": Call<AllowedSite, Versioned<SettingsChanged>>;
   "links.remove_site": Call<AllowedSite, Versioned<SettingsChanged>>;

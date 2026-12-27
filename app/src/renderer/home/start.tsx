@@ -215,8 +215,10 @@ export function Start({
 /** What has to come first, and the way there. */
 export function Missing({
   need: { title, text, label, href, code },
+  weight = "main",
 }: {
   need: Need;
+  weight?: "main" | "second";
 }) {
   useEffect(() => announce(`${title} ${text}`), [title, text]);
   return (
@@ -225,7 +227,7 @@ export function Missing({
         <p className="home-need-title">{title}</p>
         <p className="soft">{text}</p>
       </div>
-      <ButtonLink weight="main" href={href}>
+      <ButtonLink weight={weight} href={href}>
         {label}
       </ButtonLink>
     </div>

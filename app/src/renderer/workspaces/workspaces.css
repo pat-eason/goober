@@ -2,6 +2,8 @@
 
 /* A form with what comes of it beside it, or below it where there is no room. */
 .page:has(.making) {
+  /* The button of the form is seen in a small window as well. */
+  gap: var(--space-4);
   max-width: 1040px;
 }
 
@@ -17,6 +19,21 @@
   min-width: 0;
 }
 
+/* The button is in sight in a low window too, over the end of what is above it, as
+   for the limits. What has the keyboard isn't left behind that. */
+.making > form > .buttons {
+  position: sticky;
+  inset-block-end: calc(-1 * var(--pad-screen));
+  z-index: 1;
+  margin-block: calc(-1 * var(--space-3));
+  padding-block: var(--space-3);
+  background: var(--color-panel);
+}
+
+.making > form :is(input, select, textarea, summary) {
+  scroll-margin-block-end: calc(var(--size-control) + 3 * var(--space-3));
+}
+
 .made {
   display: flex;
   flex: 2 1 280px;
@@ -29,9 +46,15 @@
   border-radius: var(--radius-card);
 }
 
+/* Two beside each other also in the smallest window, so that all that is needed
+   is seen before anybody scrolls. */
+.making .two {
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+}
+
 .kinds {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: var(--space-3);
 }
 
@@ -56,6 +79,12 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* What can be done about the name, under it. */
+.code-field > .button-quiet {
+  align-self: start;
+  margin-inline-start: calc(-1 * var(--space-3));
 }
 
 /* Another one is beside the one that was chosen, so that all of the form and its
@@ -101,6 +130,11 @@
   max-height: 320px;
   overflow: auto;
   border-radius: var(--radius-control);
+}
+
+/* It comes to the point at its end, and what can be done is below it. */
+.git-said .log-view {
+  max-height: 140px;
 }
 
 .checked-files {
@@ -200,6 +234,49 @@ details.setup-box {
   cursor: pointer;
 }
 
+/* Which branch, and what opens after that. */
+.branch-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.branch-part .run-choice {
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+/* One line above the tabs, while the folder is still on its way. */
+.copy-line {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: calc(var(--size-control) + 2px);
+  padding: 2px var(--space-4);
+  border-block-end: var(--edge) solid var(--color-card-edge);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.copy-line-now {
+  color: var(--color-ink);
+}
+
+.copy-line[data-halted] .copy-line-now {
+  color: var(--color-error);
+  font-weight: var(--weight-medium);
+}
+
+.git-said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.git-said h3,
 .setup-facts h3 {
   font-size: var(--text-body);
   font-weight: var(--weight-strong);

@@ -1,5 +1,5 @@
 import { Menu, type MenuItemConstructorOptions } from "electron";
-import type { MenuChoice } from "../preload/api.ts";
+import { type MenuChoice, TAB_CHOICES } from "../preload/api.ts";
 
 /**
  * The default menu offers reloading and the developer tools, and links to
@@ -71,6 +71,29 @@ export function setMenu(
       label: "Forward",
       accelerator: "Command+]",
       click: () => choose("forward"),
+    },
+    // The page does what these two and the tabs are for: see workarea/keys.ts.
+    {
+      id: "next-session",
+      label: "Next session",
+      accelerator: "Control+Tab",
+      click: () => choose("next_session"),
+    },
+    {
+      id: "previous-session",
+      label: "Previous session",
+      accelerator: "Control+Shift+Tab",
+      click: () => choose("previous_session"),
+    },
+    {
+      id: "go-to-tab",
+      label: "Go to tab",
+      submenu: TAB_CHOICES.map((choice, at) => ({
+        id: choice.replace("_", "-"),
+        label: choice === "last_tab" ? "Last tab" : `Tab ${at + 1}`,
+        accelerator: `Command+${at + 1}`,
+        click: () => choose(choice),
+      })),
     },
     {
       id: "next-waiting",
