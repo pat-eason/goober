@@ -12,10 +12,9 @@ use std::{fs, io, thread};
 use goober_chatgpt_auth::stub::{Script, Stub};
 use goober_chatgpt_auth::{ACCOUNT, HOST_ID};
 use goober_engine::chatgpt_tokens::{Access, ChatGptTokens, NoAccess};
-use goober_engine::{AppOrigin, Context, Registry, run_with, settings};
+use goober_engine::{AppOrigin, Context, Registry, run_with};
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_secrets::{Secret, SecretError, SecretStore};
-use goober_store::Actor;
 use nix::sys::signal::Signal;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -202,11 +201,6 @@ struct Many {
     n: usize,
 }
 
-#[derive(Deserialize)]
-struct On {
-    on: bool,
-}
-
 /// The tokens that were given out, and whether each has been told to stop.
 type Given = Arc<Mutex<Vec<(Arc<Access>, Arc<AtomicBool>)>>>;
 
@@ -288,18 +282,6 @@ fn add_methods(context: &Context, registry: &mut Registry, control: Arc<Control>
     registry.method("test.stopped", move |_: AppOrigin, nth: Nth| {
         let stopped = lock(&given)[nth.id].1.load(Ordering::SeqCst);
         async move { Ok::<_, ErrorBody>(stopped) }
-    });
-
-    let database = context.database.clone();
-    registry.method("test.switch", move |_: AppOrigin, params: On| {
-        let database = database.clone();
-        async move {
-            let on = json!(params.on);
-            let set = database.run(move |store| {
-                store.write(move |tx| settings::set_own(tx, Actor::User, SWITCH, &on))
-            });
-            set.await.map(|_| Empty {}).map_err(ErrorBody::from)
-        }
     });
 }
 
@@ -429,6 +411,15 @@ impl Goober {
 
     pub fn state(&mut self) -> Value {
         self.call("chatgpt.sign_in_state", json!({}))
+    }
+
+    /// Let agents use the plan, or not.
+    #[track_caller]
+    pub fn switch(&mut self, on: bool) {
+        let enabled = json!({"enabled": on});
+        assert_eq!(self.call("chatgpt.set_enabled", enabled.clone()), enabled);
+        let settings = self.call("settings.get", json!({"keys": [SWITCH]}));
+        assert_eq!(settings["value"], json!({SWITCH: on}));
     }
 
     #[track_caller]

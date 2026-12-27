@@ -19,6 +19,7 @@ import type {
   ChangeList,
   ChannelPurge,
   ChatChannel,
+  ChatGptPlanEnabled,
   ChatPurge,
   CheckAddress,
   CheckCodingTool,
@@ -157,6 +158,7 @@ import type {
   Session,
   SessionAgentAdded,
   SetChannelAgents,
+  SetChatGptPlan,
   SetClaudePlan,
   SetCodingToolPath,
   SetLimits,
@@ -350,6 +352,7 @@ export interface Calls {
   "limits.set": Call<SetLimits, SpendLimits>;
   "limits.get_plan": Call<Empty, PlanLimits>;
   "limits.set_plan": Call<SetPlanLimits, PlanLimits>;
+  "chatgpt.set_enabled": Call<SetChatGptPlan, ChatGptPlanEnabled>;
   "claude_plan.state": Call<Empty, ClaudePlanState>;
   "claude_plan.set_enabled": Call<SetClaudePlan, ClaudePlanEnabled>;
   "models.list": Call<ListModels, ModelList>;
