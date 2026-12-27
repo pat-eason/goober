@@ -208,7 +208,9 @@ fn runs_without_a_text_beside_each_other() {
     // It was started with a text once, and that doesn't count for ever.
     tool.done();
     yard.until(&fourth, "done");
-    yard.scene.app.call("coding_run.seen", json!({"id": fourth}));
+    yard.scene
+        .app
+        .call("coding_run.seen", json!({"id": fourth}));
     yard.until(&fourth, "idle");
     let (_fifth, _tool) = yard.start(text);
 }
