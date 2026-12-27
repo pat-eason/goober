@@ -510,6 +510,10 @@ mod tests {
         assert!(!args.contains(&NONE_IGNORED), "the user's rules count");
         let name = list.set.iter().find(|it| it.0 == "GIT_CONFIG_KEY_0");
         assert_eq!(name.map(|it| &it.1), Some(&"core.excludesfile".into()));
+        // A project can have a hundred thousand of them.
+        let limits = GitLimits::default();
+        assert!(list.time > limits.marks, "{:?}", list.time);
+        assert!(list.most > limits.output, "{}", list.most);
     }
 
     /// `git check-ignore` gives up when one path of many looks like a pattern.
