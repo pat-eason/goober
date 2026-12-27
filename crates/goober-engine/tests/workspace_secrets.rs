@@ -432,6 +432,9 @@ fn workspace_nothing_logged() {
         ask("links.remove_site", json!({ "host": host }));
     }
 
+    ask("work.overview", json!({"look_at": [word]}));
+    ask("work.overview", json!({"look_at": word}));
+
     ask("models.list", json!({"provider": word}));
     ask("models.list", json!({"provider": "openai", word: word}));
 

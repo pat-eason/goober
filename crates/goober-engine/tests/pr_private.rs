@@ -269,6 +269,12 @@ fn read_only_and_registry() {
             for other in all.filter_map(|it| it.split([':', ';', ',']).next()) {
                 assert!(asks.contains(&other), "{name} uses {other}");
             }
+        } else if name == "services/work_overview.rs" {
+            // It repeats what somebody has looked up, and can do nothing else.
+            let flat: String = source.split_whitespace().collect();
+            let asked = flat.split("self.pull_requests.").skip(1);
+            let asked: Vec<_> = asked.filter_map(|it| it.split('(').next()).collect();
+            assert_eq!(asked, ["remembered"], "in {name}");
         } else if name != "services/mod.rs" {
             let found = of_it.iter().find(|it| source.contains(**it));
             assert_eq!(found, None, "in {name}");
