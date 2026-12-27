@@ -96,14 +96,17 @@ pub(super) type Job = Box<dyn FnOnce(&mut WriteTx<'_>) -> Result<(), StoreError>
 
 /// The way to a plan that has more to it than a key. Everything about one provider
 /// is behind this, so that the till treats all plans the same.
+///
+/// `session` is where the request comes from, a thread or a draft as well. What the
+/// user agrees to can be for that one only.
 pub(super) trait PlanRoute: Send + Sync {
     /// A place for one request, before anything else is asked. An error is for one
     /// that could not go now even if nobody was before it.
-    fn place(&self) -> BoxFuture<'_, Result<InLine, Held>>;
+    fn place(&self, session: Option<Id>) -> BoxFuture<'_, Result<InLine, Held>>;
 
     /// Look whether the plan can be used just now, and give what the request needs.
     /// It is this one's turn, and it keeps its seat until it is all over.
-    fn pass(&self, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>>;
+    fn pass(&self, session: Option<Id>, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>>;
 }
 
 pub(super) enum InLine {
@@ -429,7 +432,10 @@ impl Till {
         let token = Value::token(&model)?;
         // First, because it can take long. What is read below is newer then.
         let pass = match self.providers.plan(id) {
-            Some(plan) => Some(self.pass(&*plan, burst, errand, &mut stop).await?),
+            Some(plan) => {
+                let session = belongs.session.clone();
+                Some(self.pass(&*plan, session, burst, errand, &mut stop).await?)
+            }
             None => None,
         };
         let (limits, prices, route) = look_up(&self.database, move |r| {
@@ -536,6 +542,7 @@ impl Till {
     async fn pass(
         &self,
         plan: &dyn PlanRoute,
+        session: Option<Id>,
         burst: Option<&Ledger>,
         errand: &mut impl Errand,
         stop: &mut Stop,
@@ -547,7 +554,7 @@ impl Till {
         let line = tokio::select! {
             biased;
             _ = stop.asked() => return Err(Held::Stopped),
-            line = plan.place() => line?,
+            line = plan.place(session.clone()) => line?,
         };
         let seat = match line {
             InLine::Now(seat) => seat,
@@ -565,7 +572,7 @@ impl Till {
         tokio::select! {
             biased;
             _ = stop.asked() => Err(Held::Stopped),
-            pass = plan.pass(seat) => pass,
+            pass = plan.pass(session, seat) => pass,
         }
     }
 

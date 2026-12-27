@@ -208,6 +208,13 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   errors. Version one targets Anthropic, OpenAI, an OpenAI-compatible provider,
   and a LiteLLM proxy of the user's own. Origins are compiled in, except for that
   of the proxy; redirects are off.
+- **A plan of the user's** can answer too. What more it needs than a key is behind one
+  interface of the till (`PlanRoute` in `services/chat/till.rs`): a place, because only
+  a few may write at once, and a pass, once it is certain that the plan can be used.
+  The Claude plan is reached by the user's own signed-in program.
+  `goober-chat/src/provider/claude_plan` writes what the program is given and reads
+  what it says, and starts nothing. `services/chat/claude_plan` finds it, starts it and
+  ends it. See [CLAUDE-PLAN.md](CLAUDE-PLAN.md).
 - **Agents have no tools that start a program or change a file.** Text goes in
   and text comes out; nothing parses agent output into commands. Each agent is told
   so in a fixed text (`goober-chat/src/abilities.rs`), so that it promises nothing

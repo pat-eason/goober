@@ -1,0 +1,174 @@
+# Answers from the user's Claude plan
+
+A chat agent can answer with the Claude plan of the user, by the Claude Code that the
+user has installed and signed in to. Goober starts that program for one reply, gives it
+the conversation, and reads what it prints. It has no sign-in for Claude of its own, and
+never sees, keeps or passes on the one there is.
+
+This file says how that works, what was read about the program and what has not been seen
+yet. [SECURITY.md](SECURITY.md#answers-from-the-users-claude-plan) has the rules that
+keep it safe, and [PROTOCOL.md](PROTOCOL.md#the-claude-plan) what the app is told.
+
+**It is off** until the user turns it on. No page of Anthropic's that was read says
+whether an app may start the user's own signed-in program for a reply, so this file
+doesn't say that it may.
+
+## One reply
+
+1. **The limits for plans.** They count requests and not dollars. What they don't allow
+   starts nothing.
+2. **A place.** Two replies are written at once, in all of Goober. The next one waits,
+   says so, and can be stopped. It counts when it starts and not before.
+3. **The program.** It is looked for in the user's login shell and then in the usual
+   folders. It has to be 2.1.358 or later, signed by Anthropic, and out of reach for
+   other users of the Mac.
+4. **Who pays.** `claude auth status` says how it is signed in, before every reply. Only
+   `claude.ai` is a plan. With a key, a token from somewhere else or no answer nothing
+   is sent.
+5. **The reply.** The program starts with the arguments below and gets the conversation
+   on its standard input, as one message. Its first message has to say that no key pays
+   (`apiKeySource` is `none`) and that it has no tools, servers or plugins.
+6. **The end.** The reply is complete when the program says so and ends with 0. After
+   that it is gone, with everything that it has started.
+
+The same goes for recaps, handoffs, suggested tasks and the test in the settings.
+
+Nobody stands in for anybody else. When the plan can't answer, no key is tried, and an
+agent with a key never uses the plan.
+
+## What it is started with
+
+The list is one constant, `REPLY` in
+`crates/goober-engine/src/services/chat/claude_plan/start.rs`, and
+`crates/goober-engine/tests/golden/claude_plan_reply.txt` has it too:
+
+```text
+claude -p --input-format stream-json --output-format stream-json
+  --include-partial-messages --verbose --restricted --safe-mode --setting-sources ""
+  --strict-mcp-config --tools "" --disable-slash-commands --no-chrome
+  --permission-mode dontAsk --no-session-persistence --max-turns 1
+  --model <one name> --system-prompt-file <a file of Goober's>
+```
+
+The list belongs to the oldest version that Goober takes. A program that refuses one of
+these ends before it reads anything. The user is told, the reply doesn't count, and
+nobody tries again with one less.
+
+`--bare` is not in it, because the program doesn't use its sign-in then.
+
+Its environment has `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, `LC_ALL`, a `PATH` with
+the four folders of macOS, and these, all set to `1`:
+
+| Name | What it asks the program for |
+|---|---|
+| `CLAUDE_CODE_DISABLE_FILE_MENTIONS` | Not to take `@` with a path for a file to read |
+| `CLAUDE_CODE_SKIP_PROMPT_HISTORY` | To keep no list of what it was asked |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | To remember nothing from one reply for another |
+| `CLAUDE_CODE_DISABLE_CLAUDE_MDS` | Not to read what the user has written for it |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | To send nothing that it doesn't need |
+| `DISABLE_AUTOUPDATER` | Not to replace itself while it answers |
+
+The first one isn't trusted alone. Every `@` in the texts is written as `＠`, and a line
+that begins with `/` or `!` gets a backslash.
+
+So a key, an address or a folder for settings from the user's shell has no effect here,
+and `claude auth status` is asked with the same environment in the same folder. That
+folder is empty, and nobody can write to it.
+
+## When the plan is used up
+
+The program says when nothing is left, and sometimes until when. The agents stop, and
+the user is asked. A time is only shown if the program gave one that can be right.
+
+A plan can go on with **usage credits**, which cost money, if the user has turned them on
+in their account (<https://claude.ai/settings/usage>). The program says so once it has
+begun to use them. **Goober can't notice it any earlier**, so up to two replies can have
+used credits by then. They may end, and nothing else starts until the user has said yes.
+
+That yes is for one session with its threads, and for this one time that the plan is
+used up. It never holds for longer than the question said. It is in no setting, and a
+new start of the engine forgets it. Then one reply can use credits before Goober knows
+of them again.
+
+Every session with such a question needs a yes of its own. A recap, a handoff or
+suggested tasks run when their session has one, and are refused without. The inbox shows
+the question and has no button for it.
+
+Goober believes that the plan pays again only when the program says so, or when the time
+has come that it gave. A reply that says nothing about it can have been paid with
+credits.
+
+> [!NOTE]
+> The message about credits was never seen. Its names are from the texts in the program:
+> `rate_limit_event` with `isUsingOverage` or `overageInUse`. Until it was seen once,
+> nobody knows whether Goober notices credits at all.
+
+## What stays on the drive
+
+Goober asks Claude Code to keep no transcript. What it stores itself is up to Claude
+Code, and Anthropic's settings for your account apply.
+
+What Goober writes itself:
+
+- The conversation is in Goober's database, as with every other agent. The program gets
+  it on its standard input and in no file.
+- The agent's instructions are in a file that only the user can read, because the
+  program takes them from nowhere else. It goes when the program says its first word, in
+  any case at the end, and after a crash when the engine starts again.
+- For each program that runs there is an empty file with its number and when it was
+  started. After a crash the next engine ends it, if both are still true.
+
+What the program prints about errors is thrown away unread.
+
+## What can go wrong
+
+Every reason has a code, and [PROTOCOL.md](PROTOCOL.md#questions) lists them. These
+need some more words:
+
+- **`plan_pays_by_key`.** Something that Goober can't see makes the program use a key, for
+  example a helper for keys in the user's own settings. Nothing was sent.
+- **`plan_paid_by_key`.** The program said so only once it had the conversation. "This
+  reply may have been paid with an API key": the cost of the reply is unknown, and its
+  text isn't kept.
+- **`plan_tool_not_original`.** The program is a script, or was changed. Some people
+  start Claude Code by a script of their own. Such a script often sets a key, so Goober
+  doesn't take it.
+- **`plan_tool_not_allowed`.** An organization can give the program servers of its own,
+  and then the program refuses `--strict-mcp-config`. Goober knows it by the file
+  `/Library/Application Support/ClaudeCode/managed-mcp.json`, which it doesn't read.
+
+## What has to be seen once
+
+The tests use a small script in place of the program and contact nobody. These things
+only the real one can show. They belong to the oldest version above, and to be seen
+again when that changes.
+
+This starts the real program and asks it for three replies, which the plan pays for:
+
+```sh
+GOOBER_LIVE_CLAUDE_PLAN=1 cargo test -p goober-engine --test claude_plan_live \
+  -- --ignored --nocapture live_claude_plan
+```
+
+It checks:
+
+- all arguments are accepted together, `--setting-sources ""` above all;
+- text arrives in pieces, with numbers of tokens;
+- the first message comes, and says what it should. The test prints whether it comes
+  before the conversation is sent. If it never does, `head_start` in `claude_plan.rs` can
+  be zero, which saves a second for each reply;
+- a file that is named with `@` in a message and in the instructions is not known to the
+  model;
+- nothing of the program is left after Stop and at the end.
+
+By hand, with a word that is nowhere else:
+
+- [ ] In the user's own settings for the program: a hook, a plugin, a server and a
+      `CLAUDE.md`, each with the word. No hook runs, and the model doesn't know the word.
+- [ ] A helper for keys (`apiKeyHelper`) in the same settings. What does `claude auth
+      status` say, and does the user know what to do after reading Goober's sentence?
+- [ ] The names of the files below the program's own folder that have the word after one
+      reply. They belong in this file.
+- [ ] A program that was installed with npm, and one with Homebrew.
+- [ ] The message about usage credits, on a plan that is used up.
+- [ ] A minute after Stop, no process of the program is left.

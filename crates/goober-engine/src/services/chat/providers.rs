@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use goober_chat::provider::{Address, BoxFuture, ClaudePlan, LiteLlm};
 use goober_secrets::Secret;
+use goober_store::Id;
 
 use super::claude_plan::PlanProgram;
 use super::lock;
@@ -28,13 +29,13 @@ impl ClaudeRoute {
 }
 
 impl PlanRoute for ClaudeRoute {
-    fn place(&self) -> BoxFuture<'_, Result<InLine, Held>> {
-        Box::pin(self.0.place())
+    fn place(&self, session: Option<Id>) -> BoxFuture<'_, Result<InLine, Held>> {
+        Box::pin(self.0.place(session))
     }
 
-    fn pass(&self, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>> {
+    fn pass(&self, session: Option<Id>, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>> {
         Box::pin(async move {
-            let launch = self.0.launch(seat).await?;
+            let launch = self.0.launch(session, seat).await?;
             Ok(Pass {
                 provider: Arc::new(ClaudePlan::new(launch)),
                 key: Secret::new(String::new()),

@@ -365,9 +365,9 @@ impl Reading {
             return Err(ProviderError::BadResponse);
         };
         self.has_result = true;
-        // A whole answer says as much.
+        // Something was left for this one, but not who has paid for it.
         if !self.knows_limits {
-            self.news.push(News::Fine);
+            self.news.push(News::Answered);
         }
         Ok(())
     }

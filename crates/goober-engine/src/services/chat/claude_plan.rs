@@ -24,7 +24,7 @@ use std::time::Duration;
 use goober_protocol::claude_plan::{
     ClaudePlanEnabled, ClaudePlanState, PlanKind, PlanSignIn, PlanTool, PlanTrouble, SetClaudePlan,
 };
-use goober_store::{Actor, StoreError};
+use goober_store::{Actor, Id, StoreError};
 use serde_json::json;
 use tokio::sync::Semaphore;
 
@@ -214,8 +214,8 @@ impl PlanProgram {
 
     /// A seat for one reply, or a place in the line for one. There is none for a
     /// reply that could not begin now either.
-    pub(super) async fn place(&self) -> Result<InLine, Held> {
-        self.may_begin().await?;
+    pub(super) async fn place(&self, session: Option<Id>) -> Result<InLine, Held> {
+        self.may_begin(session.as_ref()).await?;
         let seats = Arc::clone(&self.inner.seats);
         Ok(match Arc::clone(&seats).try_acquire_owned() {
             Ok(permit) => InLine::Now(Seat::of(permit)),
@@ -232,8 +232,8 @@ impl PlanProgram {
     /// Everything for one reply. This asks how the program is signed in, by the same
     /// way and just before the reply, so that a key or somebody else's sign-in is
     /// noticed before anything is sent.
-    pub(super) async fn launch(&self, seat: Seat) -> Result<Launch, Held> {
-        self.may_begin().await?;
+    pub(super) async fn launch(&self, session: Option<Id>, seat: Seat) -> Result<Launch, Held> {
+        self.may_begin(session.as_ref()).await?;
         let setup = self.setup();
         let asked = self.signed_in(&setup).await;
         let (tool, sign_in, _) = asked.map_err(|it| held(trouble(it.why)))?;
@@ -246,32 +246,36 @@ impl PlanProgram {
             }
         }
         // Asking takes a moment, and a reply can have said something meanwhile.
-        self.may_pay()?;
+        self.may_pay(session.as_ref())?;
         Ok(Launch {
             program: self.clone(),
             tool,
             setup,
+            session,
             seat: Mutex::new(Some(seat)),
         })
     }
 
-    async fn may_begin(&self) -> Result<(), Held> {
+    async fn may_begin(&self, session: Option<&Id>) -> Result<(), Held> {
         if !self.is_on().await? {
             return Err(held(PlanTrouble::PlanOff));
         }
-        self.may_pay()
+        self.may_pay(session)
     }
 
-    /// Once the plan is used up and usage credits pay, nothing begins without a yes.
-    fn may_pay(&self) -> Result<(), Held> {
-        let Some((time, resets_at)) = lock(&self.inner.usage).asks(now_ms()) else {
+    /// Once the plan is used up and usage credits pay, nothing begins without a yes
+    /// in the session that it is for.
+    fn may_pay(&self, session: Option<&Id>) -> Result<(), Held> {
+        let Some(ask) = lock(&self.inner.usage).asks(now_ms(), session) else {
             return Ok(());
         };
-        let inner = Arc::clone(&self.inner);
-        let yes = move || lock(&inner.usage).allow(time);
+        let agreement = session.map(|session| {
+            let (inner, session) = (Arc::clone(&self.inner), session.clone());
+            Agreement::new(move || lock(&inner.usage).allow(ask, session))
+        });
         Err(Held::Plan(PlanHeld {
-            resets_at,
-            agreement: Some(Agreement::new(yes)),
+            resets_at: ask.resets_at,
+            agreement,
             ..about(PlanTrouble::PlanUsageCredits)
         }))
     }
@@ -345,8 +349,8 @@ fn words(why: PlanTrouble) -> &'static str {
         PlanTrouble::PlanSignedOut => "nobody is signed in to the program for this plan",
         PlanTrouble::PlanOtherSignIn => "the program for this plan is not signed in with a plan",
         PlanTrouble::PlanUsageCredits => {
-            "the plan is used up, and going on uses usage credits, which cost money; say yes to \
-             that in a conversation"
+            "the plan is used up, and going on uses usage credits, which cost money; that needs a \
+             yes in this session first"
         }
         PlanTrouble::PlanPaysByKey => "an API key would pay for this, and not the plan",
         PlanTrouble::PlanPaidByKey => "this reply may have been paid with an API key",

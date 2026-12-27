@@ -93,8 +93,10 @@ pub enum Ending {
 /// What a reply has shown about the plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum News {
-    /// There is something left.
+    /// There is something left, and the plan pays.
     Fine,
+    /// All of an answer is there, and nothing was said about how much is left.
+    Answered,
     /// There is nothing left until then.
     UsedUp { resets_at: Option<SystemTime> },
     /// There is nothing left, and the user pays for this beside the plan.

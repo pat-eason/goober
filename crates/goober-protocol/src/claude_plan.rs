@@ -107,18 +107,20 @@ pub struct PlanUsedUp {
 }
 
 /// Usage credits are what the user pays for beside the plan, if they have turned
-/// that on in their account.
+/// that on in their account. This is one value for the plan. Whether one session may
+/// use them says the question there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "claude_plan.ts"))]
 pub enum UsageCredits {
     /// Nothing has said that they are used.
     No,
-    /// A reply has begun to use them. No other one starts before the user says yes
-    /// to the question `plan_usage_credits` in a conversation.
+    /// A reply has begun to use them. In each session no other one starts before the
+    /// user says yes to the question `plan_usage_credits` there, and they have said
+    /// so in none.
     Asks,
-    /// The user has said yes. That holds until the plan has usage again, or until
-    /// the engine ends.
+    /// The user has said yes in one session or more. That holds there, until the plan
+    /// has usage again or the engine ends. Every other session still asks.
     Allowed,
 }
 
@@ -158,7 +160,7 @@ pub enum PlanTrouble {
     /// Signed in, but not with a plan, or nobody can tell.
     PlanOtherSignIn,
     /// The plan is used up, and going on uses credits, which cost money. A yes is
-    /// good for every agent on it, until the plan has usage again.
+    /// good for this session with its threads, until the plan has usage again.
     PlanUsageCredits,
 
     /// A key pays, not the plan. At the end of a reply: it was stopped before the

@@ -261,7 +261,7 @@ async fn a_reply_is_its_pieces() {
     };
     assert!(said.contains("Hello \u{ff20}ana") && !said.contains('\n'));
     assert_eq!(told.log.closed, 1);
-    assert_eq!(told.log.learned, [News::Fine]);
+    assert_eq!(told.log.learned, [News::Answered]);
 }
 
 /// The conversation waits for the first message if that comes by itself.
@@ -616,19 +616,22 @@ async fn credits_are_noticed() {
             assert_eq!(told.log.learned, [News::Credits { resets_at }]);
         }
     }
-    // The last three say nothing, but a whole answer does.
-    for info in [
-        json!({"status": "allowed"}),
-        json!({"status": "allowed_warning", "isUsingOverage": false}),
-        json!({"status": "canary"}),
-        json!({}),
-        json!("canary"),
+    // The last three say nothing, and then an answer can have been paid with credits.
+    for (info, news) in [
+        (json!({"status": "allowed"}), News::Fine),
+        (
+            json!({"status": "allowed_warning", "isUsingOverage": false}),
+            News::Fine,
+        ),
+        (json!({"status": "canary"}), News::Answered),
+        (json!({}), News::Answered),
+        (json!("canary"), News::Answered),
     ] {
         let mut all = good();
         all.insert(1, line(&limits(info)));
         let told = after(all).await;
         assert_eq!(told.end, Ok(StopReason::EndTurn));
-        assert_eq!(told.log.learned, [News::Fine]);
+        assert_eq!(told.log.learned, [news]);
     }
 }
 
