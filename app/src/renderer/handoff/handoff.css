@@ -21,6 +21,7 @@
 .handoff-sides {
   width: 100%;
   max-width: var(--handoff-wide);
+  margin-inline: auto;
 }
 
 .handoff .plan-header {
@@ -325,9 +326,12 @@
 
   margin-inline: calc(-1 * var(--side));
   padding-block: var(--space-3);
-  /* The button stays where the page ends, also in a pane with more room. */
-  padding-inline: var(--side)
-    max(var(--side), 100% - var(--side) - var(--handoff-wide));
+  /* What is in it stays above and below the rest, also in a pane with more room. */
+  padding-inline: max(
+    var(--side),
+    (100% + 2 * var(--side) - var(--handoff-wide)) /
+    2
+  );
   background: var(--color-panel);
   border-block-start: var(--edge) solid var(--color-panel-edge);
 }

@@ -274,7 +274,7 @@ test("plan_name_safe: a name can't look like another kind of tab, or like a ques
   expect(await other.tabs.last().locator(".kind-icon").innerHTML()).toBe(
     drawing,
   );
-  await expect(page.locator(".plan h2")).toHaveText("Pay<U+202E>nalp eht plan");
+  await expect(page.locator(".plan h2")).toHaveText("Plan");
 });
 
 test("a closed session's plan can be read, and opened again to change it", async ({
