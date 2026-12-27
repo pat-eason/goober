@@ -12,7 +12,8 @@
 //! comments on its files, and the titles of the threads that reviews opened,
 //! which are made from a branch name. Texts that were replaced by newer ones
 //! count as well. Its list of tasks goes too, with everything that was ever on
-//! it, and so do its decisions with the messages that told agents of them.
+//! it, and so do its decisions with the messages that told agents of them, and its
+//! plan documents with every version.
 //!
 //! What people and agents wrote in its sessions stays. Somebody who wants to
 //! forget where a project was has not asked for that, it cannot be undone, and
@@ -34,6 +35,7 @@ use super::rows::versioned;
 use super::{Rows, Workspace, WorkspaceError, projects};
 use crate::services::chat::Chat;
 use crate::services::decisions::{self, Origin};
+use crate::services::plan_documents;
 
 impl Workspace {
     /// Only for a closed project. Doing it again is fine, and tells whether an
@@ -135,6 +137,8 @@ fn purge(
     chat.check_quiet(tx, &decisions::told_of(tx, &asked, None)?)?;
     let mut texts = own_texts(tx, &project)?;
     decisions::forget(tx, actor, &asked, &mut texts)?;
+    let documents = plan_documents::purge::of_project(tx, &project)?;
+    plan_documents::purge::forget(tx, actor, &documents, &mut texts)?;
     let trees = ids(
         tx,
         "SELECT id FROM build_worktree WHERE project_id = ?1",

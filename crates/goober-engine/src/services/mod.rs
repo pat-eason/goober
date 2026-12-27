@@ -17,6 +17,7 @@ use decisions::Decisions;
 use files::Files;
 use handoff::Handoffs;
 use inbox::Inbox;
+use plan_documents::PlanDocuments;
 use pr_status::PrStatuses;
 use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
@@ -44,6 +45,7 @@ pub mod files;
 pub mod handoff;
 pub mod inbox;
 mod models;
+pub mod plan_documents;
 pub mod pr_status;
 pub mod project_workspace;
 pub mod project_workspace_removal;
@@ -88,6 +90,7 @@ pub struct Context {
     pub thread_merges: ThreadMerges,
     pub work_layouts: WorkLayouts,
     pub inbox: Inbox,
+    pub plan_documents: PlanDocuments,
     pub pr_statuses: PrStatuses,
     pub work_overviews: WorkOverviews,
 }
@@ -106,11 +109,13 @@ impl Context {
         let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
         let previews = Previews::default();
         let terminals = Terminals::new(database.clone(), subscriptions.clone(), data_dir);
+        let plan_documents = PlanDocuments::new(database.clone());
         let search = Search::new(
             database.clone(),
             workspace.clone(),
             chat.clone(),
             threads.clone(),
+            plan_documents.clone(),
         );
         let changes = Changes::new(database.clone(), project_workspaces.clone(), search.clone());
         let files = Files::new(database.clone(), subscriptions.clone());
@@ -178,6 +183,7 @@ impl Context {
             tasks,
             handoffs,
             previews,
+            plan_documents,
             litellm: LiteLlmSettings::new(database.clone(), secrets.clone(), chat.clone()),
             chatgpt: ChatGptTokens::new(database.clone(), secrets.clone()),
             chat,
@@ -208,6 +214,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     thread_restore::register(&mut registry, &context.database);
     tasks::register(&mut registry, &context.tasks);
     decisions::register(&mut registry, &context.decisions);
+    plan_documents::register(&mut registry, &context.plan_documents);
     terminal::register(&mut registry, context);
     agents::register(&mut registry, &context.agents);
     handoff::register(&mut registry, &context.handoffs);

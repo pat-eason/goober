@@ -8,7 +8,7 @@
 //! cargo test -p goober-chat -- --ignored --nocapture decisions_format_live
 //! ```
 
-use goober_chat::abilities::FileAccess;
+use goober_chat::abilities::{DocumentAccess, FileAccess};
 use goober_chat::call::{Call, Terms};
 use goober_chat::context::{Body, Entry, Speaker, Viewer, render};
 use goober_chat::decision::{self, Decision, Said, Writer};
@@ -77,6 +77,7 @@ impl Agents {
             user: handle("pat"),
             about_user: String::new(),
             files: FileAccess::Off,
+            documents: DocumentAccess::Off,
             // As a project has it when nobody has changed anything.
             suggest_tasks: true,
             raise_decisions: true,

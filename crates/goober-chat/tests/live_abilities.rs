@@ -10,7 +10,7 @@
 //!
 //! `live.rs` has the names of the other keys, and what a LiteLLM proxy needs.
 
-use goober_chat::abilities::FileAccess;
+use goober_chat::abilities::{DocumentAccess, FileAccess};
 use goober_chat::context::{Entry, Speaker, Viewer, render};
 use goober_chat::provider::{Address, Anthropic, ChatProvider, Chunk, Fireworks, LiteLlm, OpenAi};
 use goober_chat::{AgentId, Handle};
@@ -44,6 +44,7 @@ async fn ask(provider: &dyn ChatProvider, model: &str, key: &Secret) {
         user: handle("pat"),
         about_user: String::new(),
         files: FileAccess::Off,
+        documents: DocumentAccess::Off,
         // As a project has it when nobody has changed anything.
         suggest_tasks: true,
         raise_decisions: true,

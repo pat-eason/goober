@@ -482,7 +482,8 @@ of its workspace and build worktrees, the folders its terminals and coding runs
 worked in, the names of its terminals, the paths of files that had a tab, the
 review comments on its files, and the titles of threads that a review opened. Its
 list of tasks goes too, with every version and suggestion, and so do its decisions and
-the messages that told agents of them. That includes texts that have been replaced
+the messages that told agents of them, and its [plan documents](#plan-documents) with
+every version and every change that waited. That includes texts that have been replaced
 since. A setup that still runs in its worktree is ended
 first, and the log of it deleted.
 
@@ -2005,6 +2006,120 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 With `go_on_with` it can also be a code that `session.send_message` has, such as
 `session_closed`, `thread_parked` or `limits_not_set`.
 
+## Plan documents
+
+Documents that the user and the agents write while they plan. The types are in
+`plan_documents.ts`, and [PLAN-DOCUMENTS.md](PLAN-DOCUMENTS.md) says what the rules are.
+A document is no file in a project, and none of these methods starts anything.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `docs.list` | `ListPlanDocuments` | `Page<PlanDocument>` |
+| `docs.get` | `GetPlanDocument` | `Versioned<PlanDocumentText>` |
+| `docs.history` | `PlanDocumentHistory` | `Page<PlanDocumentVersion>` |
+| `docs.changes` | `ById` | `Versioned<PlanDocumentChanges>` |
+| `docs.create` | `CreatePlanDocument` | `Versioned<PlanDocument>` |
+| `docs.save` | `SavePlanDocument` | `Versioned<PlanDocument>` |
+| `docs.edit` | `EditPlanDocument` | `Versioned<PlanDocument>` |
+| `docs.rename` | `RenamePlanDocument` | `Versioned<PlanDocument>` |
+| `docs.restore` | `RestorePlanDocument` | `Versioned<PlanDocument>` |
+| `docs.take`, `docs.leave` | `PlanDocumentProposalId` | `Versioned<PlanDocument>` |
+| `docs.seen` | `SeenPlanDocument` | `Versioned<PlanDocument>` |
+| `docs.archive`, `docs.unarchive` | `ById` | `Versioned<PlanDocument>` |
+| `docs.move` | `MovePlanDocument` | `Versioned<PlanDocument>` |
+| `docs.purge` | `ById` | `Versioned<TextPurge>` |
+
+Over this connection everything is done by the user. Agents, the assistant and connected
+tools reach documents inside the engine, by the same rules and with a name of their own.
+
+**The scope** of `docs.list` is that of the [tasks](#tasks): `{"session": id}`, `"none"`
+or `"all"`. Ask for those in use and those in the archive one after the other, with
+`state`.
+
+**Saving.** `docs.save` takes the whole text. Send the `version` that the user began from
+as `base_version`. If there is a newer one, the answer is `document_changed` and nothing
+is saved. Then keep what they typed, show both, and let them decide. Never send it again
+by yourself with the newer number: that takes out what somebody else wrote. Each save is
+a version that is kept, so save when the user pauses or leaves, and not with each key.
+
+**What goes into an editor** is `typed`, or `text` when `typed` is null. In `text` a
+character that nobody sees is written out, and `hidden_lines` says where. If you put that
+into the editor and save it, you change lines that the user didn't touch.
+
+**Who wrote what** is in `passages`. A line has the line break that ends it, so there are
+no lines in an empty text. `taken` is true for lines that somebody else wrote and the user
+took. They have the name of whoever wrote them, and changing them asks the user as for a
+line of theirs.
+
+**What waits** is in `proposals` of `docs.get`, and how many there are in `waiting` of
+each document. Show the lines that would go and those that would come before there is a
+button. `fits` is false when the text has changed so that it can't be taken any more. If
+the user takes one that doesn't fit, the answer is `proposal_stale`. It is over then, and
+the text is as it was.
+
+**Seen and read.** Send `docs.seen` with the `version` that was on the screen, and with
+`read_it` only when the user said that they have read it. `marks` of the document get
+smaller only with that. A newer version that came in the meantime is still new.
+
+**What is new** is in `docs.changes`: what is different from the version in `read`, by
+line. Every part says who wrote it. For a look at one older version use `docs.get` with
+`version`.
+
+**Going back.** `docs.restore` takes the `version` to go back to, and as `base_version` the
+newest one that was on the screen. For an Undo of it, go back to the one before.
+
+**Moving** works as for tasks: send in which plan the user sees it, `from_session`, and
+where it goes, `to_session`. Both have to be there, and null is no plan. For an Undo
+exchange the two.
+
+**Deleting for good** works in any state, and in a closed project too. `finished` and
+`blocked_by` mean the same as when [a project is purged](#purging-a-project). There is no
+way back, so ask first.
+
+Show every text as text. Somebody else can have written it, and HTML in it means nothing.
+
+| Event | When | `data` |
+|---|---|---|
+| `document.created` | There is a new one | `session_id`, `version` |
+| `document.saved` | The user saved a text | `version` |
+| `document.edited` | Some passages were changed | `version` |
+| `document.renamed` | It has another title | `version` |
+| `document.restored` | The user went back to an older version | `version`, `restored_from` |
+| `document.proposed` | A change waits for the user | `proposal_id`, and `instead_of` when it took the place of another one |
+| `document.taken` | The user took one | `version`, `proposal_id` |
+| `document.left`, `document.stale` | One is over without a version | `proposal_id` |
+| `document.seen` | The user has seen or read more | `version`, `read` |
+| `document.archived`, `document.unarchived` | | |
+| `document.moved` | It is in another plan. Null is none | `from_session`, `to_session` |
+| `document.purged` | It was deleted for good | |
+
+All of them are about the entity `plan_document` and have its `project_id` in `data`.
+None has a word of the text or the title in it.
+
+### Errors of plan documents
+
+| Code | When |
+|---|---|
+| `document_not_found` | There is none with this id, or it was deleted. It is the same for somebody who may not know of it |
+| `document_version_not_found` | It has no such version |
+| `document_changed` | There is a newer version than the one in `base_version`. Nothing was done |
+| `document_archived` | Take it out of the archive first |
+| `document_moved` | It is in another plan than the user has seen it in |
+| `document_too_long`, `document_too_many_lines` | The text has more than `PLAN_DOCUMENT_LIMITS` says |
+| `too_many_documents` | The project has 20 in use |
+| `no_edits`, `too_many_edits`, `edits_too_long`, `edit_empty` | The edits can't be read as such, or are too many |
+| `no_match`, `several_matches` | A passage isn't in the text, or is there more than once. The message says which edit it is |
+| `overlapping_edits` | Two edits of one call change the same words |
+| `proposal_not_found`, `proposal_over` | There is no such change, or it doesn't wait any more |
+| `proposal_stale` | It didn't fit the text any more, and is over |
+| `name_empty`, `name_characters`, `text_too_long` | A title is empty, has a line break or a character that nobody sees, or is too long |
+| `session_not_open` | The session is closed or archived, so nothing changes in its plan |
+| `project_closed`, `project_not_found`, `session_not_found` | |
+
+Others than the user can also get `only_the_user`, `not_for_agents`, `look_only`,
+`self_affecting`, `too_many_by_others`, `passage_fixed` and `private_key`. The app never
+sees these.
+
 ## Terminals
 
 Shells and other programs of the user. The types are in `terminal.ts`.
@@ -3055,6 +3170,7 @@ comes from an index in the engine's own database.
 | `project`, `channel` | Name | Purpose |
 | `agent` | Name | Handle |
 | `file` | Name of the file | Its path, and the words its name is made of: `step` finds `PaymentStep.tsx` |
+| `plan_document` | Title | All of its newest text. No older version, and nothing that waits in it |
 
 Messages are those of people and agents, recaps, merges, notes and reviews. The
 app's own notices cannot be found, nor the assistant's conversation. Neither can
@@ -3124,9 +3240,17 @@ a preview.
 
 A `scope` narrows a search to one channel or project. Agents are in neither.
 
+With `kinds` only those are looked for, and the others are in no number either. Ask for
+the kinds that you can show. That changes nothing about what is found of these.
+
 `search.preview` shows a little of one result. It is put together from what
 `session.get`, `message.list` and the others answer. `seq` belongs to the thing
-itself. What goes with it can be newer.
+itself. What goes with it can be newer. Of a plan document it has the first 4,000
+characters, with those that nobody sees written out.
+
+Somebody else than the user can find a [plan document](#plan-documents) too. They get its
+title without keys and never an `excerpt`, because a part of a text can begin in the
+middle of a key.
 
 ### Making the index again
 
@@ -3151,6 +3275,9 @@ again.
 |---|---|
 | `channel_not_found`, `project_not_found` | For a `scope`, also when it is not an id |
 | `session_not_found`, `thread_not_found`, `message_not_found`, `project_not_found`, `channel_not_found`, `agent_not_found`, `file_not_found` | For a preview: there is none, or it is something that cannot be found |
+
+The preview of a plan document has the code from
+[its own errors](#errors-of-plan-documents), `document_not_found`.
 
 ## Connections and child processes
 

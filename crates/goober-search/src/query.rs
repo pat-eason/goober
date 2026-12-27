@@ -22,7 +22,6 @@ use goober_store::{Id, Row, Store, StoreError};
 use serde_json::json;
 
 use crate::Rows;
-use crate::catalog::MESSAGE_CHARS;
 use crate::docs::first;
 use crate::hits::{self, Raw};
 use crate::lens::{Lens, Term};
@@ -423,11 +422,7 @@ fn mark(
             SearchKind::File => Spread::words(body),
             _ => Spread::letters(""),
         };
-        [
-            Spread::letters(title),
-            Spread::letters(first(body, MESSAGE_CHARS)),
-            apart,
-        ]
+        [Spread::letters(title), Spread::letters(body), apart]
     });
     let texts: Vec<_> = texts.collect();
     let found = lens.matches(&texts, terms)?;
@@ -449,7 +444,11 @@ fn mark(
             marks::tidy(&mut in_title);
         }
         let excerpt = body.and_then(|body| match kind {
-            SearchKind::Project | SearchKind::Channel if in_body.is_empty() => None,
+            SearchKind::Project | SearchKind::Channel | SearchKind::PlanDocument
+                if in_body.is_empty() =>
+            {
+                None
+            }
             SearchKind::Agent | SearchKind::File => Some(marks::whole(&body, &in_body)),
             _ => Some(marks::excerpt(&body, &in_body)),
         });

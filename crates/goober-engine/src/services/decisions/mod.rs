@@ -66,6 +66,7 @@ pub(super) use follow::{
     Origin, concerned, copies, forget, plan_is_gone, thread_back, thread_let_go, told_of,
 };
 pub use handoff::{for_envelope, given, not_started, record, since_preview};
+pub(super) use outside::check_shared;
 pub use outside::{
     AssistantDecision, AssistantDecisions, Caller, NewDecision, OutsideDecision, OutsideDecisions,
     Raised,

@@ -13,6 +13,7 @@ use crate::files::FileLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
 use crate::inbox::InboxLimits;
+use crate::plan_documents::PlanDocumentLimits;
 use crate::project_workspace::WorkspaceLimits;
 use crate::search::SearchLimits;
 use crate::terminal::TerminalLimits;
@@ -128,6 +129,17 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let documents = [
+        ("bytes", PlanDocumentLimits::BYTES),
+        ("lines", PlanDocumentLimits::LINES),
+        ("title", PlanDocumentLimits::TITLE),
+        ("documents", PlanDocumentLimits::DOCUMENTS),
+        ("byOthers", PlanDocumentLimits::BY_OTHERS),
+        ("edits", PlanDocumentLimits::EDITS),
+        ("editsBytes", PlanDocumentLimits::EDITS_BYTES),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let ranges = |list: &[goober_text::Range]| {
         let ranges = list.iter().map(|(first, last)| {
             let (first, last) = (u32::from(*first), u32::from(*last));
@@ -173,6 +185,8 @@ fn export_bindings_constants() {
          export const LAYOUT_LIMITS = {{ {layouts} }} as const;\n\n\
          /** What the decision inbox gives at once. `laterDays` is how far ahead something can be put off. */\n\
          export const INBOX_LIMITS = {{ {inbox} }} as const;\n\n\
+         /** The most that a plan document has, and a project of them. `byOthers` is how many of those anybody but the user can make. `edits` are for one call. */\n\
+         export const PLAN_DOCUMENT_LIMITS = {{ {documents} }} as const;\n\n\
          /** From the first character to the second, with both, as code points. */\n\
          export type CharacterRange = readonly [first: number, last: number];\n\n\
          /**\n\

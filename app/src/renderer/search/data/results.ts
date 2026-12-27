@@ -22,8 +22,12 @@ import {
 } from "./known.ts";
 import { Searchable, typedWords } from "./words.ts";
 
+// Once a screen opens plan documents, take them in here, in KINDS and in ORDER.
+/** What the engine finds and this can show. */
+export type EngineKind = Exclude<SearchKind, "plan_document">;
+
 /** What there is a tab for. */
-export type Kind = SearchKind | "setting";
+export type Kind = EngineKind | "setting";
 
 /** In the order of the tabs. */
 export const KINDS: readonly { id: Kind; label: string; one: string }[] = [
@@ -36,6 +40,14 @@ export const KINDS: readonly { id: Kind; label: string; one: string }[] = [
   { id: "file", label: "Files", one: "file" },
   { id: "setting", label: "Settings", one: "setting" },
 ];
+
+/**
+ * What the engine is asked for. It can know kinds that this has no row for, and
+ * those would be missing in the list and in how many there are.
+ */
+export const ENGINE_KINDS: readonly EngineKind[] = KINDS.flatMap(({ id }) =>
+  id === "setting" ? [] : [id],
+);
 
 /** Something of the app itself: a setting, a page of them, or an action. */
 export interface Entry {
@@ -59,7 +71,7 @@ export interface Asked {
 
 export type Row = { key: string } & (
   | {
-      kind: SearchKind;
+      kind: EngineKind;
       hit: SearchHit;
       /** Null for one that has none, and for a message. */
       name: MarkedText | null;
@@ -212,7 +224,7 @@ function meantEntries(
 }
 
 function rankHit(
-  kind: SearchKind,
+  kind: EngineKind,
   hit: SearchHit,
   words: readonly string[],
 ): Ranked {

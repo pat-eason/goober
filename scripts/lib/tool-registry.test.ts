@@ -228,9 +228,46 @@ test("inbox_assistant_coverage: tools read the list without what others wrote", 
   ]);
 });
 
-test("only the app uses these fourteen", () => {
+test("documents_registry: a tool changes nothing of the user's by itself", () => {
+  const tables = readTables(committed("U94.toml"), () => {});
+  const nobody = { assistant: false, mcp_look: false, mcp_change: false };
+  const everybody = { assistant: true, mcp_look: true, mcp_change: true };
+  const changes = { ...everybody, mcp_look: false };
+  const of = (table: string) =>
+    tables
+      .filter(({ name }) => name === table)
+      .map(({ values }) => Object.fromEntries(values));
+  const reads = { class: 1, reads: true, exposure: everybody };
+  const goesBack = { class: 1, exposure: changes };
+  expect(of("entry")).toMatchObject([
+    { method: "docs.archive", ...goesBack, undo: "docs.unarchive" },
+    { method: "docs.changes", ...reads },
+    { method: "docs.create", ...goesBack, undo: "docs.archive" },
+    // What touches the user's words waits, so this one needs no question.
+    { method: "docs.edit", ...goesBack, undo: "docs.edit" },
+    { method: "docs.get", ...reads },
+    { method: "docs.history", ...reads },
+    { method: "docs.leave", class: 2, exposure: nobody },
+    { method: "docs.list", ...reads },
+    { method: "docs.move", ...goesBack, undo: "docs.move" },
+    { method: "docs.purge", class: 3, exposure: changes },
+    { method: "docs.rename", class: 2, exposure: changes },
+    {
+      method: "docs.restore",
+      class: 2,
+      exposure: { ...nobody, assistant: true },
+    },
+    { method: "docs.save", class: 2, exposure: nobody },
+    { method: "docs.take", class: 2, exposure: nobody },
+    { method: "docs.unarchive", ...goesBack, undo: "docs.archive" },
+  ]);
+  expect(of("app")).toMatchObject([{ method: "docs.seen" }]);
+});
+
+test("only the app uses these fifteen", () => {
   // Written out again, so that adding one takes a second look.
   expect(ONLY_THE_APP).toEqual([
+    "docs.seen",
     "engine.ping",
     "events.subscribe",
     "events.unsubscribe",

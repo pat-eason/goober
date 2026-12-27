@@ -107,6 +107,40 @@ fn the_order_does_not_depend_on_the_index() {
     assert_eq!(hits, newest);
 }
 
+/// Whoever has no place for a kind asks for the others by name, and gets of them
+/// what they would get anyway.
+#[test]
+fn leaving_a_kind_out_changes_nothing_in_the_others() {
+    let desk = Desk::new();
+    let channel = desk.channel("Pay", "");
+    let (project, _) = desk.project(&channel, "Ways to pay", "");
+    for at in 0..30 {
+        // The documents are better matches, more of them than fit, and in between.
+        desk.plan_document(&project, "Pay", &"pay ".repeat(at + 1));
+        let session = desk.session(&project, &format!("Session {at} to pay"));
+        desk.message(&session, &"we pay ".repeat(at + 1));
+    }
+    let rest: Vec<SearchKind> = SearchKind::ALL
+        .into_iter()
+        .filter(|kind| *kind != SearchKind::PlanDocument)
+        .collect();
+    for words in ["pay", "we pay", "session pay", "ways"] {
+        let all = desk.find(words);
+        let some = desk.find_in(words, &rest, Scope::Everything);
+        let mut others = all.clone();
+        others
+            .groups
+            .retain(|group| group.kind != SearchKind::PlanDocument);
+        assert_eq!(some, others, "{words}");
+    }
+    let found = desk.find("pay");
+    let of = |kind| found.groups.iter().find(|group| group.kind == kind);
+    let documents = of(SearchKind::PlanDocument).expect("they are found");
+    assert_eq!((documents.total, documents.hits.len()), (30, 20));
+    let sessions = of(SearchKind::Session).expect("they are found");
+    assert_eq!((sessions.total, sessions.hits.len()), (30, 20));
+}
+
 #[test]
 fn an_exact_title_is_first_whatever_else_there_is() {
     let desk = Desk::new();
@@ -342,6 +376,7 @@ fn search_scope_filters() {
         desk.thread(&session, &format!("quokka thread {name}"));
         desk.message(&session, &format!("quokka message {name}"));
         desk.files(&workspace, &[&format!("quokka-{name}.rs")]);
+        desk.plan_document(&project, &format!("quokka document {name}"), "");
         scopes.push((channel, project, name));
     }
     // A second project in the first channel.
@@ -356,7 +391,7 @@ fn search_scope_filters() {
         found
     };
     all.extend(found(&SearchKind::ALL, Scope::Everything));
-    assert_eq!(all.len(), 14);
+    assert_eq!(all.len(), 16);
 
     for (channel, project, name) in &scopes {
         let of_project: Vec<_> = all
@@ -364,7 +399,7 @@ fn search_scope_filters() {
             .filter(|line| line.contains(name) && !line.starts_with("channel"))
             .cloned()
             .collect();
-        assert_eq!(of_project.len(), 5);
+        assert_eq!(of_project.len(), 6);
         let scope = Scope::Projects(vec![project.clone()]);
         assert_eq!(found(&SearchKind::ALL, scope), of_project);
         let more = |line: &&String| line.contains(name) || *name == "one" && line.contains("more");
@@ -376,7 +411,7 @@ fn search_scope_filters() {
         .iter()
         .map(|(_, project, _)| project.clone())
         .collect();
-    assert_eq!(found(&SearchKind::ALL, Scope::Projects(both)).len(), 10);
+    assert_eq!(found(&SearchKind::ALL, Scope::Projects(both)).len(), 12);
     assert_eq!(found(&SearchKind::ALL, Scope::Projects(vec![])), [""; 0]);
 
     for kind in SearchKind::ALL {
@@ -432,6 +467,15 @@ fn results_say_where_they_are() {
         ],
     );
     desk.files(&workspace, &["quokka"]);
+    let document = desk.plan_document(&project, "quokka", "");
+    desk.change(
+        "plan_document",
+        &document,
+        vec![
+            ("state", To::Value("archived".into())),
+            ("plan_session_id", To::Value((&session).into())),
+        ],
+    );
     desk.change(
         "session",
         &session,
@@ -460,7 +504,7 @@ fn results_say_where_they_are() {
     );
 
     let found = desk.find("quokka");
-    assert_eq!(found.groups.len(), 7);
+    assert_eq!(found.groups.len(), 8);
     let hit = |kind| group(&found, kind)[0].clone();
     for (kind, id, state) in [
         (SearchKind::Session, session.to_string(), "archived"),
@@ -470,6 +514,7 @@ fn results_say_where_they_are() {
         (SearchKind::Thread, thread.to_string(), "parked"),
         (SearchKind::Message, message.to_string(), "interrupted"),
         (SearchKind::File, format!("{workspace}/quokka"), "missing"),
+        (SearchKind::PlanDocument, document.to_string(), "archived"),
     ] {
         let hit = hit(kind);
         assert_eq!((hit.id, hit.state.as_str()), (id, state));
@@ -485,7 +530,10 @@ fn results_say_where_they_are() {
     let title = |hit: &goober_protocol::search::SearchHit| hit.session_title.clone();
     let text = StoredText::Text("quokka".to_owned());
     assert_eq!(title(&message), Some(text.clone()));
-    assert_eq!(title(&hit(SearchKind::Thread)), Some(text));
+    assert_eq!(title(&hit(SearchKind::Thread)), Some(text.clone()));
+    let document = hit(SearchKind::PlanDocument);
+    assert_eq!(title(&document), Some(text));
+    assert_eq!(document.session_id.as_deref(), Some(session.as_str()));
     let seq: i64 = raw(desk.path())
         .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))
         .expect("reads");

@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use super::http::tests::{drain, key, logged, text_of};
 use super::*;
 use crate::context::{Role, render};
+use crate::decision::Writer;
+use crate::documents::{After, Listed};
 use crate::rounds::Answer as Brought;
 use crate::testing::{agent, conversation, says, user, viewer};
 use crate::tokens::estimate;
@@ -1043,5 +1045,54 @@ fn the_conversation_is_the_same_with_tools() {
             assert_eq!(with, without, "{id:?}, seed {seed}");
         }
         assert!(plain.blocks.iter().any(|it| it.role == Role::User));
+    }
+}
+
+/// In every format the list of plan documents comes after the conversation, and
+/// all that is before it is sent letter for letter as without it. Or a provider
+/// that has the conversation in its cache would not find it again.
+#[test]
+fn the_list_comes_last_on_the_wire() {
+    let document = Listed {
+        id: "id-plan".to_owned(),
+        title: "The plan".to_owned(),
+        version: 1,
+        written_by: Writer::User,
+        after: After::default(),
+        bytes: 10,
+        waiting: 0,
+    };
+    // One for each text, with who says it. What is said in a row by the same side
+    // is one message for Anthropic.
+    let pieces = |messages: &Value| -> Vec<Value> {
+        let messages = messages.as_array().expect("messages").iter();
+        let all = messages.flat_map(|message| {
+            let (role, content) = (&message["role"], &message["content"]);
+            let texts = match content {
+                Value::Array(texts) => texts.clone(),
+                text => vec![text.clone()],
+            };
+            texts.into_iter().map(move |it| json!([role, it]))
+        });
+        all.collect()
+    };
+    for seed in 0..20 {
+        let view = render(&viewer("a"), &conversation(seed)).request("a-model");
+        let bare = view.offering(ToolSet::plan(), Support::Yes);
+        let listing = bare.clone().listing(std::slice::from_ref(&document));
+        for id in ProviderId::ALL {
+            let (mut with, mut without) = (body(id, &listing), body(id, &bare));
+            let (with_it, before) = (with["messages"].take(), without["messages"].take());
+            assert_eq!(with, without, "{id:?}, seed {seed}");
+            let with_it = pieces(&with_it);
+            let (list, rest) = with_it.split_last().expect("some");
+            assert_eq!(rest, pieces(&before), "{id:?}, seed {seed}");
+            assert_eq!(list[0], "user");
+            let list = list[1].to_string();
+            assert!(list.contains("[Goober]: Goober's list of plan documents."));
+            assert!(list.contains("The plan"), "{list}");
+            let marks = list.matches("cache_control").count();
+            assert_eq!(marks, 0, "{id:?}: nothing is cached up to it");
+        }
     }
 }
