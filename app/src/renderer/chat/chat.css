@@ -624,7 +624,8 @@
 
 .bar > p,
 .bar-text {
-  flex: 1 1 260px;
+  /* With large text the buttons go below it sooner. */
+  flex: 1 1 20em;
   min-width: 0;
 }
 

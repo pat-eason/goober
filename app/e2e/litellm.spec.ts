@@ -226,8 +226,7 @@ test("litellm_settings_ui: from nothing to a model that agents can use", async (
     .getByRole("navigation", { name: "Sections of the settings" })
     .getByRole("link", { name: "Models and keys" })
     .click();
-  await expect(page.getByText(`Set up at ${proxy.short}.`)).toBeVisible();
-  await expect(page.getByText("1 model", { exact: true })).toBeVisible();
+  await expect(place.getByRole("status")).toHaveText(`${proxy.short}, 1 model`);
 });
 
 test("litellm_new_address: the old key is not sent there, and nothing goes before the user has decided", async ({

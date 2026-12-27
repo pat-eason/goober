@@ -8,8 +8,9 @@ import {
 } from "../nav/data/limits.ts";
 import { Refusal } from "../nav/data/problems.ts";
 import { setLimits, useLimits } from "../nav/data/workspace.ts";
-import { useChosenPlans } from "../providers/place-facts.ts";
+import { useChosenPlans, useFacts } from "../providers/place-facts.ts";
 import { USAGE_CREDITS } from "../providers/place-words.ts";
+import { isSettled, type PlaceId } from "../providers/places.ts";
 import { addressOf } from "../shell/routes.ts";
 import {
   type LimitCard as Card,
@@ -28,6 +29,7 @@ import {
   Problem,
   useSaving,
 } from "./parts/parts.tsx";
+import { PLANS } from "./providers.ts";
 import type { Section } from "./section.ts";
 
 function LimitsPage({ rest }: { rest: readonly string[] }) {
@@ -35,8 +37,15 @@ function LimitsPage({ rest }: { rest: readonly string[] }) {
   return limits && <Pairs limits={limits} rest={rest} />;
 }
 
+/** Who pays, for each of the pairs. */
+const PLACES_OF: Readonly<Record<Unit, readonly PlaceId[]>> = {
+  requests: PLANS,
+  dollars: ["keys", "litellm"],
+};
+
 function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
-  const plans = useChosenPlans();
+  const facts = useFacts({ look: false });
+  const plans = PLANS.filter((plan) => facts[plan].chosen);
   // What the user has comes first.
   const units: readonly Unit[] =
     plans.length > 0 ? ["requests", "dollars"] : ["dollars", "requests"];
@@ -48,6 +57,16 @@ function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
     return half.length > 0 ? half : open.slice(0, 1);
   });
   const isChosen = areChosen(limits, wanted);
+  // Whoever has only a plan has nothing to say about dollars, and the other way
+  // round. Somebody may still come for one of the others, by its name.
+  const theirs = units.filter(
+    (unit) =>
+      PLACES_OF[unit].some((place) => facts[place].chosen) ||
+      !isUntouched(limits, [unit]) ||
+      COUNTED[unit].cards.some(({ id }) => id === rest[0]) ||
+      (first && wanted.includes(unit)),
+  );
+  const shown = theirs.length === 0 && isSettled(facts) ? units : theirs;
   const cards = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!first) return;
@@ -66,7 +85,7 @@ function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
         </p>
       )}
       <div className="stack" ref={cards}>
-        {units.map((unit) => (
+        {shown.map((unit) => (
           <div key={unit} data-wanted={wanted.includes(unit) || undefined}>
             <Pair unit={unit} limits={limits} />
             {unit === "requests" && plans.includes("claude_plan") && (

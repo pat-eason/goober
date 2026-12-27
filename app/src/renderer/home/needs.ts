@@ -156,7 +156,7 @@ function ofAnAgent(
       code: trouble.code,
       title: `${name} can't answer right now.`,
       text: `${name} answers with ${providerName(agent.provider)}. ${trouble.text}`,
-      label: "Models and keys",
+      label: trouble.label ?? "Models and keys",
       href: isPlan(agent.provider)
         ? placeOf.aPlan(agent.provider, from)
         : placeOf.addKey(undefined, from),

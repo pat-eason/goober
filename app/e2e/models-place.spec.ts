@@ -394,6 +394,62 @@ test("plan_and_key: the plan comes first, and each has limits of its own", async
   ).toHaveCount(1);
 });
 
+test("only_a_plan: somebody without a key is told nothing about keys or dollars", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  await new Installed(ws).shell("");
+  const plans = await Plans.begin(ws.goober, ON_MAX);
+  await plans.use("claude_plan");
+  await ask(ws, "agent.create", {
+    handle: "margo",
+    name: "Margo",
+    provider: "claude_plan",
+    model: "sonnet",
+  });
+  const [margo] = (await ws.call("agent.list", {})).items;
+  const { project } = await ws.project([margo?.id ?? ""]);
+  const { id: session } = await ws.call("session.create", {
+    project_id: project,
+    title: "Payment step",
+  });
+  await ws.script([{ text: ["Yes."] }]);
+  await ask(ws, "session.send_message", { session_id: session, text: "Hm?" });
+  await ws.quiet(session);
+  const silent = async (...at: string[]) => {
+    await ws.open(...at);
+    await expect(page.locator("footer")).toContainText("of 300 requests");
+    for (const part of [main(page), page.locator("footer")])
+      await expect(part, at.join("/")).not.toContainText(
+        /\$|dollar|has cost|spend|\bkeys? (for|yet)|a key|API key/i,
+      );
+  };
+  await silent("home");
+  await silent("projects", "session", session);
+  await silent("projects", "project", project, "page");
+  await silent("agents", margo?.id ?? "");
+  await silent("agents", margo?.id ?? "", "model");
+  await silent("agents", "new");
+  await silent("settings", "limits");
+  await expect(page.locator(".limits")).toHaveCount(1);
+  await silent("settings", "notifications");
+  // Whoever looks for the other limits finds them.
+  await ws.open("settings", "limits", "limits.daily_stop");
+  await expect(page.locator(".limits")).toHaveCount(2);
+
+  await plans.claude(SIGNED_OUT);
+  await held(ws, plans, session, { code: "plan_signed_out" });
+  await silent("projects", "session", session);
+  await silent("home");
+  // What began to wait while the page was opening is behind a button.
+  const show = button(page, "Show it");
+  await expect(show.or(main(page).getByText(SIGNED_OUT_SAYS))).toBeVisible();
+  if (await show.isVisible()) await show.click();
+  await expect(main(page)).toContainText(SIGNED_OUT_SAYS);
+  await silent("home");
+  await expect(link(page, "Models and keys")).toHaveCount(0);
+});
+
 // In the settings -------------------------------------------------------------------
 
 test("settings_has_the_same_four: with the same words, and a way out of each", async ({

@@ -98,7 +98,7 @@ const CLAUDE_WAYS: Record<ClaudeWhy, Way> = {
   other_sign_in: "change_sign_in",
 };
 
-function wayOf(facts: Facts, id: PlaceId): Way | undefined {
+export function wayOf(facts: Facts, id: PlaceId): Way | undefined {
   const { is } = facts[id];
   if (is === "looking" || is === "absent") return undefined;
   if (is === "ready") return "use";

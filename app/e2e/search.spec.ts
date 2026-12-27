@@ -85,8 +85,8 @@ test("search_open_close: from every screen, and back to where one was", async ({
   const { session } = await ws.answered();
   const { page } = ws;
   const places: [string[], () => Locator][] = [
-    [["home"], () => page.locator(".home-card textarea")],
     [["projects", "session", session], () => composer(page)],
+    [["home"], () => page.locator(".home-card textarea")],
     [["settings", "appearance"], () => page.getByRole("radio").first()],
     [["agents"], () => page.getByRole("link", { name: "New agent" }).first()],
   ];

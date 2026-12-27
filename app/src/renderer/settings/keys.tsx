@@ -110,8 +110,9 @@ function Keys({ rest: [wanted, ...from] }: { rest: readonly string[] }) {
                 </div>
                 <p className="note">
                   Keys live in the Mac Keychain. Goober can use a key, but can't
-                  show it to you again. A test sends one short message and costs
-                  a fraction of a cent.
+                  show it to you again.
+                  {facts.keys.is === "ready" &&
+                    " A test sends one short message and costs a fraction of a cent."}
                 </p>
               </>
             ),

@@ -36,7 +36,7 @@ export function PlanPays({
   const away = planAway(facts, plan);
   return (
     <Section title={`How ${name} pays`}>
-      <div className="card how-it-pays">
+      <div className="card">
         <span className="about">
           <span className="about-name">{upper(yourPlan(plan))}</span>
           <span className="note">

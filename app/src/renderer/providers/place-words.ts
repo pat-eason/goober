@@ -15,7 +15,13 @@ import {
   yourPlan,
 } from "../settings/providers.ts";
 import { nameOf, PLAN_NAMES, PLAN_TOOLS } from "../tools/names.ts";
-import { type Facts, isUsedUp, type PlaceId, type Way } from "./places.ts";
+import {
+  type Facts,
+  isUsedUp,
+  type PlaceId,
+  type Way,
+  wayOf,
+} from "./places.ts";
 
 const TOOL = nameOf(PLAN_TOOLS.claude_plan);
 const list = new Intl.ListFormat("en");
@@ -216,7 +222,15 @@ export function countsWords({ claude_plan }: Facts, plan: PlanId): string {
 export interface PlanAway {
   code: "plan_off" | "plan_away";
   text: string;
+  /** What to do in the row of that plan, if it is there and not elsewhere. */
+  label?: string;
 }
+
+const SIGN_INS: readonly (Way | undefined)[] = [
+  "sign_in",
+  "change_sign_in",
+  "continue",
+];
 
 export function planAway(facts: Facts, plan: PlanId): PlanAway | undefined {
   const { is, chosen } = facts[plan];
@@ -227,9 +241,11 @@ export function planAway(facts: Facts, plan: PlanId): PlanAway | undefined {
     return { code: "plan_off", text: "You don't use that plan here now." };
   if (is !== "away") return undefined;
   const found = foundWords(facts)[plan];
+  const way = wayOf(facts, plan);
   return {
     code: "plan_away",
     text: found?.text ?? "Goober isn't signed in there.",
+    ...(way && SIGN_INS.includes(way) && { label: WAY_WORDS[way] }),
   };
 }
 

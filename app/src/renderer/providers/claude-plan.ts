@@ -14,7 +14,7 @@ interface Look {
    * engine that can't ask the tool.
    */
   found?: ClaudePlanState | "failed" | "absent";
-  /** When that was. */
+  /** When that was asked. The user can sign in before the answer is there. */
   at: number;
 }
 
@@ -22,20 +22,18 @@ const useLook = create<Look>()(() => ({ at: 0 }));
 
 /** Coming back to the window twice at once is one question. */
 const SOON = 1_000;
-let round = 0;
-let isAsking = false;
+let askedAt = 0;
 
 /** Ask the tool. Resolves with what is known then. */
 export async function lookForPlan(): Promise<Look["found"]> {
-  const mine = ++round;
-  isAsking = true;
+  const at = Date.now();
+  askedAt = at;
   const found = await call("claude_plan.state", {}).catch((error) =>
     hasCode(error, "unknown_method") ? "absent" : "failed",
   );
-  if (mine !== round) return useLook.getState().found;
-  isAsking = false;
-  useLook.setState({ found, at: Date.now() });
-  return found;
+  // The tool takes a moment, and a later question can be answered first.
+  if (at >= useLook.getState().at) useLook.setState({ found, at });
+  return useLook.getState().found;
 }
 
 /**
@@ -49,9 +47,8 @@ export function useClaudePlan(needed: boolean, since = 0): Look["found"] {
   useEffect(() => {
     if (!connected || !needed) return;
     const again = () => {
-      const { at } = useLook.getState();
-      const isOld = at < since || Date.now() - at > SOON;
-      if (isOld && !isAsking) void lookForPlan();
+      const isOld = askedAt < since || Date.now() - askedAt > SOON;
+      if (isOld) void lookForPlan();
     };
     again();
     window.addEventListener("focus", again);

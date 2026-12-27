@@ -249,7 +249,14 @@ describe("what is said about them", () => {
     expect(planAway(facts, "claude_plan")).toEqual({
       code: "plan_away",
       text: "Claude Code isn't signed in.",
+      label: "Sign in",
     });
+    // What only the maker of the tool can do is no button on Home.
+    const old: Facts = {
+      ...NOTHING,
+      claude_plan: { is: "away", why: "too_old", chosen: true },
+    };
+    expect(planAway(old, "claude_plan")?.label).toBeUndefined();
     expect(planAway(facts, "chatgpt")?.text).toBe(
       "Goober isn't signed in there.",
     );
@@ -309,8 +316,8 @@ describe("what is said about them", () => {
     expect(isSettled({ ...without, keys: A_KEY })).toBe(true);
     expect(foundWords(without).chatgpt).toBeUndefined();
     expect(planAway(without, "chatgpt")).toBeUndefined();
-    expect(whereFrom(NOTHING)).toContain("for Claude or ChatGPT, an API key");
-    expect(whereFrom(without)).toContain("for Claude, an API key");
+    expect(whereFrom(NOTHING)).toContain("Claude or ChatGPT plan, an API key");
+    expect(whereFrom(without)).toContain("Your Claude plan, an API key");
     expect(whereFrom({ ...without, claude_plan: absent })).toBe(
       "An API key, or a LiteLLM of your own.",
     );
