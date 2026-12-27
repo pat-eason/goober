@@ -260,10 +260,12 @@ export function ModelList({
                       </>
                     }
                   />
-                  <span className="code">
-                    {showDollars(model.rates.input)} reading,{" "}
-                    {showDollars(model.rates.output)} writing
-                  </span>
+                  {model.rates && (
+                    <span className="code">
+                      {showDollars(model.rates.input)} reading,{" "}
+                      {showDollars(model.rates.output)} writing
+                    </span>
+                  )}
                 </label>
               ))}
               {(isLong || rows.length < count) && (

@@ -26,6 +26,12 @@ export type Burst = {
    */
   hops: number;
   question: Question | null;
+  /**
+   * The agent whose reply waits for its turn on a plan, where only a few are
+   * written at once. Nobody has to do anything, and nothing is counted for it
+   * yet. `burst.stop` ends this too.
+   */
+  waits_for_place: string | null;
 };
 
 /**
@@ -333,8 +339,8 @@ export type PlanQuestion = {
    */
   more: number | null;
   /**
-   * For `plan_used_up`: when the plan can be used again, in milliseconds since
-   * 1970, UTC. Null when the provider has not said so.
+   * For `plan_used_up` and `plan_usage_credits`: when the plan can be used again,
+   * in milliseconds since 1970, UTC. Null when nobody has said so.
    */
   resets_at: number | null;
 };
@@ -405,7 +411,8 @@ export type Question = {
    * `plan_ask_to_continue` for more requests to a plan. With the others
    * something has to change first: `daily_stop`, `price_unknown`,
    * `limits_not_set`, `no_key`, `plan_daily_stop`, `plan_limits_not_set`,
-   * `plan_used_up` or a code of the Keychain.
+   * `plan_used_up`, a [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
+   * code of the Keychain. Of those `plan_usage_credits` asks for permission too.
    */
   code: string;
   /**
@@ -427,8 +434,8 @@ export type Question = {
   spent_micro_usd: number | null;
   limit_micro_usd: number | null;
   /**
-   * For `plan_ask_to_continue`, `plan_daily_stop` and `plan_used_up`. There
-   * is no amount of money then.
+   * For `plan_ask_to_continue`, `plan_daily_stop`, `plan_used_up` and
+   * `plan_usage_credits`. There is no amount of money then.
    */
   plan: PlanQuestion | null;
 };
@@ -440,7 +447,8 @@ export type ReplyEnd = {
   /**
    * `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
    * `stopped`, `engine_stopped`, `too_long`, `context_full` or the code of a
-   * provider's error for an interrupted one.
+   * provider's error for an interrupted one, such as a
+   * [`PlanTrouble`](crate::claude_plan::PlanTrouble).
    */
   code: string;
   /**

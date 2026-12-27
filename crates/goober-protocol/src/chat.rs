@@ -110,7 +110,8 @@ pub struct Message {
 pub struct ReplyEnd {
     /// `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
     /// `stopped`, `engine_stopped`, `too_long`, `context_full` or the code of a
-    /// provider's error for an interrupted one.
+    /// provider's error for an interrupted one, such as a
+    /// [`PlanTrouble`](crate::claude_plan::PlanTrouble).
     pub code: String,
     /// The provider's HTTP status, where that is what the error was about.
     pub status: Option<u16>,
@@ -244,6 +245,10 @@ pub struct Burst {
     /// How many replies agents asked each other for. Known once it has ended.
     pub hops: u32,
     pub question: Option<Question>,
+    /// The agent whose reply waits for its turn on a plan, where only a few are
+    /// written at once. Nobody has to do anything, and nothing is counted for it
+    /// yet. `burst.stop` ends this too.
+    pub waits_for_place: Option<String>,
 }
 
 /// A request that was not sent, and why. `burst.continue` tries it again,
@@ -257,7 +262,8 @@ pub struct Question {
     /// `plan_ask_to_continue` for more requests to a plan. With the others
     /// something has to change first: `daily_stop`, `price_unknown`,
     /// `limits_not_set`, `no_key`, `plan_daily_stop`, `plan_limits_not_set`,
-    /// `plan_used_up` or a code of the Keychain.
+    /// `plan_used_up`, a [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
+    /// code of the Keychain. Of those `plan_usage_credits` asks for permission too.
     pub code: String,
     /// For `ask_to_continue`: `limit`, or `overrun` when the last reply cost
     /// more than expected, or `unpriced` when an earlier cost is not known.
@@ -269,8 +275,8 @@ pub struct Question {
     /// Spent so far, in this burst or for `daily_stop` today.
     pub spent_micro_usd: Option<u64>,
     pub limit_micro_usd: Option<u64>,
-    /// For `plan_ask_to_continue`, `plan_daily_stop` and `plan_used_up`. There
-    /// is no amount of money then.
+    /// For `plan_ask_to_continue`, `plan_daily_stop`, `plan_used_up` and
+    /// `plan_usage_credits`. There is no amount of money then.
     pub plan: Option<PlanQuestion>,
 }
 
@@ -287,8 +293,8 @@ pub struct PlanQuestion {
     /// For `plan_ask_to_continue`: how many more a yes allows, in this burst and
     /// for all of its agents.
     pub more: Option<u64>,
-    /// For `plan_used_up`: when the plan can be used again, in milliseconds since
-    /// 1970, UTC. Null when the provider has not said so.
+    /// For `plan_used_up` and `plan_usage_credits`: when the plan can be used again,
+    /// in milliseconds since 1970, UTC. Null when nobody has said so.
     pub resets_at: Option<i64>,
 }
 

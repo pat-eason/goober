@@ -6,8 +6,8 @@ import type { ModelRates } from "./chat.js";
  */
 export type ListModels = {
   /**
-   * `anthropic`, `openai` or `fireworks`. The list of `litellm` is empty: what
-   * a proxy calls its models is up to whoever runs it.
+   * `anthropic`, `openai`, `fireworks` or `claude_plan`. The list of `litellm` is
+   * empty: what a proxy calls its models is up to whoever runs it.
    */
   provider: string;
 };
@@ -26,14 +26,14 @@ export type ListedModel = {
    */
   usual: boolean;
   /**
-   * The day on which its price was read, such as `2026-12-15`.
+   * The day on which this was read, such as `2026-12-15`.
    */
   as_of: string;
   /**
    * What it costs now. A price that the user entered goes before the one that
-   * came with Goober.
+   * came with Goober. Null for a plan, which has no price for a model.
    */
-  rates: ModelRates;
+  rates: ModelRates | null;
 };
 
 /**

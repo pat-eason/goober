@@ -5,6 +5,7 @@ use goober_protocol::chat::{
     Burst, ChatLimits, ContextSize, Cost, ListMessages, Message, MessagePage, PlanQuestion,
     Question, ReplyEnd, UsageSession, UsageToday,
 };
+use goober_protocol::claude_plan::PlanTrouble;
 use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
@@ -161,8 +162,13 @@ const BURST: &str = "
       b.question_requests_more, b.question_resets_at
     FROM burst AS b JOIN session AS s ON s.id = b.session_id AND s.kind = 'chat'";
 
-/// The questions that are counted in requests and have nothing to do with money.
-const ABOUT_PLAN: [&str; 3] = ["plan_ask_to_continue", "plan_daily_stop", "plan_used_up"];
+/// The questions about a plan that have numbers with them, or a time.
+const ABOUT_PLAN: [&str; 4] = [
+    "plan_ask_to_continue",
+    "plan_daily_stop",
+    "plan_used_up",
+    PlanTrouble::PlanUsageCredits.as_str(),
+];
 
 fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
     let amount = |column| {
@@ -196,6 +202,7 @@ fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
         state: row.get(4)?,
         hops: row.get(5)?,
         question,
+        waits_for_place: None,
     })
 }
 

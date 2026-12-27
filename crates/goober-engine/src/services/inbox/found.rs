@@ -40,7 +40,7 @@ pub(super) struct Found {
 /// What there is to say about it.
 pub(super) enum Matter {
     Asks(Asks),
-    Burst(Burst),
+    Burst(Box<Burst>),
     Setup {
         workspace: Id,
         repository: Box<Known>,
@@ -182,7 +182,7 @@ fn held(db: &impl Rows, burst: &str, since: i64) -> Result<Found, WorkspaceError
         about: Some(id),
         since,
         project: project_of(db, "session", &session)?,
-        matter: Matter::Burst(burst),
+        matter: Matter::Burst(Box::new(burst)),
         later: None,
     })
 }

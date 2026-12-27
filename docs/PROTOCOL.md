@@ -1480,12 +1480,13 @@ price. Leave lines alone that nobody looks at.
 | `auth` | interrupted | The provider refused the key |
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
 | `plan_used_up` | interrupted | The user's plan has nothing left. `retry_at` says when it has again, if the provider did. The burst waits, see [Questions](#questions) |
+| `plan_pays_by_key`, `plan_paid_by_key`, `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_unfit` | interrupted | The program that answers for a [plan](#the-claude-plan) did not do what it should. With `plan_paid_by_key` the reply may have been paid with an API key. The burst waits as well |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
 
 What a provider wrote about an error is never passed on, because it can quote the
 request. An interrupted reply keeps the text it has. Without any, `body` is null
 and no agent is shown it. One agent's trouble does not keep the next one from its
-turn, except for `plan_used_up`.
+turn, except for the codes that begin with `plan_`.
 
 ### After the engine ended
 
@@ -1557,6 +1558,29 @@ not agreed to pay, and the other way round.
 
 No other provider and no key is ever used instead of a plan that is used up.
 
+Only a few replies are written at once on a plan. While one waits for its turn,
+`waits_for_place` of its burst is the agent, and nothing is counted for it yet.
+
+### The Claude plan
+
+For an agent with the provider `claude_plan` a program answers that the user has
+installed and signed in to. Goober never sees that sign-in. The types are in
+`claude_plan.ts`.
+
+The state says whether the user has turned the plan on, whether the program is one
+that Goober starts, and how it is signed in. It has no text of the program's.
+`tool` is `not_original` when the file is not as its maker has signed it, and also
+when it is a script that starts the program. It is `not_safe` when somebody else on
+the Mac can change the file or a folder that it is in.
+
+`sign_in` is `plan` for the only kind that agents answer with. With `key` each reply
+would cost money, so Goober sends nothing. `plan` is the name of the plan, and null
+for one that Goober does not know. Agents answer with that one as well.
+
+To sign in, the user runs `CLAUDE_SIGN_IN` from `constants.ts` in a terminal, which
+is the program's own command. Nobody reads what it prints there. When it has ended,
+ask for the state again.
+
 ### Models by name
 
 `models.list` gives the models of one provider that Goober knows by name, in the
@@ -1564,6 +1588,8 @@ order in which people see them. The types are in `models.ts`. The list comes wit
 the app, and nobody is asked for it: `as_of` is the day on which the price of a
 model was read from the provider's page. One model of each provider is `usual`,
 the one to start with. The `rates` are the user's own where they entered a price.
+They are null for `claude_plan`, whose models have no price. Its names are short
+ones, each for the newest model of its kind.
 
 An agent stores the `id`. An id that is not in the list works just as well. The
 list of `litellm` is empty, because what a proxy calls its models is up to whoever
@@ -1586,9 +1612,16 @@ When a request is held back, the burst is `waiting` and has a `question`:
 | `plan_daily_stop` | The limit for plans is raised, or the next day comes |
 | `limits_not_set`, `plan_limits_not_set` | The user chooses the two limits that hold for this agent |
 | `plan_used_up` | The plan has usage again, which is at `plan.resets_at` if the provider has said so |
+| `plan_usage_credits` | The user says yes to usage credits, which cost money, because the plan is used up. It holds for all agents on this plan, until `plan.resets_at` or until the engine ends |
+| `plan_off` | The user turns the plan on |
+| `plan_tool_missing`, `plan_tool_too_old`, `plan_tool_not_original`, `plan_tool_not_safe`, `plan_tool_silent` | The program that answers for the plan has to be there, and be one that Goober starts. See [the Claude plan](#the-claude-plan) |
+| `plan_signed_out`, `plan_other_sign_in`, `plan_pays_by_key`, `plan_paid_by_key` | The user signs in to the program with their plan |
+| `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_unfit` | The program did not do what Goober needs. Another version or other settings of the organization can help |
 
-The last question comes after a request was refused, and that is in the conversation
-as well. The questions about a plan have their numbers in `plan` and no amounts.
+`plan_used_up` comes after a request was refused, and that is in the conversation
+as well. So do `plan_pays_by_key`, `plan_paid_by_key` and those in the last row: the
+reply that ended has the same code. The questions about a plan have their numbers in
+`plan` and no amounts.
 
 `burst.continue` tries again, with the `id` of the question. A yes is for one
 request and up to the amount that was shown, and with a plan for as many requests as
