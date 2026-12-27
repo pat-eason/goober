@@ -144,7 +144,12 @@ class LongTalk {
       case "limits.get":
         return { burst_ask: "off", daily_stop: "off" };
       case "usage.today":
-        return { spent_micro_usd: 0, reserved_micro_usd: 0, unpriced: 0 };
+        return {
+          spent_micro_usd: 0,
+          reserved_micro_usd: 0,
+          unpriced: 0,
+          plan_requests: 0,
+        };
       case "agent.list":
         return page([
           {

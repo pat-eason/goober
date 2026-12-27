@@ -490,6 +490,18 @@ const SENTENCES: Record<string, string> = {
   ask_to_continue:
     "This could cost more than the amount you want to be asked about, so nothing was sent.",
 
+  // What a monthly plan pays for.
+  plan_limits_not_set:
+    "Choose both limits for your plans first. Either can be off.",
+  number_too_large: "That's too many. The most is 100,000 requests.",
+  plan_daily_stop:
+    "Your plans have had as many requests today as you allow, so nothing was sent. Raise the limit or try again tomorrow.",
+  plan_ask_to_continue:
+    "This takes more requests than the number you want to be asked about, so nothing was sent.",
+  plan_used_up:
+    "Your plan is used up for now, so nothing was written. Try again once it has usage again.",
+  paid_by_plan: "Your plan pays for this model, so it has no price.",
+
   // Settings.
   setting_unknown: "Goober's engine doesn't know this setting.",
   setting_wrong_type: "This setting can't be that.",

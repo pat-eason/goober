@@ -3,7 +3,7 @@
 
 import type { SearchQuery, SearchResults } from "@goober/protocol";
 import { Latest, type Outcome } from "./latest.ts";
-import { type Kind, MOST } from "./results.ts";
+import { ENGINE_KINDS, type Kind, MOST } from "./results.ts";
 import { typedWords } from "./words.ts";
 
 /** What somebody looks for right now. */
@@ -50,7 +50,7 @@ export class Finder {
       ({ text, only }) =>
         ask(
           only === undefined || only === "setting"
-            ? { text }
+            ? { text, kinds: [...ENGINE_KINDS] }
             : { text, kinds: [only], limit: MOST },
         ),
       (wanted, outcome, isNewest) =>

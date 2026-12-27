@@ -65,15 +65,19 @@ export const LIMITS = {
   page: 500,
 } as const;
 
-/** The same for the chat. `microUsd` is the largest limit, `rate` the highest price. */
+/** The same for the chat. `microUsd` and `planRequests` are the largest limits, `rate` the highest price. */
 export const CHAT_LIMITS = {
   message: 100000,
   microUsd: 1000000000000,
+  planRequests: 100000,
   rate: 1000000000000,
   page: 200,
   clientId: 64,
   threadDepth: 16,
 } as const;
+
+/** What signs the user's Claude program in, for `terminal.spawn`. Nothing reads what it prints. */
+export const CLAUDE_SIGN_IN: readonly string[] = ["claude", "auth", "login"];
 
 /** The same for repositories. `setup` is the length of the command. */
 export const WORKSPACE_LIMITS = {
@@ -150,6 +154,17 @@ export const INBOX_LIMITS = {
   tasks: 3,
   decision: 1500,
   news: 50,
+} as const;
+
+/** The most that a plan document has, and a project of them. `byOthers` is how many of those anybody but the user can make. `edits` are for one call. */
+export const PLAN_DOCUMENT_LIMITS = {
+  bytes: 65536,
+  lines: 4000,
+  title: 120,
+  documents: 20,
+  byOthers: 10,
+  edits: 20,
+  editsBytes: 24576,
 } as const;
 
 /** From the first character to the second, with both, as code points. */

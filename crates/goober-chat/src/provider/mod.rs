@@ -3,13 +3,16 @@
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use goober_secrets::Secret;
 use serde::Deserialize;
 
-use crate::context::{Block, DEFAULT_MAX_TOKENS};
+use crate::abilities;
+use crate::context::{Block, DEFAULT_MAX_TOKENS, Role};
+use crate::documents::{self, Listed};
 use crate::rounds::{Asked, Round};
+use crate::spend::Pays;
 use crate::tools::{Offer, Support, ToolSet};
 
 mod address;
@@ -34,7 +37,8 @@ pub use litellm::{LiteLlm, ModelList};
 #[cfg(test)]
 pub(crate) use stub::{Answer, Stub};
 
-/// Whom Goober can talk to: three companies, and a proxy of the user's own.
+/// Whom Goober can talk to: three companies, a proxy of the user's own, and a
+/// company through a plan that the user pays for by the month.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderId {
@@ -42,10 +46,21 @@ pub enum ProviderId {
     OpenAi,
     Fireworks,
     LiteLlm,
+    #[serde(rename = "claude_plan")]
+    ClaudePlan,
 }
 
 impl ProviderId {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
+        Self::Anthropic,
+        Self::OpenAi,
+        Self::Fireworks,
+        Self::LiteLlm,
+        Self::ClaudePlan,
+    ];
+
+    /// Those that are asked over HTTP, with a key of the user's.
+    pub const WITH_KEY: [Self; 4] = [
         Self::Anthropic,
         Self::OpenAi,
         Self::Fireworks,
@@ -63,14 +78,28 @@ impl ProviderId {
             Self::OpenAi => "openai",
             Self::Fireworks => "fireworks",
             Self::LiteLlm => "litellm",
+            Self::ClaudePlan => "claude_plan",
+        }
+    }
+
+    /// How its requests are paid for. Everything about limits goes by this, and
+    /// never by who it is.
+    pub fn pays(self) -> Pays {
+        match self {
+            Self::Anthropic | Self::OpenAi | Self::Fireworks | Self::LiteLlm => Pays::Money,
+            Self::ClaudePlan => Pays::Plan,
         }
     }
 
     /// Whether the tokens it reports are taken as they are. A proxy can report
     /// anything, and a number that no request could reach would use up the
-    /// limit of the day for every other provider too.
+    /// limit of the day for every other provider too. What a program on this
+    /// computer says is no better.
     pub(crate) fn counts_truly(self) -> bool {
-        self != Self::LiteLlm
+        match self {
+            Self::Anthropic | Self::OpenAi | Self::Fireworks => true,
+            Self::LiteLlm | Self::ClaudePlan => false,
+        }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -88,6 +117,9 @@ pub struct ProviderRequest {
     pub(crate) model: String,
     pub(crate) system: Vec<String>,
     pub(crate) blocks: Vec<Block>,
+    /// The last block is Goober's list of plan documents. It is no part of the
+    /// conversation, and another request has another one.
+    pub(crate) has_list: bool,
     /// Indexes of the blocks to cache up to, in order.
     pub(crate) breakpoints: Vec<usize>,
     pub(crate) max_tokens: u32,
@@ -118,6 +150,7 @@ impl ProviderRequest {
             model,
             system,
             blocks,
+            has_list: false,
             breakpoints,
             max_tokens: DEFAULT_MAX_TOKENS,
             tools: None,
@@ -136,6 +169,37 @@ impl ProviderRequest {
             Support::Yes | Support::Unknown => Some(Offer { set, closed: false }),
         };
         self
+    }
+
+    /// Puts the list of the plan documents that there are after the conversation.
+    /// Only for an agent that was [offered](Self::offering) the tools for them,
+    /// and nothing changes for another one, or when there are none.
+    ///
+    /// It stays the same for the whole reply. What the agent changes in the
+    /// meantime it is told by the answer to that.
+    #[must_use]
+    pub fn listing(mut self, documents: &[Listed]) -> Self {
+        let offered = self.tools.is_some_and(|offer| offer.set.has_documents());
+        if offered
+            && !self.has_list
+            && let Some(text) = documents::block(documents)
+        {
+            // After the places to cache up to were chosen, so none is behind it.
+            let role = Role::User;
+            self.blocks.push(Block { role, text });
+            self.has_list = true;
+        }
+        self
+    }
+
+    /// Makes it one that never had tools for plan documents, for a model that
+    /// takes none.
+    pub(crate) fn take_back_documents(&mut self) {
+        abilities::take_back_documents(&mut self.system);
+        if self.has_list {
+            self.blocks.pop();
+            self.has_list = false;
+        }
     }
 
     /// The request that goes on after a round.
@@ -285,6 +349,9 @@ pub enum ProviderError {
     Auth,
     /// The account is out of credit or over a limit of its own.
     Billing,
+    /// The user's plan is used up, until then. None when the provider has not
+    /// said until when. Asking again before that is in vain, so nothing does.
+    PlanUsedUp { resets_at: Option<SystemTime> },
     /// The conversation is longer than the model can read.
     ContextFull,
     /// The provider does not know the model, or not for this account.
@@ -323,6 +390,7 @@ impl ProviderError {
             Self::Overloaded { .. } => "overloaded",
             Self::Auth => "auth",
             Self::Billing => "billing",
+            Self::PlanUsedUp { .. } => "plan_used_up",
             Self::ContextFull => "context_full",
             Self::ModelNotFound => "model_not_found",
             Self::Rejected { .. } => "rejected",
@@ -343,6 +411,7 @@ impl ProviderError {
             | Self::Overloaded { .. }
             | Self::Auth
             | Self::Billing
+            | Self::PlanUsedUp { .. }
             | Self::ContextFull
             | Self::ModelNotFound
             | Self::Rejected { .. }

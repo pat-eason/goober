@@ -5,6 +5,7 @@ import type { Burst, Message, Question } from "@goober/protocol";
 import { type MouseEvent, useEffect, useState } from "react";
 import { shareOf, type Use } from "../context-meter/words.ts";
 import { plainName } from "../identifiers/names.tsx";
+import { comingAt } from "../inbox/later.ts";
 import { useHasKey } from "../nav/data/keys.ts";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
@@ -23,6 +24,7 @@ import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
+import { counted } from "../workspaces/words.ts";
 import type { Participant } from "./composer.tsx";
 import type { Conversation, Line } from "./data/conversation.ts";
 
@@ -128,6 +130,34 @@ export function useWordsFor(
   return question && wordsFor(question, who, hasKey);
 }
 
+const requests = (count: number) => counted(count, "request", "requests");
+
+/** A plan has no amounts. What is counted is what is sent to it. */
+function aboutPlan({ code, plan }: Question, name: string): Asked {
+  const { used = 0, limit = null, more = null, resets_at = null } = plan ?? {};
+  switch (code) {
+    case "plan_ask_to_continue":
+      return {
+        title: `Continue? Up to ${counted(more ?? 1, "more request", "more requests")} to your plan.`,
+        text: `Your message has taken ${requests(used)} so far. A reply is one, and each time an agent looks at files for it is one more.`,
+        yes: "Continue",
+      };
+    case "plan_daily_stop":
+      return {
+        title: `Your limit for today stops ${name} here.`,
+        text: `Your plans have had ${limit === null ? requests(used) : `${used.toLocaleString("en")} of ${requests(limit)}`} today. Nothing is sent until you raise the limit or the next day begins.`,
+        yes: "Try again",
+        link: { href: addressOf("settings", "limits"), label: "Open limits" },
+      };
+    default:
+      return {
+        title: "Your plan is used up for now.",
+        text: `${resets_at === null ? "The provider didn't say when it has usage again." : `It has usage again ${comingAt(resets_at, Date.now())}.`} ${name} waits until then, and nothing is sent to another provider instead.`,
+        yes: "Try again",
+      };
+  }
+}
+
 /** `hasKey` is whether the agent has got a key since it was held back. */
 function wordsFor(
   question: Question,
@@ -169,6 +199,10 @@ function wordsFor(
         yes: "Try again",
         link: limits,
       };
+    case "plan_ask_to_continue":
+    case "plan_daily_stop":
+    case "plan_used_up":
+      return aboutPlan(question, name);
     case "price_unknown":
       return {
         title: `Goober doesn't know what ${name} costs.`,

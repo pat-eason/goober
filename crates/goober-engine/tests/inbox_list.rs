@@ -49,6 +49,7 @@ fn inbox_order() {
     let no_key = desk.has_no_key();
     let to_spend = desk.asks_to_spend();
     let for_today = desk.stopped_for_today();
+    let used_up = desk.plan_is_used_up();
     let (asks, _third) = desk.run_asks("asks", "make all");
 
     let inbox = desk.app().inbox();
@@ -56,6 +57,7 @@ fn inbox_order() {
         "burst_held",
         "burst_asks",
         "burst_day_limit",
+        "plan_used_up",
         "run_asks",
         "setup_failed",
         "folder_missing",
@@ -69,13 +71,14 @@ fn inbox_order() {
     assert_eq!(kinds(&inbox["items"]), all);
     assert_eq!(
         inbox["count"],
-        json!({"open": 12, "stopped": 4, "later": 0})
+        json!({"open": 13, "stopped": 5, "later": 0})
     );
 
     let about = |kind: &str| one_of(&inbox, kind)["about"].clone();
     assert_eq!(about("burst_held")["session_id"], *no_key);
     assert_eq!(about("burst_asks")["session_id"], *to_spend);
     assert_eq!(about("burst_day_limit")["session_id"], *for_today);
+    assert_eq!(about("plan_used_up")["session_id"], *used_up);
     for (kind, run) in [
         ("run_asks", &asks),
         ("run_finished", &finished),
@@ -132,11 +135,12 @@ fn inbox_order() {
     let expected = [
         "burst_held",
         "burst_asks",
+        "plan_used_up",
         "run_asks",
         "day_limit",
         "setup_failed",
     ];
-    assert_eq!(kinds(&inbox["items"])[..5], expected);
+    assert_eq!(kinds(&inbox["items"])[..6], expected);
     let day = one_of(&inbox, "day_limit");
     let first = desk.app().number("SELECT min(ts) FROM usage_event");
     assert_eq!(day["since"], first);

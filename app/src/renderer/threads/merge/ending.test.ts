@@ -23,7 +23,12 @@ class Engine implements Source {
     tokens: 100,
     waiting: 0,
     busy: null,
-    draft: { agent_id: "a", recap_micro_usd: 500, handoff_micro_usd: 900 },
+    draft: {
+      agent_id: "a",
+      recap_micro_usd: 500,
+      handoff_micro_usd: 900,
+      on_plan: false,
+    },
   };
   refuses: string | undefined;
   written: Partial<MergeDraft> = {};
@@ -32,8 +37,8 @@ class Engine implements Source {
   async preview() {
     return { seq: this.seq, value: structuredClone(this.now) };
   }
-  async draft(kind: string, shown: number | null) {
-    this.asked.push([kind, shown]);
+  async draft(kind: string, shown: number | null, onPlan: boolean) {
+    this.asked.push([kind, onPlan ? "plan" : shown]);
     this.#refuse();
     const draft_id = `d${this.seq}`;
     const base = { draft_id, agent_id: "a", complete: true, problem: null };
@@ -138,6 +143,7 @@ test("a dearer draft is not sent, and the new price is shown first", async () =>
     agent_id: "a",
     recap_micro_usd: 800,
     handoff_micro_usd: 1,
+    on_plan: false,
   };
   await ending.draft("recap");
   expect(ending.state()).toMatchObject({ isDearer: true, recap: { text: "" } });
@@ -148,6 +154,18 @@ test("a dearer draft is not sent, and the new price is shown first", async () =>
     ["recap", 800],
   ]);
   expect(ending.state().isDearer).toBe(false);
+});
+
+test("a draft that a plan pays for is asked for as that", async () => {
+  engine.now.draft = {
+    agent_id: "a",
+    recap_micro_usd: null,
+    handoff_micro_usd: null,
+    on_plan: true,
+  };
+  await ending.look();
+  await ending.draft("recap");
+  expect(engine.asked).toEqual([["recap", "plan"]]);
 });
 
 test("a draft that gave nothing takes nothing away", async () => {

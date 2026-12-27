@@ -1,14 +1,14 @@
 // What Return does with each row, and the words for it. The two are side by side
 // so that nothing says one thing and does another.
 
-import type { Message, SearchHit, SearchKind } from "@goober/protocol";
+import type { Message, SearchHit } from "@goober/protocol";
 import { showMessage } from "../chat/data/talk.ts";
 import { addToMessageBox } from "../home/start.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
-import type { Row } from "./data/results.ts";
+import type { EngineKind, Row } from "./data/results.ts";
 import { type Here, ownOf } from "./entries.ts";
 
-const THINGS: Record<SearchKind, string> = {
+const THINGS: Record<EngineKind, string> = {
   session: "Open session",
   message: "Go to message",
   thread: "Open thread",
@@ -51,7 +51,7 @@ export function isPlace(row: Row): boolean {
 
 /** Of everything but a message, whose place has to be asked for first. */
 export function addressOfThing(
-  kind: Exclude<SearchKind, "message">,
+  kind: Exclude<EngineKind, "message">,
   { id, session_id, project_id }: SearchHit,
 ): string {
   switch (kind) {

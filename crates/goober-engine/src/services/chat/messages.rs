@@ -2,9 +2,10 @@
 
 use goober_chat::call::ContextUse;
 use goober_protocol::chat::{
-    Burst, ChatLimits, ContextSize, Cost, ListMessages, Message, MessagePage, Question, ReplyEnd,
-    UsageSession, UsageToday,
+    Burst, ChatLimits, ContextSize, Cost, ListMessages, Message, MessagePage, PlanQuestion,
+    Question, ReplyEnd, UsageSession, UsageToday,
 };
+use goober_protocol::claude_plan::PlanTrouble;
 use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
@@ -157,17 +158,33 @@ pub(in crate::services) fn stored(
 const BURST: &str = "
     SELECT b.id, b.session_id, b.thread_id, b.message_id, b.state, b.hops, b.question_seq,
       b.question_code, b.question_reason, b.question_agent_id, b.question_reserve,
-      b.question_spent, b.question_limit
+      b.question_spent, b.question_limit, b.question_requests, b.question_requests_limit,
+      b.question_requests_more, b.question_resets_at
     FROM burst AS b JOIN session AS s ON s.id = b.session_id AND s.kind = 'chat'";
+
+/// The questions about a plan that have numbers with them, or a time.
+const ABOUT_PLAN: [&str; 4] = [
+    "plan_ask_to_continue",
+    "plan_daily_stop",
+    "plan_used_up",
+    PlanTrouble::PlanUsageCredits.as_str(),
+];
 
 fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
     let amount = |column| {
         let amount = row.get::<_, Option<i64>>(column)?;
         Ok::<_, rusqlite::Error>(amount.map(i64::unsigned_abs))
     };
+    let plan = PlanQuestion {
+        used: amount(13)?,
+        limit: amount(14)?,
+        more: amount(15)?,
+        resets_at: row.get(16)?,
+    };
     let question = match (amount(6)?, row.get::<_, Option<String>>(7)?) {
         (Some(id), Some(code)) => Some(Question {
             id,
+            plan: ABOUT_PLAN.contains(&code.as_str()).then_some(plan),
             code,
             reason: row.get(8)?,
             agent_id: row.get(9)?,
@@ -185,6 +202,7 @@ fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
         state: row.get(4)?,
         hops: row.get(5)?,
         question,
+        waits_for_place: None,
     })
 }
 
@@ -283,7 +301,7 @@ impl Chat {
             check_session(r, &session)?;
             let used = r.rows(
                 "SELECT cost_micro_usd, input_tokens, output_tokens, cache_read_tokens,
-                   cache_write_tokens
+                   cache_write_tokens, cost_basis = 'plan'
                  FROM usage_event WHERE session_id = ?1 AND source = 'chat'",
                 [session.as_str()],
                 |row| {
@@ -291,20 +309,23 @@ impl Chat {
                         let number = row.get::<_, Option<i64>>(column)?;
                         Ok::<_, rusqlite::Error>(number.map(i64::unsigned_abs))
                     };
-                    Ok((number(0)?, [number(1)?, number(2)?, number(3)?, number(4)?]))
+                    let tokens = [number(1)?, number(2)?, number(3)?, number(4)?];
+                    Ok((number(0)?, tokens, row.get::<_, bool>(5)?))
                 },
             )?;
             let mut sum = UsageSession {
                 cost_micro_usd: 0,
                 unpriced: 0,
+                plan_requests: 0,
                 input_tokens: 0,
                 output_tokens: 0,
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
             };
-            for (cost, tokens) in used {
+            for (cost, tokens, on_plan) in used {
                 match cost {
                     Some(cost) => sum.cost_micro_usd = sum.cost_micro_usd.saturating_add(cost),
+                    None if on_plan => sum.plan_requests += 1,
                     None => sum.unpriced += 1,
                 }
                 let sums = [

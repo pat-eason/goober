@@ -136,7 +136,7 @@ fn notice(why: Halt, handle: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::abilities::FileAccess;
+    use crate::abilities::{DocumentAccess, FileAccess};
     use crate::context::{Entry, Speaker, Viewer, render};
     use crate::provider::{ChatProvider, Chunk, FakeProvider};
 
@@ -180,6 +180,7 @@ mod tests {
                 user: Handle::new("pat").expect("valid"),
                 about_user: String::new(),
                 files: FileAccess::Off,
+                documents: DocumentAccess::Off,
                 suggest_tasks: false,
                 raise_decisions: false,
             };

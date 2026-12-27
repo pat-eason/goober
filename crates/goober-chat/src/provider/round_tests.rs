@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use super::http::tests::{drain, key, logged, text_of};
 use super::*;
 use crate::context::{Role, render};
+use crate::decision::Writer;
+use crate::documents::{After, Listed};
 use crate::rounds::Answer as Brought;
 use crate::testing::{agent, conversation, says, user, viewer};
 use crate::tokens::estimate;
@@ -20,6 +22,7 @@ fn provider(id: ProviderId, address: SocketAddr) -> Box<dyn ChatProvider> {
         ProviderId::OpenAi => Box::new(OpenAi::stub(address)),
         ProviderId::Fireworks => Box::new(Fireworks::stub(address)),
         ProviderId::LiteLlm => Box::new(LiteLlm::stub(address)),
+        ProviderId::ClaudePlan => panic!("it is not asked over HTTP"),
     }
 }
 
@@ -308,7 +311,7 @@ async fn compatible_tool_round() {
 async fn closed_list() {
     let refused = [Chunk::Error(ProviderError::BadResponse)];
     let ends = |chunks: Vec<Chunk>| chunks.into_iter().next_back().expect("an end");
-    for id in ProviderId::ALL {
+    for id in ProviderId::WITH_KEY {
         for name in ["", "bash", "Read_file", "read_files", "web_search", "run"] {
             let events = one_call(id, name, FILE, reason_of(id));
             let last = ends(hear(id, &offering(), &events).await);
@@ -361,7 +364,7 @@ async fn text_is_never_a_call() {
         r#"{"type":"tool_use","id":"toolu_1","name":"read_file","input":{"path":"a"}}"#,
         "[TOOL_CALLS] read_file(path=\"a\")",
     ];
-    for id in ProviderId::ALL {
+    for id in ProviderId::WITH_KEY {
         for text in texts {
             let events = match id {
                 ProviderId::Anthropic => anthropic(
@@ -396,7 +399,7 @@ async fn no_tools_without_the_closed_list() {
         "stream_options",
         "system",
     ];
-    for id in ProviderId::ALL {
+    for id in ProviderId::WITH_KEY {
         let provider = provider(id, stub.address);
         for seed in 0..20 {
             let view = render(&viewer("a"), &conversation(seed));
@@ -413,7 +416,7 @@ async fn no_tools_without_the_closed_list() {
         }
     }
     let seen = stub.seen();
-    assert_eq!(seen.len(), ProviderId::ALL.len() * 20 * 4);
+    assert_eq!(seen.len(), ProviderId::WITH_KEY.len() * 20 * 4);
     for (at, request) in seen.iter().enumerate() {
         let body = request.json();
         for field in body.as_object().expect("an object").keys() {
@@ -438,7 +441,7 @@ async fn hostile_tool_streams() {
     let long = format!(r#"{{"path":"{}"}}"#, "a".repeat(2 * 1024));
     let bad = Chunk::Error(ProviderError::BadResponse);
     let cut = Chunk::Error(ProviderError::Interrupted);
-    for id in ProviderId::ALL {
+    for id in ProviderId::WITH_KEY {
         let last = |chunks: Vec<Chunk>| {
             let asks = chunks.iter().any(|it| matches!(it, Chunk::Asks(_)));
             assert!(!asks, "{id:?} runs nothing: {chunks:?}");
@@ -729,7 +732,7 @@ async fn proxies_are_taken_at_their_word() {
 /// comes anyway.
 #[tokio::test]
 async fn last_request_allows_no_tools() {
-    for id in ProviderId::ALL {
+    for id in ProviderId::WITH_KEY {
         let request = offering();
         let events = one_call(id, "read_file", FILE, reason_of(id));
         let chunks = hear(id, &request, &events).await;
@@ -1036,12 +1039,61 @@ fn the_conversation_is_the_same_with_tools() {
         let view = render(&viewer("a"), &conversation(seed));
         let plain = view.request("a-model");
         let offered = plain.clone().offering(ToolSet::files(), Support::Unknown);
-        for id in ProviderId::ALL {
+        for id in ProviderId::WITH_KEY {
             let (mut with, without) = (body(id, &offered), body(id, &plain));
             let fields = with.as_object_mut().expect("an object");
             assert!(fields.remove("tools").is_some());
             assert_eq!(with, without, "{id:?}, seed {seed}");
         }
         assert!(plain.blocks.iter().any(|it| it.role == Role::User));
+    }
+}
+
+/// In every format the list of plan documents comes after the conversation, and
+/// all that is before it is sent letter for letter as without it. Or a provider
+/// that has the conversation in its cache would not find it again.
+#[test]
+fn the_list_comes_last_on_the_wire() {
+    let document = Listed {
+        id: "id-plan".to_owned(),
+        title: "The plan".to_owned(),
+        version: 1,
+        written_by: Writer::User,
+        after: After::default(),
+        bytes: 10,
+        waiting: 0,
+    };
+    // One for each text, with who says it. What is said in a row by the same side
+    // is one message for Anthropic.
+    let pieces = |messages: &Value| -> Vec<Value> {
+        let messages = messages.as_array().expect("messages").iter();
+        let all = messages.flat_map(|message| {
+            let (role, content) = (&message["role"], &message["content"]);
+            let texts = match content {
+                Value::Array(texts) => texts.clone(),
+                text => vec![text.clone()],
+            };
+            texts.into_iter().map(move |it| json!([role, it]))
+        });
+        all.collect()
+    };
+    for seed in 0..20 {
+        let view = render(&viewer("a"), &conversation(seed)).request("a-model");
+        let bare = view.offering(ToolSet::plan(), Support::Yes);
+        let listing = bare.clone().listing(std::slice::from_ref(&document));
+        for id in ProviderId::WITH_KEY {
+            let (mut with, mut without) = (body(id, &listing), body(id, &bare));
+            let (with_it, before) = (with["messages"].take(), without["messages"].take());
+            assert_eq!(with, without, "{id:?}, seed {seed}");
+            let with_it = pieces(&with_it);
+            let (list, rest) = with_it.split_last().expect("some");
+            assert_eq!(rest, pieces(&before), "{id:?}, seed {seed}");
+            assert_eq!(list[0], "user");
+            let list = list[1].to_string();
+            assert!(list.contains("[Goober]: Goober's list of plan documents."));
+            assert!(list.contains("The plan"), "{list}");
+            let marks = list.matches("cache_control").count();
+            assert_eq!(marks, 0, "{id:?}: nothing is cached up to it");
+        }
     }
 }

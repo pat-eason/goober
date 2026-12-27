@@ -5,7 +5,6 @@ import type {
   MarkedText,
   RecentSession,
   SearchHit,
-  SearchKind,
   StoredText,
   ThreadStatus,
 } from "@goober/protocol";
@@ -25,7 +24,13 @@ import { WaitingDot } from "../shell/icons.tsx";
 import { BranchIcon, stateOf } from "../threads/names.tsx";
 import { withoutSigns } from "./data/excerpt.ts";
 import type { Known } from "./data/known.ts";
-import { type Group, KINDS, type Listing, type Row } from "./data/results.ts";
+import {
+  type EngineKind,
+  type Group,
+  KINDS,
+  type Listing,
+  type Row,
+} from "./data/results.ts";
 import { ownOf } from "./entries.ts";
 import { FileIcon, SearchIcon, SessionIcon } from "./icons.tsx";
 import { Marked } from "./text.tsx";
@@ -227,7 +232,7 @@ function Thing({
   name,
   around: { known, doing, now },
 }: {
-  kind: SearchKind;
+  kind: EngineKind;
   hit: SearchHit;
   name: MarkedText | null;
   around: Around;

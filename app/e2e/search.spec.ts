@@ -735,6 +735,40 @@ test("search_local_only: nothing found is said with what one can do", async ({
   await expect(search(page)).toContainText("Only the first 8 words count.");
 });
 
+test("search_local_only: what is only in a plan document is nothing found", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk("Payment step");
+  const { goober, page } = ws;
+  const document = await goober.call("docs.create", {
+    session_id: session,
+    title: "Zebra crossing",
+    text: "Where the zebra walks\n",
+  });
+  expect(document).toHaveProperty("result");
+  // The engine does find it. The window has no row for one.
+  expect(await goober.call("search.query", { text: "zebra" })).toMatchObject({
+    result: { groups: [{ kind: "plan_document" }] },
+  });
+  await openSearch(page);
+  const status = search(page).getByRole("status");
+  // The same words as for anything else that isn't there, and the same row.
+  await type(page, "zebra");
+  await expect(search(page)).toContainText('Nothing matches "zebra"');
+  await expect(status).toHaveText("No results.");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(row(page, 'Start a session about "zebra"')).toHaveCount(1);
+  await expect(chosen(page)).toHaveCount(0);
+
+  // It doesn't count beside something that is found either.
+  await ws.call("session.rename", { id: session, title: "Zebra stripes" });
+  await type(page, "zebra s");
+  await expect(row(page, "Zebra stripes")).toHaveCount(1);
+  await type(page, "zebra");
+  await expect(row(page, "Zebra stripes")).toHaveCount(1);
+  await expect(status).toHaveText("1 result.");
+});
+
 /** Something of everything, and nothing of it can be read. */
 const UNREADABLE = {
   "look.palette": "own",

@@ -32,7 +32,7 @@ pub(super) fn of(kind: InboxKind) -> Words {
         ),
         BurstAsks => (
             1,
-            "Agents wait for your yes to spend",
+            "Agents wait for your yes to go on",
             "The agents have stopped until you answer.",
             (InboxPlace::Chat, "Open chat"),
             Some(Time),
@@ -41,7 +41,14 @@ pub(super) fn of(kind: InboxKind) -> Words {
             1,
             "Your limit for today stops the agents",
             "The agents have stopped until you raise the limit or a new day begins.",
-            (InboxPlace::Limits, "Open spending limits"),
+            (InboxPlace::Limits, "Open limits"),
+            Some(Time),
+        ),
+        PlanUsedUp => (
+            1,
+            "Out of usage on your plan",
+            "The agents have stopped until the plan has usage again.",
+            (InboxPlace::Chat, "Open chat"),
             Some(Time),
         ),
         BurstHeld => (
@@ -156,9 +163,22 @@ pub(super) fn to_spend() -> Vec<InboxOffer> {
     vec![offer(InboxAnswer::GoOn, "Go on", does), to_stop()]
 }
 
+/// For agents that want to send more requests to a plan than the user is asked
+/// for.
+pub(super) fn to_send_more() -> Vec<InboxOffer> {
+    let does = "Lets the agents of this round send up to the number of requests shown.";
+    vec![offer(InboxAnswer::GoOn, "Go on", does), to_stop()]
+}
+
 /// For agents that have come to the limit of the day.
 pub(super) fn to_try_again() -> Vec<InboxOffer> {
     let does = "Asks once more whether the reply may be sent. Your limit stays as it is.";
+    vec![offer(InboxAnswer::GoOn, "Try again", does), to_stop()]
+}
+
+/// For agents on a plan that is used up.
+pub(super) fn to_ask_the_plan() -> Vec<InboxOffer> {
+    let does = "Asks for the reply that waits once more. Nothing is sent to anybody else.";
     vec![offer(InboxAnswer::GoOn, "Try again", does), to_stop()]
 }
 
@@ -267,7 +287,17 @@ mod tests {
         let to_choose = [Hears::Agents, Hears::NobodyAsked, Hears::ThreadIsGone];
         let to_choose = to_choose.map(|hears| super::to_choose(1..=2, &hears));
         let to_choose = to_choose.concat();
-        for offer in [to_spend(), to_try_again(), to_set_up(true, true), to_choose].concat() {
+        let on_a_plan = [to_send_more(), to_ask_the_plan()].concat();
+        for offer in &on_a_plan {
+            // There is no amount for one request to a plan.
+            assert!(
+                !["cost", "spend", "$", "amount"]
+                    .iter()
+                    .any(|it| offer.does.contains(it))
+            );
+        }
+        let to_set_up = to_set_up(true, true);
+        for offer in [to_spend(), to_try_again(), on_a_plan, to_set_up, to_choose].concat() {
             assert!(offer.does.ends_with('.') && !offer.label.ends_with('.'));
         }
     }

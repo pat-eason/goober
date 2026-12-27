@@ -182,6 +182,7 @@ test("what is said in a thread stays out of the main line", async () => {
     state: "running",
     hops: 0,
     question: null,
+    waits_for_place: null,
   });
   talk.receive(event("burst", "b", "burst.started", { message_id: "t" }));
   await settle();
@@ -413,6 +414,7 @@ test("a message waits, has its turn, and is in the line", async () => {
     state: "running",
     hops: 0,
     question: null,
+    waits_for_place: null,
   };
   engine.bursts.set("b", burst);
   engine.change("first", { state: "complete", place: 100, burst_id: "b" });
@@ -446,6 +448,7 @@ test("the end of one burst does not take the next one away", async () => {
     state,
     hops: 0,
     question: null,
+    waits_for_place: null,
   });
   talk.putBurst({ seq: 1, value: burst("one", "running") });
   talk.putBurst({ seq: 3, value: burst("two", "running") });

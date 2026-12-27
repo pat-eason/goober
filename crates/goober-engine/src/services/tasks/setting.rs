@@ -7,6 +7,7 @@
 
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::ProviderId;
+use goober_chat::spend::Pays;
 use goober_protocol::tasks::{SetTasksSuggest, TasksSuggestPrice};
 use goober_protocol::workspace::{Project, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, Value};
@@ -87,12 +88,17 @@ pub(in crate::services) fn reading_anew(
         },
     )?;
     let mut all = Some(0u64);
+    let mut on_plan = false;
     let mut sessions: Vec<&str> = Vec::new();
     for (session, provider, model, tokens) in &lines {
         if sessions.last() != Some(&session.as_str()) {
             sessions.push(session);
         }
         let price = match ProviderId::from_name(provider) {
+            Some(provider) if provider.pays() == Pays::Plan => {
+                on_plan = true;
+                continue;
+            }
             Some(provider) => {
                 let model = model_prices(db, provider, model)?.model(provider, model);
                 let tokens = tokens.unsigned_abs();
@@ -105,6 +111,7 @@ pub(in crate::services) fn reading_anew(
     Ok(TasksSuggestPrice {
         sessions: u32::try_from(sessions.len()).unwrap_or(u32::MAX),
         micro_usd: all,
+        on_plan,
     })
 }
 
