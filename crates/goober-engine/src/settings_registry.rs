@@ -30,8 +30,8 @@ use goober_worktree::{BRANCH_BYTES, check_branch_name, check_ref_name};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
-use crate::services::chat;
 use crate::services::workspace::{WorkspaceError, words};
+use crate::services::{chat, editors};
 
 /// A setting.
 #[derive(Debug)]
@@ -230,6 +230,9 @@ pub const SETTINGS: &[Spec] = &[
     // A program that Goober runs when the user's shell does not find the tool.
     Spec::new("tools.claude.path", Tools, line(Limits::PATH_BYTES, None)).user_only(),
     Spec::new("tools.codex.path", Tools, line(Limits::PATH_BYTES, None)).user_only(),
+    // What the user opens a file or a folder with. One that isn't on this Mac
+    // counts as "first", the first one that is.
+    Spec::new("tools.editor", Tools, name(editors::CHOICES, "first")),
 
     Spec::new("assistant.name", Assistant, line(Limits::NAME, Some("Goober"))),
     Spec::new("assistant.character", Assistant, name(&["peanut", "station_cat", "night_owl", "engine", "robot"], "peanut")),

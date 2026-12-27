@@ -67,6 +67,8 @@ export const METHODS = [
   "docs.seen",
   "docs.take",
   "docs.unarchive",
+  "editors.list",
+  "editors.open",
   "engine.ping",
   "events.subscribe",
   "events.unsubscribe",

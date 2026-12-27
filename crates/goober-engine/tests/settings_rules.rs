@@ -105,6 +105,7 @@ fn another(key: &str) -> Value {
         "look.home_scene" => json!("lake"),
         "tools.build_with" => json!("codex"),
         "tools.warn_above" => json!(9),
+        "tools.editor" => json!("zed"),
         "assistant.name" => json!("Peanut"),
         "assistant.character" => json!("robot"),
         "assistant.color" => json!("mint"),

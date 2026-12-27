@@ -857,6 +857,26 @@ At most two workspaces are watched at a time, by all connections together. Call
 connection. When the folder is gone, or the workspace is about to be removed,
 `files.watch_ended` comes with a `WatchEnded`, and nothing after it.
 
+### Opening it in an editor
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `editors.list` | `Empty` | `EditorList` |
+| `editors.open` | `OpenInEditor` | `Empty` |
+
+`editors.list` has the editors that Goober knows and that are where apps are
+installed. `editors.open` opens a file of a workspace in one of them, or the whole
+folder without a `path`. Most of them get the folder with the file, so that the
+project is open around it. It answers once macOS has taken it on, which says
+nothing about what the editor does with it. Only the app can call it, and it does
+so only on a click. See [SECURITY.md](SECURITY.md#opening-an-editor).
+
+Which one is the user's is the setting `tools.editor`. With `first`, and with one
+that isn't there any more, it is the first of the list.
+
+It has the errors of files, and `editor_not_found` when the editor isn't on this
+Mac, and `editor_did_not_open` when macOS refused or took longer than 10 seconds.
+
 ### Errors of files
 
 | Code | When |
@@ -1058,6 +1078,7 @@ about one setting, whose key is the `entity_id`.
 | `tools.warn_above` | 1 to 99 | `6` | card | no | yes |
 | `tools.claude.path` | one line, up to 1023 characters | none | no | yes | no |
 | `tools.codex.path` | one line, up to 1023 characters | none | no | yes | no |
+| `tools.editor` | first, vscode, cursor, zed, windsurf, vscode_insiders, vscodium, sublime, intellij, webstorm, pycharm, goland, rustrover, rubymine, phpstorm, nova, bbedit, textmate, xcode | `"first"` | no | no | yes |
 | `assistant.name` | one line, up to 100 characters | `"Goober"` | no | no | yes |
 | `assistant.character` | peanut, station_cat, night_owl, engine, robot | `"peanut"` | no | no | yes |
 | `assistant.color` | rose, lilac, periwinkle, sky, mint, sage, sand, grey | `"sand"` | no | no | yes |

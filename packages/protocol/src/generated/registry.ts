@@ -224,6 +224,35 @@ export const SETTINGS = {
     user_only: true,
     undoable: false,
   },
+  "tools.editor": {
+    group: "tools",
+    type: "name",
+    names: [
+      "first",
+      "vscode",
+      "cursor",
+      "zed",
+      "windsurf",
+      "vscode_insiders",
+      "vscodium",
+      "sublime",
+      "intellij",
+      "webstorm",
+      "pycharm",
+      "goland",
+      "rustrover",
+      "rubymine",
+      "phpstorm",
+      "nova",
+      "bbedit",
+      "textmate",
+      "xcode",
+    ],
+    default: "first",
+    tool_access: "none",
+    user_only: false,
+    undoable: true,
+  },
   "assistant.name": {
     group: "assistant",
     type: "text",
@@ -514,6 +543,26 @@ export interface SettingValues {
   "tools.warn_above": number;
   "tools.claude.path": string | null;
   "tools.codex.path": string | null;
+  "tools.editor":
+    | "first"
+    | "vscode"
+    | "cursor"
+    | "zed"
+    | "windsurf"
+    | "vscode_insiders"
+    | "vscodium"
+    | "sublime"
+    | "intellij"
+    | "webstorm"
+    | "pycharm"
+    | "goland"
+    | "rustrover"
+    | "rubymine"
+    | "phpstorm"
+    | "nova"
+    | "bbedit"
+    | "textmate"
+    | "xcode";
   "assistant.name": string;
   "assistant.character":
     | "peanut"

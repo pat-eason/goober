@@ -3,6 +3,7 @@
 
 import { SETTINGS } from "@goober/protocol";
 import { useId } from "react";
+import { useEditors } from "../editors/editors.ts";
 import { Refusal } from "../nav/data/problems.ts";
 import { setSetting, useSetting } from "../nav/data/workspace.ts";
 import { ToolCard } from "../tools/card.tsx";
@@ -17,7 +18,7 @@ import {
 } from "../tools/names.ts";
 import { answerWords } from "../tools/words.ts";
 import { Problem, useSaving } from "./parts/parts.tsx";
-import { SavedText, UNCHANGED } from "./parts/saved.tsx";
+import { SavedChoice, SavedText, UNCHANGED } from "./parts/saved.tsx";
 import type { Section } from "./section.ts";
 
 export { TOOL_NAMES };
@@ -69,6 +70,7 @@ function Tools({ rest }: { rest: readonly string[] }) {
           {problem !== undefined && <Problem>{problem}</Problem>}
         </fieldset>
       </div>
+      <EditorChoice />
       <SavedText
         data-setting-id="tools.warn_above"
         label="Warn me above this many running at once"
@@ -83,6 +85,36 @@ function Tools({ rest }: { rest: readonly string[] }) {
         }}
       />
     </>
+  );
+}
+
+/** For looking at a file, and for changing it by hand. */
+function EditorChoice() {
+  const found = useEditors();
+  const chosen = useSetting("tools.editor") ?? "first";
+  const editors = found ?? [];
+  const [first] = editors;
+  const isThere =
+    found === undefined ||
+    chosen === "first" ||
+    editors.some(({ id }) => id === chosen);
+  return (
+    <SavedChoice
+      data-setting-id="tools.editor"
+      label="Open files and folders in"
+      note={
+        found?.length === 0
+          ? "Goober found no editor that it knows in your Applications folder, such as Visual Studio Code, Cursor or Zed."
+          : undefined
+      }
+      value={chosen}
+      options={[
+        ["first", `The first one found${first ? `, ${first.name}` : ""}`],
+        ...editors.map(({ id, name }) => [id as typeof chosen, name] as const),
+        ...(isThere ? [] : [[chosen, "One that isn't on this Mac"] as const]),
+      ]}
+      save={(editor) => setSetting("tools.editor", editor)}
+    />
   );
 }
 
@@ -109,6 +141,21 @@ export const tools: Section = {
         `${nameOf(tool)} not found`,
       ] as const,
     })),
+    {
+      id: "tools.editor",
+      label: "Open files and folders in",
+      kind: "choice",
+      synonyms: [
+        "editor",
+        "IDE",
+        "Visual Studio Code",
+        "VS Code",
+        "Cursor",
+        "Zed",
+        "IntelliJ",
+        "open in editor",
+      ],
+    },
     {
       id: "tools.warn_above",
       label: "Warn me above this many running at once",

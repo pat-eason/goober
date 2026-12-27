@@ -24,6 +24,7 @@ import { compareIn } from "../drawer/data/view.ts";
 import { goodIn, Nothing, NotWatching, Trouble } from "../drawer/notes.tsx";
 import { FolderState } from "../drawer/state.tsx";
 import { COMPARED_WITH, RENAMED_FROM } from "../drawer/words.ts";
+import { EditorButton } from "../editors/button.tsx";
 import { highlightRows, languageOfFile } from "../highlight/highlight.ts";
 import { marked } from "../identifiers/names.tsx";
 import { hasCode } from "../nav/data/problems.ts";
@@ -179,7 +180,7 @@ function Lines({
 }
 
 function View({
-  asked: { ref, path },
+  asked: { ref, folder: id, path },
   folder,
   open,
   look,
@@ -237,6 +238,7 @@ function View({
           <span className="soft">Compared with {COMPARED_WITH[compare]}</span>
         )}
         {content && isSlow && <span className="soft">Looking again…</span>}
+        {!isGone && <EditorButton folder={id} path={path} />}
         {before !== null && (
           <p className="view-before soft">
             {RENAMED_FROM} <Cut of={before} tail={PATH_TAIL} spoken />

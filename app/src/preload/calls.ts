@@ -47,6 +47,7 @@ import type {
   DecisionList,
   DraftMerge,
   EditDecision,
+  EditorList,
   EditTask,
   Empty,
   FileContent,
@@ -103,6 +104,7 @@ import type {
   MoveTask,
   OfProject,
   OpenFileRef,
+  OpenInEditor,
   Page,
   PaletteCheck,
   PlaceMarks,
@@ -361,6 +363,9 @@ export interface Calls {
   "files.read": Call<ReadFile, FileContent>;
   "files.watch": Call<WatchFiles, Empty>;
   "files.unwatch": Call<WatchFiles, Empty>;
+  // Only for a click. It starts another app on the user's Mac.
+  "editors.list": Call<Empty, EditorList>;
+  "editors.open": Call<OpenInEditor, Empty>;
   "files.diff": Call<GetDiff, FileDiff>;
   // Only for what the user ticked. It is for the contents of that moment, and not
   // for what comes after them.

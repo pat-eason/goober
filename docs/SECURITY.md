@@ -1037,6 +1037,27 @@ What stays open:
   it and swaps it back in between can have a file of yours shown to you that is
   not in the workspace.
 
+## Opening an editor
+
+You can open a file, or the folder of a project, in an editor that you have:
+
+- **Only with a click of yours.** The app alone can ask the engine for it, and it
+  does nothing on its own. No agent and no text can start an editor.
+- **Which app it is comes from a list in the code.** Goober looks for these where
+  apps are installed. Nothing in a repository, in a file or in a setting can name
+  another program.
+- **A file is shown and never run.** Goober starts macOS's own `/usr/bin/open`,
+  with a list of arguments and no shell, and always says which app to open the file
+  with. So a script opens as text, whatever macOS would do with it otherwise.
+- **Only what is in the workspace.** The path is looked at like one that is
+  [read](#reading-files), and a link is refused. Between that look and the moment in
+  which the editor opens it, a program in the workspace could put a link there.
+  Then your editor shows what is behind it, to you.
+- **What the editor does is up to it.** It gets the folder as well, as if you had
+  opened the project yourself. Many editors ask whether you trust a folder before
+  they run anything of it. Goober says nothing about that to them.
+- Goober logs neither the file nor its folder.
+
 ## Pull request status
 
 Goober can show the pull request of the branch in a folder, and its checks. It asks

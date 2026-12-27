@@ -2,7 +2,15 @@
 // with real folders and repositories in the real engine.
 
 import { execFileSync } from "node:child_process";
-import { readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import type { LayoutTab } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
@@ -601,4 +609,52 @@ test("watch_visible_only: the tab of a file follows it without the drawer", asyn
   // Behind another tab nobody looks at it.
   await desk.tab("Payment step").click();
   await expect.poll(watched).toBe(0);
+});
+
+test("editor_opens: a file with its folder, from its tab, from the list and as a whole", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const { page } = desk;
+  await put(made, "fees.ts", "export const fee = 1;\n");
+  // An engine for tests looks for apps in its own folder, and starts nothing else.
+  const apps = join(ws.goober.dir, "applications");
+  for (const app of ["Zed.app", "Nova.app"]) {
+    await mkdir(join(apps, app, "Contents"), { recursive: true });
+    await writeFile(join(apps, app, "Contents", "Info.plist"), "");
+  }
+  const told = join(apps, "told");
+  const open = join(apps, "open");
+  await writeFile(open, `#!/bin/sh\nprintf '%s|' "$@" > '${told}'\n`);
+  await chmod(open, 0o755);
+  const zed = join(apps, "Zed.app");
+  const opened = async () => {
+    const text = await readFile(told, "utf8").catch(() => "");
+    await rm(told, { force: true });
+    return text;
+  };
+
+  await toSize(ws, 1440, 900);
+  await toggle(desk);
+  const inTab = page.locator(".view").getByRole("button", { name: /^Open in/ });
+  await changeOf(page, "fees.ts").click();
+  await inTab.click();
+  const file = join(made, "fees.ts");
+  await expect.poll(opened).toBe(`-a|${zed}|${made}|${file}|`);
+  await drawerOf(page)
+    .getByRole("button", { name: "Open the folder in Zed" })
+    .click();
+  await expect.poll(opened).toBe(`-a|${zed}|${made}|`);
+  expect(await violations(page)).toEqual([]);
+
+  await ws.call("settings.set", { key: "tools.editor", value: "nova" });
+  await expect(inTab).toHaveAccessibleName("Open in Nova");
+  await changeOf(page, "fees.ts").click();
+  await page.keyboard.press("e");
+  await expect.poll(opened).toContain(join(apps, "Nova.app"));
+
+  // It says so when it didn't work.
+  await writeFile(open, "#!/bin/sh\nexit 1\n");
+  await inTab.click();
+  await expect(page.locator(".toast")).toContainText("macOS didn't open Nova.");
 });
