@@ -127,7 +127,7 @@ test("closing asks while something runs, and not afterwards", async ({
   await tabs(page).click();
   await page.keyboard.type("exit 3\n");
   await expect(note(page)).toContainText("Ended with exit status 3.");
-  await expect(tabs(page)).toHaveText(["Terminal 1ended"]);
+  await expect(tabs(page)).toHaveText(["Terminal 1 ended"]);
   await expect(tabs(page)).toHaveAccessibleName(
     "Terminal 1, ended with exit status 3",
   );
@@ -189,7 +189,7 @@ test("attach_after_reconnect: an engine that ended takes its shells with it", as
   await expect(note(page)).toContainText("Goober's engine stopped");
   // What was on the screen can still be read, and a new one can be opened.
   expect(await screen(page)).toContain("kept");
-  await expect(tabs(page)).toHaveText(["Terminal 1ended"]);
+  await expect(tabs(page)).toHaveText(["Terminal 1 ended"]);
   await openShell(page);
   await tabs(page).first().click();
   await note(page).getByRole("button", { name: "Close" }).click();

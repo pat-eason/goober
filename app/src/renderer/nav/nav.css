@@ -125,6 +125,15 @@
   padding-inline-end: 34px;
 }
 
+/* What goes on is in one column for the whole tree, beside that place. */
+.tree .row-state {
+  margin-inline-end: 29px;
+}
+
+.tree .row-state > .tab-mark[data-state="works"] {
+  margin-inline: 1.5px;
+}
+
 /* Beside the place of the button above, which stays free for it: what comes in
    is not to push it away from under the pointer. */
 .tree-waiting {
@@ -157,6 +166,11 @@
 /* One dot is enough, and what waits is more important. */
 .tree-line:has(> .tree-waiting) .row-state {
   display: none;
+}
+
+/* The row has made room for the button. */
+.tree-line:is(:hover, :focus-within) > .tree-project > .row-state {
+  margin-inline-end: 5px;
 }
 
 .tree-session {
