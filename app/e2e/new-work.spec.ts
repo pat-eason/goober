@@ -450,6 +450,12 @@ test("unmade: git fails while somebody is at work, and one button makes it after
   await expect(panel(page)).toContainText(`${TOOL} starts when it's done.`);
   expect(await violations(page)).toEqual([]);
 
+  // Beside all the other work it isn't called missing either.
+  await ws.open("projects");
+  const among = page.locator(".work-line", { hasText: "Gift cards" });
+  await expect(among).toContainText("Folder not made");
+  await page.goBack();
+
   // It fails again, and says so again in the same place.
   await button(page, "Try again").click();
   await expect(panel(page)).toHaveAttribute("data-workspace", "missing");

@@ -20,6 +20,12 @@ export const FOLDERS: Partial<Record<WorkspaceState, string>> = {
   forgotten: "No folder",
 };
 
+/** The same for one that git could never make, or never finished. */
+const UNMADE: typeof FOLDERS = {
+  missing: "Folder not made",
+  setup_failed: "Folder not finished",
+};
+
 /** Older than this it says when it was. The engine looks every half minute. */
 const OLD_MS = 2 * 60_000;
 
@@ -48,8 +54,9 @@ export interface ChangeWords {
 export function changeWords(
   changes: WorkChanges,
   { workspace }: Pick<Project, "workspace">,
+  unmade = false,
 ): ChangeWords {
-  const folder = FOLDERS[workspace.state];
+  const folder = (unmade ? UNMADE : FOLDERS)[workspace.state];
   if (folder !== undefined) return { word: folder, said: folder };
   if (changes.state === "not_read") return { word: NOT_YET, said: NOT_YET };
   if (changes.state === "unknown")

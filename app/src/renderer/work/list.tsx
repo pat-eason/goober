@@ -8,6 +8,7 @@ import { ago } from "../home/when.ts";
 import { ProjectMark } from "../identifiers/marks.tsx";
 import { marked, Name, plainName } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
+import { useUnmade } from "../workspaces/unmade.ts";
 import {
   Changes,
   changesSay,
@@ -90,6 +91,8 @@ export function WorkLine({
 }) {
   const branch = branchOf(project, item);
   const last = item && ago(item.last_at, now);
+  // Until that is known, nothing is said about a folder that isn't there.
+  const { unmade } = useUnmade(project.workspace);
   return (
     <li className="work-line" data-mark={state?.mark}>
       <a className="work-link" href={placeOf.project(project.id)}>
@@ -121,15 +124,21 @@ export function WorkLine({
       <span className="work-facts">
         {item && (
           <>
-            {hasNone(item, project) ? (
+            {hasNone(item, project) && (
               // The same in most lines would hide those that have some.
               <span className="unseen">{NONE}</span>
-            ) : (
+            )}
+            {!hasNone(item, project) && unmade !== undefined && (
               <Fact
-                title={changesSay(item, project, now)}
+                title={changesSay(item, project, now, unmade)}
                 go={() => goToDrawer(project.id, "changes")}
               >
-                <Changes item={item} project={project} now={now} />
+                <Changes
+                  item={item}
+                  project={project}
+                  now={now}
+                  unmade={unmade}
+                />
               </Fact>
             )}
             <PullRequest item={item} asks={asks} now={now}>
