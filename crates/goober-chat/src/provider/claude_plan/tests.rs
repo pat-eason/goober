@@ -437,17 +437,25 @@ async fn a_good_result_and_a_good_end() {
 }
 
 /// For example because it does not know an option. It never saw the conversation,
-/// so the reply is given back, also when that was sent already.
+/// so the reply is given back, also when that was sent already, and also when it had
+/// said how it is set up.
 #[tokio::test]
-async fn one_that_ends_without_a_word() {
+async fn one_that_ends_without_reading() {
     for (organization, fault) in [(false, PlanFault::Unfit), (true, PlanFault::NotAllowed)] {
-        let end = Heard::Ended(Ending::Silent { organization });
+        let end = Heard::Ended(Ending::Unread { organization });
         let told = ask(hello(), vec![end.clone()], Vec::new()).await;
         assert_eq!(told.error(), ProviderError::Plan(fault));
         assert!(!told.settlement.billed && told.log.said.is_empty());
-        let told = after(vec![end]).await;
-        assert_eq!(told.error(), ProviderError::Plan(fault));
-        assert!(!told.settlement.billed);
+        for first in [Vec::new(), lines([init()])] {
+            let told = after([first, vec![end.clone()]].concat()).await;
+            assert_eq!(told.error(), ProviderError::Plan(fault));
+            assert!(!told.settlement.billed);
+        }
+        // Then it has read something after all.
+        let answer = [lines([init(), begins(), piece("Hello")]), vec![end]].concat();
+        let told = after(answer).await;
+        assert_eq!(told.error(), ProviderError::Interrupted);
+        assert!(told.settlement.billed);
     }
     // Without a word, and after it had read.
     for end in [Ending::Good, Ending::Bad] {

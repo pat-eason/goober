@@ -243,6 +243,23 @@ pub fn reply_ceiling(
     Some(sum)
 }
 
+/// Whether the limits have room for one more request to a plan. For whoever has
+/// something else to do before [`Call::admit`], which says it again: nothing is
+/// counted here.
+pub fn check_plan(limits: &Limits, day: &Ledger, burst: Option<&Ledger>) -> Result<(), Refusal> {
+    if limits.unset(Pays::Plan) {
+        return Err(Refusal::PlanLimitsNotSet);
+    }
+    limits.plan.check(day, burst).map_err(over_a_plan)
+}
+
+fn over_a_plan(over: OverPlan) -> Refusal {
+    match over {
+        OverPlan::Burst(ask) => Refusal::PlanAsk(ask),
+        OverPlan::Day { used, limit } => Refusal::PlanDailyStop { used, limit },
+    }
+}
+
 /// A request that may be sent. Dropping it gives back what was set aside.
 pub struct Call<'a> {
     provider: &'a dyn ChatProvider,
@@ -297,12 +314,7 @@ impl<'a> Call<'a> {
                     },
                 },
             )?,
-            Pays::Plan => {
-                Reservation::on_a_plan(&limits.plan, day, burst).map_err(|over| match over {
-                    OverPlan::Burst(ask) => Refusal::PlanAsk(ask),
-                    OverPlan::Day { used, limit } => Refusal::PlanDailyStop { used, limit },
-                })?
-            }
+            Pays::Plan => Reservation::on_a_plan(&limits.plan, day, burst).map_err(over_a_plan)?,
         };
         Ok(Self {
             provider,

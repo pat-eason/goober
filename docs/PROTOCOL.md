@@ -1484,7 +1484,7 @@ price. Leave lines alone that nobody looks at.
 | `auth` | interrupted | The provider refused the key |
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
 | `plan_used_up` | interrupted | The user's plan has nothing left. `retry_at` says when it has again, if the provider did. The burst waits, see [Questions](#questions) |
-| `plan_pays_by_key`, `plan_paid_by_key`, `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_unfit` | interrupted | The program that answers for a [plan](#the-claude-plan) did not do what it should. With `plan_paid_by_key` the reply may have been paid with an API key. The burst waits as well |
+| `plan_pays_by_key`, `plan_paid_by_key`, `plan_signed_out`, `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_not_safe`, `plan_tool_silent`, `plan_tool_unfit` | interrupted | The program that answers for a [plan](#the-claude-plan) did not do what it should. With `plan_paid_by_key` the reply may have been paid with an API key. The burst waits as well |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
 
 What a provider wrote about an error is never passed on, because it can quote the
@@ -1553,7 +1553,8 @@ held against its own. `session.send_message` looks at the agents that are asked
 first. One that is asked later, by another agent, is held back with a question.
 
 A request is counted before it leaves. It is taken back only when the provider has
-clearly refused it, so after a crash the count is never too low.
+clearly refused it, so after a crash the count is never too low. On the
+`claude_plan` that means that the program has read nothing of it.
 
 `usage.today`, `usage.session` and what an agent did today have the number in
 `plan_requests`. In a preview of something that an agent would write, `on_plan` says
@@ -1599,6 +1600,21 @@ An agent stores the `id`. An id that is not in the list works just as well. The
 list of `litellm` is empty, because what a proxy calls its models is up to whoever
 runs it.
 
+### Waiting for a place
+
+On the `claude_plan` two replies are written at once, in all of Goober. The next one
+waits until one of them is over. Nothing is asked and nothing is counted meanwhile,
+and `burst.stop` ends it. The burst is `running` then, with the agent in
+`waits_for_place`. When that changes there is a live message to whoever is
+subscribed, and no event:
+
+```json
+{ "push": "live", "kind": "burst.place", "payload": {
+  "session_id": "...", "thread_id": null, "burst_id": "...", "agent_id": "..." } }
+```
+
+`agent_id` is null when it does not wait any more, whatever comes next.
+
 ### Questions
 
 When a request is held back, the burst is `waiting` and has a `question`:
@@ -1624,8 +1640,9 @@ When a request is held back, the burst is `waiting` and has a `question`:
 
 `plan_used_up` comes after a request was refused, and that is in the conversation
 as well. So do `plan_pays_by_key`, `plan_paid_by_key` and those in the last row: the
-reply that ended has the same code. The questions about a plan have their numbers in
-`plan` and no amounts.
+reply that ended has the same code. `plan_tool_silent`, `plan_tool_not_safe` and
+`plan_signed_out` can also come in this way. The questions about a plan have their
+numbers in `plan` and no amounts.
 
 `burst.continue` tries again, with the `id` of the question. A yes is for one
 request and up to the amount that was shown, and with a plan for as many requests as

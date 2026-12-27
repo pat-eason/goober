@@ -35,6 +35,23 @@ export type Burst = {
 };
 
 /**
+ * The payload of the live message `burst.place`: a reply waits for its turn on a
+ * plan from now on, or not any more. It is in [`Burst`] as `waits_for_place`.
+ */
+export type BurstPlace = {
+  session_id: string;
+  /**
+   * Null in the main line of the session.
+   */
+  thread_id: string | null;
+  burst_id: string;
+  /**
+   * Whose reply waits. Null once none does.
+   */
+  agent_id: string | null;
+};
+
+/**
  * The answer of `message.purge` and `session.purge`.
  */
 export type ChatPurge = {

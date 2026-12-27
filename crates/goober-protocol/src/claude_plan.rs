@@ -137,10 +137,11 @@ pub struct ClaudePlanEnabled {
     pub enabled: bool,
 }
 
-/// Why an agent on a plan can't answer. Each is the `code` of a question, and the
-/// second half of them can be at the end of a reply as well. Which plan it is says
-/// the agent's provider. Two more are `plan_used_up` and what `chat.rs` has about
-/// limits.
+/// Why an agent on a plan can't answer. Each is the `code` of a question. Those in
+/// the second half can be at the end of a reply as well, and so can
+/// `plan_tool_silent`, `plan_tool_not_safe` and `plan_signed_out`. Which plan it is
+/// says the agent's provider. Two more are `plan_used_up` and what `chat.rs` has
+/// about limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "claude_plan.ts"))]

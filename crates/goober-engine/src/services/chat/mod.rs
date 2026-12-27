@@ -94,6 +94,7 @@ pub(super) use till::{Today, reached};
 
 use claude_plan::PlanProgram;
 use history::Recorded;
+use providers::{ClaudeRoute, Providers};
 use runner::Traffic;
 use till::Till;
 use turn::Open;
@@ -131,10 +132,13 @@ impl Chat {
         secrets: Secrets,
         data_dir: &Path,
     ) -> Self {
-        let till = Till::new(database.clone(), secrets, Arc::new(clock::SystemClock));
+        let claude_plan = PlanProgram::new(database.clone(), data_dir);
+        let providers = Providers::new(ClaudeRoute::new(claude_plan.clone()));
+        let clock = Arc::new(clock::SystemClock);
+        let till = Till::new(database.clone(), secrets, providers, clock);
         Self {
             inner: Arc::new(Inner {
-                claude_plan: PlanProgram::new(database.clone(), data_dir),
+                claude_plan,
                 database,
                 subscriptions,
                 till,

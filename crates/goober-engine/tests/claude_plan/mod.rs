@@ -14,9 +14,11 @@ use nix::unistd::Pid;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::chat;
-use crate::common::{Engine, temp_dir};
+use crate::chat::{self, PLAN, Room, Talk};
+use crate::common::{Engine, temp_dir, wait_for};
 use crate::delivery::Follower;
+
+pub mod says;
 
 pub const STAND_IN: &str = include_str!("../fixtures/claude_plan/stand-in.sh");
 
@@ -27,6 +29,8 @@ pub struct Stand {
     pub app: Follower,
     pub engine: Engine,
     home: TempDir,
+    /// How many it was given so far.
+    replies: usize,
 }
 
 impl Stand {
@@ -40,7 +44,12 @@ impl Stand {
         let home = temp_dir();
         let engine = chat::start_with(temp_dir(), change);
         let app = Follower::enter(&engine);
-        let mut stand = Self { app, engine, home };
+        let mut stand = Self {
+            app,
+            engine,
+            home,
+            replies: 0,
+        };
         fs::create_dir_all(stand.says("replies")).expect("creates");
         stand.install("first");
         stand.say("version", &format!("{OLDEST} (Name)\n"));
@@ -57,6 +66,7 @@ impl Stand {
             app,
             engine,
             home: self.home,
+            replies: self.replies,
         };
         stand.set_up(json!({}));
         stand
@@ -129,6 +139,99 @@ impl Stand {
             .app
             .call("claude_plan.set_enabled", json!({"enabled": on}));
         assert_eq!(done, json!({"enabled": on}));
+    }
+
+    /// A session, once the user has allowed all that agents on the plan need. Each
+    /// name without a provider is on the plan.
+    pub fn room(&mut self, agents: &[&str]) -> Room {
+        let on_plan = |name: &&str| match name.contains('@') {
+            true => (*name).to_owned(),
+            false => format!("{name}@{PLAN}"),
+        };
+        let agents: Vec<_> = agents.iter().map(on_plan).collect();
+        let agents: Vec<_> = agents.iter().map(String::as_str).collect();
+        self.turn(true);
+        let room = self.app.room(&agents);
+        self.app.plan_limits(json!("off"), json!("off"));
+        self.app.subscribe(0);
+        room
+    }
+
+    /// What it does the next time that it is started for a reply, after those that
+    /// were given before. See `says`.
+    pub fn reply(&mut self, says: impl IntoIterator<Item = Value>) {
+        self.replies += 1;
+        let mut text = String::new();
+        for line in says {
+            match line.as_str() {
+                Some(line) => text.push_str(line),
+                None => text.push_str(&line.to_string()),
+            }
+            text.push('\n');
+        }
+        self.say(&format!("replies/{:04}", self.replies), &text);
+    }
+
+    /// Say something, and wait until the round is over.
+    pub fn talk(&mut self, session: &str, text: &str) -> Vec<String> {
+        self.app.say(session, text);
+        self.app.until("burst.finished");
+        self.app.lines(session)
+    }
+
+    /// Say something that nobody can answer. The code of the question.
+    pub fn held(&mut self, session: &str, text: &str) -> String {
+        self.app.say(session, text);
+        self.until_held()
+    }
+
+    pub fn until_held(&mut self) -> String {
+        let waiting = self.app.until("burst.waiting");
+        waiting["data"]["code"].as_str().expect("a code").to_owned()
+    }
+
+    pub fn burst(&mut self, session: &str) -> Value {
+        self.app.page(session)["burst"].clone()
+    }
+
+    /// The user's yes to the question that is open in this session.
+    pub fn go_on(&mut self, session: &str) {
+        let burst = self.burst(session);
+        let answer = json!({"id": burst["id"], "question": burst["question"]["id"]});
+        self.app.call("burst.continue", answer);
+    }
+
+    /// End what goes on in this session.
+    pub fn stop(&mut self, session: &str) {
+        let id = self.burst(session)["id"].clone();
+        self.app.call("burst.stop", json!({ "id": id }));
+        self.app.until("burst.stopped");
+    }
+
+    /// How many requests the plan has had today.
+    pub fn counted(&mut self) -> u64 {
+        let today = self.app.call("usage.today", json!({}));
+        today["plan_requests"].as_u64().expect("a number")
+    }
+
+    /// How often it was started for a reply.
+    pub fn answered(&self) -> usize {
+        self.count("-p ")
+    }
+
+    /// Wait until every program that was started is gone, and all that is known of
+    /// what those have started.
+    pub fn wait_for_the_end_of_all(&self) {
+        for pid in self.pids() {
+            wait_for("the end of a program", || (!is_there(pid)).then_some(()));
+        }
+    }
+
+    /// What is in this folder of Goober's own.
+    pub fn own(&self, folder: &str) -> Vec<PathBuf> {
+        let folder = self.engine.data_dir().join("claude-plan").join(folder);
+        let all = fs::read_dir(folder).into_iter().flatten().flatten();
+        all.map(|it| it.path()).collect()
     }
 }
 

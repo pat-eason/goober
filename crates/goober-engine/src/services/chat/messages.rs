@@ -202,6 +202,7 @@ fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
         state: row.get(4)?,
         hops: row.get(5)?,
         question,
+        // In no book: see `Traffic::fill_in`.
         waits_for_place: None,
     })
 }
@@ -268,6 +269,9 @@ impl Chat {
                 .read(move |r| page(r, &line, before, limit, last))
                 .await?;
             if self.so_far(&mut page.messages) || again == 0 {
+                if let Some(burst) = &mut page.burst {
+                    lock(&self.inner.traffic).fill_in(burst);
+                }
                 return Ok(page);
             }
             again -= 1;
@@ -277,7 +281,9 @@ impl Chat {
     pub async fn burst(&self, id: String) -> Result<Versioned<Burst>, ChatError> {
         let missing = || ChatError::refused("burst_not_found", "there is no such burst");
         let id = Id::parse(&id).map_err(|_| missing())?;
-        self.read(move |r| one_burst(r, &id)).await
+        let mut burst = self.read(move |r| one_burst(r, &id)).await?;
+        lock(&self.inner.traffic).fill_in(&mut burst.value);
+        Ok(burst)
     }
 
     pub async fn usage_today(&self) -> Result<UsageToday, ChatError> {

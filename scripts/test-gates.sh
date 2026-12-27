@@ -140,6 +140,12 @@ seed_fail "Codex's own folder" $G crates/x/src/a.rs 'let p = "~/.codex/config.to
 seed_fail "Codex's own folder by variable" $G scripts/x.sh 'ls "$HOME/.codex"'
 seed_fail "the variable that moves it" $G crates/x/src/a.rs 'env("CODEX_HOME", dir)'
 seed_pass "a project's own .codex" $G crates/x/src/a.rs 'Some(".codex")'
+seed_fail "no_claude_login_of_our_own a button" $G app/src/a.tsx '<button>Sign in with Claude</button>'
+seed_fail "no_claude_login_of_our_own a token" $G crates/x/src/a.rs 'env.set("CLAUDE_CODE_OAUTH_TOKEN", token)'
+seed_fail "no_claude_login_of_our_own its page" $G crates/x/src/a.rs 'const PAGE: &str = "https://claude.ai/oauth/authorize";'
+seed_fail "no_claude_login_of_our_own a long-lived one" $G crates/x/src/a.rs '["setup-token"]'
+seed_pass "no_claude_login_of_our_own a test may lay a trap" $G crates/x/tests/a.rs 'command.env("CLAUDE_CODE_OAUTH_TOKEN", canary)'
+seed_pass "no_claude_login_of_our_own the user's own program" $G crates/x/src/a.rs '["claude", "auth", "login"]'
 
 # --- check-naming -----------------------------------------------------------
 G=check-naming
@@ -486,6 +492,21 @@ seed_fail "Codex on a server" $G crates/x/src/a.rs 'argv.push("--remote".into())
 seed_pass "Codex's own list" $G crates/x/src/a.rs 'let f = "--no-daemon";'
 seed_pass "tests may name them" $G crates/x/src/a_tests.rs 'let f = "--sandbox";'
 seed_fail "a mode of its own" $G crates/x/src/a.rs 'let f = "--permission-mode";'
+seed_fail "even the one that refuses" $G crates/x/src/a.rs '"--permission-mode",
+"dontAsk",'
+REPLY=crates/goober-engine/src/services/chat/claude_plan/start.rs
+seed_pass "a reply on a plan refuses" $G $REPLY '"--permission-mode",
+"dontAsk",'
+seed_fail "a reply on a plan refuses nothing" $G $REPLY '"--permission-mode",
+"acceptEdits",'
+seed_fail "a reply on a plan with two modes" $G $REPLY '"--permission-mode",
+"dontAsk",
+"--permission-mode",
+"plan",'
+seed_fail "a reply on a plan without questions" $G $REPLY '"--permission-mode",
+"dontAsk",
+"--dangerously-skip-permissions",'
+seed_fail "a reply on a plan that has no mode" $G $REPLY 'const REPLY: [&str; 1] = ["-p"];'
 seed_fail "uses a transcript" $G crates/x/src/a.rs 'let p = it.transcript_path;'
 seed_pass "a comment may explain" $G crates/x/src/a.rs '// Never `--permission-mode`.'
 hook_repo() { # hook_repo HOOK_DEPENDENCIES: goober-hook among other crates
@@ -673,6 +694,15 @@ seed_pass "the name of a provider is no provider" $G $OTHER 'let id = ProviderId
 use goober_chat::call::{ContextUse, Refusal};'
 seed_pass "goober-chat has them" $G crates/goober-chat/src/x.rs 'pub struct Anthropic(Http);'
 seed_fail "another service makes a proxy" $G $OTHER 'let it = LiteLlm::new(&address);'
+seed_fail "another service asks the user's plan" $G $OTHER 'let it = ClaudePlan::new(launch);'
+seed_fail "so does the module that starts its program" $G crates/goober-engine/src/services/chat/claude_plan/talk.rs 'use goober_chat::provider::{ClaudePlan, Launcher};'
+seed_pass "what the app is told about it" $G $OTHER 'let it = ClaudePlanState { enabled };'
+seed_fail "an agent gets another provider" $G $OTHER 'let row = RowChange::update("agent", [("id", id)], set);'
+seed_fail "the same in more than one line" $G $OTHER 'let row = RowChange::update(
+    "agent",
+    [("id", id)],'
+seed_pass "the user changes an agent" $G crates/goober-engine/src/services/workspace/agents.rs 'let row = RowChange::update("agent", [("id", id)], set);'
+seed_pass "a message of an agent" $G $OTHER '("author", "agent".into()),'
 seed_fail "the till lists models in two places" $G $TILL 'Call::admit(a); call.start(&key);
 proxy.models(&key);
 proxy.models(&key);'

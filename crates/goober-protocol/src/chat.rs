@@ -251,6 +251,19 @@ pub struct Burst {
     pub waits_for_place: Option<String>,
 }
 
+/// The payload of the live message `burst.place`: a reply waits for its turn on a
+/// plan from now on, or not any more. It is in [`Burst`] as `waits_for_place`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct BurstPlace {
+    pub session_id: String,
+    /// Null in the main line of the session.
+    pub thread_id: Option<String>,
+    pub burst_id: String,
+    /// Whose reply waits. Null once none does.
+    pub agent_id: Option<String>,
+}
+
 /// A request that was not sent, and why. `burst.continue` tries it again,
 /// `burst.stop` gives up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
