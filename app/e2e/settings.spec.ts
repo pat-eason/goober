@@ -6,8 +6,11 @@ import { expect, expectReachable, test, violations } from "./workspace.ts";
 const KNOWN = "claude-opus-5-5";
 const UNKNOWN = "accounts/fireworks/models/brand-new";
 
-const limitOf = (page: Page, name: string) =>
-  page.getByRole("textbox", { name: `${name}, dollars` });
+/** The two that count dollars. */
+const askField = (page: Page) =>
+  page.getByRole("textbox", { name: "Ask me after, dollars for one message" });
+const dayField = (page: Page) =>
+  page.getByRole("textbox", { name: "Stop after, dollars a day" });
 
 test("limits_settings: what is saved is what the engine has, from the next call on", async ({
   ws,
@@ -16,9 +19,9 @@ test("limits_settings: what is saved is what the engine has, from the next call 
   await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   const { page } = ws;
   await ws.open("settings", "limits");
-  const day = limitOf(page, "Stop for the day");
+  const day = dayField(page);
   await expect(day).toHaveValue("10.00");
-  await expect(limitOf(page, "Ask me first")).toHaveValue("2.00");
+  await expect(askField(page)).toHaveValue("2.00");
 
   // Nothing at all may be spent, so a test is not sent.
   await day.fill("0");
@@ -50,13 +53,13 @@ test("limits_settings: what is saved is what the engine has, from the next call 
 
   // Off takes the amount away, and the app remembers none.
   await ws.open("settings", "limits");
-  const box = page.getByRole("checkbox", { name: "Stop for the day" });
+  const box = page.getByRole("checkbox", { name: /^Stop after/ });
   await box.click();
   await expect(box).not.toBeChecked();
   await expect(day).toHaveValue("");
   await expect(day).toBeDisabled();
   expect((await ws.call("limits.get", {})).daily_stop).toBe("off");
-  await page.getByRole("checkbox", { name: "Ask me first" }).click();
+  await page.getByRole("checkbox", { name: /^Ask me after/ }).click();
   await expect(page.getByText("nothing stops spending")).toBeVisible();
 
   // Turning it on again waits for an amount. The app does not fill one in.
@@ -102,8 +105,7 @@ test("limits_redirect: nothing that costs money starts before both are chosen", 
 
   const address = () => page.evaluate(() => location.hash);
   const choose = page.getByText("choose both limits");
-  const ask = limitOf(page, "Ask me first");
-  const day = limitOf(page, "Stop for the day");
+  const [ask, day] = [askField(page), dayField(page)];
   const none = { burst_ask: null, daily_stop: null };
   await ws.open("settings", "keys");
   await page.getByRole("button", { name: "Test Anthropic" }).click();
@@ -116,15 +118,16 @@ test("limits_redirect: nothing that costs money starts before both are chosen", 
 
   // In the settings neither has an amount that the app thought of.
   await ws.open("settings", "limits");
-  await expect(page.getByText("Not chosen yet")).toHaveCount(2);
-  await expect(ask).toHaveValue("");
-  await expect(day).toHaveValue("");
+  for (const none of [ask, day]) {
+    await expect(none).toHaveValue("");
+    await expect(none).toHaveAccessibleDescription("Not chosen yet");
+  }
   expect(await ws.call("limits.get", {})).toEqual(none);
 
   // The same for a conversation, also when only one of them is missing.
   await page.getByRole("button", { name: "No limit" }).first().click();
   await expect(
-    page.getByRole("checkbox", { name: "Ask me first" }),
+    page.getByRole("checkbox", { name: /^Ask me after/ }),
   ).not.toBeChecked();
   await page.evaluate((id) => {
     location.hash = `#/projects/session/${id}`;
@@ -135,7 +138,7 @@ test("limits_redirect: nothing that costs money starts before both are chosen", 
 
   // With both chosen there is a way back to where the user wanted to go.
   await day.fill("10");
-  await page.getByRole("button", { name: "Set" }).click();
+  await page.getByRole("button", { name: "Set", exact: true }).first().click();
   await page.getByRole("link", { name: "Go back to where you were" }).click();
   await expect(page.locator("main h1")).toHaveText("Payment step");
   expect(await address()).toBe(`#/projects/session/${session.id}`);
@@ -362,7 +365,7 @@ test("notifications_settings: each switch is a setting that stays", async ({
   const names = {
     "notify.need": "A session needs you",
     "notify.done": "A coding agent finishes",
-    "notify.limit": "A spending limit is reached",
+    "notify.limit": "A limit is reached",
     "notify.sound": "Play a sound",
   } as const;
   const keys = Object.keys(names) as (keyof typeof names)[];

@@ -291,7 +291,7 @@ export const SETTING = {
   unknown:
     "Changing this makes agents read their open conversations again once. What that costs is unknown, because one of the models has no price.",
   nothing:
-    "No agent has said anything in an open session here, so changing this costs nothing.",
+    "No agent has said anything in an open session here, so changing this makes nobody read again.",
   looking: "Looking up what a change costs.",
 } as const;
 

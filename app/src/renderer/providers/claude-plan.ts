@@ -25,16 +25,12 @@ const SOON = 1_000;
 let round = 0;
 let isAsking = false;
 
-/** Said by the engine, and by the app itself for what isn't in its own list. */
-const hasNoSuchMethod = (error: unknown): boolean =>
-  hasCode(error, "unknown_method") || hasCode(error, "bad_request");
-
 /** Ask the tool. Resolves with what is known then. */
 export async function lookForPlan(): Promise<Look["found"]> {
   const mine = ++round;
   isAsking = true;
   const found = await call("claude_plan.state", {}).catch((error) =>
-    hasNoSuchMethod(error) ? "absent" : "failed",
+    hasCode(error, "unknown_method") ? "absent" : "failed",
   );
   if (mine !== round) return useLook.getState().found;
   isAsking = false;

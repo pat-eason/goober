@@ -1,6 +1,10 @@
-// What the engine says about the plans that agents can use, for tests of what the
-// app makes of it. No test signs in anywhere, and none asks a real coding tool:
-// the answers are put in front of those of the engine, in the main process.
+// The plans that agents can use, for tests of what the app makes of them. No test
+// signs in anywhere, and none asks a real coding tool.
+//
+// The Claude plan is the engine's own answer: it asks the script of claude-tool.ts.
+// What nobody can bring about without a real account is put in front of the
+// engine's answers, in the main process: a sign-in with ChatGPT, its models, a plan
+// that is used up, and replies on a plan.
 //
 // Behind it the engine works as always. An agent on a plan is one with a key to
 // it, the key is one that the tests' provider takes, and the page is told of
@@ -13,8 +17,10 @@ import type {
 } from "@goober/protocol";
 import { CHANNEL } from "../src/preload/api.ts";
 import type { PlanId } from "../src/renderer/settings/providers.ts";
+import { ClaudeTool } from "./claude-tool.ts";
 import type { Goober } from "./goober.ts";
 
+type Thing = Record<string, unknown>;
 type Answer = { result?: unknown; error?: unknown };
 type Handler = (
   event: unknown,
@@ -28,7 +34,7 @@ export const NO_TOOL: ClaudePlanState = {
   enabled: false,
   tool: "missing",
   version: null,
-  oldest: "2.1.300",
+  oldest: "2.1.358",
   sign_in: null,
   plan: null,
   used_up: null,
@@ -66,8 +72,10 @@ interface Said {
   answers: Record<string, unknown>;
   /** Those that don't answer yet. */
   silent: string[];
-  /** Settings that the engine doesn't have yet. */
-  settings: Record<string, unknown>;
+  /** Plans that this engine has never heard of. */
+  unknown: string[];
+  /** What the last reply on the Claude plan has found out. */
+  used_up: ClaudePlanState["used_up"];
   round: Round;
   /** What the user has chosen, once the engine has something else. */
   dollars: { burst_ask: unknown; daily_stop: unknown } | undefined;
@@ -107,13 +115,18 @@ export class Plans {
       const { _invokeHandlers: all } = ipcMain as unknown as {
         _invokeHandlers: Map<string, Handler>;
       };
+      const real = all.get(channel);
+      if (real === undefined) throw new Error("nobody answers the page");
       // No browser opens, and nobody at OpenAI hears of it.
-      all.set(signIn, async () => {
+      all.set(signIn, async (event) => {
+        const key = "providers.chatgpt.enabled";
+        const { result } = await real(event, "settings.get", { keys: [key] });
+        // As the engine does it.
+        if (!(result as { value: Thing }).value[key])
+          return { error: "chatgpt_off" };
         said.answers["chatgpt.sign_in_state"] = { ...nobody, phase: "waiting" };
         return { state: "waiting" } as Answer;
       });
-      const real = all.get(channel);
-      if (real === undefined) throw new Error("nobody answers the page");
       const BEHIND: Record<string, string> = {
         claude_plan: "anthropic",
         chatgpt: "openai",
@@ -121,7 +134,8 @@ export class Plans {
       const said: Said = {
         answers: {},
         silent: [],
-        settings: { "providers.claude_plan.enabled": false },
+        unknown: [],
+        used_up: null,
         round: {},
         dollars: undefined,
         hidden: [],
@@ -132,7 +146,6 @@ export class Plans {
         asked: [],
       };
       Object.assign(globalThis, { said });
-      type Thing = Record<string, unknown>;
       /** Those of the agents on a plan say so, wherever they are. */
       const told = (it: unknown): unknown => {
         if (Array.isArray(it)) return it.map(told);
@@ -182,26 +195,12 @@ export class Plans {
           return error ? { error } : { result: told(result) as Thing };
         };
         switch (method) {
-          case "claude_plan.set_enabled":
-          case "chatgpt.set_enabled": {
-            const { enabled } = params;
-            const plan = method.split(".")[0];
-            said.settings[`providers.${plan}.enabled`] = enabled;
-            return { result: { enabled } };
-          }
-          case "settings.set":
-            // Only a method of its own changes one of these.
-            return `${params["key"]}` in said.settings
-              ? { error: { code: "setting_elsewhere", message: "" } }
-              : ask();
-          case "settings.get": {
-            const keys = params["keys"] as string[] | undefined;
-            const { result, error } = await ask(
-              keys && { keys: keys.filter((key) => !(key in said.settings)) },
-            );
+          case "claude_plan.state": {
+            if (said.unknown.includes("claude_plan"))
+              return { error: { code: "unknown_method", message: "" } };
+            const { result, error } = await ask();
             if (error) return { error };
-            Object.assign(result?.["value"] as Thing, said.settings);
-            return { result };
+            return { result: { ...result, used_up: said.used_up } };
           }
           case "limits.get":
             return said.dollars ? { result: said.dollars } : ask();
@@ -237,8 +236,10 @@ export class Plans {
             };
           }
           case "models.list": {
-            if (behind === undefined) return ask();
-            const { result, error } = await ask({ provider: behind });
+            // The engine has no list for this one yet.
+            if (provider !== "chatgpt" || said.unknown.includes(provider))
+              return ask();
+            const { result, error } = await ask({ provider: "openai" });
             if (error) return { error };
             const models = result?.["models"] as Thing[];
             return {
@@ -319,8 +320,15 @@ export class Plans {
     return this.#set({ answers: { [method]: answer } });
   }
 
-  claude(state: ClaudePlanState): Promise<void> {
-    return this.#say("claude_plan.state", state);
+  /** What the engine finds from now on. */
+  async claude(state: ClaudePlanState): Promise<void> {
+    await this.#set({ used_up: state.used_up });
+    await new ClaudeTool(this.#goober).is(state);
+  }
+
+  /** As with an engine that can't use any. */
+  without(...plans: PlanId[]): Promise<void> {
+    return this.#set({ unknown: plans });
   }
 
   chatgpt(state: Partial<SignInState>): Promise<void> {
@@ -348,11 +356,11 @@ export class Plans {
   }
 
   /** What there is now of what the engine doesn't have yet. */
-  async kept(): Promise<Pick<Said, "settings" | "agents" | "asked">> {
+  async kept(): Promise<Pick<Said, "agents" | "asked">> {
     return this.#goober.app.evaluate(() => {
       const { said } = globalThis as unknown as { said: Said };
-      const { settings, agents, asked } = said;
-      return { settings, agents, asked };
+      const { agents, asked } = said;
+      return { agents, asked };
     });
   }
 

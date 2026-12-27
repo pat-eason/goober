@@ -937,6 +937,7 @@ class SmallEngine {
       case "settings.get":
         return { seq, value: {} };
       case "limits.get":
+      case "limits.get_plan":
         return { burst_ask: "off", daily_stop: "off" };
       case "agent.list":
       case "session.list":

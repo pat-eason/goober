@@ -39,7 +39,7 @@ export function whereFrom(facts: Facts): string {
   const own = `an API key, or a ${PROVIDERS[LITELLM]} of your own.`;
   return plans.length === 0
     ? upper(own)
-    : `A plan that you have, for ${plans.join(" or ")}, ${own}`;
+    : `Your ${plans.join(" or ")} plan, ${own}`;
 }
 
 /** Which plans there are. */

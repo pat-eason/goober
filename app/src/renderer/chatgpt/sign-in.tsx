@@ -5,6 +5,8 @@
 import type { SignInState } from "@goober/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAnswer } from "../nav/data/answer.ts";
+import { useSetting } from "../nav/data/workspace.ts";
+import { choosePlan, SWITCHES } from "../providers/place-facts.ts";
 import { PLAN_KINDS } from "../providers/place-words.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
@@ -29,6 +31,7 @@ export function SignInPanel({
 }) {
   const { answer, again } = useNotice();
   const { busy, problem, run } = useAction();
+  const isOn = useSetting(SWITCHES.chatgpt) ?? true;
   const [refused, setRefused] = useState<string>();
   /** An older attempt says nothing here. */
   const [tried, setTried] = useState(false);
@@ -77,12 +80,14 @@ export function SignInPanel({
     );
   const { ticket } = answer.value;
   const open = () => {
-    // The main process opens it only in the moment of a click.
-    const asked = window.goober.chatgptSignIn(ticket);
     setRefused(undefined);
     setTried(true);
     void run(async () => {
-      const said = await asked;
+      // Whoever has stopped using it before wants it again. No sign-in begins
+      // without that.
+      if (!isOn) await choosePlan("chatgpt", true);
+      // The main process opens it only shortly after a click.
+      const said = await window.goober.chatgptSignIn(ticket);
       if ("error" in said) setRefused(whyNot(said.error));
       await lookForSignIn();
       again();

@@ -2,7 +2,6 @@
 
 import type { LiteLlmSetup, SignInState } from "@goober/protocol";
 import { useCallback } from "react";
-import type { KnownMethod } from "../../preload/calls.ts";
 import { useSignIn } from "../chatgpt/state.ts";
 import { useAnswer } from "../nav/data/answer.ts";
 import { useKeyChanges } from "../nav/data/keys.ts";
@@ -48,7 +47,7 @@ export function useChosenPlans(): PlanId[] {
  */
 export const choosePlan = (plan: PlanId, enabled: boolean): Promise<void> =>
   changeSetting(SWITCHES[plan], enabled, () =>
-    call(`${plan}.set_enabled` as KnownMethod, { enabled } as never),
+    call(`${plan}.set_enabled`, { enabled }),
   );
 
 /**

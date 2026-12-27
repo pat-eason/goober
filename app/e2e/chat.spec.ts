@@ -664,9 +664,10 @@ test("questions: what has to change first has a way there", async ({ ws }) => {
   await ws.call("limits.set", { daily_stop: { micro_usd: 1 } });
   await question.getByRole("button", { name: "Try again" }).click();
   await expect(question).toContainText("Your limit for today");
-  await expect(
-    question.getByRole("link", { name: "Spending limits" }),
-  ).toHaveAttribute("href", "#/settings/limits");
+  await expect(question.getByRole("link", { name: "Limits" })).toHaveAttribute(
+    "href",
+    "#/settings/limits",
+  );
   await ws.call("limits.set", { daily_stop: { micro_usd: 10_000_000 } });
   await ws.call("agent.update", { id: margo, model: "claude-unheard-of" });
   await question.getByRole("button", { name: "Try again" }).click();

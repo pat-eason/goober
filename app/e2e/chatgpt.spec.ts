@@ -197,6 +197,32 @@ test("chatgpt_settings_ui: who is signed in, in use or not, and signing out", as
   await expect(button(page, "Continue with ChatGPT")).toBeFocused();
 });
 
+test("chatgpt_settings_ui: whoever stopped using it and signed out can sign in again", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const plans = await begin(ws);
+  await plans.use("chatgpt");
+  await ws.open("settings", "keys");
+  const key = "providers.chatgpt.enabled";
+  const isOn = async () =>
+    (await ws.call("settings.get", { keys: [key] }))[key];
+  await button(page, "Stop using it").click();
+  await expect.poll(isOn).toBe(false);
+  await plans.says("chatgpt.sign_out", {});
+  await plans.chatgpt(NOBODY);
+  await button(page, "Sign out").click();
+  // Reading about it turns nothing on.
+  await button(page, "Continue with ChatGPT").click();
+  await expect(row(page)).toContainText(TRAINING);
+  expect(await isOn()).toBe(false);
+  await button(page, "Continue in the browser").click();
+  await expect(row(page)).toContainText("Waiting for your answer");
+  expect(await isOn()).toBe(true);
+  await plans.chatgpt(SAM);
+  await expect(row(page)).toContainText("In use");
+});
+
 test("chatgpt_settings_ui: signing in again, and another attempt that comes to nothing", async ({
   ws,
 }) => {

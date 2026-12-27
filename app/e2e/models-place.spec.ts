@@ -62,6 +62,12 @@ const clicked = async (plans: Plans) =>
     BY_CLICK.includes(method) ? [method] : [],
   );
 
+/** Whether agents may use the Claude plan. It begins as off. */
+const inUse = async (ws: Workspace) => {
+  const key = "providers.claude_plan.enabled";
+  return (await ws.call("settings.get", { keys: [key] }))[key];
+};
+
 /** From the page, so that what stands in for the engine hears it. */
 const ask = (ws: Workspace, method: string, params: object) =>
   ws.page.evaluate(
@@ -138,7 +144,7 @@ test("models_place_first_run: with a plan it is one click, and no key, amount or
   };
   await expect(heading(page)).toHaveText(/Four steps/);
   await expect(page.locator('[data-step="model"]')).toContainText(
-    "A plan that you have, for Claude or ChatGPT, an API key, or a LiteLLM of your own.",
+    "Your Claude or ChatGPT plan, an API key, or a LiteLLM of your own.",
   );
   await act(link(page, "Choose models").click());
   await expect(heading(page)).toHaveText(
@@ -185,8 +191,7 @@ test("models_place_first_run: with a plan it is one click, and no key, amount or
   await expect(main(page)).toContainText("Using your Claude plan.");
   await expect(main(page)).toContainText("On your plan");
   await expect(footer(page)).toHaveText("Today1 of 300 requests");
-  const { settings } = await plans.kept();
-  expect(settings).toEqual({ "providers.claude_plan.enabled": true });
+  expect(await inUse(ws)).toBe(true);
   const [agent] = (await ws.call("agent.list", {})).items;
   expect((await plans.kept()).agents).toEqual({
     [`${agent?.id}`]: "claude_plan",
@@ -346,9 +351,7 @@ test("not_signed_in: the tool's own sign-in, in a terminal below the row", async
   await expect(screen).toHaveCount(0);
   await expect(button(page, "Use it")).toBeFocused();
   await expect.poll(running).toBe(0);
-  expect((await plans.kept()).settings).toEqual({
-    "providers.claude_plan.enabled": false,
-  });
+  expect(await inUse(ws)).toBe(false);
   await page.keyboard.press("Enter");
   await expect(heading(page)).toHaveText("Limits");
 });
@@ -397,7 +400,7 @@ test("settings_has_the_same_four: with the same words, and a way out of each", a
   ws,
 }) => {
   const { page } = ws;
-  const { margo, plans } = await onPlan(ws);
+  const { margo } = await onPlan(ws);
   const lines = async () => {
     await expect(found(page, "claude_plan")).toContainText("Max plan");
     return page
@@ -422,9 +425,7 @@ test("settings_has_the_same_four: with the same words, and a way out of each", a
   await expect(mine.getByRole("button", { name: "Sign out" })).toHaveCount(0);
   await mine.getByRole("button", { name: "Stop using it" }).click();
   await expect(mine.getByRole("button", { name: "Use it" })).toBeFocused();
-  expect((await plans.kept()).settings).toEqual({
-    "providers.claude_plan.enabled": false,
-  });
+  expect(await inUse(ws)).toBe(false);
 
   // Whoever has it says that they can't answer, and nothing about a price.
   await ws.open("agents", margo);
@@ -437,9 +438,7 @@ test("settings_has_the_same_four: with the same words, and a way out of each", a
 
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(main(page)).not.toContainText("can't answer");
-  expect((await plans.kept()).settings).toEqual({
-    "providers.claude_plan.enabled": true,
-  });
+  expect(await inUse(ws)).toBe(true);
 });
 
 test("picker_groups_by_place: with who pays, and one that is closed says why", async ({
@@ -497,9 +496,7 @@ test("no_key_way_out_offers_a_plan: one click, the same model, and back again", 
   );
   await said.getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await plans.kept()).agents).toEqual({});
-  expect((await plans.kept()).settings).toEqual({
-    "providers.claude_plan.enabled": false,
-  });
+  await expect.poll(() => inUse(ws)).toBe(false);
 
   // With the plan in use it is the first way.
   await plans.use("claude_plan");
@@ -592,6 +589,7 @@ test("plan_question: from the session to the sign-in, and back to it", async ({
   await held(ws, plans, session, { code: "plan_signed_out" });
   await bar(page).getByRole("link", { name: "Sign in" }).click();
   await expect(place(page, "claude_plan")).toBeInViewport();
+  await expect(found(page, "claude_plan")).toContainText("isn't signed in");
   await changed(ws, plans, ON_MAX);
   const back = link(page, /^Back to .*Payment step/).last();
   await expect(back).toBeFocused();
@@ -652,10 +650,11 @@ test("plan_usage_credits: the user says yes, once, and only by a click", async (
   const asked = async (method: string) =>
     (await plans.kept()).asked.filter(([it]) => it === method).length;
   expect(await asked("burst.continue")).toBe(0);
-  const settings = (await plans.kept()).settings;
+  const settings = await ws.call("settings.get", {});
   await bar(page).locator(".buttons .button").first().click();
   await expect.poll(() => asked("burst.continue")).toBe(1);
-  expect((await plans.kept()).settings).toEqual(settings);
+  // A yes is for this once, and no setting has it.
+  expect(await ws.call("settings.get", {})).toEqual(settings);
   expect(await asked("settings.set")).toBe(0);
 });
 
@@ -666,6 +665,8 @@ test("without_plans: nothing is there of them, and nothing promises them", async
 }) => {
   const { page } = ws;
   await new Installed(ws).shell("");
+  await (await Plans.begin(ws.goober)).without("claude_plan", "chatgpt");
+  await page.reload();
   const PLAN = /ChatGPT|\bplans?\b|Claude/i;
   const step = page.locator('[data-step="model"]');
   await expect(step).toContainText("an API key, or a LiteLLM of your own.");

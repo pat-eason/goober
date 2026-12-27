@@ -754,8 +754,8 @@ test("back_from_settings: whoever comes from a conversation has a way back to it
   const back = main.getByRole("link", { name: /^Back to .*Payment step/ });
   await expect(back).toBeVisible();
   // It stays through each page of the settings.
-  await page.getByRole("link", { name: "Spending limits" }).first().click();
-  await expect(page.locator("main h1")).toHaveText("Spending limits");
+  await page.getByRole("link", { name: "Limits" }).first().click();
+  await expect(page.locator("main h1")).toHaveText("Limits");
   await expect(back).toBeVisible();
   expect(await violations(page)).toEqual([]);
   await back.click();
@@ -765,7 +765,7 @@ test("back_from_settings: whoever comes from a conversation has a way back to it
   // Nobody who was somewhere else in between is led to it.
   await ws.open("agents");
   await ws.open("settings", "limits");
-  await expect(page.locator("main h1")).toHaveText("Spending limits");
+  await expect(page.locator("main h1")).toHaveText("Limits");
   await expect(back).toHaveCount(0);
 });
 
@@ -871,7 +871,7 @@ test("zoom_200_notices_and_limits: at twice the size, the next step is in view",
   );
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(720);
   await ws.open("home", "limits");
-  await expect(page.locator("main h1")).toHaveText("Spending limits");
+  await expect(page.locator("main h1")).toHaveText("Limits");
   const use = page.getByRole("button", { name: "Use these limits" });
   await expectInside(page, use);
   expect(await violations(page)).toEqual([]);
