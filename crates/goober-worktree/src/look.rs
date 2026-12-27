@@ -153,6 +153,40 @@ impl<'a> Look<'a> {
             .await
     }
 
+    /// The files in this folder that git tracks or would track. It has a path for
+    /// git, and is empty for all. No file is opened for this but those with
+    /// rules. `file` is as for [`check_rules`](Self::check_rules).
+    pub(crate) async fn list_files(
+        &self,
+        folder: &str,
+        file: Vec<Variable>,
+    ) -> Result<Answer, Refused> {
+        let mut variables = file;
+        variables.push(self.shared_part());
+        // The drive can have the folder in other letters than the index.
+        let within = format!(":(icase,literal){folder}");
+        let mut args = vec![
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ];
+        if !folder.is_empty() {
+            args.extend(["--", &within]);
+        }
+        let settings = HONEST.iter().chain(&["core.ignoreCase=true"]);
+        let settings: Vec<_> = settings.map(|it| (*it).to_owned()).collect();
+        let command = Question {
+            args: &args,
+            settings: &settings,
+            variables,
+            ..Question::default()
+        };
+        self.run(Takes::UpTo(self.left()?, self.output()), command)
+            .await
+    }
+
     /// For a command that reads files of the checkout, and so could start a
     /// filter. Also says whether filters of the repository are off. It gets no
     /// more than `time`.
@@ -292,6 +326,7 @@ mod tests {
                 "version" => "git version 2.50.1\n".to_owned(),
                 "rev-parse" | "merge-base" => format!("{ID}\n"),
                 "config" => "worktree\0file:/x\0filter.x.clean\nprogram\0".to_owned(),
+                "ls-files" if job.args.contains(&"--others".into()) => "b/\0a\0a\0".to_owned(),
                 "ls-files" => "H a\0".to_owned(),
                 "status" => format!("1 .M N... 100644 100644 100644 {ID} {ID} a\0"),
                 "ls-tree" => format!("100644 blob {ID}       4\ta\0"),
@@ -396,6 +431,10 @@ mod tests {
             let paths = [":!a", "b"].map(str::to_owned);
             self.git.surely_ignored(&self.checkout, &paths).await
         }
+
+        async fn surely_listed(&self) -> Result<Vec<String>, Refused> {
+            self.git.surely_listed(&self.checkout, "a (old)").await
+        }
     }
 
     /// Where a list would show a name too much, an agent would get a file.
@@ -423,21 +462,54 @@ mod tests {
             (End::TooMuchOutput, ""),
             (End::Stopped, ""),
         ] {
-            for which in ["config", "check-ignore"] {
+            for which in ["config", "check-ignore", "ls-files"] {
                 let ends = Some((which, ends.0, ends.1));
                 let scene = Scene::with(Pretend {
                     ends,
                     ..Pretend::default()
                 });
-                let found = scene.surely_ignored().await;
-                assert!(found.is_err(), "{which}: {:?}", scene.pretend.ends);
+                let is_asked = |by: &str| which == "config" || which == by;
+                let (found, listed) = (scene.surely_ignored().await, scene.surely_listed().await);
+                let said = &scene.pretend.ends;
+                assert_eq!(found.is_err(), is_asked("check-ignore"), "{said:?}");
+                assert_eq!(listed.is_err(), is_asked("ls-files"), "{said:?}");
             }
         }
         let missing = Pretend {
             is_missing: true,
             ..Pretend::default()
         };
-        assert!(Scene::with(missing).surely_ignored().await.is_err());
+        let scene = Scene::with(missing);
+        assert!(scene.surely_ignored().await.is_err());
+        assert!(scene.surely_listed().await.is_err());
+        // To list files it has no code of its own for "none".
+        let ends = Some(("ls-files", End::Exited(Some(1)), ""));
+        let scene = Scene::with(Pretend {
+            ends,
+            ..Pretend::default()
+        });
+        assert!(scene.surely_listed().await.is_err());
+    }
+
+    /// However many files there are, git is started once for the list of them.
+    #[tokio::test]
+    async fn one_list_for_all_files() {
+        let scene = Scene::new("");
+        let listed = scene.surely_listed().await.expect("answers");
+        assert_eq!(listed, ["a", "b/"], "each once");
+        let jobs = scene.pretend.asked.lock().expect("locks");
+        let asked: Vec<_> = jobs.iter().map(command).collect();
+        assert_eq!(asked, ["version", "config", "ls-files"]);
+        let list = jobs.last().expect("there is one");
+        let args: Vec<_> = list.args.iter().filter_map(|it| it.to_str()).collect();
+        // Nothing in a name is a pattern.
+        assert!(args.ends_with(&["--exclude-standard", "--", ":(icase,literal)a (old)"]));
+        for setting in ["core.ignoreCase=true", "core.untrackedCache=false"] {
+            assert!(args.contains(&setting), "{setting}: {args:?}");
+        }
+        assert!(!args.contains(&NONE_IGNORED), "the user's rules count");
+        let name = list.set.iter().find(|it| it.0 == "GIT_CONFIG_KEY_0");
+        assert_eq!(name.map(|it| &it.1), Some(&"core.excludesfile".into()));
     }
 
     /// `git check-ignore` gives up when one path of many looks like a pattern.
@@ -464,6 +536,7 @@ mod tests {
         scene.marks().await.expect("answers");
         scene.ignored().await.expect("answers");
         scene.surely_ignored().await.expect("answers");
+        scene.surely_listed().await.expect("answers");
 
         // The first question is which git this is.
         let jobs = scene.pretend.asked.lock().expect("locks").split_off(1);

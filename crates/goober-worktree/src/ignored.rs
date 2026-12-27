@@ -7,7 +7,9 @@
 //! - There is an answer only when git had nothing to complain about. It says
 //!   "none is ignored" about a `.gitignore` that it cannot read, with a warning
 //!   that nobody sees.
-//! - Every path has an answer of its own, and none is taken from silence.
+//! - Every path has an answer of its own, and none is taken from silence. For
+//!   many files at once there is a list of those that are not ignored, so one
+//!   that git says nothing about is not in it.
 //! - The rules that the user has for all repositories count, whatever the
 //!   settings of this one say. Whoever works in a workspace can write to those.
 //!   They can add rules, and take none away.
@@ -16,13 +18,14 @@
 //! What git tracks it does not ignore, also when a rule fits. That is in every
 //! clone already.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::checkout::Checkout;
 use crate::error::Refused;
 use crate::filters::{self, variables};
-use crate::git::{Answer, Git, TOO_LARGE};
+use crate::git::{Answer, Git, TOO_LARGE, Variable};
 use crate::look::Look;
 use crate::repository::UNREADABLE;
 
@@ -108,12 +111,8 @@ impl Git {
         }
         let paths: Vec<_> = paths.iter().map(|path| checkout.for_git(path)).collect();
         let look = Look::new(self, checkout, self.limits().marks);
-        let settings = look.ask(&filters::QUESTION).await?;
-        check(&settings)?;
-        let named = named(&settings.output, usual()).ok_or(UNREADABLE)?;
         let mut ignored = vec![false; paths.len()];
-        for file in [Some(named.users), named.repositorys].into_iter().flatten() {
-            let file = variables(vec![(EXCLUDES.to_vec(), file)]);
+        for file in files_with_rules(&look).await? {
             let answer = look.check_rules(&paths, file).await?;
             check(&answer)?;
             let found = read(&answer, &paths).ok_or(UNREADABLE)?;
@@ -124,6 +123,62 @@ impl Git {
         look.check_in_place().await?;
         Ok(ignored)
     }
+
+    /// All files in a folder of a checkout, and in those below it, that git does
+    /// not ignore, or that nobody can tell. An empty path is all of the checkout,
+    /// and that of a file is this one.
+    ///
+    /// They are those that git tracks and those that it does not know yet. One
+    /// can be gone, or be a repository of its own: that has a slash at its end, or
+    /// looks like a file.
+    pub async fn surely_listed(
+        &self,
+        checkout: &Arc<Checkout>,
+        path: &str,
+    ) -> Result<Vec<String>, Refused> {
+        let look = Look::new(self, checkout, self.limits().marks);
+        let folder = checkout.for_git(path);
+        let mut listed: Option<BTreeSet<String>> = None;
+        for file in files_with_rules(&look).await? {
+            let answer = look.list_files(folder.trim_end_matches('/'), file).await?;
+            check(&answer)?;
+            if !answer.worked() {
+                return Err(answer.failure(UNREADABLE));
+            }
+            let found = names(&answer, checkout).ok_or(UNREADABLE)?;
+            listed = Some(match listed {
+                Some(before) => &before & &found,
+                None => found,
+            });
+        }
+        look.check_in_place().await?;
+        Ok(listed.unwrap_or_default().into_iter().collect())
+    }
+}
+
+/// Where to find the rules that settings name, for one command after the other:
+/// git takes only one such file at a time.
+async fn files_with_rules(look: &Look<'_>) -> Result<Vec<Vec<Variable>>, Refused> {
+    let settings = look.ask(&filters::QUESTION).await?;
+    check(&settings)?;
+    let named = named(&settings.output, usual()).ok_or(UNREADABLE)?;
+    let files = [Some(named.users), named.repositorys].into_iter().flatten();
+    let files = files.map(|file| variables(vec![(EXCLUDES.to_vec(), file)]));
+    Ok(files.collect())
+}
+
+/// The paths in a list of git's. None when it does not end as one does. A name
+/// that is no text is nothing that anybody could ask for.
+fn names(answer: &Answer, checkout: &Checkout) -> Option<BTreeSet<String>> {
+    if answer.output.is_empty() {
+        return Some(BTreeSet::new());
+    }
+    let paths = answer.output.strip_suffix(b"\0")?.split(|byte| *byte == 0);
+    let paths = paths.filter_map(|path| {
+        let path = std::str::from_utf8(checkout.inside(path)?).ok()?;
+        Some(path.to_owned())
+    });
+    Some(paths.collect())
 }
 
 /// Whether git answered, with everything there is and nothing to complain about.
