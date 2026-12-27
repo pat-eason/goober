@@ -135,6 +135,8 @@ test("sidebar_menu: it renames, closes with a way back, and asks before the Tras
   await entry(desk, "Rename").click();
   const field = page.locator(".tree-field");
   await expect(field).toBeFocused();
+  // No more can be typed than the engine takes, so that no name is lost.
+  await expect(field).toHaveAttribute("maxlength", "100");
   await field.fill("Not this one");
   await field.press("Escape");
   await expect(project(ws, "Gift cards").locator("a").first()).toBeFocused();

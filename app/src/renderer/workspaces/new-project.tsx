@@ -89,7 +89,7 @@ import {
   sameSetup,
   setupText,
 } from "./setup-fields.tsx";
-import { folderName, freeName, USUAL_PREFIX } from "./slug.ts";
+import { folderName, freeName, LONGEST_NAME, USUAL_PREFIX } from "./slug.ts";
 import { type Then, ThenOpen, useThen } from "./then-open.tsx";
 import { BranchTrack } from "./track.tsx";
 import { forgetWork } from "./when-ready.ts";
@@ -315,13 +315,10 @@ interface Common {
 
 type ProblemOf = (field: string) => string | undefined;
 
-/** The most characters in a name. The engine has the same number. */
-const LONGEST = 100;
-
 function tooLong(name: string): string | undefined {
   const { length } = [...name.trim()];
-  return length > LONGEST
-    ? `A name can have ${LONGEST} characters, and this one has ${length}.`
+  return length > LONGEST_NAME
+    ? `A name can have ${LONGEST_NAME} characters, and this one has ${length}.`
     : undefined;
 }
 

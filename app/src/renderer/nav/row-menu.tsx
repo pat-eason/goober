@@ -33,6 +33,7 @@ import {
   type MenuItem,
 } from "../workarea/menu.tsx";
 import { canGo, goWords, RemoveDialog } from "../workspaces/remove-dialog.tsx";
+import { LONGEST_NAME } from "../workspaces/slug.ts";
 import { installed } from "../workspaces/then-open.tsx";
 import type { Work } from "../workspaces/when-ready.ts";
 import { explain } from "./data/problems.ts";
@@ -43,6 +44,9 @@ import {
   updateProject,
 } from "./data/workspace.ts";
 import { goTo, placeOf } from "./places.ts";
+
+/** The most characters in the title of a session, as in the engine. */
+const LONGEST_TITLE = 200;
 
 /** What the row itself needs to know. */
 export interface RowMenu {
@@ -69,6 +73,14 @@ const tell = (job: Promise<unknown>): void =>
 const isMenuKey = ({ key, shiftKey }: KeyboardEvent): boolean =>
   key === "ContextMenu" || (shiftKey && key === "F10");
 
+interface Rename {
+  start: string;
+  /** What it is called without a name of its own. */
+  hint?: string;
+  /** So many characters, and no more can be typed. */
+  most: number;
+}
+
 function useRow({
   name,
   title,
@@ -79,7 +91,7 @@ function useRow({
   title: ReactNode;
   /** Asked for each time that it opens. */
   groups: (edit: () => void) => MenuGroup[];
-  rename: { start: string; hint?: string; save: (name: string) => void };
+  rename: Rename & { save: (name: string) => void };
 }): RowMenu {
   // As it was when it opened: nothing in it moves under the pointer.
   const [open, setOpen] = useState<{ at: Anchor; groups: MenuGroup[] }>();
@@ -162,12 +174,9 @@ function useRow({
 function NameField({
   start,
   hint,
+  most,
   done,
-}: {
-  start: string;
-  hint?: string;
-  done: (name: string | undefined) => void;
-}) {
+}: Rename & { done: (name: string | undefined) => void }) {
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     // After the menu, which gives the keyboard back to where it was.
@@ -181,7 +190,7 @@ function NameField({
       autoComplete="off"
       spellCheck={false}
       dir="auto"
-      maxLength={200}
+      maxLength={most}
       placeholder={hint}
       defaultValue={start}
       onKeyDown={(event) => {
@@ -247,6 +256,7 @@ export function useProjectMenu(project: Project, both?: Session): RowMenu {
     title: <Name of={project.name} />,
     rename: {
       start: written(project.name),
+      most: LONGEST_NAME,
       // Without a name it keeps the one it has.
       save: (name) => {
         if (name === "") return;
@@ -311,6 +321,7 @@ export function useSessionMenu(session: Session): RowMenu {
     rename: {
       start: written(title),
       hint: beginning(session),
+      most: LONGEST_TITLE,
       save: (title) => tell(renameSession(id, title)),
     },
     groups: (edit) => [

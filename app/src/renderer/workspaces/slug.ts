@@ -61,5 +61,8 @@ export function freeName(
   return free;
 }
 
+/** The most characters in the name of a project. The engine has the same number. */
+export const LONGEST_NAME = 100;
+
 /** What the engine puts before the name of a branch that nobody has named. */
 export const USUAL_PREFIX = "goober/";
