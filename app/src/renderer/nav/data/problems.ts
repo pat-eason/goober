@@ -514,9 +514,9 @@ const SENTENCES: Record<string, string> = {
   plan_tool_missing: `Agents on ${PLAN} answer through ${TOOL}, and it isn't on this Mac. Install it and try again.`,
   plan_tool_too_old: `The ${TOOL} on this Mac is too old for agents on ${PLAN}. Update it and try again.`,
   plan_tool_not_original: `Goober only starts a ${TOOL} that is signed by ${COMPANIES.anthropic}, and this one isn't. A script that starts it isn't either. Install the original and try again.`,
-  plan_tool_not_safe: `Somebody else on this Mac can change your ${TOOL}, so Goober doesn't start it. Install it where only you can change it, and try again.`,
-  plan_tool_silent: `${TOOL} didn't say how it is signed in, so nothing was sent. Try again in a moment.`,
-  plan_signed_out: `${TOOL} isn't signed in, so nothing was sent. Sign in with your plan and try again.`,
+  plan_tool_not_safe: `Somebody else on this Mac can change your ${TOOL}, or it is being changed right now, so Goober doesn't start it. Install it where only you can change it, and try again.`,
+  plan_tool_silent: `${TOOL} didn't start or didn't answer, so nothing was sent. Try again in a moment.`,
+  plan_signed_out: `${TOOL} isn't signed in now. Sign in with your plan and try again.`,
   plan_other_sign_in: `${TOOL} isn't signed in with a plan now, so nothing was sent. Sign in with your plan and try again.`,
   plan_usage_credits:
     "Your plan is used up. Going on uses your usage credits, which cost money, so nothing was sent.",

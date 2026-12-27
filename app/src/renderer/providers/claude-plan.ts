@@ -23,14 +23,18 @@ const useLook = create<Look>()(() => ({ at: 0 }));
 /** Coming back to the window twice at once is one question. */
 const SOON = 1_000;
 let askedAt = 0;
+let looking = 0;
 
 /** Ask the tool. Resolves with what is known then. */
 export async function lookForPlan(): Promise<Look["found"]> {
   const at = Date.now();
   askedAt = at;
-  const found = await call("claude_plan.state", {}).catch((error) =>
-    hasCode(error, "unknown_method") ? "absent" : "failed",
-  );
+  looking += 1;
+  const found = await call("claude_plan.state", {})
+    .catch((error) => (hasCode(error, "unknown_method") ? "absent" : "failed"))
+    .finally(() => {
+      looking -= 1;
+    });
   // The tool takes a moment, and a later question can be answered first.
   if (at >= useLook.getState().at) useLook.setState({ found, at });
   return useLook.getState().found;
@@ -46,11 +50,13 @@ export function useClaudePlan(needed: boolean, since = 0): Look["found"] {
   const connected = useEngineStatus().state === "connected";
   useEffect(() => {
     if (!connected || !needed) return;
-    const again = () => {
-      const isOld = askedAt < since || Date.now() - askedAt > SOON;
-      if (isOld) void lookForPlan();
+    const lookIf = (needsIt: boolean) => {
+      if (askedAt < since || needsIt) void lookForPlan();
     };
-    again();
+    const again = () => lookIf(Date.now() - askedAt > SOON);
+    // Several parts of a screen open at once. An answer that is there already can
+    // be from before a reply that used up the plan, however short ago that was.
+    lookIf(looking === 0);
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [connected, needed, since]);

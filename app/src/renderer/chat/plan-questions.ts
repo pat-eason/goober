@@ -94,7 +94,8 @@ const BEFORE = {
   ],
   plan_signed_out: [
     (name) => `${name} can't answer until you sign in.`,
-    `${TOOL} isn't signed in, so nothing was sent.`,
+    // It can also have been refused only once it was used.
+    `${TOOL} isn't signed in now.`,
     { row: WAY_WORDS.sign_in },
   ],
   plan_other_sign_in: [
