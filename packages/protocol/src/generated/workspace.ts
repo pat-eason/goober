@@ -17,6 +17,11 @@ export type Agent = {
    * It keeps its handle, so that old conversations stay clear.
    */
   archived: boolean;
+  /**
+   * Whether it can read and write the plan documents of a session while it
+   * replies there. See `agent.set_plan_documents`.
+   */
+  plan_documents: boolean;
 };
 
 /**

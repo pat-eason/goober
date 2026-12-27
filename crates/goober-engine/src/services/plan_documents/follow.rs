@@ -14,10 +14,6 @@ use crate::services::workspace::Rows;
 /// After `reach` of the chat, the documents that can repeat what is gone: with a
 /// version or a proposal that was written in a message that says it. A burst that
 /// had no message yet stands for the one that this agent wrote in it.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "for the purge of messages and sessions")
-)]
 pub(in crate::services) const DOCUMENT_COPIES: &str = "
     , said AS (
       SELECT id, burst_id, agent_id FROM message
@@ -43,7 +39,6 @@ pub(in crate::services) const DOCUMENT_COPIES: &str = "
 
 /// What was said in a session is deleted, and its plan is over. The documents
 /// that are in it are in no plan then, so nothing is lost. Returns how many.
-#[cfg_attr(not(test), expect(dead_code, reason = "for the purge of a session"))]
 pub(in crate::services) fn plan_is_gone(
     tx: &mut WriteTx<'_>,
     actor: Actor,

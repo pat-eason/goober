@@ -183,7 +183,8 @@ pub fn seed(store: &Store) -> World {
     let world = seed_inbox(store, world);
     let world = seed_decisions(store, world);
     let world = seed_documents(store, world);
-    seed_reading(store, world)
+    let world = seed_reading(store, world);
+    seed_document_replies(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -330,6 +331,30 @@ pub fn seed_reading(store: &Store, world: World) -> World {
         );
         let event = NewEvent::new(Actor::System, "test.added", "model_tools", "model_tools");
         s.tx.append(event.row(model)).expect("appends");
+    })
+}
+
+/// An agent that may work on plan documents, and a reply for which it has read
+/// one with a mark.
+pub fn seed_document_replies(store: &Store, world: World) -> World {
+    play(store, 0, world, |s| {
+        let on = vec![("plan_documents", true.into()), UPDATED];
+        s.update("sage", "agent", on);
+        let key = [
+            ("message_id", s.id("reply")),
+            ("document_id", s.id("document")),
+            ("version", 2i64.into()),
+        ];
+        let of = vec![
+            ("burst_id", s.id("burst")),
+            ("mark_read_files", false.into()),
+            ("mark_read_web", true.into()),
+            ("mark_outside", false.into()),
+            CREATED,
+        ];
+        let read = NewEvent::new(Actor::Agent, "agent.read", "message", s.world.id("reply"));
+        let read = read.row(RowChange::insert("message_read_document", key, of));
+        s.tx.append(read).expect("appends");
     })
 }
 

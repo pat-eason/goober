@@ -33,7 +33,8 @@ impl Chat {
         self.read(move |r| {
             check_session(r, &line.session)?;
             threads::check_exists(r, &line)?;
-            let tools = Tools::IfLive(chat.inner.reading.is_live());
+            let files = chat.inner.reading.is_live();
+            let tools = Tools::Given { files };
             let conversation = conversation(r, &line, tools)?.ok_or_else(send::no_session)?;
             let mut agents = Vec::new();
             for agent in conversation.agents() {
@@ -58,10 +59,10 @@ impl Chat {
             render,
             last_reply,
             recorded,
-            files,
+            given,
         } = view;
         let parts = render.parts();
-        let request = files.with(render.request(&model));
+        let request = given.with(render.request(&model));
         let known = self.known(session, agent, &request, recorded.as_ref());
         let read = meter::read(provider, &request, &parts, prices, known.as_ref());
         // The count that it goes by has to be one that the books have as well.

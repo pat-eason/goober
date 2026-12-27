@@ -1,5 +1,16 @@
-# What a tool may do about agents that read the files of a project. schema.md
-# explains the fields. The texts in `does` are shown to people.
+# What a tool may do about agents that read the files of a project or work on plan
+# documents. schema.md explains the fields. The texts in `does` are shown to people.
+
+[[entry]]
+method = "agent.set_plan_documents"
+class = 3
+group = "go"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Lets this agent read and write plan documents while it replies, or ends that."
+screen = "settings/agents"
+field = "agent.plan-documents"
+reason = "self_escalation"
+withheld = "It decides what an agent can do by itself, so no tool has a say and none can ask for it."
 
 [[entry]]
 method = "project.set_agent_reading"

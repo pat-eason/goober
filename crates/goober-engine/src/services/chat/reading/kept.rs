@@ -4,8 +4,13 @@
 //! It is written down in the transaction before the request that takes it along,
 //! so it says what was sent and not what somebody meant to send. The paths are a
 //! text of the message, and go when that is purged. The rest stays, because it
-//! goes on to matter that something was read: [`was_read`] is asked by whoever
-//! has to be careful with what was written afterwards.
+//! goes on to matter that something was read: [`has_read`] and [`was_read`] are
+//! asked by whoever has to be careful with what was written afterwards.
+//!
+//! Plan documents that an agent opened are here only if they have a mark, which
+//! says what their writers had seen. Whoever reads such a one has seen the same.
+//! Of these there is an id, a number and the marks, so nothing of them has to go
+//! when something is purged.
 
 use std::collections::HashSet;
 
@@ -15,6 +20,7 @@ use goober_text::visible;
 use serde::{Deserialize, Serialize};
 
 use crate::services::chat::Place;
+use crate::services::plan_documents::HasRead;
 use crate::services::workspace::Rows;
 
 /// Something that an agent was given.
@@ -37,20 +43,39 @@ pub(in crate::services::chat) enum What {
     },
 }
 
+/// A plan document with a mark, of which an agent was given text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::services::chat) struct Opened {
+    pub document: Id,
+    pub version: u32,
+    /// What its writers had seen, as far as it still stands for the document.
+    pub marks: HasRead,
+}
+
+/// What an agent was given since its last request.
+#[derive(Debug, Default)]
+pub(in crate::services::chat) struct New {
+    pub files: Vec<Seen>,
+    pub documents: Vec<Opened>,
+}
+
 /// What one reply has seen by now.
 #[derive(Default)]
 pub(in crate::services::chat) struct Reads {
     files: HashSet<(String, String)>,
     folders: HashSet<(String, String)>,
+    documents: HashSet<(Id, u32)>,
 }
 
 impl Reads {
-    /// These go out now. None when there are none: then the agent only learned
-    /// that it can't have something.
-    pub(in crate::services::chat) fn send(&mut self, seen: Vec<Seen>) -> Option<Sent> {
-        if seen.is_empty() {
-            return None;
-        }
+    /// These go out now. None when there is nothing to write down: then the agent
+    /// only learned that it can't have something, or opened a document that says
+    /// nothing about files or the web.
+    pub(in crate::services::chat) fn send(&mut self, new: New) -> Option<Sent> {
+        let New {
+            files: seen,
+            documents: opened,
+        } = new;
         for it in &seen {
             let place = (it.repository.clone(), it.path.clone());
             match it.what {
@@ -58,11 +83,18 @@ impl Reads {
                 What::Lines { .. } => self.files.insert(place),
             };
         }
+        // Once for each version, however often the agent opens it.
+        let is_new = |it: &Opened| self.documents.insert((it.document.clone(), it.version));
+        let opened: Vec<_> = opened.into_iter().filter(is_new).collect();
+        if seen.is_empty() && opened.is_empty() {
+            return None;
+        }
         let number = |all: &HashSet<_>| i64::try_from(all.len()).unwrap_or(i64::MAX);
         Some(Sent {
             files: number(&self.files),
             folders: number(&self.folders),
             seen,
+            opened,
         })
     }
 
@@ -81,6 +113,7 @@ pub(in crate::services::chat) struct Sent {
     files: i64,
     folders: i64,
     seen: Vec<Seen>,
+    opened: Vec<Opened>,
 }
 
 impl Sent {
@@ -88,27 +121,46 @@ impl Sent {
     pub(in crate::services::chat) fn store(
         self,
         tx: &mut WriteTx<'_>,
-        event: NewEvent,
+        mut event: NewEvent,
         message: &Id,
         burst: &Id,
     ) -> Result<(), StoreError> {
-        // Writing these types into memory cannot fail.
-        let what = serde_json::to_string(&self.seen).unwrap_or_default();
-        let what = tx.text(ContentKind::PATH, what);
-        let row = RowChange::insert(
-            "message_read",
-            [("message_id", message.into()), ("created_seq", Value::SEQ)],
-            [
-                ("burst_id", burst.into()),
-                ("files", self.files.into()),
-                ("folders", self.folders.into()),
-                ("what_content_id", (&what).into()),
-            ],
-        );
-        let event = event
-            .data("files", self.files)
-            .data("folders", self.folders)
-            .row(row);
+        if !self.seen.is_empty() {
+            // Writing these types into memory cannot fail.
+            let what = serde_json::to_string(&self.seen).unwrap_or_default();
+            let what = tx.text(ContentKind::PATH, what);
+            let row = RowChange::insert(
+                "message_read",
+                [("message_id", message.into()), ("created_seq", Value::SEQ)],
+                [
+                    ("burst_id", burst.into()),
+                    ("files", self.files.into()),
+                    ("folders", self.folders.into()),
+                    ("what_content_id", (&what).into()),
+                ],
+            );
+            event = event
+                .data("files", self.files)
+                .data("folders", self.folders)
+                .row(row);
+        }
+        for it in self.opened {
+            event = event.row(RowChange::insert(
+                "message_read_document",
+                [
+                    ("message_id", message.into()),
+                    ("document_id", (&it.document).into()),
+                    ("version", i64::from(it.version).into()),
+                ],
+                [
+                    ("burst_id", burst.into()),
+                    ("mark_read_files", it.marks.files.into()),
+                    ("mark_read_web", it.marks.web.into()),
+                    ("mark_outside", it.marks.outside.into()),
+                    ("created_seq", Value::SEQ),
+                ],
+            ));
+        }
         tx.append(event).map(drop)
     }
 }
@@ -133,9 +185,13 @@ pub(in crate::services::chat) fn reading(found: &str) -> Option<ReplyReading> {
 
 /// Whether a message `m` was written after files were read in the same burst, by
 /// its agent or by one before it. What was read later changes nothing about it.
+/// A document of somebody who had read files counts like the files.
 pub(in crate::services::chat) const AFTER_READING: &str = "
-    (m.author = 'agent' AND EXISTS (SELECT 1 FROM message_read AS r
-     WHERE r.burst_id = m.burst_id AND (r.message_id = m.id OR r.created_seq < m.created_seq)))";
+    (m.author = 'agent' AND (EXISTS (SELECT 1 FROM message_read AS r
+       WHERE r.burst_id = m.burst_id AND (r.message_id = m.id OR r.created_seq < m.created_seq))
+     OR EXISTS (SELECT 1 FROM message_read_document AS r
+       WHERE r.burst_id = m.burst_id AND r.mark_read_files = 1
+         AND (r.message_id = m.id OR r.created_seq < m.created_seq))))";
 
 /// What was written after something may have been read.
 #[derive(Debug, Clone, Copy)]
@@ -149,27 +205,39 @@ pub(in crate::services) enum Written<'a> {
 }
 
 /// Whether files of the user were read before that, by any agent. Also after the
-/// messages are purged. This is the one place that answers it.
+/// messages are purged. This and [`has_read`] are the only places that answer it.
 pub(in crate::services) fn was_read(
     db: &impl Rows,
     written: Written<'_>,
 ) -> Result<bool, StoreError> {
-    let found = match written {
-        Written::In(message) => db.one(
-            &format!("SELECT {AFTER_READING} FROM message AS m WHERE m.id = ?1"),
-            [message.as_str()],
-            |row| row.get(0),
-        )?,
-        Written::From(place) => db.one(
-            IN_A_CONVERSATION,
-            (
-                place.session.as_str(),
-                place.thread.as_ref().map(Id::as_str),
-            ),
-            |row| row.get(0),
-        )?,
-    };
-    Ok(found.unwrap_or(false))
+    match written {
+        Written::In(message) => {
+            let sql = format!("SELECT {AFTER_READING} FROM message AS m WHERE m.id = ?1");
+            let found = db.one(&sql, [message.as_str()], |row| row.get(0))?;
+            Ok(found.unwrap_or(false))
+        }
+        Written::From(place) => Ok(has_read(db, place)?.files),
+    }
+}
+
+/// What was read in all of this conversation, by any agent: files, or a document
+/// of somebody who had seen files, pages of the web, or nobody knows what.
+pub(in crate::services::chat) fn has_read(
+    db: &impl Rows,
+    place: &Place,
+) -> Result<HasRead, StoreError> {
+    let of = (
+        place.session.as_str(),
+        place.thread.as_ref().map(Id::as_str),
+    );
+    let found = db.one(IN_A_CONVERSATION, of, |row| {
+        Ok(HasRead {
+            files: row.get(0)?,
+            web: row.get(1)?,
+            outside: row.get(2)?,
+        })
+    })?;
+    Ok(found.unwrap_or_default())
 }
 
 /// The line itself, those it branched from up to there, and each thread that a
@@ -188,12 +256,16 @@ const IN_A_CONVERSATION: &str = "
             ON m.session_id = line.session_id AND m.thread_id IS line.thread_id
               AND m.placed_seq <= line.up_to
           CROSS JOIN thread AS t ON t.id = m.source_thread_id
-    )
-    SELECT EXISTS (
-      SELECT 1 FROM line CROSS JOIN message AS m
+    ),
+    said (id) AS (
+      SELECT m.id FROM line CROSS JOIN message AS m
           ON m.session_id = line.session_id AND m.thread_id IS line.thread_id
             AND m.placed_seq <= line.up_to
-        CROSS JOIN message_read AS r ON r.message_id = m.id)";
+    )
+    SELECT max(EXISTS (SELECT 1 FROM said CROSS JOIN message_read AS r ON r.message_id = said.id),
+        coalesce(max(d.mark_read_files), 0)),
+      coalesce(max(d.mark_read_web), 0), coalesce(max(d.mark_outside), 0)
+    FROM said CROSS JOIN message_read_document AS d ON d.message_id = said.id";
 
 /// Which files and lines went out for a message. None when there is no such
 /// message.
@@ -271,12 +343,16 @@ mod tests {
             ..lines("src", 0, 0)
         };
         let mut reads = Reads::default();
-        assert!(reads.send(Vec::new()).is_none());
+        assert!(reads.send(New::default()).is_none());
+        let of = |files| New {
+            files,
+            ..New::default()
+        };
         let first = vec![folder.clone(), lines("a.rs", 1, 300), lines("b.rs", 5, 9)];
-        let first = reads.send(first).expect("something");
+        let first = reads.send(of(first)).expect("something");
         assert_eq!((first.files, first.folders), (2, 1));
         let second = vec![lines("a.rs", 301, 400), lines("a.rs", 900, 950), folder];
-        let second = reads.send(second).expect("something");
+        let second = reads.send(of(second)).expect("something");
         assert_eq!((second.files, second.folders), (2, 1));
 
         let mut all = Vec::new();
@@ -296,6 +372,30 @@ mod tests {
             ("b.rs", false, vec![(5, 9)]),
         ];
         assert_eq!(found, wanted);
+    }
+
+    /// One row for each version is all that the table can have.
+    #[test]
+    fn a_version_of_a_document_is_written_down_once() {
+        let document = Id::new();
+        let opened = |version| New {
+            documents: vec![Opened {
+                document: document.clone(),
+                version,
+                marks: HasRead {
+                    web: true,
+                    ..HasRead::default()
+                },
+            }],
+            ..New::default()
+        };
+        let mut reads = Reads::default();
+        let mut twice = opened(1);
+        twice.documents.extend(opened(1).documents);
+        let sent = reads.send(twice).expect("something");
+        assert_eq!((sent.opened.len(), sent.files), (1, 0));
+        assert!(reads.send(opened(1)).is_none());
+        assert_eq!(reads.send(opened(2)).expect("another").opened.len(), 1);
     }
 
     #[test]

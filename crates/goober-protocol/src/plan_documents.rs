@@ -35,6 +35,30 @@ impl PlanDocumentLimits {
     pub const EDITS_BYTES: usize = 24 * 1024;
 }
 
+/// Parameters of `agent.set_plan_documents`: whether this agent can read and
+/// write the plan documents of a session while it replies there. It is off for a
+/// new agent. From then on it counts for every reply that is not finished, also
+/// for one that is being written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct SetAgentPlanDocuments {
+    pub id: String,
+    pub on: bool,
+}
+
+/// A plan document that an agent has written in for a reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "plan_documents.ts"))]
+pub struct ReplyDocument {
+    pub id: String,
+    /// The one that it has now. Purged when the document is.
+    pub title: StoredText,
+    /// The last version that the reply made. Null when all that it wanted to
+    /// change waits for the user, or did.
+    pub version: Option<u32>,
+}
+
 /// Whether a document is in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

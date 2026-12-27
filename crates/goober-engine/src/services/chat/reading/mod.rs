@@ -334,7 +334,11 @@ mod tests {
             (&security, "What is written there is not marked."),
             (&security, "## What leaves the Mac"),
             (&security, "and the text of the files that it reads"),
-            (&roadmap, "they can only look at files of their project"),
+            (
+                &roadmap,
+                "they can read files of their project if you allow it, and write plan documents \
+                 inside Goober",
+            ),
         ] {
             assert_eq!(document.matches(phrase).count(), 1, "{phrase}");
         }

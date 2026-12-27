@@ -122,8 +122,9 @@ mod tests {
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
     use crate::history::{
-        projections, seed_chat, seed_decisions, seed_documents, seed_every_decision, seed_first,
-        seed_inbox, seed_layout, seed_plans, seed_reading, seed_tasks, seed_viewed,
+        projections, seed_chat, seed_decisions, seed_document_replies, seed_documents,
+        seed_every_decision, seed_first, seed_inbox, seed_layout, seed_plans, seed_reading,
+        seed_tasks, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -178,8 +179,10 @@ mod tests {
                 // New columns come last. An old row has nothing in them, or the
                 // default: every project is asked to suggest tasks, and to bring
                 // up what the user has to decide, none asks GitHub anything, and
-                // nobody was told that agents can read files.
+                // nobody was told that agents can read files. No agent works on
+                // plan documents.
                 let added = match table.as_str() {
+                    "agent" => "|Integer(0)".to_owned(),
                     "project" => {
                         format!("|Integer(1)|Integer(1)|Integer(0)|Text({:?})", b"not_told")
                     }
@@ -203,7 +206,8 @@ mod tests {
         let world = seed_inbox(&store, world);
         let world = seed_decisions(&store, world);
         let world = seed_documents(&store, world);
-        seed_reading(&store, world);
+        let world = seed_reading(&store, world);
+        seed_document_replies(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
@@ -637,6 +641,36 @@ mod tests {
         assert_eq!(filled["plan_document_proposal"].len(), 2);
         store.rebuild_projections().expect("rebuilds");
         assert!(projections(dir.path()) == filled);
+    }
+
+    /// No agent works on plan documents before the user has said so, and no reply
+    /// from before has read one. What is different later is in the log.
+    #[test]
+    fn documents_in_replies_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "documents_in_replies");
+        let world = seed_chat(&store, seed_first(&store));
+        let world = seed_documents(&store, world);
+        store.close().expect("closes");
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let read = |sql: &str| {
+            let found = store.read(|r| r.query(sql, [], |row| row.get::<_, i64>(0)));
+            found.expect("reads")
+        };
+        let on = "SELECT DISTINCT plan_documents FROM agent ORDER BY 1";
+        assert_eq!(read(on), [0]);
+        assert_eq!(read("SELECT count(*) FROM message_read_document"), [0]);
+        let migrated = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        seed_document_replies(&store, world);
+        assert_eq!(read(on), [0, 1]);
+        assert_eq!(read("SELECT count(*) FROM message_read_document"), [1]);
+        let filled = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled && filled != migrated);
     }
 
     /// What the schema has that belongs to `decision_option` or names it, but for

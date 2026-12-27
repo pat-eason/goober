@@ -105,6 +105,20 @@ pub(super) fn find(db: &impl Rows, id: &Id) -> Result<PlanDocument, DocumentErro
     found.ok_or_else(no_document)
 }
 
+/// The documents in use that are in the plan of this session, as somebody else
+/// than the user gets them. For an agent that takes part in it.
+pub(in crate::services) fn in_the_plan(
+    db: &impl Rows,
+    session: &Id,
+) -> Result<Vec<PlanDocument>, StoreError> {
+    let sql = document_sql("d.plan_session_id = ?1 AND d.state = 'active' ORDER BY d.created_seq");
+    let mut found = db.rows(&sql, [session.as_str()], |row| Ok(document(row)?.1))?;
+    for document in &mut found {
+        title_for_others(&mut document.title);
+    }
+    Ok(found)
+}
+
 /// The versions `v` of document `?1`.
 const VERSIONS: &str = "SELECT v.version, v.title_content_id, t.body, v.written_by, v.agent_id,
        v.pairing_id, v.mark_read_files, v.mark_read_web, v.mark_outside, v.restored_from,

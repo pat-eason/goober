@@ -54,7 +54,8 @@ state has typed pane kinds, and macOS-specific code sits behind traits.
 
 ## Not planned
 
-Telemetry of any kind, tools with which chat agents change, run or send something
-(they can only look at files of their project, and the assistant has a short fixed
-list of its own), driving a CLI headlessly on a subscription plan, a TCP or HTTP
+Telemetry of any kind, tools with which chat agents run a program, send something or
+change anything outside of Goober (they can read files of their project if you allow
+it, and write plan documents inside Goober, and the assistant has a short fixed list
+of its own), driving a CLI headlessly on a subscription plan, a TCP or HTTP
 listener, and editing another tool's settings files.

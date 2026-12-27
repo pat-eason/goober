@@ -558,7 +558,12 @@ later a program that can run commands gets to read them.
   can begin 10 documents in a project, and the archive counts too, so there is always room
   for yours.
 - **Deleting** a document reaches every version, every title, everything that ever waited
-  and what the search has of it, in every file of Goober's.
+  and what the search has of it, in every file of Goober's. If an agent has read it while
+  it had a mark, that is remembered: the ids of the reply and of the document, the number
+  of the version and its three marks. There is no text and no title in that. What is
+  written in that conversation later can still repeat the document, so it gets the mark
+  all the same. A document can't be deleted while an agent replies in the session whose
+  plan it is in, because its next request could have the text again.
 - **What it cannot stop.** An agent can write around your words, so that they read
   differently, without touching one of them. The comparison with what you last read shows
   that. A clean text can still be wrong, or be written by an agent that a page has misled.
@@ -570,8 +575,12 @@ No event and no line in the log has a word of a document in it.
 Chat agents can have four tools for [plan documents](PLAN-DOCUMENTS.md): `list_documents`,
 `read_document`, `create_document` and `edit_document`.
 
-These are built and not turned on yet. So far no agent is given one of them.
+An agent gets none of them until you turn them on for it. No screen has that switch yet.
 
+- **You decide, for each agent.** The switch is off at first, and only your own click turns
+  it on: no agent, no assistant and no connected tool can. It has nothing to do with
+  [reading files](#agents-reading-files), so an agent can have one, both or neither. After
+  a no nothing more is read or written, also not for a reply that is being written.
 - **Where they write.** Agents write plan documents in Goober and nothing in your project.
   None of these tools starts a program, changes a file, deletes a document or sends
   anything to anybody but the agent's own provider.
@@ -588,16 +597,25 @@ These are built and not turned on yet. So far no agent is given one of them.
   wrote what follows. Each title in the list is on one line, in quotes, and cut after 80
   characters. Characters that nobody sees are written out in both. Nothing in them is read
   for tasks, decisions or names. A model can believe it all the same.
-- **The marks go along.** What an agent writes gets a mark when files or pages were read
-  before it. An agent that reads a document with a mark has seen the same, so what it
-  writes afterwards gets that mark too. An agent can't set a mark or remove one.
+- **The marks go along.** What an agent writes into a document gets a mark when files or
+  pages were read before it in the same conversation, by any agent. An agent that reads a
+  document with a mark has seen the same, so what is written there afterwards gets that
+  mark too, in that reply and in every later one. An agent can't set a mark or remove one,
+  and deleting the document, the message or the session doesn't either.
+- **What is written is said.** When you stop a reply, the document that is being written at
+  that moment is finished first, and nothing after it is begun. The end of the reply names
+  the documents that it wrote in. That comes from what Goober has stored, and not from
+  what the agent said. When a request gets too long, or waits for you for too long, only
+  what was read is taken out of it, so that no agent writes the same thing twice.
 - **It has an end.** A reply can write to documents 3 times, and at most 64 KiB. One look
   at a document gives at most 300 lines and 16 KiB.
 
-What has to come before they are turned on:
+What stays open:
 
-- That an agent has read a document with a mark is known until its reply ends, and not
-  written down. Its next reply in the same conversation would write without that mark.
+- An agent sees the titles in the list without opening a document, and a title passes no
+  mark on.
+- A message, a suggested task and a decision say only that files had been read before
+  them, and nothing about pages of the web or connected tools.
 
 ## Decision inbox
 
@@ -1011,7 +1029,8 @@ agent is given a tool, whatever a project says.
   message of yours, of another agent or of Goober, and it is never read for tasks,
   decisions or names. A model can believe it all the same. So whatever agents write
   after one of them has read files in the same burst says so: messages, suggested tasks
-  and decisions. No later change of the text takes that away, and such a decision takes
+  and decisions. A [plan document](#agents-and-plan-documents) that was written after
+  reading files counts like the files. No later change of the text takes that away, and such a decision takes
   a click and no key.
 - **One place decides.** Before every request one function says which tools may go with
   it (`allows` in `chat/reading/access.rs`). It would refuse a tool that sends something
@@ -1035,7 +1054,7 @@ What stays open:
 
 - A hard link that leads to a file outside of the project is read, like any file.
 - An agent that believed a file can repeat it in a later burst, in which nobody reads
-  anything. What is written there is not marked.
+  anything. What is written there is not marked. Only plan documents are.
 
 ## Looking at changes
 

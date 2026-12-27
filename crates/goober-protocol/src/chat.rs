@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::decisions::{DecisionNotice, DecisionsPurged};
+use crate::plan_documents::ReplyDocument;
 use crate::reading::{ReplyReading, ReplySoFar};
 use crate::thread_merge::MergeNotice;
 use crate::workspace::{Session, StoredText};
@@ -112,6 +113,12 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub after_reading: bool,
+    /// The plan documents that the agent has written in for this reply, in the
+    /// order in which it began with them. That goes by what is stored, and not by
+    /// what the agent says about it. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<ReplyDocument>>", optional))]
+    pub documents: Vec<ReplyDocument>,
     /// While it is streaming: which text of this reply `body` is, as in
     /// `message.delta`. Left out for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -125,7 +132,8 @@ pub struct Message {
 pub struct ReplyEnd {
     /// `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
     /// `stopped`, `engine_stopped`, `too_long`, `context_full`, `reading_off`,
-    /// `agent_changed` or the code of a provider's error for an interrupted one.
+    /// `documents_off`, `agent_changed` or the code of a provider's error for an
+    /// interrupted one.
     pub code: String,
     /// The provider's HTTP status, where that is what the error was about.
     pub status: Option<u16>,
@@ -494,9 +502,11 @@ pub struct TextCopy {
     /// that the user accepted, or that an agent wrote that had read it.
     /// `decided` for a question that the user decided, `undecided` for one that
     /// has no answer that counts, and `decision` for a message that told agents
-    /// of either.
+    /// of either. `document` for a plan document that was written in it, which
+    /// stays also with the copies.
     pub kind: String,
-    /// The message, the coding run, the thread, the task or the decision.
+    /// The message, the coding run, the thread, the task, the decision or the
+    /// document.
     pub id: String,
     pub session_id: Option<String>,
 }

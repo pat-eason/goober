@@ -220,11 +220,15 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   one function (`reply_ceiling`) says what all of them can cost together. In the last
   one the agent can't ask any more, so a reply always ends with an answer. Rounds are
   in memory only.
-  In the engine, `chat/reply.rs` goes from one request to the next, and
-  `chat/reading` has who may, how a file is looked at, and what is written down of
-  it. Reading files is not turned on yet: `AGENT_READING_LIVE` there is false. The
-  rules are in [SECURITY.md](SECURITY.md#agents-reading-files). The tools for plan
-  documents are in `chat/documents.rs`, and so far no reply offers them.
+  In the engine, `chat/reply.rs` goes from one request to the next, in one loop for
+  all tools. `chat/reading` has who may (`access.rs`), how a file is looked at, and
+  what is written down of what was read (`kept.rs`), and `chat/documents.rs` has what
+  an agent does with plan documents. A round in which it wrote stays in the request
+  whatever happens, and what was read is the first to go. Files are for each project
+  and documents for each agent to turn on. Reading files is not turned on yet:
+  `AGENT_READING_LIVE` in `chat/reading` is false. The rules are in SECURITY.md, for
+  [files](SECURITY.md#agents-reading-files) and for
+  [plan documents](SECURITY.md#agents-and-plan-documents).
   Which models can use tools stands beside the prices, in `prices.toml`. A model
   that refuses them gets the same request once more without, and that is remembered
   for the place where it is, so that not every reply begins with a refusal.

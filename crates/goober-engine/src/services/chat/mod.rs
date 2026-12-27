@@ -14,7 +14,7 @@
 //! - `reading` lets agents look at the files of their project.
 //! - `till` is the only way to a provider, and keeps the books.
 //! - `drafts` asks an agent for a text that is not part of the conversation.
-//! - `documents` is what an agent can do with plan documents. No reply uses it yet.
+//! - `documents` is what an agent can do with plan documents while it replies.
 //! - `messages` reads all of it back, and `purge` deletes it.
 //! - `context_meter` says how much each agent has to read by now.
 //! - `merges` reads what came out of threads. Ending a thread is the business of
@@ -53,11 +53,11 @@ use crate::database::Database;
 use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
+use super::plan_documents::PlanDocuments;
 use super::workspace::WorkspaceError;
 
 mod clock;
 mod context_meter;
-#[cfg_attr(not(test), expect(dead_code, reason = "for replies with tools"))]
 mod documents;
 mod drafts;
 #[cfg(feature = "test-providers")]
@@ -122,6 +122,8 @@ struct Inner {
     /// is set aside for it goes by an estimate of all of it.
     known: Mutex<HashMap<(Id, Id), KnownPrefixes>>,
     reading: Reading,
+    /// For agents that write in them while they reply.
+    documents: PlanDocuments,
 }
 
 impl Chat {
@@ -129,6 +131,7 @@ impl Chat {
         let till = Till::new(database.clone(), secrets, Arc::new(clock::SystemClock));
         Self {
             inner: Arc::new(Inner {
+                documents: PlanDocuments::new(database.clone()),
                 database,
                 subscriptions,
                 till,

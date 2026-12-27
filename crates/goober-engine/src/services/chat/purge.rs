@@ -22,6 +22,10 @@
 //! One that the user has decided is listed with every message that told agents of
 //! it, wherever that is, and all of these go with the copies.
 //!
+//! And with plan documents: one that was written in what is gone is listed. It
+//! stays, also with the copies, because it is the work of more than one reply.
+//! Those in the plan of a session that is deleted are in no plan then.
+//!
 //! While a reply is being written, the conversation it belongs to is on its way
 //! to a provider, and will be again for the next reply of the same burst. So
 //! the purge of a message is refused while there is a burst or a draft in a
@@ -43,6 +47,7 @@ use super::history::{self, A_MESSAGE, A_SESSION, Place, reach};
 use super::messages::{check_session, newest, no_message};
 use super::{Chat, ChatError, lock, send};
 use crate::services::decisions;
+use crate::services::plan_documents::follow::{self, DOCUMENT_COPIES};
 use crate::services::tasks::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone,
 };
@@ -366,6 +371,7 @@ fn purge(
     };
     // The files that were open beside it say what it was about.
     if let Gone::Session(session) = gone {
+        follow::plan_is_gone(tx, actor, session)?;
         texts.extend(forget_session(tx, actor, session)?);
     }
     tx.purge(actor, &texts)?;
@@ -379,6 +385,7 @@ fn purge(
         left_without_plan,
     };
     left.extend(kept);
+    left.extend(unplaced(tx, &reach(seed, DOCUMENT_COPIES), of)?);
     let its_own = match gone {
         Gone::Session(session) => Some(session),
         Gone::Message { .. } => None,

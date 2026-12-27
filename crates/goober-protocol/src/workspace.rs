@@ -124,6 +124,9 @@ pub struct Agent {
     pub model: String,
     /// It keeps its handle, so that old conversations stay clear.
     pub archived: bool,
+    /// Whether it can read and write the plan documents of a session while it
+    /// replies there. See `agent.set_plan_documents`.
+    pub plan_documents: bool,
 }
 
 /// The answer of `agent.get`. Lists leave the persona out, because it is long.
@@ -964,6 +967,7 @@ mod tests {
             provider: "fireworks".to_owned(),
             model: "m".repeat(Limits::MODEL),
             archived: false,
+            plan_documents: false,
         };
         for item in [wire(channel), wire(project), wire(session), wire(agent)] {
             let page = Limits::PAGE as usize * (item.to_string().len() + 1);

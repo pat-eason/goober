@@ -1207,6 +1207,32 @@ fn agent_reading_schema() {
 }
 
 #[test]
+fn documents_in_replies_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let refused = |why: &str, sql: &str| refused(&db, why, sql);
+    let on = format!(
+        "UPDATE agent SET plan_documents = 2 WHERE id = {}",
+        id("sage")
+    );
+    refused("CHECK", &on);
+
+    let read = format!(
+        "INSERT INTO message_read_document VALUES ({}, {}, 3, {}, 0, 1, 1, 9)",
+        id("reply"),
+        id("document"),
+        id("burst")
+    );
+    // Only one with a mark is worth a row.
+    refused("CHECK", &with(&read, "0, 1, 1, 9", "0, 0, 0, 9"));
+    refused("CHECK", &with(&read, "0, 1, 1, 9", "2, 1, 1, 9"));
+    refused("FOREIGN KEY", &with(&read, ", 3, ", ", 7, "));
+    refused("FOREIGN KEY", &with(&read, &id("burst"), "'nothing'"));
+    accepted(&db, &read);
+    refused("UNIQUE", &read);
+}
+
+#[test]
 fn identifiers_schema() {
     let (_dir, _store, world, db) = seeded();
     for table in ["channel", "project"] {

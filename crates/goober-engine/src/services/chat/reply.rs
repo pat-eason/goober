@@ -1,11 +1,11 @@
 //! One agent's turn, with as many requests as its reply takes.
 //!
-//! Without tools that is one request. An agent that can look at files makes
-//! another one each time it has, which brings along what it has read so far. All
-//! of them are one reply: one message, one stop, and one question about money, as
-//! long as it stays below the amount that the user was shown. Each goes through
-//! [`Till::call`](super::till::Till::call) like any other, so each is held
-//! against the limits and is in the books.
+//! Without tools that is one request. An agent that can look at files or work on
+//! plan documents makes another one each time it has, which brings along what
+//! came of it so far. All of them are one reply: one message, one stop, and one
+//! question about money, as long as it stays below the amount that the user was
+//! shown. Each goes through [`Till::call`](super::till::Till::call) like any
+//! other, so each is held against the limits and is in the books.
 //!
 //! A reply always ends with an answer, or with the reason why there is none.
 //! When there is no room for more, one last request asks for the answer with what
@@ -14,6 +14,12 @@
 //! What was read is in the next request and nowhere else. It goes away with the
 //! reply, and before that when the user does not come back to a question. Then a
 //! yes begins the reply again, because nothing is left to go on with.
+//!
+//! What was written is another matter, because it is there for good. So a round
+//! in which the agent wrote never goes, or it would write the same again: when a
+//! request is too long, or is kept for too long, only what was read is taken out
+//! of it. And a stop waits for a document that is being written, so that the end
+//! of the reply can say which ones were.
 
 use goober_chat::AgentId;
 use goober_chat::burst::Burst;
@@ -24,12 +30,15 @@ use goober_chat::spend::{Approval, Ledger};
 use goober_chat::tools::ROUNDS_PER_BURST;
 use goober_store::{Actor, Id, StoreError};
 
+use super::documents::Writing;
 use super::history::{self, Place, Recorded, Tools};
 use super::reading::access::{Changed, Leave};
+use super::reading::kept::{New, has_read};
 use super::runner::{Answer, Asking, Next, Yes};
 use super::till::{Belongs, Held, How, Order, Stop};
 use super::turn::{Step, Turn};
 use super::{Chat, lock, look_up};
+use crate::services::plan_documents::HasRead;
 use crate::services::{decisions, tasks};
 
 /// The burst that a reply is in.
@@ -47,11 +56,8 @@ struct Ahead {
     recorded: Option<Recorded>,
     /// None when the agent has no tools.
     leave: Option<Leave>,
-    /// The request as it was before the last look at something, in case that
-    /// turns out to be too much.
-    before: Option<ProviderRequest>,
-    /// There is text from files in it.
-    holds_files: bool,
+    /// There is text in it from files or documents.
+    holds_read: bool,
 }
 
 impl Ahead {
@@ -61,17 +67,35 @@ impl Ahead {
         turn.step = Step::Last;
     }
 
-    /// The same without what the agent looked at last. False if there is nothing
-    /// that could be left out.
+    /// The same without what the agent looked at last, which is what turned out to
+    /// be too much. False if there is nothing that could be left out.
     fn shorter(&mut self, turn: &mut Turn<'_>) -> bool {
-        let Some(before) = self.before.take() else {
+        let Some(shorter) = self.request.clone().without_the_last_read() else {
             return false;
         };
-        self.request = before;
-        turn.new.clear();
+        self.request = shorter;
+        turn.new = New::default();
         self.last(turn);
         true
     }
+
+    /// The same without anything that was read. None when there is nothing in it
+    /// then that a new reply would not have too.
+    fn let_go(mut self, turn: &mut Turn<'_>) -> Option<Self> {
+        turn.new = New::default();
+        if !self.request.has_written() {
+            return None;
+        }
+        self.request = self.request.without_all_read();
+        self.holds_read = false;
+        Some(self)
+    }
+}
+
+/// Why nothing more is done for an agent that asked for something.
+enum Over {
+    Stopped(Actor),
+    Changed(Changed),
 }
 
 impl Chat {
@@ -103,12 +127,17 @@ impl Chat {
     ) -> Result<Next, StoreError> {
         let mut approval = None;
         let mut only_answers = false;
+        // One for all of the reply, however often it is begun: how much it can
+        // write counts for the message.
+        let session = within.place.session.clone();
+        let mut writing = Writing::new(agent.clone(), session, turn.message.clone());
         // Read again each time: while the user thought about a question they may
         // have changed the agent.
         'anew: loop {
             // What was looked at for a request that never left was not sent.
-            turn.new.clear();
-            let Some(mut ahead) = self.ahead(within.place, agent, *rounds).await? else {
+            turn.new = New::default();
+            let ahead = self.ahead(within.place, agent, *rounds, &mut writing);
+            let Some(mut ahead) = ahead.await? else {
                 return self.no_more(turn, Changed::Agent.code(), None).await;
             };
             turn.step = match ahead.leave {
@@ -150,15 +179,14 @@ impl Chat {
                         match (done.how, done.asked) {
                             (How::Asked, Some(asked)) => {
                                 *rounds += 1;
-                                let is_enough = *rounds >= ROUNDS_PER_BURST;
-                                let mut stop = within.stop.clone();
-                                let looked = tokio::select! {
-                                    biased;
-                                    by = stop.asked() => return self.stopped(turn, by).await,
-                                    looked = self.look(&mut ahead, turn, asked, is_enough) => looked?,
-                                };
-                                if let Some(changed) = looked {
-                                    return self.no_more(turn, changed.code(), None).await;
+                                let done = self.look(within, &mut ahead, turn, &mut writing, asked);
+                                match done.await? {
+                                    None if *rounds >= ROUNDS_PER_BURST => ahead.last(turn),
+                                    None => {}
+                                    Some(Over::Stopped(by)) => return self.stopped(turn, by).await,
+                                    Some(Over::Changed(changed)) => {
+                                        return self.no_more(turn, changed.code(), None).await;
+                                    }
                                 }
                             }
                             (How::Failed(ProviderError::ContextFull), _) if turn.goes_on => {
@@ -203,7 +231,7 @@ impl Chat {
                     return Err(err);
                 }
                 let asking = Asking::about(&held, turn);
-                let (answer, kept) = self.ask(within, agent, asking, ahead).await?;
+                let (answer, kept) = self.ask(within, turn, asking, ahead).await?;
                 let yes = match answer {
                     Answer::Yes(yes) => yes,
                     Answer::Stopped(by) => return self.stopped(turn, by).await,
@@ -223,75 +251,111 @@ impl Chat {
         }
     }
 
-    /// The first request of a reply. None when the agent can't be asked.
+    /// The first request of a reply. None when the agent can't be asked. `writing`
+    /// learns what was read in the conversation that is in it.
     async fn ahead(
         &self,
         place: &Place,
         agent: &Id,
         rounds: usize,
+        writing: &mut Writing,
     ) -> Result<Option<Ahead>, StoreError> {
         let (place, agent) = (place.clone(), agent.clone());
         // In a burst that has looked at enough, the others answer from what was
         // said.
-        let tools = Tools::IfLive(self.inner.reading.is_live() && rounds < ROUNDS_PER_BURST);
+        let tools = match rounds < ROUNDS_PER_BURST {
+            true => Tools::Given {
+                files: self.inner.reading.is_live(),
+            },
+            false => Tools::None,
+        };
         let view = look_up(&self.inner.database, move |r| {
-            history::view(r, &place, &agent, tools)
+            let view = history::view(r, &place, &agent, tools)?;
+            view.map(|view| Ok((view, has_read(r, &place)?)))
+                .transpose()
         });
-        Ok(view.await?.map(|view| Ahead {
-            provider: view.provider,
-            request: view.files.with(view.render.request(view.model)),
-            recorded: view.recorded,
-            leave: view.files.leave,
-            before: None,
-            holds_files: false,
+        Ok(view.await?.map(|(view, has_read)| {
+            writing.has_seen(has_read);
+            Ahead {
+                provider: view.provider,
+                request: view.given.with(view.render.request(view.model)),
+                recorded: view.recorded,
+                leave: view.given.leave,
+                holds_read: false,
+            }
         }))
     }
 
-    /// Do what the agent asked for, and put it into the next request. Gives the
-    /// reason if it may not be done any more.
+    /// Do what the agent asked for, one after the other, and put it into the next
+    /// request. Gives the reason if it may not be done any more.
     async fn look(
         &self,
+        within: &Within<'_>,
         ahead: &mut Ahead,
         turn: &mut Turn<'_>,
+        writing: &mut Writing,
         asked: Asked,
-        is_enough: bool,
-    ) -> Result<Option<Changed>, StoreError> {
+    ) -> Result<Option<Over>, StoreError> {
         let Some(Leave { same, room }) = ahead.leave.clone() else {
             ahead.last(turn);
             return Ok(None);
         };
-        // The user can have said no while the agent was writing. Then no file is
-        // opened, and not only nothing sent.
-        let now = same.clone();
-        let changed = look_up(&self.inner.database, move |r| now.changed(r)).await?;
-        if changed.is_some() {
-            return Ok(changed);
-        }
         let Some(most) = room.per_call(&asked) else {
             ahead.last(turn);
             return Ok(None);
         };
+        let (database, documents) = (&self.inner.database, &self.inner.documents);
         let looker = &self.inner.reading.looker;
-        let (mut answers, mut seen) = (Vec::new(), Vec::new());
+        let mut stop = within.stop.clone();
+        let mut new = New::default();
+        let mut holds_read = ahead.holds_read;
+        let mut answers = Vec::new();
         for asks in asked.calls() {
-            let database = &self.inner.database;
-            let found = looker.look(database, &same.project, asks, most).await;
-            answers.push(found.answer);
-            seen.extend(found.seen);
+            if let Some(by) = stop.by() {
+                return Ok(Some(Over::Stopped(by)));
+            }
+            // The user can have said no in the meantime. Then no file is opened
+            // and nothing written, and not only nothing sent.
+            let now = same.clone();
+            if let Some(changed) = look_up(database, move |r| now.changed(r)).await? {
+                return Ok(Some(Over::Changed(changed)));
+            }
+            // It takes no time, and it is done whether anybody waits for it or
+            // not. So a stop comes after it, when what was written is stored.
+            if let Some(done) = writing.answer(database, documents, asks, most).await {
+                holds_read |= asks.tool().reads_private();
+                answers.push(done);
+                continue;
+            }
+            let looked = tokio::select! {
+                biased;
+                by = stop.asked() => return Ok(Some(Over::Stopped(by))),
+                looked = looker.look(database, &same.project, asks, most) => looked,
+            };
+            let files = !looked.seen.is_empty();
+            writing.has_seen(HasRead {
+                files,
+                ..HasRead::default()
+            });
+            holds_read |= files;
+            answers.push(looked.answer);
+            new.files.extend(looked.seen);
         }
+        new.documents = writing.take_opened();
         let round = asked.answered(answers);
         let Some(room) = room.after(&round) else {
+            if let Some(round) = round.without_read() {
+                ahead.request = ahead.request.clone().after(round);
+            }
             ahead.last(turn);
             return Ok(None);
         };
-        let before = ahead.request.clone();
-        ahead.request = before.clone().after(round);
-        ahead.before = Some(before);
-        ahead.holds_files |= !seen.is_empty();
+        ahead.request = ahead.request.clone().after(round);
+        ahead.holds_read = holds_read;
         ahead.leave = Some(Leave { same, room });
-        turn.new = seen;
+        turn.new = new;
         turn.step = Step::Round;
-        if is_enough || room.is_used_up() {
+        if room.is_used_up() {
             ahead.last(turn);
         }
         Ok(None)
@@ -339,20 +403,20 @@ impl Chat {
     async fn ask(
         &self,
         within: &Within<'_>,
-        agent: &Id,
+        turn: &mut Turn<'_>,
         asking: Asking,
         ahead: Ahead,
     ) -> Result<(Answer, Option<Ahead>), StoreError> {
-        let mut question = self.question(within, agent, asking).await?;
-        if ahead.holds_files {
+        let mut question = self.question(within, turn.agent(), asking).await?;
+        if ahead.holds_read {
             let some_time = self.inner.reading.holds_for();
             let answer = tokio::time::timeout(some_time, question.answer()).await;
             if let Ok(answer) = answer {
                 return Ok((answer, Some(ahead)));
             }
-            drop(ahead);
+            let rest = ahead.let_go(turn);
             self.let_go(within, &question).await?;
-            return Ok((question.answer().await, None));
+            return Ok((question.answer().await, rest));
         }
         Ok((question.answer().await, Some(ahead)))
     }

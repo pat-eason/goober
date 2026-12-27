@@ -11,8 +11,9 @@ How a client works with documents is in [PROTOCOL.md](PROTOCOL.md#plan-documents
 what keeps them safe in [SECURITY.md](SECURITY.md#plan-documents).
 
 The engine can do everything on this page. The screens for it are not there yet, and
-neither is a way for the assistant and connected tools to reach a document. The
-[tools of agents](SECURITY.md#agents-and-plan-documents) are built and not turned on.
+neither is a way for the assistant and connected tools to reach a document. Agents get
+their [tools](SECURITY.md#agents-and-plan-documents) for it when you turn that on, for one
+agent at a time, and the screen for that is still to come as well.
 
 ## Versions
 
@@ -98,7 +99,8 @@ A version can have marks that say what its writer had seen before:
 
 Such a text can repeat something that was meant to mislead. Goober sets the marks itself,
 and nothing that is written in a document can set or remove one. They are passed on: what
-an agent writes after it has read a document with a mark gets that mark too.
+an agent writes after it has read a document with a mark gets that mark too, and so does
+what is written later in the same conversation.
 
 The document has all marks of the versions that you haven't read yet. **A mark goes when
 you say that you have read the document**, and not when it was on the screen. Those of
@@ -167,7 +169,10 @@ In the app the search has no row for a document yet.
 You can delete a document for good, wherever it is, also in the archive and in a closed
 project. Everything that it ever said goes: the text and the title of every version, every
 change that ever waited in it, what the search has of it, and the copy that a migration
-left. What stays is that there was a document, with numbers and without a word.
+left. What stays is that there was a document, with numbers and without a word. If an
+agent has read it while it had a mark, that stays too: which reply, which version and
+which marks, with no text and no title. While an agent replies in the session whose plan
+it is in, you have to wait or stop it first.
 
 You can't delete a single version, because the next one repeats most of it.
 
@@ -175,6 +180,7 @@ You can't delete a single version, because the next one repeats most of it.
 it to, a message or a brief that repeats it, what was already sent to the provider of a
 model, and backups that Goober didn't make.
 
-A document stays when you delete the message or the session that it was written in. If you
-want it gone too, delete the document itself. When you delete the name and the folder of a
-closed project, all of its documents go with them.
+A document stays when you delete the message or the session that it was written in. Goober
+tells you which ones these are. If you want one gone too, delete the document itself. The
+documents in the plan of a session that you delete are in no plan then. When you delete the
+name and the folder of a closed project, all of its documents go with them.

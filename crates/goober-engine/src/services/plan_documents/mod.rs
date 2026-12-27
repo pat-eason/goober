@@ -29,7 +29,7 @@ use goober_protocol::plan_documents::{
     RestorePlanDocument, SavePlanDocument, SeenPlanDocument,
 };
 use goober_protocol::workspace::{ById, Versioned};
-use goober_store::{ContentKind, Id, Reader, StoreError, WriteTx};
+use goober_store::{ContentKind, Id, Reader, Store, StoreError, WriteTx};
 
 use crate::connection::AppOrigin;
 use crate::database::Database;
@@ -43,7 +43,7 @@ use who::Who;
 mod change;
 mod compare;
 mod edits;
-mod follow;
+pub(super) mod follow;
 mod keys;
 mod lines;
 #[cfg(test)]
@@ -60,6 +60,7 @@ pub(super) mod testing;
 mod who;
 mod words;
 
+pub(super) use rows::in_the_plan;
 pub use who::{Caller, HasRead, WroteIn};
 pub(super) use words::for_others;
 
@@ -95,6 +96,46 @@ pub enum Outcome {
         /// An earlier change of the same writer was waiting, and is over now.
         instead_of_another: bool,
     },
+}
+
+/// Lets a test hold whatever is about to be written into a document, so that
+/// something else can happen in the meantime.
+#[cfg(feature = "test-providers")]
+pub(super) mod hold {
+    use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+
+    struct State {
+        is_on: bool,
+        waiting: usize,
+    }
+
+    static STATE: Mutex<State> = Mutex::new(State {
+        is_on: false,
+        waiting: 0,
+    });
+    static OVER: Condvar = Condvar::new();
+
+    fn state() -> MutexGuard<'static, State> {
+        STATE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// On a thread that may block, and before there is a transaction.
+    pub(super) fn wait() {
+        let mut now = state();
+        now.waiting += 1;
+        while now.is_on {
+            now = OVER.wait(now).unwrap_or_else(PoisonError::into_inner);
+        }
+        now.waiting -= 1;
+    }
+
+    /// Hold them from now on, or let all of them go. Says how many are held.
+    pub(in crate::services) fn set(is_on: bool) -> usize {
+        let mut now = state();
+        now.is_on = is_on;
+        OVER.notify_all();
+        now.waiting
+    }
 }
 
 /// The commands and queries of this service. Copies are the same service.
@@ -179,8 +220,12 @@ impl PlanDocuments {
         &self,
         job: impl FnOnce(&mut WriteTx<'_>) -> Result<T, DocumentError> + Send + 'static,
     ) -> Result<T, DocumentError> {
-        let done = self.database.run(move |store| store.write(job)).await?;
-        Ok(done.value)
+        let job = move |store: &Store| {
+            #[cfg(feature = "test-providers")]
+            hold::wait();
+            store.write(job)
+        };
+        Ok(self.database.run(job).await?.value)
     }
 
     /// The document as it is after `job`.

@@ -5,6 +5,7 @@ use goober_protocol::chat::{
     Burst, ChatLimits, ContextSize, Cost, ListMessages, Message, MessagePage, Question, ReplyEnd,
     UsageSession, UsageToday,
 };
+use goober_protocol::plan_documents::ReplyDocument;
 use goober_protocol::reading::ReplySoFar;
 use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
@@ -32,7 +33,7 @@ fn message_sql(rest: &str) -> String {
            m.context_tokens, m.context_window,
            (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis))
             FROM usage_event AS u WHERE u.message_id = m.id),
-           m.via, e.ts, m.placed_seq, {READING}, {AFTER_READING}
+           m.via, e.ts, m.placed_seq, {READING}, {AFTER_READING}, {WRITTEN}
          FROM message AS m
            JOIN events AS e ON e.seq = m.created_seq
            LEFT JOIN content AS c ON c.id = m.body_content_id
@@ -96,12 +97,41 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         place: number(19)?.map(i64::unsigned_abs),
         reading: reading(&read),
         after_reading: row.get(21)?,
+        documents: documents(&row.get::<_, String>(22)?),
         // See `so_far`.
         round: None,
         // See `with_notices`.
         merge: None,
         decision: None,
     })
+}
+
+/// Column of a message `m`: the plan documents that were written in for it. What
+/// waits for the user has no version, also after they took it: that is a version
+/// of theirs.
+const WRITTEN: &str = "
+    (SELECT json_group_array(json_array(d.document_id, t.body, d.version) ORDER BY d.began) FROM (
+       SELECT w.document_id, max(w.version) AS version, min(w.created_seq) AS began FROM (
+         SELECT document_id, version, created_seq FROM plan_document_version
+           WHERE source_message_id = m.id AND proposal_id IS NULL
+         UNION ALL
+         SELECT document_id, NULL, created_seq FROM plan_document_proposal
+           WHERE source_message_id = m.id) AS w
+       GROUP BY w.document_id) AS d
+     JOIN plan_document AS p ON p.id = d.document_id
+     JOIN plan_document_version AS v ON v.document_id = p.id AND v.version = p.current_version
+     LEFT JOIN content AS t ON t.id = v.title_content_id)";
+
+/// What [`WRITTEN`] says.
+fn documents(found: &str) -> Vec<ReplyDocument> {
+    let found: Vec<(String, Option<String>, Option<u32>)> =
+        serde_json::from_str(found).unwrap_or_default();
+    let all = found.into_iter().map(|(id, title, version)| ReplyDocument {
+        id,
+        title: title.map_or(StoredText::Purged, StoredText::Text),
+        version,
+    });
+    all.collect()
 }
 
 /// What all requests for one message have cost together. It is known only as well

@@ -89,7 +89,8 @@ pub fn is_of_the_decisions(method: &str) -> bool {
 
 /// Those about plan documents have one in `plan_documents_private.rs`.
 pub fn is_of_the_plan_documents(method: &str) -> bool {
-    method.starts_with("docs.")
+    let others = ["agent.set_plan_documents", "fake.documents"];
+    method.starts_with("docs.") || others.contains(&method)
 }
 
 /// So have those about repositories and worktrees.

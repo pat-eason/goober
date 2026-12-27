@@ -22,6 +22,7 @@ use super::clock::Clock;
 use super::{Chat, settings};
 use crate::connection::AppOrigin;
 use crate::registry::Registry;
+use crate::services::plan_documents::hold;
 use crate::services::tasks::Fault;
 use crate::services::{decisions, tasks};
 
@@ -307,6 +308,10 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
         reading.set(live, holds_for_ms, call_ms, search_ms);
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
+    registry.method("fake.documents", |_: AppOrigin, params: Documents| {
+        let held = hold::set(params.hold);
+        async move { Ok::<_, ErrorBody>(json!({ "held": held })) }
+    });
     let it = chat.clone();
     registry.method("fake.tasks", move |_: AppOrigin, params: Reading| {
         tasks::set_fault(params.fault);
@@ -345,6 +350,14 @@ struct Files {
     call_ms: Option<u64>,
     #[serde(default)]
     search_ms: Option<u64>,
+}
+
+/// Parameters of `fake.documents`: whether what is about to be written into a plan
+/// document has to wait. The answer has how much of that is waiting.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Documents {
+    hold: bool,
 }
 
 /// Parameters of `fake.tasks` and `fake.decisions`: what goes wrong from now on

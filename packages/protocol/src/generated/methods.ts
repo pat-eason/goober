@@ -9,6 +9,7 @@ export const METHODS = [
   "agent.list",
   "agent.purge_persona",
   "agent.restore",
+  "agent.set_plan_documents",
   "agent.try_files_again",
   "agent.update",
   "burst.answer_now",

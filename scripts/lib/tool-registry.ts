@@ -74,6 +74,8 @@ const ONLY_THE_USER: readonly RegExp[] = [
   /^burst\.(continue|answer_now)$/,
   // Whether files of the user are sent to a provider.
   /^project\.set_agent_reading$/,
+  // Whether an agent writes plan documents by itself.
+  /^agent\.set_plan_documents$/,
   // Whether GitHub is asked about a project, with the user's sign-in.
   /^project\.set_pr_status$/,
   /^repository\.remove$/,

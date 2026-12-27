@@ -84,6 +84,15 @@ fn events_carry_no_text() {
         assert_eq!(refused, Value::Null, "{method}");
     }
 
+    // Whether an agent may work on them, and whoever is held in a test.
+    for id in [room.agents[0].as_str(), word] {
+        let on = json!({"id": id, "on": true});
+        ask_for(&mut app, "agent.set_plan_documents", on);
+    }
+    for hold in [json!(false), json!(word)] {
+        ask_for(&mut app, "fake.documents", json!({"hold": hold}));
+    }
+
     // And where it works.
     let new = json!({"session_id": session, "title": word, "text": text});
     let made = ask_for(&mut app, "docs.create", new)["value"].clone();

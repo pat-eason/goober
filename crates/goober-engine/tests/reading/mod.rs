@@ -174,6 +174,26 @@ pub fn search_in(query: &str, path: &str) -> Value {
     json!({"tool": "search_files", "arguments": {"query": query, "path": path}})
 }
 
+/// What plan documents there are.
+pub fn documents() -> Value {
+    json!({"tool": "list_documents", "arguments": {}})
+}
+
+/// The text of one of them.
+pub fn open(document: &Value) -> Value {
+    json!({"tool": "read_document", "arguments": {"id": document["id"]}})
+}
+
+pub fn create(title: &str, text: &str) -> Value {
+    json!({"tool": "create_document", "arguments": {"title": title, "text": text}})
+}
+
+/// Change this version of a document.
+pub fn edit(document: &Value, base: u64, edits: &Value) -> Value {
+    let arguments = json!({"id": document["id"], "base_version": base, "edits": edits});
+    json!({"tool": "edit_document", "arguments": arguments})
+}
+
 /// A model that wants to look at something.
 pub fn asks(calls: &[Value]) -> Value {
     json!({"asks": calls})

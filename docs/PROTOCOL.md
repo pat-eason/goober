@@ -307,6 +307,7 @@ and answers are the types in `workspace.ts`.
 | `agent.create`, `agent.update` | `CreateAgent`, `UpdateAgent` | `Versioned<AgentDetails>` |
 | `profile.purge_about` | | `Versioned<TextPurge>` |
 | `agent.get`, `agent.archive`, `agent.restore` | `ById` | `Versioned<AgentDetails>` |
+| `agent.set_plan_documents` | `SetAgentPlanDocuments` | `Versioned<AgentDetails>` |
 | `agent.purge_persona` | `ById` | `Versioned<TextPurge>` |
 | `agent.list` | `ListAll` | `Page<Agent>` |
 | `channel.create`, `channel.set_agents` | `CreateChannel`, `SetChannelAgents` | `Versioned<ChatChannel>` |
@@ -1216,7 +1217,7 @@ wait for each other, and neither do threads.
 | `turn.started` | message | An agent was asked. Its reply is `streaming` |
 | `message.part_saved` | message | Part of a reply was stored in case the engine dies. Nothing to do |
 | `message.went_on` | message | A request of the reply is over and there will be another one. See [Agents that read files](#agents-that-read-files). Nothing to do |
-| `agent.read` | message | What its agent has read goes out with the next request. `data` has the numbers so far, as in `reading` |
+| `agent.read` | message | What its agent has read goes out with the next request. `data` has the numbers so far, as in `reading`, and none when it was a plan document with a mark |
 | `message.completed`, `message.interrupted` | message | The reply has ended, and how is in `end` |
 | `burst.waiting` | burst | A request was held back. See [Questions](#questions) |
 | `burst.continued` | burst | The question was answered |
@@ -1492,8 +1493,9 @@ price. Leave lines alone that nobody looks at.
 | `too_long` | interrupted | Over 400,000 bytes |
 | `context_full` | interrupted | The conversation is longer than the model can read. Start a new session |
 | `reading_off` | interrupted | The user turned off reading files while the agent was at it, so nothing more was sent |
-| `agent_changed` | interrupted | The agent got another provider, model or address after it had read files, so nothing more was sent |
-| `no_answer` | interrupted | The agent read files and then ended without a word, also when it was asked for the answer alone |
+| `documents_off` | interrupted | The user turned off plan documents for this agent while it was at it, so nothing more was written or sent |
+| `agent_changed` | interrupted | The agent got another provider, model or address after it had used a tool, so nothing more was sent |
+| `no_answer` | interrupted | The agent used tools and then ended without a word, also when it was asked for the answer alone |
 | `auth` | interrupted | The provider refused the key |
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
@@ -1649,6 +1651,26 @@ task or decision, and let nobody choose an answer of such a decision with a key 
 | `project.agent_reading_set` | project | The user said yes or no |
 | `model.tools_seen`, `model.tools_forgotten` | model_tools | It is known now whether the model `data.model` takes tools, or not any more. Read `agent.file_access` again |
 
+### Agents that write plan documents
+
+An agent whose `plan_documents` is true can read and write the [plan
+documents](#plan-documents) of its session while it replies.
+[SECURITY.md](SECURITY.md#agents-and-plan-documents) says what the rules are.
+`agent.set_plan_documents` turns that on and off for one agent. It is off for a new one,
+and only the app's own connection can call it. It has nothing to do with files: an agent
+can have both, and then one reply uses both.
+
+**What a reply wrote** is in `documents` of its message: each document once, in the order
+in which the agent began with it, with the title that it has now. `version` is the last one
+that this reply made. It is null when the reply only suggested a change, which waits for
+the user. The field is left out when there are none. It comes from what is stored and not
+from what the agent says, so show it when the reply was stopped or broke off. A stop waits
+for the document that is being written, so nothing is added after the reply has ended.
+
+| Event | About | When |
+|---|---|---|
+| `agent.plan_documents_set` | agent | The user turned it on or off. `data.on` says which |
+
 ### Names
 
 Agents see each message under the name its author had when it was written. A
@@ -1704,6 +1726,11 @@ a decision takes none with it. If that one is open again or dropped by now it is
 with the kind `undecided`. With `copies` all but the runs lose their text too, which has
 to wait until nobody is writing where one of these messages is shown. `decisions` has the
 numbers.
+
+A [plan document](#plan-documents) that an agent wrote in what is deleted, or wanted to
+change there, is listed with the kind `document`. It stays, also with `copies`: delete it
+with `docs.purge`. With a session goes its plan, and every document that was in it is in
+none then.
 
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.
@@ -1761,7 +1788,8 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.script` `{provider, replies}` | Each reply is for one request, in order. A request without one fails with `bad_response` |
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
 | `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply, the names of the `tools`, whether it is the `last` one of a reply, and in `rounds` each call so far with its `answer` |
-| `fake.reading` `{live, holds_for_ms, call_ms, search_ms}` | With `live` agents are given tools, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
+| `fake.documents` `{hold}` | With `hold` whatever is about to be written into a plan document waits until it is false. Answers with how much of that is `held` |
+| `fake.reading` `{live, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
 | `fake.decisions` `{fault, read}` | The same for a question to the user |
@@ -2174,7 +2202,9 @@ exchange the two.
 
 **Deleting for good** works in any state, and in a closed project too. `finished` and
 `blocked_by` mean the same as when [a project is purged](#purging-a-project). There is no
-way back, so ask first.
+way back, so ask first. The answer is `session_busy` while there is a burst, running or
+waiting, in the session whose plan it is in: the next request there could have the text
+again.
 
 Show every text as text. Somebody else can have written it, and HTML in it means nothing.
 
@@ -2214,6 +2244,7 @@ None has a word of the text or the title in it.
 | `proposal_stale` | It didn't fit the text any more, and is over |
 | `name_empty`, `name_characters`, `text_too_long` | A title is empty, has a line break or a character that nobody sees, or is too long |
 | `session_not_open` | The session is closed or archived, so nothing changes in its plan |
+| `session_busy` | An agent is replying there, so the document can't be deleted for good yet |
 | `project_closed`, `project_not_found`, `session_not_found` | |
 
 Others than the user can also get `only_the_user`, `not_for_agents`, `look_only`,

@@ -14,12 +14,12 @@
 //!
 //! # A reply of several requests
 //!
-//! An agent that looks at files takes a request for each time it does, and it is
-//! one message all the same: stored once before the first request and finished
-//! once after the last. What an agent writes before it looks at something, such
-//! as "Let me read that file", is no answer. It is shown while it is the newest
-//! thing there is, until the first words of the next request take its place,
-//! and it never becomes the text of the message, also not after a crash.
+//! An agent that looks at files or works on plan documents takes a request for
+//! each time it does, and it is one message all the same: stored once before the
+//! first request and finished once after the last. What an agent writes before
+//! it does that, such as "Let me read that file", is no answer. It is shown while
+//! it is the newest thing there is, until the first words of the next request take
+//! its place, and it never becomes the text of the message, also not after a crash.
 
 use goober_chat::AgentId;
 use goober_chat::burst::Burst;
@@ -32,7 +32,7 @@ use goober_store::{
 
 use super::clock::now_ms;
 use super::history::Place;
-use super::reading::kept::{Reads, Seen};
+use super::reading::kept::{New, Reads};
 use super::till::{Errand, How, Job, whole};
 use super::{Inner, lock};
 use crate::services::decisions;
@@ -91,7 +91,7 @@ pub(super) struct Turn<'a> {
     /// What the agent has looked at so far, and what goes out for the first time
     /// with the next request.
     reads: Reads,
-    pub new: Vec<Seen>,
+    pub new: New,
     /// How many bytes of the text are stored, and how many will be when the
     /// part that is being written is.
     saved: usize,
@@ -121,10 +121,14 @@ impl<'a> Turn<'a> {
             step: Step::Alone,
             goes_on: false,
             reads: Reads::default(),
-            new: Vec::new(),
+            new: New::default(),
             saved: 0,
             saving: 0,
         }
+    }
+
+    pub(super) fn agent(&self) -> &'a Id {
+        self.agent
     }
 
     /// What the next request is for, in the books. One reply is counted once,
@@ -139,7 +143,7 @@ impl<'a> Turn<'a> {
     /// How many files the agent has looked at, with those that nobody was sent
     /// yet.
     pub(super) fn files(&self) -> usize {
-        self.reads.files_with(&self.new)
+        self.reads.files_with(&self.new.files)
     }
 
     fn event(&self, kind: &'static str) -> NewEvent {

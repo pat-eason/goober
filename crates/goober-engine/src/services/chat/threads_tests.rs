@@ -40,7 +40,7 @@ use crate::subscriptions::Subscriptions;
 
 /// As for a reply in this engine.
 fn view(db: &impl Rows, place: &Place, agent: &Id) -> Result<Option<View>, StoreError> {
-    history::view(db, place, agent, Tools::IfLive(false))
+    history::view(db, place, agent, Tools::Given { files: false })
 }
 
 /// Numbers that look random and are the same in every run (SplitMix64).
