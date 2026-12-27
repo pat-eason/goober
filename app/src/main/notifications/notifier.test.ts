@@ -56,7 +56,7 @@ const item = (id: string, more: Partial<Waiting> = {}): Waiting => ({
   id,
   version: "1",
   kind: "run_asks",
-  title: "A build waits for an answer",
+  title: "Claude Code waits for your answer",
   project: id,
   session: null,
   ...more,
@@ -70,7 +70,7 @@ const pause = () => vi.advanceTimersByTimeAsync(TOGETHER_MS);
 test("the first comes at once, and what follows within five seconds in one", async () => {
   await there(item("a"));
   expect(shown).toMatchObject([
-    { title: "A build waits for an answer", body: "a", silent: true },
+    { title: "Claude Code waits for your answer", body: "a", silent: true },
   ]);
   const items = [item("a")];
   for (const id of "bcdefghij") {
@@ -80,7 +80,7 @@ test("the first comes at once, and what follows within five seconds in one", asy
   expect(shown).toHaveLength(1);
   await pause();
   expect(shown.map(({ title }) => title)).toEqual([
-    "A build waits for an answer",
+    "Claude Code waits for your answer",
     "9 things wait for you",
   ]);
   await pause();

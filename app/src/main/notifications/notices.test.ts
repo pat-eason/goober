@@ -7,7 +7,7 @@ const item = (id: string, more: Partial<Waiting> = {}): Waiting => ({
   id,
   version: "1",
   kind: "run_asks",
-  title: "A build waits for an answer",
+  title: "Claude Code waits for your answer",
   project: "checkout",
   session: "Payment step",
   ...more,
@@ -42,7 +42,7 @@ test("each kind has a switch, and one that isn't known here needs the user", () 
 });
 
 test("it says which project and which session, and each name once", () => {
-  const title = "A build waits for an answer";
+  const title = "Claude Code waits for your answer";
   expect(wordsFor([item("a")])).toEqual({
     title,
     body: "checkout, Payment step",

@@ -97,7 +97,7 @@ test("notify_once: a tool that asks, without a word of what it asks, and a click
   await expect.poll(() => shown(ws)).toHaveLength(1);
   expect(await shown(ws)).toEqual([
     {
-      title: "A build waits for an answer",
+      title: "Claude Code waits for your answer",
       body: "checkout",
       silent: true,
       isClosed: false,
@@ -146,7 +146,7 @@ test("notify_coalesce: what comes within five seconds is in one, and a switch le
   await expect.poll(() => shown(ws)).toHaveLength(2);
   expect((await shown(ws)).map(({ title, silent }) => [title, silent])).toEqual(
     [
-      ["A build waits for an answer", false],
+      ["Claude Code waits for your answer", false],
       ["2 things wait for you", false],
     ],
   );
@@ -171,7 +171,7 @@ test("notify_not_in_front: in front of Goober nothing comes, and what was there 
   await run.asks(CANARY);
   await expect.poll(() => shown(ws)).toHaveLength(2);
   // Only the last one, and not what the user has seen the number of.
-  expect((await shown(ws))[1]?.title).toBe("A build waits for an answer");
+  expect((await shown(ws))[1]?.title).toBe("Claude Code waits for your answer");
 });
 
 test("notify_without_window: it comes with no window open, and the click opens one there", async ({

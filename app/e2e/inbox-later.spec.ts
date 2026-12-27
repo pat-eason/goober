@@ -164,7 +164,7 @@ test("inbox_later_choices: only what can change by itself waits for that, and is
   // Each kind says how it can wait, and the menu offers no more than that.
   const last = /When it changes/;
   for (const [title, count] of [
-    ["A build waits for an answer", 4],
+    ["Claude Code waits for your answer", 4],
     ["Agents wait for your yes to spend", 3],
     ["The setup of a workspace failed", 3],
   ] as const) {
@@ -180,7 +180,7 @@ test("inbox_later_choices: only what can change by itself waits for that, and is
   }
 
   await linesOn(page)
-    .filter({ hasText: "A build waits for an answer" })
+    .filter({ hasText: "Claude Code waits for your answer" })
     .click();
   await laterButton(page).click();
   await choices(page).filter({ hasText: last }).click();
@@ -283,7 +283,7 @@ test("inbox_news:it is good to know, leads there, and doesn't count", async ({
   await expect(news(page).getByRole("listitem")).toHaveCount(1);
   await ws.call("coding_run.seen", { id: run.id });
   await expect(news(page).getByRole("listitem")).toHaveText([
-    /^A build is finished/,
+    /^Claude Code is finished/,
     /^A thread was merged/,
   ]);
   await expect(news(page).locator("[data-waiting]")).toHaveCount(0);

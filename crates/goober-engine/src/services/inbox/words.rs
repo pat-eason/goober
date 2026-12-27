@@ -7,6 +7,7 @@ use goober_protocol::inbox::{InboxAnswer, InboxKind, InboxOffer, InboxPlace, Inb
 pub(super) struct Words {
     /// 1 before 2 before 3. Within a class the oldest is first.
     pub(super) class: u8,
+    /// The app has the name of the tool where this begins with "A coding agent".
     pub(super) title: &'static str,
     /// What waits because of it.
     pub(super) waits: &'static str,
@@ -24,8 +25,8 @@ pub(super) fn of(kind: InboxKind) -> Words {
     let (class, title, waits, (place, open), wait) = match kind {
         RunAsks => (
             1,
-            "A build waits for an answer",
-            "The build has stopped until you answer in its terminal.",
+            "A coding agent waits for your answer",
+            "It has stopped until you answer in its terminal.",
             (InboxPlace::Run, "Open terminal"),
             Some(TimeOrChange),
         ),
@@ -53,14 +54,14 @@ pub(super) fn of(kind: InboxKind) -> Words {
         SetupFailed => (
             2,
             "The setup of a workspace failed",
-            "Terminals and builds in it wait until the setup works.",
+            "Terminals and coding agents wait until the setup works.",
             (InboxPlace::Project, "Open project"),
             Some(Time),
         ),
         FolderMissing => (
             2,
             "The folder of a workspace is gone",
-            "Nothing can be built in it until the folder is back.",
+            "Nothing can run in it until the folder is back.",
             (InboxPlace::Project, "Open project"),
             Some(Time),
         ),
@@ -74,7 +75,7 @@ pub(super) fn of(kind: InboxKind) -> Words {
         DecisionOpen => (
             3,
             "A decision waits for you",
-            "It stays open until you choose. A build that starts before is told that it is open.",
+            "It stays open until you choose.",
             (InboxPlace::Decision, "Open decision"),
             Some(Time),
         ),
@@ -87,21 +88,21 @@ pub(super) fn of(kind: InboxKind) -> Words {
         ),
         RunFailed => (
             3,
-            "A build stopped with an error",
+            "A coding agent stopped with an error",
             "Nothing else waits for it.",
             (InboxPlace::Run, "Open terminal"),
             Some(Time),
         ),
         RunCutOff => (
             3,
-            "A build ended in the middle of its work",
+            "A coding agent ended in the middle of its work",
             "Nothing else waits for it.",
             (InboxPlace::Run, "Open terminal"),
             Some(Time),
         ),
         RunFinished => (
             3,
-            "A build is finished",
+            "A coding agent is finished",
             "Nothing else waits for it.",
             (InboxPlace::Run, "Open terminal"),
             Some(Time),
@@ -184,9 +185,7 @@ pub(super) fn to_choose(
     hears: &Hears,
 ) -> Vec<InboxOffer> {
     let does = match hears {
-        Hears::Agents => {
-            "Makes this your decision and tells the agents there. None of them has to reply."
-        }
+        Hears::Agents => "Makes this your decision and tells the agents there.",
         Hears::NobodyAsked => {
             "Makes this your decision. No session asked for it, so no agent is told."
         }
@@ -226,6 +225,16 @@ mod tests {
         rest.split_once(&format!("<!-- end of {name} -->"))
             .expect("ends")
             .0
+    }
+
+    #[test]
+    fn a_title_of_a_coding_tool_begins_with_who_it_is() {
+        use InboxKind::*;
+        for kind in InboxKind::ALL {
+            let is_run = matches!(kind, RunAsks | RunFailed | RunCutOff | RunFinished);
+            let has = of(kind).title.starts_with("A coding agent ");
+            assert_eq!(has, is_run, "{kind:?}");
+        }
     }
 
     /// The rules that a user can read are the ones that the code has.

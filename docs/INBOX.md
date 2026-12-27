@@ -21,18 +21,18 @@ Within a group, what has waited the longest is on top.
 <!-- order -->
 | Group | What it says | What waits |
 |---|---|---|
-| 1 | A build waits for an answer | The build has stopped until you answer in its terminal. |
+| 1 | A coding agent waits for your answer | It has stopped until you answer in its terminal. |
 | 1 | Agents wait for your yes to spend | The agents have stopped until you answer. |
 | 1 | Your limit for today stops the agents | The agents have stopped until you raise the limit or a new day begins. |
 | 1 | Agents can't go on without something from you | The agents have stopped until it is there. |
-| 2 | The setup of a workspace failed | Terminals and builds in it wait until the setup works. |
-| 2 | The folder of a workspace is gone | Nothing can be built in it until the folder is back. |
+| 2 | The setup of a workspace failed | Terminals and coding agents wait until the setup works. |
+| 2 | The folder of a workspace is gone | Nothing can run in it until the folder is back. |
 | 2 | Your limit for today is reached | Agents reply again when you raise the limit or a new day begins. |
-| 3 | A decision waits for you | It stays open until you choose. A build that starts before is told that it is open. |
+| 3 | A decision waits for you | It stays open until you choose. |
 | 3 | Suggested tasks wait for you | They aren't in the plan until you accept them. |
-| 3 | A build stopped with an error | Nothing else waits for it. |
-| 3 | A build ended in the middle of its work | Nothing else waits for it. |
-| 3 | A build is finished | Nothing else waits for it. |
+| 3 | A coding agent stopped with an error | Nothing else waits for it. |
+| 3 | A coding agent ended in the middle of its work | Nothing else waits for it. |
+| 3 | A coding agent is finished | Nothing else waits for it. |
 | 3 | A tool asks for something | It ends by itself when you don't answer. |
 <!-- end of order -->
 

@@ -269,7 +269,7 @@ test("tool_before_session: beside a new session, without an agent for the chat",
   await expect(mark).toBeVisible();
   await run.asks("pnpm test");
   await expect(
-    page.getByRole("button", { name: /A build waits for an answer/ }),
+    page.getByRole("button", { name: /Claude Code waits for your answer/ }),
   ).toBeVisible();
   await expect(mark).toBeHidden();
   // And a click on it leads there.

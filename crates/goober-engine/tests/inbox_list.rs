@@ -384,7 +384,7 @@ fn inbox_news_apart() {
     let done = "SELECT max(ts) FROM events WHERE kind = 'coding_run.done'";
     assert_eq!(now[0]["at"], desk.app().number(done));
     assert_eq!(now[0]["about"]["run_id"], *run);
-    assert_eq!(now[0]["title"], "A build is finished");
+    assert_eq!(now[0]["title"], "A coding agent is finished");
     // Looking once more changes nothing, and neither does the end of the program.
     let events = desk.app().number("SELECT count(*) FROM events");
     desk.app().call("coding_run.seen", json!({"id": run}));
