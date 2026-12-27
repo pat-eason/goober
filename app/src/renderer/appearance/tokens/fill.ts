@@ -10,7 +10,7 @@ import { paper } from "./paper.ts";
 
 /** Tokens that text can have, besides those that are given. */
 const WRITTEN = ["added", "removed", "error"] as const;
-/** The same for text on the ground of a terminal. */
+/** The same for text on the ground of a terminal, and in a change to a file. */
 const PRINTED = [
   "code-plain",
   "code-keyword",
@@ -53,7 +53,12 @@ export function fill(
     under(ink_soft, (less) => mix(card, track, 0.2 * (1 - less))) ?? card;
   const grounds = [ground, panel, card, raised, own];
   const more = (share: number) => mix(panel, ink, share);
-  const printed = legible(like.colors["code-plain"], [ground], TEXT, ink);
+  const lines = {
+    "added-line": mix(ground, like.colors.added, 0.14),
+    "removed-line": mix(ground, like.colors.removed, 0.14),
+  };
+  const printedOn = [ground, ...Object.values(lines)];
+  const printed = legible(like.colors["code-plain"], printedOn, TEXT, ink);
   // Text that is selected in a terminal is on this one.
   const selected =
     under(printed, (less) => mix(panel, track, 0.45 * (1 - less))) ?? panel;
@@ -97,14 +102,13 @@ export function fill(
       meter: more(0.7),
       "meter-rest": edge,
       ...each(WRITTEN, TEXT, grounds),
-      "added-line": mix(ground, like.colors.added, 0.14),
-      "removed-line": mix(ground, like.colors.removed, 0.14),
+      ...lines,
       "activity-1": more(0.06),
       "activity-2": mix(panel, selected, 0.55),
       "activity-3": selected,
       "activity-4": mix(panel, track, 0.7),
       "activity-5": track,
-      ...each(PRINTED, TEXT, [ground]),
+      ...each(PRINTED, TEXT, printedOn),
       ...each(IDENTITIES, SHAPE, grounds),
       "identity-ink": like.colors["identity-ink"],
     },

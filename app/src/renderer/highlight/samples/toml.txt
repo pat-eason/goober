@@ -1,0 +1,11 @@
+⟦comment # Settings⟧
+⟦type [package]⟧
+⟦tag name⟧ = ⟦string "goober"⟧
+⟦tag edition⟧ = ⟦number 2024⟧
+⟦tag "quoted key"⟧ = ⟦number true⟧
+⟦type [[bin]]⟧
+⟦tag deps⟧ = { ⟦tag serde⟧ = { ⟦tag version⟧ = ⟦string "1"⟧, ⟦tag features⟧ = [⟦string "derive"⟧] } }
+⟦tag text⟧ = ⟦string """⟧
+⟦string [not a table]⟧
+⟦string """⟧
+⟦tag date⟧ = ⟦number 2026-12-27⟧

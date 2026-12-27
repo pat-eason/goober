@@ -1,0 +1,8 @@
+⟦comment diff --git a/x.ts b/x.ts⟧
+⟦comment index 1..2 100644⟧
+⟦removed --- a/x.ts⟧
+⟦added +++ b/x.ts⟧
+⟦type @@ -1,2 +1,2 @@ function pay()⟧
+⟦removed -const a = 1;⟧
+⟦added +const a = 2;⟧
+ return a;

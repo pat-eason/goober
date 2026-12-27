@@ -2,7 +2,20 @@
 // elements below, so it cannot become markup, and nothing here has an address
 // that is loaded. All of it can come from somebody who wants to mislead.
 
-import { createContext, memo, type ReactNode, useContext } from "react";
+import {
+  createContext,
+  memo,
+  type ReactNode,
+  useContext,
+  useState,
+} from "react";
+import {
+  type Language,
+  languageOf,
+  pieces,
+  type Span,
+} from "../../highlight/highlight.ts";
+import { Painter } from "../../highlight/painter.ts";
 import { CopyButton } from "../../settings/parts/copy.tsx";
 import { parts } from "../../shell/hidden.ts";
 import { type Code, copiedCode } from "./copied.ts";
@@ -27,17 +40,20 @@ export const Plain = ({ children }: { children: string }): ReactNode => {
     typeof part === "string" ? (
       part
     ) : (
-      <span
-        // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
-        key={at}
-        className="hidden-character"
-        title="A character that can't be seen, or that reorders text"
-      >
-        {part.hidden}
-      </span>
+      // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
+      <HiddenCharacter key={at} name={part.hidden} />
     ),
   );
 };
+
+const HiddenCharacter = ({ name }: { name: string }) => (
+  <span
+    className="hidden-character"
+    title="A character that can't be seen, or that reorders text"
+  >
+    {name}
+  </span>
+);
 
 /** A whole text. What has not changed since the last time is not drawn again. */
 export const Text = ({ blocks }: { blocks: readonly Block[] }) => (
@@ -83,10 +99,7 @@ const BlockView = memo(function BlockView({ block }: { block: Block }) {
           )}
           <pre className="code">
             <code>
-              {block.pieces.map((piece, at) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: as above.
-                <Piece key={at} text={piece} />
-              ))}
+              <Pieces of={block} language={languageOf(block.language)} />
             </code>
           </pre>
         </figure>
@@ -137,8 +150,41 @@ function CopyCode({ code }: { code: Code }) {
   );
 }
 
-const Piece = memo(function Piece({ text }: { text: string }) {
-  return <Plain>{text}</Plain>;
+/** What was drawn stays as it is while the code still grows at its end. */
+function Pieces({
+  of,
+  language,
+}: {
+  of: Code;
+  language: Language | undefined;
+}) {
+  const [painter] = useState(() => new Painter());
+  const spans = painter.paint(of.pieces, language);
+  return of.pieces.map((piece, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+    <Piece key={at} text={piece} spans={spans[at]} />
+  ));
+}
+
+const Piece = memo(function Piece({
+  text,
+  spans,
+}: {
+  text: string;
+  spans: readonly Span[] | undefined;
+}) {
+  if (!spans?.length) return <Plain>{text}</Plain>;
+  return pieces(text, spans).map(({ text, kind, isHidden }, at) => {
+    // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
+    if (isHidden) return <HiddenCharacter key={at} name={text} />;
+    if (kind === undefined) return text;
+    return (
+      // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+      <span key={at} className={`code-${kind}`}>
+        {text}
+      </span>
+    );
+  });
 });
 
 function Table({ block }: { block: Extract<Block, { kind: "table" }> }) {

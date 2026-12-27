@@ -1,0 +1,14 @@
+⟦keyword package⟧ pay;
+⟦keyword import⟧ java.util.⟦type List⟧;
+⟦comment /** One. */⟧
+⟦call @Service⟧
+⟦keyword public⟧ ⟦keyword final⟧ ⟦keyword class⟧ ⟦type Refund⟧ ⟦keyword extends⟧ ⟦type Base⟧<⟦type Long⟧> ⟦keyword implements⟧ ⟦type Pays⟧ {
+  ⟦keyword private⟧ ⟦keyword static⟧ ⟦keyword final⟧ ⟦type int⟧ MAX = ⟦number 1_000L⟧;
+  ⟦keyword record⟧ ⟦type Point⟧(⟦type int⟧ x, ⟦type int⟧ y) {}
+  ⟦keyword public⟧ ⟦type List⟧<⟦type String⟧> ⟦call all⟧() ⟦keyword throws⟧ ⟦type IOException⟧ {
+    ⟦keyword var⟧ text = ⟦string """⟧
+⟦string         two "lines"⟧
+⟦string         """⟧;
+    ⟦keyword return⟧ ⟦keyword this⟧.list.⟦call stream⟧().⟦call map⟧(x -> x + ⟦string 'c'⟧).⟦call toList⟧();
+  }
+}

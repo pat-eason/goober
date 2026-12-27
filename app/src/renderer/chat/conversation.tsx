@@ -36,6 +36,7 @@ import {
   stop,
   Writing,
 } from "./bars.tsx";
+import "../highlight/highlight.css";
 import "./chat.css";
 import {
   Composer,

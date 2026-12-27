@@ -24,6 +24,7 @@ import { compareIn } from "../drawer/data/view.ts";
 import { goodIn, Nothing, NotWatching, Trouble } from "../drawer/notes.tsx";
 import { FolderState } from "../drawer/state.tsx";
 import { COMPARED_WITH, RENAMED_FROM } from "../drawer/words.ts";
+import { highlightRows, languageOfFile } from "../highlight/highlight.ts";
 import { marked } from "../identifiers/names.tsx";
 import { hasCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
@@ -49,10 +50,13 @@ import {
   SHOW_ANYWAY,
   SHOW_SECRETS,
 } from "./words.ts";
+import "../highlight/highlight.css";
 import "./files.css";
 
 /** Enough for the name of the file with the folder that it is in. */
 const PATH_TAIL = 32;
+
+const NO_ROWS: Content["rows"] = [];
 
 export const useFile = (ref: string | null): LayoutFile | undefined => {
   const read = () => fileBy(ref);
@@ -203,7 +207,11 @@ function View({
     setPressed((times) => times + 1);
   }, []);
   const name = marked(path.slice(path.lastIndexOf("/") + 1));
-  const rows = content?.state === "ok" ? content.rows : [];
+  const rows = content?.state === "ok" ? content.rows : NO_ROWS;
+  const colors = useMemo(
+    () => highlightRows(rows, languageOfFile(path)),
+    [rows, path],
+  );
 
   return (
     <div className="view">
@@ -245,6 +253,7 @@ function View({
       )}
       <Text
         rows={rows}
+        colors={colors}
         width={content?.width ?? 0}
         isChange={isChange}
         label={isChange ? `Changes in ${name}` : `Text of ${name}`}

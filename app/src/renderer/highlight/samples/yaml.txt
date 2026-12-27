@@ -1,0 +1,18 @@
+⟦comment # CI⟧
+⟦tag name⟧: Check it's green
+⟦tag on⟧: [push, pull_request]
+⟦tag jobs⟧:
+  ⟦tag build⟧:
+    ⟦tag runs-on⟧: macos-15 ⟦comment # the only one⟧
+    ⟦tag timeout-minutes⟧: ⟦number 30⟧
+    ⟦tag env⟧: { ⟦tag A⟧: ⟦string "x"⟧, ⟦tag B⟧: ⟦number yes⟧ }
+    ⟦tag steps⟧:
+      - ⟦tag uses⟧: actions/checkout@v4
+      - ⟦tag name⟧: ⟦string 'Build: all'⟧
+        ⟦tag run⟧: |
+          if true; then
+            name: x
+          fi
+
+      - ⟦type &again⟧ ⟦tag run⟧: cargo test
+    ⟦tag url⟧: http://example.com

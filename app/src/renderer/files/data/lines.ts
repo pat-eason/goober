@@ -2,7 +2,7 @@
 // the engine and for git.
 
 import type { DiffHunk } from "@goober/protocol";
-import { unhidden } from "../../shell/hidden.ts";
+import { type Piece, pieces, type Span } from "../../highlight/highlight.ts";
 
 export type Row =
   | {
@@ -64,16 +64,24 @@ export function rowsOfHunks(hunks: readonly DiffHunk[]): Row[] {
 }
 
 /**
- * A line as it is shown, with hidden characters written out, and how many
- * characters of it are left out.
+ * A line as it is shown, in pieces of one colour each and with hidden characters
+ * written out, and how many characters of it are left out.
  */
-export function lineOf(text: string): [shown: string, left: number] {
-  if (text.length <= LINE) return [unhidden(text, "\t"), 0];
+export function lineOf(
+  text: string,
+  spans: readonly Span[] = [],
+): [shown: Piece[], left: number] {
+  if (text.length <= LINE) return [shownOf(text, spans), 0];
   // Not in the middle of a character that is made of two halves.
   const isHalf = (text.charCodeAt(LINE - 1) & 0xfc00) === 0xd800;
   const end = isHalf ? LINE - 1 : LINE;
-  return [unhidden(text.slice(0, end), "\t"), text.length - end];
+  return [shownOf(text.slice(0, end), spans), text.length - end];
 }
+
+const shownOf = (text: string, spans: readonly Span[]): Piece[] =>
+  pieces(text, spans, "\t").map((it) =>
+    it.isHidden ? { ...it, text: `<${it.text}>` } : it,
+  );
 
 /** Characters in the longest row, as far as it is shown. Never too few. */
 export function widthOf(rows: readonly Row[]): number {
