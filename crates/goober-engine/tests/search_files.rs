@@ -13,7 +13,7 @@ use std::fs;
 
 use chat::Talk;
 use projws::changes::pipe;
-use projws::{Scene, commit, files_with, write};
+use projws::{Scene, commit, files_with, git, write};
 use reading::{Desk, answers, asks, says, search, search_in};
 use serde_json::{Value, json};
 use workspace::{App, Canary, id};
@@ -329,6 +329,25 @@ fn search_fails_closed() {
     closed(&mut desk, "no settings");
     write(&config, &before);
     assert_eq!(found(&desk.finds("hello")).len(), 2);
+}
+
+/// AC2. A repository can add to the rules that the user has for all of theirs,
+/// and can take none of them away.
+#[test]
+fn search_goes_by_the_users_rules() {
+    let mut desk = Desk::new(&["sage"]);
+    write(&desk.scene.home.path().join(".config/git/ignore"), "mine\n");
+    for name in ["mine", "ours", "OTHER.SECRET"] {
+        desk.write(name, &format!("a word in {name}\n"));
+    }
+    let more = desk.scene.real.join("more");
+    write(&more, "ours\n");
+    let more = more.to_str().expect("text");
+    git(&desk.top, &["config", "core.ignoreCase", "false"]);
+    for (excludes, shown) in [("/dev/null", &["1: a word in ours"][..]), (more, &[])] {
+        git(&desk.top, &["config", "core.excludesFile", excludes]);
+        assert_eq!(found(&desk.finds("a word")), shown, "{excludes}");
+    }
 }
 
 /// Where git knows nothing, the names and the texts decide.
