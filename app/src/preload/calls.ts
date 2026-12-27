@@ -4,6 +4,7 @@
 import type {
   AcceptSuggestion,
   AddDecision,
+  AddFiles,
   AddRepository,
   AddSessionAgent,
   AddTask,
@@ -303,6 +304,7 @@ export interface Calls {
   "thread.rename": Call<RenameThread, Versioned<Thread>>;
   "thread.park": Call<ById, Versioned<Thread>>;
   "thread.reopen": Call<ById, Versioned<Thread>>;
+  "search.add_files": Call<AddFiles, Empty>;
   "search.query": Call<SearchQuery, SearchResults>;
   "search.preview": Call<PreviewOf, Versioned<SearchPreview>>;
   "search.rebuild": Call<Empty, SearchRebuild>;

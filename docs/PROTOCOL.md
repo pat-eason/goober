@@ -3258,6 +3258,7 @@ comes from an index in the engine's own database.
 
 | Method | Parameters | Answers with |
 |---|---|---|
+| `search.add_files` | `AddFiles` | |
 | `search.query` | `SearchQuery` | `SearchResults` |
 | `search.preview` | `PreviewOf` | `Versioned<SearchPreview>` |
 | `search.rebuild` | | `SearchRebuild` |
@@ -3284,8 +3285,13 @@ can be found when it is complete.
 
 Files are those that git tracks or would offer to track, at most 20,000 for a
 workspace. They are known once somebody has asked for the
-[changes](#changes-in-a-workspace) of the workspace, and go when it is moved to
-the Trash, forgotten or purged.
+[changes](#changes-in-a-workspace) of the workspace or has called
+`search.add_files`, and go when it is moved to the Trash, forgotten or purged.
+
+`search.add_files` asks git for them and answers when they can be found. The app
+calls it when the user opens the search, for the project they are in. Within ten
+seconds of the last time it answers at once. Its errors are those of
+`workspace.changes`.
 
 ### What to type
 
@@ -3320,7 +3326,9 @@ best result of all first. `total` says how many there are beside those in `hits`
 3. Then the rest.
 
 Within each of these the better match is first, and of two that are as good the
-newer one. The same search gives the same order again.
+newer one. The same search gives the same order again. Files are in the same places
+in every copy of a repository. So `near` takes the project that the user is in, and
+its files come before the others in each of the three.
 
 `marks` say which letters match, counted as JavaScript counts the `length` of a
 string. They go around whole characters, with the accents that belong to them.

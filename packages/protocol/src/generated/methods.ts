@@ -137,6 +137,7 @@ export const METHODS = [
   "repository.remove",
   "repository.set_setup",
   "repository.update",
+  "search.add_files",
   "search.preview",
   "search.query",
   "search.rebuild",

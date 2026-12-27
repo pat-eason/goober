@@ -20,6 +20,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { marked } from "../identifiers/names.tsx";
 import { explain, explainUndone } from "../nav/data/problems.ts";
 import { listen, useAll } from "../nav/data/workspace.ts";
 import { goTo } from "../nav/places.ts";
@@ -45,6 +46,7 @@ import {
 } from "./data/results.ts";
 import { hasTooManyWords, MOST_WORDS, typedWords } from "./data/words.ts";
 import { BEGINNINGS, OWN, ownOf } from "./entries.ts";
+import { type FilesNear, useFilesNear } from "./files.ts";
 import {
   addressOfThing,
   doesOf,
@@ -151,7 +153,10 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
 
   const [text, setText] = useState("");
   const [only, setOnly] = useState<Kind>();
-  const { finder, found } = useFinder();
+  const last = used.order?.[0];
+  const near =
+    here.project ?? (last && sessions.get(last)?.project_id) ?? undefined;
+  const { finder, found } = useFinder(near);
   const listing = useMemo(
     () =>
       typedWords(found.text).length === 0
@@ -195,6 +200,11 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
         finder.again();
       }),
     [finder],
+  );
+  // Nothing is held still for these. The same file in another copy of the
+  // repository would stay chosen, and open the wrong one.
+  const files = useFilesNear(near ? projects.get(near) : undefined, () =>
+    finder.again(),
   );
 
   const read = useRead(isWide ? row : undefined);
@@ -394,7 +404,7 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             aria-describedby={`${id}-keys`}
             placeholder={
               only === undefined
-                ? "Find a session, a message, a setting"
+                ? "Find a file, a session, a message, a setting"
                 : `Find in ${label.toLowerCase()}`
             }
             autoComplete="off"
@@ -441,7 +451,12 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             data-about={found.text}
             data-missing={found.missing}
           >
-            <Notes found={found} listing={listing} known={known} />
+            <Notes
+              found={found}
+              listing={listing}
+              known={known}
+              files={files}
+            />
             {problem !== undefined && <Problem>{problem}</Problem>}
             {rows.length > 0 && (
               <List
@@ -490,10 +505,20 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
 const CONTROLS =
   "button, select, input:is(:checked, :not([type=radio])):not(:disabled)";
 
-function useFinder(): { finder: Finder; found: Found } {
+/** `near` is the project whose files come first. */
+function useFinder(near: string | undefined): {
+  finder: Finder;
+  found: Found;
+} {
   const connected = useEngineStatus().state === "connected";
+  const place = useRef(near);
+  place.current = near;
   const [finder] = useState(
-    () => new Finder((query) => call("search.query", query)),
+    () =>
+      new Finder((query) => {
+        const near = place.current;
+        return call("search.query", near ? { ...query, near } : query);
+      }),
   );
   useEffect(() => finder.connected(connected), [finder, connected]);
   useEffect(() => () => finder.forget(), [finder]);
@@ -545,10 +570,12 @@ function Notes({
   found,
   listing,
   known,
+  files,
 }: {
   found: Found;
   listing: Listing;
   known: Known;
+  files: FilesNear | undefined;
 }) {
   const { text, only, results, missing, error } = found;
   const hasWords = typedWords(text).length > 0;
@@ -573,7 +600,17 @@ function Notes({
     notes.push(
       `These are the first ${shown} of ${listing.total.toLocaleString("en")}. ${hasWords ? "Add a word" : "Type a word"} to find the others.`,
     );
-  const isLookingFor = hasWords && listing.total === 0 && !missing;
+  if (only === "file" && files?.isReading)
+    notes.push(`Reading which files ${marked(files.name)} has.`);
+  if (only === "file" && files?.error !== undefined)
+    notes.push(
+      `Goober doesn't know which files ${marked(files.name)} has. ${explain(files.error)}`,
+    );
+  const isLookingFor =
+    hasWords &&
+    listing.total === 0 &&
+    !missing &&
+    !(only === "file" && files?.isReading);
   return (
     <>
       {notes.length > 0 && (
@@ -591,7 +628,7 @@ function Notes({
           </p>
           <p>
             {kind?.id === "file"
-              ? "Try fewer words. Goober knows the files of a project once you have opened its changes."
+              ? `Try fewer words. ${whereFiles(files)}`
               : kind
                 ? `Try All instead of just ${kind.label.toLowerCase()}, or fewer words.`
                 : "Try fewer words, or how one of them begins."}
@@ -600,21 +637,31 @@ function Notes({
       )}
       {!hasWords && text.trim() === "" && kind && shown === 0 && (
         <div className="search-none">
-          <p>{emptyOf(kind.id, known)}</p>
+          <p>{emptyOf(kind.id, known, files)}</p>
         </div>
       )}
     </>
   );
 }
 
-function emptyOf(kind: Kind, { sessions }: Known): string {
+/** In which projects a file can be found. */
+const whereFiles = (files: FilesNear | undefined): string =>
+  files === undefined
+    ? "Goober looks in projects that you have been in."
+    : `Goober looks in ${marked(files.name)} first, then in other projects where you have searched.`;
+
+function emptyOf(
+  kind: Kind,
+  { sessions }: Known,
+  files: FilesNear | undefined,
+): string {
   switch (kind) {
     case "message":
       return "Type a word that somebody said, you or an agent.";
     case "thread":
       return "Type a word from the name of a thread.";
     case "file":
-      return "Type a part of a file's name or folder. Goober knows the files of a project once it has looked at what changed there.";
+      return `Type a part of a file's name or folder. ${whereFiles(files)}`;
     case "session":
       return sessions.size > 0
         ? "There is no open session. Type a word to find a closed one."

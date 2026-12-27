@@ -435,6 +435,7 @@ fn search_scope_filters() {
             kinds: SearchKind::ALL.to_vec(),
             scope,
             limit: 5,
+            near: None,
         };
         search(&desk.store, &query)
     };
@@ -643,6 +644,7 @@ fn a_purge_goes_on_beside_searches() {
                     kinds: vec![SearchKind::Message],
                     scope: Scope::Everything,
                     limit: 50,
+                    near: None,
                 };
                 let found = match search(&desk.store, &query) {
                     Ok(found) => found,

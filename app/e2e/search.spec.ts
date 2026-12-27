@@ -17,6 +17,7 @@ import { TOOL } from "./tools.ts";
 import {
   checkout,
   expect,
+  git,
   test,
   toSize,
   violations,
@@ -486,6 +487,57 @@ test("search_opens_file_tab: in the session one is in, or in the one used last",
     expect(await hash(page)).toContain(`#/projects/session/${second}/file/`);
     await tabs.first().click();
   }
+});
+
+test("search_finds_files: at once, and first those of the project one is in", async ({
+  ws,
+}) => {
+  const { margo } = await ws.onboard();
+  const folder = await checkout(ws, "shop");
+  await writeFile(join(folder, "refund-policy.md"), "Thirty days\n");
+  await git(folder, "add", ".");
+  await git(folder, "commit", "-qm", "policy");
+  const { repository } = await ws.call("repository.add", {
+    main_path: folder,
+  });
+  const { id: channel } = await ws.call("channel.create", {
+    name: "Writing",
+    agents: [margo],
+  });
+  const sessions: string[] = [];
+  for (const name of ["First copy", "Second copy"]) {
+    const { id: project } = await ws.call("project.create", {
+      channel_id: channel,
+      name,
+      workspace: {
+        kind: "worktree",
+        repository_id: repository.id,
+        setup: "skip",
+      },
+    });
+    const made = { project_id: project, title: `Work on ${name}` };
+    sessions.push((await ws.call("session.create", made)).id);
+  }
+  // Nobody has looked at a change in either of them.
+  const { page } = ws;
+  for (const [at, name] of ["First copy", "Second copy"].entries()) {
+    await ws.open("projects", "session", sessions[at] ?? "");
+    await expect(page.locator("main h1")).toHaveText(`Work on ${name}`);
+    await openSearch(page);
+    await type(page, "refund pol");
+    await expect(chosen(page)).toHaveAttribute("data-kind", "file");
+    await expect(beside(page)).toContainText(name);
+    await expect(does(page)).toHaveText("Open file");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Thirty days")).toBeVisible();
+  }
+
+  await openSearch(page);
+  await tab(page, "Files").click();
+  await type(page, "zebra");
+  await expect(search(page)).toContainText(
+    "Goober looks in Second copy first, then in other projects where you have searched.",
+  );
 });
 
 test("search_opens_file_tab: one that is gone since is said to be gone", async ({

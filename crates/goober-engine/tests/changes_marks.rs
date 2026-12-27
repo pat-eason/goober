@@ -204,6 +204,47 @@ fn search_files_indexed() {
     assert!(found.contains(&"newer".to_owned()) && found.contains(&"same".to_owned()));
 }
 
+/// Whoever opens the search wants to find a file, and has not looked at a change.
+#[test]
+fn files_are_found_before_anybody_looks_at_changes() {
+    let mut scene = Scene::new();
+    let shop = scene.tree("shop", |_| {});
+    let copy = scene.tree("copy", |_| {});
+    let project = |scene: &mut Scene, workspace: &str| {
+        let of = format!("SELECT project_id FROM workspace WHERE id = '{workspace}'");
+        scene.app.query(&of)[0][0].clone()
+    };
+    let projects = [&shop, &copy].map(|it| project(&mut scene, &it.id));
+    write(&shop.path.join("lib/retry-later.ts"), "x");
+    write(&copy.path.join("lib/retry-later.ts"), "x");
+    let ask = |of: &str| json!({ "workspace_id": of });
+    for tree in [&shop, &copy] {
+        assert_eq!(indexed(&mut scene, &tree.id), [""; 0]);
+        // They can be found as soon as this has answered.
+        scene.app.call("search.add_files", ask(&tree.id));
+        let known = indexed(&mut scene, &tree.id);
+        assert!(
+            known.contains(&"lib/retry-later.ts".to_owned()),
+            "{known:?}"
+        );
+    }
+
+    for (tree, near) in [(&shop, &projects[0]), (&copy, &projects[1])] {
+        let params = json!({"text": "retry", "kinds": ["file"], "near": near});
+        let found = scene.app.call("search.query", params);
+        let hits = found["groups"][0]["hits"].as_array().expect("hits");
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0]["id"], format!("{}/lib/retry-later.ts", tree.id));
+    }
+    // A project that is gone by now is near nothing.
+    let params = json!({"text": "retry", "kinds": ["file"], "near": "gone"});
+    let found = scene.app.call("search.query", params);
+    assert_eq!(found["groups"][0]["total"], 2);
+
+    let code = scene.app.code("search.add_files", ask("nobody"));
+    assert_eq!(code, "workspace_not_found");
+}
+
 /// More than the search takes, and more than the list of changes has.
 #[test]
 fn a_repository_with_many_files() {
