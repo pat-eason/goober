@@ -10,7 +10,7 @@ import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
 import { theirSettings } from "../providers/place-words.ts";
-import { PlanInstead } from "../providers/plan-instead.tsx";
+import { KeyOrPlan } from "../providers/plan-instead.tsx";
 import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
@@ -288,12 +288,14 @@ export function Asking({
       </div>
       <div className="buttons">
         {/* What has to come first is the main thing to do. */}
-        {link && (
-          <ButtonLink weight="main" href={link.href}>
-            {link.label}
-          </ButtonLink>
-        )}
-        {question.code === "no_key" && who && <PlanInstead agent={who.agent} />}
+        {link &&
+          (question.code === "no_key" && who ? (
+            <KeyOrPlan agent={who.agent} {...link} />
+          ) : (
+            <ButtonLink weight="main" href={link.href}>
+              {link.label}
+            </ButtonLink>
+          ))}
         <Button
           weight={link ? "second" : "main"}
           busy={busy}

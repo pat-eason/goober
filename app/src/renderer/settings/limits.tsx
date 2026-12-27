@@ -9,7 +9,7 @@ import {
 import { Refusal } from "../nav/data/problems.ts";
 import { setLimits, useLimits } from "../nav/data/workspace.ts";
 import { useChosenPlans } from "../providers/place-facts.ts";
-import { EXTRA_USAGE } from "../providers/place-words.ts";
+import { USAGE_CREDITS } from "../providers/place-words.ts";
 import { addressOf } from "../shell/routes.ts";
 import {
   type LimitCard as Card,
@@ -70,7 +70,7 @@ function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
           <div key={unit} data-wanted={wanted.includes(unit) || undefined}>
             <Pair unit={unit} limits={limits} />
             {unit === "requests" && plans.includes("claude_plan") && (
-              <p className="note">{EXTRA_USAGE}</p>
+              <p className="note">{USAGE_CREDITS}</p>
             )}
           </div>
         ))}
@@ -146,7 +146,7 @@ function LimitCard({
   limit: Limit | null;
   save: (limit: Limit) => Promise<void>;
 }) {
-  const { id, label, note, before, after } = card;
+  const { id, label, before, after } = card;
   const { parse, format, show, wrong } = COUNTED[unit];
   const stored = format(limit);
   const [typed, setTyped] = useState<string>();
@@ -185,7 +185,7 @@ function LimitCard({
   const about = turningOn
     ? "Enter an amount. Until then it stays off."
     : on
-      ? note
+      ? undefined
       : "Off";
 
   return (
@@ -195,10 +195,7 @@ function LimitCard({
       data-unchosen={limit === null || undefined}
     >
       {limit === null ? (
-        <About
-          name={label}
-          note={note ? `${note}. Not chosen yet.` : "Not chosen yet."}
-        />
+        <About name={label} note="Not chosen yet." />
       ) : (
         <label className="limit">
           <input
@@ -216,11 +213,7 @@ function LimitCard({
           commit();
         }}
       >
-        {before && (
-          <span className="soft" aria-hidden="true">
-            {before}
-          </span>
-        )}
+        {before && <span aria-hidden="true">{before}</span>}
         <input
           ref={amount}
           className="input amount"
@@ -239,7 +232,7 @@ function LimitCard({
             if (limit !== null && typed !== undefined) commit();
           }}
         />
-        {after && <span aria-hidden="true">{after}</span>}
+        <span aria-hidden="true">{after}</span>
         {limit === null && (
           <>
             <Button type="submit">Set</Button>
@@ -284,9 +277,9 @@ export const limits: Section = {
   lead: "For chat agents: when Goober asks you first, and when it stops for the day.",
   synonyms: ["spending limits", "budget", "stop spending", "how much it costs"],
   controls: (["dollars", "requests"] as const).flatMap((unit) =>
-    COUNTED[unit].cards.map(({ id, label, after }) => ({
+    COUNTED[unit].cards.map(({ id, label, before, after }) => ({
       id,
-      label: after ? `${label} so many ${after}` : label,
+      label: `${label} so many ${before ? "dollars " : ""}${after}`,
       kind: "amount" as const,
       synonyms: OTHER_WORDS[unit],
     })),

@@ -16,7 +16,7 @@ export function Notice({
       <p>
         {training}{" "}
         <a href={DATA_CONTROLS} title={DATA_CONTROLS}>
-          Data controls of ChatGPT
+          How to opt out
         </a>
       </p>
       <p>

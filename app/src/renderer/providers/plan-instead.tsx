@@ -5,7 +5,12 @@
 import { plainName } from "../identifiers/names.tsx";
 import { type AgentEntry, updateAgent } from "../nav/data/workspace.ts";
 import { toast } from "../settings/parts/messages.ts";
-import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
+import {
+  Button,
+  ButtonLink,
+  Problem,
+  useAction,
+} from "../settings/parts/parts.tsx";
 import {
   BEHIND,
   PLANS,
@@ -18,14 +23,20 @@ import { useKnownModels } from "./offer.ts";
 import { choosePlan, useFacts } from "./place-facts.ts";
 import type { Facts } from "./places.ts";
 
-/** The plan that can answer for somebody with this company and this model. */
+/**
+ * The plan that can answer for somebody with this company and this model. One
+ * that is in use and still looked for most likely can, so its button is there
+ * from the beginning and nothing moves.
+ */
 export function planInstead(
   { provider, model }: Pick<AgentEntry, "provider" | "model">,
   facts: Facts,
   known: KnownModels | undefined,
 ): PlanId | undefined {
   const plan = PLANS.find((plan) => BEHIND[plan] === provider);
-  if (plan === undefined || facts[plan].is !== "ready") return undefined;
+  if (plan === undefined) return undefined;
+  const { is, chosen } = facts[plan];
+  if (is === "away" || (is === "looking" && !chosen)) return undefined;
   // The tool takes every model of its company by its full id. ChatGPT has only
   // the ones of its list.
   const isThere =
@@ -33,15 +44,58 @@ export function planInstead(
   return isThere ? plan : undefined;
 }
 
-const NEXT = ".buttons .button, textarea";
-
-export function PlanInstead({ agent }: { agent: AgentEntry }) {
+/**
+ * The two ways out for an agent without a key. With a plan that is in use already
+ * it is one click against looking for a key, so that one comes first.
+ */
+export function KeyOrPlan({
+  agent,
+  href,
+  label,
+}: {
+  agent: AgentEntry;
+  /** To where a key is added. */
+  href: string;
+  label: string;
+}) {
   const facts = useFacts({ look: agent.provider === BEHIND.claude_plan });
   const plan = planInstead(agent, facts, useKnownModels());
+  const isInUse = plan !== undefined && facts[plan].chosen;
+  const key = (
+    <ButtonLink weight={isInUse ? "second" : "main"} href={href}>
+      {label}
+    </ButtonLink>
+  );
+  const instead = plan && (
+    <PlanInstead agent={agent} plan={plan} facts={facts} />
+  );
+  return isInUse ? (
+    <>
+      {instead}
+      {key}
+    </>
+  ) : (
+    <>
+      {key}
+      {instead}
+    </>
+  );
+}
+
+const NEXT = ".buttons .button, textarea";
+
+function PlanInstead({
+  agent,
+  plan,
+  facts,
+}: {
+  agent: AgentEntry;
+  plan: PlanId;
+  facts: Facts;
+}) {
   const { busy, problem, run } = useAction("Nothing was changed.");
-  if (plan === undefined) return null;
   const { id, provider } = agent;
-  const wasChosen = facts[plan].chosen;
+  const { is, chosen: wasChosen } = facts[plan];
   const change = async (around: Element | null) => {
     if (!wasChosen) await choosePlan(plan, true);
     await updateAgent({ id, provider: plan });
@@ -62,7 +116,8 @@ export function PlanInstead({ agent }: { agent: AgentEntry }) {
   return (
     <>
       <Button
-        busy={busy}
+        weight={wasChosen ? "main" : "second"}
+        busy={busy || is === "looking"}
         onClick={({ currentTarget }) => {
           const around = currentTarget.closest(".bar, .composer");
           void run(() => change(around));

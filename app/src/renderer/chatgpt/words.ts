@@ -7,8 +7,9 @@ import { explainCode } from "../nav/data/problems.ts";
 const NOBODY = "so nobody is signed in";
 const NOT_FINISHED = `Something in OpenAI's answer wasn't right, ${NOBODY}. Try again.`;
 
-/** Where the user sees what their account does with what is sent to it. */
-export const DATA_CONTROLS = "https://chatgpt.com/#settings/DataControls";
+/** OpenAI's page about what an account does with what is sent to it. */
+export const DATA_CONTROLS =
+  "https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt";
 
 const FAILED: Readonly<Record<string, string>> = {
   chatgpt_listener:

@@ -27,24 +27,20 @@ export const STEP_NAMES: Record<StepId, string> = {
   agent: "An agent",
 };
 
-/** "Ask at $2, stop at $10 a day." */
+/** "Ask after $2 for one message, stop after $10 a day." */
 function sayPair(limits: Limits, unit: Unit): string {
   const [asks, stops] = pairOf(limits, unit).map((limit) =>
     limit === null || limit === "off" ? undefined : COUNTED[unit].show(limit),
   );
-  if (unit === "requests") {
-    if (asks && stops)
-      return `Ask after ${asks} requests for one message, stop after ${stops} a day.`;
-    if (asks)
-      return `Ask after ${asks} requests for one message. Nothing stops the day.`;
-    if (stops)
-      return `Stop after ${stops} requests a day. Goober doesn't ask before that.`;
-    return COUNTED.requests.nothingStops;
-  }
-  if (asks && stops) return `Ask at ${asks}, stop at ${stops} a day.`;
-  if (asks) return `Ask at ${asks}. Nothing stops the day.`;
-  if (stops) return `Stop at ${stops} a day. Goober doesn't ask before that.`;
-  return "Both are off, so nothing stops spending.";
+  // An amount in dollars says by itself what it is.
+  const what = unit === "requests" ? " requests" : "";
+  if (asks && stops)
+    return `Ask after ${asks}${what} for one message, stop after ${stops} a day.`;
+  if (asks)
+    return `Ask after ${asks}${what} for one message. Nothing stops the day.`;
+  if (stops)
+    return `Stop after ${stops}${what} a day. Goober doesn't ask before that.`;
+  return COUNTED[unit].nothingStops;
 }
 
 export const sayLimits = (

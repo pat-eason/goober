@@ -30,7 +30,7 @@ export const PLACE_NAMES: Readonly<Record<PlaceId, string>> = {
 
 /** Which plans there are. */
 export const PLAN_KINDS = {
-  claude_plan: "Pro, Max, Team or Enterprise",
+  claude_plan: "Pro, Max, Ultra, Team or Enterprise",
   chatgpt: "Plus, Pro, Business or Enterprise",
 } as const;
 
@@ -58,7 +58,7 @@ export const paysWords = (facts: Facts): Record<PlaceId, string> => ({
  * Beside the limits of that plan, before the first reply. Goober can't know any
  * earlier whether the user has turned that on.
  */
-export const EXTRA_USAGE = `If extra usage is on for your ${PLAN_NAMES.claude_plan} account, replies can cost money once the plan is used up. Goober sees that only once it has begun. Then it stops and asks you.`;
+export const USAGE_CREDITS = `If usage credits are on for your ${PLAN_NAMES.claude_plan} account, replies can cost money once the plan is used up. Goober sees that only once it has begun. Then it stops and asks you.`;
 
 /** So far only what is said in the session goes to a plan. */
 export const CANT_READ = (name: string): string =>
@@ -71,12 +71,14 @@ export const theirSettings = (plan: PlanId): string =>
 /** What is kept elsewhere of what agents on that plan read and say. */
 export const STORES = `Goober asks ${TOOL} to keep no transcript. What it stores itself is up to ${TOOL}, and ${COMPANIES.anthropic}'s settings for your account apply.`;
 
-const KINDS = {
+/** There can be one more tomorrow. Then it is only "your Claude plan". */
+const KINDS: Readonly<Record<string, string | undefined>> = {
   pro: "Pro",
   max: "Max",
+  ultra: "Ultra",
   team: "Team",
   enterprise: "Enterprise",
-} as const;
+};
 
 const count = (models: number) =>
   models === 1 ? "1 model" : `${models} models`;
@@ -93,7 +95,7 @@ function claudeWords(fact: Facts["claude_plan"]): Found {
     return { text: `Looking for ${TOOL}`, isSoft: true };
   if (fact.is === "ready")
     return {
-      text: `${TOOL} is signed in with your ${fact.plan ? `${KINDS[fact.plan]} ` : ""}plan.`,
+      text: `${TOOL} is signed in with your ${KINDS[fact.plan ?? ""] ?? PLAN_NAMES.claude_plan} plan.`,
     };
   switch (fact.why) {
     case "missing":

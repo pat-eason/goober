@@ -9,6 +9,7 @@ import { goTo, placeOf } from "../nav/places.ts";
 import { useAction } from "../settings/parts/parts.tsx";
 import { isPlan } from "../settings/providers.ts";
 import { lookForPlan } from "./claude-plan.ts";
+import { noteChosen } from "./first-place.ts";
 import { KeyPanel } from "./key-panel.tsx";
 import { choosePlan, useFacts } from "./place-facts.ts";
 import type { InRow } from "./place-rows.tsx";
@@ -49,13 +50,18 @@ export function usePlaces({
     toButton(id);
   };
 
+  const done = (id: PlaceId) => {
+    noteChosen(id);
+    chosen(id);
+  };
+
   const act = (id: PlaceId, way: Way) => {
     setAt(id);
     void run(async () => {
       switch (way) {
         case "use":
           if (isPlan(id) && !facts[id].chosen) await choosePlan(id, true);
-          return chosen(id);
+          return done(id);
         case "look_again":
           return lookForPlan();
         case "sign_in":
@@ -94,7 +100,7 @@ export function usePlaces({
           saved={() => {
             keysChanged();
             setOpen(undefined);
-            chosen("keys");
+            done("keys");
           }}
           close={() => close("keys")}
         />

@@ -13,11 +13,10 @@ export interface LimitCard {
   /** The name of the setting. */
   id: string;
   name: LimitName;
+  /** One sentence, with the field in the middle of it. */
   label: string;
-  note?: string;
-  /** Around the field. */
-  before?: string;
-  after?: string;
+  before?: "$";
+  after: string;
   /** To begin with. Only a click of the user's makes it a limit. */
   suggested: Limit;
 }
@@ -93,17 +92,17 @@ export const COUNTED: Readonly<Record<Unit, Counting>> = {
       {
         id: "limits.burst_ask",
         name: "burst_ask",
-        label: "Ask me first",
-        note: "When one message and its replies would pass this",
+        label: "Ask me after",
         before: "$",
+        after: "for one message",
         suggested: { micro_usd: 2_000_000 },
       },
       {
         id: "limits.daily_stop",
         name: "daily_stop",
-        label: "Stop for the day",
-        note: "Nothing more is sent until you raise it",
+        label: "Stop after",
         before: "$",
+        after: "a day",
         suggested: { micro_usd: 10_000_000 },
       },
     ],
@@ -127,5 +126,5 @@ export const COUNTS_AS =
   "A reply is one request, and each time an agent looks at files for it is one more.";
 
 /** For the field: the words around it are not read out with it. */
-export const fieldName = ({ label, after }: LimitCard): string =>
-  `${label}, ${after ?? "dollars"}`;
+export const fieldName = ({ label, before, after }: LimitCard): string =>
+  `${label}, ${before ? "dollars " : ""}${after}`;

@@ -100,30 +100,21 @@
   gap: var(--space-2);
 }
 
+/* Each is read as one sentence, with the number in the middle of it. */
+.limits > .card {
+  justify-content: start;
+  gap: var(--space-2);
+}
+
 .limit {
   display: flex;
-  flex: 1 1 200px;
   align-items: center;
   gap: 12px;
   cursor: pointer;
 }
 
 .amount {
-  width: calc(92px * var(--text-scale));
-}
-
-/* These are read as one sentence, with the number in the middle of it. */
-.card:is([data-setting-id^="limits.plan."]) {
-  justify-content: start;
-  gap: var(--space-2);
-}
-
-.card:is([data-setting-id^="limits.plan."]) .limit {
-  flex: none;
-}
-
-.card:is([data-setting-id^="limits.plan."]) .amount {
-  width: calc(64px * var(--text-scale));
+  width: calc(72px * var(--text-scale));
 }
 
 .works {

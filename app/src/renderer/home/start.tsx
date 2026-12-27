@@ -21,7 +21,7 @@ import { isWanted } from "../inbox/view.ts";
 import { explainCode } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
 import { goTo, here, placeOf } from "../nav/places.ts";
-import { PlanInstead } from "../providers/plan-instead.tsx";
+import { KeyOrPlan } from "../providers/plan-instead.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -227,10 +227,13 @@ export function Missing({
         <p className="soft">{text}</p>
       </div>
       <div className="buttons">
-        <ButtonLink weight="main" href={href}>
-          {label}
-        </ButtonLink>
-        {keyless && <PlanInstead agent={keyless} />}
+        {keyless ? (
+          <KeyOrPlan agent={keyless} href={href} label={label} />
+        ) : (
+          <ButtonLink weight="main" href={href}>
+            {label}
+          </ButtonLink>
+        )}
       </div>
     </div>
   );

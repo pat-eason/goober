@@ -4,7 +4,6 @@
 
 import { addressFrom, goTo, HOME, placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
-import { noteChosen } from "../providers/first-place.ts";
 import { PlaceRows } from "../providers/place-rows.tsx";
 import { usePlaces } from "../providers/use-places.tsx";
 import { ButtonLink, Page, Problem } from "../settings/parts/parts.tsx";
@@ -14,8 +13,7 @@ import { chosenThere, WhereInSteps } from "./go-on.tsx";
 export function FirstModels({ from }: { from: readonly string[] }) {
   const { facts, act, rows, busy, problem } = usePlaces({
     from: [HOME, "models", ...from],
-    chosen(id) {
-      noteChosen(id);
+    chosen() {
       // Home knows what is missing next. Whoever came from elsewhere goes back
       // there, by way of the limits: that page leads on when they are chosen.
       chosenThere();

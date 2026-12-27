@@ -28,7 +28,7 @@ import {
 } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { useFacts } from "../providers/place-facts.ts";
-import { EXTRA_USAGE } from "../providers/place-words.ts";
+import { USAGE_CREDITS } from "../providers/place-words.ts";
 import { inUse, isSettled } from "../providers/places.ts";
 import { beginIn, draftOfNew, useWho } from "../session/begin.ts";
 import {
@@ -230,7 +230,7 @@ function Choose({
               {unit === "requests" && (
                 <p className="note">
                   {COUNTS_AS}
-                  {way.onClaude && ` ${EXTRA_USAGE}`}
+                  {way.onClaude && ` ${USAGE_CREDITS}`}
                 </p>
               )}
             </div>
@@ -422,8 +422,7 @@ function AmountCard({
   wrong: boolean;
 }) {
   const amount = useRef<HTMLInputElement>(null);
-  const { id, label, note, before, after } = card;
-  const about = on ? note : "Off";
+  const { id, label, before, after } = card;
   return (
     <div className="card" data-setting-id={id}>
       <label className="limit">
@@ -436,14 +435,10 @@ function AmountCard({
               requestAnimationFrame(() => amount.current?.focus());
           }}
         />
-        <About name={label} {...(about && { note: about })} />
+        <About name={label} {...(!on && { note: "Off" })} />
       </label>
       <div className="buttons">
-        {before && (
-          <span className="soft" aria-hidden="true">
-            {before}
-          </span>
-        )}
+        {before && <span aria-hidden="true">{before}</span>}
         <input
           ref={amount}
           className="input amount"
@@ -455,7 +450,7 @@ function AmountCard({
           value={typed}
           onChange={({ target }) => change({ on, typed: target.value })}
         />
-        {after && <span aria-hidden="true">{after}</span>}
+        <span aria-hidden="true">{after}</span>
       </div>
       {wrong && (
         <Problem>{COUNTED[unit].wrong}, or turn the limit off.</Problem>

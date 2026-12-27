@@ -16,7 +16,7 @@ import {
 } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { useModels } from "./data.ts";
-import { firstOf } from "./first-place.ts";
+import { usualOf } from "./first-place.ts";
 import {
   firstModels,
   type KnownModel,
@@ -227,7 +227,7 @@ export function useUsual(offer: Answer<Offer>): Chosen | undefined {
   const { known, facts, proxied } = offer.value;
   // A plan that has to be signed in to again is still where the user wants to be.
   const place =
-    firstOf(inUse(facts)) ?? PLANS.find((plan) => facts[plan].chosen);
+    usualOf(inUse(facts)) ?? PLANS.find((plan) => facts[plan].chosen);
   if (place === "litellm") {
     const [first = "", ...more] = proxied;
     // Goober knows nothing about these, so it doesn't say which one is right.

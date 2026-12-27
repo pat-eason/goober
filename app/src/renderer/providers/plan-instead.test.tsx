@@ -36,10 +36,11 @@ test("a plan is offered for the models of its own company", () => {
 test("only one that can answer right away", () => {
   // Chosen, and signed out.
   expect(instead("anthropic", "opus-5", {})).toBeUndefined();
-  const looking = { is: "looking", chosen: true } as const;
-  expect(
-    instead("anthropic", "opus-5", { claude_plan: looking }),
-  ).toBeUndefined();
+  const looking = (chosen: boolean) =>
+    instead("anthropic", "opus-5", { claude_plan: { is: "looking", chosen } });
+  expect(looking(false)).toBeUndefined();
+  // It was there when the user chose it.
+  expect(looking(true)).toBe("claude_plan");
 });
 
 test("only with the same model, because nothing else is to change", () => {

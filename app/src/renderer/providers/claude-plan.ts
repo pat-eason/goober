@@ -19,7 +19,7 @@ export interface ClaudePlanState {
   /** Null unless the tool is `ready`. */
   sign_in: "plan" | "none" | "key" | "other" | "unknown" | null;
   /** Null when it is a plan that the engine doesn't know by name. */
-  plan: "pro" | "max" | "team" | "enterprise" | null;
+  plan: "pro" | "max" | "ultra" | "team" | "enterprise" | null;
 }
 
 const ASK = "claude_plan.state" as KnownMethod;

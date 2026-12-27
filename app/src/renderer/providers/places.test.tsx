@@ -13,7 +13,7 @@ const { choicesOf, claudeFact, inUse, mainOf, placeOfProvider } = await import(
 const words = await import("./place-words.ts");
 const { chatGptFact } = await import("./place-facts.ts");
 const { groupsOf, wrongModel } = await import("./offer.ts");
-const { firstOf, noteChosen } = await import("./first-place.ts");
+const { noteChosen, usualOf } = await import("./first-place.ts");
 
 const NOTHING: Facts = {
   claude_plan: { is: "away", why: "missing", chosen: false },
@@ -71,13 +71,21 @@ describe("the four places", () => {
     ).toEqual(["claude_plan"]);
   });
 
-  test("the one chosen first counts for as long as it is used", () => {
-    expect(firstOf([])).toBeUndefined();
-    expect(firstOf(["claude_plan", "keys"])).toBe("claude_plan");
-    noteChosen("keys");
+  test("a new agent begins with a plan, and with the one set up last", () => {
+    expect(usualOf([])).toBeUndefined();
+    expect(usualOf(["claude_plan", "chatgpt"])).toBe("claude_plan");
+    noteChosen("chatgpt");
+    expect(usualOf(["claude_plan", "chatgpt", "keys"])).toBe("chatgpt");
     noteChosen("claude_plan");
-    expect(firstOf(["claude_plan", "keys"])).toBe("keys");
-    expect(firstOf(["claude_plan"])).toBe("claude_plan");
+    expect(usualOf(["claude_plan", "chatgpt"])).toBe("claude_plan");
+    // A key costs money for every reply, also when it came last.
+    noteChosen("keys");
+    expect(usualOf(["claude_plan", "keys"])).toBe("claude_plan");
+    expect(usualOf(["keys", "litellm"])).toBe("keys");
+    noteChosen("litellm");
+    expect(usualOf(["keys", "litellm"])).toBe("litellm");
+    // One that isn't used any more says nothing.
+    expect(usualOf(["keys"])).toBe("keys");
   });
 
   test("each provider belongs to one of them", () => {
@@ -139,7 +147,7 @@ describe("what is said about them", () => {
       ...all,
       ...Object.values(words.WAY_WORDS),
       ...Object.values(words.PLACE_NAMES),
-      words.EXTRA_USAGE,
+      words.USAGE_CREDITS,
       words.STORES,
       words.CANT_READ("Margo"),
     ].join("\n");
@@ -152,6 +160,21 @@ describe("what is said about them", () => {
     const { keys, litellm, chatgpt, claude_plan } = words.foundWords(NOTHING);
     expect([keys, litellm, chatgpt]).toEqual([undefined, undefined, undefined]);
     expect(claude_plan?.isSoft).toBe(true);
+  });
+
+  test("a plan that Goober doesn't know by name is still theirs", () => {
+    const said = (plan: string | null) =>
+      words.foundWords({
+        ...NOTHING,
+        claude_plan: { ...ON_MAX, plan: plan as "max" | null },
+      }).claude_plan?.text;
+    expect(said("ultra")).toBe(
+      "Claude Code is signed in with your Ultra plan.",
+    );
+    for (const plan of [null, "something_new"])
+      expect(said(plan)).toBe(
+        "Claude Code is signed in with your Claude plan.",
+      );
   });
 
   test("a plan in trouble says which, and one in use says nothing", () => {
