@@ -76,6 +76,8 @@ interface Said {
   unknown: string[];
   /** What the last reply on the Claude plan has found out. */
   used_up: ClaudePlanState["used_up"];
+  /** So often the tool is being asked right now. */
+  looking: number;
   round: Round;
   /** What the user has chosen, once the engine has something else. */
   dollars: { burst_ask: unknown; daily_stop: unknown } | undefined;
@@ -136,6 +138,7 @@ export class Plans {
         silent: [],
         unknown: [],
         used_up: null,
+        looking: 0,
         round: {},
         dollars: undefined,
         hidden: [],
@@ -198,7 +201,9 @@ export class Plans {
           case "claude_plan.state": {
             if (said.unknown.includes("claude_plan"))
               return { error: { code: "unknown_method", message: "" } };
+            said.looking += 1;
             const { result, error } = await ask();
+            said.looking -= 1;
             if (error) return { error };
             return { result: { ...result, used_up: said.used_up } };
           }
@@ -320,8 +325,13 @@ export class Plans {
     return this.#set({ answers: { [method]: answer } });
   }
 
-  /** What the engine finds from now on. */
+  /** What the engine finds from now on, and not what it is asking for now. */
   async claude(state: ClaudePlanState): Promise<void> {
+    await this.#goober.app.evaluate(async () => {
+      const { said } = globalThis as unknown as { said: Said };
+      while (said.looking > 0)
+        await new Promise((later) => setTimeout(later, 20));
+    });
     await this.#set({ used_up: state.used_up });
     await new ClaudeTool(this.#goober).is(state);
   }

@@ -88,7 +88,7 @@ test("streaming: a reply grows in place, and what is stored in the end changes n
   const { session, margo } = await ws.talk();
   const page = await open(ws, session);
   await expect(
-    page.getByText("Nothing is sent, and nothing costs anything"),
+    page.getByText("No agent reads or answers anything until you write."),
   ).toBeVisible();
   await ws.script([{ text: ["# One\n\nFirst *part*, "], open: true }]);
   await send(page, "Tell me");
