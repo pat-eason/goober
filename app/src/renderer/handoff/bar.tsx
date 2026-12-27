@@ -180,8 +180,12 @@ function ToStart({ session, state, choice, isRead }: BarProps) {
   const { problem, run } = useAction();
   const isReady = stage.is === "ready" && shown !== undefined;
   const words = useWords(state, choice);
-  const news = isReady ? newsOf(state, choice) : undefined;
+  // What is different is known with the next preview. What came of a click is not
+  // to wait for that.
+  const isKnown = isReady || state.news?.is !== "changed";
+  const news = isKnown ? newsOf(state, choice) : undefined;
   const leadsOn = isReady && !isRead;
+  const says = news === undefined || !isReady;
   return (
     <>
       <Says
@@ -193,9 +197,9 @@ function ToStart({ session, state, choice, isRead }: BarProps) {
           <p key={each}>{each}</p>
         ))}
         {problem !== undefined && <p>{problem}</p>}
-        {(news === undefined || leadsOn) && (
+        {(says || leadsOn) && (
           <p>
-            {news === undefined && words} {leadsOn && BAR.below}
+            {says && words} {leadsOn && BAR.below}
           </p>
         )}
       </Says>

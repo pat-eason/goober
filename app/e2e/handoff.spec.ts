@@ -168,6 +168,11 @@ test("handoff_no_accident: only a click that was meant for Start starts somethin
   await it.field.fill("Build that.");
   await it.button("Done writing").dblclick();
   await it.isReady();
+  // The second one can also come late, if this Mac is set to wait longer for it.
+  await it.start.hover();
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await it.isReady();
   // A key that is held on the way there.
   await it.button("Edit").click();
   await it.button("Done writing").focus();
@@ -550,13 +555,19 @@ test("handoff_engine_gone: after a lost answer it says what there is, and starts
   process.kill(pid, "SIGSTOP");
   await it.start.click();
   await it.is("starting");
+  const next = await holdBack(ws.goober, "handoff.preview");
   process.kill(pid, "SIGKILL");
+  // It says so as soon as it knows, and not only with the next preview.
   await expect(it.news).toContainText(
     "nothing runs because of that click",
     // The app starts another engine first.
     { timeout: 120_000 },
   );
+  await it.is("asking");
+  await expect(it.start).toHaveAttribute("aria-disabled", "true");
+  await next.letThrough();
   await it.isReady();
+  await expect(it.news).toContainText("nothing runs because of that click");
   expect(await it.runs()).toEqual([]);
   expect(await it.text()).toContain(ANSWER);
   await it.start.click();
