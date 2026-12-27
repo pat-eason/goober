@@ -17,6 +17,7 @@ use goober_store::Id;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::claude_plan::stand_in::StandIn;
 use super::clock::Clock;
 use super::{Chat, settings};
 use crate::connection::AppOrigin;
@@ -273,6 +274,11 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     let it = chat.clone();
     registry.method("fake.today", move |_: AppOrigin, params: Today| {
         it.inner.till.set_clock(Arc::new(params));
+        async { Ok::<_, ErrorBody>(Empty {}) }
+    });
+    let it = chat.clone();
+    registry.method("fake.claude_plan", move |_: AppOrigin, params: StandIn| {
+        it.inner.claude_plan.stand_in(params);
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     let it = chat.clone();

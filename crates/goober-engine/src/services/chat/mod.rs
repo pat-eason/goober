@@ -12,6 +12,7 @@
 //! - `till` is the only way to a provider, and keeps the books.
 //! - `drafts` asks an agent for a text that is not part of the conversation.
 //! - `documents` is what an agent can do with plan documents. No reply uses it yet.
+//! - `claude_plan` is the program of the user's that answers for their Claude plan.
 //! - `messages` reads all of it back, and `purge` deletes it.
 //! - `context_meter` says how much each agent has to read by now.
 //! - `merges` reads what came out of threads. Ending a thread is the business of
@@ -31,6 +32,7 @@
 //! chase.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -40,6 +42,7 @@ use goober_protocol::chat::{
     ContinueBurst, ListMessages, ModelName, PurgeText, SendMessage, SetLimits, SetPlanLimits,
     SetPrice,
 };
+use goober_protocol::claude_plan::SetClaudePlan;
 use goober_protocol::context_meter::ReadContext;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::ById;
@@ -53,6 +56,7 @@ use crate::subscriptions::Subscriptions;
 
 use super::workspace::WorkspaceError;
 
+mod claude_plan;
 mod clock;
 mod context_meter;
 #[cfg_attr(not(test), expect(dead_code, reason = "for replies with tools"))]
@@ -88,6 +92,7 @@ pub(crate) use settings::{BURST_ASK, DAILY_STOP, PLAN_BURST, PLAN_DAILY};
 pub(super) use settings::{day_limit, day_limit_since, plan_day_limit, prices as model_prices};
 pub(super) use till::{Today, reached};
 
+use claude_plan::PlanProgram;
 use history::Recorded;
 use runner::Traffic;
 use till::Till;
@@ -116,13 +121,20 @@ struct Inner {
     /// agent the size of its prompt goes by the books then, and the money that
     /// is set aside for it goes by an estimate of all of it.
     known: Mutex<HashMap<(Id, Id), KnownPrefixes>>,
+    claude_plan: PlanProgram,
 }
 
 impl Chat {
-    pub(crate) fn new(database: Database, subscriptions: Subscriptions, secrets: Secrets) -> Self {
+    pub(crate) fn new(
+        database: Database,
+        subscriptions: Subscriptions,
+        secrets: Secrets,
+        data_dir: &Path,
+    ) -> Self {
         let till = Till::new(database.clone(), secrets, Arc::new(clock::SystemClock));
         Self {
             inner: Arc::new(Inner {
+                claude_plan: PlanProgram::new(database.clone(), data_dir),
                 database,
                 subscriptions,
                 till,
@@ -223,6 +235,8 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     on.add("limits.set", |it, p: SetLimits| async move { it.set_limits(USER, p).await });
     on.add("limits.get_plan", |it, _: Empty| async move { it.plan_limits().await });
     on.add("limits.set_plan", |it, p: SetPlanLimits| async move { it.set_plan_limits(USER, p).await });
+    on.add("claude_plan.state", |it, _: Empty| async move { it.claude_plan().await });
+    on.add("claude_plan.set_enabled", |it, p: SetClaudePlan| async move { it.set_claude_plan(USER, p).await });
     on.add("price.get", |it, p: ModelName| async move { it.price(p).await });
     on.add("price.set", |it, p: SetPrice| async move { it.set_price(USER, p).await });
     on.add("usage.today", |it, _: Empty| async move { it.usage_today().await });

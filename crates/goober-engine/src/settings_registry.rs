@@ -156,6 +156,8 @@ pub(crate) const AUTH_NOT_NEEDED: &str = "not_needed";
 
 /// Whether agents may use the user's ChatGPT plan.
 pub(crate) const CHATGPT_ENABLED: &str = "providers.chatgpt.enabled";
+/// Whether agents may use the user's Claude plan.
+pub(crate) const CLAUDE_PLAN_ENABLED: &str = "providers.claude_plan.enabled";
 
 /// Where the app opens. An id and no name, because a name would stay in the log
 /// when what it belongs to is deleted.
@@ -244,6 +246,9 @@ pub const SETTINGS: &[Spec] = &[
     // Off: no request is sent with the sign-in with ChatGPT, and none to renew
     // it. The user stays signed in.
     Spec::new(CHATGPT_ENABLED, Models, switch(true)).user_only(),
+    // Off until the user says so. The sign-in is in a program of theirs, and
+    // Goober starts that for no reply before.
+    Spec::new(CLAUDE_PLAN_ENABLED, Models, switch(false)).user_only(),
 
     // Only so that they are in the list. The chat keeps these, and nobody but
     // the chat reads or writes them.

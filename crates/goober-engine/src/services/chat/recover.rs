@@ -16,6 +16,7 @@ use super::turn::{ENGINE_STOPPED, PART};
 impl Chat {
     /// For the engine to call once, before it serves anybody.
     pub(crate) async fn recover(&self) -> Result<(), StoreError> {
+        self.inner.claude_plan.tidy_up().await;
         self.mend(None).await
     }
 
