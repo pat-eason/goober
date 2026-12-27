@@ -4,6 +4,7 @@
 import type { Session, TaskCheck } from "@goober/protocol";
 import { type ReactNode, useRef, useSyncExternalStore } from "react";
 import { Amount } from "../chat/cost.tsx";
+import { Skeleton } from "../chat/thinking.tsx";
 import { plainName } from "../identifiers/names.tsx";
 import { explainCode, explainUndone, hasCode } from "../nav/data/problems.ts";
 import { sessionsSettled, useAll } from "../nav/data/workspace.ts";
@@ -94,7 +95,12 @@ export function Compare({ session: { id } }: { session: Session }) {
       break;
     }
     case "comparing":
-      text = <p role="status">{CHECK.isGoingOn(nameOf(now.agent))}</p>;
+      text = (
+        <>
+          <p role="status">{CHECK.isGoingOn(nameOf(now.agent))}</p>
+          <Skeleton lines={2} />
+        </>
+      );
       closes = undefined;
       break;
     case "over":

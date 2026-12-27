@@ -19,6 +19,8 @@ export const paper: Palette = {
     raised: "#dfe4ec",
     well: "#f1f3f7",
     "well-edge": "#c5ccd6",
+    own: "#dde8fb",
+    "own-edge": "#bcd0f3",
     ink: "#1b1d22",
     "ink-soft": "#555b67",
     action: "#1b1d22",

@@ -1,0 +1,53 @@
+/* Lines without words, and a light that goes over all of them together. Whoever
+   has turned on Reduce motion gets the lines as they are: see tokens.css. */
+.skeleton {
+  display: grid;
+  gap: 10px;
+  max-width: 460px;
+  padding-block: 7px;
+}
+
+.skeleton > span {
+  height: 9px;
+  overflow: hidden;
+  background: var(--color-raised);
+  border-radius: 5px;
+}
+
+.skeleton > span:nth-child(1) {
+  width: 92%;
+}
+
+.skeleton > span:nth-child(2) {
+  width: 100%;
+}
+
+.skeleton > span:nth-child(3) {
+  width: 58%;
+}
+
+/* As wide in each of them, so it is one light and not three. */
+.skeleton > span::after {
+  display: block;
+  width: 460px;
+  height: 100%;
+  background: linear-gradient(
+    100deg,
+    transparent 25%,
+    var(--color-card-edge-strong) 50%,
+    transparent 75%
+  );
+  transform: translateX(-100%);
+  animation: thinks 1.6s ease-in-out infinite;
+  content: "";
+}
+
+@keyframes thinks {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.thinking-time {
+  font-variant-numeric: tabular-nums;
+}

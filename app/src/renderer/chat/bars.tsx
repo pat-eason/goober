@@ -23,6 +23,7 @@ import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
 import type { Participant } from "./composer.tsx";
 import type { Conversation, Line } from "./data/conversation.ts";
+import { useHasWords } from "./data/talk.ts";
 
 const names = new Intl.ListFormat("en");
 const nameOf = ({ agent }: Participant) => plainName(agent.name);
@@ -40,20 +41,24 @@ export function Writing({
   conversation,
   burst,
   now,
+  reply,
   next,
 }: {
   conversation: Conversation;
   burst: Burst;
   now: Participant | undefined;
+  /** The one that is being written. */
+  reply: string | undefined;
   next: readonly Participant[];
 }) {
   const { busy, problem, run } = useAction("Not stopped.");
+  const hasBegun = useHasWords(conversation, reply ?? "");
   const [first, ...rest] = next;
   const after = now ? next : rest;
   const who = now
-    ? `${nameOf(now)} is writing.`
+    ? `${nameOf(now)} is ${hasBegun ? "writing" : "thinking"}.`
     : first
-      ? `${nameOf(first)} is about to answer.`
+      ? `${nameOf(first)} is thinking.`
       : "Goober is finishing this.";
   return (
     <div className="bar" data-bar="writing">

@@ -48,7 +48,10 @@ export function fill(
   // the softer text could not be read there, it stands out less.
   const raised =
     under(ink_soft, (less) => mix(given.raised, card, less)) ?? card;
-  const grounds = [ground, panel, card, raised];
+  // Links and the softer text are on it too, and the engine knows nothing of it.
+  const own =
+    under(ink_soft, (less) => mix(card, track, 0.2 * (1 - less))) ?? card;
+  const grounds = [ground, panel, card, raised, own];
   const more = (share: number) => mix(panel, ink, share);
   const printed = legible(like.colors["code-plain"], [ground], TEXT, ink);
   // Text that is selected in a terminal is on this one.
@@ -80,6 +83,8 @@ export function fill(
       raised,
       well: ground,
       "well-edge": more(0.22),
+      own,
+      "own-edge": mix(own, track, 0.2),
       ink,
       "ink-soft": ink_soft,
       action: like.colors.action,

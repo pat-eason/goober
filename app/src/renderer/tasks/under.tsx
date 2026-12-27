@@ -16,6 +16,7 @@ import type {
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Markdown } from "../chat/text/markdown.ts";
 import { Plain, Text } from "../chat/text/text.tsx";
+import { Skeleton } from "../chat/thinking.tsx";
 import { plainName, written } from "../identifiers/names.tsx";
 import { useOne } from "../nav/data/workspace.ts";
 import { DownIcon } from "../shell/icons.tsx";
@@ -84,7 +85,10 @@ export function MessageWithTasks({
           session={session}
         />
       ) : (
-        <p className="under-line task-soft">{SUGGESTION.isComing(name)}</p>
+        <div className="under-line task-soft">
+          <p>{SUGGESTION.isComing(name)}</p>
+          <Skeleton lines={2} />
+        </div>
       )}
     </>
   );

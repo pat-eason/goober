@@ -5,6 +5,7 @@
 // `buttons` and `begins`. This knows nothing about who uses them.
 
 import {
+  type Burst,
   LIMITS,
   type Message,
   type Project,
@@ -56,7 +57,13 @@ import {
 } from "./data/talk.ts";
 import { JoinedNotice, join } from "./join.tsx";
 import { Log, type LogHandle } from "./log.tsx";
-import { type Extras, MessageItem, UnsentItem, Waiting } from "./message.tsx";
+import {
+  type Extras,
+  MessageItem,
+  Soon,
+  UnsentItem,
+  Waiting,
+} from "./message.tsx";
 import { LinkQuestion } from "./text/link.tsx";
 import { Members } from "./text/text.tsx";
 
@@ -329,6 +336,7 @@ function Open({
                 Goober can't read this conversation right now. It keeps trying.
               </p>
             )}
+            <Next conversation={conversation} participants={all} lead={lead} />
             {waiting.map((message, at) => (
               <Waiting
                 key={message.id}
@@ -383,16 +391,49 @@ function Open({
   );
 }
 
-/** What is going on in this line, or what the engine wants to know. */
-function Going({
-  conversation,
-  participants,
-  lead,
-}: {
+interface Talkers {
   conversation: Conversation;
   participants: readonly Participant[];
   lead: Participant | undefined;
-}) {
+}
+
+/** Who writes now, and who comes after that. */
+function answering(
+  { conversation, participants, lead }: Talkers,
+  burst: Burst,
+) {
+  const replies = conversation.replies();
+  const last = replies.at(-1);
+  const asked = conversation.message(burst.message_id ?? "")?.message;
+  return {
+    last: last?.state === "streaming" ? last : undefined,
+    next: stillToAnswer(
+      written(asked?.body),
+      participants,
+      lead,
+      replies.map(({ agent_id, body, state }) => ({
+        agent: agent_id ?? "",
+        // A mention counts once the reply has ended, and as one that was good.
+        text: state === "complete" ? written(body) : null,
+      })),
+    ),
+  };
+}
+
+/** The agent whose turn it is, until its reply has begun. */
+function Next(line: Talkers) {
+  const { burst } = useShown(line.conversation);
+  if (burst?.state !== "running") return null;
+  const {
+    last,
+    next: [first],
+  } = answering(line, burst);
+  return last || !first ? null : <Soon key={first.id} agent={first.id} />;
+}
+
+/** What is going on in this line, or what the engine wants to know. */
+function Going(line: Talkers) {
+  const { conversation, participants } = line;
   const { burst } = useShown(conversation);
   if (!burst) return null;
   const find = (id: string | null) =>
@@ -409,26 +450,14 @@ function Going({
       />
     );
   }
-  const replies = conversation.replies();
-  const last = replies.at(-1);
-  const now = last?.state === "streaming" ? find(last.agent_id) : undefined;
-  const asked = conversation.message(burst.message_id ?? "")?.message;
-  const next = stillToAnswer(
-    written(asked?.body),
-    participants,
-    lead,
-    replies.map(({ agent_id, body, state }) => ({
-      agent: agent_id ?? "",
-      // A mention counts once the reply has ended, and as one that was good.
-      text: state === "complete" ? written(body) : null,
-    })),
-  );
+  const { last, next } = answering(line, burst);
   return (
     <Writing
       key={burst.id}
       conversation={conversation}
       burst={burst}
-      now={now}
+      now={last && find(last.agent_id)}
+      reply={last?.id}
       next={next}
     />
   );
