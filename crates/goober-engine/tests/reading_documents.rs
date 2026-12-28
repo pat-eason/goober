@@ -303,9 +303,8 @@ fn a_switch_of_its_own() {
         let all = more.iter().chain(&TOOLS);
         all.map(|it| (*it).to_owned()).collect()
     };
-    // The engine that people have does not let anybody read files so far, whatever
-    // they say. That does not stand in the way of documents.
-    garden.may_read(true);
+    // Nobody may read a file here. That does not stand in the way of documents.
+    garden.may_read(false);
     assert_eq!(offered(&mut garden, "ben"), nothing);
     assert_eq!(offered(&mut garden, "ana"), (both(&[]), true, true));
     let ben = garden.may_plan(1, true);
@@ -315,6 +314,7 @@ fn a_switch_of_its_own() {
     assert_eq!(offered(&mut garden, "ben"), nothing);
 
     // With files there is both, or one of them.
+    garden.may_read(true);
     garden.can_read("Peas go first.\n");
     let files = ["list_files", "read_file", "search_files"];
     assert_eq!(offered(&mut garden, "ana"), (both(&files), true, false));
