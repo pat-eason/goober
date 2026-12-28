@@ -243,7 +243,7 @@ function Whole({
   project: string;
 }) {
   const { text, tasks, start, document } = kickoff;
-  const without = startedWithout(kickoff);
+  const without = startedWithout(kickoff, send !== undefined);
   const isWhole = text !== null;
   // What has changed since is told of each. Of the others all is in the text.
   const told = isWhole

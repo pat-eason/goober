@@ -30,6 +30,7 @@ export function WaitingPage({
 }: Pick<PanelProps, "session" | "back"> & { of: HandoffSend }) {
   const run = useRuns().get(then.id) ?? then;
   const { tool } = run;
+  const { offered } = useKept(session.id);
   const pieces = useMemo(() => piecesOf(text ?? ""), [text]);
   const { busy, problem, run: act } = useAction();
   return (
@@ -42,11 +43,17 @@ export function WaitingPage({
         <h2 tabIndex={-1}>{WAITING.title(tool)}</h2>
         <p className="plan-covers">{WAITING.lead}</p>
       </header>
-      <WholeText pieces={pieces} />
+      {/* Where it was before the click, so that nothing moves for that. */}
+      <div className="handoff-sides">
+        <div className="handoff-main">
+          <WholeText pieces={pieces} />
+        </div>
+      </div>
       <BarBox>
         <Says title={`${waitsFor(send.reason, nameOf(tool))}.`}>
           {problem !== undefined && <p>{problem}</p>}
           {plan_changed && <p>{WAITING.planChanged}</p>}
+          {offered && <p>{WAITING.next}</p>}
           <p>{OPEN.typed}</p>
         </Says>
         <Does>
@@ -60,11 +67,12 @@ export function WaitingPage({
           <Button onClick={() => void showRun(run)}>{show(tool)}</Button>
           {NEEDS_A_WORD.includes(send.reason) && (
             <Button
+              weight="main"
               busy={busy}
               onClick={() =>
                 void act(async () => {
                   const { state } = await sendNow(send);
-                  if (state === "sent") await openBeside(session.id, run);
+                  if (state === "sent") await openBeside(session.id, run, true);
                 })
               }
             >
@@ -121,7 +129,7 @@ export function WaitsHere({ session: { id } }: { session: Session }) {
           {" "}
           <button
             type="button"
-            className="plan-link"
+            className="plan-link handoff-dismiss"
             onClick={() => briefs.change(id, { waits: undefined })}
           >
             {WAITING.dismiss}

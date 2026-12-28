@@ -332,7 +332,10 @@ function ToHandOff({
                   choose={(isTaken) =>
                     change(
                       isTaken
-                        ? withText(kept, kept.offered)
+                        ? {
+                            ...withText(kept, kept.offered),
+                            document: undefined,
+                          }
                         : { offered: undefined },
                     )
                   }

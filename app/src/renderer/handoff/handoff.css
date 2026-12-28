@@ -362,6 +362,10 @@
   display: none;
 }
 
+.handoff-dismiss {
+  margin-inline-start: var(--space-2);
+}
+
 /* What was asked for before ---------------------------------------------------------- */
 
 .handoff-builds,

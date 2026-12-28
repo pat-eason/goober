@@ -50,9 +50,12 @@ const begin = (session: string) => handoffOf(session).leave();
  */
 function useIsNext(session: string): boolean | undefined {
   const atWork = useAtWork(session);
-  const isWaiting = waitingIn(useSends(session)) !== undefined;
-  return atWork && atWork.length === 0 && !isWaiting;
+  return atWork && atWork.length === 0;
 }
+
+/** One at a time. The top of the plan says what waits, and leads there. */
+const useIsWaiting = (session: string): boolean =>
+  waitingIn(useSends(session)) !== undefined;
 
 /** At the top of the plan. The other tool is there as well, if it can be used. */
 export const FromPlan: HandoffStep["Action"] = ({
@@ -63,6 +66,7 @@ export const FromPlan: HandoffStep["Action"] = ({
 }) => {
   const { tool, other } = useKnownTools(project);
   const isNext = useIsNext(session.id);
+  if (useIsWaiting(session.id)) return null;
   return (
     <div className="handoff-way">
       <Button
@@ -107,6 +111,7 @@ export const OfDocument: NonNullable<HandoffStep["OfDocument"]> = ({
   const { tool } = useKnownTools(project);
   const isNext = useIsNext(id);
   const isAgain = isNext === false;
+  if (useIsWaiting(id)) return null;
   return (
     <Button
       weight={isNext ? "main" : "second"}

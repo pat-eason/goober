@@ -486,14 +486,18 @@ export function askedFor(
   return parts.length === 0 ? "Without any task." : `${and.format(parts)}.`;
 }
 
-/** What was in the plan and not in it. Undefined when nothing was. */
-export function startedWithout({
-  skipped,
-  left_out: left,
-}: Pick<RunKickoff, "skipped" | "left_out">): string | undefined {
-  if (skipped) return "It was started without a task list.";
+/**
+ * What was in the plan and not in it. Undefined when nothing was. `isSent`: it was open
+ * already, and wasn't started with this.
+ */
+export function startedWithout(
+  { skipped, left_out: left }: Pick<RunKickoff, "skipped" | "left_out">,
+  isSent = false,
+): string | undefined {
+  const it = isSent ? "It got this" : "It was started";
+  if (skipped) return `${it} without a task list.`;
   if (left === 0) return undefined;
-  return `It was started without ${left === 1 ? "one open task" : `${left} open tasks`} of the plan. ${left === 1 ? "It" : "They"} stayed on the list.`;
+  return `${it} without ${left === 1 ? "one open task" : `${left} open tasks`} of the plan. ${left === 1 ? "It" : "They"} stayed on the list.`;
 }
 
 /** On a task: which builds had it. */
@@ -722,6 +726,8 @@ export const WAITING = {
   /** The user saw that text, and any other nobody has read. */
   planChanged:
     "Something in the plan has changed since. It gets the text as it is here.",
+  /** The user has come here with another message meanwhile. */
+  next: "The message you picked since then comes after this one.",
   back: "Take it back",
   now: "Send it now",
   /** At the top of the plan. */

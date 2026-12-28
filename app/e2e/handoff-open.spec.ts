@@ -174,8 +174,22 @@ test("send_to_running_tool: for one at work it waits, can be taken back, and goe
   await expect(it.atWork).toHaveText([
     "What you handed off goes when Claude Code has finished. See it",
   ]);
+  // One at a time, so nothing else leads there.
+  await expect(it.fromPlan).toHaveCount(0);
   await it.atWork.getByRole("button", { name: "See it" }).click();
   await it.is("waits");
+  // Another message is picked. It takes nobody's place.
+  await it.show();
+  await it.message("Two clicks").hover();
+  await it
+    .message("Two clicks")
+    .getByRole("button", { name: "Hand off from this message" })
+    .click();
+  await it.is("waits");
+  await expect(it.news).toContainText(
+    "The message you picked since then comes after this one.",
+  );
+  expect(await it.text()).toBe(shown);
 
   // Its turn is over, and nobody has to press anything.
   await finishes(run);
@@ -262,6 +276,32 @@ test("send_to_running_tool: of several it is the one used last, by its name", as
   expect(await gotBy(ws, await nextOf(ws, first))).toContain(ANSWER);
   const { terminal_id } = await ws.call("coding_run.get", { id: second.id });
   expect(terminal_id).toBe(second.terminal);
+
+  // Then it is the other one's turn. Its tab comes to the pane beside the plan, and
+  // before the one that is shown there.
+  const { tabs } = new Desk(ws, it.project, it.session);
+  await expect(tabs).toHaveCount(3);
+  const next = await nextOf(ws, first);
+  await expect.poll(() => next.state()).toBe("working");
+  await isDone(next);
+  // It is on display, so that it is done is seen, which counts as a look at it.
+  await expect.poll(() => next.state()).toBe("idle");
+  await works(second);
+  await isDone(second);
+  await it.fromPlan.click();
+  await it.isReady();
+  await expect(it.news).toContainText(/This goes to .?Tidy the docs.?\./);
+  await expect(buttons(it)).toHaveText([
+    "Show Claude Code",
+    NEW,
+    "Send to Claude Code",
+  ]);
+  await it.send.click();
+  await it.hasStarted();
+  await nextOf(ws, second);
+  await expect(tabs).toHaveCount(4);
+  await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "false");
 });
 
 test("send_to_running_tool: only for the tool that was chosen, and only while it is there", async ({

@@ -39,6 +39,7 @@ test("of several it says which one, by the name in its tab or by its time", () =
   expect(offer(several, false, "“Fix the cart”")?.words[0]).toBe(
     "Several are open. This goes to “Fix the cart”.",
   );
+  expect(offer(several)).toMatchObject({ another: true, show: true });
   expect(offer(several)?.words[0]).toMatch(
     /^Several are open\. This goes to the one that was started .+\.$/,
   );

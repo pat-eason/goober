@@ -91,6 +91,9 @@ test("handoff_copy: a build is told by its tool, its time and what was in it", (
   const without = (skipped: boolean, left_out: number) =>
     startedWithout({ skipped, left_out });
   expect(without(true, 0)).toBe("It was started without a task list.");
+  expect(startedWithout({ skipped: true, left_out: 0 }, true)).toBe(
+    "It got this without a task list.",
+  );
   expect(without(false, 0)).toBeUndefined();
   expect(without(false, 1)).toBe(
     "It was started without one open task of the plan. It stayed on the list.",

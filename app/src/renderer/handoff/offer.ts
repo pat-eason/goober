@@ -40,7 +40,8 @@ export function offerOf(
       words: [...which, ...(isInterrupted ? [OPEN.goesOn] : []), OPEN.typed],
       send: OPEN.send(tool),
       another: isFree,
-      show: false,
+      // Of several, somebody may want to see which one it is.
+      show: open.is_one_of_several,
     };
   }
   if (canSend) {

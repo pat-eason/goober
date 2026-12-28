@@ -240,8 +240,9 @@ export async function beginWithThread(
 export function take(session: string, brief: Brief): void {
   const document = undefined;
   const kept = briefs.of(session);
-  // What waits for a tool can come back, and has to be here then.
-  if (isWritten(kept) || kept.waits !== undefined)
+  // What waits for a tool can come back, and all of it has to be here then.
+  if (kept.waits !== undefined) briefs.change(session, { offered: brief });
+  else if (isWritten(kept))
     briefs.change(session, { document, offered: brief });
   else briefs.change(session, { document, brief, writing: undefined });
 }

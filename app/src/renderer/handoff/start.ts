@@ -11,7 +11,7 @@ import { usualSize } from "../terminal/emulator/view.ts";
 import type { Area } from "../workarea/data/area.ts";
 import { areaOf, roomOnDisplay } from "../workarea/data/areas.ts";
 import { readRuns } from "../workarea/data/runs.ts";
-import { tabFor } from "../workarea/layout/tree.ts";
+import { showTab, tabFor } from "../workarea/layout/tree.ts";
 import {
   checkRoom,
   type OpenWhere,
@@ -80,7 +80,7 @@ export async function sendToOpen(session: string): Promise<void> {
     return;
   }
   briefs.forget(session);
-  await openBeside(session, run);
+  await openBeside(session, run, true);
   backToPlan(session, run);
 }
 
@@ -107,10 +107,15 @@ const isNotToldAll = (
 ): since is HandoffDecisions =>
   since !== undefined && since.decided.length + since.open.length > 0;
 
-/** Its tab comes to the front of its pane, and takes no keyboard. */
+/**
+ * Its tab is there then, and takes no keyboard. With `isFront` it comes before what its
+ * pane shows. That is for one that was open already: the user has worked with it, and has
+ * just told it something.
+ */
 export async function openBeside(
   session: string,
   { id }: CodingRun,
+  isFront = false,
 ): Promise<void> {
   const area = areaOf({ session });
   try {
@@ -118,6 +123,11 @@ export async function openBeside(
       area,
       keyboard: false,
       behind: true,
+    });
+    if (!isFront) return;
+    await area.change((now) => {
+      const tab = tabFor(now, { kind: "coding_run", ref: id });
+      return tab ? showTab(now, tab.id) : now;
     });
   } catch (error) {
     // One that was open can have its tab in another session. Nobody is taken there: the
