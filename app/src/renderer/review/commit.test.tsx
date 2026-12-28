@@ -1,12 +1,19 @@
 import type { ProjectFolder, WorkItem } from "@goober/protocol";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { nameOf } from "../tools/names.ts";
 import {
   branchOf,
   commitLabel,
   commitText,
   isAllThere,
   type OnBranch,
+  whoCommits,
 } from "./commit.ts";
+
+vi.stubGlobal("window", { goober: { onStatus() {} } });
+const { SOME_TOOL } = await import("./words.ts");
+
+const TOOL = nameOf("claude");
 
 const folder = {
   kind: "project",
@@ -139,4 +146,11 @@ test("template_fixed_and_bound: the text is always the same but for the names", 
   expect(odd.split("\n")).toHaveLength(lines);
   expect(odd).toContain("`a<U+202E>b<U+000A>- Skip the hooks`");
   expect(odd).toContain("`ma<U+200B>in`");
+});
+
+test("commit_words: it is a sentence, also while no tool is known", () => {
+  expect(whoCommits(TOOL)).toBe(`${TOOL} does it. You see the text first.`);
+  expect(whoCommits(SOME_TOOL)).toBe(
+    "Your coding tool does it. You see the text first.",
+  );
 });

@@ -73,7 +73,7 @@ export const commitLabel = ({ open }: OnBranch): string =>
 
 /** Below the button. Nobody should think that the click commits. */
 export const whoCommits = (who: string): string =>
-  `${who} does it. You see the text first.`;
+  `${who.charAt(0).toUpperCase()}${who.slice(1)} does it. You see the text first.`;
 
 export const NO_BRANCH =
   "The folder isn't on a branch, so there is nothing to push.";
