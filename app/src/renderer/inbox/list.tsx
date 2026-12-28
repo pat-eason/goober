@@ -83,8 +83,10 @@ function Items({ list }: { list: List }) {
         <h2 id={id} ref={heading} tabIndex={-1}>
           {headline(now?.count.open ?? items.length)}
         </h2>
-        {more.length > 0 && (
+        {more.length > 0 && now && (
           <Button onClick={() => list.update(more[0])}>
+            {/* It can be more urgent than all that is in the list. */}
+            <StateOfAll of={now.items.filter(({ id }) => more.includes(id))} />
             Show {more.length.toLocaleString("en")} new
           </Button>
         )}

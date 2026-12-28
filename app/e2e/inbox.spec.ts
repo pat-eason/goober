@@ -594,7 +594,10 @@ test("inbox_still: nothing that comes in moves anything or takes the keyboard", 
   await expect(box(page)).toBeFocused();
   await expect(linesOn(page)).toHaveCount(0);
 
-  await listOn(page).getByRole("button", { name: "Show 1 new" }).click();
+  // The list has nothing else that says how urgent the new one is.
+  const more = listOn(page).getByRole("button", { name: "Show 1 new" });
+  await expect(more.locator("[data-waiting]")).toBeVisible();
+  await more.click();
   await expect(heading(page)).toHaveText("Claude Code waits for your answer");
   await expect(itemOn(page)).toBeFocused();
   await expect(linesOn(page)).toContainText(["Which color?"]);
