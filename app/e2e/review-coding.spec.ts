@@ -43,12 +43,25 @@ import {
 const FIRST = "What if there is no count?";
 const SECOND = "Round this. It is money.";
 
+/**
+ * What a tool reports is given up when it takes too long to get to the engine, as on
+ * a busy machine. So it is reported until the engine has it.
+ */
+const until = (run: Run, state: string, report: () => Promise<void>) =>
+  expect(async () => {
+    await report();
+    await expect.poll(() => run.state(), { timeout: 2_000 }).toBe(state);
+  }).toPass();
+
+const works = (run: Run) => until(run, "working", () => run.works());
+const isDone = (run: Run) => until(run, "done", () => finishes(run));
+
 /** A tool has made this change and is at work or done, and its user looks at it. */
 async function made(ws: Workspace, more = ""): Promise<Change & { run: Run }> {
   const change = await changeOfTwo(ws, more);
   await installTool(ws);
   const run = await startRun(ws, change.desk.project);
-  await run.works();
+  await works(run);
   await toSize(ws, 1440, 900);
   await toggle(change.desk);
   await changeOf(change.desk.page, "cart.ts").click();
@@ -69,11 +82,6 @@ async function startCodex(ws: Workspace, project_id: string): Promise<Run> {
   const { value } = outcome.result as { value: CodingRun };
   return new Run(ws, value).ready();
 }
-
-const isDone = async (run: Run) => {
-  await finishes(run);
-  await expect.poll(() => run.state()).toBe("done");
-};
 
 /** With the mouse, as somebody reads on. */
 async function writeTwo(page: Page, hands = new Hands(page)): Promise<Hands> {
@@ -134,7 +142,7 @@ test("review_flow: two comments and Send take four clicks, and the tool gets wha
   await expect(panelOf(page, "cart.ts")).toBeVisible();
 
   // The tool goes on, changes one of the lines, and finishes.
-  await next.works();
+  await works(next);
   await put(
     at,
     "src/cart.ts",
@@ -142,7 +150,7 @@ test("review_flow: two comments and Send take four clicks, and the tool gets wha
   );
   await expect(comment).toContainText("The line has changed");
   expect(await statesIn(ws, folder)).toEqual(["sent", "sent"]);
-  await finishes(next);
+  await isDone(next);
   await expect
     .poll(() => statesIn(ws, folder))
     .toEqual(["answered", "answered"]);
@@ -293,7 +301,7 @@ test("review_queued_visible: it waits for the end of the turn, says why, and can
   // And with nobody there, once it has finished.
   await numberOf(panelOf(page, "cart.ts"), "log(item)").click();
   await page.keyboard.type("Is this for us?");
-  await next.works();
+  await works(next);
   await above(page, "1 comment").click();
   await send(look, LATER);
   await expect(waits).toHaveCount(1);
@@ -329,7 +337,7 @@ test("review_recipient_held: nobody else takes the place of the one that the pag
   await expect(fix).toBeChecked();
 
   // The other one is the last one now, and comes first.
-  await other.works();
+  await works(other);
   await isDone(other);
   await expect(first).toHaveAccessibleName(/Tidy the docs/);
   await expect(fix).toBeChecked();
@@ -351,6 +359,42 @@ test("review_recipient_held: nobody else takes the place of the one that the pag
   expect(await gotBy(ws, await nextOf(ws, other))).toBe(shown);
 });
 
+test("review_send_look: whoever closes it and asks again right away gets it again", async ({
+  ws,
+}) => {
+  const { desk, run } = await made(ws);
+  const { page } = desk;
+  await isDone(run);
+  await writeTwo(page);
+  const look = lookIn(page);
+  await above(page, "2 comments").click();
+  await expect(look).toBeVisible();
+  // A page hears that it was closed a moment later. Here that moment takes longer.
+  await page.evaluate(() => {
+    const hold = (event: Event) => {
+      if (!event.isTrusted) return;
+      event.stopImmediatePropagation();
+      document.addEventListener(
+        "heard",
+        () => event.target?.dispatchEvent(new Event("close")),
+        { once: true },
+      );
+    };
+    document.addEventListener("close", hold, { capture: true, once: true });
+  });
+  await desk.press("Escape");
+  await expect(look).toHaveCount(0);
+  await panelOf(page, "cart.ts").focus();
+  await desk.press("s");
+  await expect(look).toBeVisible();
+  await page.evaluate(() => document.dispatchEvent(new Event("heard")));
+  const button = look.getByRole("button", { name: "Send", exact: true });
+  await expect(button).toHaveAttribute("data-ready", "true");
+  await expect(look.locator(".send-text pre")).toHaveCount(3);
+  await desk.press("Escape");
+  await expect(look).toHaveCount(0);
+});
+
 test("review_send_look: when the button has moved, it counts once it looks ready again", async ({
   ws,
 }) => {
@@ -366,11 +410,19 @@ test("review_send_look: when the button has moved, it counts once it looks ready
   await expect(look.getByRole("radio").first()).toBeChecked();
   await expect(button).toHaveAttribute("data-ready", "true");
   const before = await button.boundingBox();
+  await button.evaluate((it) => {
+    const seen = () => {
+      if (it.dataset.ready !== "true") it.dataset.wasOff = "true";
+    };
+    const attributeFilter = ["data-ready"];
+    new MutationObserver(seen).observe(it, { attributeFilter });
+  });
 
   // There is nothing to choose any more, so the page is smaller.
   await other.ends();
   await expect(look.getByRole("radio")).toHaveCount(0);
   expect((await button.boundingBox())?.y).not.toBe(before?.y);
+  await expect(button).toHaveAttribute("data-was-off", "true");
   await send(look);
   await expect(look).toHaveCount(0);
   await expect.poll(() => statesIn(ws, folder)).toEqual(["sent", "sent"]);
@@ -433,7 +485,7 @@ test("review_conversation_changed: it goes to the one that the user has seen, or
   await desk.press("Escape");
 
   // And while it waits. Then it is theirs again.
-  await run.works();
+  await works(run);
   await above(page, "2 comments").click();
   await send(look, "Send when it has finished");
   await expect.poll(() => statesIn(ws, folder)).toEqual(["queued", "queued"]);
@@ -508,8 +560,8 @@ test("review_sent_card: it looks like any other one, its terminal is one click a
   const next = await nextOf(ws, run);
   await expect(cardWith(page, FIRST)).toContainText("Sent to Claude Code");
   expect(await looks(FIRST)).toEqual(unsent);
-  await next.works();
-  await finishes(next);
+  await works(next);
+  await isDone(next);
   await expect(cardWith(page, FIRST)).toContainText("Check it.");
   // Only the bar at its left is something else.
   const [border, bar] = await looks(FIRST);
@@ -648,6 +700,8 @@ test("review_copy_any_time: what the tool does meanwhile doesn't keep anybody fr
   ws,
 }) => {
   const { desk: first } = await changeOfTwo(ws);
+  // Its user has trusted what Goober gives it, or it would report nothing.
+  await writeFile(join(new Installed(ws).home, "trusted"), "");
   const run = await startCodex(ws, first.project);
   const between = await Between.start(ws);
   try {
@@ -671,7 +725,7 @@ test("review_copy_any_time: what the tool does meanwhile doesn't keep anybody fr
     });
     between.later = (method) =>
       method === "review.preview" ? answered : undefined;
-    await run.works();
+    await works(run);
     await expect
       .poll(() => between.asked("review.preview"))
       .toBeGreaterThan(asked);
