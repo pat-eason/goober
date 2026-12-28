@@ -826,9 +826,10 @@ test("plan_credits_draft: a draft says where a yes can be given, and goes by it"
 
   // It was for the session, and the thread is a part of that.
   await plans.tool.reply("Yes, first.");
-  await ws.open("projects", "session", session);
-  await send(page, "The tax?");
-  await expect(main(page)).toContainText("Yes, first.");
+  const mainLine = page.locator(".session-body > .talk");
+  await mainLine.locator("textarea").fill("The tax?");
+  await page.keyboard.press("Enter");
+  await expect(mainLine).toContainText("Yes, first.");
   expect(await plans.times("burst.continue")).toBe(1);
 });
 
