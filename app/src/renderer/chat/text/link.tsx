@@ -16,14 +16,17 @@ import { LINK_AFTER_READING } from "../../reading/words.ts";
 import { toast } from "../../settings/parts/messages.ts";
 import { OpenLinks } from "../../settings/parts/open-links.tsx";
 
-const Ask = createContext<(href: string, always: boolean) => void>(() => {});
+const Ask = createContext<(href: string, always: Always) => void>(() => {});
 
 /**
- * Around what was written after an agent had read files. Somebody can have put into
- * one what an agent should repeat, so there every link asks, whichever sites the
- * user has allowed.
+ * Why every link asks, whichever sites the user has allowed. Somebody can have put
+ * into a file what an agent should repeat after reading it. And a plan is written by
+ * several, so that nobody knows of a link in it who had the idea.
  */
-export const AlwaysAsk = createContext(false);
+type Always = "after reading" | "in a plan" | false;
+export const AlwaysAsk = createContext<Always>(false);
+
+const LEARNS = "The site learns everything that is in this address.";
 
 /** `href` is one that `externalAddress` gave. Without words it stands alone. */
 export function Address({
@@ -58,11 +61,11 @@ export function Address({
 export function LinkQuestion({ children }: { children: ReactNode }) {
   const [asked, setAsked] = useState<{
     href: string;
-    always: boolean;
+    always: Always;
     number: number;
   }>();
   const ask = useCallback(
-    (href: string, always: boolean) =>
+    (href: string, always: Always) =>
       setAsked((before) => ({
         href,
         always,
@@ -79,7 +82,7 @@ export function LinkQuestion({ children }: { children: ReactNode }) {
         <Question
           key={asked.number}
           href={asked.href}
-          isAfterReading={asked.always}
+          why={asked.always}
           close={() => close(asked.number)}
         />
       )}
@@ -89,11 +92,11 @@ export function LinkQuestion({ children }: { children: ReactNode }) {
 
 function Question({
   href,
-  isAfterReading,
+  why,
   close,
 }: {
   href: string;
-  isAfterReading: boolean;
+  why: Always;
   close: () => void;
 }) {
   const [always, setAlways] = useState(false);
@@ -111,11 +114,13 @@ function Question({
       close={close}
     >
       <p className="soft">
-        {isAfterReading
+        {why === "after reading"
           ? LINK_AFTER_READING
-          : "The site learns everything that is in this address. An agent can have put something from your conversation into it."}
+          : why === "in a plan"
+            ? `Links in a plan always ask, because agents write in it too. ${LEARNS}`
+            : `${LEARNS} An agent can have put something from your conversation into it.`}
       </p>
-      {!isAfterReading && !isLoopback(hostname) && (
+      {!why && !isLoopback(hostname) && (
         <label className="always">
           <input
             type="checkbox"

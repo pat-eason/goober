@@ -182,7 +182,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
         </div>
       </header>
       {body !== "purged" && <ReadLine message={message} />}
-      <AlwaysAsk value={message.after_reading === true}>
+      <AlwaysAsk value={message.after_reading === true && "after reading"}>
         {body === "purged" ? (
           <p>
             <span className="purged">
