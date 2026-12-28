@@ -128,9 +128,13 @@ export const GoToProject = ({
 );
 
 /** Below the field: what happens with what is in it. */
-function noteOn({ pull, ref, name }: Existing, repository: string): string {
+function noteOn(
+  { pull, ref, name }: Existing,
+  repository: string,
+  host: string | undefined,
+): string {
   if (pull !== undefined)
-    return `"Create project" gets the branch of ${pull.name} from its remote.`;
+    return `"Create project" gets the branch of ${pull.name} from ${host === undefined ? "its remote" : marked(host)}.`;
   return ref === undefined || ref.startsWith(LOCAL)
     ? `Any branch of ${repository}, also one that was only fetched.`
     : `Makes ${marked(name)} here, and it follows ${marked(shortRef(ref))}.`;
@@ -151,6 +155,7 @@ export function BranchPart({
   typed,
   setTyped,
   onLink,
+  host,
   existing,
   problems,
 }: {
@@ -175,6 +180,8 @@ export function BranchPart({
   setTyped: (name: string) => void;
   /** The link of a pull request was pasted in the place of its name. */
   onLink: (link: string) => void;
+  /** The one that has the pull request, once that is known. */
+  host: string | undefined;
   existing: Existing;
   /** What came of the last try. */
   problems: Readonly<
@@ -249,7 +256,7 @@ export function BranchPart({
             }}
             list={`${id}branches`}
             placeholder="Its name, or the link of a pull request"
-            note={noteOn(existing, repository)}
+            note={noteOn(existing, repository, host)}
             problem={
               problems.existing ??
               (existing.folder === undefined

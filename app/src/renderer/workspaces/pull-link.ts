@@ -1,6 +1,6 @@
 // The link of a pull request says which repository it is of, so its branch can be
 // opened without anybody looking for either. The engine has the last word on it
-// (`Place` in goober-pr).
+// (`PullLink` in goober-worktree).
 
 export interface PullLink {
   link: string;

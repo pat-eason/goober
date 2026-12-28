@@ -20,7 +20,7 @@ commands='push|fetch|ls-remote|pull|commit|checkout|switch|restore|reset|clean|r
 # tags, and none of those is deleted: see the file.
 fetches=$(
   echo 'crates/goober-worktree/src/fetch.rs|"fetch",'
-  echo 'crates/goober-worktree/src/fetch.rs|let question = ["ls-remote", "--quiet", "--", remote, &head];'
+  echo 'crates/goober-worktree/src/fetch.rs|let question = ["ls-remote", "--quiet", "--", remote, &head, &branches];'
 )
 gate_fail_if_output "a git command that workspaces must not use" \
   "$(printf '%s\n' "$code" | grep -E "\"($commands)(\"| )" | gate_except "$fetches" || true)"

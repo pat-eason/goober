@@ -204,7 +204,7 @@ for word in push commit checkout switch clean reset prune fetch ls-remote stash;
 done
 FETCH=crates/goober-worktree/src/fetch.rs
 seed_pass "the one fetch" $G $FETCH '"fetch",'
-seed_pass "the one question to a remote" $G $FETCH 'let question = ["ls-remote", "--quiet", "--", remote, &head];'
+seed_pass "the one question to a remote" $G $FETCH 'let question = ["ls-remote", "--quiet", "--", remote, &head, &branches];'
 seed_fail "another question to a remote" $G $FETCH 'let args = ["ls-remote", address];'
 seed_fail "another command where the fetch is" $G $FETCH 'let args = ["push", remote];'
 seed_fail "a fetch of another shape" $G $FETCH 'let args = ["fetch", "--prune", remote];'

@@ -45,6 +45,9 @@ pub const REMOTES_AT_ONCE: usize = 10;
 /// More worktrees than anybody has.
 const WORKTREES: usize = 1000;
 
+/// Where the branches of a server are.
+const HEADS: &str = "refs/heads/";
+
 const OWN_SETTINGS: Refused = Refused::new(
     "fetch_own_settings",
     "this repository has settings of its own for how its remotes are reached, and an agent could \
@@ -178,15 +181,18 @@ impl Git {
         if let Some(why) = self.why_not(repository, remote, is_meant).await? {
             return Err(why);
         }
-        let question = ["ls-remote", "--quiet", "--", remote, &head];
+        let branches = format!("{HEADS}*");
+        let question = ["ls-remote", "--quiet", "--", remote, &head, &branches];
         let asked = self.ask(repository.about(), Takes::Fetch, &question, Vec::new());
         let answer = asked.await?;
         if !answer.worked() {
             return Err(why(&answer));
         }
-        let commit = id_of(&answer, &head).ok_or(NO_PULL_REQUEST)?;
+        let there = refs_in(&answer);
+        let commit = |name: &str| there.iter().find(|it| it.1 == name).map(|it| it.0);
+        let commit = commit(&head).ok_or(NO_PULL_REQUEST)?;
         let own = format!("{REMOTES}{remote}/pull/{number}");
-        if let Some(branch) = self.only_at(repository, remote, commit, &own).await? {
+        if let Some(branch) = self.only_at(repository, remote, commit, &there).await? {
             return Ok(branch);
         }
         let what = format!("+{head}:{own}");
@@ -195,13 +201,14 @@ impl Git {
     }
 
     /// The one branch of this remote that is at this commit, besides its usual one.
-    /// None when there are more. `own` is not a branch there.
+    /// None when there are more. `there` is what the server has: a branch that is long
+    /// gone, or that somebody put here, is not the one. A push would make it anew.
     async fn only_at(
         &self,
         repository: &Repository,
         remote: &str,
         commit: &str,
-        own: &str,
+        there: &[(&str, &str)],
     ) -> Result<Option<String>, Refused> {
         let at = format!("--points-at={commit}");
         let below = format!("{REMOTES}{remote}/");
@@ -213,7 +220,13 @@ impl Git {
         // Git fails when it doesn't have the commit, and then no branch is there.
         let names = answer.worked().then(|| answer.lines()).flatten();
         let mut names = names.unwrap_or_default().into_iter().filter(|name| {
-            *name != own && !name.ends_with("/HEAD") && Some(*name) != usual.as_deref()
+            let branch = name.strip_prefix(&below);
+            let is_there = branch.is_some_and(|branch| {
+                let at = there.iter().filter(|it| it.0 == commit);
+                at.filter_map(|it| it.1.strip_prefix(HEADS))
+                    .any(|it| it == branch)
+            });
+            is_there && Some(*name) != usual.as_deref()
         });
         let first = names.next().map(str::to_owned);
         Ok(first.filter(|_| names.next().is_none()))
@@ -404,15 +417,15 @@ fn sorted(order: Vec<String>, mut all: Vec<Address>) -> Vec<Address> {
     all
 }
 
-/// The commit of `name` in an answer such as `<id>\t<name>`.
-fn id_of<'a>(answer: &'a Answer, name: &str) -> Option<&'a str> {
-    let lines = answer.lines()?;
-    let mut ids = lines.iter().filter_map(|line| {
-        let (id, its) = line.split_once('\t')?;
-        let is_id = matches!(id.len(), 40 | 64) && id.bytes().all(|it| it.is_ascii_hexdigit());
-        (its == name && is_id).then_some(id)
-    });
-    ids.next()
+/// The commits and the names in an answer such as `<id>\t<name>`.
+fn refs_in(answer: &Answer) -> Vec<(&str, &str)> {
+    let is_id =
+        |id: &str| matches!(id.len(), 40 | 64) && id.bytes().all(|it| it.is_ascii_hexdigit());
+    let lines = answer.lines().unwrap_or_default().into_iter();
+    lines
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(id, _)| is_id(id))
+        .collect()
 }
 
 /// Why it failed. Git speaks English here.

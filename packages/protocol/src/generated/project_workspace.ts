@@ -105,6 +105,11 @@ export type PullRequestFound = {
    * Null when none of them has a remote that leads there.
    */
   repository_id: string | null;
+  /**
+   * Where that remote is, as `hosts` in `RepositoryRefs` has it. It can be the
+   * user's own name for the host in the link. Show it before you ask to fetch.
+   */
+  host: string | null;
 };
 
 /**
