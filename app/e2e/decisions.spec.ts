@@ -152,13 +152,23 @@ test("decision_go_on: the agent goes on when you say so, and no key does that", 
   const goesOn = card.getByRole("checkbox", { name: /^Then let .*go on/ });
   await expect(goesOn).not.toBeChecked();
   await expect(card).toContainText(/The reply costs \$[\d.]+ at most/);
+  // The line that says so must not move what is to be read by that.
   await card.focus();
+  await expect(card).toContainText("Press 1 or 2 to choose.");
+  const place = () =>
+    card.evaluate((it) => JSON.stringify(it.getBoundingClientRect()));
+  const ready = await place();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(card).toContainText("work once all of this was in view");
+  expect(await place()).toBe(ready);
   await expect(card).toContainText("Press 1 or 2 to choose.");
   await goesOn.check();
   await expect(card).not.toContainText("Press 1 or 2 to choose.");
   await card.focus();
   await page.keyboard.press("1");
   expect((await decisionOf(ws, id)).state).toBe("open");
+  // It isn't only that it was too early for one.
+  await expect(card).not.toContainText("too soon");
 
   await ws.script([{ text: ["Red it is."] }]);
   await press(card, "Choose answer 1");
@@ -358,7 +368,8 @@ test("decision_plan_moves: to another plan, dropped, and open again", async ({
   await press(rowOf(page, "Which color?"), "Answer now");
   await press(rowOf(page, "Which color?"), "Choose answer 1");
   await becomes(ws, id, { decided: { position: 1 } });
-  await expect(toastOn(page)).toHaveCount(0);
+  // It would go by itself, but not this soon.
+  await expect(toastOn(page)).toHaveCount(0, { timeout: 3_000 });
 });
 
 test("decision_from_home: one that no message asked is found in its plan", async ({

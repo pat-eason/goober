@@ -159,6 +159,11 @@
   margin-block-start: max(var(--room-came), 5cqh);
 }
 
+/* It is gone before anybody could read it, so it isn't shown. */
+.home-coming {
+  visibility: hidden;
+}
+
 .home-greeting {
   overflow-wrap: anywhere;
   text-wrap: balance;

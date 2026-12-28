@@ -363,6 +363,20 @@ p.waiting-line {
   visibility: hidden;
 }
 
+.keys-hint {
+  display: inline-grid;
+}
+
+.keys-hint > span,
+.keys-hint::after {
+  grid-area: 1 / 1;
+}
+
+.keys-hint::after {
+  content: attr(data-first);
+  visibility: hidden;
+}
+
 /* A button counts after it has been in view for a moment. */
 .button[data-answer]:not([data-ready], [aria-disabled]) {
   color: var(--color-ink-soft);

@@ -189,11 +189,15 @@ export function useNumbers(
     onKeyDown,
     /** What they do right now. Undefined where nothing can be chosen. */
     hint:
-      offered === 0
-        ? undefined
-        : isClickOnly
-          ? CLICK_ONLY
-          : KEYS[isReady ? "ready" : "early"](count),
+      offered === 0 ? undefined : isClickOnly ? (
+        CLICK_ONLY
+      ) : (
+        // It keeps the room of what is said first. Otherwise the block would move
+        // when it is ready, and by that it would not be ready any more.
+        <span className="keys-hint" data-first={KEYS.early(count)}>
+          <span>{KEYS[isReady ? "ready" : "early"](count)}</span>
+        </span>
+      ),
   };
 }
 

@@ -95,7 +95,8 @@ export function DecisionsPanel({
     ([id, draft]) =>
       draft.from !== undefined &&
       draft.plan === plan &&
-      !waiting.some((it) => it.id === id),
+      // Another window can have moved it, and then its form is over there.
+      !board.some((it) => it.id === id && it.state === "open"),
   );
   const isEmpty = here.length === 0 && fresh === undefined;
   const rows = (decisions: readonly Decision[]) =>
