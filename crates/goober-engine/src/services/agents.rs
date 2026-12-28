@@ -241,9 +241,12 @@ impl Agents {
 
     /// For tests, which have to know whether a hook got through: how many reports
     /// of a run have counted, and how many connections of its hooks are still
-    /// being looked at. None when its program does not run.
-    pub fn reports(&self, run: &str) -> Option<(u64, usize)> {
-        Some(self.live(run)?.reports())
+    /// being looked at. The terminal says of which program, because a run can go
+    /// on with another one. None when its program does not run.
+    pub fn reports(&self, run: &str) -> Option<(String, u64, usize)> {
+        let live = self.live(run)?;
+        let (taken, open) = live.reports();
+        Some((live.terminal.to_string(), taken, open))
     }
 
     /// Why each run is in its state, by its id. None where the state says it
