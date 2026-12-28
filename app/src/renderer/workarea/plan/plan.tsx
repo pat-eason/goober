@@ -52,11 +52,10 @@ export function PlanTab({ session, project }: PlanProps) {
     () => filesIn({ session: id }, project.id, { kind: "plan", ref: id }),
     [id, project.id],
   );
+  const builds = useBuilds(parts, project.id, id);
   // Until that is known no button is the main one, or it would change its color.
-  const isKnown = covers.length > 0;
-  const isBare = !parts.some(
-    ({ canBuild }, at) => canBuild && (covers[at]?.covers.here ?? 0) > 0,
-  );
+  const isKnown = builds !== undefined;
+  const isBare = isKnown && builds.every((what) => what === "no");
   const opened = openedIn(view);
   const Opened = parts.find((part) => part.Opened)?.Opened;
   const page = (
@@ -96,8 +95,9 @@ export function PlanTab({ session, project }: PlanProps) {
             {/* Whose it is stands in the tab and in the way here. */}
             <h2 tabIndex={-1}>Plan</h2>
             <Coverage session={id} covers={covers} />
+            {step?.AtWork && <step.AtWork session={session} />}
             {!isOpen && <Closed session={session} project={project} />}
-            {step && isOpen && (
+            {step && isOpen && !builds?.includes("there") && (
               <step.Action
                 session={session}
                 project={project}
@@ -114,7 +114,7 @@ export function PlanTab({ session, project }: PlanProps) {
               session={session}
               project={project}
               isOpen={isOpen}
-              isBare={isKnown && isBare}
+              isBare={isBare}
             />
           ))}
           {step?.Started && (
@@ -233,6 +233,22 @@ function useCovers(
     nouns,
     covers: covers[at] as Covers,
   }));
+}
+
+/** What can be built of each part that has such a thing. Undefined until it is known. */
+function useBuilds(
+  parts: readonly PlanPart[],
+  project: string,
+  session: string,
+): readonly ("no" | "yes" | "there")[] | undefined {
+  const all = useMemo(
+    () =>
+      together(
+        parts.flatMap(({ canBuild }) => canBuild?.(project, session) ?? []),
+      ),
+    [parts, project, session],
+  );
+  return useSyncExternalStore(all.watch, all.now);
 }
 
 function Closed({ session, project }: PlanProps) {

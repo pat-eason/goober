@@ -12,6 +12,7 @@
 //   whether there is a build, until the engine is back and is asked for it.
 
 import type {
+  BriefSource,
   CodingRun,
   HandoffConfirmed,
   HandoffDecisions,
@@ -30,6 +31,8 @@ export interface Wish {
   from?: string | undefined;
   thread?: string | undefined;
   tool?: string | undefined;
+  /** A plan document in the place of the text, always in its newest version. */
+  document?: string | undefined;
   /** Nothing but spaces is the same as none. */
   text?: string | undefined;
   tasks: HandoffTasks;
@@ -137,9 +140,16 @@ export const contentOf = ({
   folder,
   running,
   tasks_left_out,
+  document,
 }: HandoffPreview): string =>
   JSON.stringify([
     text,
+    document && [
+      document.document.id,
+      document.document.version,
+      document.document.marks,
+      document.since,
+    ],
     tool.id,
     tool.version,
     folder.path,
@@ -375,14 +385,20 @@ export class Handoff {
       clearTimeout(this.#end);
       this.#set({ stage: { is: "asking" } });
     }
-    const { thread, tool, text, tasks } = wish;
+    const { thread, tool, document, text, tasks } = wish;
     const hasText = text !== undefined && text.trim() !== "";
+    const source: BriefSource | undefined =
+      document !== undefined
+        ? { kind: "document", id: document }
+        : hasText
+          ? { kind: "text", text }
+          : undefined;
     try {
       const { value } = await this.#engine.preview({
         session_id: this.#session,
         ...(thread !== undefined && { thread_id: thread }),
         ...(tool !== undefined && { tool }),
-        ...(hasText && { brief_source: { kind: "text", text } }),
+        ...(source && { brief_source: source }),
         tasks,
       });
       if (round !== this.#round) return;
@@ -441,7 +457,10 @@ export class Handoff {
       news?.is === "changed" && !news.tried && isAlike(news.before, next);
     this.#set({
       stage: { is: "ready" },
-      shown: isSame ? { ...before, preview_id: next.preview_id } : next,
+      // How many changes wait in a document is no part of what is sent.
+      shown: isSame
+        ? { ...before, preview_id: next.preview_id, document: next.document }
+        : next,
       news: isBack ? undefined : news,
     });
     this.#endsAt = Date.now() + next.expires_in_ms;

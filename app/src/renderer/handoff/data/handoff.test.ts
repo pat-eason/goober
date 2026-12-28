@@ -117,6 +117,40 @@ test("nothing but spaces is no text, and the engine says what that means", async
   expect(stage()).toEqual({ is: "refused", code: "handoff_empty" });
 });
 
+test("a plan document goes by its id, and a new version of it is told before a start", async () => {
+  const inVersion = (version: number, waiting = 0) => ({
+    document: { document: { id: "d", version, waiting } },
+    text: `Version ${version}`,
+  });
+  handoff.want({ ...WISH, document: "d" });
+  // What the user had there before is not sent, and the engine isn't told of it.
+  expect(last(previews).params).toEqual({
+    session_id: "s",
+    tool: "claude",
+    brief_source: { kind: "document", id: "d" },
+    tasks: { kind: "none" },
+  });
+  await show(inVersion(3) as never);
+  // Something waits in it since. That is on the page, and no other text.
+  handoff.look();
+  await show({ ...inVersion(3, 1), preview_id: "p2" } as never);
+  expect(handoff.state()).toMatchObject({
+    shown: { preview_id: "p2", document: { document: { waiting: 1 } } },
+    news: undefined,
+  });
+  handoff.look();
+  await show(inVersion(4) as never);
+  expect(handoff.state()).toMatchObject({
+    shown: { text: "Version 4" },
+    news: { is: "changed", tried: false, before: { text: "Version 3" } },
+  });
+  // Without it, what was there before is asked for.
+  handoff.want(WISH);
+  expect(last(previews).params).toMatchObject({
+    brief_source: { kind: "text", text: "Build it." },
+  });
+});
+
 test("the same wish is not asked for twice, unless there was a refusal", async () => {
   handoff.want(WISH);
   handoff.want({ ...WISH });

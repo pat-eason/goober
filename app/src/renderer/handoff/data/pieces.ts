@@ -15,8 +15,14 @@ export interface Piece {
   parts: readonly string[];
   /** Somebody wrote it. The rest are fixed lines of Goober's. */
   isSaid: boolean;
-  /** One of the tasks, which the user has read and confirmed before. */
+  /**
+   * The user has read it before this page: one of the tasks, which they confirmed, or
+   * a plan document that they marked as read. What is new in that is a thing of its
+   * own: see new-lines.ts.
+   */
   isConfirmed: boolean;
+  /** The plan document that it was asked for. */
+  isDocument: boolean;
 }
 
 const FENCE = /^`{3,}$/;
@@ -24,8 +30,19 @@ const FENCE = /^`{3,}$/;
 /** How Goober begins a task. Its own lines are the only ones that are asked. */
 const TASK = /(^|\n)Task \d+ of \d+ \(id \S+\)\n`{3,}\n$/;
 
-/** `tasks`: so many are in it, and they come last. */
-export function piecesOf(text: string, tasks = 0): Piece[] {
+/** How it begins a plan document, with tasks after it and without any. */
+const DOCUMENT =
+  /(^|\n)(Brief|This is what the user wants done): a plan document, version \d+\. [^\n]*\n`{3,}\n$/;
+
+/**
+ * `tasks`: so many are in it, and they come last. `document`: there is one in it, and
+ * all of it is new to the user, or they have read it before.
+ */
+export function piecesOf(
+  text: string,
+  tasks = 0,
+  document?: "new" | "read",
+): Piece[] {
   const all: { text: string; isSaid: boolean }[] = [];
   const add = (line: string, isSaid: boolean) => {
     const last = all.at(-1);
@@ -47,27 +64,44 @@ export function piecesOf(text: string, tasks = 0): Piece[] {
   const last = new Set(
     tasks > 0 ? all.filter(({ isSaid }) => isSaid).slice(-tasks) : [],
   );
-  const each = Math.max(LINES, Math.ceil(lines.length / MOST));
+  const each = linesInPart(lines.length);
+  const begins = (how: RegExp, at: number) =>
+    all[at]?.isSaid === true && how.test(all[at - 1]?.text ?? "");
+  const itsDocument =
+    document === undefined
+      ? -1
+      : all.findIndex((_, at) => begins(DOCUMENT, at));
   return all.map((piece, at) => ({
     parts: partsOf(piece.text, each),
     isSaid: piece.isSaid,
-    isConfirmed: last.has(piece) && TASK.test(all[at - 1]?.text ?? ""),
+    isConfirmed:
+      (last.has(piece) && begins(TASK, at)) ||
+      (at === itsDocument && document === "read"),
+    isDocument: at === itsDocument,
   }));
 }
 
+/** How many lines are in one part at the most, for so many of them. */
+export const linesInPart = (lines: number): number =>
+  Math.max(LINES, Math.ceil(lines / MOST));
+
 /** Each with its end, so that nothing has to be put back. */
-const linesOf = (text: string): string[] =>
+export const linesOf = (text: string): string[] =>
   text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
 /** So many lines are in one part at the most, and never two paragraphs. */
 const LINES = 6;
 /** A longer line is in several parts, or a small window could not show one. */
-const LONG = 400;
+export const LONG = 400;
 /** When there would be many more parts than this, each has more lines. */
 const MOST = 1_000;
 
 /** Up to a space, if there is one. */
 const SOME = new RegExp(`.{1,${LONG}}(?:\\s|$)|.{1,${LONG}}`, "gsu");
+
+/** A line in pieces that are small enough, and most lines in one. */
+export const inPieces = (line: string): readonly string[] =>
+  line.length > LONG ? (line.match(SOME) ?? []) : [line];
 
 /**
  * The parts go by what they say and not by where they are. So after a change
@@ -83,7 +117,7 @@ function partsOf(text: string, each: number): string[] {
     count = 0;
   };
   for (const line of linesOf(text)) {
-    for (const some of line.length > LONG ? (line.match(SOME) ?? []) : [line]) {
+    for (const some of inPieces(line)) {
       part += some;
       if (part.length >= LONG) end();
     }

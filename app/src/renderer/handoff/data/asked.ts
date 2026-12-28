@@ -8,7 +8,7 @@ import { Asked } from "../../nav/data/asked.ts";
 import { hasCode } from "../../nav/data/problems.ts";
 import { listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
-import { useRuns } from "../../workarea/data/runs.ts";
+import { goesOn, useRuns } from "../../workarea/data/runs.ts";
 import type { Watched } from "../../workarea/plan/parts.ts";
 import { together } from "../../workarea/plan/together.ts";
 
@@ -120,6 +120,15 @@ export function buildsOf(
     .filter(({ session_id }) => session_id === session)
     .sort((a, b) => b.created_at - a.created_at)
     .slice(0, MOST_RUNS);
+}
+
+/**
+ * Those of a plan whose program is still there, the newest first. Undefined until all
+ * builds of the plan are known.
+ */
+export function useAtWork(session: string): ReturnType<typeof useBuilds> {
+  const here = useMemo(() => [session], [session]);
+  return useBuilds(here)?.filter(({ run }) => goesOn(run));
 }
 
 /** Those that were started from a plan. Undefined until all of them are known. */

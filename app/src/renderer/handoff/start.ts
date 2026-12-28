@@ -2,10 +2,10 @@
 // run gets a tab beside the page that it was started from. That covers nothing
 // that is shown and takes no keyboard: the user may be reading or typing.
 
-import type { CodingRun } from "@goober/protocol";
+import type { CodingRun, HandoffDecisions } from "@goober/protocol";
 import { explain } from "../nav/data/problems.ts";
 import { wayToProgram } from "../session/address.ts";
-import { toast } from "../settings/parts/messages.ts";
+import { announce, toast } from "../settings/parts/messages.ts";
 import type { Area } from "../workarea/data/area.ts";
 import { areaOf, roomOnDisplay } from "../workarea/data/areas.ts";
 import { readRuns } from "../workarea/data/runs.ts";
@@ -16,9 +16,10 @@ import {
   openTab,
   planOpening,
 } from "../workarea/open-tab.ts";
+import { planView, scrolled, showView } from "../workarea/plan/view.ts";
 import { draftOf } from "./data/drafts.ts";
 import { briefs, handoffOf } from "./data/handoffs.ts";
-import { AFTER } from "./words.ts";
+import { AFTER, handedOff } from "./words.ts";
 
 /** For a window that can't say how much room there is. The tab corrects it. */
 const USUAL = { cols: 80, rows: 24 };
@@ -53,7 +54,29 @@ export async function startShown(session: string): Promise<void> {
   // The text was used. The next build is about something else.
   briefs.forget(session);
   await openBeside(session, run);
+  backToPlan(session, run);
 }
+
+/**
+ * Once a tool has the text, the user wants to see the plan with its tasks again and not
+ * what has gone already. That can be read from the run, and from the end of the plan.
+ * The page stays only while it has something to say that nothing else does.
+ */
+export function backToPlan(session: string, { tool }: CodingRun): void {
+  const handoff = handoffOf(session);
+  const { stage } = handoff.state();
+  const isAway = planView(session) !== "handoff";
+  if (isAway || (stage.is === "started" && isNotToldAll(stage.since))) return;
+  // From its top, which says that the tool is at work.
+  scrolled.delete(`${session}/page`);
+  showView(session, "page");
+  handoff.leave();
+  announce(`${handedOff(tool)}.`);
+}
+
+/** Something was decided while it started, and the tool has to hear it from the user. */
+const isNotToldAll = (since: HandoffDecisions | undefined): boolean =>
+  since !== undefined && since.decided.length + since.open.length > 0;
 
 async function openBeside(session: string, { id }: CodingRun): Promise<void> {
   const area = areaOf({ session });

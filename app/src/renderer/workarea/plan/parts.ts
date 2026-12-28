@@ -3,7 +3,7 @@
 // is, puts one below the other, and makes the list of everything in the project.
 // No part has a tab, an address or a switch of its own.
 
-import type { Project, Session, Task } from "@goober/protocol";
+import type { PlanDocument, Project, Session, Task } from "@goober/protocol";
 import { type ComponentType, useSyncExternalStore } from "react";
 
 /** An answer that somebody looks at. Undefined until it is known. */
@@ -55,8 +55,14 @@ export interface PlanPart {
   /** What one and several of them are called, as in "7 tasks". */
   nouns: readonly [one: string, many: string];
   covers: (project: string, session: string) => Watched<Covers>;
-  /** What it has can be built, as it is. */
-  canBuild?: true;
+  /**
+   * What it has here can be built, as it is. With "there" the button for that is
+   * where the thing itself is, so the top of the page has none.
+   */
+  canBuild?: (
+    project: string,
+    session: string,
+  ) => Watched<"no" | "yes" | "there">;
   /** It has headings of its own, and nothing around it. */
   hasHeadings?: true;
   /** Beside its heading, such as the button that adds one. */
@@ -95,11 +101,19 @@ export interface HandoffStep {
     isMain: boolean;
     go: () => void;
   }>;
+  /** The same for one plan document, beside its other buttons. */
+  OfDocument?: ComponentType<{
+    document: PlanDocument;
+    session: Session;
+    project: Project;
+  }>;
   Panel: ComponentType<{
     session: Session;
     project: Project;
     back: () => void;
   }>;
+  /** What is at work on this plan now, at the top of its page. */
+  AtWork?: ComponentType<{ session: Session }>;
   /** What was started from this plan, at the end of its page. */
   Started?: ComponentType<{ session: Session; project: Project }>;
   /** What one of these was asked for, on all of the tab. */

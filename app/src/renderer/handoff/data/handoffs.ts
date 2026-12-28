@@ -105,10 +105,11 @@ function lookSoon(): void {
   }, TOGETHER);
 }
 
-const COUNTS = /^(task|decision|thread|coding_run|project|workspace|session)\./;
+const COUNTS =
+  /^(task|decision|document|thread|coding_run|project|workspace|session)\./;
 
 /** Deleted for good, and it can be in any of the texts that are here. */
-const GONE = /^(message|task|decision|session|project)\.purged$/;
+const GONE = /^(message|task|decision|document|session|project)\.purged$/;
 
 /** The checks that somebody looks at. The others begin with a look. */
 function checkAgain(): void {
@@ -128,6 +129,7 @@ listen((message) => {
     for (const handoff of all.values()) handoff.forget(id);
   }
   if (kind === "message.purged") briefs.forgetMessage(id);
+  if (kind === "document.purged") briefs.forgetDocument(id);
   if (kind === "session.purged") {
     briefs.forget(id);
     all.delete(id);
@@ -224,8 +226,25 @@ export async function beginWithThread(
   if (brief !== undefined) take(session, brief);
 }
 
-/** This is the text now, or it is offered when the user has one of their own. */
+/**
+ * This is the text now, or it is offered when the user has one of their own. They
+ * have asked for it, so a document that they chose before doesn't go along.
+ */
 export function take(session: string, brief: Brief): void {
-  if (isWritten(briefs.of(session))) briefs.change(session, { offered: brief });
-  else briefs.change(session, { brief, writing: undefined });
+  const document = undefined;
+  if (isWritten(briefs.of(session)))
+    briefs.change(session, { document, offered: brief });
+  else briefs.change(session, { document, brief, writing: undefined });
 }
+
+/**
+ * This plan document goes along in the version that the page shows then. Only a click
+ * on that very document leads here: nothing chooses one by itself, not even when
+ * there is only one.
+ */
+export const takeDocument = (session: string, document: string): void =>
+  briefs.change(session, { document });
+
+/** What the user had there before is there again, or nothing. */
+export const leaveDocument = (session: string): void =>
+  briefs.change(session, { document: undefined });

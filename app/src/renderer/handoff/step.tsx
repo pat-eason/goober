@@ -4,6 +4,7 @@
 import { registerLeadsTo } from "../threads/leads-to.ts";
 import { registerHandoffStep } from "../workarea/plan/parts.ts";
 import { AskedPage, OfTask, Started } from "./asked.tsx";
+import { AtWork } from "./at-work.tsx";
 import { wasAsked } from "./data/asked.ts";
 import { HandoffPage } from "./page.tsx";
 import {
@@ -11,11 +12,14 @@ import {
   FromMessage,
   FromPlan,
   FromThread,
+  OfDocument,
 } from "./ways.tsx";
 
 registerHandoffStep({
   Action: FromPlan,
+  OfDocument,
   Panel: HandoffPage,
+  AtWork,
   Started,
   Asked: AskedPage,
   OfTask,

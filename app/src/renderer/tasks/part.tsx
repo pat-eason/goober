@@ -33,7 +33,10 @@ registerPlanPart({
   label: "Tasks",
   order: 30,
   nouns: NOUNS,
-  canBuild: true,
+  canBuild: (project, session) =>
+    readFrom(project, (list) =>
+      planIn(list, session).tasks.length > 0 ? "yes" : "no",
+    ),
   covers: (project, session) =>
     readFrom(project, (list) => {
       const here = planIn(list, session).tasks.length;

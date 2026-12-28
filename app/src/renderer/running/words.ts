@@ -17,19 +17,28 @@ const DOES: Readonly<Record<CodingRunState, string>> = {
   lost: "Can go on",
 };
 
-/** "At work, 6 min". What waits has its mark from the engine, as in its tab. */
+/**
+ * What it does, for everybody who says that in words of their own. What waits has its
+ * mark from the engine, as in its tab, and that goes before the state.
+ */
+export function doing(
+  state: CodingRunState,
+  mark: WaitingMark | undefined,
+): CodingRunState | "may_wait" {
+  if (mark !== undefined) return "waiting" in mark ? "needs_you" : "may_wait";
+  // A newer engine can have states that are not here.
+  return state in DOES ? state : "unknown";
+}
+
+/** "At work, 6 min". */
 export function runWords(
   { state, changed_at }: Pick<CodingRun, "state" | "changed_at">,
   mark: WaitingMark | undefined,
   now: number,
 ): string {
+  const now_does = doing(state, mark);
   const does =
-    mark === undefined
-      ? // A newer engine can have states that are not here.
-        (DOES[state] ?? DOES.unknown)
-      : "waiting" in mark
-        ? DOES.needs_you
-        : "May be waiting for you";
+    now_does === "may_wait" ? "May be waiting for you" : DOES[now_does];
   const since = ago(changed_at, now);
   return since === "now" ? does : `${does}, ${since}`;
 }

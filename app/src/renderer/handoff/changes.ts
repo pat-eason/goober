@@ -195,7 +195,7 @@ export function changesBetween(
     tasksIn(before.tasks_left_out),
     tasksIn(now.tasks_left_out),
   );
-  words.push(...decisions, ...tasks, ...left);
+  words.push(...documentBetween(before, now), ...decisions, ...tasks, ...left);
   if (before.running && !now.running)
     words.push(
       `${nameOf(before.running.run.tool)} doesn't work in this folder any more.`,
@@ -209,7 +209,21 @@ export function changesBetween(
     : ["The text isn't the same as before. This is how it is now."];
 }
 
+/** Of the same one. Another one is what the user has chosen, and no news to them. */
+function documentBetween(
+  { document: before }: HandoffPreview,
+  { document: now }: HandoffPreview,
+): string[] {
+  const [was, is] = [before?.document, now?.document];
+  return was && is && was.id === is.id && was.version !== is.version
+    ? [
+        `The plan document has changed. It is version ${is.version} now, and it was version ${was.version}.`,
+      ]
+    : [];
+}
+
 const NAMES: Partial<Record<HandoffPart, string>> = {
+  document: "the plan document",
   tasks: "the tasks",
   decisions: "a decision",
   thread: "the thread that this came from",

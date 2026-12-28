@@ -279,7 +279,6 @@ test("check_left_out: what is left out stays on the list, and who comes after it
   await ws.call("tasks.set_deps", { task_id: first.id, after: [] });
   const next = await addTask(ws, project, session, "Tell the shop");
   await ws.call("tasks.set_deps", { task_id: next.id, after: [last.id] });
-  await it.button("Back to the plan").click();
   await it.fromPlan.click();
   await expect(taskOn(it, "Tell the shop")).toContainText(
     "It comes after #5, which was asked for before, and nobody has marked it done.",
@@ -387,7 +386,6 @@ test("check_too_late: a click on Confirm that comes after a change confirms noth
   expect(await it.runs()).toEqual([]);
   await it.readTasks();
   await it.confirmAndStart(2);
-  await it.is("started");
 });
 
 test("check_branch: another branch is told after another look at the tasks as well", async ({
@@ -538,7 +536,7 @@ test("check_two_sessions: what is confirmed in one starts nothing in another", a
   // The first one is as it was left: it starts what was confirmed there.
   await other.readAll();
   await other.start.click();
-  await other.is("started");
+  await other.hasStarted();
   const { text } = await other.given(await other.run());
   expect(text).toContain("Print it");
   expect(text).not.toContain("Send the refund");
@@ -632,7 +630,7 @@ test("check_not_started: when the tool can't be started the tasks stay open, and
   await it.button("Look again").click();
   await it.isReady();
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   const { text } = await it.given(await it.run());
   expect(text).toContain("Send the refund");
 });
@@ -836,7 +834,7 @@ test("check_no_accident: only a click that was meant for Confirm confirms, and o
   expect(await it.runs()).toEqual([]);
   await expect(it.start).toHaveAttribute("data-ready");
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   expect(await calls()).toBe(2);
 });
 
@@ -930,8 +928,7 @@ test("check_no_tasks: without any there is nothing to confirm, and the build say
   await expect(tasksOn(it)).toHaveCount(0);
   await expect(it.bar.getByRole("button", { name: /^Confirm/ })).toHaveCount(0);
   await it.start.click();
-  await it.is("started");
-  await it.button("Back to the plan").click();
+  await it.hasStarted();
   await ws.page
     .getByRole("region", { name: /^Handed off/ })
     .getByRole("link")

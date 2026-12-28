@@ -20,7 +20,7 @@ import {
   useState,
 } from "react";
 import { Coded } from "../chat/text/text.tsx";
-import { written } from "../identifiers/names.tsx";
+import { Name, written } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
 import { Button } from "../settings/parts/parts.tsx";
 import { useTasks } from "../tasks/data/lists.ts";
@@ -37,6 +37,7 @@ import {
   AFTER,
   ASKED,
   askedFor,
+  DOCUMENT,
   handedOff,
   ofTask,
   PAGE,
@@ -83,7 +84,11 @@ export const Started: NonNullable<HandoffStep["Started"]> = ({
               {toolAt(run, Date.now())}
             </a>
             <span className="task-soft">
-              {askedFor(kickoff.tasks.length, decisions.length)}{" "}
+              {askedFor(
+                kickoff.tasks.length,
+                decisions.length,
+                kickoff.document !== null,
+              )}{" "}
               {goesOn(run) ? AFTER.works : AFTER.ended}
             </span>
           </li>
@@ -123,7 +128,7 @@ export const OfTask: NonNullable<HandoffStep["OfTask"]> = ({ task }) => {
 
 type PageProps = ComponentProps<NonNullable<HandoffStep["Asked"]>>;
 
-export function AskedPage({ run: id, project, back }: PageProps) {
+export function AskedPage({ run: id, session, project, back }: PageProps) {
   const run = useRuns().get(id);
   const known = useAskedFor(id);
   const isGone = known?.is === "gone" || (areRunsKnown() && run === undefined);
@@ -155,7 +160,11 @@ export function AskedPage({ run: id, project, back }: PageProps) {
       {!isGone && known === undefined && <Note>{ASKED.looking}</Note>}
       {!isGone && known?.is === "nothing" && <Note>{ASKED.nothing}</Note>}
       {!isGone && known?.is === "asked" && (
-        <Whole of={known} project={project.id} />
+        <Whole
+          of={known}
+          session={run?.session_id ?? session.id}
+          project={project.id}
+        />
       )}
     </>
   );
@@ -169,12 +178,15 @@ const Note = ({ children }: { children: ReactNode }) => (
 
 function Whole({
   of: { kickoff, decisions },
+  session,
   project,
 }: {
   of: AskedFor;
+  /** In whose plan this is. */
+  session: string;
   project: string;
 }) {
-  const { text, tasks, start } = kickoff;
+  const { text, tasks, start, document } = kickoff;
   const without = startedWithout(kickoff);
   const isWhole = text !== null;
   // What has changed since is told of each. Of the others all is in the text.
@@ -185,6 +197,19 @@ function Whole({
     <div className="handoff-again">
       {start === "unknown" && <Note>{ASKED.unknown}</Note>}
       {without !== undefined && <Note>{without}</Note>}
+      {document && (
+        <Note>
+          {ASKED.document}{" "}
+          {/* It leads to how it is now. What it said then is below. */}
+          <a
+            className="plan-link"
+            href={placeOf.document(session, document.id)}
+          >
+            <Name of={document.title} />
+          </a>
+          , {DOCUMENT.version(document.version)}.
+        </Note>
+      )}
       {!isWhole && <Note>{ASKED.notWhole}</Note>}
       {tasks.length > 0 && (
         <Section title={ASKED.tasks(tasks.length)}>

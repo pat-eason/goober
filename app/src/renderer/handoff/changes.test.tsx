@@ -57,6 +57,18 @@ test("decisions and tasks are named, by what became of them", () => {
   ]);
 });
 
+test("a plan document is named with both versions, and another one is no news", () => {
+  const inVersion = (id: string, version: number) =>
+    ({ document: { document: { id, version } } }) as never;
+  expect(plain(between(inVersion("d", 3), inVersion("d", 4)))).toEqual([
+    "The plan document has changed. It is version 4 now, and it was version 3.",
+  ]);
+  // The user has chosen that themselves.
+  expect(
+    plain(between(inVersion("d", 3), inVersion("e", 1))).join(),
+  ).not.toContain("version");
+});
+
 test("a name can't say something in Goober's words", () => {
   const [words = ""] = between(
     {},
