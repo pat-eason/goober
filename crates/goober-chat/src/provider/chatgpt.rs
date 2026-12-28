@@ -110,8 +110,7 @@ impl ChatGptFault {
     not(feature = "fake-provider"),
     doc = "
 ```compile_fail,E0599
-let address = std::net::SocketAddr::from(([127, 0, 0, 1], 80));
-let provider = goober_chat::provider::ChatGpt::stub(address);
+let provider = goober_chat::provider::ChatGpt::stub(([127, 0, 0, 1], 80).into());
 ```"
 )]
 #[derive(Clone)]
