@@ -1,7 +1,19 @@
-import type { ReviewComment, ReviewPlace } from "@goober/protocol";
+import type {
+  ReviewComment,
+  ReviewList,
+  ReviewPlace,
+  ReviewSend,
+} from "@goober/protocol";
 import { expect, test } from "vitest";
 import { rowsOfHunks, rowsOfText } from "../../files/data/lines.ts";
-import { type Item, isDraft, itemsOf, linesNow, placeIn } from "./items.ts";
+import {
+  type Item,
+  isDraft,
+  itemsOf,
+  linesNow,
+  placeIn,
+  withSend,
+} from "./items.ts";
 import type { Writing } from "./pad.ts";
 
 const at = (line: number, more: Partial<ReviewPlace> = {}): ReviewPlace => ({
@@ -151,6 +163,49 @@ test("a line that was removed from one commit is no line of another one", () => 
     about: undefined,
   });
   expect(linesNow(change, old)).toBeUndefined();
+});
+
+test("what was sent, cancelled or given back says so at once", () => {
+  const send = (state: ReviewSend["state"]): ReviewSend => ({
+    id: "s",
+    workspace_id: "w",
+    source: "comments",
+    state,
+    via: "argv",
+    run_id: null,
+    reason: null,
+    note: null,
+    created_at: 0,
+    sent_at: null,
+  });
+  const states = ({ comments }: ReviewList) => comments.map((it) => it.state);
+  const comments = [
+    comment("a", at(1)),
+    comment("b", at(2)),
+    comment("left out", at(3)),
+    comment("before", at(4), { state: "answered", send_id: "other" }),
+  ];
+  const both = new Set(["a", "b"]);
+  const queued = withSend({ comments, sends: [] }, send("queued"), both);
+  expect(states(queued)).toEqual(["queued", "queued", "draft", "answered"]);
+  expect(queued.comments[0]?.send_id).toBe("s");
+
+  const nobody = new Set<string>();
+  const sent = withSend(queued, send("sent"), nobody);
+  expect(states(sent)).toEqual(["sent", "sent", "draft", "answered"]);
+  expect(sent.sends).toEqual([send("sent")]);
+  const back = ["draft", "draft", "draft", "answered"];
+  for (const before of [queued, sent])
+    expect(states(withSend(before, send("cancelled"), nobody))).toEqual(back);
+
+  // The engine has said more meanwhile.
+  const [a] = sent.comments;
+  const done: ReviewList = {
+    comments: [{ ...(a as ReviewComment), state: "answered" }],
+    sends: sent.sends,
+  };
+  expect(states(withSend(done, send("sent"), both))).toEqual(["answered"]);
+  expect(states(withSend(sent, send("queued"), both))).toEqual(states(sent));
 });
 
 test("what the lines of a comment say now", () => {

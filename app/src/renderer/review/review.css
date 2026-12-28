@@ -156,12 +156,20 @@
   outline: none;
 }
 
+/* It stays in view while any of its comments is. Halfway down nobody could tell
+   what was sent from what wasn't. */
 .review-group {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
   padding: var(--space-2) var(--space-3) var(--space-1);
+  background: var(--color-panel);
   font-weight: var(--weight-medium);
 }
 
+/* The arrows bring it into view below the name of its group. */
 .review-row {
+  scroll-margin-block-start: calc(1lh + var(--space-2) + var(--space-1));
   padding: var(--space-1) var(--space-3);
   user-select: none;
 }

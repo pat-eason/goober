@@ -108,7 +108,7 @@ export const SENT = {
   now: (who: string) => `Sent to ${who}.`,
   waits: (who: string) => `Goes to ${who} when it has finished.`,
   copied: "Copied. Paste it into the terminal.",
-  cancelled: "Cancelled. Nothing was sent.",
+  canceled: "Canceled. Nothing was sent.",
 } as const;
 
 /** What the whole text waits for. A note of the user's has no comments. */
@@ -117,14 +117,16 @@ export const waitingWords = (
   reason: ReviewReason | null,
   who: string,
 ): string => {
-  const words = waitsFor(reason, who);
-  return count === 0
-    ? `Your text: ${lower(words)}.`
-    : `${comments(count)}: ${lower(words)}.`;
+  const words = lower(waitsFor(reason, who));
+  if (count === 0) return `Your text ${words}.`;
+  return `${comments(count)} ${count === 1 ? words : ofSeveral(words)}.`;
 };
 
 const lower = (words: string): string =>
   words.charAt(0).toLowerCase() + words.slice(1);
+/** One goes or waits, and two go or wait. */
+const ofSeveral = (words: string): string =>
+  words.replace(/^goes/, "go").replace(/^waits/, "wait");
 
 /** Nobody knows whether the tool has read it. */
 export const unheardWords = (count: number, who: string): string =>

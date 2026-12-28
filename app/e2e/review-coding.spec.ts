@@ -96,6 +96,8 @@ test("review_flow: two comments and Send take four clicks, and the tool gets wha
   expect([hands.clicks, hands.keys]).toEqual([4, 0]);
   await expect(look).toHaveCount(0);
   await expect(desk.toast).toContainText("Sent to Claude Code.");
+  // By then nothing offers to send them again.
+  expect(await page.getByRole("button", { name: /^Send \d/ }).count()).toBe(0);
 
   // To the letter, and in the conversation that there was.
   const next = await nextOf(ws, run);
@@ -229,7 +231,7 @@ test("review_queued_visible: it waits for the end of the turn, says why, and can
     "Goes to Claude Code when it has finished.",
   );
   await expect(waits.locator("p")).toHaveText(
-    "2 comments: goes when Claude Code has finished.",
+    "2 comments go when Claude Code has finished.",
   );
   await expect(cardWith(page, FIRST)).toContainText(
     "Goes when Claude Code has finished",
@@ -246,15 +248,20 @@ test("review_queued_visible: it waits for the end of the turn, says why, and can
   await send(look, LATER);
   await run.asks();
   await expect(waits.locator("p")).toHaveText(
-    "2 comments: waits, because Claude Code asks you something.",
+    "2 comments wait, because Claude Code asks you something.",
   );
   await expect(waits.getByRole("button", { name: "Send it now" })).toHaveCount(
     0,
   );
+  // The answer is given where it asks.
+  await waits.getByRole("button", { name: "Open terminal" }).click();
+  await expect(desk.terminal("Claude Code")).toBeVisible();
   await run.answered();
+  await expect(waits.getByRole("button")).toHaveText(["Cancel"]);
+  await desk.tab("cart.ts").click();
   await run.fire("Interrupt");
   await expect(waits.locator("p")).toHaveText(
-    "2 comments: waits, because Claude Code was interrupted.",
+    "2 comments wait, because Claude Code was interrupted.",
   );
   expect(await run.state()).toBe("idle");
   await waits.getByRole("button", { name: "Send it now" }).click();
@@ -420,7 +427,7 @@ test("review_note_back: a text of the user's that didn't go is still there, and 
   const { preview_id } = preview;
   await ws.call("review.send", { preview_id, cols: 80, rows: 24 });
   await expect(listIn(desk.page).getByRole("status").locator("p")).toHaveText(
-    "Your text: goes when Claude Code has finished.",
+    "Your text goes when Claude Code has finished.",
   );
   await ws.restart();
   await toSize(ws, 1440, 900);

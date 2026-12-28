@@ -16,6 +16,7 @@ import type { Area } from "../../workarea/data/area.ts";
 import { areaOf } from "../../workarea/data/areas.ts";
 import { learnRun, readRuns } from "../../workarea/data/runs.ts";
 import { checkRoom, openTab } from "../../workarea/open-tab.ts";
+import { putSend } from "../data/reviews.ts";
 import { SENT } from "./words.ts";
 
 const RUN = "coding_run";
@@ -30,16 +31,21 @@ async function openBehind(area: Area, { id }: CodingRun): Promise<void> {
   }
 }
 
+const commentsIn = ({ parts }: ReviewPreview): ReadonlySet<string> =>
+  new Set(parts.flatMap(({ comment_id }) => comment_id ?? []));
+
 /** Send exactly this. It throws when nothing was sent. */
 export async function sendShown(
-  { preview_id, how }: ReviewPreview,
+  preview: ReviewPreview,
   session: string | undefined,
 ): Promise<ReviewSent> {
+  const { preview_id, how } = preview;
   const area = session === undefined ? undefined : areaOf({ session });
   // Whatever stands in the way of a tab is said before anything runs.
   if (area && how === "starts") checkRoom(area, RUN);
   const params = { preview_id, ...usualSize };
   const { seq, value } = await call("review.send", params);
+  putSend(value.send, commentsIn(preview));
   if (value.run === null) return value;
   learnRun({ seq, value: value.run });
   if (how === "starts" && area) await openBehind(area, value.run);
@@ -48,23 +54,27 @@ export async function sendShown(
 
 /** A text that waits, although the tool didn't finish by itself. */
 export async function sendNow({ id }: ReviewSend): Promise<void> {
-  await call("review.send_now", { id, ...usualSize });
+  const { value } = await call("review.send_now", { id, ...usualSize });
+  putSend(value.send);
 }
 
 /** Before it goes, when it didn't go, or when nobody knows that it was read. */
 export async function cancelSend({ id, state }: ReviewSend): Promise<void> {
-  await call("review.cancel", { id });
-  if (state === "queued") toast({ text: SENT.cancelled });
+  putSend((await call("review.cancel", { id })).value);
+  if (state === "queued") toast({ text: SENT.canceled });
 }
 
 /** The user takes it to the tool. */
-export async function sayCopied({ preview_id }: ReviewPreview): Promise<void> {
-  await call("review.copied", { preview_id });
+export async function sayCopied(preview: ReviewPreview): Promise<void> {
+  const { preview_id } = preview;
+  const { value } = await call("review.copied", { preview_id });
+  putSend(value, commentsIn(preview));
 }
 
-export function showTerminal(id: string | null, close: () => void): void {
+/** `close` is what has to go away for it to be seen. */
+export function showTerminal(id: string | null, close?: () => void): void {
   const run = id === null ? undefined : readRuns().get(id);
   if (run === undefined) return;
-  close();
+  close?.();
   void showRun(run);
 }

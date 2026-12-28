@@ -2,7 +2,7 @@
 // it. The engine looks at the files to say which lines have changed, so it is asked
 // again whenever something in the folder has, as for everything else about it.
 
-import type { ReviewComment, ReviewList } from "@goober/protocol";
+import type { ReviewComment, ReviewList, ReviewSend } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import { Look } from "../../drawer/data/look.ts";
 import { type OpenFolder, useLook } from "../../drawer/data/open.ts";
@@ -11,7 +11,7 @@ import { listen } from "../../nav/data/workspace.ts";
 import { toast } from "../../settings/parts/messages.ts";
 import { call, EngineError } from "../../shell/engine.ts";
 import { DELETED, SPLIT, stillThere } from "../words.ts";
-import { byPlace } from "./items.ts";
+import { byPlace, withSend } from "./items.ts";
 import { Pad, type Writing } from "./pad.ts";
 
 const looks = new Map<string, { open: OpenFolder; look: Look<ReviewList> }>();
@@ -73,6 +73,15 @@ function put(comment: ReviewComment, folder: string): ReviewComment {
     return { ...list, comments };
   });
   return comment;
+}
+
+/** The same for a send. `goes` are the comments that are in a new one. */
+export function putSend(
+  send: ReviewSend,
+  goes: ReadonlySet<string> = new Set(),
+): void {
+  const at = looks.get(send.workspace_id);
+  at?.look.change((list) => withSend(list, send, goes));
 }
 
 /** The folder that a comment is about, among those on display. */

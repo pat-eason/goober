@@ -7,8 +7,8 @@ import { toast } from "../../settings/parts/messages.ts";
 import { Button } from "../../settings/parts/parts.tsx";
 import { SOME_TOOL } from "../words.ts";
 import { askToSend, askToSendText, type Where } from "./asking.ts";
-import { cancelSend, sendNow } from "./send.ts";
-import { NOTE_BACK, unheardWords, WAITS, waitingWords } from "./words.ts";
+import { cancelSend, sendNow, showTerminal } from "./send.ts";
+import { LOOK, NOTE_BACK, unheardWords, WAITS, waitingWords } from "./words.ts";
 import "./send.css";
 
 const say = (error: unknown) => toast({ text: explain(error) });
@@ -18,6 +18,14 @@ const NEEDS_A_WORD: readonly unknown[] = [
   "interrupted",
   "run_ended",
   "not_taken",
+];
+
+/** Only the user can end these, and only where the tool runs. */
+const NEEDS_A_LOOK: readonly unknown[] = [
+  "needs_you",
+  "errored",
+  "background_work",
+  "background_unknown",
 ];
 
 const isUnheard = ({ state, reason }: ReviewSend): boolean =>
@@ -87,6 +95,9 @@ export function Waits({
         <Button onClick={() => void sendNow(send).catch(say)}>
           {WAITS.now}
         </Button>
+      )}
+      {NEEDS_A_LOOK.includes(send.reason) && (
+        <Button onClick={() => showTerminal(send.run_id)}>{LOOK.open}</Button>
       )}
       <Button weight="quiet" onClick={() => void back()}>
         {WAITS.cancel}
