@@ -799,7 +799,12 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   );
   expect(await plans.times("burst.continue")).toBe(0);
 
-  const settings = await ws.call("settings.get", {});
+  // The page that was open last is kept a moment later, so it isn't compared.
+  const kept = async () => ({
+    ...(await ws.call("settings.get", {})),
+    "ui.last_place": undefined,
+  });
+  const settings = await kept();
   await plans.tool.reply(answers("Then the total.", withCredits(later())));
   await bar(page).getByRole("button", { name: "Use credits" }).click();
   await expect(main(page)).toContainText("Then the total.");
@@ -817,7 +822,7 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
     /Today2 of 300 requests\$.* and more of \$/,
   );
   // It is in no setting.
-  expect(await ws.call("settings.get", {})).toEqual(settings);
+  expect(await kept()).toEqual(settings);
 
   // Here nobody is asked again. Where it was asked before it still is, and where
   // it wasn't it is now. A reply that says nothing about credits changes nothing.
