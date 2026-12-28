@@ -68,7 +68,7 @@ mod tool;
 mod unseen;
 
 pub use errand::{Entered, Errand, Looking};
-pub(super) use going_on::{Delivery, ResumeRun, Takes, Until, Why};
+pub(super) use going_on::{Delivery, ResumeRun, Takes, Until, Why, elsewhere};
 use rows::NewRun;
 pub(super) use rows::{GOES_ON, TURNS, began, not_ready};
 use run::{Live, Message};
@@ -652,6 +652,10 @@ impl Agents {
         let adapter = tool::adapter(&found.run.tool)?;
         let argument = argument("prompt", params.prompt.as_deref(), adapter.guard())?;
         let runs = !rows::OVER.contains(&found.run.state.as_str());
+        let is_for = params.conversation.as_deref();
+        if is_for.is_some() && found.session.as_deref() != is_for {
+            return Err(elsewhere());
+        }
         let busy = || {
             refused(
                 "run_busy",
@@ -695,10 +699,14 @@ impl Agents {
             .await?;
         // Everything that can be wrong is looked at before the run is ended.
         let tool = self.find_tool(adapter).await?;
-        if let Some(stood) = params.stood
-            && self.takes(&id).await?.1 != stood
-        {
-            return Err(busy());
+        if let Some(stood) = params.stood {
+            let now = self.stands(&id).await?;
+            if now.is_elsewhere(Some(&session)) {
+                return Err(elsewhere());
+            }
+            if now.takes != stood {
+                return Err(busy());
+            }
         }
         if runs {
             self.park_now(origin, &id).await?;

@@ -10,7 +10,7 @@ import { hasCode } from "../../nav/data/problems.ts";
 import { listen } from "../../nav/data/workspace.ts";
 import { toast } from "../../settings/parts/messages.ts";
 import { call, EngineError } from "../../shell/engine.ts";
-import { DELETED, SPLIT, stillThere } from "../words.ts";
+import { deleted, SPLIT, stillThere } from "../words.ts";
 import { byPlace, withSend } from "./items.ts";
 import { Pad, type Writing } from "./pad.ts";
 
@@ -99,15 +99,19 @@ async function deleteComment({ id }: ReviewComment): Promise<void> {
   if (!value.finished) toast({ text: stillThere(value.blocked_by) });
 }
 
-/** The same with a way back. What comes back is a draft. */
+/**
+ * The same with a way back. What comes back is a draft. `keeps` is what the tool is
+ * called that has got it, which nobody can take back.
+ */
 export async function takeAway(
   comment: ReviewComment,
   folder: string,
+  keeps: string | undefined,
 ): Promise<void> {
   await deleteComment(comment);
   const { place, quote, body } = comment;
   toast({
-    text: DELETED,
+    text: deleted(keeps),
     undo: async () => {
       const again = { workspace_id: folder, place, body };
       const client_id = crypto.randomUUID();

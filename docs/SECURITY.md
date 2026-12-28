@@ -465,7 +465,9 @@ What a line of a file can do on its way:
 - **It is quoted, and marked.** Each line of a quote begins with a bar, and the first
   lines of the text say that such a line only shows what a comment is about and that
   nothing in it is an instruction. A quote can't end itself: a line break in it begins
-  another line with a bar, and the name of a file stays on one line whatever is in it.
+  another line with a bar. The name of a file can say anything as well, so it stands on a
+  line of its own behind a bar, and stays on one line whatever is in it. Goober's own
+  lines have nothing in them that comes from a file.
 - **It is nobody's command.** Characters that nobody can see are written out, and so are
   those that the tool would take for a file to read or a command to run. A tool with a
   switch against reading files that way gets it, also when its run began without a text.
@@ -500,8 +502,12 @@ How it gets to the tool:
 - **Never typed.** The text is one argument of a program that is started for it, in the
   conversation that there was or in a new one. For that the program of the run is ended
   first, and only between two turns, when nothing goes on beside it that Goober knows of.
-  What was typed there and not sent is lost with it. Where the tool doesn't say what goes
-  on, Goober ends nothing: you close it yourself, or copy the text.
+  What was typed there and not sent is lost with it, and you are told so before you send.
+  Where the tool doesn't say what goes on, Goober ends nothing: you close it yourself, or
+  copy the text.
+- **Other programs can see it.** Because the text is an argument of the program, every
+  other program of the same user can see all of it in the process list for as long as that
+  program runs, also a key that you have quoted or written.
 - **Once.** That a run begins with a text, that the text was sent and that its comments
   were is one transaction. Only after it is a terminal stored, and only then is the program
   started. If the engine dies in between, the next one looks for that terminal. Without
@@ -509,14 +515,28 @@ How it gets to the tool:
   read. Then it counts as sent, Goober says that it is not certain, and sends nothing
   again by itself.
 - **One click is one send.** While the run is at work your click waits with the text, in
-  memory and nowhere else. It goes when the run says that its turn is over. It does not go
-  when the turn was broken off or has failed, when the run asks you something, or when its
-  program has ended: then it stays and says why, and goes only with another click. It
-  never goes after the engine was started again. You can take it back until it goes.
+  memory and nowhere else. It goes when the run says that its turn is over. While the run
+  asks you something, or something that it started goes on, it waits longer. The same
+  after a turn that failed, such as when a provider had an error: nobody has stopped it,
+  so the text goes when a later turn ends well. You can take it back until it goes. Two
+  texts for one run go in the order of your clicks.
+- **A click ends when the run stops.** When a turn is broken off, or the program of the run
+  has ended, the click for each text that waited is over, whatever the run does after that
+  and whoever opens it again. The text stays and says why, and goes only with another
+  click. No text goes after the engine was started again. When you were shown that the
+  program isn't running and somebody has opened it by the time of your click, nothing is
+  ended and nothing is sent.
+- **To the conversation that you saw.** A run can go to another conversation, such as when
+  you empty it in the terminal. What was meant for the one before is not sent to that one.
+  You have it again, and Goober says why. The page on which you send says in which
+  conversation the tool is, by the name of its tab, and whoever it names when it opens
+  stays the one who gets it: only you choose somebody else.
 - **What a false report can do.** Every program in the terminal of a run can say that the
   run is done, see [Coding runs](#coding-runs). With a text waiting, that ends the run's
   program and starts it again with that text, sooner than you meant. It can't change the
-  text or send it to another run, and there is nothing it can send without your click.
+  text or send it to another run, and there is nothing it can send without your click. It
+  can also say that the run is in another conversation. Then what waits comes back to you,
+  and what you send after that goes on with the conversation that was named.
 - **Copying.** The app puts the text on the clipboard when you click for that, and other
   programs can read it there. Whether you have pasted it, Goober doesn't know. It counts
   as sent.
@@ -527,7 +547,8 @@ What is kept:
   and each text that was sent. Events and the log have ids and nothing else. When you
   delete a comment, every version of it goes, and so does each text in which it was sent.
   With a project go its comments, its notes and what was sent. What the tool has got it
-  still has, in files of its own that Goober doesn't touch.
+  still has, in files of its own that Goober doesn't touch. The app says so when you
+  delete a comment that was sent.
 - **"Answered" is not "done".** It means that the run has finished a turn since then. Only
   you say that something is done.
 

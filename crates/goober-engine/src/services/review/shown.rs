@@ -5,6 +5,7 @@
 //! something is sent. If a single byte of it is different then, nothing is sent.
 
 use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use goober_agents::prompt::{self, FIRST_LINE, Guard};
 use goober_agents::registry;
@@ -75,6 +76,28 @@ pub(super) struct Held {
     /// As it is stored, such as `claude`.
     pub(super) tool: String,
     pub(super) does: Does,
+    pub(super) seen: Seen,
+}
+
+/// What the user could know of the run when this was shown.
+#[derive(Default)]
+pub(super) struct Seen {
+    /// The last event before that.
+    pub(super) seq: u64,
+    /// The conversation that it was in, and that is meant with it.
+    pub(super) conversation: Option<String>,
+}
+
+impl Seen {
+    /// The same for every time that it is shown, and nobody can go on with a
+    /// conversation who has this. It only has to be another one for another one.
+    pub(super) fn mark(&self) -> Option<String> {
+        self.conversation.as_ref().map(|it| {
+            let mut hasher = DefaultHasher::new();
+            it.hash(&mut hasher);
+            format!("{:016x}", hasher.finish())
+        })
+    }
 }
 
 /// What a send does. The user has seen it, so it never does more than that.

@@ -17,6 +17,7 @@ import {
   linesSaid,
   NO_QUOTE,
   noteOnLines,
+  SOME_TOOL,
   stateOf,
 } from "./words.ts";
 
@@ -28,7 +29,7 @@ export function CommentCard({
   item,
   folder,
   send,
-  tool,
+  who = SOME_TOOL,
   followUp,
   back,
 }: {
@@ -37,7 +38,7 @@ export function CommentCard({
   /** The last one that it was in. */
   send: ReviewSend | undefined;
   /** What the coding tool is called that has it, or is to get it. */
-  tool: string | undefined;
+  who: string | undefined;
   /** Write another one about the same lines. */
   followUp: () => void;
   back: () => void;
@@ -60,7 +61,7 @@ export function CommentCard({
       <p className="comment-head">
         {note && <strong>{note}</strong>}
         <span>{linesOf(place)}</span>
-        <span className="comment-state">{stateOf({ state }, send, tool)}</span>
+        <span className="comment-state">{stateOf({ state }, send, who)}</span>
       </p>
       {note && quote != null && (
         <div className="comment-was">
@@ -98,7 +99,8 @@ export function CommentCard({
           <Button
             weight="quiet"
             onClick={() => {
-              say(takeAway(comment, folder));
+              const isSent = send?.state === "sent";
+              say(takeAway(comment, folder, isSent ? who : undefined));
               back();
             }}
           >

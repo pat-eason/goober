@@ -216,6 +216,11 @@ export type ReviewPreview = {
   tool: string;
   run_id: string | null;
   /**
+   * Another text when the run is in another conversation. It says nothing else.
+   * Null for a new run, and while nobody knows which one it is.
+   */
+  conversation: string | null;
+  /**
    * The comments whose lines are left out of the text, because their files may
    * contain secrets.
    */
@@ -233,8 +238,10 @@ export type ReviewReason =
   | "background_work"
   | "background_unknown"
   | "run_ended"
+  | "reopened"
   | "not_taken"
-  | "engine_restarted";
+  | "engine_restarted"
+  | "conversation_changed";
 
 export type ReviewRun = { run_id: string };
 

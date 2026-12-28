@@ -351,6 +351,41 @@ pub(super) fn never_got(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
     )
 }
 
+/// What has stopped this run after this event, if anything has: its turn was broken
+/// off, or its program has ended. The last of it counts. That Goober itself has ended
+/// it, to give it the text before this one, does not.
+pub(super) fn stopped(
+    db: &impl Rows,
+    run: &str,
+    since: u64,
+) -> Result<Option<ReviewReason>, StoreError> {
+    let since = i64::try_from(since).unwrap_or(i64::MAX);
+    let stopped = db.one(
+        &format!(
+            "WITH turn AS (
+               SELECT e.seq, e.kind, json_extract(e.payload, '$.data.was') AS was
+               FROM coding_run AS r JOIN events AS e ON {TURNS} WHERE r.id = ?1)
+             SELECT t.kind FROM turn AS t WHERE t.seq > ?2 AND (
+               t.kind IN ('coding_run.ended', 'coding_run.lost')
+               OR (t.kind = 'coding_run.parked' AND t.seq > coalesce((
+                 SELECT max(sent_seq) FROM review_send
+                 WHERE run_id = ?1 AND state = 'sent' AND sent_via = 'argv'), 0))
+               OR (t.kind = 'coding_run.idle' AND t.was NOT IN ('done', 'starting')
+                 AND EXISTS (SELECT 1 FROM turn AS w
+                   WHERE w.kind = 'coding_run.working' AND w.seq < t.seq AND w.seq > (
+                     SELECT max(b.seq) FROM turn AS b
+                     WHERE b.kind = 'coding_run.starting' AND b.seq < t.seq))))
+             ORDER BY t.seq DESC LIMIT 1"
+        ),
+        (run, since),
+        |row| row.get::<_, String>(0),
+    )?;
+    Ok(stopped.map(|kind| match kind.as_str() {
+        "coding_run.idle" => ReviewReason::Interrupted,
+        _ => ReviewReason::RunEnded,
+    }))
+}
+
 /// Those that wait and whose text a purge has deleted.
 pub(super) fn purged(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
     ids(
@@ -426,14 +461,165 @@ pub(super) fn word(reason: ReviewReason) -> &'static str {
         ReviewReason::BackgroundWork => "background_work",
         ReviewReason::BackgroundUnknown => "background_unknown",
         ReviewReason::RunEnded => "run_ended",
+        ReviewReason::Reopened => "reopened",
         ReviewReason::NotTaken => "not_taken",
         ReviewReason::EngineRestarted => "engine_restarted",
+        ReviewReason::ConversationChanged => "conversation_changed",
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use goober_secrets::MemoryStore;
+    use serde::de::DeserializeOwned;
+    use serde_json::json;
+    use tempfile::TempDir;
+
+    use crate::database::Database;
+    use crate::services::Context;
+
+    use super::super::rows::folder;
     use super::*;
+
+    const SHOWN: &str = "As the user has seen it.";
+
+    fn params<T: DeserializeOwned>(params: serde_json::Value) -> T {
+        serde_json::from_value(params).expect("parameters")
+    }
+
+    /// A folder with a run, of which only the database knows.
+    struct Ground {
+        context: Context,
+        folder: Folder,
+        run: Id,
+        _dirs: [TempDir; 2],
+    }
+
+    impl Ground {
+        async fn new() -> Self {
+            let dir = || {
+                let mut dir = tempfile::Builder::new();
+                dir.prefix("gb-").tempdir_in("/tmp").expect("a directory")
+            };
+            let dirs = [dir(), dir()];
+            let database = Database::open(&dirs[0].path().join("d")).expect("opens");
+            let trash = goober_trash::FolderTrash::new(dirs[0].path().join("trash"));
+            let secrets = Arc::new(MemoryStore::new());
+            let context = Context::new(database, secrets, Arc::new(trash), dirs[0].path());
+            let workspace = &context.workspace;
+            let channel = params(json!({"name": "Garden", "agents": []}));
+            let channel = workspace.create_channel(Actor::User, channel).await;
+            let path = dirs[1].path().canonicalize().expect("exists");
+            let project = params(json!({
+                "channel_id": channel.expect("made").value.id, "name": "Pond",
+                "workspace": {"kind": "folder", "path": path},
+            }));
+            let project = workspace.create_project(None, Actor::User, project).await;
+            let project = Id::parse(&project.expect("made").value.id).expect("an id");
+            let run = Id::new();
+            let new = run.clone();
+            let made = context.reviews.write(move |tx| {
+                let sql = "SELECT id FROM workspace WHERE project_id = ?1";
+                let id = tx.one(sql, [project.as_str()], |row| row.get::<_, String>(0))?;
+                let place = tx.text(ContentKind::PATH, "/nowhere");
+                let row = RowChange::insert(
+                    "coding_run",
+                    [("id", (&new).into())],
+                    [
+                        ("project_id", (&project).into()),
+                        ("tool", "claude".into()),
+                        ("cwd_content_id", (&place).into()),
+                        ("state", "done".into()),
+                        ("created_seq", Value::SEQ),
+                        ("updated_seq", Value::SEQ),
+                    ],
+                );
+                tx.append(NewEvent::new(Actor::User, "test.run", "coding_run", &new).row(row))?;
+                folder(tx, &id.expect("it has one"))
+            });
+            Self {
+                folder: made.await.expect("made").value,
+                context,
+                run,
+                _dirs: dirs,
+            }
+        }
+
+        async fn write<T: Send + 'static>(
+            &self,
+            job: impl FnOnce(&mut WriteTx<'_>) -> Result<T, WorkspaceError> + Send + 'static,
+        ) -> Result<T, WorkspaceError> {
+            Ok(self.context.reviews.write(job).await?.value)
+        }
+
+        async fn waiting(&self) -> Id {
+            let (folder, run) = (self.folder.clone(), self.run.clone());
+            let added = self.write(move |tx| {
+                let new = NewSend {
+                    folder: &folder,
+                    via: ReviewVia::Argv,
+                    run: Some(&run),
+                    session: None,
+                    text: SHOWN.to_owned(),
+                    source: ReviewSource::Comments,
+                    note: None,
+                    comments: &[],
+                };
+                add(tx, new)
+            });
+            added.await.expect("it waits")
+        }
+
+        /// The same as when a program is about to be started with this.
+        async fn goes(&self, send: &Id, argument: &str) -> Result<(), String> {
+            let (send, run, argument) = (send.clone(), self.run.clone(), argument.to_owned());
+            let sent = self.write(move |tx| sent(tx, &send, &run, &argument, None));
+            sent.await.map_err(|err| err.code().to_owned())
+        }
+    }
+
+    /// Whoever sends it has made the text again, and can have been wrong.
+    #[tokio::test]
+    async fn no_other_text_goes_than_the_one_that_was_shown() {
+        let ground = Ground::new().await;
+        let send = ground.waiting().await;
+        for other in [
+            "",
+            "As the user has seen it",
+            "As the user has seen it. And this.",
+        ] {
+            assert!(ground.goes(&send, other).await.is_err(), "{other}");
+            let id = send.clone();
+            let waits = ground.write(move |tx| Ok(waits(tx, &id)?)).await;
+            assert!(waits.expect("reads"), "it still waits");
+        }
+        assert_eq!(ground.goes(&send, SHOWN).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn only_what_waits_goes() {
+        let ground = Ground::new().await;
+        let over = || Err("send_is_over".to_owned());
+        let sent = ground.waiting().await;
+        assert_eq!(ground.goes(&sent, SHOWN).await, Ok(()));
+        assert_eq!(ground.goes(&sent, SHOWN).await, over(), "a second time");
+
+        // With its text still there, so that only its state says so.
+        let taken_back = ground.waiting().await;
+        let id = taken_back.clone();
+        let set = vec![("state", "cancelled".into()), ("reason", Value::NULL)];
+        let ended = ground.write(move |tx| end(tx, Actor::User, &id, "review_send.cancelled", set));
+        ended.await.expect("ends");
+        assert_eq!(ground.goes(&taken_back, SHOWN).await, over());
+
+        let returned = ground.waiting().await;
+        let id = returned.clone();
+        let back = ground.write(move |tx| give_back(tx, &id, ReviewReason::EngineRestarted));
+        back.await.expect("comes back");
+        assert_eq!(ground.goes(&returned, SHOWN).await, over());
+    }
 
     #[test]
     fn a_reason_is_one_word_everywhere() {
@@ -444,8 +630,10 @@ mod tests {
             ReviewReason::BackgroundWork,
             ReviewReason::BackgroundUnknown,
             ReviewReason::RunEnded,
+            ReviewReason::Reopened,
             ReviewReason::NotTaken,
             ReviewReason::EngineRestarted,
+            ReviewReason::ConversationChanged,
         ] {
             assert_eq!(serde_json::json!(reason), word(reason));
         }

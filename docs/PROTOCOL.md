@@ -1144,30 +1144,42 @@ nothing that could say something else than the preview. A preview can be used on
 30 minutes, and not by the next engine. If anything is different by then the code is
 `preview_stale` and nothing was sent: show another one. A run that has more to do than when
 the preview was made gets the text later, and one that was broken off or has ended since
-then does not get it without another click.
+then does not get it without another click. When `how` was `resumes` and somebody has
+opened the run since then, it is `preview_stale` as well.
+
+**In which conversation.** `conversation` in the preview is another text when the run is in
+another conversation, and says nothing else. The text goes to that one only. When the run
+has left it, the code is `conversation_changed` and nothing was sent. When the
+`conversation` of one preview differs from the last one, say so.
 
 When the answer has a `run`, that run has the text. When `run` is null, the send waits.
 Its `state` is `queued`, and its comments are `queued` too and can't be changed. It goes by
-itself, once, when the run is `done` and nothing goes on beside it. `reason` says what
-keeps it from that:
+itself, once, when the run is `done` and nothing goes on beside it. Those for one run go in
+the order in which the user has sent them. `reason` says what keeps it from that:
 
 | `reason` | |
 |---|---|
 | null | The run is at work |
 | `needs_you` | It asks the user something |
 | `interrupted` | Its turn was broken off |
-| `errored` | Its turn ended with an error |
+| `errored` | Its turn ended with an error. It goes when a later one ends well |
 | `background_work`, `background_unknown` | Something that it has started goes on, or nobody knows |
 | `run_ended` | Its program has ended |
+| `reopened` | Its program has ended, and somebody has opened it again |
 | `not_taken` | It should have gone, and that failed |
 
-After `interrupted`, `run_ended` and `not_taken` it goes only when the user says so again,
-with `review.send_now`. `review.cancel` takes it back until it goes, and its comments are
-drafts again. While it is going, both answer `send_on_its_way`.
+After `interrupted`, `run_ended`, `reopened` and `not_taken` it goes only when the user says
+so again, with `review.send_now`. That stays so whatever the run does by then. When the
+reason was `run_ended` and the run is there again, the answer to that is `reopened`, and
+nothing was sent: they have not agreed to end it. `review.cancel` takes a send back until
+it goes, and its comments are drafts again. While it is going, both answer
+`send_on_its_way`.
 
-**When the engine ends,** nothing waits any more. The next one has such a send as
-`returned_to_draft` with the reason `engine_restarted`. Its comments are drafts. A note has
-no other place, so its text stays in `note` until `review.cancel` says that it is not needed.
+**What comes back.** When the engine ends, nothing waits any more. The next one has such a
+send as `returned_to_draft` with the reason `engine_restarted`. When the run goes to another
+conversation while a send waits, that is `returned_to_draft` with `conversation_changed`.
+Its comments are drafts. A note has no other place, so its text stays in `note` until
+`review.cancel` says that it is not needed.
 
 **Whether it was read.** A comment is `sent` when its run was started with it, and
 `answered` when that run has begun and ended a turn since then. When the program ended and
@@ -1189,6 +1201,7 @@ Events are `review_send.queued`, `.waits`, `.sent`, `.unheard`, `.kept`, `.retur
 | `review_too_long` | It is more than anybody could shorten here |
 | `prompt_too_long` | It is longer than `limit` |
 | `preview_over`, `preview_stale` | It was used or is too old; or something is not what was shown any more |
+| `conversation_changed` | The run is in another conversation than the one that was shown |
 | `send_by_hand` | `how` was `by_hand`, or the run can't get it any more |
 | `send_not_found`, `send_is_over` | There is no such send, or it has gone or was taken back |
 | `send_on_its_way` | It is being sent at this moment |

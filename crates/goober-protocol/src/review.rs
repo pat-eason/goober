@@ -261,10 +261,14 @@ pub enum ReviewReason {
     BackgroundUnknown,
     /// Its program has ended.
     RunEnded,
+    /// Its program has ended, and somebody has opened it again.
+    Reopened,
     /// It could not be parked or could not go on. Nobody knows more.
     NotTaken,
     /// The engine was started again, and that ends every yes.
     EngineRestarted,
+    /// The run is in another conversation than the one that it was sent to.
+    ConversationChanged,
 }
 
 /// Parameters of `review.preview`.
@@ -361,6 +365,9 @@ pub struct ReviewPreview {
     /// Such as `claude`.
     pub tool: String,
     pub run_id: Option<String>,
+    /// Another text when the run is in another conversation. It says nothing else.
+    /// Null for a new run, and while nobody knows which one it is.
+    pub conversation: Option<String>,
     /// The comments whose lines are left out of the text, because their files may
     /// contain secrets.
     pub without_quote: Vec<String>,

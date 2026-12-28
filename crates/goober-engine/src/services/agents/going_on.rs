@@ -12,7 +12,7 @@ use goober_protocol::workspace::Versioned;
 use goober_store::{Id, WriteTx};
 
 use crate::connection::AppOrigin;
-use crate::services::workspace::WorkspaceError;
+use crate::services::workspace::{WorkspaceError, versioned};
 
 use super::{Agents, rows, to_its_end, tool};
 
@@ -44,6 +44,9 @@ pub(in crate::services) struct ResumeRun {
     /// take a while, and in that time the user can begin a turn and break it off.
     /// Then nothing is ended.
     pub(in crate::services) stood: Option<Takes>,
+    /// The conversation that this is for. If the run is in another one by then,
+    /// nothing is ended and nothing is started. None when nobody has said which.
+    pub(in crate::services) conversation: Option<String>,
     pub(in crate::services) cols: u16,
     pub(in crate::services) rows: u16,
 }
@@ -55,10 +58,38 @@ impl From<ResumeCodingRun> for ResumeRun {
             prompt: params.prompt,
             delivery: None,
             stood: None,
+            conversation: None,
             cols: params.cols,
             rows: params.rows,
         }
     }
+}
+
+/// How it stands with a run, for somebody who has a text for it.
+pub(in crate::services) struct Stands {
+    pub(in crate::services) run: CodingRun,
+    pub(in crate::services) takes: Takes,
+    /// The one that it is in, as its tool calls it. None while nobody is certain.
+    pub(in crate::services) conversation: Option<String>,
+    /// The last event that is in this. What came after it, nobody has seen yet who
+    /// has only seen this.
+    pub(in crate::services) seq: u64,
+}
+
+impl Stands {
+    /// Whether it is certain that the run is not in this conversation any more. One
+    /// that did not know its own yet can have got one since.
+    pub(in crate::services) fn is_elsewhere(&self, than: Option<&str>) -> bool {
+        self.run.session_changed || (than.is_some() && self.conversation.as_deref() != than)
+    }
+}
+
+/// Another conversation than the one that a text is for.
+pub(in crate::services) fn elsewhere() -> WorkspaceError {
+    WorkspaceError::refused(
+        "conversation_changed",
+        "this run is in another conversation now; look at it again",
+    )
 }
 
 /// Whether a run can go on with a text now.
@@ -111,17 +142,22 @@ pub(super) struct Turns {
 impl Agents {
     /// A run, and whether it can go on with a text now. Changes nothing. By the
     /// time that somebody acts on it, it can be another answer.
-    pub(in crate::services) async fn takes(
-        &self,
-        id: &str,
-    ) -> Result<(CodingRun, Takes), WorkspaceError> {
+    pub(in crate::services) async fn stands(&self, id: &str) -> Result<Stands, WorkspaceError> {
         let id = id.to_owned();
-        let read = self.read(move |r| Ok((rows::find(r, &id)?.run, rows::turns(r, &id)?)));
-        let (mut run, turns) = read.await?;
+        let read = self.read(move |r| {
+            let turns = rows::turns(r, &id)?;
+            versioned(r, (rows::find(r, &id)?, turns))
+        });
+        let Versioned { seq, value } = read.await?;
+        let (rows::Found { mut run, session }, turns) = value;
         self.add_live(&mut run);
         let tells = tool::adapter(&run.tool)?.tells_background();
-        let takes = takes(&run, &turns, tells);
-        Ok((run, takes))
+        Ok(Stands {
+            takes: takes(&run, &turns, tells),
+            run,
+            conversation: session,
+            seq,
+        })
     }
 
     /// Like [`Agents::resume`]. When nothing was started, the origin comes back:

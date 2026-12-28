@@ -23,8 +23,16 @@ use crate::services::workspace::{WorkspaceError, versioned};
 
 use super::rows::{self, Folder};
 use super::sends::{self, NewSend};
-use super::shown::{Does, Held, Now, To, What};
+use super::shown::{Does, Held, Now, Seen, To, What};
 use super::{Reviews, refused};
+
+/// Who gets it, with which tool, and what a send does there.
+struct Recipient {
+    to: To,
+    tool: String,
+    does: Does,
+    seen: Seen,
+}
 
 impl Reviews {
     // Showing -----------------------------------------------------------------
@@ -38,13 +46,20 @@ impl Reviews {
         let what = What::new(params.what)?;
         let id = params.workspace_id.clone();
         let folder = self.read(move |r| rows::folder(r, &id)).await?;
-        let (to, tool, does) = self.recipient(&folder, params.to).await?;
+        let Recipient {
+            to,
+            tool,
+            does,
+            seen,
+        } = self.recipient(&folder, params.to).await?;
+        let conversation = seen.mark();
         let held = Held {
             folder: params.workspace_id,
             what,
             to,
             tool,
             does,
+            seen,
         };
         let previews = self.inner.previews.clone();
         self.read(move |r| {
@@ -74,6 +89,7 @@ impl Reviews {
                     To::Run(run) => Some(run),
                     To::New(_) => None,
                 },
+                conversation,
                 without_quote: now.pieces.without_quote,
             };
             versioned(r, preview)
@@ -81,12 +97,11 @@ impl Reviews {
         .await
     }
 
-    /// Who gets it, with which tool, and what a send does there.
     async fn recipient(
         &self,
         folder: &Folder,
         target: ReviewTarget,
-    ) -> Result<(To, String, Does), WorkspaceError> {
+    ) -> Result<Recipient, WorkspaceError> {
         let agents = &self.inner.agents;
         match target {
             ReviewTarget::Unknown => Err(refused(
@@ -94,14 +109,23 @@ impl Reviews {
                 "to: this engine cannot send to that",
             )),
             ReviewTarget::Run(target) => {
-                let (run, takes) = agents.takes(&target.run_id).await?;
+                let stands = agents.stands(&target.run_id).await?;
+                let run = stands.run;
                 if !works_in(&run, folder) {
                     return Err(refused(
                         "run_not_in_workspace",
                         "to: this run works in another folder",
                     ));
                 }
-                Ok((To::Run(run.id), run.tool, Does::of(takes)))
+                Ok(Recipient {
+                    to: To::Run(run.id),
+                    tool: run.tool,
+                    does: Does::of(stands.takes),
+                    seen: Seen {
+                        seq: stands.seq,
+                        conversation: stands.conversation,
+                    },
+                })
             }
             ReviewTarget::NewRun(new) => {
                 let path = folder.path.clone();
@@ -115,8 +139,12 @@ impl Reviews {
                     ));
                 }
                 let before = agents.before(project, new.tool, path).await?;
-                let tool = before.tool.name.to_owned();
-                Ok((To::New(new.session_id), tool, Does::STARTS))
+                Ok(Recipient {
+                    to: To::New(new.session_id),
+                    tool: before.tool.name.to_owned(),
+                    does: Does::STARTS,
+                    seen: Seen::default(),
+                })
             }
         }
     }
@@ -176,6 +204,7 @@ impl Reviews {
             ));
         }
         let to = Id::parse(&run)?;
+        let held = Arc::clone(&shown.from);
         let added = self.write(move |tx| {
             let now = shown.from.now(tx)?;
             now.check(&shown)?;
@@ -197,7 +226,7 @@ impl Reviews {
             Ok((sends::add(tx, new)?, now.raw))
         });
         let (send, raw) = added.await?.value;
-        self.keep(&send, run, raw, size, origin);
+        self.keep(&send, run, raw, size, origin, &held.seen);
         match self.send_or_wait(&send, does).await {
             Ok(run) => Ok((send, run)),
             Err(err) => {
@@ -370,7 +399,7 @@ impl Reviews {
         }
     }
 
-    async fn read<T: Send + 'static>(
+    pub(super) async fn read<T: Send + 'static>(
         &self,
         job: impl FnOnce(&goober_store::Reader<'_>) -> Result<T, WorkspaceError> + Send + 'static,
     ) -> Result<T, WorkspaceError> {

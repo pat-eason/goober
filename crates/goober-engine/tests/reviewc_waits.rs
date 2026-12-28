@@ -36,13 +36,16 @@ fn looked(bench: &mut Bench, other: &mut Other) {
     other.tool.done();
     bench.desk.yard.until(&other.run, "done");
     other.count += 1;
+    let answered = format!(
+        "events WHERE kind = 'review_comment.answered'
+         AND json_extract(payload, '$.data.workspace_id') = '{}'",
+        other.folder
+    );
     wait_for("the engine has looked", || {
-        (bench.desk.count(ANSWERED) == other.count).then_some(())
+        (bench.desk.count(&answered) == other.count).then_some(())
     });
     other.again(bench);
 }
-
-const ANSWERED: &str = "events WHERE kind = 'review_comment.answered'";
 
 /// A run in another project, whose comments are answered once the engine has looked.
 struct Other {
@@ -63,7 +66,7 @@ impl Other {
             folder,
             tool: Tool::of(&bench.desk.yard, &run),
             run: id(&run),
-            count: bench.desk.count(ANSWERED),
+            count: 0,
         };
         bench.desk.yard.until(&other.run, "idle");
         other.again(bench);
@@ -235,6 +238,10 @@ fn review_queue_not_after_interrupt() {
     looked(&mut bench, &mut other);
     assert_eq!(bench.desk.yard.get(&one)["state"], "idle");
     assert_eq!(bench.state(&comment), "queued");
+    // The user asks it something else, and the end of that is not what it waited for.
+    a_turn(&mut bench, &one, &mut tool);
+    looked(&mut bench, &mut other);
+    bench.until_reason(&send, "interrupted");
     assert_eq!(bench.started(), 2);
 
     let gone = bench.go(&send);
@@ -242,6 +249,32 @@ fn review_queue_not_after_interrupt() {
     let next = Tool::of(&bench.desk.yard, &gone["run"]);
     assert!(got(&next).ends_with("One."));
     assert_eq!(bench.started(), 3);
+}
+
+/// One more turn, which ends by itself.
+fn a_turn(bench: &mut Bench, run: &str, tool: &mut Tool) {
+    tool.prompted();
+    bench.desk.yard.until(run, "working");
+    tool.done();
+    bench.desk.yard.until(run, "done");
+}
+
+/// The user has seen the turn that was broken off, but not what came of it when the
+/// next one is over before they click.
+#[test]
+fn a_turn_that_was_broken_off_long_ago() {
+    let mut bench = Bench::new("claude");
+    let (one, mut tool) = bench.at_work();
+    let comment = bench.say("a.ts", 1, "x", "One.");
+    let shown = bench.preview(&[&comment], &run(&one));
+    assert_eq!(shown["how"], "waits");
+    tool.fire("Interrupt", json!({}));
+    bench.desk.yard.until(&one, "idle");
+    a_turn(&mut bench, &one, &mut tool);
+    let sent = bench.send(&shown);
+    let expected = (&json!("queued"), &json!("interrupted"));
+    assert_eq!((&sent["send"]["state"], &sent["send"]["reason"]), expected);
+    assert_eq!(bench.started(), 1);
 }
 
 /// To send it now would end that, and then nobody would get what it was for.
@@ -271,8 +304,21 @@ fn what_goes_on_beside_it_is_not_ended() {
     tool.prompted();
     bench.until_reason(&send, "");
     tool.fire("Interrupt", json!({}));
-    bench.until_reason(&send, "background_work");
+    bench.until_reason(&send, "interrupted");
+    // Neither the end of that nor another turn says that it was done.
+    a_turn(&mut bench, &one, &mut tool);
     looked(&mut bench, &mut other);
+    bench.until_reason(&send, "interrupted");
+    assert_eq!(bench.started(), 2);
+
+    // The user says so while something goes on once more.
+    tool.prompted();
+    bench.desk.yard.until(&one, "working");
+    tool.fire(
+        "Stop",
+        json!({"background_tasks": goes_on, "session_crons": []}),
+    );
+    bench.desk.yard.until(&one, "done");
     let answer = bench.go(&send);
     let expected = (&json!("queued"), &json!("background_work"));
     assert_eq!(
@@ -381,32 +427,184 @@ fn an_ended_run_gets_it_with_a_click() {
     assert!(got(&next).ends_with("One."));
 }
 
-/// Two for one run: the second waits for the end of the turn that the first begins.
+/// The user goes on with it by hand instead. What they have open then is not ended
+/// for a text that was meant for the turn before.
+#[test]
+fn one_that_is_opened_again_is_not_ended() {
+    let mut bench = Bench::new("claude");
+    let mut other = Other::new(&mut bench);
+    let (one, mut tool, comment, send) = waiting(&mut bench);
+    bench.desk.quit(&one, &mut tool);
+    bench.until_reason(&send, "run_ended");
+    let mut tool = bench.desk.yard.resume(&one, json!({}));
+    bench.desk.yard.until(&one, "idle");
+    bench.until_reason(&send, "reopened");
+    looked(&mut bench, &mut other);
+    assert_eq!(bench.desk.yard.get(&one)["state"], "idle");
+    a_turn(&mut bench, &one, &mut tool);
+    looked(&mut bench, &mut other);
+    bench.until_reason(&send, "reopened");
+    assert_eq!(bench.state(&comment), "queued");
+    assert_eq!(bench.started(), 3);
+    let gone = bench.go(&send);
+    assert_eq!(gone["send"]["state"], "sent");
+
+    // The same for one that is shown as not running, and opened before the click.
+    let mut tool = Tool::of(&bench.desk.yard, &gone["run"]);
+    bench.desk.quit(&one, &mut tool);
+    let comment = bench.say("a.ts", 2, "x", "Two.");
+    let shown = bench.preview(&[&comment], &run(&one));
+    assert_eq!(shown["how"], "resumes");
+    let _open = bench.desk.yard.resume(&one, json!({}));
+    bench.desk.yard.until(&one, "idle");
+    assert_eq!(bench.send_refused(&shown), "preview_stale");
+    assert_eq!(bench.state(&comment), "draft");
+    assert_eq!(bench.started(), 5);
+}
+
+/// Several for one run: each waits for the end of the turn that the one before it
+/// begins, and they go in the order in which the user has sent them.
 #[test]
 fn one_after_the_other() {
     let mut bench = Bench::new("claude");
     let (one, mut tool, _, first) = waiting(&mut bench);
-    let comment = bench.say("b.ts", 1, "x", "Two.");
-    let second = bench.waits(&[&comment], &run(&one));
-    tool.done();
-    let sent = wait_for("one of them is sent", || {
-        let both = [&first, &second];
-        let sent: Vec<_> = both.map(|it| bench.stands(it).0 == "sent").into();
-        sent.contains(&true).then_some(sent)
+    let mut sends = vec![first];
+    let words = ["One.", "Two.", "Three.", "Four."];
+    for word in &words[1..] {
+        let comment = bench.say("b.ts", 1, "x", word);
+        sends.push(bench.waits(&[&comment], &run(&one)));
+    }
+    for (at, send) in sends.iter().enumerate() {
+        tool.done();
+        tool = bench.until_sent(send, &one);
+        assert!(got(&tool).ends_with(words[at]));
+        bench.desk.yard.until(&one, "working");
+        for later in &sends[at + 1..] {
+            bench.until_reason(later, "");
+        }
+        assert_eq!(bench.started(), at + 2);
+    }
+}
+
+/// The one before it is broken off, and then nobody says what comes next. When it
+/// could not even be started, the program is gone for the others as well.
+#[test]
+fn the_next_one_does_not_go_after_one_that_stopped() {
+    for fails in [false, true] {
+        let mut bench = Bench::new("claude");
+        let mut other = Other::new(&mut bench);
+        let (one, mut tool, _, first) = waiting(&mut bench);
+        let comment = bench.say("b.ts", 1, "x", "Two.");
+        let second = bench.waits(&[&comment], &run(&one));
+        if fails {
+            let nothing = json!({"hook": bench.desk.yard.home().join("nothing")});
+            bench.desk.app().call("test.agents", nothing);
+            tool.done();
+            bench.until_reason(&first, "not_taken");
+            bench.until_reason(&second, "run_ended");
+            bench.desk.yard.waits(json!({}));
+            looked(&mut bench, &mut other);
+            assert_eq!(bench.started(), 2);
+        } else {
+            tool.done();
+            let mut next = bench.until_sent(&first, &one);
+            bench.desk.yard.until(&one, "working");
+            next.fire("Interrupt", json!({}));
+            bench.until_reason(&second, "interrupted");
+            a_turn(&mut bench, &one, &mut next);
+            looked(&mut bench, &mut other);
+            assert_eq!(bench.started(), 3);
+        }
+        assert_eq!(bench.state(&comment), "queued");
+        let gone = bench.go(&second);
+        let next = Tool::of(&bench.desk.yard, &gone["run"]);
+        assert!(got(&next).ends_with("Two."));
+    }
+}
+
+const ELSEWHERE: &str = "11111111-2222-4333-8444-555555555555";
+
+/// As when the user empties the conversation, or goes to another one.
+fn goes_elsewhere(bench: &mut Bench, run: &str, tool: &mut Tool) {
+    tool.order(json!({"session": ELSEWHERE}));
+    tool.fire("SessionStart", json!({"source": "clear"}));
+    let stored = format!("coding_run WHERE id = '{run}' AND tool_session_id = '{ELSEWHERE}'");
+    wait_for("it is in the other one", || {
+        (bench.desk.count(&stored) == 1).then_some(())
     });
-    assert_eq!(sent.iter().filter(|it| **it).count(), 1);
-    let (now, later) = match sent[0] {
-        true => (&first, &second),
-        false => (&second, &first),
-    };
-    let mut next = bench.until_sent(now, &one);
+}
+
+/// The user has sent it to a conversation, and not to whatever the tool is in when
+/// its turn is over.
+#[test]
+fn another_conversation_does_not_get_it() {
+    let mut bench = Bench::new("claude");
+    let mut other = Other::new(&mut bench);
+    let (one, mut tool, comment, send) = waiting(&mut bench);
+    let note = bench.note("Commit it.", &run(&one));
+    let shown = bench.preview_of(note);
+    let note = id(&bench.send(&shown)["send"]);
+    // One that has no click any more does not go there either.
+    tool.fire("Interrupt", json!({}));
+    bench.until_reason(&note, "interrupted");
+    let late = bench.say("a.ts", 9, "x", "Late.");
+    tool.prompted();
     bench.desk.yard.until(&one, "working");
-    assert_eq!(bench.stands(later).0, "queued");
+    let late_send = bench.waits(&[&late], &run(&one));
+    goes_elsewhere(&mut bench, &one, &mut tool);
+    let returned = (
+        "returned_to_draft".to_owned(),
+        Some("conversation_changed".to_owned()),
+    );
+    for send in [&send, &note, &late_send] {
+        wait_for("it comes back", || {
+            (bench.stands(send) == returned).then_some(())
+        });
+        assert_eq!(bench.go_refused(send), "send_is_over");
+    }
+    a_turn(&mut bench, &one, &mut tool);
+    looked(&mut bench, &mut other);
+    for comment in [&comment, &late] {
+        assert_eq!(bench.state(comment), "draft");
+    }
     assert_eq!(bench.started(), 2);
-    next.done();
-    let last = bench.until_sent(later, &one);
-    assert_ne!(got(&last), got(&next));
+    // The user has the words of the note.
+    let folder = json!({"workspace_id": bench.folder});
+    let list = bench.desk.app().value("review.list", folder);
+    let sends = list["sends"].as_array().expect("a list");
+    let of_note = sends.iter().find(|it| id(it) == note).expect("is there");
+    assert_eq!(of_note["note"], "Commit it.");
+
+    // Shown for the one that it is in now, and gone from there before the click.
+    let shown = bench.preview(&[&comment], &run(&one));
+    tool.order(json!({"session": "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f"}));
+    tool.fire("SessionStart", json!({"source": "resume"}));
+    bench.desk.yard.until(&one, "idle");
+    assert_eq!(bench.send_refused(&shown), "conversation_changed");
+    assert_eq!(bench.state(&comment), "draft");
+    let again = bench.preview(&[&comment], &run(&one));
+    assert_ne!(again["conversation"], shown["conversation"]);
+    let (_, next) = bench.goes(&again);
+    let argv = next.argv();
+    assert_eq!(argv[3], "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f");
     assert_eq!(bench.started(), 3);
+}
+
+/// Goober asks the tool for its version first, and it goes elsewhere in that time.
+#[test]
+fn another_conversation_at_the_last_moment() {
+    let mut bench = Bench::new("claude");
+    let (one, mut tool) = bench.done();
+    let comment = bench.say("a.ts", 1, "x", "One.");
+    let shown = bench.preview(&[&comment], &run(&one));
+    let click = bench.while_it_is_looked_for("review.send", sized(&shown), |bench| {
+        goes_elsewhere(bench, &one, &mut tool);
+    });
+    let answer = bench.desk.app().answer(click);
+    assert_eq!(answer["error"]["code"], "conversation_changed");
+    assert_eq!(bench.state(&comment), "draft");
+    assert_eq!(bench.desk.yard.get(&one)["state"], "idle");
+    assert_eq!(bench.started(), 1);
 }
 
 /// Its program could not be started when its turn came. The click was used, so it
