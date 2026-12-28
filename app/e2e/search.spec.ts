@@ -1029,7 +1029,8 @@ test("search_shows_plan_documents: by title and text, with the writer, until one
   await openSearch(page);
   const status = search(page).getByRole("status");
   await type(page, "quagga");
-  await expect(rows(page)).toHaveCount(4);
+  // The last one goes on in the files.
+  await expect(rows(page)).toHaveCount(5);
   await expect(status).toHaveText("4 results.");
   await expect(row(page, "Rollout")).toContainText(
     /Plan by you in \u2068Payment step\u2069: .*The quagga flag turns it on\./,
@@ -1045,7 +1046,7 @@ test("search_shows_plan_documents: by title and text, with the writer, until one
   // Deleted for good, it is gone while somebody looks for it.
   await ws.call("docs.purge", { id: gone.id });
   await type(page, "quagg");
-  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page)).toHaveCount(4);
   await expect(row(page, "Wrong")).toHaveCount(0);
 
   await tab(page, "Plans").click();
