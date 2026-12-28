@@ -25,6 +25,8 @@ import {
 import { TEST_ENGINE } from "./goober.ts";
 import { readNetworkLog } from "./leaks.ts";
 import { addTask } from "./plan.ts";
+import { ON_MAX, Plans } from "./plans.ts";
+import { Installed } from "./stand-ins.ts";
 import { toastOn } from "./waiting.ts";
 import {
   checkout,
@@ -501,6 +503,45 @@ test("empty_plan_page_asks: one click, and the plan stands on the page", async (
   await addTask(ws, project, session, "Tell support");
   await expect(askMargo(page)).not.toHaveClass(MAIN);
   await expect(plan.locator(".button-main")).toHaveCount(1);
+});
+
+test("empty_plan_page_asks: nothing is sent or turned on before the limits are chosen", async ({
+  ws,
+}) => {
+  const { session, margo } = await withMargo(ws);
+  await new Installed(ws).shell("");
+  await Plans.begin(ws.goober, ON_MAX);
+  await ws.page.evaluate(() =>
+    window.goober.invoke("claude_plan.set_enabled", { enabled: true }),
+  );
+  // One more who is counted in requests, and nobody has said how many.
+  const { agent } = await ws.call("agent.create", {
+    handle: "sol",
+    name: "Sol",
+    provider: "claude_plan",
+    model: "sonnet",
+  });
+  await ws.call("session.add_agent", {
+    session_id: session,
+    agent_id: agent.id,
+  });
+  await openPlan(ws, session);
+  const go = ws.page.getByRole("button", { name: "Go on with your session" });
+  await expect(go).toBeVisible();
+  await expect(askMargo(ws.page)).toHaveCount(0);
+  const sent = (await ws.requests()).length;
+  await go.click();
+  await expect(messages(ws.page).first()).toBeVisible();
+  await openPlan(ws, session);
+  await expect(askMargo(ws.page)).toBeVisible();
+  expect((await ws.requests()).length).toBe(sent);
+  expect((await ws.call("agent.get", { id: margo })).agent.plan_documents).toBe(
+    false,
+  );
+  await ws.script([creates("Retries", PLAN), { text: ["Done."] }]);
+  await askMargo(ws.page).click();
+  await expect(docsOn(ws.page)).toContainText("Version 1 by Margo");
+  await ws.quiet(session);
 });
 
 test("empty_plan_page_asks: with the limit of the day used up it says so and how to go on", async ({

@@ -46,12 +46,11 @@ export function PlanTab({ session, project }: PlanProps) {
   const isOpen = session.state === "open" && project.state === "open";
   const back = () => showView(id, "page");
   const covers = useCovers(parts, project.id, id);
-  // Until that is known it is as with most plans, and has something.
-  const isBare =
-    covers.length > 0 &&
-    !parts.some(
-      ({ canBuild }, at) => canBuild && (covers[at]?.covers.here ?? 0) > 0,
-    );
+  // Until that is known no button is the main one, or it would change its color.
+  const isKnown = covers.length > 0;
+  const isBare = !parts.some(
+    ({ canBuild }, at) => canBuild && (covers[at]?.covers.here ?? 0) > 0,
+  );
   const opened = documentIn(view);
   const Opened = parts.find((part) => part.Opened)?.Opened;
   return (
@@ -87,7 +86,7 @@ export function PlanTab({ session, project }: PlanProps) {
               <step.Action
                 session={session}
                 project={project}
-                isMain={!isBare}
+                isMain={isKnown && !isBare}
                 go={() => showView(id, "handoff")}
               />
             )}
@@ -100,7 +99,7 @@ export function PlanTab({ session, project }: PlanProps) {
               session={session}
               project={project}
               isOpen={isOpen}
-              isBare={isBare}
+              isBare={isKnown && isBare}
             />
           ))}
         </>

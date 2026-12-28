@@ -20,6 +20,8 @@ export const DOCUMENTS = {
   untouched:
     "Nothing is written down yet. Talk about what you want to build first. Then an agent can turn that into a plan here.",
   byHand: "Nothing is written down yet. You can write the plan here.",
+  /** Below it there is why, and what to do. */
+  bare: "Nothing is written down yet.",
   emptyClosed: "Nothing was written down in this plan.",
   nothing: "There is nothing in it yet.",
   wentOn: "More was said or decided since this was written.",

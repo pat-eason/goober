@@ -148,7 +148,9 @@ export function AskForPlan({
             ? DOCUMENTS.wentOn
             : who
               ? DOCUMENTS.empty(nameOf(who))
-              : DOCUMENTS.byHand}
+              : why
+                ? DOCUMENTS.bare
+                : DOCUMENTS.byHand}
         </p>
       )}
       {who ? (
