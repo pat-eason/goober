@@ -12,8 +12,7 @@ import {
 import type { Locator, Page } from "@playwright/test";
 import { TEST_ENGINE } from "./goober.ts";
 import { readNetworkLog } from "./leaks.ts";
-import { Installed } from "./stand-ins.ts";
-import { TOOL } from "./tools.ts";
+import { installTool, Run, TOOL } from "./tools.ts";
 import {
   checkout,
   expect,
@@ -561,7 +560,7 @@ test("search_opens_file_tab: one that is gone since is said to be gone", async (
 test("search_actions: a tool, a terminal and a project begin where they are named", async ({
   ws,
 }) => {
-  await new Installed(ws).install("claude");
+  await installTool(ws);
   await ws.onboard();
   const { id: channel } = await ws.call("channel.create", { name: "Growth" });
   const folder = await checkout(ws, "shop");
@@ -608,6 +607,32 @@ test("search_actions: a tool, a terminal and a project begin where they are name
   await expect
     .poll(() => hash(page))
     .toBe(`#/projects/session/${run?.session_id}/run/${run?.id}`);
+
+  // What runs is found by what it says that it works on, and by its tool.
+  await ws.open("home");
+  await expect.poll(async () => (await runs())[0]?.terminal_id).toBeTruthy();
+  const [started] = await runs();
+  if (started === undefined) throw new Error("nothing runs");
+  const tool = await new Run(ws, started).ready();
+  await tool.print("\u001b]0;\u2733 Codes that nobody can guess\u0007");
+  await openSearch(page);
+  await type(page, "codes guess");
+  await expect(chosen(page)).toHaveAttribute("data-kind", "running");
+  await expect(chosen(page)).toContainText("Codes that nobody can guess");
+  await expect(chosen(page)).toContainText(`${TOOL} in Gift cards`);
+  await expect(does(page)).toHaveText("Go to it");
+  expect(await violations(page)).toEqual([]);
+  await type(page, TOOL);
+  await expect(row(page, "Codes that nobody can guess")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await openSearch(page);
+  await type(page, "codes guess");
+  await expect(chosen(page)).toHaveAttribute("data-kind", "running");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => hash(page))
+    .toBe(`#/projects/session/${run?.session_id}/run/${run?.id}`);
+  await expect(page.locator(".tab-bar [role=tab]")).toHaveCount(2);
 
   // The terminal goes where the tool is.
   await openSearch(page);

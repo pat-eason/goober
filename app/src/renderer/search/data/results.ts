@@ -49,11 +49,17 @@ export const ENGINE_KINDS: readonly EngineKind[] = KINDS.flatMap(({ id }) =>
   id === "setting" ? [] : [id],
 );
 
-/** Something of the app itself: a setting, a page of them, or an action. */
+/** What only the app knows of. */
+type EntryKind = "setting" | "action" | "running";
+
+/**
+ * Something of the app itself: a setting, a page of them, or an action. Or a
+ * terminal or a coding tool that runs, which the engine has no words of.
+ */
 export interface Entry {
-  /** The same in every version. */
+  /** The same in every version, or as long as it runs. */
   id: string;
-  kind: "setting" | "action";
+  kind: EntryKind;
   label: Searchable;
   /** Other words for it. */
   synonyms: readonly Searchable[];
@@ -61,7 +67,9 @@ export interface Entry {
   about: Searchable;
   /** A page of settings, and not one of them. */
   isPage?: boolean;
-  /** What the user calls the thing that its own name ends with. */
+  /**
+   * What the user calls the thing that its own name ends with, or that it runs in.
+   */
   of?: Searchable;
 }
 
@@ -79,7 +87,7 @@ export type Row = { key: string } & (
       name: MarkedText | null;
     }
   | {
-      kind: "setting" | "action";
+      kind: EntryKind;
       id: string;
       name: MarkedText;
       about: MarkedText;
@@ -94,7 +102,7 @@ export type Row = { key: string } & (
 );
 
 export interface Group {
-  id: Kind | "best" | "recent" | "action" | "meant" | "rest";
+  id: Kind | "best" | "recent" | "action" | "running" | "meant" | "rest";
   /** Without one it needs no heading. */
   label?: string;
   rows: readonly Row[];
@@ -155,7 +163,7 @@ type Ranked = { row: Row; rank: Rank };
 function rankEntries(
   entries: readonly Entry[],
   words: readonly string[],
-): ReadonlyMap<"setting" | "action", Ranked[]> {
+): ReadonlyMap<EntryKind, Ranked[]> {
   // "Limit" is another word for one setting and in the name of others. Then the
   // name says more, or somebody who means money gets the number of builds. A
   // project can be called anything, and changes nothing about that.
@@ -180,7 +188,7 @@ function rankEntries(
     each.isBegun ? { ...each, rank: [0, shortest] as const } : each,
   );
   ranked.sort((a, b) => byRank(a.rank, b.rank) || a.by - b.by);
-  return Map.groupBy(ranked, ({ row }) => row.kind as "setting" | "action");
+  return Map.groupBy(ranked, ({ row }) => row.kind as EntryKind);
 }
 
 function rankEntry(
@@ -209,7 +217,10 @@ function rankEntry(
     about: about.marked(known || label.hasAll(words) ? [] : words),
     known: known?.marked(words),
   };
-  return { row, rank: of?.hasAll(words) ? LAST : rank };
+  // The name of what runs doesn't end with that of its project.
+  const isOnlyOf =
+    of?.hasAll(words) && !(kind === "running" && label.hasAll(words));
+  return { row, rank: isOnlyOf ? LAST : rank };
 }
 
 /** The entries that somebody meant whose finger slipped, the best first. */
@@ -312,6 +323,7 @@ function saysTheName(
 /** What is most likely meant, of two that match as well. */
 const ORDER = [
   "session",
+  "running",
   "project",
   "channel",
   "agent",
@@ -330,7 +342,13 @@ const ALONE = 10;
 export const MOST = 50;
 
 const labelOf = (kind: Found): string =>
-  KINDS.find(({ id }) => id === kind)?.label ?? "Actions";
+  kind === "running"
+    ? "Running"
+    : (KINDS.find(({ id }) => id === kind)?.label ?? "Actions");
+
+/** There is no tab with all of these. */
+const hasNoTab = (kind: Found): kind is "action" | "running" =>
+  kind === "action" || kind === "running";
 
 export function arrange({
   text,
@@ -364,7 +382,7 @@ export function arrange({
   const named = only === undefined ? (byApp.get("session") ?? []) : [];
   const names = new Set(named.map(({ row }) => idOf(row)));
   for (const kind of ORDER) {
-    if (kind === "action" || kind === "setting") continue;
+    if (hasNoTab(kind) || kind === "setting") continue;
     const group = results?.groups.find((group) => group.kind === kind);
     const hits = (group?.hits ?? []).map((hit) => rankHit(kind, hit, words));
     const own = byApp.get(kind) ?? [];
@@ -430,7 +448,7 @@ function everyKind(
     ...rest.map(({ kind, left, total }): Group => {
       const rows = left.slice(0, most).map(({ row }) => row);
       const isInBest = kind === best.kind ? 1 : 0;
-      if (kind !== "action" && total - isInBest > rows.length)
+      if (!hasNoTab(kind) && total - isInBest > rows.length)
         rows.push({ key: `more ${kind}`, kind: "more", of: kind, total });
       return { id: kind, label: labelOf(kind), rows };
     }),

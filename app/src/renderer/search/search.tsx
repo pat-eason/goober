@@ -25,6 +25,7 @@ import { explain, explainUndone } from "../nav/data/problems.ts";
 import { listen, useAll } from "../nav/data/workspace.ts";
 import { goTo } from "../nav/places.ts";
 import { useHere } from "../nav/sidebar.tsx";
+import { useRunning } from "../running/data.ts";
 import { Problem } from "../settings/parts/parts.tsx";
 import { call, useEngineStatus } from "../shell/engine.ts";
 import { lookOnce, useLooks } from "../tools/found.ts";
@@ -65,6 +66,7 @@ import { List, optionId } from "./list.tsx";
 import { closeSearch, openDialog, useSearchState } from "./open.ts";
 import { Preview, useRead } from "./preview.tsx";
 import { useLastUsed } from "./recent.ts";
+import { runningEntries, useNamed } from "./running.tsx";
 import { workEntries } from "./work.ts";
 import "./search.css";
 
@@ -140,6 +142,7 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
   const repositories = useRepositories();
   const looks = useLooks();
   useEffect(lookOnce, []);
+  const running = useNamed(useRunning());
   const entries = useMemo(
     () => [
       ...OWN,
@@ -152,8 +155,17 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
           (id) => sessions.get(id)?.project_id ?? [],
         ),
       }),
+      ...runningEntries(running),
     ],
-    [projects, repositories, looks, here.project, used.order, sessions],
+    [
+      projects,
+      repositories,
+      looks,
+      here.project,
+      used.order,
+      sessions,
+      running,
+    ],
   );
 
   const [text, setText] = useState("");

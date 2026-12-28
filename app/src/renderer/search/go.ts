@@ -44,7 +44,8 @@ export function doesOf(row: Row, on: boolean): string {
     case "assistant":
       return `Ask ${row.asked.name}`;
     case "setting":
-    case "action": {
+    case "action":
+    case "running": {
       const own = ownOf(row);
       if (own?.flip) return on ? "Turn off" : "Turn on";
       return own?.does ?? "Open";

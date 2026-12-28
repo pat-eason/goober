@@ -178,11 +178,14 @@ function RowView({ row, around }: { row: Row; around: Around }) {
         />
       );
     case "setting":
-    case "action": {
+    case "action":
+    case "running": {
       const isOn = around.isOn(row);
+      const own = ownOf(row);
+      const sign = row.kind === "setting" ? <SettingsIcon /> : <GoIcon />;
       return (
         <Line
-          mark={row.kind === "setting" ? <SettingsIcon /> : <GoIcon />}
+          mark={own?.mark ?? sign}
           name={<Marked of={row.name} />}
           about={
             <>
@@ -196,13 +199,15 @@ function RowView({ row, around }: { row: Row; around: Around }) {
             </>
           }
           end={
-            ownOf(row)?.flip && (
+            own?.flip ? (
               <span className="search-switch" data-on={isOn}>
                 {isOn ? "On" : "Off"}
                 <span className="unseen">
                   , Return turns it {isOn ? "off" : "on"}
                 </span>
               </span>
+            ) : (
+              own?.now
             )
           }
         />
