@@ -564,8 +564,10 @@ pub enum WhyUnfinished {
     Declined,
     /// The model said nothing.
     Empty,
-    /// It wrote what is in [`DraftTakenOff`], and no brief above it.
-    OnlyList,
+    /// The agent suggested tasks and wrote no brief above them.
+    OnlyTasks,
+    /// The agent asked the user something instead.
+    OnlyQuestion,
     /// The provider did not get to the end.
     Failed,
 }

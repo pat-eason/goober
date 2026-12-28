@@ -571,7 +571,13 @@ export type UnfinishedHandoffDraft = {
 };
 
 export type WhyUnfinished =
-  "stopped" | "too_long" | "declined" | "empty" | "only_list" | "failed";
+  | "stopped"
+  | "too_long"
+  | "declined"
+  | "empty"
+  | "only_tasks"
+  | "only_question"
+  | "failed";
 
 export type WhyWrittenOut = "hidden" | "tool_command";
 

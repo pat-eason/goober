@@ -327,8 +327,8 @@ fn without_list(written: &str) -> (&str, Option<DraftTakenOff>) {
 fn drafted(done: Drafted) -> HandoffDrafted {
     let (text, taken_off) = without_list(&done.text);
     let agent_id = done.agent.to_string();
-    let why = match (done.complete, done.why) {
-        (true, _) if !text.is_empty() => {
+    let why = match (done.complete, done.why, taken_off) {
+        (true, ..) if !text.is_empty() => {
             return HandoffDrafted::Draft(HandoffDraft {
                 agent_id,
                 text: text.to_owned(),
@@ -339,12 +339,13 @@ fn drafted(done: Drafted) -> HandoffDrafted {
                 cost: done.cost,
             });
         }
-        (true, _) if taken_off.is_some() => WhyUnfinished::OnlyList,
-        (true, _) => WhyUnfinished::Empty,
-        (false, Some(Why::Stopped)) => WhyUnfinished::Stopped,
-        (false, Some(Why::TooLong)) => WhyUnfinished::TooLong,
-        (false, Some(Why::Declined)) => WhyUnfinished::Declined,
-        (false, None) => WhyUnfinished::Failed,
+        (true, _, Some(DraftTakenOff::Tasks)) => WhyUnfinished::OnlyTasks,
+        (true, _, Some(DraftTakenOff::Question)) => WhyUnfinished::OnlyQuestion,
+        (true, _, None) => WhyUnfinished::Empty,
+        (false, Some(Why::Stopped), _) => WhyUnfinished::Stopped,
+        (false, Some(Why::TooLong), _) => WhyUnfinished::TooLong,
+        (false, Some(Why::Declined), _) => WhyUnfinished::Declined,
+        (false, None, _) => WhyUnfinished::Failed,
     };
     HandoffDrafted::Unfinished(UnfinishedHandoffDraft {
         agent_id,

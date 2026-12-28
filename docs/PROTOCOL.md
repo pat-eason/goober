@@ -3187,8 +3187,9 @@ The answer has an `outcome`:
   of the two it was. Tell the user, who can't see it.
 - `unfinished`, without any text. Half a brief is never given out, because what is missing
   could be what must not be done. `why` is `stopped`, `too_long`, `declined`, `empty`,
-  `only_list` for nothing but what `taken_off` stands for, or `failed`, and with the last
-  one `problem` says what the provider did. Whatever the user had written stays as it was.
+  `only_tasks` or `only_question` when there was nothing but that, or `failed`, and with
+  the last one `problem` says what the provider did. Whatever the user had written stays
+  as it was.
 
 Both have a `cost` like that of a message. After most stops it is `estimated`, the most
 that it can have been, so call it "up to". It is null when it was free, because nothing

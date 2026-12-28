@@ -386,8 +386,8 @@ fn handoff_draft_has_no_list() {
     }
     // Then there is no brief at all.
     for (nothing, why) in [
-        (tasks, "only_list"),
-        (question, "only_list"),
+        (tasks, "only_tasks"),
+        (question, "only_question"),
         ("", "empty"),
         (" \n\t", "empty"),
     ] {
