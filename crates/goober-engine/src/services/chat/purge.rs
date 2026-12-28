@@ -34,6 +34,11 @@
 //! does not matter, because the text is no part of that. For the same reason a
 //! message that waits for its turn can always be taken back. Nothing else of
 //! this service holds any text.
+//!
+//! The same holds when a program answers for a plan: it is given the conversation in
+//! the course of a reply and is gone after it, and a reply that waits for its turn is
+//! one that is being written. What an agent has looked at and written into documents
+//! stays as marks on its message, which are ids and numbers.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -231,6 +236,7 @@ impl Chat {
     ) -> Result<Versioned<ChatPurge>, ChatError> {
         // Copies can be in any session.
         let session = gone.session().clone();
+        let is_all_of_it = matches!(gone, Gone::Session(_));
         let _purging = Counted::purge(self, (!with_copies).then(|| session.clone()));
         let chat = self.clone();
         let done = self
@@ -247,6 +253,9 @@ impl Chat {
         } = left;
         // Fingerprints of prompts that will not come again.
         lock(&self.inner.known).retain(|(of, _), _| !with_copies && *of != session);
+        if is_all_of_it {
+            self.inner.claude_plan.forget(&session);
+        }
         let blocked_by = match done.purge {
             Some(PurgeOutcome::Finished) => None,
             Some(PurgeOutcome::NotFinished(why)) => {
