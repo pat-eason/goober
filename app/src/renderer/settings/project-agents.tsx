@@ -13,8 +13,8 @@ import {
   useOne,
 } from "../nav/data/workspace.ts";
 import { PROJECTS, placeOf } from "../nav/places.ts";
-import { useKnownModels } from "../providers/model-list.tsx";
 import { type KnownModels, modelName } from "../providers/model-names.ts";
+import { useKnownModels } from "../providers/offer.ts";
 import { toast } from "./parts/messages.ts";
 import {
   About,

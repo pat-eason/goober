@@ -13,6 +13,7 @@ import type {
 } from "@goober/protocol";
 import { exactly, useWordsFor } from "../chat/bars.tsx";
 import type { Participant } from "../chat/composer.tsx";
+import { isAboutPlan } from "../chat/plan-questions.ts";
 import { Avatar } from "../identifiers/marks.tsx";
 import { written } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
@@ -85,24 +86,28 @@ function Spending({
   const { question, replies } = spending;
   const who = useWho(question.agent_id);
   const { text } = useWordsFor(question, who);
-  const exact = exactly(question);
+  const note = [
+    exactly(question),
+    replies > 0 &&
+      `${counted(replies, "reply", "replies")} so far in this round.`,
+    todayOf(spending),
+  ].filter(Boolean);
   return (
     <>
       <p>{text}</p>
-      <p className="note">
-        {exact !== undefined && `${exact} `}
-        {replies > 0 &&
-          `${counted(replies, "reply", "replies")} so far in this round. `}
-        {todayOf(spending)}
-      </p>
+      {note.length > 0 && <p className="note">{note.join(" ")}</p>}
       {context.length > 0 && <Context of={context} />}
     </>
   );
 }
 
-/** In dollars, or in requests if a plan pays. */
-function todayOf(spending: InboxSpending): string {
+/**
+ * In dollars, or in requests if a plan pays. An agent whose plan can't be used
+ * now has no part in what this day has cost.
+ */
+function todayOf(spending: InboxSpending): string | undefined {
   const { plan_today, today_micro_usd, day_limit_micro_usd: most } = spending;
+  if (!plan_today && isAboutPlan(spending.question)) return undefined;
   if (plan_today) {
     const { requests, limit } = plan_today;
     return limit === null

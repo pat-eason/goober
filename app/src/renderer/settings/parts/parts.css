@@ -74,12 +74,22 @@
   flex: 1 1 200px;
 }
 
-/* Above the heading, for somebody who was sent here. */
-.way-back {
-  align-self: start;
+/* Above the heading, for somebody who was sent here or takes several steps. */
+.way-back-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
   margin-block-end: calc(-1 * var(--space-4));
   color: var(--color-ink-soft);
   font-size: var(--text-interface);
+}
+
+.way-back-line:empty {
+  display: none;
+}
+
+.way-back {
+  color: inherit;
   text-underline-offset: 3px;
 }
 

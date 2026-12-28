@@ -188,15 +188,17 @@ impl Prices {
 }
 
 /// A model of the built-in table, as people pick it from a list.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Listed {
     pub provider: ProviderId,
     pub id: String,
     /// What the provider calls it.
     pub name: String,
     /// The one to start with. Each provider has one.
+    #[serde(default)]
     pub usual: bool,
-    /// The day on which its price was read, such as `2026-12-15`.
+    /// The day on which this was read, such as `2026-12-15`.
     pub as_of: String,
 }
 
@@ -204,15 +206,15 @@ pub struct Listed {
 /// was asked for: it is as old as `as_of` says.
 pub fn listed(provider: ProviderId) -> impl Iterator<Item = &'static Listed> {
     static LISTED: LazyLock<Vec<Listed>> = LazyLock::new(|| {
-        let rows = table(TABLE).unwrap_or_default().model;
-        let listed = rows.into_iter().map(|row| Listed {
+        let table = table(TABLE).unwrap_or_default();
+        let priced = table.model.into_iter().map(|row| Listed {
             provider: row.provider,
             id: row.id,
             name: row.name,
             usual: row.usual,
             as_of: row.as_of,
         });
-        listed.collect()
+        priced.chain(table.plan).collect()
     });
     LISTED.iter().filter(move |it| it.provider == provider)
 }
@@ -223,6 +225,8 @@ struct Table {
     #[allow(dead_code)]
     version: u32,
     model: Vec<Row>,
+    /// Those that a plan answers with, which have no price.
+    plan: Vec<Listed>,
     tools: Vec<ToolsRow>,
 }
 
@@ -314,6 +318,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+    use crate::spend::Pays;
 
     fn rate(dollars: &str) -> Rate {
         Rate::parse(dollars).expect("a price")
@@ -417,6 +422,30 @@ mod tests {
         }
         assert_eq!(names.len(), Prices::built_in().models().count());
         assert_eq!(listed(ProviderId::LiteLlm).count(), 0);
+    }
+
+    /// The names are the arguments that its program gets.
+    #[test]
+    fn a_plan_has_models_and_no_price() {
+        let rows: Vec<_> = listed(ProviderId::ClaudePlan).collect();
+        let ids: Vec<_> = rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["fable", "opus", "sonnet", "haiku"]);
+        assert_eq!(rows.iter().filter(|row| row.usual).count(), 1);
+        for row in rows {
+            assert!((1..=40).contains(&row.name.chars().count()), "{}", row.name);
+            let known = Prices::built_in().model(row.provider, &row.id);
+            assert_eq!(known, Model::default(), "{}", row.id);
+        }
+        // Nothing with a price is a plan's, and the other way round.
+        let table = table(TABLE).expect("the table can be read");
+        let pays = |provider: ProviderId| provider.pays();
+        assert!(
+            table
+                .model
+                .iter()
+                .all(|it| pays(it.provider) == Pays::Money)
+        );
+        assert!(table.plan.iter().all(|it| pays(it.provider) == Pays::Plan));
     }
 
     #[test]

@@ -51,7 +51,7 @@ use nix::unistd::Pid;
 use tokio::net::unix::pipe;
 use tokio::signal::unix::{SignalKind, signal};
 
-use crate::process::Kernel;
+use crate::process::{Kernel, Processes, Ticks};
 
 /// "Become the controlling tty": `_IO('t', 97)` in `sys/ttycom.h`. The `libc`
 /// crate does not have it for macOS.
@@ -635,6 +635,16 @@ impl From<PtyError> for HostError {
     fn from(err: PtyError) -> Self {
         Self::Pty(err)
     }
+}
+
+/// End a group that an earlier engine started and did not get to end. Its number
+/// can stand for somebody else by now, so nothing is done unless the program that
+/// leads it started just then. Returns whether something was ended.
+pub(crate) fn end_left(pid: i32, started: Ticks) -> bool {
+    // 0 and 1 stand for the engine's own group and for everything.
+    pid > 1
+        && Kernel.started(pid) == Some(started)
+        && killpg(Pid::from_raw(pid), Signal::SIGKILL).is_ok()
 }
 
 /// Whether the process has ended. Leaves it to be reaped. Waits for it unless

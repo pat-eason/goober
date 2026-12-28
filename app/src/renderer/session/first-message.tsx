@@ -8,6 +8,7 @@ import { Composer, type ComposerHandle } from "../chat/composer.tsx";
 import type { Line } from "../chat/data/conversation.ts";
 import { stillToAnswer } from "../chat/data/mentions.ts";
 import { useDraft, useToday } from "../chat/data/talk.ts";
+import { UsingPlans } from "../chat/plans.tsx";
 import { offeredProjects } from "../home/choices.ts";
 import { needOf } from "../home/needs.ts";
 import { Folder, Missing } from "../home/start.tsx";
@@ -119,6 +120,7 @@ export function FirstMessage({
           hint={hint}
           participants={all}
           lead={lead}
+          after={<UsingPlans participants={all} />}
           send={send}
           busy={false}
           action={{

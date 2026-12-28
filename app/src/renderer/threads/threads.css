@@ -595,6 +595,10 @@
   background: var(--color-card);
 }
 
+.ending > .problem {
+  scroll-margin-block-end: calc(var(--size-control) + 2 * var(--space-4));
+}
+
 /* The form is long, and says in words what the map shows. */
 .threads:has(.ending) > .thread-map {
   max-height: calc(100px * var(--text-scale));

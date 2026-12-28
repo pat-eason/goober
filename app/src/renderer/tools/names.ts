@@ -34,6 +34,28 @@ export const MAKERS: Readonly<Record<Runnable, string>> = {
   codex: "https://github.com/openai/codex",
 };
 
+/**
+ * What the makers of a tool call the plan that can pay for it. The plan is no
+ * tool, and it has to be told from one: "Your Claude plan" is what somebody
+ * pays for, and the tool is a program on their Mac.
+ */
+export const PLAN_NAMES = {
+  claude_plan: "Claude",
+  chatgpt: "ChatGPT",
+} as const;
+
+/** The tool whose own sign-in says whether there is a plan. */
+export const PLAN_TOOLS = {
+  claude_plan: "claude",
+  chatgpt: "codex",
+} as const satisfies Record<keyof typeof PLAN_NAMES, Runnable>;
+
+/**
+ * Set in somebody's shell, it gives the tool another folder for what it keeps. A
+ * sign-in in a terminal is there then, and the engine doesn't look there.
+ */
+export const OTHER_FOLDER = "CLAUDE_CONFIG_DIR";
+
 /** The one that reports only once the user has allowed it in the tool itself. */
 export const ASKS_FOR_TRUST: Runnable = "codex";
 

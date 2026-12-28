@@ -11,14 +11,21 @@ const NONE: Problems = {};
 /** A button cannot be invalid in ARIA, so it says so in another way. */
 const INVALID = "[aria-invalid], [data-invalid]";
 
-/** The first field that somebody has to type in, or the first one there is. */
+/**
+ * The first field that somebody has to type in, or the first one there is. One
+ * that can stay empty has `data-optional`.
+ */
 export function firstEmpty(within: HTMLElement | null) {
   const fields = [
     ...(within?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
       "input:not([type=radio], [type=checkbox]), textarea",
     ) ?? []),
   ].filter((field) => field.checkVisibility() && !field.disabled);
-  return fields.find(({ value }) => value === "") ?? fields[0];
+  return (
+    fields.find(
+      (field) => field.value === "" && !field.hasAttribute("data-optional"),
+    ) ?? fields[0]
+  );
 }
 
 /**

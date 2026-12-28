@@ -2,8 +2,13 @@
 // own messages are for whoever writes a client.
 
 import { LAYOUT_LIMITS } from "@goober/protocol";
+import { COMPANIES, yourPlan } from "../../settings/providers.ts";
 import { EngineError } from "../../shell/engine.ts";
+import { nameOf, PLAN_TOOLS } from "../../tools/names.ts";
 import { DRAG_IT_BACK, FOLDER } from "../../workspaces/words.ts";
+
+const TOOL = nameOf(PLAN_TOOLS.claude_plan);
+const PLAN = yourPlan("claude_plan");
 
 const KEYCHAIN =
   "The Mac Keychain didn't let Goober in. Unlock it, or allow Goober when macOS asks, and try again.";
@@ -469,8 +474,20 @@ const SENTENCES: Record<string, string> = {
   secret_not_text:
     "What the Keychain has under this name isn't a key. Add the key again.",
 
+  // Agents on a ChatGPT plan, in the words of docs/CHATGPT.md.
+  chatgpt_off:
+    "Agents on a ChatGPT plan are switched off in Goober's settings. Switch them on there to use them.",
+  chatgpt_signed_out:
+    "You aren't signed in with ChatGPT. Sign in to use agents on your ChatGPT plan.",
+  chatgpt_unreachable:
+    "Goober couldn't reach OpenAI to renew your sign-in with ChatGPT. You are still signed in. Check your internet connection and try again.",
+  chatgpt_keychain:
+    "The Mac Keychain didn't let Goober use your sign-in with ChatGPT. Unlock it, or allow Goober when macOS asks, and try again.",
+  chatgpt_setting_unread:
+    "Goober couldn't read its own settings, so it didn't use your sign-in with ChatGPT. You are still signed in. Try again, and restart Goober if that doesn't help.",
+
   // Money.
-  limits_not_set: "Choose both spending limits first. Either can be off.",
+  limits_not_set: "Choose both limits in dollars first. Either can be off.",
   amount_too_large: "That's too much. The most is a million dollars.",
   price_unknown:
     "Goober doesn't know what this model costs, and can't keep to your limits without that.",
@@ -488,8 +505,27 @@ const SENTENCES: Record<string, string> = {
   plan_ask_to_continue:
     "This takes more requests than the number you want to be asked about, so nothing was sent.",
   plan_used_up:
-    "Your plan is used up for now, so nothing was written. Try again once it has usage again.",
+    // Also when something was written before that, and for a plan of either kind.
+    "Your plan has no usage left for this right now. Try again later.",
   paid_by_plan: "Your plan pays for this model, so it has no price.",
+
+  // The program that answers for a Claude plan, and how it is signed in.
+  plan_off:
+    "You don't use that plan in Goober now. Use it again under Models and keys.",
+  plan_tool_missing: `Agents on ${PLAN} answer through ${TOOL}, and it isn't on this Mac. Install it and try again.`,
+  plan_tool_too_old: `The ${TOOL} on this Mac is too old for agents on ${PLAN}. Update it and try again.`,
+  plan_tool_not_original: `Goober only starts a ${TOOL} that is signed by ${COMPANIES.anthropic}, and this one isn't. A script that starts it isn't either. Install the original and try again.`,
+  plan_tool_not_safe: `Somebody else on this Mac can change your ${TOOL}, or it is being changed right now, so Goober doesn't start it. Install it where only you can change it, and try again.`,
+  plan_tool_silent: `${TOOL} didn't start or didn't answer, so nothing was sent. Try again in a moment.`,
+  plan_signed_out: `${TOOL} isn't signed in now. Sign in with your plan and try again.`,
+  plan_other_sign_in: `${TOOL} isn't signed in with a plan now, so nothing was sent. Sign in with your plan and try again.`,
+  plan_usage_credits:
+    "Your plan is used up. Going on uses your usage credits, which cost money, so nothing was sent.",
+  plan_pays_by_key: `${TOOL} would have paid with an API key and not with your plan. Goober stopped it before it had read anything. Sign in with your plan and try again.`,
+  plan_paid_by_key: `${TOOL} used an API key and not your plan, so this reply may have been paid with that key. Goober stopped it. Sign in with your plan and try again.`,
+  plan_tool_not_clean: `${TOOL} came with tools of its own, although Goober had asked for none, so Goober stopped it. Another version may help. Update it and try again.`,
+  plan_tool_not_allowed: `Your organization's settings for ${TOOL} don't allow what Goober needs. Ask whoever looks after them, or use another model.`,
+  plan_tool_unfit: `The ${TOOL} on this Mac doesn't take what Goober says to it. Another version may help. Update it and try again.`,
 
   // Settings.
   setting_unknown: "Goober's engine doesn't know this setting.",
@@ -514,7 +550,7 @@ const SENTENCES: Record<string, string> = {
     "The provider wants fewer requests for now. Try again in a while.",
   overloaded: "The provider is overloaded. Try again in a while.",
   model_not_found:
-    "The provider doesn't know this model, or your key can't use it.",
+    "There is no such model, or your key or your plan doesn't include it.",
   rejected: "The provider didn't accept the request.",
   provider_failed: "Something went wrong at the provider. Try again later.",
   redirected:
@@ -561,10 +597,14 @@ export function fieldOf(error: unknown): string | undefined {
  * The same, after the words for what has not happened, such as "Not saved.".
  * When the connection was lost nobody knows whether it has.
  */
-export const explainUndone = (undone: string, error: unknown): string =>
+export const explainUndone = (
+  undone: string,
+  error: unknown,
+  why: (error: unknown) => string = explain,
+): string =>
   undone === "" || hasCode(error, "connection_lost")
-    ? explain(error)
-    : `${undone} ${explain(error)}`;
+    ? why(error)
+    : `${undone} ${why(error)}`;
 
 /** One or two sentences about an error of `call`. Never empty. */
 export function explain(error: unknown): string {
@@ -584,6 +624,20 @@ export function explainCode(code: string): string {
     `That didn't work, and Goober can't explain why. The reason is called "${code.slice(0, 64)}".`
   );
 }
+
+/**
+ * About what an agent was to write in a session beside its replies. Nobody is asked
+ * about usage credits there, but a yes to a message in that session is good for it.
+ * `orElse` is the other way that the screen offers.
+ */
+export const explainAside = (
+  error: unknown,
+  agent: string,
+  orElse: string,
+): string =>
+  hasCode(error, "plan_usage_credits")
+    ? `Your plan is used up, so nothing was sent. Send ${agent} a message in this session to use your usage credits, which cost money, or ${orElse}.`
+    : explain(error);
 
 /** The end of "Not finished yet, because ...". */
 export const explainBlock = (code: string | null): string =>

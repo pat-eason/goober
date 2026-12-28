@@ -12,6 +12,7 @@ import {
   useAll,
 } from "../nav/data/workspace.ts";
 import { PROJECTS, placeOf } from "../nav/places.ts";
+import { theirSettings } from "../providers/place-words.ts";
 import { toast } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -19,7 +20,8 @@ import {
   Choice,
   useAction,
 } from "../settings/parts/parts.tsx";
-import { providerName } from "../settings/providers.ts";
+import { isPlan, providerName } from "../settings/providers.ts";
+import { Bar } from "./bar.tsx";
 import type { Line } from "./data/conversation.ts";
 import { type Joined, leaveNotice, wasRead } from "./data/joined.ts";
 
@@ -121,18 +123,20 @@ export function JoinedNotice({ joined }: { joined: Joined }) {
   const agents = useAll("agents");
   const name = plainName(agents.get(agent)?.name, "The new agent");
   const before = names.format(change.before.map(providerName));
+  const close = () => wasRead(joined);
   return (
-    <div className="bar" data-bar="joined" role="status">
+    <Bar kind="joined" role="status" close={close}>
       <p>
         {name} answers through {providerName(change.provider)}, which has had
         nothing of this session yet. Everything said here so far goes there too
         when {name} is asked. Until now it went to {before}.
+        {isPlan(change.provider) && ` ${theirSettings(change.provider)}`}
       </p>
       <div className="buttons">
-        <Button weight="quiet" onClick={() => wasRead(joined)}>
+        <Button weight="quiet" onClick={close}>
           Got it
         </Button>
       </div>
-    </div>
+    </Bar>
   );
 }

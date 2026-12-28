@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useWordsFor } from "../chat/bars.tsx";
+import { Out, useWordsFor } from "../chat/bars.tsx";
 import {
   isNamesake,
   marked,
@@ -30,12 +30,7 @@ import {
   focusAfterOpening,
   toast,
 } from "../settings/parts/messages.ts";
-import {
-  Button,
-  ButtonLink,
-  Problem,
-  useAction,
-} from "../settings/parts/parts.tsx";
+import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { type Answering, Answers } from "./answers.tsx";
 import { Body, useWho } from "./bodies.tsx";
 import { answerItem, putOff, takeBack } from "./data/inbox.ts";
@@ -327,7 +322,8 @@ function Actions({
   const held = useHeld(item);
   const way = wayTo(item);
   // Where the reason is dealt with, if that is somewhere else.
-  const link = item.kind === "burst_held" ? held?.link : undefined;
+  const isHeld = item.kind === "burst_held";
+  const link = isHeld || item.kind === "plan_used_up" ? held?.link : undefined;
   const isDecision = "decision" in detail;
   const isMain = answers.length === 0 && link === undefined;
   const go = way && (
@@ -345,11 +341,7 @@ function Actions({
   return (
     <>
       <Answers item={item} answering={answering}>
-        {link && (
-          <ButtonLink weight="main" href={link.href}>
-            {link.label}
-          </ButtonLink>
-        )}
+        {link && <Out way={link} weight={isHeld ? "main" : "second"} />}
         {go}
         {children}
       </Answers>

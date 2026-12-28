@@ -36,7 +36,7 @@ pub use addresses::{
     AGENT_NAME, AUTHORIZE_ORIGIN, AUTHORIZE_PATH, CALLBACK_PATH, Endpoints, REGISTER_CLIENT,
     REQUIRED_SCOPES, RESOURCE, SCOPES,
 };
-pub use callback::{MAX_REQUEST, NOT_FOUND, PAGE};
+pub use callback::{MAX_REQUEST, NOT_FOUND, PAGE, PAGE_DENIED, PAGE_FAILED};
 pub use error::{AuthError, IdTokenError, MAX_PROVIDER_CODE, shown_code};
 pub use flow::{Arrived, Window};
 pub use id_token::{ALGORITHMS, LEEWAY, now};

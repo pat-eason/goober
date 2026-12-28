@@ -15,9 +15,18 @@ gate_fail_if_output "goober-hook could print, run something or touch a file" \
   "$(gate_rust '^crates/goober-hook/src/' |
     grep -E '(print(ln)?|dbg|write(ln)?)!|std(out|err)\(|process::(Command|\{)|Command::new|[^a-z_]fs::|File::|exit\([^0]' || true)"
 
+# One start is no coding tool at work: the user's program that writes a reply on
+# their plan. It has no tools, and nobody whom it could ask. So one line may choose
+# a mode, and only the one in which everything is refused that it would ask about.
+reply=crates/goober-engine/src/services/chat/claude_plan/start.rs
 gate_fail_if_output "Goober does not choose what a coding tool may do without asking" \
   "$(gate_rust '^(crates|bench)/.*\.rs$' |
-    grep -E -e '--(dangerously-skip-permissions|allow-dangerously|permission-mode)|bypassPermissions' || true)"
+    grep -E -e '--(dangerously-skip-permissions|allow-dangerously|permission-mode)|bypassPermissions' |
+    gate_except "$reply|\"--permission-mode\"," || true)"
+if [ -f "$reply" ]; then
+  refusing=$(gate_rust "^$reply\$" | grep -A1 -F '"--permission-mode",' | grep -cE ':[0-9]+:"dontAsk",$' || true)
+  if [ "$refusing" -ne 1 ]; then gate_fail "$reply has another permission mode than dontAsk"; fi
+fi
 
 # Codex's options of that kind, and those that would run it elsewhere or with
 # other settings (docs/CODEX.md). Tests may name them, to see they are text.

@@ -242,6 +242,11 @@ although nobody is signed in:
 
 > The Mac Keychain didn't let Goober delete the sign-in, so it could be back after a restart. Unlock the Keychain, or allow Goober when macOS asks, and sign out once more.
 
+`chatgpt.set_enabled` says whether agents may use the plan at all. Only the user can
+turn it, and it is on until they turn it off. Turning it off signs nobody out and ends
+nothing: a reply that is being written goes on to its end. While it is off no request
+is made, none to renew the sign-in either, and no sign-in begins.
+
 An agent that uses the plan can't go on, beside the four reasons above:
 
 | Code | Text |

@@ -75,6 +75,44 @@ impl PlanLimits {
         burst_ask: Limit::Unset,
         daily_stop: Limit::Unset,
     };
+
+    /// Whether one more request could be sent now. Counts nothing, so another one
+    /// can still take the last of them.
+    pub(crate) fn check(&self, day: &Ledger, burst: Option<&Ledger>) -> Result<(), OverPlan> {
+        let today = day.lock();
+        let amounts = burst.map(|ledger| (ledger, ledger.lock()));
+        self.room(
+            &today,
+            amounts.as_ref().map(|(ledger, it)| (*ledger, &**it)),
+        )
+    }
+
+    fn room(&self, today: &Amounts, burst: Option<(&Ledger, &Amounts)>) -> Result<(), OverPlan> {
+        if let Some(limit) = self.daily_stop.amount()
+            && today.requests >= limit
+        {
+            return Err(OverPlan::Day {
+                used: today.requests,
+                limit,
+            });
+        }
+        if let Some((ledger, amounts)) = burst
+            && let Some(limit) = self.burst_ask.amount()
+            && amounts.requests >= limit.max(amounts.allowed)
+        {
+            let day = self.daily_stop.amount();
+            let left = day.map_or(u64::MAX, |day| day - today.requests);
+            return Err(OverPlan::Burst(PlanAsk {
+                used: amounts.requests,
+                limit,
+                // Not more than there are today, and not none: that would be asked
+                // for forever.
+                more: limit.max(1).min(left),
+                burst: ledger.clone(),
+            }));
+        }
+        Ok(())
+    }
 }
 
 impl Limits {
@@ -391,34 +429,16 @@ impl Reservation {
     ) -> Result<Self, OverPlan> {
         // Locked in the same order as above.
         let mut today = day.lock();
-        if let Some(limit) = limits.daily_stop.amount()
-            && today.requests >= limit
-        {
-            return Err(OverPlan::Day {
-                used: today.requests,
-                limit,
-            });
-        }
-        if let Some(ledger) = burst {
-            let mut amounts = ledger.lock();
-            let used = amounts.requests;
-            if let Some(limit) = limits.burst_ask.amount()
-                && used >= limit.max(amounts.allowed)
-            {
-                let day = limits.daily_stop.amount();
-                let left = day.map_or(u64::MAX, |day| day - today.requests);
-                return Err(OverPlan::Burst(PlanAsk {
-                    used,
-                    limit,
-                    // Not more than there are today, and not none: that would be
-                    // asked for forever.
-                    more: limit.max(1).min(left),
-                    burst: ledger.clone(),
-                }));
-            }
-            amounts.requests = used.saturating_add(1);
+        let mut amounts = burst.map(|ledger| (ledger, ledger.lock()));
+        limits.room(
+            &today,
+            amounts.as_ref().map(|(ledger, it)| (*ledger, &**it)),
+        )?;
+        if let Some((_, amounts)) = &mut amounts {
+            amounts.requests = amounts.requests.saturating_add(1);
         }
         today.requests = today.requests.saturating_add(1);
+        drop(amounts);
         drop(today);
         Ok(Self::of(Held::Request, day, burst, None))
     }

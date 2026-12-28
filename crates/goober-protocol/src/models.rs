@@ -14,8 +14,8 @@ use crate::chat::ModelRates;
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "models.ts"))]
 pub struct ListModels {
-    /// `anthropic`, `openai` or `fireworks`. The list of `litellm` is empty: what
-    /// a proxy calls its models is up to whoever runs it.
+    /// `anthropic`, `openai`, `fireworks` or `claude_plan`. The list of `litellm` is
+    /// empty: what a proxy calls its models is up to whoever runs it.
     pub provider: String,
 }
 
@@ -35,9 +35,9 @@ pub struct ListedModel {
     pub name: String,
     /// True for one model of each provider: the one to start with.
     pub usual: bool,
-    /// The day on which its price was read, such as `2026-12-15`.
+    /// The day on which this was read, such as `2026-12-15`.
     pub as_of: String,
     /// What it costs now. A price that the user entered goes before the one that
-    /// came with Goober.
-    pub rates: ModelRates,
+    /// came with Goober. Null for a plan, which has no price for a model.
+    pub rates: Option<ModelRates>,
 }

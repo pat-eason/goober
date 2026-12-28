@@ -20,6 +20,7 @@ import type {
   ChangeList,
   ChannelPurge,
   ChatChannel,
+  ChatGptPlanEnabled,
   ChatPurge,
   CheckAddress,
   CheckCodingTool,
@@ -27,6 +28,8 @@ import type {
   CheckPalette,
   CheckTasks,
   CheckWorkspaces,
+  ClaudePlanEnabled,
+  ClaudePlanState,
   ClosedTerminal,
   CloseTerminal,
   CodingRun,
@@ -159,6 +162,8 @@ import type {
   Session,
   SessionAgentAdded,
   SetChannelAgents,
+  SetChatGptPlan,
+  SetClaudePlan,
   SetCodingToolPath,
   SetLimits,
   SetLiteLlm,
@@ -181,6 +186,10 @@ import type {
   SetWorkspacesRoot,
   ShowCodingToolHooks,
   ShownDecision,
+  SignedOut,
+  SignInCancelled,
+  SignInNotice,
+  SignInState,
   SpawnTerminal,
   SpendLimits,
   StartCodingRun,
@@ -275,6 +284,11 @@ export interface Calls {
   "secrets.set": Call<SetSecret, Empty>;
   "secrets.exists": Call<SecretName, SecretExists>;
   "secrets.delete": Call<SecretName, SecretDeleted>;
+  // A sign-in starts in the main process: see `chatgptSignIn` in api.ts.
+  "chatgpt.sign_in_notice": Call<Empty, SignInNotice>;
+  "chatgpt.sign_in_state": Call<Empty, SignInState>;
+  "chatgpt.sign_in_cancel": Call<Empty, SignInCancelled>;
+  "chatgpt.sign_out": Call<Empty, SignedOut>;
   "settings.get": Call<GetSettings, Versioned<Partial<SettingValues>>>;
   "settings.set": Call<SetSetting, Versioned<SettingsChanged>>;
   "settings.reset": Call<ResetSettings, Versioned<SettingsChanged>>;
@@ -353,6 +367,9 @@ export interface Calls {
   "limits.set": Call<SetLimits, SpendLimits>;
   "limits.get_plan": Call<Empty, PlanLimits>;
   "limits.set_plan": Call<SetPlanLimits, PlanLimits>;
+  "chatgpt.set_enabled": Call<SetChatGptPlan, ChatGptPlanEnabled>;
+  "claude_plan.state": Call<Empty, ClaudePlanState>;
+  "claude_plan.set_enabled": Call<SetClaudePlan, ClaudePlanEnabled>;
   "models.list": Call<ListModels, ModelList>;
   "price.get": Call<ModelName, ModelPrice>;
   "price.set": Call<SetPrice, ModelPrice>;

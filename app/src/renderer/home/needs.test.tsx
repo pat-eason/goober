@@ -1,5 +1,6 @@
-import type { SpendLimits, UsageToday } from "@goober/protocol";
+import type { UsageToday } from "@goober/protocol";
 import { describe, expect, test, vi } from "vitest";
+import type { Limits } from "../nav/data/limits.ts";
 import type { AgentEntry } from "../nav/data/workspace.ts";
 import type { Known, Trouble } from "./needs.ts";
 
@@ -7,9 +8,16 @@ import type { Known, Trouble } from "./needs.ts";
 vi.stubGlobal("window", { goober: { onStatus() {} } });
 const { needOf } = await import("./needs.ts");
 
-const limits: SpendLimits = {
+const NOT_CHOSEN = { burst_ask: null, daily_stop: null };
+const ON_PLAN = {
+  burst_ask: { requests: 20 },
+  daily_stop: { requests: 300 },
+};
+/** For agents with a key. */
+const limits: Limits = {
   burst_ask: { micro_usd: 2_000_000 },
   daily_stop: { micro_usd: 10_000_000 },
+  plan: NOT_CHOSEN,
 };
 const agent = (id: string, provider = "anthropic") =>
   ({
@@ -18,7 +26,9 @@ const agent = (id: string, provider = "anthropic") =>
     model: "any",
     name: { text: id, needs_marking: false },
   }) as unknown as AgentEntry;
-const [margo, finch] = [agent("margo"), agent("finch", "litellm")];
+const margo = agent("margo");
+const finch = agent("finch", "litellm");
+const wren = agent("wren", "claude_plan");
 
 /** Nothing is missing here. */
 const fine: Known = {
@@ -26,7 +36,7 @@ const fine: Known = {
   projects: { all: 1, open: 1 },
   agents: { all: 2, open: 2 },
   limits,
-  today: { spent_micro_usd: 0 } as UsageToday,
+  today: { spent_micro_usd: 0, plan_requests: 0 } as UsageToday,
   asked: [margo],
   troubles: new Map(),
   from: ["home"],
@@ -36,16 +46,16 @@ const none = { all: 0, open: 0 };
 
 test("nothing is said when nothing is missing", () => {
   expect(need({})).toBeUndefined();
-  expect(need({ limits: { burst_ask: "off", daily_stop: "off" } })).toBe(
-    undefined,
-  );
+  expect(
+    need({ limits: { ...limits, burst_ask: "off", daily_stop: "off" } }),
+  ).toBe(undefined);
   // What isn't known yet is not said to be missing.
   expect(need({ limits: undefined, today: undefined })).toBeUndefined();
 });
 
 test("what comes first is said first, with the way to it and back", () => {
   const nothing = { channels: { all: 0, open: [] }, projects: none };
-  const unset = { burst_ask: null, daily_stop: "off" } as const;
+  const unset = { ...limits, burst_ask: null, daily_stop: "off" } as const;
   const steps: [Partial<Known>, string, string][] = [
     // The form for a project makes the first channel.
     [
@@ -68,6 +78,23 @@ test("what comes first is said first, with the way to it and back", () => {
   ];
   for (const [change, code, href] of steps)
     expect(need(change)).toMatchObject({ code, href });
+});
+
+test("only the limits that count for whoever is asked are missed", () => {
+  const plan: Limits = { ...NOT_CHOSEN, plan: ON_PLAN };
+  expect(need({ asked: [wren] })?.code).toBe("limits_not_set");
+  expect(need({ asked: [wren], limits: plan })).toBeUndefined();
+  expect(need({ asked: [margo], limits: plan })?.code).toBe("limits_not_set");
+  expect(need({ asked: [margo, wren] })?.code).toBe("limits_not_set");
+  expect(
+    need({ asked: [margo, wren], limits: { ...limits, plan: ON_PLAN } }),
+  ).toBeUndefined();
+  // Whoever has chosen the others hasn't forgotten it.
+  const none: Limits = { ...NOT_CHOSEN, plan: NOT_CHOSEN };
+  expect(need({ asked: [wren] })?.title).toContain("for your plan");
+  expect(need({ limits: plan })?.title).toContain("for your key");
+  for (const asked of [[wren], [margo], [margo, wren]])
+    expect(need({ asked, limits: none })?.title).toContain("your limits");
 });
 
 test("what is put away can come back", () => {
@@ -93,17 +120,40 @@ describe("the limit for today", () => {
     });
     expect(spent(10_000_000)?.text).toContain("$10.");
   });
+
+  test("on a plan it is counted in requests, and dollars don't matter", () => {
+    const used = (plan_requests: number, asked = [wren]) =>
+      need({
+        asked,
+        limits: { ...limits, plan: ON_PLAN },
+        today: { spent_micro_usd: 0, plan_requests } as UsageToday,
+      });
+    expect(used(299)).toBeUndefined();
+    expect(used(300)).toMatchObject({
+      code: "daily_stop",
+      href: "#/settings/limits/limits.plan.daily_requests",
+    });
+    expect(used(300)?.text).toContain("300 requests to your plans");
+    expect(used(300)?.text).not.toContain("$");
+    // Whoever has a key goes on.
+    expect(used(300, [margo])).toBeUndefined();
+  });
 });
 
 describe("an agent who can't answer", () => {
   const trouble = (who: AgentEntry, trouble: Trouble) =>
-    need({ asked: [who], troubles: new Map([[who.id, trouble]]) });
+    need({
+      asked: [who],
+      limits: { ...limits, plan: ON_PLAN },
+      troubles: new Map([[who.id, trouble]]),
+    });
 
   test("is named, with the place where that can be changed", () => {
     expect(trouble(margo, "no_key")).toMatchObject({
       title: expect.stringContaining("margo"),
       text: expect.stringContaining("Anthropic"),
       href: "#/settings/keys/keys.anthropic/home",
+      keyless: margo,
     });
     expect(trouble(margo, "price_unknown")?.href).toBe("#/agents/margo");
     for (const each of [
@@ -113,6 +163,18 @@ describe("an agent who can't answer", () => {
       "price_unknown",
     ] as const)
       expect(trouble(finch, each)?.href).toBe(trouble(finch, "no_key")?.href);
+  });
+
+  test("on a plan is sent to the row of that plan, and never to a key", () => {
+    const text = "It isn't signed in.";
+    const found = trouble(wren, { code: "plan_away", text });
+    expect(found).toMatchObject({
+      code: "plan_away",
+      href: "#/settings/keys/providers.claude_plan.enabled/home",
+    });
+    expect(found?.text).toContain(text);
+    expect(found?.keyless).toBeUndefined();
+    expect(`${found?.title} ${found?.text}`).not.toMatch(/key/i);
   });
 
   test("matters only when they would be asked", () => {

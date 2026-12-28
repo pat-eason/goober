@@ -7,10 +7,12 @@
 // already is found by what it works on: see running.tsx.
 
 import { SETTINGS, type SettingInfo } from "@goober/protocol";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { toMessageBox } from "../home/start.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { goTo, placeOf } from "../nav/places.ts";
+import { useOffered } from "../providers/offered.ts";
+import { SWITCHES } from "../providers/place-facts.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { SECTIONS, SETTINGS_REGISTRY } from "../settings/registry.ts";
 import { call } from "../shell/engine.ts";
@@ -269,6 +271,17 @@ export const OWN: readonly Own[] = [
   ...BEGINNINGS,
   ...places,
 ];
+
+/** Those without the row of a plan that isn't there to be set. */
+export function useOwn(): readonly Own[] {
+  const { claude_plan, chatgpt } = useOffered();
+  return useMemo(() => {
+    const hidden: string[] = [];
+    if (!claude_plan) hidden.push(SWITCHES.claude_plan);
+    if (!chatgpt) hidden.push(SWITCHES.chatgpt);
+    return OWN.filter(({ id }) => !hidden.includes(id));
+  }, [claude_plan, chatgpt]);
+}
 
 const byKey = new Map(OWN.map((own) => [`${own.kind} ${own.id}`, own]));
 
