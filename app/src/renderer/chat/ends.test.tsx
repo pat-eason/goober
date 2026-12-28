@@ -53,18 +53,32 @@ test("nothing is said where there is nothing to say", () => {
   expect(said([doc("A")], "complete")).toBe("");
 });
 
-test("it is part of what the end of a stopped reply says", () => {
+/** What is under a reply that ended early for this reason. */
+const ended = (code: string, documents: ReplyDocument[] = []) => {
   const message = {
     agent_id: null,
     state: "interrupted",
-    end: { code: "stopped", status: null, retry_at: null },
+    end: { code, status: null, retry_at: null },
     short_reason: null,
-    documents: [doc("<b>The plan</b>")],
+    documents,
   } as unknown as Message;
   const note = (
     <EndNote message={message} name="Ana" some project="p" ask={undefined} />
   );
-  expect(plain(renderToStaticMarkup(note))).toContain(
+  return plain(renderToStaticMarkup(note));
+};
+
+test("it is part of what the end of a stopped reply says", () => {
+  expect(ended("stopped", [doc("<b>The plan</b>")])).toContain(
     "You stopped this. Before that, Ana wrote in &quot;&lt;b&gt;The plan&lt;/b&gt;&quot;.",
   );
+});
+
+// The provider can have said it, and there can have been requests before it.
+test("a conversation that is too long is not one that was never sent", () => {
+  const words = ended("context_full", [doc("A")]);
+  expect(words).toContain(
+    "is longer than Ana can read, so there is no answer.",
+  );
+  expect(words).not.toContain("sent");
 });

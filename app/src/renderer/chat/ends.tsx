@@ -54,8 +54,9 @@ function wordsFor(
         ways: ["new session"],
       };
     case "context_full":
+      // Goober can have seen that before it sent anything, or the provider said it.
       return {
-        text: `This conversation is longer than ${name} can read. Nothing was sent.`,
+        text: `This conversation is longer than ${name} can read, so there is no answer.`,
         ways: ["new session"],
       };
     case "refusal":
