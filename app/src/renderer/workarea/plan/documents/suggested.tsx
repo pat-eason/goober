@@ -82,7 +82,7 @@ function Suggestion({
         <strong id={title}>
           <Writer of={written_by} /> {SUGGESTED.title}
         </strong>
-        <p className="doc-facts">
+        <p className="doc-facts dotted">
           <span>{momentOf(created_at, Date.now())}</span>
           {mark !== undefined && (
             <span data-mark="" title={WHY_THAT_MATTERS}>

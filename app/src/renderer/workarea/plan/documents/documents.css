@@ -76,19 +76,11 @@
   line-height: var(--line-tight);
 }
 
-/* One after the other, with a dot in between. */
 .doc-facts {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 0;
+  margin-block: 0;
   padding-block-start: var(--space-1);
   color: var(--color-ink-soft);
   font-size: var(--text-small);
-}
-
-.doc-facts > span:not(:last-child)::after {
-  content: "\00b7";
-  margin-inline: 0.5em;
 }
 
 .doc-facts .plan-link {

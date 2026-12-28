@@ -459,7 +459,7 @@ function Notes({
   if (wordsOf(task).doneWhen === "") notes.push(TASK.noDoneWhen);
   if (notes.length === 0 || isOpened) return null;
   return (
-    <p className="task-notes">
+    <p className="task-notes dotted">
       {notes.map((note, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: they stay in their order.
         <span key={at}>{note}</span>

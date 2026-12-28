@@ -188,7 +188,7 @@ function PastRow({
         )}
       </div>
       {reach === "all" && plan !== null && (
-        <p className="task-notes">
+        <p className="task-notes dotted">
           <span>{TASK.inPlanOf(plainSession(session))}</span>
         </p>
       )}
