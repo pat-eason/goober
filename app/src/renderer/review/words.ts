@@ -86,10 +86,13 @@ export function stateOf(
 ): string {
   switch (state) {
     case "draft":
-      return "Not sent yet";
+      return send?.reason === "engine_restarted"
+        ? WAITS.engine_restarted(who)
+        : "Not sent yet";
     case "queued":
       return waitsFor(send?.reason ?? null, who);
     case "sent":
+      if (send?.reason === "run_ended") return `${who} may not have read it`;
       return send?.via === "copied" ? `Copied for ${who}` : `Sent to ${who}`;
     case "answered":
       return `${who} has finished a turn since`;

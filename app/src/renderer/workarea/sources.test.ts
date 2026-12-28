@@ -56,6 +56,8 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     // A click on "Start Claude Code", below what it gets. The engine has started
     // it by then, and the tab is the way to it.
     "handoff/start.ts",
+    // A click on "Send", below all of what goes to a new coding agent.
+    "review/send/send.ts",
     // Somebody followed a link, or typed an address.
     "session/address.ts",
     // A click on a thread: on the map, below a message, or "Start a thread".

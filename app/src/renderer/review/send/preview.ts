@@ -1,0 +1,99 @@
+// What would be sent, as the engine puts it together. A preview is good for one
+// send and only while nothing about it changes, so it is asked for again whenever
+// something has. Only the last answer counts, and only what is shown can be sent.
+
+import type {
+  CodingRun,
+  ReviewPreview,
+  ReviewTarget,
+  ReviewWhat,
+} from "@goober/protocol";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { call } from "../../shell/engine.ts";
+import type { What } from "./asking.ts";
+
+export interface Previewed {
+  /** What was asked for has been answered, so this is what goes. */
+  shown: ReviewPreview | undefined;
+  /** The last one, while the next one is on its way. */
+  last: ReviewPreview | undefined;
+  /** The text of the user's that this one was asked for with. */
+  lastNote: string | undefined;
+  problem: unknown;
+  again: () => void;
+}
+
+/** While somebody types, the engine isn't asked for each letter. */
+const TYPED_MS = 250;
+
+const wireOf = (what: What, leftOut: ReadonlySet<string>): ReviewWhat =>
+  what.kind === "note"
+    ? { kind: "note", text: what.text }
+    : { kind: "comments", ids: what.ids.filter((id) => !leftOut.has(id)) };
+
+/** `run` is the one that is to get it. What it does decides what a send does. */
+export function usePreview(
+  folder: string,
+  what: What,
+  leftOut: ReadonlySet<string>,
+  to: ReviewTarget,
+  run: CodingRun | undefined,
+): Previewed {
+  const [times, setTimes] = useState(0);
+  const [answer, setAnswer] = useState<{
+    for: string;
+    preview?: ReviewPreview;
+    problem?: unknown;
+  }>();
+  const last = useRef<{ preview: ReviewPreview; note: string | undefined }>(
+    undefined,
+  );
+  const asked = useMemo(
+    () =>
+      JSON.stringify({
+        params: { workspace_id: folder, what: wireOf(what, leftOut), to },
+        about: [times, run?.state, run?.live?.reason, run?.live?.running],
+      }),
+    [folder, what, leftOut, to, times, run],
+  );
+  const isNote = what.kind === "note";
+  useEffect(() => {
+    let isOld = false;
+    const { params } = JSON.parse(asked);
+    const ask = () =>
+      call("review.preview", params).then(
+        ({ value }) => {
+          if (isOld) return;
+          last.current = { preview: value, note: params.what.text };
+          setAnswer({ for: asked, preview: value });
+        },
+        (problem) => {
+          if (!isOld) setAnswer({ for: asked, problem });
+        },
+      );
+    const wait = isNote && last.current !== undefined ? TYPED_MS : 0;
+    const timer = setTimeout(ask, wait);
+    return () => {
+      isOld = true;
+      clearTimeout(timer);
+    };
+  }, [asked, isNote]);
+
+  const now = answer?.for === asked ? answer : undefined;
+  const shown = now?.preview;
+  const again = useCallback(() => setTimes((times) => times + 1), []);
+  // It ends by itself after a while.
+  const ends = shown?.expires_in_ms;
+  useEffect(() => {
+    if (ends === undefined) return;
+    const timer = setTimeout(again, ends);
+    return () => clearTimeout(timer);
+  }, [ends, again]);
+  return {
+    shown,
+    last: last.current?.preview,
+    lastNote: last.current?.note,
+    problem: now?.problem,
+    again,
+  };
+}

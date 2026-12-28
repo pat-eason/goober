@@ -572,6 +572,30 @@ test("a coding tool is started only after a click, and one click starts one", as
   ]);
 });
 
+test.each([
+  ["review.send", { preview_id: "p", cols: 80, rows: 24 }],
+  ["review.send_now", { id: "s", cols: 80, rows: 24 }],
+] as const)(
+  "%s takes a click, and one click sends one",
+  async (method, params) => {
+    const go = () => send(CHANNEL.invoke, [method, params]);
+    const refused = { error: { code: "no_click" } };
+    expect(await go()).toMatchObject(refused);
+    // What somebody does in another window counts there.
+    click(admit());
+    expect(await go()).toMatchObject(refused);
+    expect(asked).toEqual([]);
+
+    click(page);
+    // To look at it, and to take it back, takes none and uses none up.
+    await send(CHANNEL.invoke, ["review.list", { workspace_id: "w" }]);
+    await send(CHANNEL.invoke, ["review.cancel", { id: "s" }]);
+    expect(await go()).toEqual({ result: "done" });
+    expect(await go()).toMatchObject(refused);
+    expect(asked.filter(([it]) => it === method)).toEqual([[method, params]]);
+  },
+);
+
 test("an editor is started only after a click", async () => {
   const OPEN = { editor: "zed", workspace_id: "w" };
   const open = () => send(CHANNEL.invoke, ["editors.open", OPEN]);

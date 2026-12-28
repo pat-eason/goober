@@ -117,6 +117,7 @@ import type {
   PlanLimits,
   PreviewHandoff,
   PreviewOf,
+  PreviewReview,
   PreviewTaskCheck,
   PrFolder,
   Profile,
@@ -153,7 +154,11 @@ import type {
   ResumeCodingRun,
   RetrySetup,
   ReviewComment,
+  ReviewCopied,
   ReviewList,
+  ReviewPreview,
+  ReviewSend,
+  ReviewSent,
   ReviewTasks,
   RunTasks,
   SearchPreview,
@@ -164,6 +169,8 @@ import type {
   SecretExists,
   SecretName,
   SendMessage,
+  SendReview,
+  SendReviewNow,
   Session,
   SessionAgentAdded,
   SetChannelAgents,
@@ -401,6 +408,13 @@ export interface Calls {
   "review.update": Call<UpdateReviewComment, Versioned<ReviewComment>>;
   "review.mark_done": Call<MarkReviewDone, Versioned<ReviewComment>>;
   "review.delete": Call<ById, Versioned<TextPurge>>;
+  // All of what would go to a coding tool. It sends nothing.
+  "review.preview": Call<PreviewReview, Versioned<ReviewPreview>>;
+  // Only for a button that the user pressed below that preview.
+  "review.send": Call<SendReview, Versioned<ReviewSent>>;
+  "review.send_now": Call<SendReviewNow, Versioned<ReviewSent>>;
+  "review.cancel": Call<ById, Versioned<ReviewSend>>;
+  "review.copied": Call<ReviewCopied, Versioned<ReviewSend>>;
   // What a terminal shows comes over a port: see `GooberApi.terminalPort`.
   "terminal.spawn": Call<SpawnTerminal, Versioned<Terminal>>;
   "terminal.get": Call<ById, Versioned<Terminal>>;

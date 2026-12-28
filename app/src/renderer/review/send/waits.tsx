@@ -1,0 +1,109 @@
+// In the drawer, below the comments: what was sent and isn't with the tool, or may
+// not be. It says why, and has the way on from there.
+
+import type { ReviewList, ReviewSend } from "@goober/protocol";
+import { explain } from "../../nav/data/problems.ts";
+import { toast } from "../../settings/parts/messages.ts";
+import { Button } from "../../settings/parts/parts.tsx";
+import { SOME_TOOL } from "../words.ts";
+import { askToSend, askToSendText, type Where } from "./asking.ts";
+import { cancelSend, sendNow } from "./send.ts";
+import { NOTE_BACK, unheardWords, WAITS, waitingWords } from "./words.ts";
+import "./send.css";
+
+const say = (error: unknown) => toast({ text: explain(error) });
+
+/** After these it goes only when the user says so again. */
+const NEEDS_A_WORD: readonly unknown[] = [
+  "interrupted",
+  "run_ended",
+  "not_taken",
+];
+
+const isUnheard = ({ state, reason }: ReviewSend): boolean =>
+  state === "sent" && reason === "run_ended";
+
+/** The comments that are still as the send has left them. */
+const inIt = ({ comments }: ReviewList, { id }: ReviewSend): number =>
+  comments.filter(({ send_id, state }) => send_id === id && state !== "done")
+    .length;
+
+/** Those that the user has something to do about, or may want to stop. */
+export const openIn = (list: ReviewList): ReviewSend[] =>
+  list.sends.filter(
+    (it) =>
+      it.state === "queued" ||
+      (it.state === "returned_to_draft" && it.note !== null) ||
+      (isUnheard(it) && inIt(list, it) > 0),
+  );
+
+export function Waits({
+  send,
+  list,
+  where,
+  who = SOME_TOOL,
+}: {
+  send: ReviewSend;
+  list: ReviewList;
+  where: Where;
+  /** What the tool is called that gets it. */
+  who: string | undefined;
+}) {
+  const count = inIt(list, send);
+  const back = () => cancelSend(send).catch(say);
+  const { note } = send;
+  if (send.state === "returned_to_draft")
+    return (
+      <Box words={NOTE_BACK}>
+        <Button
+          onClick={() =>
+            askToSendText(where, WAITS.note, note ?? "", () => cancelSend(send))
+          }
+        >
+          {WAITS.lookAgain}
+        </Button>
+        <Button weight="quiet" onClick={() => void back()}>
+          {WAITS.delete}
+        </Button>
+      </Box>
+    );
+  if (isUnheard(send))
+    return (
+      <Box words={unheardWords(count, who)}>
+        <Button
+          onClick={() =>
+            void cancelSend(send)
+              .then(() => askToSend(where))
+              .catch(say)
+          }
+        >
+          {WAITS.back}
+        </Button>
+      </Box>
+    );
+  return (
+    <Box words={waitingWords(count, send.reason, who)}>
+      {NEEDS_A_WORD.includes(send.reason) && (
+        <Button onClick={() => void sendNow(send).catch(say)}>
+          {WAITS.now}
+        </Button>
+      )}
+      <Button weight="quiet" onClick={() => void back()}>
+        {WAITS.cancel}
+      </Button>
+    </Box>
+  );
+}
+
+const Box = ({
+  words,
+  children,
+}: {
+  words: string;
+  children: React.ReactNode;
+}) => (
+  <div className="review-waits" role="status">
+    <p>{words}</p>
+    <div className="buttons">{children}</div>
+  </div>
+);

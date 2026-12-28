@@ -12,16 +12,21 @@ import { marked } from "../identifiers/names.tsx";
 import { explain } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
 import { toast } from "../settings/parts/messages.ts";
+import { Button } from "../settings/parts/parts.tsx";
 import { unhidden } from "../shell/hidden.ts";
 import { type Item, isDraft, itemsOf, textOf } from "./data/items.ts";
 import { markDone, useReviewList, useWritings } from "./data/reviews.ts";
+import { askToSend } from "./send/asking.ts";
 import { useToolNames } from "./send/recipient.ts";
+import { openIn, Waits } from "./send/waits.tsx";
+import { sendTo } from "./send/words.ts";
 import {
   doneCount,
   GROUPS,
   LIST,
   linesOf,
   noteOnLines,
+  SOME_TOOL,
   stateOf,
 } from "./words.ts";
 import "./review.css";
@@ -82,7 +87,9 @@ function Known({
     0,
     shown.findIndex(({ key }) => key === current),
   );
-  if (items.length === 0) return null;
+  const waits = openIn(list);
+  if (items.length === 0 && waits.length === 0) return null;
+  const where = { project, folder, session };
 
   const show = ({ key, place }: Item, keyboard: boolean) => {
     setCurrent(key);
@@ -165,16 +172,26 @@ function Known({
           {showsDone && group(GROUPS.done, done)}
         </div>
       )}
-      {done.length > 0 && (
+      {waits.map((send) => (
+        <Waits key={send.id} who={nameFor(send)} {...{ send, list, where }} />
+      ))}
+      {(drafts.length > 0 || done.length > 0) && (
         <div className="review-acts">
-          <button
-            type="button"
-            className="drawer-link"
-            aria-expanded={showsDone}
-            onClick={() => setShowsDone(!showsDone)}
-          >
-            {doneCount(done.length, showsDone)}
-          </button>
+          {drafts.length > 0 && (
+            <Button onClick={() => void askToSend(where).catch(say)}>
+              {sendTo(drafts.length, nameFor() ?? SOME_TOOL)}
+            </Button>
+          )}
+          {done.length > 0 && (
+            <button
+              type="button"
+              className="drawer-link"
+              aria-expanded={showsDone}
+              onClick={() => setShowsDone(!showsDone)}
+            >
+              {doneCount(done.length, showsDone)}
+            </button>
+          )}
         </div>
       )}
     </section>

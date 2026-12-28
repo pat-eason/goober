@@ -349,7 +349,22 @@ const SENTENCES: Record<string, string> = {
   comment_done:
     "This comment is done, so it can't be changed. Write another one.",
   review_full:
-    "This folder has 500 comments, and that's as many as it can have. Mark some as done first.",
+    "There's no room for more comments in this folder. Mark some as done first.",
+  nothing_to_send: "There is nothing to send.",
+  comment_not_draft:
+    "One of these comments was sent or deleted somewhere else. Close this, and press the button for all of them again.",
+  review_too_long:
+    "This is far more than a coding tool can get at once. Make some of it shorter.",
+  prompt_too_long:
+    "This is more than a coding tool can get at once. Leave some of it out.",
+  review_target_unknown:
+    "Goober's engine doesn't know who this goes to, so it is older than this window. Quit Goober and open it again.",
+  run_not_in_workspace: "This coding agent doesn't work in this folder.",
+  send_by_hand:
+    "Goober can't send this by itself any more. Cancel it, and then send it again to copy the text.",
+  send_not_found: "This isn't waiting any more.",
+  send_is_over: "This was sent or cancelled already.",
+  send_on_its_way: "This is being sent right now.",
   lines_out_of_range: "A comment can be about 200 lines at most.",
   quote_has_other_lines:
     "Goober couldn't tell which lines this is about. Choose them again.",

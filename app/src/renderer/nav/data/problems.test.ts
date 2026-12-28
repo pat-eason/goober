@@ -17,7 +17,6 @@ const LATER = [
   "answer_not_offered",
   // Starting a coding tool with a text.
   "prompt_empty",
-  "prompt_too_long",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",

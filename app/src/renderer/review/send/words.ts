@@ -1,0 +1,146 @@
+// What is said before something is sent to a coding tool, and after that. `who` is
+// what the tool is called: see tools/names.ts.
+
+import type {
+  ReviewByHand,
+  ReviewHow,
+  ReviewPreview,
+  ReviewReason,
+} from "@goober/protocol";
+import { counted } from "../../workspaces/words.ts";
+import { waitsFor } from "../words.ts";
+
+const number = (it: number): string => it.toLocaleString("en");
+
+export const comments = (count: number): string =>
+  counted(count, "comment", "comments");
+
+// The buttons that lead to the last look ------------------------------------------
+
+export const sendTo = (count: number, who: string): string =>
+  `Send ${comments(count)} to ${who}`;
+/** Where there is less room. */
+export const sendThem = (count: number): string => `Send ${comments(count)}`;
+
+// The last look -------------------------------------------------------------------
+
+/** What Send does. For somebody who has never seen it happen. */
+export const HOW: Readonly<
+  Record<Exclude<ReviewHow, "by_hand">, (who: string) => string>
+> = {
+  now: (who) =>
+    `${who} has finished its turn. It goes on with this, in the same conversation.`,
+  waits: (who) =>
+    `${who} is at work. This goes to it when it has finished, and you can cancel until then.`,
+  resumes: (who) =>
+    `${who} isn't running. Goober starts it again in the same conversation, with this.`,
+  starts: (who) => `Goober starts ${who} in this folder, with this.`,
+};
+
+/** The same when there is more to say about it than that. */
+export const STUCK: Readonly<
+  Partial<Record<ReviewReason, (who: string) => string>>
+> = {
+  interrupted: (who) =>
+    `${who} was interrupted, so it may not have finished what it was doing. It goes on with this instead.`,
+  needs_you: (who) =>
+    `${who} asks you something. This goes to it when it has finished after that, and you can cancel until then.`,
+  errored: (who) =>
+    `${who} stopped with an error. This waits until it has finished a turn without one, and you can cancel until then.`,
+  background_work: (who) =>
+    `Something that ${who} started still runs. This waits until that has ended, and you can cancel until then.`,
+};
+
+export const BY_HAND: Readonly<Record<ReviewByHand, (who: string) => string>> =
+  {
+    cannot_park: (who) =>
+      `Goober can't send this while ${who} is open, because it doesn't say what is still running. Close its terminal and resume it here, or paste the text into it yourself.`,
+    conversation_unknown: (who) =>
+      `Goober can't send this, because it isn't certain which conversation ${who} is in. Paste the text into its terminal yourself.`,
+  };
+
+export const LOOK = {
+  lead: "This is all of it, word for word.",
+  leaveOut: "Leave out",
+  /** The same for a screen reader. They are numbered in the text. */
+  leaveOutOf: (nth: number) => `Leave out comment ${number(nth)}`,
+  putBack: "Put back",
+  to: "Send to",
+  anew: (who: string) => `${who}, new conversation`,
+  /** `when` is a time, such as "2:46 pm". */
+  goOn: (who: string, when: string) => `${who}, last used ${when}`,
+  runs: (who: string, when: string) => `${who}, started ${when}`,
+  asking: "Putting it together…",
+  send: "Send",
+  sendLater: "Send when it has finished",
+  cancel: "Cancel",
+  close: "Close",
+  copy: "Copy the exact text",
+  open: "Open terminal",
+  edit: "Your text",
+  /** Before the text as it goes, when that isn't what is in the field. */
+  writtenOut:
+    "Some of these characters could do something in the tool, or can't be seen. They are written out, so this is what goes:",
+  early: "That was too soon to count, so nothing was sent. Press it again.",
+  changed: "Something changed, so nothing was sent. Look at it again.",
+} as const;
+
+/** Why the text says of some that their lines are left out. */
+export const noQuotes = (count: number): string =>
+  `${comments(count)} ${count === 1 ? "goes" : "go"} without a quote, because the file may contain secrets.`;
+
+/** More than a coding tool gets in one go. */
+export const tooMuch = (
+  who: string,
+  { size, limit }: Pick<ReviewPreview, "size" | "limit">,
+  isComments: boolean,
+): string =>
+  `This is ${number(Math.ceil((size / limit - 1) * 100))}% more than ${who} can get at once. ${isComments ? "Leave some of it out, and send that after this." : "Make it shorter."}`;
+
+export const leftOutCount = (count: number): string =>
+  `${comments(count)} left out. ${count === 1 ? "It stays" : "They stay"} here, not sent yet.`;
+
+// After it --------------------------------------------------------------------------
+
+export const NOTHING_TO_SEND = "There is nothing to send.";
+
+export const SENT = {
+  now: (who: string) => `Sent to ${who}.`,
+  waits: (who: string) => `Goes to ${who} when it has finished.`,
+  copied: "Copied. Paste it into the terminal.",
+  cancelled: "Cancelled. Nothing was sent.",
+} as const;
+
+/** What the whole text waits for. A note of the user's has no comments. */
+export const waitingWords = (
+  count: number,
+  reason: ReviewReason | null,
+  who: string,
+): string => {
+  const words = waitsFor(reason, who);
+  return count === 0
+    ? `Your text: ${lower(words)}.`
+    : `${comments(count)}: ${lower(words)}.`;
+};
+
+const lower = (words: string): string =>
+  words.charAt(0).toLowerCase() + words.slice(1);
+
+/** Nobody knows whether the tool has read it. */
+export const unheardWords = (count: number, who: string): string =>
+  `${who} ended right after it got ${comments(count)}, so it may not have read ${count === 1 ? "it" : "them"}.`;
+
+/** The engine has ended before it went. */
+export const NOTE_BACK =
+  "Your text wasn't sent, because Goober was restarted. It is still here.";
+
+export const WAITS = {
+  cancel: "Cancel",
+  now: "Send it now",
+  /** To the last look, with all of them as they were before. */
+  back: "Send again",
+  lookAgain: "Look at it again",
+  delete: "Delete",
+  /** What the page says above a text that didn't go. */
+  note: "Send your text",
+} as const;

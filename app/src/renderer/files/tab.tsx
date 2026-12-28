@@ -37,6 +37,7 @@ import { marked } from "../identifiers/names.tsx";
 import { hasCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
 import { useComments } from "../review/comments.tsx";
+import { SendButton, useSending } from "../review/send-button.tsx";
 import { Button } from "../settings/parts/parts.tsx";
 import {
   type Asked,
@@ -228,6 +229,7 @@ function View({
   look,
   compare,
   turned,
+  session,
   before = null,
   change,
 }: ShownProps & {
@@ -277,8 +279,10 @@ function View({
     isSecret: content?.isSecret ?? true,
     back: useCallback(() => press(() => {}), [press]),
   });
+  const sending = useSending(open, project, folder, session);
   const keys: Record<string, (() => void) | undefined> = {
     v: change?.review?.press,
+    s: sending?.press,
   };
 
   return (
@@ -331,6 +335,7 @@ function View({
             </Button>
           )}
           {!isGone && <EditorButton folder={id} path={path} />}
+          {sending && <SendButton {...sending} />}
           {change?.review && <ViewedButton {...change.review} />}
         </div>
         {before !== null && (
