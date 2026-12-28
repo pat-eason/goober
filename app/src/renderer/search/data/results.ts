@@ -205,7 +205,9 @@ function rankEntry(
   const rank =
     rankOf(words, [label, ...(isInName ? [] : complete)]) ??
     (synonyms.some((name) => name.hasAll(words)) ? [1, 0] : REST);
-  const known = label.hasAll(words)
+  // Of what runs, the other name is that of its tool, which is said anyway.
+  const isSaid = label.hasAll(words) || kind === "running";
+  const known = isSaid
     ? undefined
     : (complete[0] ?? synonyms.find((name) => name.hasAll(words)));
   const row: Row = {

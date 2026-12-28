@@ -25,7 +25,9 @@ export function useNamed(programs: readonly Program[]): readonly Program[] {
 
 function toEntry({ kind, id, project, run }: Program): Own {
   const name = fullName(factsOf(kind, id));
-  const of = written(readAll("projects").get(project ?? "")?.name);
+  const its = readAll("projects").get(project ?? "");
+  const [of, branch] = [written(its?.name), written(its?.workspace.branch)];
+  const now = run && runWords(run, undefined, Date.now());
   const what = run ? nameOfTool(run.tool) : KIND_WORDS.terminal;
   const where = project === null ? "your home folder" : marked(of);
   const isNamed = name !== what;
@@ -39,8 +41,17 @@ function toEntry({ kind, id, project, run }: Program): Own {
     about: new Searchable(isNamed ? `${what} in ${where}` : `In ${where}`),
     does: "Go to it",
     says: `${what} in ${where}.`,
+    itself: (
+      <>
+        {now !== undefined && <p>{now}.</p>}
+        <p className="note">
+          {what} in {where}
+          {branch !== "" && `, on the branch ${marked(branch)}`}.
+        </p>
+      </>
+    ),
     mark: asks ? <WaitingDot /> : <KindIcon kind={kind} />,
-    now: run && runWords(run, undefined, Date.now()),
+    now,
     run: () =>
       void wayToProgram(kind, id, project).then(
         (go) => go(),

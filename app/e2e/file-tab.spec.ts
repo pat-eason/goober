@@ -735,7 +735,8 @@ test("printed_path_opens: a file that a program names, at its line, and nothing 
   // By the search too.
   await page.keyboard.press("Meta+k");
   await page.getByRole("combobox").fill("pay.ts:300");
-  await expect(page.getByRole("option", { name: /pay\.ts/ })).toBeVisible();
+  // Not the row that begins a session with these words, which is there before.
+  await expect(page.locator('[role=option][data-kind="file"]')).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(marked).toHaveText(/line 300$/);
 });
