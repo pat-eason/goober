@@ -70,6 +70,17 @@ export const SAYINGS: Readonly<
 export const OTHER_KIND =
   "It is another kind of file than before, such as a link, or a program that can be run.";
 
+/** The button above a change. */
+export const VIEWED = {
+  next: "Viewed, next file",
+  last: "Mark as viewed",
+  done: "Viewed",
+  back: "Viewed. Click, or press V, to take that back.",
+};
+export const ALL_VIEWED = "All files are viewed";
+export const WHOLE_FILE = "Whole file";
+export const ONLY_CHANGES = "Only the changes";
+
 export const SHOW_SECRETS = "Show file";
 export const SHOW_ANYWAY = "Show it anyway";
 

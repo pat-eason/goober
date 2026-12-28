@@ -24,12 +24,30 @@
 }
 
 /* At the end of the line, and no reason for that line to be higher. */
-.view-head > .button {
+.view-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
   align-self: center;
-  min-height: 24px;
+  gap: var(--space-1);
   margin-block: calc(-1 * var(--space-1));
   margin-inline-start: auto;
+}
+
+.view-acts > .button {
+  min-height: 24px;
   padding-inline: 7px;
+}
+
+.view-acts > .soft {
+  margin-inline-end: var(--space-2);
+}
+
+/* The key that does the same. */
+.view-key {
+  color: var(--color-ink-soft);
+  font-family: inherit;
+  font-size: inherit;
 }
 
 /* On a line of its own, because it is as long as the path above it. */
@@ -87,6 +105,19 @@
 
 .view-line[data-kind="removed"] {
   background: var(--color-removed-line);
+}
+
+/* The words that make the difference. A comment is too pale to be read on these. */
+[data-kind="added"] [data-changed] {
+  background: var(--color-added-word);
+}
+
+[data-kind="removed"] [data-changed] {
+  background: var(--color-removed-word);
+}
+
+.view-text > .code-comment[data-changed] {
+  color: var(--color-code-plain);
 }
 
 /* The one that somebody came for. */

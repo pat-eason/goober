@@ -57,6 +57,16 @@ export function fill(
     "added-line": mix(ground, like.colors.added, 0.14),
     "removed-line": mix(ground, like.colors.removed, 0.14),
   };
+  const word = (of: "added" | "removed") => {
+    const line = lines[`${of}-line`];
+    return (
+      under(ink, (less) => mix(line, like.colors[of], 0.2 * (1 - less))) ?? line
+    );
+  };
+  const words = {
+    "added-word": word("added"),
+    "removed-word": word("removed"),
+  };
   const printedOn = [ground, ...Object.values(lines)];
   const printed = legible(like.colors["code-plain"], printedOn, TEXT, ink);
   // Text that is selected in a terminal is on this one.
@@ -103,12 +113,15 @@ export function fill(
       "meter-rest": edge,
       ...each(WRITTEN, TEXT, grounds),
       ...lines,
+      ...words,
       "activity-1": more(0.06),
       "activity-2": mix(panel, selected, 0.55),
       "activity-3": selected,
       "activity-4": mix(panel, track, 0.7),
       "activity-5": track,
-      ...each(PRINTED, TEXT, printedOn),
+      ...each(PRINTED, TEXT, [...printedOn, ...Object.values(words)]),
+      // files.css has another colour for it where the words have changed.
+      ...each(["code-comment"], TEXT, printedOn),
       ...each(IDENTITIES, SHAPE, grounds),
       "identity-ink": like.colors["identity-ink"],
     },
