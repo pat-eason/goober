@@ -91,7 +91,7 @@ mod turn;
 pub(super) use clock::now_ms;
 pub use drafts::{Draft, DraftCosts, DraftPurpose, Drafted, Shown, Why};
 pub(super) use drafts::{credits_pay, writer};
-pub(super) use history::changed_since;
+pub(super) use history::{can_reply, changed_since};
 pub use history::{Counts, Place};
 pub(super) use messages::{one_burst as stored_burst, stored as stored_message};
 pub(super) use purge::purge_told;

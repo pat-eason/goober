@@ -21,8 +21,9 @@
 //!
 //! - `rows` is what is in the database of comments, and `sends` of what was sent.
 //! - `lines` looks at the files, to say how it stands with the lines of a comment.
-//! - `text` puts together what a coding tool gets, and `shown` what the user agrees to.
-//! - `sending` is what the user can do, and `waiting` what goes later.
+//! - `text` puts together what is sent, and `shown` what the user agrees to.
+//! - `sending` is what the user can do, `waiting` what goes to a coding tool later, and
+//!   `asking` what goes to agents, as a thread in one of their sessions.
 
 use std::sync::Arc;
 
@@ -30,14 +31,15 @@ use goober_files::{may_hold_secrets, open::check_path};
 use goober_protocol::message::ErrorBody;
 use goober_protocol::review::{
     AddReviewComment, ListReview, MarkReviewDone, PreviewReview, ReviewComment, ReviewCopied,
-    ReviewLimits, ReviewLines, ReviewList, ReviewPlace, ReviewState, SendReview, SendReviewNow,
-    UpdateReviewComment,
+    ReviewLimits, ReviewLines, ReviewList, ReviewPlace, ReviewPurge, ReviewState, SendReview,
+    SendReviewNow, UpdateReviewComment,
 };
 use goober_protocol::workspace::{ById, TextPurge, Versioned};
 use goober_store::{Committed, Id, Store, Value, WriteTx};
 
 use super::agents::Agents;
 use super::changes::Changes;
+use super::chat::Chat;
 use super::files::Files;
 use super::workspace::words::long;
 use super::workspace::{WorkspaceError, purge_outcome, versioned};
@@ -47,6 +49,7 @@ use crate::database::Database;
 use crate::registry::Registry;
 use waiting::Waiting;
 
+mod asking;
 mod lines;
 mod rows;
 mod sending;
@@ -54,6 +57,8 @@ mod sends;
 mod shown;
 mod text;
 mod waiting;
+
+pub(super) use asking::messages_of;
 
 /// The commands and queries of this service. Copies are the same service.
 #[derive(Clone)]
@@ -67,6 +72,7 @@ struct Inner {
     changes: Changes,
     previews: Previews,
     agents: Agents,
+    chat: Chat,
     waiting: Waiting,
 }
 
@@ -77,6 +83,7 @@ impl Reviews {
         changes: Changes,
         previews: Previews,
         agents: Agents,
+        chat: Chat,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -85,6 +92,7 @@ impl Reviews {
                 changes,
                 previews,
                 agents,
+                chat,
                 waiting: Waiting::default(),
             }),
         }
@@ -227,22 +235,35 @@ impl Reviews {
     }
 
     /// Delete a comment for good, with everything it ever said and with every text
-    /// that it was sent in. Whoever got that text still has it.
+    /// that it was sent in. Whoever got that text still has it. A message to agents
+    /// stays in its thread, and the answer says in which.
     pub async fn delete(
         &self,
         _origin: &AppOrigin,
         params: ById,
-    ) -> Result<Versioned<TextPurge>, WorkspaceError> {
+    ) -> Result<Versioned<ReviewPurge>, WorkspaceError> {
         let done = self.write(move |tx| {
             let now = rows::find(tx, &params.id)?;
             check_free(&now)?;
-            rows::delete(tx, &Id::parse(&now.id)?)?;
-            versioned(tx, ())
+            let id = Id::parse(&now.id)?;
+            // Nobody knows any more where it went once it is gone.
+            let threads = asking::threads_with(tx, &id)?;
+            rows::delete(tx, &id)?;
+            versioned(tx, threads)
         });
         let done = done.await?;
+        let TextPurge {
+            finished,
+            blocked_by,
+        } = purge_outcome(done.purge);
+        let Versioned { seq, value } = done.value;
         Ok(Versioned {
-            seq: done.value.seq,
-            value: purge_outcome(done.purge),
+            seq,
+            value: ReviewPurge {
+                finished,
+                blocked_by,
+                threads: value,
+            },
         })
     }
 }

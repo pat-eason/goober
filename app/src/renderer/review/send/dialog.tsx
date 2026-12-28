@@ -1,6 +1,6 @@
-// The last look at what goes to a coding tool: all of it, word for word, who gets
-// it, and what happens then. Nothing goes without the button on it, and that only
-// sends what is on display.
+// The last look at what goes to a coding tool, or to an agent in the session: all of
+// it, word for word, who gets it, and what happens then. Nothing goes without the
+// button on it, and that only sends what is on display.
 //
 // It is for the comments on a change, and for any other text of the user's: see
 // `askToSendText`. That one can still be changed here.
@@ -17,16 +17,17 @@ import {
   useState,
 } from "react";
 import { StartButton } from "../../handoff/start-button.tsx";
+import { useNeedOf } from "../../home/need-of.ts";
+import type { Need } from "../../home/needs.ts";
 import { useTime } from "../../inbox/state.tsx";
 import { explain, hasCode } from "../../nav/data/problems.ts";
+import { placeOf } from "../../nav/places.ts";
 import { copyField } from "../../settings/parts/copy.tsx";
 import { announce, keepFocus, toast } from "../../settings/parts/messages.ts";
-import { Button, Problem } from "../../settings/parts/parts.tsx";
+import { Button, ButtonLink, Problem } from "../../settings/parts/parts.tsx";
 import { momentOf } from "../../tasks/when.ts";
 import { useTerminals } from "../../terminal/data.ts";
-import { nameOf } from "../../tools/names.ts";
 import { titleOfRun } from "../../workarea/kinds/coding-run.tsx";
-import { SOME_TOOL } from "../words.ts";
 import { type Asking, stopAsking, useAsking, type What } from "./asking.ts";
 import { usePreview } from "./preview.ts";
 import {
@@ -35,11 +36,13 @@ import {
   targetOf,
   toolOf,
   useHeldRecipient,
+  whoIs,
 } from "./recipient.ts";
 import { sayItWaits } from "./say-waits.ts";
 import { sayCopied, sendShown, showTerminal } from "./send.ts";
 import { CommentsText, NoteText } from "./text.tsx";
 import {
+  asks,
   BY_HAND,
   HOW,
   keysIn,
@@ -69,9 +72,6 @@ const isOld = (error: unknown): boolean =>
   hasCode(error, "preview_over") ||
   hasCode(error, "conversation_changed");
 
-const whoIs = (tool: string | undefined): string =>
-  tool === undefined ? SOME_TOOL : nameOf(tool);
-
 function LastLook({ what: wanted, then, time, ...where }: Asking) {
   const { project, folder, session } = where;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -86,30 +86,46 @@ function LastLook({ what: wanted, then, time, ...where }: Asking) {
 
   const [what, setWhat] = useState<What>(wanted);
   const [leftOut, setLeftOut] = useState(NOBODY);
-  const { recipients, to, meant, choose } = useHeldRecipient(project, folder);
+  // A text says what to do in the folder, and nobody in the session can do that.
+  const { recipients, to, meant, choose } = useHeldRecipient(
+    project,
+    folder,
+    wanted.kind === "comments" ? session : undefined,
+  );
   const target = useMemo(() => to && targetOf(to, session), [to, session]);
   const run = to?.kind === "run" ? to.run : undefined;
+  const agent = to?.kind === "agent" ? to.agent : undefined;
   const { shown, last, lastNote, toCopy, isElsewhere, problem, again } =
-    usePreview(folder.id, what, leftOut, target, run);
+    usePreview(folder.id, what, leftOut, target, run, agent);
+  const need = useNeedOf(agent);
   /** On its way, or copied. It stays on the page, whatever changes because of it. */
   const [taken, setTaken] = useState<ReviewPreview>();
   const preview = taken ?? shown ?? last;
   /** Nobody gets it before the user has chosen somebody else. */
   const isGone = !taken && meant !== undefined && to === undefined;
-  const who = whoIs((meant && toolOf(meant)) ?? preview?.tool);
+  /** Which tool a new conversation is with. The engine says it when nobody else can. */
+  const [anew, setAnew] = useState<string>();
+  const told = (preview?.run_id === null && preview.tool) || anew;
+  if (told !== anew) setAnew(told);
+  const who = whoIs(meant, (meant && toolOf(meant)) ?? told);
 
   const close = () => dialog.current?.close();
   const [refused, setRefused] = useState<string>();
   const send = async () => {
-    if (shown === undefined || isTooLong || taken) return;
+    if (shown === undefined || isTooLong || need || taken) return;
     setTaken(shown);
     setRefused(undefined);
     try {
       const sent = await sendShown(shown, session);
       close();
       then?.().catch(say);
-      if (sent.value.send.state === "queued") sayItWaits(sent, who);
-      else toast({ text: SENT.now(who) });
+      const { state, thread } = sent.value.send;
+      if (state === "queued") return sayItWaits(sent, who);
+      // The way there, for whoever wants to read along. Nobody is taken away.
+      const href =
+        thread && placeOf.thread(thread.session_id, thread.thread_id);
+      const link = href ? { label: LOOK.openThread, href } : undefined;
+      toast({ text: SENT.now(who), ...(link && { link }) });
     } catch (error) {
       const why = isOld(error) ? LOOK.changed : explain(error);
       // Whoever has closed the page meanwhile hears of it all the same.
@@ -189,6 +205,7 @@ function LastLook({ what: wanted, then, time, ...where }: Asking) {
       {(recipients.length > 1 || isGone) && !taken ? (
         <Choice
           {...{ recipients, to }}
+          anew={told}
           choose={(it) => {
             setRefused(undefined);
             choose(it);
@@ -251,6 +268,7 @@ function LastLook({ what: wanted, then, time, ...where }: Asking) {
           <p className="send-keys">{keysIn(preview.keys, who)}</p>
         )}
         {wrong !== undefined && <Problem>{wrong}</Problem>}
+        {need && !taken && <Missing need={need} close={close} />}
       </div>
       <div ref={buttons} className="buttons">
         {preview && isByHand ? (
@@ -265,7 +283,12 @@ function LastLook({ what: wanted, then, time, ...where }: Asking) {
         ) : (
           <StartButton
             what={`${sizes} ${shown?.preview_id}`}
-            off={shown === undefined || isTooLong || taken !== undefined}
+            off={
+              shown === undefined ||
+              isTooLong ||
+              need !== undefined ||
+              taken !== undefined
+            }
             describedBy={says}
             press={() => void send()}
             tooEarly={() => announce(LOOK.early)}
@@ -297,31 +320,56 @@ function useSizes(ref: RefObject<HTMLElement | null>): number {
 }
 
 function whatHappens(
-  { how, reason, by_hand }: ReviewPreview,
+  { how, reason, by_hand, thread }: ReviewPreview,
   who: string,
 ): string {
+  if (how === "asks") return thread === null ? "" : asks(who, thread);
   if (how === "by_hand") return BY_HAND[by_hand ?? "conversation_unknown"](who);
   const stuck = reason === null ? undefined : STUCK[reason];
   const words = (stuck ?? HOW[how])(who);
   return how === "now" || how === "waits" ? `${words} ${TYPED}` : words;
 }
 
-/** One of several tools or conversations. */
+/** What an agent can't answer without. The comments stay here meanwhile. */
+function Missing({
+  need: { title, text, label, href },
+  close,
+}: {
+  need: Need;
+  close: () => void;
+}) {
+  return (
+    <div className="send-need" role="status">
+      <p>
+        {title} {text}
+      </p>
+      <ButtonLink href={href} onClick={close}>
+        {label}
+      </ButtonLink>
+    </div>
+  );
+}
+
+/** One of several tools or conversations, or somebody in the session. */
 function Choice({
   recipients,
   to,
+  anew,
   choose,
 }: {
   recipients: readonly Recipient[];
   /** Undefined when the user has to choose one. */
   to: Recipient | undefined;
+  /** The tool of a new conversation, if that is known by now. */
+  anew: string | undefined;
   choose: (it: Recipient) => void;
 }) {
   const name = useId();
   const now = useTime();
   const labelOf = (it: Recipient) => {
-    const who = whoIs(toolOf(it));
-    if (it.kind === "new_run") return LOOK.anew(who);
+    if (it.kind === "new_run") return LOOK.anew(whoIs(it, toolOf(it) ?? anew));
+    const who = whoIs(it);
+    if (it.kind === "agent") return LOOK.inThread(who);
     const title = titleOfRun(it.run);
     const when =
       it.run.live === null

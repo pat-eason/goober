@@ -185,9 +185,17 @@ pub(in crate::services::chat) fn reading(found: &str) -> Option<ReplyReading> {
 
 /// Whether a message `m` was written after files were read in the same burst, by
 /// its agent or by one before it. What was read later changes nothing about it.
-/// A document of somebody who had read files counts like the files.
+/// A document of somebody who had read files counts like the files. So does a
+/// review: its thread begins with lines of files, which everybody has read who
+/// writes there or in a thread that came out of it.
 pub(in crate::services::chat) const AFTER_READING: &str = "
-    (m.author = 'agent' AND (EXISTS (SELECT 1 FROM message_read AS r
+    (m.author = 'agent' AND (EXISTS (
+       WITH RECURSIVE line (id) AS (
+         SELECT m.thread_id
+         UNION
+         SELECT t.parent_thread_id FROM line JOIN thread AS t ON t.id = line.id)
+       SELECT 1 FROM line JOIN thread AS t ON t.id = line.id WHERE t.origin = 'review')
+     OR EXISTS (SELECT 1 FROM message_read AS r
        WHERE r.burst_id = m.burst_id AND (r.message_id = m.id OR r.created_seq < m.created_seq))
      OR EXISTS (SELECT 1 FROM message_read_document AS r
        WHERE r.burst_id = m.burst_id AND r.mark_read_files = 1
@@ -263,6 +271,8 @@ const IN_A_CONVERSATION: &str = "
             AND m.placed_seq <= line.up_to
     )
     SELECT max(EXISTS (SELECT 1 FROM said CROSS JOIN message_read AS r ON r.message_id = said.id),
+        EXISTS (SELECT 1 FROM line CROSS JOIN thread AS t ON t.id = line.thread_id
+          WHERE t.origin = 'review'),
         coalesce(max(d.mark_read_files), 0)),
       coalesce(max(d.mark_read_web), 0), coalesce(max(d.mark_outside), 0)
     FROM said CROSS JOIN message_read_document AS d ON d.message_id = said.id";

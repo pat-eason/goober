@@ -3,6 +3,7 @@
 
 import type {
   CodingRun,
+  ReviewInThread,
   ReviewPreview,
   ReviewSend,
   ReviewSent,
@@ -13,6 +14,7 @@ import { explain } from "../../nav/data/problems.ts";
 import { toast } from "../../settings/parts/messages.ts";
 import { call } from "../../shell/engine.ts";
 import { usualSize } from "../../terminal/emulator/view.ts";
+import { openLine } from "../../threads/open.ts";
 import type { Area } from "../../workarea/data/area.ts";
 import { areaOf } from "../../workarea/data/areas.ts";
 import { learnRun, readRuns } from "../../workarea/data/runs.ts";
@@ -48,6 +50,7 @@ export async function sendShown(
   const sent = await call("review.send", params);
   const { send, run } = sent.value;
   putSend(send, commentsIn(preview));
+  // It waits, or agents have it.
   if (run === null) return sent;
   learnRun({ seq: sent.seq, value: run });
   if (how === "starts" && area) await openBehind(area, run);
@@ -76,6 +79,10 @@ export async function sayCopied(preview: ReviewPreview): Promise<void> {
   const { value } = await call("review.copied", { preview_id });
   putSend(value, commentsIn(preview));
 }
+
+/** Where agents have it, beside the session. */
+export const showThread = ({ session_id, thread_id }: ReviewInThread): void =>
+  openLine(session_id, thread_id, undefined);
 
 /** `close` is what has to go away for it to be seen. */
 export function showTerminal(id: string | null, close?: () => void): void {

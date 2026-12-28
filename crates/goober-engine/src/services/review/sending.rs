@@ -3,17 +3,19 @@
 //! A text gets to a coding tool in one way only: as the one argument of a program
 //! that is started for it, new or in the conversation that there is. Nothing is
 //! ever typed into a terminal. Where that is not possible the user copies the text.
+//! To agents it gets as a message of the user's: see `asking`.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use goober_agents::prompt;
 use goober_protocol::agents::CodingRun;
+use goober_protocol::chat::ChatLimits;
 use goober_protocol::review::{
     PreviewReview, ReviewCopied, ReviewHow, ReviewPreview, ReviewReason, ReviewSend,
     ReviewSendState, ReviewSent, ReviewTarget, ReviewVia, SendReview, SendReviewNow,
 };
 use goober_protocol::workspace::{ById, StoredText, Versioned};
-use goober_store::{Id, Store, WriteTx};
+use goober_store::{ContentKind, Id, Store, WriteTx};
 
 use crate::bound::{Kind, Shown, same};
 use crate::connection::AppOrigin;
@@ -29,7 +31,8 @@ use super::{Reviews, refused};
 /// Who gets it, with which tool, and what a send does there.
 struct Recipient {
     to: To,
-    tool: String,
+    /// None for agents.
+    tool: Option<String>,
     does: Does,
     seen: Seen,
 }
@@ -37,7 +40,8 @@ struct Recipient {
 impl Reviews {
     // Showing -----------------------------------------------------------------
 
-    /// Show what the tool would get, and what a send would do now. Changes nothing.
+    /// Show what the tool or the agents would get, and what a send would do now.
+    /// Changes nothing.
     pub async fn preview(
         &self,
         origin: AppOrigin,
@@ -70,24 +74,30 @@ impl Reviews {
                     "one of these comments is gone, or was sent already; look at them again",
                 ));
             }
-            let parts = now.pieces.parts(&now.text, held.guard()?);
+            let parts = now.pieces.parts(&now.text, held.first(), held.guard()?);
             let (tool, to) = (held.tool.clone(), held.to.clone());
+            // As each of them counts.
+            let (size, limit) = match &to {
+                To::Agents(_) => (now.text.chars().count(), ChatLimits::MESSAGE),
+                To::Run(_) | To::New(_) => (now.text.len(), prompt::BYTES),
+            };
             let shown = previews.show(&origin, Kind::Review, now.bytes(), held);
             let expires_in = previews.time_left(&shown).unwrap_or_default();
             let preview = ReviewPreview {
                 preview_id: shown.to_string(),
                 expires_in_ms: u64::try_from(expires_in.as_millis()).unwrap_or(u64::MAX),
                 parts,
-                size: number(now.text.len()),
-                limit: number(prompt::BYTES),
+                size: number(size),
+                limit: number(limit),
                 text: now.text,
+                thread: now.thread,
                 how: does.how,
                 reason: does.reason.map(|it| sends::word(it).to_owned()),
                 by_hand: does.by_hand,
                 tool,
                 run_id: match to {
                     To::Run(run) => Some(run),
-                    To::New(_) => None,
+                    To::New(_) | To::Agents(_) => None,
                 },
                 conversation,
                 without_quote: now.pieces.without_quote,
@@ -98,6 +108,7 @@ impl Reviews {
         .await
     }
 
+    /// Whether agents can get it is looked up with the text.
     async fn recipient(
         &self,
         folder: &Folder,
@@ -120,7 +131,7 @@ impl Reviews {
                 }
                 Ok(Recipient {
                     to: To::Run(run.id),
-                    tool: run.tool,
+                    tool: Some(run.tool),
                     does: Does::of(stands.takes),
                     seen: Seen {
                         seq: stands.seq,
@@ -128,6 +139,12 @@ impl Reviews {
                     },
                 })
             }
+            ReviewTarget::Chat(to) => Ok(Recipient {
+                to: To::Agents(to),
+                tool: None,
+                does: Does::ASKS,
+                seen: Seen::default(),
+            }),
             ReviewTarget::NewRun(new) => {
                 let path = folder.path.clone();
                 let path = path.ok_or_else(|| not_ready("creating"))?;
@@ -142,7 +159,7 @@ impl Reviews {
                 let before = agents.before(project, new.tool, path).await?;
                 Ok(Recipient {
                     to: To::New(new.session_id),
-                    tool: before.tool.name.to_owned(),
+                    tool: Some(before.tool.name.to_owned()),
                     does: Does::STARTS,
                     seen: Seen::default(),
                 })
@@ -171,6 +188,7 @@ impl Reviews {
             let (send, run) = match to {
                 To::New(_) => service.start_with(origin, shown, size).await?,
                 To::Run(run) => service.go_on_with(origin, shown, run, size).await?,
+                To::Agents(_) => (service.ask(origin, shown).await?, None),
             };
             service.sent(send, run).await
         })
@@ -219,10 +237,11 @@ impl Reviews {
                 via: ReviewVia::Argv,
                 run: Some(&to),
                 session: None,
+                thread: None,
                 comments: &now.comment_ids(),
                 source: shown.from.what.source(),
                 note,
-                text: now.text,
+                text: tx.text(ContentKind::RENDERED_SEND, now.text),
             };
             Ok((sends::add(tx, new)?, now.raw))
         });
@@ -273,10 +292,10 @@ impl Reviews {
             project,
             session: match &shown.from.to {
                 To::New(session) => session.clone(),
-                To::Run(_) => None,
+                To::Run(_) | To::Agents(_) => None,
             },
             brief: Some(raw),
-            tool: Some(shown.from.tool.clone()),
+            tool: shown.from.tool.clone(),
             folder: Some(path),
             errand: Some(Box::new(First {
                 shown,
@@ -304,20 +323,21 @@ impl Reviews {
             now.check(&shown)?;
             let run = match &shown.from.to {
                 To::Run(run) => Some(Id::parse(run)?),
-                To::New(_) => None,
+                To::New(_) | To::Agents(_) => None,
             };
             let new = NewSend {
                 folder: &now.folder,
                 via: ReviewVia::Copied,
                 run: run.as_ref(),
                 session: None,
+                thread: None,
                 comments: &now.comment_ids(),
                 source: shown.from.what.source(),
                 note: None,
-                text: now.text,
+                text: tx.text(ContentKind::RENDERED_SEND, now.text),
             };
             let send = sends::add(tx, new)?;
-            sends::copied(tx, &send)?;
+            sends::handed_over(tx, &send)?;
             versioned(tx, sends::find(tx, send.as_str())?)
         });
         Ok(done.await?.value)
@@ -425,7 +445,7 @@ impl Errand for First {
         run: &Entered<'_>,
     ) -> Result<Option<String>, WorkspaceError> {
         let held = &*self.shown.from;
-        same(Kind::Review, held.tool.as_str(), run.tool.name)?;
+        same(Kind::Review, &held.tool.as_deref(), &Some(run.tool.name))?;
         let now = held.now(tx)?;
         now.check(&self.shown)?;
         same(Kind::Review, &now.folder.path.as_deref(), &Some(run.folder))?;
@@ -439,11 +459,12 @@ impl Errand for First {
             via: ReviewVia::Argv,
             run: Some(run.run),
             session: session.as_ref(),
+            thread: None,
             comments: &now.comment_ids(),
             source: held.what.source(),
             // The run has it.
             note: None,
-            text: now.text,
+            text: tx.text(ContentKind::RENDERED_SEND, now.text),
         };
         let send = sends::add(tx, new)?;
         let brief = sends::brief_of(tx, run.run)?;
