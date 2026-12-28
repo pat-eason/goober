@@ -178,10 +178,13 @@ pub enum PlanTrouble {
     PlanToolNotAllowed,
     /// The program doesn't take what Goober passes to it.
     PlanToolUnfit,
+    /// The model asked for something in a way that nobody can read. The next try can
+    /// be fine.
+    PlanCallUnreadable,
 }
 
 impl PlanTrouble {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::PlanOff,
         Self::PlanToolMissing,
         Self::PlanToolTooOld,
@@ -196,6 +199,7 @@ impl PlanTrouble {
         Self::PlanToolNotClean,
         Self::PlanToolNotAllowed,
         Self::PlanToolUnfit,
+        Self::PlanCallUnreadable,
     ];
 
     /// The code, as it is stored.
@@ -215,6 +219,7 @@ impl PlanTrouble {
             Self::PlanToolNotClean => "plan_tool_not_clean",
             Self::PlanToolNotAllowed => "plan_tool_not_allowed",
             Self::PlanToolUnfit => "plan_tool_unfit",
+            Self::PlanCallUnreadable => "plan_call_unreadable",
         }
     }
 }

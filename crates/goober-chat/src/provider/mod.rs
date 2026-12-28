@@ -454,10 +454,13 @@ pub enum PlanFault {
     /// It asks for Goober's tools in another way than the one that Goober knows. By
     /// then it can have had the conversation.
     Strange,
+    /// The model has asked for something in words that are none. The program tells it so
+    /// by itself and lets it try again, without asking Goober.
+    Garbled,
 }
 
 impl PlanFault {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::NotStarted,
         Self::KeepsChanging,
         Self::SignedOut,
@@ -467,6 +470,7 @@ impl PlanFault {
         Self::NotAllowed,
         Self::Unfit,
         Self::Strange,
+        Self::Garbled,
     ];
 
     /// Stable machine-readable code. A question to the user has the same one.
@@ -481,6 +485,8 @@ impl PlanFault {
             Self::NotAllowed => "plan_tool_not_allowed",
             // For the user it is the same: another version of the program is needed.
             Self::Unfit | Self::Strange => "plan_tool_unfit",
+            // No other version helps. The next try can.
+            Self::Garbled => "plan_call_unreadable",
         }
     }
 
@@ -598,6 +604,29 @@ pub trait ChatProvider: Send + Sync {
     fn waits_for(&self, _request: &ProviderRequest) -> bool {
         false
     }
+
+    /// Reads on while it waits. Returns only when it does not wait any more although
+    /// nobody has let it go on. It is ended then, and so is the reply. One that had to
+    /// wait for too long is only ended: this never returns then, and [`waits_for`] says
+    /// no.
+    ///
+    /// Nothing is lost when the future is dropped before it is ready.
+    ///
+    /// [`waits_for`]: Self::waits_for
+    fn strays(&self) -> BoxFuture<'_, Strayed> {
+        Box::pin(std::future::pending())
+    }
+}
+
+/// What came of something that was to wait and did not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Strayed {
+    /// How the reply ends for that.
+    pub error: ProviderError,
+    /// Requests that it can have made by itself.
+    pub further: u64,
+    /// Whether it is known that a plan has paid for those.
+    pub on_plan: bool,
 }
 
 /// A reply as it arrives.

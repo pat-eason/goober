@@ -427,6 +427,11 @@ impl Reply<'_> {
                         Some(Chunk::Error(ProviderError::Plan(fault))) if fault.is_unread() => {
                             self.stage = Stage::Ended(Billed::No);
                         }
+                        // It was not read either. The program of a plan sees that by
+                        // itself and doesn't even ask.
+                        Some(Chunk::Error(ProviderError::ContextFull)) if !self.came => {
+                            self.stage = Stage::Ended(Billed::No);
+                        }
                         // Whatever the error, the model had begun to work.
                         Some(Chunk::Error(_)) | None => {
                             self.stage = Stage::Ended(Billed::Maybe);

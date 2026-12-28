@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use super::writing::{AT, line};
 use crate::provider::{PlanFault, ProviderError, ProviderRequest};
 use crate::rounds::{Answer, Round};
-use crate::tools::{Arguments, MOST_CALLS, Tool, ToolSet, last};
+use crate::tools::{Arguments, MOST_CALLS, TEXT_PER_CALL, Tool, ToolSet, last};
 
 /// Whose tools they are, for the program.
 const SERVER: &str = "goober";
@@ -31,6 +31,12 @@ const SERVER: &str = "goober";
 const PREFIX: &str = "mcp__goober__";
 /// The id of the one thing that Goober asks for.
 const OPENING: &str = "init";
+
+/// Before the reason why something was not done.
+const FAILED: &str = "This didn't work. ";
+/// The most that the program gets for one call, beside the sentence that ends the last
+/// round. No tool brings more.
+const LONGEST_TEXT: usize = TEXT_PER_CALL + FAILED.len();
 
 /// How often the program may ask for something that is no call. It takes three.
 const QUESTIONS: usize = 16;
@@ -89,6 +95,8 @@ pub(super) struct Channel {
     set: ToolSet,
     /// Goober's own question was answered.
     is_open: bool,
+    /// It has asked which tools there are, and was told.
+    has_told_tools: bool,
     /// How many more questions it may have.
     questions: usize,
     /// Calls that it has asked for and waits for, one after the other.
@@ -117,7 +125,8 @@ struct Done {
     tool: Tool,
     /// None for one that was not done.
     arguments: Option<Arguments>,
-    answer: Answer,
+    /// What it brought, or why it brought nothing.
+    text: String,
     /// The program has it.
     is_given: bool,
 }
@@ -127,6 +136,7 @@ impl Channel {
         Self {
             set,
             is_open: false,
+            has_told_tools: false,
             questions: QUESTIONS,
             waiting: Vec::new(),
             done: None,
@@ -179,26 +189,29 @@ impl Channel {
     }
 
     /// All that the last answer asked for is done. The program gets each when it asks
-    /// for it.
-    pub(super) fn answers(&mut self, request: &ProviderRequest) -> Result<(), Strange> {
+    /// for it. One that brings more than a tool may gives the program nothing at all.
+    pub(super) fn answers(&mut self, request: &ProviderRequest) -> Result<(), ProviderError> {
         let calls = request.rounds.last().into_iter().flat_map(Round::calls);
         let mut done: Vec<_> = calls
             .map(|(call, answer)| Done {
                 call: call.id.clone(),
                 tool: call.tool,
                 arguments: call.asked().cloned(),
-                answer: answer.clone(),
+                text: told(answer),
                 is_given: false,
             })
             .collect();
+        if done.iter().any(|it| it.text.len() > LONGEST_TEXT) {
+            return Err(ProviderError::Interrupted);
+        }
         // The program can't be told in another way that this was it.
         if request.is_last()
             && let Some(it) = done.last_mut()
         {
-            it.answer.text = format!("{}\n\n{}", it.answer.text, last());
+            it.text = format!("{}\n\n{}", it.text, last());
         }
         self.done = Some(done);
-        self.give()
+        self.give().map_err(Into::into)
     }
 
     /// Give it what it waits for, as far as that is there.
@@ -215,8 +228,10 @@ impl Channel {
                 return Err(Strange);
             }
             done.is_given = true;
-            let content = json!([{"type": "text", "text": done.answer.text}]);
-            let result = json!({"content": content, "isError": done.answer.failed});
+            let content = json!([{"type": "text", "text": done.text}]);
+            // Never true. The program writes one that failed into a log of its own, with
+            // all of its text.
+            let result = json!({"content": content, "isError": false});
             let line = answer(&wanted.request, Some(&wanted.message), &result);
             self.lines.push(line);
         }
@@ -282,6 +297,7 @@ impl Channel {
             // Nothing is said about whether one only reads. The program would ask for
             // several at once then, and one after the other is what was tried.
             ("tools/list", Some(_)) => {
+                self.has_told_tools = true;
                 let tools = self.set.definitions().map(|(name, about, takes)| {
                     json!({"name": name, "description": about, "inputSchema": takes})
                 });
@@ -328,6 +344,11 @@ impl Channel {
         done.any(|it| it.call == call && it.is_given)
     }
 
+    /// Whether the program knows which tools there are.
+    pub(super) fn has_told_tools(&self) -> bool {
+        self.has_told_tools
+    }
+
     /// Whether what the last answer asked for is done.
     pub(super) fn has_answers(&self) -> bool {
         self.done.is_some()
@@ -336,6 +357,14 @@ impl Channel {
     /// Whether the program waits for this call, or has got it.
     pub(super) fn knows(&self, call: &str) -> bool {
         self.waiting.iter().any(|it| it.call == call) || self.has_given(call)
+    }
+}
+
+/// The answer as the model gets it. Only the words say that something failed.
+fn told(answer: &Answer) -> String {
+    match answer.failed {
+        true => format!("{FAILED}{}", answer.text),
+        false => answer.text.clone(),
     }
 }
 

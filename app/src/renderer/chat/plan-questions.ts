@@ -148,6 +148,11 @@ const AFTER = {
     "It doesn't take what Goober says. Update it and try again.",
     UPDATE,
   ],
+  plan_call_unreadable: [
+    (name) => `${name} asked for something in a garbled way.`,
+    "That can happen once in a while. Try again.",
+    undefined,
+  ],
 } as const satisfies Record<string, Trouble>;
 
 /** Another model is a way out of these. */

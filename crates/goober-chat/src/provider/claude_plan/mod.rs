@@ -22,8 +22,8 @@ use std::time::SystemTime;
 use goober_secrets::Secret;
 
 use super::{
-    BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest, Source,
-    StopReason,
+    BoxFuture, ChatProvider, ChatStream, Chunk, PlanFault, ProviderError, ProviderId,
+    ProviderRequest, Source, StopReason, Strayed,
 };
 use crate::tools::ROUNDS_PER_REPLY;
 use reading::Reading;
@@ -187,6 +187,15 @@ impl<L: Launcher> ClaudePlan<L> {
         };
         if has_tools {
             program.talk.say(channel::opening());
+            // It asks what there is before anybody has told it something. One that
+            // doesn't is not told anything.
+            while !program.reading.knows_tools() {
+                let heard = program.talk.next().await;
+                program.take(heard).map_err(|error| match error {
+                    ProviderError::TimedOut => ProviderError::Plan(PlanFault::NotStarted),
+                    other => other,
+                })?;
+            }
         }
         // It may say how it is set up before it knows anything. Then it gets
         // the conversation only if that is as it should be.
@@ -245,6 +254,62 @@ impl<L: Launcher> ChatProvider for ClaudePlan<L> {
         let mut place = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
         place.as_mut().is_some_and(|it| it.waits_for(request))
     }
+
+    fn strays(&self) -> BoxFuture<'_, Strayed> {
+        Box::pin(async {
+            if let Some(program) = put(&self.waiting, None) {
+                let mut watched = Watched {
+                    program: Some(program),
+                    waiting: &self.waiting,
+                };
+                if let Some(strayed) = watched.strays().await {
+                    return strayed;
+                }
+            }
+            // Nobody is there who could.
+            std::future::pending().await
+        })
+    }
+}
+
+/// A program that waits, while somebody listens to it. It goes on waiting when nobody
+/// does any more.
+struct Watched<'a> {
+    program: Option<Program>,
+    waiting: &'a Waiting,
+}
+
+impl Watched<'_> {
+    /// Returns when it does not wait any more, and has ended it by then. None when it
+    /// had to wait for too long.
+    async fn strays(&mut self) -> Option<Strayed> {
+        let program = self.program.as_mut()?;
+        let error = loop {
+            if let Some(error) = program.broken {
+                break error;
+            }
+            let heard = program.talk.next().await;
+            program.broken = program.take(heard).err();
+        };
+        let mut program = self.program.take()?;
+        if program.has_waited_too_long() {
+            return None;
+        }
+        program.catch_up();
+        Some(Strayed {
+            error,
+            further: program.further(),
+            on_plan: program.is_on_plan(),
+        })
+    }
+}
+
+impl Drop for Watched<'_> {
+    fn drop(&mut self) {
+        if let Some(program) = self.program.take() {
+            put(self.waiting, Some(program));
+        }
+    }
 }
 
 /// Whether this can be the name of a model. It becomes an argument of a program.
@@ -268,12 +333,16 @@ struct Program {
 impl Program {
     fn take(&mut self, heard: Heard) -> Result<(), ProviderError> {
         let is_line = matches!(heard, Heard::Line(_));
+        let has_spoken = is_line || heard == Heard::TooMuch;
         let taken = match heard {
             Heard::Line(line) => self.reading.line(&line),
             Heard::Ended(ending) => self.reading.ended(ending),
             Heard::TooSlow => Err(ProviderError::TimedOut),
             Heard::TooMuch => Err(ProviderError::BadResponse),
         };
+        if has_spoken && taken.is_err() {
+            self.reading.is_wrong();
+        }
         // After an answer that was cut nobody waits for more, so the program is ended.
         self.is_over = !is_line || taken.is_err() || self.reading.is_cut();
         self.pass_on_news();
@@ -287,10 +356,9 @@ impl Program {
     }
 
     /// How many requests the program can have made beyond the one that it was given
-    /// something for. After an answer that was cut it makes the next one within
-    /// milliseconds, so it is not always ended in time. Nobody can tell, so it counts.
+    /// something for. Nobody can tell whether it was ended in time, so it counts.
     fn further(&self) -> u64 {
-        u64::from(self.reading.is_cut())
+        u64::from(self.reading.is_beyond())
     }
 
     fn pass_on_news(&mut self) {
@@ -318,18 +386,27 @@ impl Program {
         }
     }
 
-    /// Whether it has all of this but the answers of the last round. One that has done
-    /// something wrong meanwhile still counts, because that is how the reply ends. One
-    /// that has only waited for too long doesn't: another can take its place.
-    fn waits_for(&mut self, request: &ProviderRequest) -> bool {
-        self.catch_up();
-        self.broken != Some(ProviderError::TimedOut) && self.reading.waits_for(request)
+    /// It was only made to wait for too long. That is no fault of its own, and another
+    /// one can take its place.
+    fn has_waited_too_long(&self) -> bool {
+        self.broken == Some(ProviderError::TimedOut)
     }
 
-    /// Give it what the last round has brought, after [`Self::waits_for`].
+    /// Whether it has all of this but the answers of the last round. One that has done
+    /// something wrong meanwhile still counts, because that is how the reply ends.
+    fn waits_for(&mut self, request: &ProviderRequest) -> bool {
+        self.catch_up();
+        !self.has_waited_too_long() && self.reading.waits_for(request)
+    }
+
+    /// Give it what the last round has brought, after [`Self::waits_for`]. When it has
+    /// done something wrong by then it gets nothing, and that is how this request ends.
     fn goes_on(&mut self, request: &ProviderRequest) -> Result<(), ProviderError> {
-        if let Some(error) = self.broken.take() {
-            return Err(error);
+        if self.broken.is_some() {
+            // The request that is counted now stands for the one that it can have made
+            // by itself. This one never goes.
+            self.reading.counts_as_asked();
+            return Ok(());
         }
         self.reading.goes_on(request)?;
         self.talk.goes_on()?;

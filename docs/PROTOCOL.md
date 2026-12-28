@@ -1570,6 +1570,7 @@ price. Leave lines alone that nobody looks at.
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
 | `plan_used_up` | interrupted | The user's plan has nothing left. `retry_at` says when it has again, if the provider did. The burst waits, see [Questions](#questions) |
 | `plan_pays_by_key`, `plan_paid_by_key`, `plan_signed_out`, `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_not_safe`, `plan_tool_silent`, `plan_tool_unfit` | interrupted | The program that answers for a [plan](#the-claude-plan) did not do what it should. With `plan_paid_by_key` the reply may have been paid with an API key. The burst waits as well |
+| `plan_call_unreadable` | interrupted | The model of an agent on a [plan](#the-claude-plan) asked for a file or a document in words that are no JSON. Its program would let it try again without asking Goober, so the reply ends. The burst waits as well |
 | `chatgpt_usage_unknown`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unsupported`, `chatgpt_unavailable`, `chatgpt_signed_out`, `chatgpt_sign_in_again`, `chatgpt_unreachable`, `chatgpt_off`, `chatgpt_keychain`, `chatgpt_setting_unread` | interrupted | OpenAI, or the sign-in with ChatGPT, did not let a reply on the ChatGPT plan go on. The burst waits as well. See [CHATGPT.md](CHATGPT.md#replies-and-models-read-on-2026-12-27) |
 | `chatgpt_failed`, `chatgpt_incomplete` | interrupted | OpenAI ended a reply on the ChatGPT plan before it was whole |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
@@ -1790,10 +1791,11 @@ When a request is held back, the burst is `waiting` and has a `question`:
 | `chatgpt_unreachable`, `chatgpt_keychain`, `chatgpt_setting_unread` | The sign-in could not be renewed or read. Trying again can help |
 | `chatgpt_usage_unknown`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unsupported`, `chatgpt_unavailable` | OpenAI turned the request away, see [CHATGPT.md](CHATGPT.md#replies-and-models-read-on-2026-12-27). Trying again, or another model for the agent |
 | `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_unfit` | The program did not do what Goober needs. Another version or other settings of the organization can help |
+| `plan_call_unreadable` | The model asked for something in a way that nobody can read. Trying again can help |
 
 `plan_used_up` comes after a request was refused, and that is in the conversation
-as well. So do `plan_pays_by_key`, `plan_paid_by_key` and those in the last row: the
-reply that ended has the same code. `plan_tool_silent`, `plan_tool_not_safe` and
+as well. So do `plan_pays_by_key`, `plan_paid_by_key` and those in the last two rows:
+the reply that ended has the same code. `plan_tool_silent`, `plan_tool_not_safe` and
 `plan_signed_out` can also come in this way, and all those with `chatgpt_`. The
 questions about a plan have their numbers in `plan` and no amounts.
 

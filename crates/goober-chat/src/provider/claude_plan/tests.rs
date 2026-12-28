@@ -698,6 +698,52 @@ async fn its_own_words_become_a_code() {
     assert_eq!(after(all).await.error(), ProviderError::BadResponse);
 }
 
+/// The program sees that the conversation is too long and asks nobody, or the company
+/// says so. There is a code for that, and nothing else means it.
+#[tokio::test]
+async fn a_conversation_that_is_too_long() {
+    let own = |code: Option<&str>| {
+        let mut message = whole("Prompt is too long");
+        message["message"]["model"] = json!("<synthetic>");
+        message["message"]["stop_reason"] = json!("stop_sequence");
+        message["error"] = json!("invalid_request");
+        message["is_api_error_message"] = json!(true);
+        if let Some(code) = code {
+            message["api_error"] = json!(code);
+        }
+        message
+    };
+    let failed = |code: Option<&str>, status: Value| {
+        let mut message = result();
+        message["is_error"] = json!(true);
+        message["result"] = json!("Prompt is too long");
+        message["api_error_status"] = status;
+        message["terminal_reason"] = json!("blocking_limit");
+        if let Some(code) = code {
+            message["api_error"] = json!(code);
+        }
+        message
+    };
+    let code = Some("prompt_too_long");
+    for (own, failed) in [
+        (own(code), failed(code, Value::Null)),
+        (own(code), failed(code, json!(400))),
+        (own(code), failed(None, Value::Null)),
+        (own(None), failed(code, json!(413))),
+    ] {
+        let told = after(lines([init(), own, failed])).await;
+        assert_eq!(told.error(), ProviderError::ContextFull);
+        assert_eq!((told.text.as_str(), told.counted), ("", 0));
+        assert!(!told.settlement.billed, "nobody has read it");
+    }
+    // The same words with another code, or with none.
+    for code in [None, Some("canary")] {
+        let own = own(code);
+        let told = after(lines([init(), own, failed(code, Value::Null)])).await;
+        assert_eq!(told.error(), ProviderError::Rejected { status: 400 });
+    }
+}
+
 #[tokio::test]
 async fn used_up_is_typed() {
     let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);

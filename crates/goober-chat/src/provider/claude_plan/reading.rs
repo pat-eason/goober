@@ -83,6 +83,10 @@ pub(super) struct Reading {
     has_result: bool,
     /// The answer has ended because it could be no longer.
     is_cut: bool,
+    /// The answer asks for something in words that are no JSON.
+    is_garbled: bool,
+    /// The program has made another request that nobody let it make, or was about to.
+    is_beyond: bool,
     chunks: VecDeque<Chunk>,
     news: Vec<News>,
 }
@@ -134,10 +138,18 @@ enum Trouble {
     Model,
     Server,
     Request,
+    /// The conversation is longer than the model reads. The program counts that by
+    /// itself, and then it asks nobody. Or the company says so.
+    TooLong,
     Unknown,
 }
 
 impl Trouble {
+    /// The program has a code of its own for this one, and only that counts.
+    fn is_too_long(message: &Value) -> bool {
+        message.get("api_error").and_then(Value::as_str) == Some("prompt_too_long")
+    }
+
     fn named(name: &str) -> Self {
         match name {
             "authentication_failed" | "oauth_org_not_allowed" | "account_on_hold" => Self::SignIn,
@@ -190,6 +202,8 @@ impl Reading {
             knows_limits: false,
             has_result: false,
             is_cut: false,
+            is_garbled: false,
+            is_beyond: false,
             chunks: VecDeque::new(),
             news: Vec::new(),
         }
@@ -255,6 +269,27 @@ impl Reading {
         self.is_cut
     }
 
+    /// Whether the program can have made another request than those it was let to.
+    pub(super) fn is_beyond(&self) -> bool {
+        self.is_beyond
+    }
+
+    /// Something was wrong with what it has said.
+    pub(super) fn is_wrong(&mut self) {
+        // Nobody had let it go on, so that can be of another request.
+        self.is_beyond |= self.answer == Answer::Asked;
+    }
+
+    /// The other one is counted as one that somebody has asked for.
+    pub(super) fn counts_as_asked(&mut self) {
+        self.is_beyond = false;
+    }
+
+    /// Whether the program can begin: it knows which tools there are, or there are none.
+    pub(super) fn knows_tools(&self) -> bool {
+        self.channel.as_ref().is_none_or(Channel::has_told_tools)
+    }
+
     pub(super) fn chunk(&mut self) -> Option<Chunk> {
         self.chunks.pop_front()
     }
@@ -275,14 +310,28 @@ impl Reading {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
         };
+        let parent = message.get("parent_tool_use_id").filter(|it| !it.is_null());
+        // It says every 30 seconds that a call still waits. It gives that sign of life an
+        // id of its own then, and the call is what it belongs to.
+        if text("type") == "tool_progress" {
+            let call = parent.map_or(text("tool_use_id"), |it| it.as_str().unwrap_or_default());
+            return match &self.channel {
+                Some(channel) if channel.knows(call) => Ok(()),
+                Some(_) => Err(Strange.into()),
+                None => Err(ProviderError::BadResponse),
+            };
+        }
         // From an agent that the program would have started for a tool.
-        if message
-            .get("parent_tool_use_id")
-            .is_some_and(|it| !it.is_null())
-        {
+        if parent.is_some() {
             return Err(ProviderError::BadResponse);
         }
         match (text("type"), text("subtype")) {
+            // It makes the conversation shorter, which takes requests of its own, and what
+            // comes after that answers something else. It was told not to.
+            ("system", about) if about.contains("compact") || text("status") == "compacting" => {
+                self.is_beyond = true;
+                Err(Strange.into())
+            }
             ("system", "init") => self.is_set_up(&message),
             ("system", about) if about.starts_with("hook") => {
                 Err(ProviderError::Plan(PlanFault::NotClean))
@@ -319,8 +368,6 @@ impl Reading {
                     }
                     "control_response" => channel.is_answered(&message)?,
                     "user" if has_tool(&message) => channel.brings(&message)?,
-                    // How long a call takes that it waits for.
-                    "tool_progress" if channel.knows(text("tool_use_id")) => {}
                     _ if kind.contains("tool") || kind.starts_with("control") => {
                         return Err(Strange.into());
                     }
@@ -454,13 +501,17 @@ impl Reading {
                 // brought nothing.
                 self.events = Events::new(&self.fresh);
                 self.answer = Answer::Begun { has_text: false };
-                (self.call, self.is_uninvited) = (None, false);
+                self.call = None;
+                (self.is_uninvited, self.is_garbled) = (false, false);
                 if let Some(channel) = &mut self.channel {
                     channel.begins()?;
                 }
             }
-            // A second answer, or a piece of none.
-            (Some("message_start"), _) => return Err(ProviderError::BadResponse),
+            // A second answer, which takes a second request.
+            (Some("message_start"), _) => {
+                self.is_beyond = true;
+                return Err(ProviderError::BadResponse);
+            }
             (Some("ping"), _) => return Ok(()),
             (_, Answer::Begun { .. }) => {}
             _ => return Err(ProviderError::BadResponse),
@@ -485,6 +536,11 @@ impl Reading {
                 Chunk::Usage(_) => self.chunks.push_back(chunk),
                 // The end of this request. The program waits for the next one.
                 Chunk::Asks(asked) => {
+                    if self.is_garbled {
+                        // The program doesn't: it tells its model to try again.
+                        self.is_beyond = true;
+                        return Err(ProviderError::Plan(PlanFault::Garbled));
+                    }
                     let text = self.opening.end();
                     self.add(text);
                     self.answer = Answer::Asked;
@@ -502,13 +558,15 @@ impl Reading {
                     self.add(text);
                     self.answer = Answer::Done(reason);
                     if matches!(reason, StopReason::MaxTokens | StopReason::ContextWindow) {
-                        // Also with a call in it, which can be cut as well.
-                        self.is_cut = true;
+                        // Also with a call in it, which can be cut as well. The next
+                        // request comes within milliseconds.
+                        (self.is_cut, self.is_beyond) = (true, true);
                         self.is_answered();
                         self.chunks.push_back(chunk);
                     } else if self.is_uninvited {
                         // The program waits for something that it does not get. What
                         // the model has written beside that is its answer.
+                        self.is_beyond |= self.is_garbled;
                         self.chunks.push_back(chunk);
                     } else if let Some(channel) = &self.channel {
                         channel.ends()?;
@@ -573,10 +631,14 @@ impl Reading {
                 if call.index != index {
                     return Err(ProviderError::BadResponse);
                 }
-                // What is no JSON goes on as it is, and is refused where the others are
-                // read.
-                let arguments = serde_json::from_str(&call.arguments)
-                    .map_or(call.arguments, |it| channel::plain(&it));
+                // One without a word asks for all that there is.
+                let arguments = match serde_json::from_str(&call.arguments) {
+                    Ok(it) => channel::plain(&it),
+                    Err(_) => {
+                        self.is_garbled |= !call.arguments.trim().is_empty();
+                        call.arguments
+                    }
+                };
                 let delta = json!({"type": "input_json_delta", "partial_json": arguments});
                 let all = json!({"type": "content_block_delta", "index": index, "delta": delta});
                 Ok(Asks::Instead(vec![all, event.clone()]))
@@ -596,11 +658,15 @@ impl Reading {
     fn whole(&mut self, message: &Value) -> Result<(), ProviderError> {
         self.limits(message.get("rate_limit_info"));
         let error = message.get("error").and_then(Value::as_str);
-        let is_flagged = message.get("isApiErrorMessage").and_then(Value::as_bool);
+        let is_flagged = ["is_api_error_message", "isApiErrorMessage"]
+            .iter()
+            .any(|name| message.get(name).and_then(Value::as_bool) == Some(true));
         let model = message.pointer("/message/model").and_then(Value::as_str);
-        if let Some(name) = error {
+        if Trouble::is_too_long(message) {
+            self.trouble = Some(Trouble::TooLong);
+        } else if let Some(name) = error {
             self.trouble = Some(Trouble::named(name));
-        } else if is_flagged == Some(true) || model == Some("<synthetic>") {
+        } else if is_flagged || model == Some("<synthetic>") {
             self.trouble.get_or_insert(Trouble::Unknown);
         } else {
             self.needs_check()?;
@@ -669,8 +735,9 @@ impl Reading {
     fn why(&self, message: &Value) -> ProviderError {
         let status = message.get("api_error_status").and_then(Value::as_u64);
         let status = status.and_then(|it| u16::try_from(it).ok());
-        let trouble = self
-            .trouble
+        let too_long = Trouble::is_too_long(message).then_some(Trouble::TooLong);
+        let trouble = too_long
+            .or(self.trouble)
             .filter(|it| *it != Trouble::Unknown)
             .or(status.map(Trouble::of_status))
             .unwrap_or(Trouble::Unknown);
@@ -690,6 +757,7 @@ impl Reading {
             Trouble::Request => ProviderError::Rejected {
                 status: status.filter(|it| *it < 500).unwrap_or(400),
             },
+            Trouble::TooLong => ProviderError::ContextFull,
             Trouble::Unknown => match self.refused {
                 Some(resets_at) => used_up(resets_at),
                 None => ProviderError::BadResponse,

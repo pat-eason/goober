@@ -370,6 +370,9 @@ fn words(why: PlanTrouble) -> &'static str {
             "the settings of an organization do not allow how the program for this plan is started"
         }
         PlanTrouble::PlanToolUnfit => "the program for this plan does not take what it is given",
+        PlanTrouble::PlanCallUnreadable => {
+            "the model asked for something in a way that can't be read; trying again can help"
+        }
     }
 }
 
