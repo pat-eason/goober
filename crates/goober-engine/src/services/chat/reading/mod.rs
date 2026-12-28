@@ -287,7 +287,10 @@ mod tests {
         let has = |file: &str, what: &str| assert!(file.contains(what), "{what}");
         let message = include_str!("../../../../../../app/src/renderer/chat/message.tsx");
         has(message, "<ReadLine message={message} />");
-        has(message, "<AlwaysAsk value={message.after_reading === true}>");
+        has(
+            message,
+            "<AlwaysAsk value={message.after_reading === true}>",
+        );
         let talk = include_str!("../../../../../../app/src/renderer/chat/conversation.tsx");
         has(talk, "<ReadingQuestion");
         assert!(Reading::default().is_live(), "see AGENT_READING_LIVE");
