@@ -450,6 +450,28 @@ test("check_engine_new: after the engine was away the same tasks can be confirme
   expect(await it.runs()).toEqual([]);
 });
 
+test("check_quit: after the app was quit nothing counts as read or confirmed", async ({
+  ws,
+}) => {
+  await toSize(ws, 1440, 900);
+  const it = await planned(ws);
+  await toCheck(it, 3);
+  await it.readTasks();
+  await expect(it.confirm(3)).toHaveAttribute("data-ready");
+  await it.confirm(3).click();
+  await it.is("ready");
+
+  // The page still has what they said, and the engine knows of no yes any more.
+  await ws.restart();
+  await toSize(ws, 1440, 900);
+  await toCheck(it, 3);
+  await it.is("open_tasks");
+  await expect(it.readOn).toBeVisible();
+  await expect(it.confirm(3)).toHaveCount(0);
+  await expect(it.news).toContainText("3 tasks are open.");
+  await it.confirmAndStart(3);
+});
+
 test("check_over: a check that ran out says that the tasks are the same", async ({
   ws,
 }) => {

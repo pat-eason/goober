@@ -123,13 +123,18 @@ test("handoff_closed: closing the tab asks nothing and loses nothing", async ({
   expect(await list()).toEqual(before);
   expect(await it.runs()).toEqual([]);
 
-  // The text is there, from another way as well, and after the page was loaded again.
+  // The text is there, from another way as well, after the page was loaded again, and
+  // after the app was quit.
   await it.fromTop.click();
   await expect(field).toHaveValue("Half a sent");
-  await it.page.reload();
-  await it.show("plan");
-  await it.fromPlan.click();
-  await expect(field).toHaveValue("Half a sent");
+  for (const again of [() => it.page.reload(), () => ws.restart()]) {
+    await again();
+    await it.show("plan");
+    await it.fromPlan.click();
+    await expect(
+      it.at.getByRole("textbox", { name: "Background" }),
+    ).toHaveValue("Half a sent");
+  }
 });
 
 test("handoff_source: what else there is to take the text from needs nothing but to register", async ({
