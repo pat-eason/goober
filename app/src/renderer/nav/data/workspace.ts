@@ -36,7 +36,7 @@ import {
 } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
-import { call, follow } from "../../shell/engine.ts";
+import { call, hear } from "../../shell/engine.ts";
 import { type Kind, Mirror, type MirrorState, type Of } from "./mirror.ts";
 import { hasCode, Refusal } from "./problems.ts";
 
@@ -227,7 +227,7 @@ let following = false;
 export const isFollowing = (): boolean => following;
 
 const mirror = new Mirror(KINDS, (since, handler) =>
-  follow(since, (message) => {
+  hear(since, (message) => {
     if (message.push === "subscribed") following = true;
     if (message.push === "resync_required") following = false;
     handler(message);

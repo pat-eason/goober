@@ -123,6 +123,12 @@ export interface LastLook {
   ground: string;
 }
 
+/** What goes to the main process with the port of a subscription. */
+export interface SubscribeWish {
+  since: number;
+  hears: boolean;
+}
+
 export interface GooberApi {
   /** Call a method of the engine. Never rejects: what went wrong is in the answer. */
   invoke(method: Method, params?: object): Promise<Outcome>;
@@ -130,8 +136,16 @@ export interface GooberApi {
    * Follow the event log from after `sinceSeq`, across reconnects. The next
    * messages wait until the handler has returned. Returns a function that ends
    * the subscription.
+   *
+   * What a page asks to watch, such as a folder, the engine tells only to one of
+   * the page's subscriptions. That is the last one with `hears`, and there has to
+   * be one. A page can have others, and which comes first is chance.
    */
-  subscribe(sinceSeq: number, handler: (message: Delivery) => void): () => void;
+  subscribe(
+    sinceSeq: number,
+    handler: (message: Delivery) => void,
+    hears?: boolean,
+  ): () => void;
   /**
    * Look at a terminal, with `credit` bytes of live output to begin with. The
    * port arrives as a window message with a `TerminalPortMessage`, because a

@@ -9,6 +9,7 @@ import {
   type GooberApi,
   type MenuChoice,
   type Notified,
+  type SubscribeWish,
   type TerminalPortMessage,
 } from "./api.ts";
 import { openLinksOutside } from "./links.ts";
@@ -24,7 +25,7 @@ const api: GooberApi = {
   invoke: (method, params = {}) =>
     ipcRenderer.invoke(CHANNEL.invoke, method, params),
 
-  subscribe(sinceSeq, handler) {
+  subscribe(sinceSeq, handler, hears = false) {
     const { port1, port2 } = new MessageChannel();
     let over = false;
     port1.onmessage = ({ data }: MessageEvent<Delivery>) => {
@@ -40,7 +41,8 @@ const api: GooberApi = {
     port1.addEventListener("close", () => {
       if (!over) console.error("goober: the subscription was refused");
     });
-    ipcRenderer.postMessage(CHANNEL.subscribe, sinceSeq, [port2]);
+    const wish: SubscribeWish = { since: sinceSeq, hears };
+    ipcRenderer.postMessage(CHANNEL.subscribe, wish, [port2]);
     return () => {
       over = true;
       port1.close();
