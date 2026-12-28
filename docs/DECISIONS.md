@@ -38,6 +38,7 @@ build. A build that starts before you choose is told that the question is open.
 | `current_revision` | Which of its versions counts |
 | `decided_position`, `decided_seq` | The answer you chose, and when. A dropped one can have the answer that counted before |
 | `set_aside_seq` | When its thread was let go |
+| `after_reading` | An agent asked it after files of the project were read in the same burst, so it can repeat what is in one. An edit doesn't change that. See [SECURITY.md](SECURITY.md#agents-reading-files) |
 
 What it says is in its versions, and one is never changed. A version has the question,
 two to four answers, and maybe what the writer would take and why. After these there can

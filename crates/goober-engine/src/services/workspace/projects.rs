@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use goober_protocol::reading::AgentReading;
 use goober_protocol::workspace::{
     self as wire, CreateProject, Limits, ListProjects, NewWorkspace, NewWorktree, Page, Project,
     RenameProject, StoredText, Versioned,
@@ -15,6 +16,7 @@ use super::provision::{NewProject, Worktree};
 use super::rows::{Window, content_id, id, ids, same, some_text, text, versioned};
 use super::words::{self, Look};
 use super::{Rows, Workspace, WorkspaceError, channels, purge};
+use crate::connection::AppOrigin;
 
 /// The event that made it comes last.
 const PROJECT: &str = "
@@ -22,7 +24,7 @@ const PROJECT: &str = "
       p.icon, p.state, w.id, w.kind, w.state, w.path_content_id, l.body, w.branch_content_id,
       b.body, w.repository_id, p.created_seq, p.coding_tool,
       (SELECT json_group_array(m.agent_id ORDER BY m.rowid) FROM project_agent AS m
-       WHERE m.project_id = p.id), p.tasks_suggest, p.decisions_suggest
+       WHERE m.project_id = p.id), p.tasks_suggest, p.decisions_suggest, p.agent_reading
     FROM project AS p
       JOIN workspace AS w ON w.project_id = p.id
       LEFT JOIN content AS n ON n.id = p.name_content_id
@@ -31,6 +33,7 @@ const PROJECT: &str = "
       LEFT JOIN content AS b ON b.id = w.branch_content_id";
 
 fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
+    let reading: String = row.get(22)?;
     Ok(Project {
         id: row.get(0)?,
         channel_id: row.get(1)?,
@@ -43,6 +46,8 @@ fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
         agents: ids(row, 19)?,
         tasks_suggest: row.get(20)?,
         decisions_suggest: row.get(21)?,
+        // The schema allows no other. Nobody reads anything without a yes.
+        agent_reading: AgentReading::from_name(&reading).unwrap_or(AgentReading::NotTold),
         workspace: wire::Workspace {
             id: row.get(9)?,
             kind: row.get(10)?,
@@ -61,12 +66,29 @@ struct Draft {
     name: String,
     purpose: Option<String>,
     look: Look,
+    agent_reading: AgentReading,
 }
 
 impl Draft {
-    fn check(params: &CreateProject) -> Result<Self, WorkspaceError> {
+    fn check(
+        origin: Option<&AppOrigin>,
+        actor: Actor,
+        params: &CreateProject,
+    ) -> Result<Self, WorkspaceError> {
         let purpose = params.purpose.clone().unwrap_or_default();
         Ok(Self {
+            agent_reading: match params.agent_reading {
+                None => AgentReading::NotTold,
+                // It says what the user has answered, so nobody says it for them.
+                Some(_) if origin.is_none() || actor != Actor::User => {
+                    return Err(WorkspaceError::refused(
+                        "only_the_user",
+                        "whether agents may read files is for the user to say",
+                    ));
+                }
+                Some(true) => AgentReading::On,
+                Some(false) => AgentReading::Off,
+            },
             channel: params.channel_id.clone(),
             name: words::name("name", &params.name)?,
             purpose: words::long("purpose", purpose, Limits::PURPOSE)?,
@@ -115,12 +137,15 @@ impl Workspace {
         .await
     }
 
+    /// Without the proof that the app asked for it, nobody can say in there that
+    /// agents may read the files.
     pub async fn create_project(
         &self,
+        origin: Option<&AppOrigin>,
         actor: Actor,
         params: CreateProject,
     ) -> Result<Versioned<Project>, WorkspaceError> {
-        let draft = Draft::check(&params)?;
+        let draft = Draft::check(origin, actor, &params)?;
         match params.workspace {
             NewWorkspace::Folder { path } => self.create_in_folder(actor, draft, path).await,
             NewWorkspace::Worktree(worktree) => {
@@ -398,6 +423,7 @@ fn record(
                     ("color", color.into()),
                     ("icon", icon.into()),
                     ("state", wire::ProjectState::Open.as_str().into()),
+                    ("agent_reading", draft.agent_reading.as_str().into()),
                     ("created_seq", Value::SEQ),
                     ("updated_seq", Value::SEQ),
                 ],
@@ -559,6 +585,33 @@ pub(super) fn rename(
 mod tests {
     use super::*;
 
+    /// Whoever makes a project without the app, the assistant for one, can't say
+    /// that agents may read its files.
+    #[test]
+    fn nobody_says_yes_to_reading_for_the_user() {
+        let check = |agent_reading: Option<bool>| {
+            let params = CreateProject {
+                channel_id: String::new(),
+                name: "Pond".to_owned(),
+                purpose: None,
+                color: None,
+                icon: None,
+                agent_reading,
+                workspace: NewWorkspace::Folder {
+                    path: "/x".to_owned(),
+                },
+            };
+            let draft = Draft::check(None, Actor::User, &params);
+            draft
+                .map(|it| it.agent_reading)
+                .map_err(|err| err.code().to_owned())
+        };
+        assert_eq!(check(None), Ok(AgentReading::NotTold));
+        for says in [true, false] {
+            assert_eq!(check(Some(says)), Err("only_the_user".to_owned()));
+        }
+    }
+
     /// States that only other services bring about.
     #[test]
     fn a_project_without_its_folder_is_not_reopened() {
@@ -575,6 +628,7 @@ mod tests {
                 agents: Vec::new(),
                 tasks_suggest: true,
                 decisions_suggest: true,
+                agent_reading: AgentReading::NotTold,
                 workspace: wire::Workspace {
                     id: String::new(),
                     kind: "worktree".to_owned(),

@@ -34,4 +34,9 @@ pub struct OpenInEditor {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub path: Option<String>,
+    /// The user has read that this editor can run what is set up in this folder, and
+    /// wants it. It holds for this editor and workspace until the engine ends.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub may_run: bool,
 }

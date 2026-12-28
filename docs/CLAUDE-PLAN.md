@@ -92,8 +92,9 @@ cost the same again. Nothing else starts until the user has said yes.
 
 That yes is for one session with its threads, and for this one time that the plan is
 used up. It ends when the plan has usage again, as the question said, or 24 hours after
-the click, whichever is first. It is in no setting, and a new start of the engine
-forgets it. Then up to two replies can use credits before Goober knows of them again.
+the click, whichever is first. It also ends when everything in that session is deleted.
+It is in no setting, and a new start of the engine forgets it. Then up to two replies can
+use credits before Goober knows of them again.
 
 Every session with such a question needs a yes of its own. A recap, a handoff or
 suggested tasks run when their session has one, and are refused without. The inbox shows

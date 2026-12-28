@@ -28,6 +28,7 @@ use goober_protocol::files::FileMark;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::search::AddFiles;
 use goober_store::Id;
+use goober_text::alike::composed;
 use goober_worktree::changes::{Changed, Changes as Found, Compare, Hidden, Kind};
 use goober_worktree::diff::{Diff, Hunk, Part, PartKind, Side, SideKind, State, Wanted};
 use goober_worktree::git::TOO_SLOW;
@@ -36,7 +37,8 @@ use tokio::sync::{Mutex as Turn, Notify, Semaphore, SemaphorePermit};
 use tokio::time::timeout;
 
 use super::files::{
-    self, ANSWER, IgnoreProvider, Ignored, Marks, find_ready, fit, json_size, number,
+    self, ANSWER, IgnoreProvider, Ignored, Marks, SurelyIgnored, SurelyListed, find_ready, fit,
+    json_size, number,
 };
 use super::project_workspace::ProjectWorkspaces;
 use super::search::Search;
@@ -395,6 +397,57 @@ impl IgnoreProvider for Changes {
             let _place = self.place().await?;
             let git = self.inner.workspaces.git();
             Ok(git.ignored(&checkout, &paths).await?)
+        })
+    }
+
+    fn surely_ignored(&self, workspace: &Id, mut paths: Vec<String>) -> SurelyIgnored<'_> {
+        let workspace = workspace.to_string();
+        Box::pin(async move {
+            let found = self.find(&workspace).await?;
+            let Some(checkout) = in_a_repository(self.checkout(&found).await)? else {
+                return Ok(None);
+            };
+            // Git compares letter by letter, so a rule with an accent does not
+            // fit a name that has it apart. It is asked about both.
+            let count = paths.len();
+            let mut also = Vec::new();
+            for index in 0..count {
+                let composed = composed(&paths[index]);
+                if composed != paths[index] {
+                    also.push(index);
+                    paths.push(composed);
+                }
+            }
+            let _place = self.place().await?;
+            let git = self.inner.workspaces.git();
+            let mut ignored = git.surely_ignored(&checkout, &paths).await?;
+            let composed = ignored.split_off(count);
+            for (index, is_ignored) in also.into_iter().zip(composed) {
+                ignored[index] |= is_ignored;
+            }
+            Ok(Some(ignored))
+        })
+    }
+
+    fn surely_listed(&self, workspace: &Id, path: String) -> SurelyListed<'_> {
+        let workspace = workspace.to_string();
+        Box::pin(async move {
+            let found = self.find(&workspace).await?;
+            let Some(checkout) = in_a_repository(self.checkout(&found).await)? else {
+                return Ok(None);
+            };
+            let _place = self.place().await?;
+            let git = self.inner.workspaces.git();
+            let listed = git.surely_listed(&checkout, &path).await?;
+            // As above. Most repositories have no such name, and then git is not
+            // started for them.
+            let is_apart = |path: &String| composed(path) != *path;
+            let (apart, mut listed): (Vec<_>, Vec<_>) = listed.into_iter().partition(is_apart);
+            let asked: Vec<_> = apart.iter().map(|path| composed(path)).collect();
+            let ignored = git.surely_ignored(&checkout, &asked).await?;
+            let apart = apart.into_iter().zip(ignored);
+            listed.extend(apart.filter(|it| !it.1).map(|it| it.0));
+            Ok(Some(listed))
         })
     }
 

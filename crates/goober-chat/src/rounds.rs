@@ -37,6 +37,8 @@ const NOT_DONE: &str = "This was not done.";
 /// For arguments that the tool does not take.
 const DOES_NOT_FIT: &str = "This was not done, because the arguments are not what the tool takes. Look at its \
      description and try again.";
+/// Stands for something that was read and had to go.
+const GONE: &str = "What this brought is not here any more.";
 /// For one call too many.
 const TOO_MANY: &str = "This was not done, because it was too much at once. Ask for it again if \
      you still need it.";
@@ -184,6 +186,36 @@ impl Round {
         calls(&self.steps).zip(&self.answers)
     }
 
+    /// Whether the agent wanted to write something. Also when that was refused:
+    /// it has to know that too.
+    pub(crate) fn has_written(&self) -> bool {
+        calls(&self.steps).any(|call| call.tool.writes_in_goober())
+    }
+
+    /// Whether there is something in it that was read and is still there.
+    pub(crate) fn has_read(&self) -> bool {
+        let gone = Answer::failed(GONE);
+        self.calls()
+            .any(|(call, answer)| !call.tool.writes_in_goober() && *answer != gone)
+    }
+
+    /// The same without what was read, for when there is no room for it or no
+    /// time. None when nothing is left then.
+    ///
+    /// A round in which the agent wrote something stays, or it would not know
+    /// that it did and would do it again. Its other calls stay as well, because
+    /// a provider wants back what the agent said, and an answer to each.
+    pub fn without_read(mut self) -> Option<Self> {
+        if !self.has_written() {
+            return None;
+        }
+        let all = calls(&self.steps).zip(&mut self.answers);
+        for (_, answer) in all.filter(|(call, _)| !call.tool.writes_in_goober()) {
+            *answer = Answer::failed(GONE);
+        }
+        Some(self)
+    }
+
     /// How many bytes the tools brought into the conversation, with what goes
     /// back for each call. This is what [`Room`](crate::tools::Room) counts.
     pub fn text(&self) -> usize {
@@ -224,7 +256,7 @@ impl Round {
 }
 
 const fn longest_of_ours() -> u64 {
-    let all = [NOT_DONE, DOES_NOT_FIT, TOO_MANY, NOTHING];
+    let all = [NOT_DONE, DOES_NOT_FIT, TOO_MANY, NOTHING, GONE];
     let (mut longest, mut at) = (0, 0);
     while at < all.len() {
         if all[at].len() > longest {

@@ -684,7 +684,7 @@ test("watch_visible_only: the tab of a file follows it without the drawer", asyn
   await expect.poll(watched).toBe(0);
 });
 
-test("editor_opens: a file with its folder, from its tab, from the list and as a whole", async ({
+test("editor_opens: a file alone, and the whole folder once the user knows what it can do", async ({
   ws,
 }) => {
   const { desk, made } = await onBranch(ws);
@@ -698,7 +698,11 @@ test("editor_opens: a file with its folder, from its tab, from the list and as a
   }
   const told = join(apps, "told");
   const open = join(apps, "open");
-  await writeFile(open, `#!/bin/sh\nprintf '%s|' "$@" > '${told}'\n`);
+  // In one step, or it could be read and removed before anything is in it.
+  await writeFile(
+    open,
+    `#!/bin/sh\nprintf '%s|' "$@" > '${told}.new' && mv '${told}.new' '${told}'\n`,
+  );
   await chmod(open, 0o755);
   const zed = join(apps, "Zed.app");
   const opened = async () => {
@@ -713,12 +717,27 @@ test("editor_opens: a file with its folder, from its tab, from the list and as a
   await changeOf(page, "fees.ts").click();
   await inTab.click();
   const file = join(made, "fees.ts");
-  await expect.poll(opened).toBe(`-a|${zed}|${made}|${file}|`);
-  await drawerOf(page)
-    .getByRole("button", { name: "Open the folder in Zed" })
-    .click();
-  await expect.poll(opened).toBe(`-a|${zed}|${made}|`);
+  await expect.poll(opened).toBe(`-a|${zed}|${file}|`);
+  const whole = drawerOf(page).getByRole("button", {
+    name: "Open the folder in Zed",
+  });
+  const question = page.getByRole("dialog", {
+    name: "Open the whole folder in Zed?",
+  });
+  await whole.click();
+  await expect(question).toContainText("Zed can run what is set up in there");
   expect(await violations(page)).toEqual([]);
+  // Return, pressed out of habit, opens nothing.
+  await page.keyboard.press("Enter");
+  await expect(question).toHaveCount(0);
+  await whole.click();
+  expect(await opened()).toBe("");
+  await question.getByRole("button", { name: "Open the folder" }).click();
+  await expect.poll(opened).toBe(`-a|${zed}|${made}|`);
+  await expect(question).toHaveCount(0);
+  // It asks only once.
+  await whole.click();
+  await expect.poll(opened).toBe(`-a|${zed}|${made}|`);
 
   await ws.call("settings.set", { key: "tools.editor", value: "nova" });
   await expect(inTab).toHaveAccessibleName("Open in Nova");

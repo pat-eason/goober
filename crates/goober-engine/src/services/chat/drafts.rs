@@ -233,7 +233,7 @@ impl Chat {
         let known = self.known(&place.session, &agent, &request, view.recorded.as_ref());
         let order = Order {
             provider: view.provider,
-            request,
+            request: &request,
             purpose: purpose.as_str(),
             belongs: Belongs {
                 session: Some(place.session),
@@ -242,8 +242,9 @@ impl Chat {
             },
             burst: None,
             known: known.as_ref(),
-            approval: None,
+            approval: &mut None,
             shown: Some(shown),
+            leave: None,
         };
         let (text, how) = self.collect(order).await?;
         Ok(Drafted {
@@ -303,13 +304,14 @@ impl Chat {
         hello.push(Part::Conversation, Block { role, text });
         let order = Order {
             provider,
-            request: hello.request(params.model).max_tokens(1),
+            request: &hello.request(params.model).max_tokens(1),
             purpose: "test",
             belongs: Belongs::default(),
             burst: None,
             known: None,
-            approval: None,
+            approval: &mut None,
             shown: None,
+            leave: None,
         };
         let (_, how) = self.collect(order).await?;
         Ok(ProviderTest {
@@ -369,7 +371,7 @@ fn drafter(
     let Some(agent) = agent else {
         return Ok(None);
     };
-    let view = history::view(db, place, &agent)?;
+    let view = history::view(db, place, &agent, history::Tools::None)?;
     Ok(view.map(|view| (agent, view)))
 }
 
@@ -426,6 +428,9 @@ fn refused(held: Held) -> ChatError {
             "the engine could not set up a connection; its log says more",
         ),
         Held::Plan(held) => ChatError::refused(held.code, held.message),
-        Held::Stopped => ChatError::refused("stopped", "it was stopped"),
+        // The last three are for a reply that looks at files, which is no draft.
+        Held::Stopped | Held::Rest(_) | Held::Full | Held::Changed(_) => {
+            ChatError::refused("stopped", "it was stopped")
+        }
     }
 }

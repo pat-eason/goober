@@ -18,6 +18,8 @@ use super::edit::{Version, event, next_place};
 use super::rows::project_is_open;
 use super::{TASK, TaskError};
 use crate::database::Database;
+use crate::services::chat::Place;
+use crate::services::chat::reading::{Written, was_read};
 use crate::services::workspace::Rows;
 
 /// Who suggests something, and where.
@@ -283,6 +285,18 @@ fn suggest(tx: &mut WriteTx<'_>, from: &Suggests, new: New) -> Result<(), TaskEr
     let target_id = target.map(|(id, _)| Id::parse(id)).transpose()?;
     let revision = target.map(|(_, revision)| i64::from(*revision));
     let project = Id::parse(&from.project)?;
+    // Whoever compares the list has read all of the conversation for it.
+    let all = Place {
+        session: from.session.clone(),
+        thread: from.thread.clone(),
+    };
+    let after_reading = was_read(
+        tx,
+        match &from.message {
+            Some(message) => Written::In(message),
+            None => Written::From(&all),
+        },
+    )?;
     let row = RowChange::insert(
         "task",
         [("id", (&id).into())],
@@ -308,6 +322,7 @@ fn suggest(tx: &mut WriteTx<'_>, from: &Suggests, new: New) -> Result<(), TaskEr
             ("replaces_task_id", target_id.as_ref().into()),
             ("replaces_revision", revision.into()),
             ("named_number", new.named_number.map(i64::from).into()),
+            ("after_reading", after_reading.into()),
             ("created_seq", Value::SEQ),
             ("updated_seq", Value::SEQ),
         ],

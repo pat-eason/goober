@@ -64,14 +64,24 @@ asks. Goober doesn't know which one that is.
 
 ## Agents that look things up
 
-No agent can use tools yet. Goober can already ask for it, and this is how it does:
+Agents can read the files of their project, once you have said yes to that. It is built
+and not turned on yet: see [SECURITY.md](SECURITY.md#agents-reading-files). And an agent
+can work on [plan documents](SECURITY.md#agents-and-plan-documents), once you have said
+yes to that for this agent. This is what your LiteLLM gets then:
 
 - The request also has `tools`, a list of functions that Goober runs itself. After a
   call come `tool_calls` and messages with the role `tool`, and with them what the
   model thought (`reasoning_content` or `thinking_blocks`), if LiteLLM gave it. The
   last request of a reply has `tool_choice: "none"`.
-- If LiteLLM refuses the first request of a reply with 400 or 422, Goober sends it
-  once more without tools. A refused request costs nothing.
+- If LiteLLM refuses the first request of a reply with 400, 404 or 422, Goober sends
+  it once more without tools. Some routers behind it answer 404 when nobody who runs
+  a model takes tools. A refused request costs nothing, and the user sees no error.
+  Goober remembers it for this address and this model, and does without tools there until
+  the user tries again. Another address or model begins anew.
+- LiteLLM can also leave tools out without a word. Goober can't tell that from a model
+  that did not need them, so such an agent is told that it may have none.
+- Goober doesn't ask LiteLLM to cache anything, so each request of a reply can cost its
+  full price.
 - `GET /v1/model/info` says which models support tools. Many keys may not ask that.
   It is only a hint: what really happened goes first.
 

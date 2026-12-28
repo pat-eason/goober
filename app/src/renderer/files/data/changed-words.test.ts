@@ -100,12 +100,21 @@ test("many or long lines aren't compared, and don't take their time", () => {
   expect(marked(many("old"), many("new")).join("")).not.toContain("[");
   const long = "x ".repeat(300);
   expect(marked([`${long}a`], [`${long}b`]).join("")).not.toContain("[");
-  // A new file has only lines that were added.
-  const rows = rowsOfHunks([
-    hunk({ kind: "added", text: "a line\n".repeat(50_000) }),
-  ]);
+  // A new file has only lines that were added. Each one looks at those around it and
+  // not at all of them. Counted, because a clock says more about the computer.
+  const lines = 5_000;
+  let looks = 0;
+  const rows = new Proxy(
+    rowsOfHunks([hunk({ kind: "added", text: "a line\n".repeat(lines) })]),
+    {
+      get(all, name) {
+        looks++;
+        return Reflect.get(all, name);
+      },
+    },
+  );
   const of = changedWords(rows);
-  const before = performance.now();
-  for (let at = 0; at < rows.length; at++) expect(of(at)).toHaveLength(0);
-  expect(performance.now() - before).toBeLessThan(2_000);
+  const found = Array.from({ length: lines }, (_, at) => of(at).length);
+  expect(found.every((it) => it === 0)).toBe(true);
+  expect(looks).toBeLessThan(lines * 200);
 });

@@ -841,7 +841,7 @@
 
 /* Two agents with their numbers stay beside each other, and "Hand off" keeps its
    word. Another agent is a rarer thing to want. */
-@container session (width < 760px) {
+@container session (width < 800px) {
   .session-cost > .word,
   .session-header > .button > .word {
     position: absolute;

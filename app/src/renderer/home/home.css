@@ -281,7 +281,8 @@
 
 .project-choice select {
   min-width: 0;
-  max-width: 240px;
+  /* Names begin with a number from a tracker, and that is not what they are about. */
+  max-width: clamp(240px, 26vw, 340px);
   min-height: var(--size-control);
   padding: 0;
   padding-inline: calc(var(--space-3) + 23px)

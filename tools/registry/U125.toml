@@ -15,6 +15,6 @@ class = 2
 group = "build"
 exposure = { assistant = true, mcp_look = false, mcp_change = false }
 does = "Opens a file, or the whole folder of a project, in your editor."
-does_not = "Changes nothing in the file and runs nothing in the folder."
+does_not = "Changes nothing in the file. With a whole folder, the editor can run what is set up in it."
 withheld = "It starts another app on your Mac, so no outside tool can ask for it."
-note = "Take the editor from the settings, or the first one of editors.list. The card says the name of the editor and of the file."
+note = "The editor is the one of the settings, or the first of editors.list. The card names it and the file. After editor_may_run it says what editors/question.tsx says, and may_run is the click on it."

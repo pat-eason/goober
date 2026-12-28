@@ -45,6 +45,12 @@ use watch::Watches;
 /// Why something was not read.
 pub type FilesError = WorkspaceError;
 
+/// Where something is on the drive, for a program that the user wants to have it.
+pub(super) enum Place {
+    File(PathBuf),
+    Folder(PathBuf),
+}
+
 /// How long a drive may take. One on a network can take for ever.
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -79,6 +85,14 @@ struct Inner {
 /// See [`IgnoreProvider::ignored`].
 pub type Ignored<'a> = Pin<Box<dyn Future<Output = Result<Vec<bool>, FilesError>> + Send + 'a>>;
 
+/// See [`IgnoreProvider::surely_ignored`].
+pub type SurelyIgnored<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<Vec<bool>>, FilesError>> + Send + 'a>>;
+
+/// See [`IgnoreProvider::surely_listed`].
+pub type SurelyListed<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<Vec<String>>, FilesError>> + Send + 'a>>;
+
 /// See [`IgnoreProvider::marks`].
 pub type Marks<'a> =
     Pin<Box<dyn Future<Output = Result<Option<Vec<Option<FileMark>>>, FilesError>> + Send + 'a>>;
@@ -90,9 +104,33 @@ pub trait IgnoreProvider: Send + Sync {
     /// of the workspace, and need not exist.
     fn ignored(&self, workspace: &Id, paths: Vec<String>) -> Ignored<'_>;
 
+    /// The same for whoever must not get a file that is ignored. An error means
+    /// that nobody can tell, and then none of them may go anywhere. None for all
+    /// of them together is a folder that is in no repository, where nothing is
+    /// ignored. The paths are those that the drive has.
+    fn surely_ignored(&self, _workspace: &Id, _paths: Vec<String>) -> SurelyIgnored<'_> {
+        Box::pin(async { Err(nobody_can_say()) })
+    }
+
+    /// The other way around, for whoever wants to look through many files: all of
+    /// them in this folder that are not ignored. The path is that of a folder or
+    /// a file, as the drive has it, and empty for all of the workspace. What is
+    /// in the list may be gone, or be a repository. The rest is as for
+    /// [`surely_ignored`](Self::surely_ignored).
+    fn surely_listed(&self, _workspace: &Id, _path: String) -> SurelyListed<'_> {
+        Box::pin(async { Err(nobody_can_say()) })
+    }
+
     /// Say for each of these names in one folder of a workspace which mark it
     /// has. None for all of them together is a folder that is in no repository.
     fn marks(&self, workspace: &Id, folder: String, names: Vec<String>) -> Marks<'_>;
+}
+
+fn nobody_can_say() -> FilesError {
+    refused(
+        "ignored_unknown",
+        "nobody can say what git ignores in this folder",
+    )
 }
 
 impl Files {
@@ -144,19 +182,17 @@ impl Files {
         &self,
         workspace: &str,
         path: Option<String>,
-    ) -> Result<(PathBuf, Option<PathBuf>), FilesError> {
+    ) -> Result<Place, FilesError> {
         let found = self.find(workspace).await?;
         self.on_drive(move || {
             let folder = PathBuf::from(&found.path);
             let root = found.open()?;
             let Some(path) = path else {
-                return Ok((folder, None));
+                return Ok(Place::Folder(folder));
             };
             match root.find(&path)? {
-                There::File(_) | There::Folder { .. } => {
-                    let file = folder.join(path);
-                    Ok((folder, Some(file)))
-                }
+                There::File(_) => Ok(Place::File(folder.join(path))),
+                There::Folder { .. } => Ok(Place::Folder(folder.join(path))),
                 There::Link(_) => Err(Refused::Link),
                 There::Nothing => Err(Refused::NotFound),
             }

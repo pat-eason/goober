@@ -142,7 +142,14 @@ const text = (id: string) => {
     .join("\n");
 };
 const piece = (message_id: string, at: number, text: string) =>
-  talk.piece({ session_id: "s", thread_id: null, message_id, at, text });
+  talk.piece({
+    session_id: "s",
+    thread_id: null,
+    message_id,
+    round: 0,
+    at,
+    text,
+  });
 const streaming = (id: string, text: string | null = "") =>
   engine.say(id, {
     author: "agent",
