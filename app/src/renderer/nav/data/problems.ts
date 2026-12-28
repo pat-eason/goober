@@ -114,7 +114,7 @@ const SENTENCES: Record<string, string> = {
   nothing_said:
     "Nobody has said anything here yet, so there is nothing to write from.",
   draft_running:
-    "An agent is already writing a brief from this conversation. Wait until it is done, or stop it.",
+    "An agent is already writing a text for a coding tool from this conversation. Wait until it is done, or stop it.",
 
   // The plans of sessions.
   task_not_found: "This task isn't there any more.",
