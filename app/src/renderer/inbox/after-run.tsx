@@ -13,16 +13,23 @@ import { type WayThere, wayTo, wayToChanges } from "./places.ts";
 import { changedSince, SEE_CHANGES } from "./words.ts";
 
 /**
- * Undefined while nobody knows, and when it worked somewhere else than in the
+ * What has changed. Undefined while nobody knows, and when it worked somewhere else than in the
  * project's own folder.
  */
-function useChanged({ about, project_id }: InboxItem): WorkNumbers | undefined {
+function useChanged({
+  about,
+  project_id,
+  since,
+}: InboxItem): WorkNumbers | undefined {
   const run = useRuns().get(about.run_id ?? "");
   const path = written(useOne("projects", project_id ?? "")?.workspace.path);
   const known = useOverview()?.items;
   const changes = known?.find((it) => it.project_id === project_id)?.changes;
   const isThere = path !== "" && written(run?.folder) === path;
-  return isThere && changes?.state === "read" ? changes : undefined;
+  if (!isThere || changes?.state !== "read") return undefined;
+  // Whoever looked before it was over doesn't know what it has done at the end.
+  const isKnown = changes.files > 0 || changes.read_at >= since;
+  return isKnown ? changes : undefined;
 }
 
 export function Changed({ item }: { item: InboxItem }) {

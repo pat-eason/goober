@@ -29,6 +29,7 @@ const { AfterRun, Changed } = await import("./after-run.tsx");
 
 const item = {
   project_id: "garden",
+  since: 1_000,
   about: { run_id: "a-run" },
   open: { place: "run", label: "Open terminal" },
 } as unknown as InboxItem;
@@ -40,7 +41,7 @@ const read = (count: number, more = {}): WorkChanges => ({
   removed: 4,
   uncommitted: 0,
   is_all: true,
-  read_at: 0,
+  read_at: 2_000,
   ...more,
 });
 const seen = () => {
@@ -81,6 +82,13 @@ test("without one it says so, and there is only the terminal", () => {
   const { says, buttons } = seen();
   expect(says).toContain("Nothing has changed since the work began.");
   expect(buttons).toEqual(ONLY_TERMINAL);
+});
+
+test("a look from before it was over doesn't say that nothing has changed", () => {
+  changes = read(0, { read_at: 999 });
+  expect(seen()).toEqual({ says: undefined, buttons: ONLY_TERMINAL });
+  changes = read(2, { read_at: 999 });
+  expect(seen().says).toContain("2 files");
 });
 
 test("nothing is said of what nobody knows", () => {
