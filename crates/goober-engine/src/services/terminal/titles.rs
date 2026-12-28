@@ -2,8 +2,9 @@
 //!
 //! Coding tools put that into the title of their terminal, as `ESC ] 0 ; ... BEL`.
 //! It is what tells six of them apart. The program can say anything, so this is
-//! text to be shown and nothing else: cleaned, cut, only in memory, in no event
-//! and no log, and never told to the program again. It ends with the terminal.
+//! text to be shown and nothing else: cleaned, cut, in no event and no log, and
+//! never told to the program again. Here it is only in memory and ends with the
+//! terminal. Its run keeps the last one: see `last_title` in the protocol.
 //!
 //! Only for coding tools. The title of a shell is mostly the folder, and whatever
 //! prints a file can print a title too.

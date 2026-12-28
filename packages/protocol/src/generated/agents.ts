@@ -79,6 +79,14 @@ export type CodingRun = {
    */
   changed_at: number;
   /**
+   * What its tool said last that it works on, also after its program has ended:
+   * one line, cleaned like the title of a terminal. The tool can say anything,
+   * so it is text to be shown and nothing else. Null when it said nothing, when
+   * that looks like a key, and after it was purged. While the program runs this
+   * can be a minute behind the title of its terminal.
+   */
+  last_title: string | null;
+  /**
    * Null when its program does not run.
    */
   live: CodingRunLive | null;

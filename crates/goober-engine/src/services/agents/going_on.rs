@@ -225,6 +225,7 @@ mod tests {
             folder: StoredText::Purged,
             state: state.to_owned(),
             terminal_id: None,
+            last_title: None,
             can_resume: true,
             session_changed: false,
             created_at: 0,

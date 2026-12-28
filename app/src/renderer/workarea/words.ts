@@ -62,7 +62,8 @@ const kindWord = (kind: TabKind, { name, given }: TabFacts) =>
       : KIND_WORDS[kind];
 
 /** Below a name that the user has not given and Goober neither. */
-export const saidBy = (tool: string): string => `Named by ${tool}.`;
+export const saidBy = ({ by, last }: NonNullable<TabFacts["given"]>): string =>
+  last ? `Last named by ${by}.` : `Named by ${by}.`;
 
 const inOne = (...parts: (string | undefined)[]): string =>
   parts.filter((part) => part !== undefined).join(", ");

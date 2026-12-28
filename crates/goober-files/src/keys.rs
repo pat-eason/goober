@@ -31,7 +31,7 @@ pub(crate) fn without_keys(path: &str, text: String) -> Option<(String, usize)> 
 }
 
 /// Whether a text that is in no file is a key, or has one in it.
-pub(crate) fn looks_like_key(text: &str) -> bool {
+pub fn looks_like_key(text: &str) -> bool {
     has_private_key(text) || !by_its_looks(text).is_empty()
 }
 

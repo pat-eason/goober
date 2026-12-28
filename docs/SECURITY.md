@@ -1433,16 +1433,24 @@ A coding tool can say what it works on in the title of its terminal (`ESC ] 0` a
 `ESC ] 2`), and Goober shows that as the name of its tab. Anything that gets into the
 output of the tool can set it, so it is treated as text from anybody:
 
-- It is only shown. It is never reported back to the program, never stored, never
-  written to a log or an event, never given to an agent and never used as a command.
+- It is only shown. It is never reported back to the program, never written to a log
+  or an event, never given to an agent, an outside tool or a search, never in the text
+  that starts a tool or goes on with it, and never used as a command.
+- Only the last one is kept, with its run, as text that a purge removes, so that runs
+  whose terminal is gone can be told apart. It is stored when the program ends, and at
+  most once in a minute before that. The one before it is gone from the database's
+  files then. A purge of the session or of the project takes it, and what the tool said
+  until then is not stored later. One that looks like it holds a key is not stored.
+  Beside a run that is over the app says that it is what the tool said last. The next
+  terminal of the run does not get its name from it.
 - Characters that are not seen are written out, it is one line, and it is cut.
 - The user's own name for the terminal comes first, and the tooltip says which tool
   has said it. No question and no button gets its meaning from it.
 - Only coding tools have one. The title that a shell or any other program sets is
   dropped, and so are the name of the icon, the folder and every other sequence about
   the window.
-- It is in memory and ends with the terminal. A thousand of them in a second change
-  the tab five times at most.
+- All others are in memory and end with the terminal. A thousand of them in a second
+  change the tab five times at most.
 
 ## Coding runs
 

@@ -18,6 +18,7 @@ import { Ready } from "../nav/ready.tsx";
 import { wayToProgram } from "../session/address.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { useMarks } from "../workarea/data/marks.ts";
+import { nameOfTool } from "../workarea/kinds/coding-run.tsx";
 import { KindIcon } from "../workarea/kinds/icon.tsx";
 import { fullName, useFacts } from "../workarea/kinds/kinds.ts";
 import { thingOf } from "../workarea/layout/tree.ts";
@@ -29,7 +30,7 @@ import {
   useEverything,
 } from "./data.ts";
 import "./running.css";
-import { runWords, stoppedWords, sumWords, withTool } from "./words.ts";
+import { runWords, sinceWords, startOf, sumWords, withTool } from "./words.ts";
 
 /** "6 min" is another one by then. */
 const A_WHILE = 30_000;
@@ -197,7 +198,10 @@ function Row({
   );
 }
 
-/** Not below its project, so that comes first, and the tool behind it. */
+/**
+ * Not below its project, so that comes first, unless the tool has said what it
+ * worked on. Several of one project are told apart by that alone.
+ */
 function Stopped({
   program: { kind, id, project, run },
 }: {
@@ -206,12 +210,17 @@ function Stopped({
   const now = useNow();
   const facts = useFacts()(kind, id);
   const of = useOne("projects", project ?? "");
-  const tool = fullName(facts);
+  const where = of && written(of.name);
+  const tool = nameOfTool(run?.tool ?? "");
+  const title = fullName(facts);
+  const hasTitle = title !== tool;
+  const since = run && sinceWords(run.changed_at, now);
+  const words = hasTitle ? [since, where, tool] : [where && tool, since];
   return (
     <Line
       kind={kind}
-      name={of === undefined ? tool : written(of.name)}
-      words={run && stoppedWords(tool, run.changed_at, now)}
+      name={hasTitle ? title : (where ?? tool)}
+      words={startOf(words.filter((word) => word !== undefined).join(", "))}
       go={() => wayToProgram(kind, id, project)}
     />
   );

@@ -35,6 +35,12 @@ pub struct CodingRun {
     pub created_at: i64,
     /// When it got into its state.
     pub changed_at: i64,
+    /// What its tool said last that it works on, also after its program has ended:
+    /// one line, cleaned like the title of a terminal. The tool can say anything,
+    /// so it is text to be shown and nothing else. Null when it said nothing, when
+    /// that looks like a key, and after it was purged. While the program runs this
+    /// can be a minute behind the title of its terminal.
+    pub last_title: Option<String>,
     /// Null when its program does not run.
     pub live: Option<CodingRunLive>,
 }

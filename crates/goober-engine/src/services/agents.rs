@@ -88,6 +88,8 @@ pub struct Limits {
     pub version: Duration,
     /// For a hook to say what it has to say. It ends sooner itself.
     pub read: Duration,
+    /// Between two times that what a tool says it works on is stored.
+    pub title: Duration,
 }
 
 impl Default for Limits {
@@ -97,6 +99,7 @@ impl Default for Limits {
             tick: Duration::from_secs(1),
             version: tool::VERSION_WAIT,
             read: Duration::from_secs(1),
+            title: Duration::from_secs(60),
         }
     }
 }
