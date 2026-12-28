@@ -21,8 +21,6 @@ const BUTTON = {
   details: "Below the total on the order page.\nNot for gift cards.",
   done_when: "A click gives the money back once.",
 };
-/** What every text begins with. The page says that it isn't there. */
-const FIRST_LINE = "The user sent the text below from Goober.\n\n";
 
 /** With the one task that is in the plan, as somebody does it who has read that. */
 async function started(it: Handoff): Promise<CodingRun> {
@@ -58,7 +56,7 @@ test("asked_again: the text that was sent, word for word, and what became of it 
   await expect(heading(ws)).toHaveText("Handed off to Claude Code");
   const text = askedOn(ws).locator(".handoff-text");
   const shown = (await text.textContent()) ?? "";
-  expect(FIRST_LINE + shown).toBe(given);
+  expect(shown).toBe(given);
   // Nobody has said that it is done, so neither does this.
   await expect(askedOn(ws)).not.toContainText(/You marked it done|It is open/);
   expect(await violations(page)).toEqual([]);
@@ -170,7 +168,7 @@ test("asked_again: nothing leads there from one that the user has started themse
   await expect(desk.tab("Claude Code")).toHaveCount(0);
 });
 
-test("asked_again: where not all of it can be shown word for word, it says so", async ({
+test("asked_again: with a decision it is the whole text as well, and what was decided since", async ({
   ws,
 }) => {
   await toSize(ws, 1440, 900);
@@ -179,29 +177,21 @@ test("asked_again: where not all of it can be shown word for word, it says so", 
   const id = about.decision_id as string;
   await addTask(ws, it.project, it.session, BUTTON);
   await it.show();
-  await started(it);
+  const run = await started(it);
+  const { text: given } = await it.given(run);
+  expect(given).toContain("Which color?");
   await it.button("Back to the plan").click();
   await expect(buildsOn(ws)).toContainText("1 task and 1 decision.");
   await buildsOn(ws).getByRole("link").click();
-  await expect(askedOn(ws)).toContainText(
-    "Goober can't show the whole text of this one word for word.",
-  );
-  await expect(askedOn(ws).locator(".handoff-text")).toHaveCount(0);
-  // Every word of what is known is there.
-  for (const words of [
-    BUTTON.title,
-    "Not for gift cards.",
-    BUTTON.done_when,
-    "Which color?",
-    "It was open then, so the tool was told to ask you.",
-  ])
-    await expect(askedOn(ws)).toContainText(words);
+  const text = askedOn(ws).locator(".handoff-text");
+  await expect.poll(() => text.textContent()).toBe(given);
   expect(await violations(ws.page)).toEqual([]);
 
   // Decided afterwards. The tool wasn't told that, and it says so.
   const { revision } = await ws.call("decisions.get", { id });
   await ws.call("decisions.answer", { decision_id: id, revision, position: 2 });
   await expect(askedOn(ws)).toContainText("You have decided it since: Blue");
+  expect(await text.textContent()).toBe(given);
 });
 
 test("asked_again: what was deleted for good is gone here too", async ({
